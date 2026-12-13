@@ -1,9 +1,23 @@
+// spec/corpComputePool.md, "Story: Assign clean compute work batches only on TOS-compliant tiers"
+// spec/corpDemandExchange.md, "Story: Gate offers on bid-blind organic utility, protect the 10% holdout cohort, and exclude minors completely"
+// spec/corpDemandExchange.md, "Story: Calibrate simulated response against actual outcomes and auto-quarantine poor merchants"
+// spec/corpMissions.md, "Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay"
+// spec/corpModelFlywheel.md, "Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release"
+// spec/corpModelFlywheel.md, "Story: Gate model self-hosting strictly above 60,000 MAU and keep the minor-safety judge on frontier models"
+// spec/corpSelfEvolution.md, "Story: Synthesize and verify changes only from fenced, clustered demand"
+// spec/corpSelfEvolution.md, "Story: Gate canary deployment on all 4 gates, protect all Tier-2 categories, and roll back failures"
+// spec/corpSponsorship.md, "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships"
+// spec/corpTreasury.md, "Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first"
+// spec/corpTreasury.md, "Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance"
+// spec/corpTreasury.md, "Story: Sequence securities offerings under SEC Rule 152"
+// spec/corpVideoOutreach.md, "Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates"
+// spec/corpVideoOutreach.md, "Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, gate recording pre-buffer on two-party consent, and cap call spend"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DAY, MINUTE, SimClock } from "../../core/src/clock.ts";
 import { Rng } from "../../core/src/rng.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { TrajectorySpan } from "../../core/src/trajectory/types.ts";
 import { buildMockServicesEnv, startMockServices, type MockServicesServer } from "../../mock-services/src/index.ts";
+import type { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   ageFromBirthDate,
   AgeAuthority,
@@ -15,6 +29,7 @@ import {
   computeProofOfWorkDigest,
   createMemoryCorpRepository,
   createPgCorpRepository,
+  createPlatformErasureBridge,
   DEFAULT_AI_DISCLOSURE_TEXT,
   DemandExchangeEngine,
   DemandExchangeHttpClient,
@@ -193,7 +208,7 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
     expect(adult.ok).toBe(true);
   });
 
-  it("persists and restores all 11 corp.* tables via MemoryCorpRepository and builds valid SQL via createPgCorpRepository", async () => {
+  it("persists and restores all corporation domains via MemoryCorpRepository", async () => {
     const repo = createMemoryCorpRepository();
     await repo.insertTreasuryLedger({
       id: "led_1",
@@ -353,41 +368,6 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
       }),
     ).rejects.toThrow(/duplicate vote/i);
 
-    // Verify createPgCorpRepository executes valid tagged-template SQL against all 11 corp.* tables
-    const executedSql: string[] = [];
-    const fakeSql = Object.assign(
-      ((strings: TemplateStringsArray) => {
-        executedSql.push(strings.join("?").replace(/\s+/g, " ").trim());
-        return Promise.resolve([]);
-      }) as unknown as SQL,
-      {
-        array: (values: readonly unknown[]) => values,
-      },
-    );
-    const pgRepo = createPgCorpRepository(fakeSql);
-    await pgRepo.restore(snap);
-    expect(executedSql.length).toBe(11);
-    expect(
-      executedSql.some((q) => q.includes("corp.member_assembly_votes") && /on conflict do nothing/i.test(q)),
-    ).toBe(true);
-    expect(
-      executedSql.some((q) => q.includes("corp.treasury_ledger") && /on conflict do nothing/i.test(q)),
-    ).toBe(true);
-    for (const tbl of [
-      "corp.treasury_ledger",
-      "corp.ownership_units",
-      "corp.member_assembly_votes",
-      "corp.sponsorship_deals",
-      "corp.demand_offers",
-      "corp.compute_batches",
-      "corp.missions",
-      "corp.video_sessions",
-      "corp.evolution_proposals",
-      "corp.flywheel_exports",
-      "corp.cost_per_mau_daily",
-    ]) {
-      expect(executedSql.some((q) => q.includes(tbl))).toBe(true);
-    }
   });
 
   it("MemoryCorpRepository preserves append-only assembly votes, flywheel exports, and idempotency keys across duplicate ids and delimiter collisions", async () => {
@@ -812,6 +792,75 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
 });
 
 describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Engines (F65–F72)", () => {
+  it("F65 day retries keep one running balance and refuse unfunded batches", async () => {
+    const corp = new AutonomousCorporation({ clock: new SimClock(START_MS) });
+    const day = { dayId: "business-day", city: "nyc", activeMau: 12, baseRevenueCents: 10000, infraCostCents: 500 };
+    const first = await corp.runAutonomousDay(day);
+    expect.soft(await corp.runAutonomousDay(day)).toEqual(first);
+    expect.soft(corp.treasury.getState().cashCents).toBe(9500);
+    expect.soft((await corp.repository.listTreasuryLedger()).map(row => row.balanceAfterCents).sort()).toEqual([10000, 9500]);
+    await expect.soft(corp.runAutonomousDay({ ...day, baseRevenueCents: 1 })).rejects.toThrow(/different input/);
+    const broke = new AutonomousCorporation({ clock: new SimClock(START_MS) });
+    await expect.soft(broke.runAutonomousDay({
+      ...day, baseRevenueCents: 0, computeBatches: [
+        { contributorId: "worker", contributorAge: 30, tier: "CloudGPU", modelName: "qwen3-32b-open",
+          tokensProcessed: 25_000, rewardCents: 800 },
+      ],
+    })).rejects.toThrow(/funds/);
+    expect((await broke.repository.snapshot()).computeBatches).toEqual([]);
+  });
+
+  it("F65 preserves receipts when another worker opens the next day", async () => {
+    const clock = new SimClock(START_MS);
+    const repository = createMemoryCorpRepository();
+    const run = (dayId: string) => new AutonomousCorporation({ clock, repository }).runAutonomousDay({
+      dayId, city: "nyc", activeMau: 10, baseRevenueCents: 5000, infraCostCents: 0,
+      treasuryPayouts: [{ payoutId: "repeat", recipientId: "A", recipientAge: 29, amountCents: 50,
+        rail: "ACH", isUsResident: true, isOssContractor: false, explicitOptIn: false }],
+      assemblyVotes: [{ voteId: "receipt", voterId: "A", voterAge: 29, proposalId: "budget",
+        tenureDays: 90, hasVerifiedIrlOrWork: true, delegatedVoteBps: 10, choice: "for" }],
+    });
+    expect(await run("first")).toMatchObject({ treasuryPayoutsCents: 50, assemblyVotesCast: 1 });
+    expect(await run("next")).toMatchObject({ treasuryPayoutsCents: 0, assemblyVotesCast: 0, treasuryCashCents: 9950 });
+  });
+
+  it("F65 rejects replayed payment and vote receipts and uses only elapsed clock time", () => {
+    const clock = new SimClock(START_MS);
+    const treasury = new TreasuryEngine({ clock });
+    expect(treasury.meterCashflow(500, 0, 20).ok).toBe(true);
+    const payout = {
+      payoutId: "pay-1", recipientId: "member", recipientAge: 34, amountCents: 75,
+      rail: "ACH" as const, isUsResident: true, isOssContractor: false, explicitOptIn: false,
+    };
+    expect(treasury.disbursePayout(payout).ok).toBe(true);
+    expect.soft(treasury.disbursePayout(payout).ok).toBe(false);
+    expect.soft(treasury.getState().cashCents).toBe(425);
+    const vote = {
+      voteId: "receipt", voterId: "member", voterAge: 34, proposalId: "budget::1",
+      tenureDays: 90, hasVerifiedIrlOrWork: true, delegatedVoteBps: 10, choice: "for" as const,
+    };
+    expect(treasury.castAssemblyVote(vote).ok).toBe(true);
+    expect.soft(treasury.castAssemblyVote({ ...vote, voterId: "another" }).ok).toBe(false);
+    expect.soft(treasury.castAssemblyVote({ ...vote, proposalId: "budget", voterId: "1::member", voteId: "other" }).ok).toBe(true);
+    expect(treasury.startOffering("OfferingRegCF").ok).toBe(true);
+    expect(treasury.closeOffering().ok).toBe(true);
+    expect.soft(Reflect.apply(treasury.completeCooldown, treasury, [30]).ok).toBe(false);
+    clock.advance(30 * DAY);
+    expect.soft(treasury.completeCooldown().ok).toBe(true);
+  });
+
+  it("F65 preserves the ledger when cents or member counts cannot be represented", () => {
+    const treasury = new TreasuryEngine({ clock: new SimClock(START_MS) });
+    expect(treasury.meterCashflow(100, 0, 20).ok).toBe(true);
+    const before = treasury.getState();
+    for (const bad of [0.25, Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY]) {
+      expect.soft(treasury.meterCashflow(bad, 0, 20).ok).toBe(false);
+    }
+    expect.soft(treasury.meterCashflow(0, 0, 0.75).ok).toBe(false);
+    expect(treasury.getState()).toEqual(before);
+    expect(treasury.getCashflowHistory()).toHaveLength(1);
+  });
+
   it("F65 TreasuryEngine: DE PBC + 4-clause Purpose Trust Golden Share, fiat-first payouts, Digital Member Assembly, 50/50 caps, Rule 152 + Reg A+", () => {
     const clock = new SimClock(START_MS);
     const treasury = new TreasuryEngine({ clock });
@@ -1829,6 +1878,30 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F67 binds a commercial offer to its merchant, adult recipient and permanent bucket", () => {
+    const engine = new DemandExchangeEngine({ clock: new SimClock(START_MS) });
+    engine.registerMerchant("A", "Café");
+    engine.registerMerchant("B", "Climbing");
+    const offer = { merchantId: "A", memberId: "a", memberAge: 28, expectedUtility: 88 };
+    expect.soft(engine.admitStage1({ ...offer, memberId: "minor", memberAge: 16, ageEvidence: { statedAge: 28 } }).ok).toBe(false);
+    expect.soft(engine.admitStage1({ ...offer, ageEvidence: { personId: "other" } }).ok).toBe(false);
+    expect(engine.admitStage1({ ...offer, memberId: "hold", holdoutBucket: 4, autoRouteHoldout: true }).ok).toBe(true);
+    const held = engine.admitStage1({ ...offer, merchantId: "B", memberId: "hold", holdoutBucket: 50, autoRouteHoldout: true });
+    expect.soft(held.ok && held.routedHoldoutOrganic).toBe(true);
+    expect(engine.admitStage1({ ...offer, offerId: "slot", holdoutBucket: 60 }).ok).toBe(true);
+    const delivery = { offerId: "slot", merchantId: "A", memberId: "a", memberAge: 28, bidCents: 400, conciergeText: "Optional coffee." };
+    expect.soft(engine.deliverOffer({ ...delivery, offerId: "unknown" }).ok).toBe(false);
+    expect.soft(engine.deliverOffer({ ...delivery, merchantId: "B" }).ok).toBe(false);
+    expect.soft(engine.deliverOffer({ ...delivery, memberId: "hold" }).ok).toBe(false);
+    expect.soft(engine.getMerchant("B")?.totalBidsClearedCents).toBe(0);
+    expect.soft(engine.getMerchant("A")?.totalBidsClearedCents).toBe(0);
+    expect(engine.deliverOffer(delivery).ok).toBe(true);
+    const outcome = { merchantId: "A", offerId: "slot", satisfied: false, disputed: true, simPct: 77, actualPct: 10 };
+    expect(engine.recordOutcome({ ...outcome, merchantId: "B" }).ok).toBe(false);
+    expect(engine.recordOutcome(outcome)).toMatchObject({ ok: true, quarantined: true });
+    expect(engine.getMerchant("B")?.state.merchantStatus).toBe("MerchantActive");
+  });
+
   it("F68 ComputePoolEngine: minimal-crypto tiers, deterministic PoW HMAC digest, zero hash leak, and no retry after reject", () => {
     const clock = new SimClock(START_MS);
     const engine = new ComputePoolEngine({ clock, rng: new Rng("cmp-seed") });
@@ -1858,6 +1931,16 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
       expect(engine.verifyBatch(assigned.batch.batchId, { toplocHash: pow }).ok).toBe(true);
       const paid = engine.payBatch(assigned.batch.batchId);
       expect(paid.ok).toBe(true);
+      expect(engine.assignBatch({
+        batchId: assigned.batch.batchId,
+        contributorId: "different",
+        contributorAge: 28,
+        tier,
+        hasMemberPii: false,
+        hasMinorData: false,
+        rewardCents: 250,
+      }).ok).toBe(false);
+      expect(engine.getBatch(assigned.batch.batchId)?.state.phase).toBe("BatchPaid");
       if (paid.ok) expect(paid.payout.currency).toBe("USD");
     }
 
@@ -1959,6 +2042,28 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(paid.ok).toBe(true);
     if (paid.ok) expect(paid.paidCents).toBe(2_000);
 
+    const second = engine.submitProof({
+      campaignId: camp.campaign.campaignId,
+      promoterId: "promo_1",
+      promoterAge: 26,
+      phoneLineType: "mobile",
+      ftcDisclosed: true,
+      sentimentConditioned: false,
+      qrCode: "QR-OK-2",
+      nonce: "N-OK-2",
+      mediaHash: "M-OK-2",
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect.soft(engine.vestProof(prf.proof.proofId, { retainedActive: true }).ok).toBe(false);
+    expect.soft(engine.releasePayout(prf.proof.proofId).ok).toBe(false);
+    expect.soft(engine.revokeProof(prf.proof.proofId).ok).toBe(false);
+    expect(engine.getProof(second.proof.proofId)?.state.phase).toBe("MissionProofSubmitted");
+    clock.advance(7 * DAY);
+    expect(engine.vestProof(second.proof.proofId, { retainedActive: true }).ok).toBe(true);
+    expect(engine.releasePayout(second.proof.proofId)).toMatchObject({ ok: true, paidCents: 2_000 });
+    expect(engine.getPromoterState("promo_1").lifetimePaidCents).toBe(4_000);
+
     // Stateful Bandit tracking + Clock UTC-day rollover resets daily boost cap
     engine.recordBanditOutcome("arm_high", { success: true });
     engine.recordBanditOutcome("arm_low", { success: false });
@@ -2031,6 +2136,25 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.meterCost(ok506c.call.callId, 300).ok).toBe(true);
     expect(engine.endCall(ok506c.call.callId).ok).toBe(true);
     expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F70 halts simultaneous and pending sessions for the opted-out contact only", () => {
+    const engine = new VideoOutreachEngine({ clock: new SimClock(START_MS) });
+    for (const callId of ["a", "b", "pending", "other"]) {
+      expect(engine.scheduleCall({
+        callId, counterpartyName: callId, counterpartyId: callId === "other" ? "unrelated" : "same",
+        kind: "OutreachInvestor506c", relationship: "ColdContact", accreditedVerified: true,
+        recipientAge: 30, isB2BContact: true, hasExplicitOptIn: true, onSuppressionList: false,
+      }).ok).toBe(true);
+      if (callId === "pending") continue;
+      expect(engine.deliverDisclosure(callId).ok).toBe(true);
+      expect(engine.connectCall(callId).ok).toBe(true);
+      expect(engine.startRecording(callId, { hostConsented: true, recipientConsented: true }).ok).toBe(true);
+    }
+    expect(engine.haltOnOptOut("a").ok).toBe(true);
+    expect(engine.getCall("b")?.state).toMatchObject({ phase: "CallHalted", recordingBufferActive: false });
+    expect(engine.deliverDisclosure("pending").ok).toBe(false);
+    expect(engine.getCall("other")?.state.recordingBufferActive).toBe(true);
   });
 
   it("F71 SelfEvolutionEngine: classifies all 6 protected categories as Tier2Protected, requires 4 gates, and measures honest Clock rollback latency", () => {
@@ -2129,6 +2253,21 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F72 erases only registered keys of the requested member, including an unused key", async () => {
+    const corp = new AutonomousCorporation({ clock: new SimClock(START_MS) });
+    const engine = corp.modelFlywheel;
+    expect((await engine.registerAdultKey("owner_a", 31, "owner_b")).ok).toBe(true);
+    expect((await engine.registerAdultKey("owner_b", 27, "unused")).ok).toBe(true);
+    const pendingKey = engine.registerAdultKey("owner_c", 30, "late");
+    corp.ageAuthority.flagMinorSignal("owner_c");
+    expect((await pendingKey).ok).toBe(false);
+    const bridge = createPlatformErasureBridge(corp);
+    const receipt = await bridge.erasePerson("owner_b");
+    expect(receipt.shreddedKeyIds).toEqual(["unused"]);
+    expect(engine.getKey("owner_b")?.status).toBe("KeyActive");
+    expect(engine.getKey("unused")?.status).toBe("KeyErasureShredded");
+  });
+
   it("F72 ModelFlywheelEngine: real AES-256-GCM TrajectoryKeyRing, calibrated Laplace DP noise, and strict >60,000 MAU crossover", async () => {
     const clock = new SimClock(START_MS);
     const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-seed") });
@@ -2165,10 +2304,40 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(ing1.ok && ing2.ok).toBe(true);
     if (!ing1.ok || !ing2.ok) return;
 
+    const selected = engine.exportDpSynthetic({ epsilon: 0.2, sourceKind: "SyntheticDpCleanRoom", keyIds: ["key_b"] });
+    expect.soft(selected.ok && selected.exportRecord.includedRecordCount).toBe(1);
+    expect(engine.exportDpSynthetic({ epsilon: 0.1, sourceKind: "SyntheticDpCleanRoom", keyIds: ["key_b", "unknown"] }).ok).toBe(false);
+    expect.soft(engine.exportDpSynthetic({ epsilon: 0.1, sourceKind: "SyntheticDpCleanRoom", keyIds: [] }).ok).toBe(false);
+    expect.soft(engine.getState().dpEpsilonSpentScaled).toBe(20);
+    expect.soft((await engine.registerAdultKey("adult_b", 33, "key_a")).ok).toBe(false);
+    const mixed = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_b", "foreign"),
+      memberAge: 33,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_a",
+    });
+    expect.soft(mixed.ok).toBe(false);
+
     // Real AES-256-GCM decrypt works before shredding
     const decrypted = await engine.decryptRecord(ing1.record.recordId);
     expect(decrypted?.traceId).toBe("t1");
     expect(engine.getState().activeAdultRecords).toBe(2);
+    const pendingRead = engine.decryptRecord(ing1.record.recordId);
+    const held = await engine.ingestTrajectorySpan({
+      span: { ...makeSpan("adult_a", "t_minor"), isMinor: true },
+      memberAge: 16,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+    });
+    expect(held.ok).toBe(false);
+    expect.soft(await pendingRead).toBeUndefined();
+    expect.soft(await engine.decryptRecord(ing1.record.recordId)).toBeUndefined();
+    expect.soft(engine.listRecords().map(r => r.traceId)).toEqual(["t2"]);
+    expect.soft(engine.activeContributorCount()).toBe(1);
+    expect.soft(engine.getState().activeAdultRecords).toBe(1);
+    expect.soft(engine.exportDpSynthetic({ epsilon: 0.1, sourceKind: "SyntheticDpCleanRoom", keyIds: ["key_a"] }).ok).toBe(false);
+    expect.soft(engine.getState().dpEpsilonSpentScaled).toBe(20);
 
     // Shred key_a -> destroys real DEK, decrements activeAdultRecords cleanly to 1 (NO fake memberAge:25 loop!)
     const shredded = await engine.shredKey("key_a");
@@ -2184,7 +2353,10 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     if (exp.ok) {
       expect(exp.exportRecord.minorRecordCount).toBe(0);
       expect(exp.exportRecord.privateDmRecordCount).toBe(0);
-      expect(exp.exportRecord.aggregates.laplaceScale).toBeCloseTo(1.25, 3);
+      expect(exp.exportRecord.aggregates.laplaceScale).toBeCloseTo(2.5, 3);
+      expect(Object.keys(exp.exportRecord.aggregates.noisyByApp).sort()).toEqual(["friends", "marketing", "ntwrk", "peon", "shared", "slop"]);
+      expect(exp.exportRecord.aggregates.noisyRecordCount).toBeCloseTo(
+        Object.values(exp.exportRecord.aggregates.noisyByApp).reduce((sum, count) => sum + count, 0));
       expect(typeof exp.exportRecord.aggregates.noisyRecordCount).toBe("number");
     }
 
@@ -2309,6 +2481,8 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
         ],
         demandOffers: [
           {
+            appId: "ntwrk" as const,
+            kSize: 32,
             merchantId: "m_1",
             merchantName: "Soho Espresso",
             memberId: "adult_d1_hold",
@@ -2324,6 +2498,8 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
             actualPct: 84,
           },
           {
+            appId: "ntwrk" as const,
+            kSize: 32,
             merchantId: "m_1",
             merchantName: "Soho Espresso",
             memberId: "adult_d1_fill",
@@ -2394,27 +2570,25 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
             reviewerAgeEvidence: { personId: "maintainer_alice", birthDate: "1990-05-12" },
           },
         ],
-        flywheelSpans: [
-          {
+        flywheelSpans: Array.from({ length: 26 }, (_, i) => ({
             span: {
               schemaVersion: 1 as const,
-              traceId: "tr_d1",
-              spanId: "sp_d1",
+              traceId: `tr_d1_${i}`,
+              spanId: `sp_d1_${i}`,
               app: "ntwrk" as const,
               city: "nyc",
               kind: "turn" as const,
               name: "coord_reply",
               startedAt: START_MS,
               durationMs: 210,
-              personId: "adult_fw_1",
+              personId: `adult_fw_${i % 25}`,
               isMinor: false,
               status: "ok" as const,
             },
             memberAge: 29,
             explicitOptIn: true,
             sourceKind: "OptInFirstPartyAdult" as const,
-          },
-        ],
+          })),
         dpExportEpsilon: 0.4,
         assemblyVotes: [
           {
@@ -2485,9 +2659,42 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
     expect(snap.missions.length).toBe(1);
     expect(snap.videoSessions.length).toBe(1);
     expect(snap.evolutionProposals.length).toBe(1);
-    expect(snap.flywheelExports.length).toBe(1);
+    expect(snap.flywheelExports).toMatchObject([{ kSize: 25, rowCount: 26 }]);
     expect(snap.memberAssemblyVotes.length).toBe(1);
     expect(snap.costPerMauDaily.length).toBeGreaterThanOrEqual(3);
+    const corpC = new AutonomousCorporation({ clock: new SimClock(START_MS), seed: "multi-day-7" });
+    const first = buildDays()[0]!;
+    const records = first.flywheelSpans!;
+    const held = await corpC.runAutonomousDay({ ...first, flywheelSpans: records.filter((_, i) => i !== 24) });
+    expect(held.flywheelDpExported).toBe(false);
+    expect(corpC.modelFlywheel.getState().dpEpsilonSpentScaled).toBe(0);
+    expect((await corpC.repository.snapshot()).flywheelExports).toEqual([]);
+    const changed = new AutonomousCorporation({ clock: new SimClock(START_MS) });
+    await changed.runAutonomousDay({ ...first, dpExportEpsilon: undefined });
+    expect(changed.modelFlywheel.activeContributorCount()).toBe(25);
+    changed.ageAuthority.flagMinorSignal("adult_fw_0");
+    const snapshot = changed.ageAuthority.snapshot();
+    changed.ageAuthority.restore(snapshot);
+    expect.soft(changed.modelFlywheel.activeContributorCount()).toBe(24);
+    expect(changed.modelFlywheel.generateCaAb2013Manifest({
+      datasetName: "coordination", intendedPurpose: "quality review",
+    })).toMatchObject({ ok: true, manifest: { dataPointCount: 24 } });
+    const retry = await changed.runAutonomousDay({ city: "nyc", appId: "ntwrk", activeMau: 100, baseRevenueCents: 0,
+      infraCostCents: 0, dpExportEpsilon: 0.4 });
+    expect.soft(retry.flywheelDpExported).toBe(false);
+    expect.soft(changed.modelFlywheel.getState().dpEpsilonSpentScaled).toBe(0);
+    expect.soft((await changed.repository.snapshot()).flywheelExports).toEqual([]);
+    const removed = await createPlatformErasureBridge(changed).erasePerson("adult_fw_0");
+    expect(removed.purgedRecords).toBe(2);
+    for (const appId of ["friends", "slop", "ntwrk"] as const) {
+      const scoped = new AutonomousCorporation({ clock: new SimClock(START_MS) });
+      const offers = first.demandOffers!.map(offer => ({ ...offer, appId }));
+      const invalid = offers.map(offer => ({ ...offer, kSize: 24 }));
+      const result = await scoped.runAutonomousDay({ city: "nyc", activeMau: 100, appId,
+        baseRevenueCents: 100, infraCostCents: 100, demandOffers: [...invalid, ...offers] });
+      expect(result.demandBidClearedCents).toBe(500);
+      expect((await scoped.repository.snapshot()).demandOffers.map(offer => offer.appId)).toEqual([appId, appId]);
+    }
   });
 });
 

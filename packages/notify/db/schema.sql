@@ -38,6 +38,20 @@ create table if not exists notify.deliveries (
 );
 -- Evidence for an immutable assistant-link body. Legacy rows and plain thread digests have none.
 alter table notify.deliveries add column if not exists assistant_link jsonb;
+do $$
+begin
+  if not exists (
+    select from pg_attribute where attrelid = 'notify.deliveries'::regclass
+      and attname = 'queue_state' and not attisdropped
+  ) then
+    alter table notify.deliveries add column if not exists queue_state text check (queue_state in ('queued','unsent'));
+    if to_regclass('platform.outbound') is not null then
+      update notify.deliveries d set queue_state = 'queued'
+      from platform.outbound o where o.id = d.delivery_id and d.outcome is null;
+    end if;
+  end if;
+end $$;
+create index if not exists deliveries_queue_idx on notify.deliveries (delivery_id) where queue_state = 'queued';
 create index if not exists deliveries_cap_idx on notify.deliveries (person_id, sent_at) where counts_toward_cap;
 create index if not exists deliveries_pending_idx on notify.deliveries (sent_at) where outcome is null;
 

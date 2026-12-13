@@ -10,7 +10,7 @@ import { dropDb, emptyDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const T = 120_000;
 const urls: string[] = [];
-afterAll(async () => { for (const u of urls) await dropDb(u); });
+afterAll(async () => { await Promise.all(urls.map(dropDb)); });
 
 const member = (sql: SQL, app: string, id: string) =>
   sql`insert into network.members (id, app_id, name, home_city, account_status) values (${id}, ${app}, ${id}, 'nyc', 'active')`;

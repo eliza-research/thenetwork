@@ -68,6 +68,7 @@ export class LLMError extends Error {
 
 /** What `onResponse` receives for every HTTP attempt (including retries and failures). Never contains the API key. */
 export interface ResponseInfo {
+  reservationId?: string;
   model: string;
   /** Endpoint that served this attempt (shows when the Surplus -> OpenAI fallback was used). */
   baseUrl: string;
@@ -123,9 +124,11 @@ export class LLMBudget {
     const { maxCostMicro, maxRequests } = this.limits;
     return (maxCostMicro !== undefined && this.spentMicro >= maxCostMicro) || (maxRequests !== undefined && this.requests >= maxRequests);
   }
-  /** Throws LLMError "budget" when spent; otherwise counts one request. */
-  take(host = "llm"): void {
+  assertAvailable(host: string): void {
     if (this.exhausted) throw new LLMError("budget", `${host} LLM budget spent (${Math.round(this.spentMicro)} micro-USD, ${this.requests} requests)`, { host });
+  }
+  take(host = "llm"): void {
+    this.assertAvailable(host);
     this.requests++;
   }
   charge(costMicro: number, costKnown = true): void {
@@ -181,6 +184,7 @@ export interface ClientOptions {
   fallback?: boolean;
   /** Shared spend limit; once spent, no further HTTP attempt is made by any client holding it. */
   budget?: LLMBudget;
+  reserveAttempt?: (host: string) => Promise<{ id: string; charge(micros: number): Promise<void> }>;
   /** Max retries for 408 / 429 / 5xx / network errors / timeouts / bad bodies on the last endpoint (default 4, or LLM_MAX_RETRIES). */
   maxRetries?: number;
   /** First backoff delay in ms (default 1000); doubles per retry, capped at 30 s, with jitter. */
@@ -224,17 +228,23 @@ export function normalizeModelId(model: string): string {
 }
 export const priceFor = (model: unknown) => (typeof model === "string" ? OPENAI_PRICES[normalizeModelId(model)] : undefined);
 
-/**
- * Usage + cost from an OpenAI-compatible response body (provider-reported cost, else OPENAI_PRICES
- * for the response's model, else for `requestedModel`). `costKnown` is false when tokens were used
- * but no price was found.
- */
+function tokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validCost(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 export function usageOf(data: any, requestedModel?: string): Pick<ResponseInfo, "usage" | "costMicro" | "costKnown" | "finishReason"> {
   const u = data?.usage ?? {};
-  const promptTokens = u.prompt_tokens ?? 0, completionTokens = u.completion_tokens ?? 0;
-  const reported = u.buyer_cost_micro ?? (typeof u.cost === "number" ? u.cost * 1e6 : undefined);
+  const promptTokens = tokenCount(u.prompt_tokens) ? u.prompt_tokens : 0;
+  const completionTokens = tokenCount(u.completion_tokens) ? u.completion_tokens : 0;
+  const reported = validCost(u.buyer_cost_micro) ? u.buyer_cost_micro : validCost(u.cost) ? u.cost * 1e6 : undefined;
   const p = priceFor(data?.model) ?? priceFor(requestedModel);
-  const cached = u.prompt_tokens_details?.cached_tokens ?? 0, writes = u.prompt_tokens_details?.cache_write_tokens ?? 0;
+  const cachedRaw = u.prompt_tokens_details?.cached_tokens ?? 0, writesRaw = u.prompt_tokens_details?.cache_write_tokens ?? 0;
+  const cached = tokenCount(cachedRaw) ? cachedRaw : 0, writes = tokenCount(writesRaw) ? writesRaw : 0;
+  const usageKnown = tokenCount(u.prompt_tokens) && tokenCount(u.completion_tokens) && tokenCount(cachedRaw) && tokenCount(writesRaw);
   const priced = p ? Math.max(0, promptTokens - cached - writes) * p.input + cached * p.cachedInput + writes * p.cacheWrite + completionTokens * p.output : 0;
   const usage: ResponseInfo["usage"] = {
     promptTokens,
@@ -246,8 +256,8 @@ export function usageOf(data: any, requestedModel?: string): Pick<ResponseInfo, 
   Object.defineProperty(usage, "cachedTokens", { value: cached, enumerable: false, configurable: true });
   return {
     usage,
-    costMicro: Number(reported ?? priced) || 0,
-    costKnown: reported !== undefined || p !== undefined || (promptTokens === 0 && completionTokens === 0),
+    costMicro: validCost(reported) ? reported : priced,
+    costKnown: validCost(reported) || (usageKnown && (p !== undefined || (promptTokens === 0 && completionTokens === 0))),
     finishReason: data?.choices?.[0]?.finish_reason,
   };
 }
@@ -457,7 +467,11 @@ async function chatCompletions(
     const host = hosts[e]!;
     if (signal?.aborted) throw new LLMError("aborted", `${host} call aborted by caller`, { host, retries });
     if (remaining() <= 0) throw deadlineError(host, "no time left");
+    if (hooks.reserveAttempt) hooks.budget?.assertAvailable(host);
+    const reservation = hooks.reserveAttempt ? await hooks.reserveAttempt(host) : undefined;
+    if (reservation && signal?.aborted) throw new LLMError("aborted", `${host} call aborted by caller`, { host, retries });
     hooks.budget?.take(host);
+    if (reservation && remaining() <= 0) throw deadlineError(host, "no time left after budget admission");
     const body = { model, messages, ...bodyFor(opts), ...(hooks.seed !== undefined ? { seed: hooks.seed } : {}), ...(hooks.extraBody ?? {}) };
     // Retryable failure: try the next endpoint, else back off on the last one, else give up.
     const retry = async (code: LLMErrorCode, why: string, status?: number, retryAfterMs?: number, errorBody?: string) => {
@@ -480,7 +494,7 @@ async function chatCompletions(
     const signals = [...(Number.isFinite(perRequest) ? [AbortSignal.timeout(Math.max(1, Math.ceil(perRequest)))] : []), ...(signal ? [signal] : [])];
     const t0 = performance.now();
     const failed = (status: number, error: string, extra: Partial<ResponseInfo> = {}) =>
-      emit({ model, baseUrl, status, ok: false, latencyMs: performance.now() - t0, attempt, regrows, request: body, ...usageOf(undefined), ...(fallback ? { fallback } : {}), error, ...extra });
+      emit({ model, baseUrl, ...(reservation ? { reservationId: reservation.id } : {}), status, ok: false, latencyMs: performance.now() - t0, attempt, regrows, request: body, ...usageOf(undefined), ...(fallback ? { fallback } : {}), error, ...extra });
     let res: Response, text: string;
     try {
       res = await doFetch(`${baseUrl}/chat/completions`, {
@@ -524,8 +538,9 @@ async function chatCompletions(
     }
     const u = usageOf(data, model);
     hooks.budget?.charge(u.costMicro, u.costKnown);
-    if (!u.costKnown) warnOnce(`unpriced:${data.model ?? model}`, `[llm] no price for model ${data.model ?? model}: its cost is recorded as 0`);
-    emit({ model, baseUrl, status: res.status, ok: true, latencyMs: performance.now() - t0, attempt, regrows, request: body, data, ...u, ...(fallback ? { fallback } : {}), headers: res.headers });
+    if (!u.costKnown) warnOnce(`unpriced:${data.model ?? model}`, `[llm] missing price or invalid token usage for ${data.model ?? model}. The response cost is unknown`);
+    emit({ model, baseUrl, ...(reservation ? { reservationId: reservation.id } : {}), status: res.status, ok: true, latencyMs: performance.now() - t0, attempt, regrows, request: body, data, ...u, ...(fallback ? { fallback } : {}), headers: res.headers });
+    if (reservation && u.costKnown) await reservation.charge(u.costMicro);
     const choice = data.choices[0];
     const content = String(choice?.message?.content ?? "").trim();
     const truncated = choice?.finish_reason === "length";
@@ -1041,6 +1056,16 @@ export function defaultLLM(hooks: ClientOptions = {}): LLM {
 
 export const judgeModelOf = (env: Record<string, string | undefined>): string => nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);
 
+export function reviewJudgeRoute(env: Record<string, string | undefined>, rubric: "adult" | "minor") {
+  const configured = parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER);
+  const selected = rubric === "minor" && !isFrontierProvider(configured) ? DEFAULT_PROVIDER : configured;
+  const provider = selected === "surplus" && !env.SURPLUS_API_KEY?.trim() && env.OPENAI_API_KEY?.trim() ? "openai" : selected;
+  const requested = judgeModelOf(env);
+  const model = rubric === "minor" && !isFrontierReviewModel(requested) ? DEFAULT_MODEL : requested;
+  const endpoints = endpointsFor(provider, env);
+  return { provider, model, available: endpoints.length > 0, fallback: endpoints.length > 1 ? "openai" as const : undefined };
+}
+
 /** Judge LLM per .env (JUDGE_PROVIDER / JUDGE_MODEL), default Surplus gpt-6-luna. */
 export function judgeLLM(hooks: ClientOptions = {}): LLM {
   const env = hooks.env ?? process.env;
@@ -1052,10 +1077,7 @@ export function judgeLLM(hooks: ClientOptions = {}): LLM {
  * Never uses `self_hosted` or a non-frontier model even if `JUDGE_PROVIDER` / `JUDGE_MODEL` is overridden.
  */
 export function frontierJudgeLLM(hooks: ClientOptions = {}, env: Record<string, string | undefined> = process.env): LLM {
-  const configuredProvider = parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER);
-  const provider: Provider = isFrontierProvider(configuredProvider) ? configuredProvider : DEFAULT_PROVIDER;
-  const configuredModel = judgeModelOf(env);
-  const model = isFrontierReviewModel(configuredModel) ? configuredModel : DEFAULT_MODEL;
+  const { provider, model } = reviewJudgeRoute(env, "minor");
   const [first, ...fallbacks] = endpointsFor(provider, env);
   if (!first) {
     throw new Error("SURPLUS_API_KEY or OPENAI_API_KEY missing for frontier minor-safety review judge");

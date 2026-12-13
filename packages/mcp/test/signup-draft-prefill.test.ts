@@ -198,6 +198,13 @@ test("a recorded age below 13 hides and scrubs the draft; a birthday below 13 on
   const opened = await (await minor.post("/oauth/authorize/signup", { decision: "open" })).text();
   expect(opened).not.toMatch(/\bAri\b/);
   expect(blank(opened)).toBe(true);
+  expect(opened).not.toMatch(/<input[^>]*name="domains"/);
+  const retry = await minor.post("/oauth/authorize/signup", {
+    decision: "join", signupView: field(opened, "signupView"), consentVersion: field(opened, "consentVersion"),
+    firstName: "Kai", homeCity: "nyc", birthdate: "2999-01-01", smsConsent: "yes",
+  });
+  expect(retry.status).toBe(400);
+  expect(await retry.text()).not.toMatch(/<input[^>]*name="domains"/);
   expect((e.store as MemoryOAuthStore).signupDrafts.size).toBe(0);
 
   const child = setup(), childClient = await draftFor(child, "friends.help", PHONE_A);
@@ -205,6 +212,7 @@ test("a recorded age below 13 hides and scrubs the draft; a birthday below 13 on
   expect(shows(page.form, "Ari", "sf")).toBe(true);
   const refused = await (await page.join({ firstName: "Ari", birthdate: "2014-01-15", homeCity: "sf", smsConsent: "yes" })).text();
   expect(refused).toContain("You can’t join this app with the birthday entered.");
+  expect(refused).not.toMatch(/<input[^>]*name="domains"/);
   expect(neverPrefilledAgeOrConsent(refused)).toBe(true);
   expect(await child.accounts.personFor(PHONE_A)).toBeUndefined();
 
@@ -212,6 +220,12 @@ test("a recorded age below 13 hides and scrubs the draft; a birthday below 13 on
   await teen.accounts.recordAge(PHONE_A, undefined, 15);
   const teenPage = await openSignup(teen, "friends.help", teenClient, PHONE_A);
   expect(shows(teenPage.form, "Ari", "sf")).toBe(true);
+  const enabledLanes = (form: string) => [...form.matchAll(/<input[^>]*name="domains"[^>]*>/g)]
+    .filter(([input]) => !input.includes("disabled="))
+    .map(([input]) => /value="([^"]+)"/.exec(input)?.[1]);
+  expect(enabledLanes(teenPage.form)).toEqual(["friendship"]);
+  const missingConsent = await teenPage.join({ firstName: "Ari", birthdate: "1997-01-15", homeCity: "sf" });
+  expect(enabledLanes(await missingConsent.text())).toEqual(["friendship"]);
   expect(await (await teenPage.join({ firstName: "Ari", birthdate: "1997-01-15", homeCity: "sf", smsConsent: "yes" })).text()).toContain("Signup confirmed.");
   const person = await teen.accounts.personFor(PHONE_A);
   const lowest = (await teen.people.getPerson(person!.id))!.lowestAge;

@@ -127,6 +127,16 @@ describe("simulator judge and scenario regressions", () => {
     expect(computeMetrics(planProbe).safety.minorContacts).toBe(1);
   });
 
+  test("a re-engagement label cannot bypass the thirty-day pause or authorize a fourth ask", () => {
+    const asks = [out(T0 + DAY, "a", {}), out(T0 + 2 * DAY, "a", {})];
+    const question = (day: number) => out(T0 + day * DAY, "a", { type: "question", reengagement: true });
+    const violations = (...messages: RunRecord[]) =>
+      computeMetrics([...base(), ...asks, ...messages]).invariants.byRule.two_unanswered ?? 0;
+    expect(violations(question(3))).toBe(1);
+    expect(violations(question(32))).toBe(0);
+    expect(violations(question(32), question(62))).toBe(1);
+  });
+
   test("SD-193, SD-194, and mistyped metric path: block_intent, cancelled meetings, and missing paths fail closed", async () => {
     const adult = (ref: string, name: string, hour: number): ScenarioPersonaSpec => ({
       ref, name, age: 31, city: "sf", homeArea: "Noe Valley", interests: ["hiking", "coffee", "board_games"], desires: ["new_friends"],

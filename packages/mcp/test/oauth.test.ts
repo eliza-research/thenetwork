@@ -1300,7 +1300,7 @@ describe("QSM regression fixes", () => {
     }
   });
 
-  test("SIGNUP_LANE_AGE_SCRIPT enforces UTC-12 birthday boundaries for 17->18 and leaves <13 submittable", () => {
+  test("SIGNUP_LANE_AGE_SCRIPT enforces UTC-12 birthday boundaries for 17->18 and disables all lanes below 13", () => {
     const listeners = new Map<string, Array<() => void>>();
     const birthInput = {
       value: "",
@@ -1379,11 +1379,24 @@ describe("QSM regression fixes", () => {
       expect(adultTags.business!.hidden).toBe(true);
 
       nowSpy.mockReturnValue(Date.UTC(2026, 4, 10, 6, 0, 0));
-      birthInput.value = "2014-05-10";
+      birthInput.value = "2999-01-01";
       birthInput.dispatch("input");
-      expect(dating.disabled).toBe(false);
-      expect(business.disabled).toBe(false);
+      expect(friendship.checked).toBe(true);
+      expect(friendship.disabled).toBe(false);
+
+      birthInput.value = "2013-05-10";
+      birthInput.dispatch("input");
+      expect(dating.disabled).toBe(true);
+      expect(business.disabled).toBe(true);
+      expect(friendship.disabled).toBe(true);
       expect(note.hidden).toBe(true);
+
+      nowSpy.mockReturnValue(Date.UTC(2026, 4, 10, 12, 0, 0));
+      birthInput.dispatch("change");
+      expect(friendship.disabled).toBe(false);
+      expect(dating.disabled).toBe(true);
+      expect(business.disabled).toBe(true);
+      expect(note.hidden).toBe(false);
     } finally {
       nowSpy.mockRestore();
     }

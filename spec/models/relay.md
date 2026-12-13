@@ -32,9 +32,7 @@ Imported from `quint/relay.qnt` at `30d950e`. See [model index](README.md) for s
 
 The model agrees with `RelayDesk` (`packages/network/src/relay.ts`), the relay host of `ConsentNetwork` (`relayHost`), `relayItemAsync` (`packages/engine/src/relay.ts`), `relayAdmission` (`packages/network/service/runtime.ts`) and the relay endpoint. `stepRelay` of the generated item lifecycle gives `Blocked` or `ReadyToSend`, as `apply` does. The number swap: `RelayDesk.swap` decides both shares, applies the other member's share first and the member's own share only when the first one was not refused; `relayAdmission` refuses a swap question after its consent window (`relayConsentStale`, `relay:ask_expired`; `askInsideWindow`, `askLateTest`), and `cancelSwaps` marks the passed shares of both directions `consent:withdrawn`, which `relayRecordMayDispatch` refuses (`withdrawSwaps`, `withdrawAfterSwapTest`).
 
-Known drift (the model keeps the rule; another area owns the code):
-
-- The review column. `relayAdmission` gives `relayRecordMayDispatch` the value `rec.review === "rejected"` from the `review` column of `network.relay_records` (migration 0087). No record gets a review now, so `queueSend` takes it as false. The read and the column must go with a migration that settles the old rows.
+The current desk issues no review. Model its absent review as the empty string. The final admission check also covers the retained review values from migration 0087. Expiry and rejection are terminal even when an older pass remains in the record.
 
 ```quint
 // quint-check: max-steps=25 max-samples=10000 verify-steps=3
@@ -583,8 +581,8 @@ module relay {
     }
   }
 
-  pure def relayRecordMayDispatch(passed: bool, rejected: bool, withdrawn: bool): bool =
-    passed and not(rejected) and not(withdrawn)
+  pure def relayRecordMayDispatch(passed: bool, review: str, withdrawn: bool): bool =
+    passed and (review == "" or review == "released") and not(withdrawn)
 
   // The outbound queue's final admission and send (runtime.ts relayAdmission).
   action queueSend(key: str): bool = {
@@ -594,7 +592,7 @@ module relay {
     // an item row needs a passed record for this recipient, not withdrawn (runtime.ts, SD-039).
     val recOk = if (s.ask) desk.swaps.exists(sw => sw.iid == s.iid and sw.src == s.src and sw.at <= w.now and w.now - sw.at <= TTL)
       else (queue.records.keys().contains(s.iid) and queue.records.get(s.iid).dst == s.dst
-        and relayRecordMayDispatch(queue.records.get(s.iid).decision == "pass", false, queue.records.get(s.iid).withdrawn))
+        and relayRecordMayDispatch(queue.records.get(s.iid).decision == "pass", "", queue.records.get(s.iid).withdrawn))
     val ok = recOk and pairOkKind(w, s.src, s.dst, textSend(s))
     val c = g.consent.get(s.src)
     // Ground truth, apart from what the admission read: the desk's own last decision for the item (no log cap, no
@@ -851,6 +849,8 @@ module relay {
     desk.verdict.keys().contains(i) implies desk.verdict.get(i).decision != "pass")
 
   val safety = and {
+    not(relayRecordMayDispatch(true, "expired", false)),
+    not(relayRecordMayDispatch(true, "rejected", false)),
     numberMovesOnlyIfBothConsented,
     withdrawnNotSent,
     rowSentImpliesPass,

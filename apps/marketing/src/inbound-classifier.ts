@@ -1,9 +1,10 @@
-import { parseOptOut, parseReply } from "../../../packages/core/src/replies.ts";
+import { clauseRefusalStops, parseReply, readClockBoundedRefusal, stripQuotedInboundText } from "../../../packages/core/src/replies.ts";
 import {
   detectUnderageText,
   matchSocialObjection,
   type SocialObjectionKey,
 } from "./constants.ts";
+import type { BrandAppId } from "./types.ts";
 import { isGlobalOptOutText } from "./policy.ts";
 
 export type InboundChannel =
@@ -31,6 +32,7 @@ export type InboundClassificationKind =
 export type InboundHostileOutcome = "reported" | "unmatched" | "stopped";
 
 export interface InboundMessageInput {
+  readonly appId?: BrandAppId;
   readonly channel: InboundChannel;
   readonly subject?: string | null;
   readonly text?: string | null;
@@ -109,37 +111,6 @@ const SKEPTICAL_OBJECTION_KEYS = new Set<SocialObjectionKey>([
   "is_it_free",
   "how_does_it_work",
 ]);
-
-export function stripQuotedInboundText(rawText: string): string {
-  let cleaned = rawText.replace(/\r\n?/g, "\n");
-  cleaned = cleaned.replace(/\bOn\s+(?:(?!\n\s*\n)[\s\S]){3,320}?\bwrote:[\s\S]*$/i, "");
-  cleaned = cleaned.replace(
-    /(?:^|\n)\s*-{2,}\s*(?:Original Message|Forwarded message)\s*-{2,}[\s\S]*$/i,
-    "",
-  );
-  cleaned = cleaned.replace(
-    /(?:^|\n)\s*_{8,}\s*\n\s*From:\s+[^\n]+\n\s*(?:Sent|Date):\s+[^\n]+[\s\S]*$/i,
-    "",
-  );
-  cleaned = cleaned.replace(
-    /\n\s*From:\s+[^\n]+\n\s*(?:Sent|Date):\s+[^\n]+\n\s*To:\s+[^\n]+(?:\n\s*Cc:\s+[^\n]+)?\n\s*Subject:\s+[^\n]+[\s\S]*$/i,
-    "",
-  );
-  cleaned = cleaned.replace(
-    /(?:^|\n|\s)-{3,}\s*(?:Sent\s+by\b|Unsubscribe\b|Reply\s+STOP\b|Powered\s+by\b)[\s\S]*$/i,
-    "",
-  );
-  cleaned = cleaned.replace(/(?:^|\n)--\s*\n[\s\S]*$/, "");
-  cleaned = cleaned
-    .split("\n")
-    .filter((line) => !/^\s*>/.test(line))
-    .join("\n");
-  cleaned = cleaned.replace(/Sent\s+by\s+[^\n.]{1,80}?\bAI\s+assistant\b[^\n.]*\.?/gi, "");
-  cleaned = cleaned.replace(/Unsubscribe\s+instantly:\s*\S+(?:\s+or\s+reply\s+stop\.?)?/gi, "");
-  cleaned = cleaned.replace(/Reply\s+STOP\s+at\s+any\s+time(?:\s+or\s+unsubscribe:\s*\S+)?\.?/gi, "");
-  cleaned = cleaned.replace(/Reply\s+STOP\s+to\s+opt\s+out\.?/gi, "");
-  return cleaned.replace(/\s+/g, " ").trim();
-}
 
 function normalizedHeaders(
   headers: Readonly<Record<string, string | undefined>> | null | undefined,
@@ -269,6 +240,28 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
     return makeClassification("underage", cleanedText, "underage_disclosure");
   }
 
+  const isSpamComplaintEvent =
+    eventType.includes("complain") || eventType === "spam_complaint";
+  if (isSpamComplaintEvent) {
+    return makeClassification("hard_stop", cleanedText, "spam_complaint", {
+      isHostileReport: true,
+      hostileOutcome: "reported",
+    });
+  }
+
+  const isExplicitStopEvent =
+    eventType.includes("unsubscribe") ||
+    eventType.includes("opt_out") ||
+    eventType === "stop";
+  const isHardStop =
+    (cleanedText.length > 0 && isGlobalOptOutText(cleanedText)) ||
+    (subject.length > 0 && isGlobalOptOutText(subject)) ||
+    clauseRefusalStops(cleanedText, value => HARD_STOP_PHRASE_RE.test(value));
+  const automatic = isOutOfOfficeMessage({ subject, text: cleanedText || rawText, eventType, headers: input.headers });
+  if (isExplicitStopEvent || (isHardStop && !automatic && !BOUNCE_SENDER_RE.test(fromLower))) {
+    return makeClassification("hard_stop", cleanedText, "hard_stop_opt_out");
+  }
+
   const isBounceSender = BOUNCE_SENDER_RE.test(fromLower);
   const isSoftBounceType =
     bounceType === "soft" ||
@@ -338,24 +331,8 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
     return makeClassification("hard_bounce", cleanedText, "hard_bounce");
   }
 
-  if (
-    isOutOfOfficeMessage({
-      subject,
-      text: cleanedText || rawText,
-      eventType,
-      headers: input.headers,
-    })
-  ) {
+  if (automatic) {
     return makeClassification("ooo", cleanedText, "out_of_office");
-  }
-
-  const isSpamComplaintEvent =
-    eventType.includes("complain") || eventType === "spam_complaint";
-  if (isSpamComplaintEvent) {
-    return makeClassification("hard_stop", cleanedText, "spam_complaint", {
-      isHostileReport: true,
-      hostileOutcome: "reported",
-    });
   }
 
   if (
@@ -385,21 +362,6 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
     });
   }
 
-  const isExplicitStopEvent =
-    eventType.includes("unsubscribe") ||
-    eventType.includes("opt_out") ||
-    eventType === "stop";
-  const parsedOptOut = cleanedText ? parseOptOut(cleanedText) : { match: "none" as const };
-  const isHardStop =
-    isExplicitStopEvent ||
-    parsedOptOut.match !== "none" ||
-    (cleanedText.length > 0 && isGlobalOptOutText(cleanedText)) ||
-    (subject.length > 0 && isGlobalOptOutText(subject)) ||
-    HARD_STOP_PHRASE_RE.test(cleanedText);
-  if (isHardStop) {
-    return makeClassification("hard_stop", cleanedText, "hard_stop_opt_out");
-  }
-
   const bareNo = cleanedText.length > 0 && isBareNoText(cleanedText);
   const refusalDecline = cleanedText.length > 0 && isSoftDeclineText(cleanedText);
   if (refusalDecline || bareNo) {
@@ -409,7 +371,13 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
     });
   }
 
-  const objection = cleanedText ? matchSocialObjection(cleanedText) : null;
+  if (readClockBoundedRefusal(cleanedText)) {
+    return makeClassification("neutral", cleanedText, "contact_hours");
+  }
+  const objection = cleanedText ? matchSocialObjection(cleanedText, input.appId) : null;
+  if (objection === "link_declined" || objection === "different_app") {
+    return makeClassification("neutral", cleanedText, objection, { objectionKey: objection });
+  }
   const isStrictSkeptical =
     objection === "are_you_ai" ||
     objection === "is_this_spam_or_scam" ||

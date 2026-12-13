@@ -5,14 +5,18 @@ import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
+import { holdEveryItem, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { seedCity } from "../../../scripts/city-seed.ts";
 import { NetworkService, WORK_EMAIL_WEBHOOK_PATH } from "../service/service.ts";
-import { parseWorkEmailBounceWebhook, videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
+import { issueCalendarInvite } from "../service/calendar-invite.ts";
+import { BlooioAdapter, originalBookingNoticeStale } from "../service/channel.ts";
+import { localBookingStart, rescheduleUpdateKey, type RescheduleDraft } from "../src/rescheduling.ts";
+import type { VideoMeetingUpdateRequest } from "../src/network.ts";
+import { parseWorkEmailWebhookEvent, videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
 import { memberReliabilityMultiplier, recordReliabilityChange } from "../src/member-reliability.ts";
-import { ConsentNetwork } from "../src/network.ts";
+import { approveWorkFixture } from "./work-intro-fixture.ts";
 import { Mini } from "./mini.ts";
 
 const T = 60_000;
@@ -247,13 +251,17 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
 
   test("ScheduledVideo supports reschedule, calendarEventFor, and updating video URL", async () => {
     let createdCount = 0;
+    let refused = false;
+    const updates: VideoMeetingUpdateRequest[] = [];
     const w = new Mini([], {
       app: "peon",
+      stageVideoMeetingUpdate: update => updates.push(update),
       city: "nyc",
       engine: { cities: ["nyc"] },
     });
     const origCtx = (w.net as unknown as { ctx: Record<string, unknown> }).ctx;
     origCtx.createVideoMeeting = (req: { oppId: string; startAt: number }) => {
+      if (refused) return undefined;
       createdCount++;
       return { url: `https://meet.example.com/room-${req.oppId}-${createdCount}` };
     };
@@ -298,26 +306,65 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     }).rescheduleSlotViable(opp, ["c1", "m1"], nextSlot, w.clock.now());
     expect(viable).toBe(true);
 
-    (w.net as unknown as {
-      commitMeetingReschedule(o: typeof opp, draft: {
-        ref: string; revision: number; originalAt: number; proposedAt: number; expiresAt: number;
-        roster: string[]; offered: string[]; accepted: string[];
-      }, now: number): void;
-    }).commitMeetingReschedule(opp, {
-      ref: "vid-resched-1",
-      revision: opp.scheduleRevision ?? 0,
-      originalAt: opp.meetingAt!,
-      proposedAt: nextSlot,
-      expiresAt: nextSlot - 2 * HOUR,
-      roster: ["c1", "m1"],
-      offered: ["c1", "m1"],
-      accepted: ["c1", "m1"],
-    }, w.clock.now());
+    const original = opp.meetingAt!;
+    const move = async (proposedAt = nextSlot) => {
+      await w.say("m1", "Got it.");
+      const offset = w.sent.length;
+      await w.say("c1", `RESCHEDULE ${localBookingStart(opp.meetingAt!)} TO ${localBookingStart(proposedAt)}`);
+      for (const id of ["c1", "m1"]) {
+        const offer = w.sent.slice(offset).find(item => item.to === id && item.body.includes("RESCHEDULE YES"));
+        const vote = /RESCHEDULE YES [a-p]{16}/.exec(offer?.body ?? "")?.[0];
+        expect(vote, JSON.stringify([w.sent.slice(offset), w.log("send_refused")])).toBeDefined();
+        await w.say(id, vote!);
+      }
+    };
 
+    const revisions = () => w.sent.filter(item => item.meta.bookingUpdate?.revision === 1);
+    refused = true;
+    await move();
+    expect.soft(opp.meetingAt).toBe(original);
+    expect.soft(revisions()).toHaveLength(0);
+    expect.soft(w.net.calendarEventFor(oppId, "c1")?.videoUrl).toBe(initialUrl);
+    refused = false;
+    await move();
     expect(opp.meetingAt).toBe(nextSlot);
     expect(opp.workIntro?.videoSlotAt).toBe(nextSlot);
     expect(opp.workIntro?.videoUrl).not.toBe(initialUrl);
     expect(opp.scheduleRevision).toBe(1);
+    expect(revisions().map(item => item.to).sort()).toEqual(["c1", "m1"]);
+    for (const item of revisions()) {
+      expect(item.body).toContain(opp.workIntro!.videoUrl!);
+      expect(item.body).not.toContain(initialUrl);
+      expect(w.net.calendarEventFor(oppId, item.to)?.videoUrl).toBe(opp.workIntro!.videoUrl!);
+    }
+    expect(w.net.calendarEventFor(oppId, "other")).toBeUndefined();
+    expect(w.meetings.filter(item => item.previousAt === original)).toHaveLength(1);
+
+    const followup = opp.workIntro!.followupDueAt;
+    const replay = () => w.net.rescheduleReplyCurrent("m1", rescheduleUpdateKey(oppId, 1, "m1"));
+    expect(replay()).toBe(true);
+    origCtx.createVideoMeeting = undefined;
+    await move(original);
+    expect(updates).toHaveLength(1);
+    expect.soft(replay()).toBe(false);
+    w.clock.advance(DAY);
+    await w.net.tick(w.clock.now());
+    expect(opp.meetingAt).toBe(nextSlot);
+    expect(opp.workIntro!.followupDueAt).toBe(followup);
+    expect(opp.workIntroPendingUpdate).toBeUndefined();
+    expect(opp.workIntro?.videoUrl).toBeUndefined();
+    expect.soft(replay()).toBe(false);
+    expect(w.net.calendarEventFor(oppId, "c1")).toBeUndefined();
+    await move(original);
+    expect(updates).toHaveLength(2);
+    expect(w.net.completeWorkVideoUpdate(updates[0]!, { ok: true, url: "https://meet.example.com/stale" })).toBe(false);
+    expect(w.net.completeWorkVideoUpdate(updates[1]!, { ok: true, url: "https://meet.example.com/new" })).toBe(true);
+    expect(w.net.calendarEventFor(oppId, "c1")?.videoUrl).toBe("https://meet.example.com/new");
+    expect(w.net.calendarEventFor(oppId, "m1")?.startMs).toBe(original);
+    expect(opp.scheduleRevision).toBe(2);
+    expect(replay()).toBe(false);
+    expect(w.net.rescheduleReplyCurrent("m1", rescheduleUpdateKey(oppId, 2, "m1"))).toBe(true);
+    expect(w.sent.some(item => item.body.includes("https://meet.example.com/stale"))).toBe(false);
   });
 
   test("work-comms transports fail closed outside dev for loopback, default video to Daily.co /rooms, omit duplicate cc, and parse bounce webhooks", async () => {
@@ -382,10 +429,11 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     expect(emailPayloads[0]?.to).toEqual(["cand@example.com"]);
     expect(emailPayloads[0]?.cc).toEqual(["mgr@example.com"]);
 
-    expect(parseWorkEmailBounceWebhook({
+    expect(parseWorkEmailWebhookEvent({
       type: "email.bounced",
       data: { tags: [{ name: "opportunity_id", value: "opp-tag-9" }], to: ["Bob@Example.com"], reason: "bounce" },
     })).toEqual({
+      kind: "hard_bounce",
       oppId: "opp-tag-9",
       email: "bob@example.com",
       reason: "bounce",
@@ -474,9 +522,14 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     expect(seen[1]!.url).toBe("http://127.0.0.1:4100/v1/rooms");
   });
 
-  test("approvedBookingLinks returns both workVideoLink and calendarLink for ScheduledVideo reveals", () => {
-    const net = new ConsentNetwork({ app: "peon", city: "nyc", probes: false, workIntroEmailOf: () => undefined });
-    const now = WED_14_NYC;
+  test("approvedBookingLinks returns both workVideoLink and calendarLink for ScheduledVideo reveals", async () => {
+    const w = new Mini([
+      { id: "m1", name: "Chris Lin", age: 30 },
+      { id: "m2", name: "Maya Ross", age: 31 },
+    ], { app: "peon", city: "nyc", probes: false });
+    await w.onboard("m1", "m2");
+    const net = w.net;
+    const now = w.clock.now();
     const slot = now + 24 * HOUR;
     const videoUrl = "https://ntwrk.daily.co/room-abc123";
     const calUrl = "https://peon.biz/cal/abc123.def456.ics";
@@ -504,6 +557,8 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     const links = net.approvedBookingLinks("opp-vid-cal", "m1", body, "msg-1");
     expect(links).toContain(videoUrl);
     expect(links).toContain(calUrl);
+    net.opps.get("opp-vid-cal")!.teenRuleAt = now;
+    expect(net.approvedBookingLinks("opp-vid-cal", "m1", body, "msg-1")).not.toContain(calUrl);
   });
 });
 
@@ -554,7 +609,14 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         text: "anything fun tonight",
         receivedAt: clock.now(),
       };
-      const signed = await signTurn(reqPayload);
+      const tonight = await signTurn(reqPayload);
+      const empty = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", ...tonight }));
+      expect(empty.status).toBe(200);
+      const tonightReplies = (await empty.json() as { replies: string[] }).replies;
+      expect(tonightReplies).toHaveLength(1);
+      expect(tonightReplies[0]).not.toContain("Found outside The Network");
+      clock.advance(5_000);
+      const signed = await signTurn({ ...reqPayload, text: "anything fun this week", messageId: "turn-fallback-week", receivedAt: clock.now() });
       const first = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, {
         method: "POST",
         headers: signed.headers,
@@ -819,7 +881,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
           createdAt: clock.now(),
         }, "player", clock.now());
         const opp = n.opps.get("opp-work-email-async")!;
-        n.review(opp.id, "approve", { reviewer: "test-rev", revision: 0 });
+        approveWorkFixture(n, opp.id);
         opp.stage = "probing";
         opp.primed.add(candId);
         opp.primed.add(mgrId);
@@ -878,6 +940,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       if (!cand2.ok || !mgr2.ok) return;
       const cand2Id = cand2.membership.memberId;
       const mgr2Id = mgr2.membership.memberId;
+      clock.advance(9 * HOUR);
       await rt.identities();
       await rt.unitOfWork(n => {
         const net = n as unknown as {
@@ -909,8 +972,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
           createdAt: clock.now(),
         }, "player", clock.now());
         const opp = n.opps.get("opp-work-video-async")!;
-        n.review(opp.id, "approve", { reviewer: "test-rev", revision: 0 });
-        const videoSlot = clock.now() + 24 * HOUR;
+        approveWorkFixture(n, opp.id);
+        const videoSlot = clock.now() + 16 * HOUR;
         opp.stage = "probing";
         opp.tags = ["video"];
         opp.picks = { [cand2Id]: [videoSlot], [mgr2Id]: [videoSlot] };
@@ -927,6 +990,25 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       const afterVideo = await rt.readState(n => n.opps.get("opp-work-video-async")?.workIntro);
       expect(afterVideo?.channel).toBe("ScheduledVideo");
       expect(afterVideo?.videoUrl).toBe("https://meet.example.com/async-room-1");
+      const owner = { app: APPS.peon, memberId: cand2Id, e164: "+12125550199" };
+      const requestCalendar = () => rt.scoped(tx => issueCalendarInvite(tx, svc.accountsFor(tx), owner, rt.pg.id, {}, "https://peon.biz", clock.now()));
+      const event = () => rt.readState(n => n.calendarEventFor("opp-work-video-async", cand2Id));
+      const notices = () => rt.readState(n => n.opps.get("opp-work-video-async")!.bookedTold?.filter(id => id === cand2Id) ?? []);
+      expect.soft(await notices()).toEqual([]);
+      expect((await event())?.videoUrl).toBeUndefined();
+      expect(!!(await requestCalendar())?.link).toBe(false);
+      await rt.unitOfWork(n => {
+        const opp = n.opps.get("opp-work-video-async")!;
+        opp.bookedTold = [cand2Id];
+      });
+      expect((await event())?.videoUrl).toBeUndefined();
+      expect(!!(await requestCalendar())?.link).toBe(false);
+      clock.advance(10 * HOUR);
+      await rt.tick();
+      expect(await notices()).toEqual([cand2Id]);
+      expect((await event())?.videoUrl).toBe(afterVideo?.videoUrl);
+      expect((await requestCalendar())?.link).toContain("https://peon.biz/api/calendar/invite?code=");
+      expect(videoCalls).toHaveLength(1);
     } finally {
       await svc.close();
       await stub.stop();
@@ -1013,7 +1095,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
           createdAt: clock.now(),
         }, "player", clock.now());
         const opp = n.opps.get(oppId)!;
-        n.review(opp.id, "approve", { reviewer: "test-rev", revision: 0 });
+        approveWorkFixture(n, opp.id);
         opp.stage = "probing";
         opp.primed.add(candId);
         opp.primed.add(mgrId);
@@ -1072,6 +1154,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       const startAt = clock.now() + 48 * HOUR;
       await svc.meetup.upsertExternalEvent({
         id: "ev-failover-1",
+        reviewItemId: "synthetic-failover-review",
+        externalEventId: "confirmed-luma-event",
         city: "nyc",
         appId: "friends",
         source: "host_native",
@@ -1119,18 +1203,25 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     }
   }, T);
 
-  test("proactiveColdStartFallbackTick routes sparse opted-in adults to cached prospects, increments recontact_count, and respects opt-out", async () => {
+  test("proactiveColdStartFallbackTick leaves sparse tickets unassigned before a cached prospect has approval and cooldown", async () => {
     await seedCity(sql, "sf");
     const clock = new SimClock(WED_14_NYC);
+    const judge = simulatedServiceJudge({ exceptions: false });
     const svc = new NetworkService({
       url: dbUrl,
       clock,
       env: {
         PLATFORM_ENV: "dev",
+        SERVICE_TURN_SECRET: TURN_SECRET,
         NETWORK_EXTERNAL_FALLBACK: "1",
       },
-      networks: [{ id: "slop:sf" }],
-      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      networks: [{ id: "slop:sf", matchingEnabled: true }],
+      devMatching: ["slop:sf"],
+      tokens: "reviewer:scout-tok",
+      consoleToken: "scout-tok",
+      reviewJudge: {
+        ...judge, judge: (packet, opts) => (packet.kind === "member_probed" ? holdEveryItem.judge : judge).judge(packet, opts),
+      },
       notify: false,
       log: () => {},
     });
@@ -1148,7 +1239,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         await tx`
           insert into network.facets (id, app_id, member_id, kind, value, tags, status, privacy_scope, source, provenance)
           values
-            ('fac-optin', 'slop', ${memberId}, 'preference', 'open to external matchmaker scouting', array['external_scout_opt_in', 'slop:gender:woman', 'slop:seeks:man', 'interest:jazz'], 'confirmed', 'matchable', 'member', 'said'),
+            ('fac-optin', 'slop', ${memberId}, 'preference', 'open to external matchmaker scouting', array['slop:gender:woman', 'slop:seeks:man', 'interest:jazz'], 'confirmed', 'matchable', 'member', 'said'),
             ('fac-priv', 'slop', ${memberId}, 'preference', 'secret-diary-phrase-xyz', array['private_note'], 'confirmed', 'agent_private', 'member', 'said')
           on conflict do nothing
         `;
@@ -1183,6 +1274,15 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       expect(prospectUpsert.ok).toBe(true);
 
       clock.advance(36 * HOUR);
+      const say = async (messageId: string, text: string) => {
+        clock.advance(MINUTE);
+        const signed = await signTurn({ messageId, text, app: "slop", from: "+12125550211", to: null, channel: "blooio",
+          transport: "imessage", receivedAt: clock.now() });
+        const response = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", ...signed }));
+        expect(response.status).toBe(200);
+        return response.json() as Promise<{ replies: string[] }>;
+      };
+      expect((await say("scout-yes", "matchmaker yes")).replies.join(" ")).toContain("can look");
       const delivered = await svc.proactiveColdStartFallbackTick(rt);
       expect(delivered).toBeGreaterThanOrEqual(1);
 
@@ -1192,30 +1292,97 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         where id = ${`sourcing:slop:sf:${memberId}`}
       `;
       expect(ticket).toEqual({
-        prospect_id: "ep-cold-1",
-        assigned_persona_id: "sf-m",
+        prospect_id: null,
+        assigned_persona_id: expect.stringMatching(/^sf-/),
         state: "member_sparse",
       });
 
       const [prospectRow] = await sql<{ recontact_count: number }[]>`
         select recontact_count from platform.external_prospects where id = 'ep-cold-1'
       `;
-      expect(prospectRow?.recontact_count).toBe(1);
+      expect(prospectRow?.recontact_count).toBe(0);
+
+      const post = async (path: string, input: Record<string, unknown>, named = false) => svc.fetch(new Request(`http://localhost/apps/slop/matchmakers/${path}`, {
+        method: "POST",
+        headers: { authorization: "Bearer scout-tok", "content-type": "application/json", ...(named ? { "x-network-staff-id": "reviewer@example.test" } : {}) },
+        body: JSON.stringify(input),
+      }));
+      const id = `sourcing:slop:sf:${memberId}`;
+      const transition = (body: Record<string, unknown>, named = true) => post(`tickets/${encodeURIComponent(id)}/transition`, body, named);
+      expect((await post("prospects", {
+        id: "ep-fresh", assignedPersonaId: ticket!.assigned_persona_id, dedupeHash: "new-dedupe",
+        sourcePlatform: "hinge", statedAge: 29, firstName: "Sam", city: "sf",
+      })).status).toBe(201);
+      const [fresh] = await sql`select consent_state from platform.external_prospects where id = 'ep-fresh'`;
+      expect.soft(fresh?.consent_state).toBe("none");
+      expect((await transition({ state: "brief_review" })).status).toBe(200);
+      expect((await transition({ state: "scouting", reviewApproved: true, reviewItemId: "made-up" })).status).toBe(403);
+
+      expect((await transition({ state: "scouting" }, false)).status).toBe(403);
+      const scout = await transition({ state: "scouting" });
+      expect(scout.status, await scout.text()).toBe(200);
+      const reviewed = await svc.meetup.getSourcingTicket("slop", id);
+      expect(reviewed?.reviewItemId).toBeTruthy();
+      const [judged] = await sql`select verdict, reviewer from network.review_judgments where packet_hash = ${reviewed?.reviewItemId ?? ""}`;
+      expect(judged).toMatchObject({ verdict: "approve", reviewer: "sim_review_judge" });
+      const opener = { state: "prospect_qualifying", prospectId: "ep-fresh", prospectDedupeHash: "new-dedupe" };
+      await sql`update platform.matchmaker_personas set status = 'degraded', daily_outbound_cap = 2,
+        daily_outbound_count = 1, daily_outbound_day = timezone(tz, ${new Date(clock.now())}::timestamptz)::date
+        where id = ${ticket!.assigned_persona_id}`;
+      expect((await transition(opener)).status).toBe(403);
+      await sql`update platform.matchmaker_personas set daily_outbound_day = daily_outbound_day - 1
+        where id = ${ticket!.assigned_persona_id}`;
+      const outreach = await transition(opener);
+      expect(outreach.status, await outreach.text()).toBe(200);
+      expect(await sql`select daily_outbound_count from platform.matchmaker_personas where id = ${ticket!.assigned_persona_id}`)
+        .toEqual([{ daily_outbound_count: 1 }]);
+      expect((await transition({ state: "prospect_soft_yes" })).status).toBe(403);
+      expect((await post("prospects", {
+        id: "ep-fresh", assignedPersonaId: ticket!.assigned_persona_id, dedupeHash: "new-dedupe",
+        sourcePlatform: "hinge", statedAge: 29, firstName: "Sam", city: "sf", consentState: "intro_single_only",
+      })).status).toBe(403);
+      const edit = { id: "ep-fresh", assignedPersonaId: ticket!.assigned_persona_id, dedupeHash: "new-dedupe",
+        sourcePlatform: "hinge", statedAge: 29, firstName: "Sam", city: "sf" };
+      expect((await post("prospects", { ...edit, consentState: "intro_single_only", consentReceivedAt: clock.now() }, true)).status).toBe(201);
+      expect((await post("prospects", { ...edit, neighborhood: "Mission" })).status).toBe(201);
+      for (const state of ["prospect_soft_yes", "pair_review_desk"]) expect((await transition({ state })).status).toBe(200);
+      const probe = { state: "member_probed", probeText: "Would you like to meet someone for coffee nearby?" };
+      const held = await transition(probe);
+      expect(held.status).toBe(403);
+      const { heldPacket } = await held.json() as { heldPacket: string };
+      expect(heldPacket).toBeTruthy();
+      const decision = { ...probe, approveHeldPacket: heldPacket };
+      expect((await transition(decision, false)).status).toBe(403);
+      const route = `tickets/${encodeURIComponent(id)}/transition`;
+      expect((await post(route, { ...decision, probeText: "A different text" }, true)).status).toBe(403);
+      expect((await post(route, decision, true)).status).toBe(200);
+      expect((await post(route, decision, true)).status).toBe(409);
+      expect(await sql`select actor from network.staff_audit where action = 'approve_held_sourcing' and target_id = ${id}`)
+        .toEqual([{ actor: "reviewer@example.test" }]);
+      expect((await say("scout-no", "matchmaker no")).replies.join(" ")).toContain("won't look");
+      expect((await svc.meetup.getSourcingTicket("slop", id))?.state).toBe("closed");
+      expect((await say("scout-again", "matchmaker yes")).replies.join(" ")).toContain("can look");
+      await svc.proactiveColdStartFallbackTick(rt);
+      await svc.proactiveColdStartFallbackTick(rt);
+      expect(await svc.meetup.countOpenSourcingTickets("slop", memberId)).toBe(1);
+      expect((await svc.meetup.getSourcingTicket("slop", id))?.state).toBe("closed");
     } finally {
       await svc.close();
     }
   }, T);
 
   test("persisted video_update recovers across restart and updates scheduled video URL", async () => {
-    const updateCalls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+    let available = false;
+    const updateCalls: Array<{ method: string; path: string; key: string | null }> = [];
     const stub = await serveHttp({
       port: 0,
       hostname: "127.0.0.1",
       fetch: async req => {
         const u = new URL(req.url);
-        const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
         if (u.pathname.startsWith("/video/meetings")) {
-          updateCalls.push({ method: req.method, path: u.pathname, body });
+          updateCalls.push({ method: req.method, path: u.pathname, key: req.headers.get("idempotency-key") });
+          if (updateCalls.length === 1) return new Response("unavailable", { status: 422 });
+          if (!available) return new Response("later", { status: 503 });
           return Response.json({ ok: true, id: "vid_restarted", url: "https://meet.example.com/rescheduled-room-2" });
         }
         return Response.json({ ok: false }, { status: 404 });
@@ -1223,7 +1390,16 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     });
     const base = `http://127.0.0.1:${stub.port}`;
     const clock = new SimClock(WED_14_NYC);
+    const sent: string[] = [];
+    const adapter = new BlooioAdapter({ app: "peon", clock, from: "+12125550218", log: () => {}, provider: {
+      kind: "sim", send: async request => {
+        sent.push(request.text);
+        return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
+      },
+    } });
     const makeSvc = () => new NetworkService({
+      adapter: () => adapter,
+      calendarLinks: true,
       url: dbUrl,
       clock,
       env: {
@@ -1236,6 +1412,9 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       notify: false,
       log: () => {},
     });
+    const original = clock.now() + 48 * HOUR;
+    const changed = clock.now() + 72 * HOUR;
+    let first = "", second = "", originalToken = "";
     const svc1 = makeSvc();
     await svc1.start();
     try {
@@ -1248,6 +1427,10 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       });
       expect(c.ok && m.ok).toBe(true);
       if (!c.ok || !m.ok) return;
+      first = c.membership.memberId;
+      second = m.membership.memberId;
+      await adapter.engaged("+12125550215");
+      await adapter.engaged("+12125550216");
       await rt1.unitOfWork(n => {
         const opp = {
           id: "opp-video-restart",
@@ -1269,29 +1452,75 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
           fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
           dirty: boolean;
         };
+        for (const id of opp.participants) {
+          const member = (n as unknown as { members: Map<string, { stage: string; verified: boolean }> }).members.get(id)!;
+          member.stage = "active";
+          member.verified = true;
+        }
         net.fromProposal(opp, "player", clock.now());
+        approveWorkFixture(n, opp.id);
+        for (const id of opp.participants) {
+          n.opps.get(opp.id)!.contacted.add(id);
+          n.opps.get(opp.id)!.status.set(id, "yes");
+        }
         const savedOpp = n.opps.get("opp-video-restart") as unknown as Record<string, unknown>;
         savedOpp.stage = "scheduled";
         savedOpp.workIntro = {
+          introId: opp.id, app: "peon", candidateOptIn: true, managerOptIn: true, followupDueAt: clock.now() + 9 * DAY,
           channel: "ScheduledVideo",
           candidateId: c.membership.memberId,
           managerId: m.membership.memberId,
-          videoSlotAt: clock.now() + 48 * HOUR,
+          videoSlotAt: original,
           videoUrl: "https://meet.example.com/old-room",
         };
+        savedOpp.meetingAt = original;
         savedOpp.workIntroVideoMeetingId = "vid_orig";
-        savedOpp.workIntroPendingUpdate = {
-          oppId: "opp-video-restart",
-          meetingId: "vid_orig",
-          startAt: clock.now() + 72 * HOUR,
-          title: "Rescheduled interview",
-        };
+        savedOpp.bookedTold = opp.participants;
+        savedOpp.bookedAt = { [first]: clock.now(), [second]: clock.now() };
+        const current = n.opps.get(opp.id)!;
+        const link = svc1.calendarLinkFor("peon", current, first)!;
+        originalToken = link.split("/cal/")[1]!.slice(0, -4);
         net.dirty = true;
       });
+      const move = (startAt: number) => rt1.unitOfWork(n => {
+        const current = n.opps.get("opp-video-restart")!;
+        const change = n as unknown as {
+          commitMeetingReschedule(o: typeof current, draft: RescheduleDraft, now: number): void;
+        };
+        change.commitMeetingReschedule(current, {
+          ref: `change-room-${startAt}`, originalAt: original, proposedAt: startAt, revision: 0, expiresAt: clock.now() + DAY,
+          roster: [first, second].sort(), offered: [first, second], accepted: [first, second],
+        }, clock.now());
+      });
+      const originalMessage = "initial-vid-restart";
+      await rt1.scoped(tx => tx`insert into network.messages (app_id,id,member_id,direction,channel,body,type,status,opportunity_id,proactive,system,ts)
+        values ('peon',${originalMessage},${first},'outbound','imessage','https://meet.example.com/old-room','proposal','collected','opp-video-restart',false,false,${new Date(clock.now())})`);
+      const stale = () => rt1.scoped(tx => originalBookingNoticeStale(tx, "peon", rt1.pg.id, [originalMessage], clock));
+      expect(await stale()).toBe(false);
+      expect((await svc1.renderCalendarIcs(originalToken)).status).toBe(200);
+      await move(changed + DAY);
+      expect(updateCalls).toHaveLength(1);
+      expect(await rt1.readState(n => n.opps.get("opp-video-restart")!.meetingAt)).toBe(original);
+      expect((await svc1.renderCalendarIcs(originalToken)).status).toBe(200);
+      await rt1.deliver();
+      await move(changed);
+      expect(updateCalls).toHaveLength(2);
+      const awaiting = await rt1.readState(n => n.opps.get("opp-video-restart")!);
+      expect.soft(awaiting.meetingAt).toBe(original);
+      expect.soft(awaiting.scheduleRevision ?? 0).toBe(0);
+      expect.soft(await stale()).toBe(true);
+      expect(await rt1.scoped(tx => tx`select meet_url from network.work_intros where opportunity_id='opp-video-restart'`))
+        .toEqual([{ meet_url: null }]);
+      expect.soft(await rt1.readState(n => !!n.calendarEventFor(awaiting.id, first))).toBe(false);
+      expect.soft((await svc1.renderCalendarIcs(originalToken)).status).toBe(404);
+      const owner = { app: APPS.peon, memberId: first, e164: "+12125550215" };
+      expect.soft(await rt1.scoped(async tx => !!(await issueCalendarInvite(tx, svc1.accountsFor(tx), owner, rt1.pg.id, {}, "https://peon.biz", clock.now()))?.link)).toBe(false);
+      expect.soft(await rt1.scoped(async tx => (await tx`select id from network.messages where opportunity_id='opp-video-restart' and id like 'reschedule:updated:%'`).length)).toBe(0);
     } finally {
       await svc1.close();
     }
 
+    available = true;
     const svc2 = makeSvc();
     await svc2.start();
     try {
@@ -1302,6 +1531,30 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       const after = await rt2.readState(n => n.opps.get("opp-video-restart") as unknown as { workIntro?: { videoUrl?: string }; workIntroPendingUpdate?: unknown });
       expect(after?.workIntro?.videoUrl).toBe("https://meet.example.com/rescheduled-room-2");
       expect(after?.workIntroPendingUpdate).toBeUndefined();
+      await rt2.deliver();
+      const notices = await rt2.scoped(tx => tx<{ body: string; member_id: string; status: string }[]>`
+        select msg.body,msg.member_id,o.status from network.messages msg join platform.outbound o on msg.id=o.id
+        where msg.opportunity_id='opp-video-restart' and msg.id like 'reschedule:updated:%'`);
+      expect(notices.map(r => r.member_id).sort()).toEqual([first, second].sort());
+      for (const row of notices) {
+        expect(row.status).toBe("sent");
+        expect(row.body).toContain("https://meet.example.com/rescheduled-room-2");
+        expect(row.body).not.toContain("old-room");
+        const freshToken = /\/cal\/([\w.-]+)\.ics/.exec(row.body)?.[1];
+        expect(freshToken).toBeDefined();
+        const fresh = await svc2.renderCalendarIcs(freshToken!);
+        expect(fresh.status).toBe(200);
+        expect(await fresh.text()).toContain("https://meet.example.com/rescheduled-room-2");
+      }
+      expect((await svc2.renderCalendarIcs(originalToken)).status).toBe(404);
+      expect(await rt2.readState(n => n.calendarEventFor("opp-video-restart", "other"))).toBeUndefined();
+      expect(await rt2.readState(n => n.calendarEventFor("opp-video-restart", first)?.startMs)).toBe(changed);
+      expect(sent.filter(text => text.includes("rescheduled-room-2"))).toHaveLength(2);
+      expect(updateCalls).toHaveLength(3);
+      expect(updateCalls[1]!.key).toBeTruthy();
+      expect(updateCalls[2]!.key).toBe(updateCalls[1]!.key);
+      expect(await rt2.scoped(tx => tx`select meet_url from network.work_intros where opportunity_id='opp-video-restart'`))
+        .toEqual([{ meet_url: "https://meet.example.com/rescheduled-room-2" }]);
     } finally {
       await svc2.close();
       await stub.stop();
@@ -1382,10 +1635,21 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
           fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
           dirty: boolean;
         };
+        for (const id of opp.participants) {
+          const member = (n as unknown as { members: Map<string, { stage: string; verified: boolean }> }).members.get(id)!;
+          member.stage = "active";
+          member.verified = true;
+        }
         net.fromProposal(opp, "player", clock.now());
+        approveWorkFixture(n, opp.id);
+        for (const id of opp.participants) {
+          n.opps.get(opp.id)!.contacted.add(id);
+          n.opps.get(opp.id)!.status.set(id, "yes");
+        }
         const savedOpp = n.opps.get("opp-video-create-restart") as unknown as Record<string, unknown>;
         savedOpp.stage = "scheduled";
         savedOpp.workIntro = {
+          introId: opp.id, app: "peon", candidateOptIn: true, managerOptIn: true, followupDueAt: clock.now() + 9 * DAY,
           channel: "ScheduledVideo",
           candidateId: c.membership.memberId,
           managerId: m.membership.memberId,

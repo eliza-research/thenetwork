@@ -269,6 +269,7 @@ test("a teen pair's relay blocks text when the classifier cannot run, passes tex
   await w.onboard("t16", "t17");
   inject(w, { id: "teen-relay", participants: ["t16", "t17"], stage: "scheduled", teen: true, meetingAt: w.clock.now() + 2 * DAY });
   expect(w.net.teenItemCurrent("teen-relay")).toBe(true);
+  expect(w.net.teenItemListed("teen-relay", false)).toBe(true);
   const clean = { hook: async () => ({ flags: [], block: [] }) };
   const down = { hook: async (): Promise<never> => { throw new Error("classifier_down"); } };
   const unread = w.mark();
@@ -284,6 +285,7 @@ test("a teen pair's relay blocks text when the classifier cannot run, passes tex
   expect(w.to("t17", from).filter(s => /\d{3}[-. ]?\d{4}/.test(s.body))).toEqual([]);
   expect(w.net.stopTeenIntros("safety-s")).toEqual({ ok: true });
   const off = w.mark();
+  expect(w.net.teenItemListed("teen-relay", false)).toBe(false);
   const later = await w.net.relayRequest({ itemId: "teen-text-2", from: "t16", kind: "text", text: "see you at the climbing gym on saturday", matchId: "teen-relay" }, clean);
   expect(later).toMatchObject({ decision: "refused", reason: "That match is closed, so I can't pass anything on to them." });
   expect(w.to("t17", off).filter(s => s.meta.type === "relay")).toEqual([]);
@@ -381,6 +383,30 @@ test("an ntwrk teen pair in the Friend lane reaches review, and the ntwrk engine
   expect([...item!.proposal.participants].sort()).toEqual(["t16", "t17"]);
   expect(item!.proposal.category).toBe("social");
   expect(item!.proposal.alternates).not.toContain("a19");
+});
+
+test.each(["retry", "counter"])("an ntwrk teen time %s stays with the reviewed Friend introduction", async kind => {
+  const w = world(["t16", "t17"], { app: "ntwrk", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false }, friendSeeker);
+  await w.onboard("t16", "t17");
+  await w.say("t16", "Can you help me make a few new friends in the city?");
+  await w.net.tick(w.clock.now());
+  const first = w.to("t16").find(s => s.meta.timeOptions?.length)!;
+  expect(first).toBeDefined();
+  const mark = w.mark();
+  if (kind === "counter") {
+    await w.say("t16", `${first.meta.timeOptions![0]!.label} works for me`);
+    expect(await w.runUntil(() => w.probed("t17"))).toBe(true);
+    await w.say("t17", "Yes, I'm interested. Neither of those works. How about Sunday 2pm?");
+    expect(w.log("counter_proposal_relayed")).toHaveLength(1);
+  } else {
+    await w.say("t16", "Yes, but none of those times work for me");
+  }
+  const next = w.to("t16", mark).filter(s => s.meta.type === "scheduling");
+  expect(next).toHaveLength(1);
+  expect(next[0]!.meta.proposalId).toBe(itemOf(first));
+  expect(next[0]!.meta.timeOptions?.length).toBeGreaterThan(0);
+  expect(w.probed("t16")).toBe(true);
+  expect(w.probed("t17")).toBe(false);
 });
 
 test("an ntwrk teen and a 19-year-old are never paired, and a stop on ntwrk refuses the teen pair", async () => {

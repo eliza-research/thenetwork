@@ -63,7 +63,7 @@ export function hasScopedMembership(hasPerson: boolean, hasMembership: boolean, 
 
 /** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
-export function appLeaveBindingCurrent(verifiedOwner: string, currentOwner: string, held: boolean, verifiedAt: number, requestedAt: number): boolean {
+export function phoneConsentBindingCurrent(verifiedOwner: string, currentOwner: string, held: boolean, verifiedAt: number, requestedAt: number): boolean {
   return verifiedPrivacyOwnerMatches(verifiedOwner, currentOwner, held) && verifiedAt <= requestedAt;
 }
 
@@ -90,9 +90,9 @@ export function recordLeaveConsent(privacy: PrivacyRequest, recorded: boolean, m
 
 /** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
-export function lawLeaveNeverPredatesPhoneBinding(owner: string, verifiedAt: number, requestedAt: number): boolean {
+export function lawConsentCannotPredatePhoneBinding(owner: string, verifiedAt: number, requestedAt: number): boolean {
   //@ ensures \result === true
-  return !(requestedAt < verifiedAt) || !appLeaveBindingCurrent(owner, owner, false, verifiedAt, requestedAt);
+  return !(requestedAt < verifiedAt) || !phoneConsentBindingCurrent(owner, owner, false, verifiedAt, requestedAt);
 }
 
 /** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */

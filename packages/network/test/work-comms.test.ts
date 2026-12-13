@@ -11,6 +11,44 @@ import { readLumaGuest } from "../service/luma-guest.ts";
 const START_MS = Date.UTC(2026, 10, 18, 19, 0, 0);
 
 describe("work-comms transports", () => {
+  test("work replies preserve authored scope, explicit opt-outs and separate STOP commands", () => {
+    const kind = (text: string, type = "email.replied") => parseWorkEmailWebhookEvent({
+      type, data: { from: "person@example.test", text },
+    })?.kind;
+    for (const text of [
+      "Stop getting notifications before 7 am.", "Stop emailing me after 10 pm.",
+      "Please do not contact me before 7 am.", "Stop texting me after 9 pm.",
+      "Please stop receiving these messages for now.", "My roommate wanted me to stop receiving these messages.",
+      "Thanks.\nOn Monday, Jo wrote:\n> STOP", "Thanks.\n-- \nSTOP",
+      "Thanks.\n---------- Forwarded message ---------\nFrom: Jo\nSTOP",
+    ]) expect.soft(kind(text), text).toBe("reply");
+    for (const text of [
+      "STOP", "STOP please", "Stop emailing me.", "Stop texting me.",
+      "Please stop receiving these messages after 10 pm. STOP, please.",
+      "STOP please\nOn Monday, Jo wrote:\n> Here's the invite.", "STOP\n-- \nSignature",
+    ]) expect.soft(kind(text), text).toBe("stop");
+    expect(kind("Stop emailing me after 10 pm.", "email.unsubscribed")).toBe("stop");
+  });
+
+  test("only an inbound sender can answer, and conflicting identifiers never select an introduction", () => {
+    const data = {
+      app: "peon", opportunityId: "opp.42", email_id: "sent", text: "Thanks",
+      from: "Ada <ADA@example.com>", to: ["intros@peon.biz"],
+      tags: [{ name: "app", value: "peon" }, { name: "opportunity_id", value: "opp_42" }],
+    };
+    const parse = (change: Record<string, unknown>, type = "email.replied") =>
+      parseWorkEmailWebhookEvent({ type, data: { ...data, ...change } });
+    expect(parse({})).toMatchObject({ app: "peon", oppId: "opp.42", email: "ada@example.com", emailId: "sent", kind: "reply" });
+    expect(parse({}, "email.received")?.emailId).toBeUndefined();
+    expect(parse({ from: undefined })?.email).toBeUndefined();
+    expect(parse({ from: "unrelated@example.com, Ada <ada@example.com>" })).toBeUndefined();
+    expect(parse({ app: "ntwrk" })).toBeUndefined();
+    expect(parse({ emailId: "other" })).toBeUndefined();
+    expect(parse({ tags: [...data.tags, { name: "opportunity_id", value: "other" }] })).toBeUndefined();
+    expect(parse({ text: "STOP" }, "email.delivered")).toBeUndefined();
+    expect(parse({ cc: ["second@example.com"] }, "email.complained")?.email).toBeUndefined();
+  });
+
   test("Resend email sends to=[candidate], cc=[manager], deduplicates same email, strips non-Resend body fields, and keeps idempotency-key header", async () => {
     const clock = new SimClock(START_MS);
     const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];

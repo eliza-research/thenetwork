@@ -14,6 +14,10 @@ The [Friends partner time-choice spec](../friendsPlanTimeChoice.md) covers revie
 
 The [Observatory roster rules](../observatoryRoster.md) consume the recorded participant and alternate lists when this flow backfills or closes a proposal.
 
+A reply in this model assumes that the provider accepted the current invitation before the reply, as required by [plan dispatch](../planDispatch.md). The individual reply window starts at `sentAt`. The [probe reply rule](../probeReply.md) uses the signed receipt time of the reply. At the end of that window, even before a tick, either answer makes the member unavailable. The model samples immediate replies and replies processed one clock step later. The [plan deadline and late-join cutoff](../planDecision.md) use processing time.
+
+The quorum calculation records `answers = "no"` for both an unavailable member and an explicit refusal. Only a timely refusal sets `status = "no"`. The [opportunity model](opportunity.md) covers delivery evidence for unanswered invitations and the history of refusals.
+
 The [candidate pool model](candidate_pool.md) covers the formation of a compatible circle and its alternates. This model starts with the resulting roster and follows changes to its eligibility through review, contact and booking.
 
 A group backfill skips an alternate who would change the probe words that a member already heard ([probe dispatch](../probeDispatch.md), "A group plan backfill keeps the words that each member heard"). The model does not render probe words: its bench takes the next adult alternate that the shell admits.
@@ -658,15 +662,17 @@ module plan_run {
    * The member answers the probe (onPlanProbeAnswer, network.ts); m.awaiting routes it while the opp is
    * open. At or after the deadline, the fallback runs and the reply leaves the answer and status unchanged.
    */
-  action answer(m: str, yes: bool, streakBad: Set[str], eventExists: bool): bool = all {
+  action answer(m: str, yes: bool, receivedAt: int, streakBad: Set[str], eventExists: bool): bool = all {
     idle,
     plan.contacted.contains(m), plan.answers.get(m) == "pending",
     plan.stage == "probing" or plan.stage == "scheduled", not(optedOut.contains(m)),
+    receivedAt >= plan.sentAt.get(m), receivedAt <= now,
     val e = envOf(streakBad, eventExists)
+    val elapsed = silentNow({ ...e, now: receivedAt }, plan, m)
     val expired = deadlineDue(e, plan)
-    val promised = if (yes and not(expired)) plan.promised.union(Set(m)) else plan.promised
-    val r = if (yes) planYesF(e, { ...plan, promised: promised }, m) else planNoF(e, plan, m, false)
-    val result = if (expired and yes) note(r.o, Set(m)) else r.o
+    val promised = if (yes and not(expired or elapsed)) plan.promised.union(Set(m)) else plan.promised
+    val r = if (yes and not(elapsed)) planYesF(e, { ...plan, promised: promised }, m) else planNoF(e, plan, m, elapsed)
+    val result = if (elapsed or (expired and yes)) note(r.o, Set(m)) else r.o
     all { plan' = result, todo' = todoOf(r, streakBad, eventExists) },
     now' = now, keepEnv,
   }
@@ -817,7 +823,7 @@ module plan_run {
       all { pick == 0, approve },
       all { pick == 1, reject },
       all { pick >= 2, pick <= 4, probe(m, okR != 1, okR != 2) },
-      all { pick >= 5, pick <= 7, answer(m, yes, streakBad, eventExists) },
+      all { pick >= 5, pick <= 7, answer(m, yes, if (pick == 7 and now > plan.sentAt.get(m)) now - 1 else now, streakBad, eventExists) },
       all { pick == 8, tick(streakBad, eventExists) },
       all { pick == 9, clock },
       // Actor events are rarer than plan steps: one branch picks one of them.
@@ -995,7 +1001,7 @@ module plan_run {
     finishBook, finishFallback,
   }
   /** A unit and the steps that finish it (at most three: bookPlan, planFallback, bookPlan). */
-  action ans(m: str, yes: bool): bool = answer(m, yes, NOSTREAK, false).then(settle).then(settle).then(settle)
+  action ans(m: str, yes: bool): bool = answer(m, yes, now, NOSTREAK, false).then(settle).then(settle).then(settle)
   action prb(m: str): bool = probe(m, true, true).then(settle).then(settle)
 
   /** Quorum 3 books: a, b, c say yes; each learns the other two names; d is still pending. */
@@ -1005,6 +1011,35 @@ module plan_run {
       .then(ans("a", true)).then(ans("b", true)).then(ans("c", true))
       .expect(plan.stage == "scheduled" and plan.seated == Set("a", "b", "c") and plan.knows.get("a") == Set("b", "c")
               and plan.knows.get("b") == Set("a", "c") and plan.knows.get("c") == Set("a", "b") and safety)
+
+  action twoAccepted =
+    initWith(3).then(approve)
+      .then(prb("a")).then(prb("b")).then(prb("c")).then(prb("d"))
+      .then(ans("a", true)).then(ans("b", true))
+
+  run yesResponseExpiryTest =
+    twoAccepted.then(clock).then(clock).then(clock).then(ans("c", true))
+      .expect(plan.stage == "probing" and plan.answers.get("c") == "no" and plan.status.get("c") == "unavailable"
+              and not(plan.promised.contains("c")) and plan.told.contains("c") and safety)
+
+  run noResponseExpiryTest =
+    twoAccepted.then(clock).then(clock).then(clock).then(ans("c", false))
+      .expect(plan.stage == "probing" and plan.answers.get("c") == "no" and plan.status.get("c") == "unavailable"
+              and plan.told.contains("c") and safety)
+
+  run bookedResponseExpiryTest =
+    twoAccepted.then(ans("d", true)).then(clock).then(clock).then(clock).then(ans("c", true))
+      .expect(plan.stage == "scheduled" and plan.status.get("c") == "unavailable" and plan.knows.get("c") == Set()
+              and not(plan.promised.contains("c")) and plan.told.contains("c") and safety)
+
+  run noResponseTimelyTest =
+    twoAccepted.then(clock).then(clock).then(ans("c", false))
+      .expect(plan.stage == "probing" and plan.answers.get("c") == "no" and plan.status.get("c") == "no" and safety)
+
+  run delayedResponseTimelyTest =
+    twoAccepted.then(clock).then(clock).then(clock)
+      .then(answer("c", true, PROBE_TTL - 1, NOSTREAK, false)).then(settle)
+      .expect(plan.stage == "scheduled" and plan.seated == Set("a", "b", "c") and safety)
 
   /**
    * SD-008 fixed (register: bouldering, groupSize [2, 6]): two yes, two no, the bench drains. The plan closes,

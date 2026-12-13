@@ -20,6 +20,8 @@ pure def lawPeonSearchRequiresCurrentAdult(liveAccount: bool, adult: bool, workA
 
 The hiring catalogue covers the occupational families, skills, commute areas across all five launch cities (NYC, SF, LA, Chicago, Miami), workplace modes, and employment job types (`full_time`, `part_time`, `contract`, `internship`). Accept a catalogue role, a stated experience level, a US-dollar yearly minimum, and the types of workplace the candidate accepts. Onsite and hybrid work need an explicitly accepted commute area. Skills and job types are optional and self-claimed. The candidate may state a private company exclusion, sponsorship preference or when they can start. Keep an omitted value unknown. Never turn sensitive data, proxy fields, or free-form profile text into hiring criteria.
 
+Use the same requirements for a natural request and the structured form. Ask for missing terms before offering confirmation. A candidate can state no minimum. Omitting pay leaves the minimum unknown. A stated skill with no proficiency is unrated. Keep it out of automated skill checks.
+
 ```quint
 pure val peonSearchRoles = Set("software_engineer", "data_analyst", "accountant", "registered_nurse",
   "customer_support", "sales_rep", "warehouse_logistics")

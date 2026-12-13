@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { engineJudgeAttemptAllowed, engineJudgeReserveMicros } from "../../core/src/generated/costLedger.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { isFrontierProvider, isFrontierReviewModel, LLMError, type Clock, type LLMErrorCode, type MemberId } from "@thenetwork/core";
 import {
@@ -348,6 +349,49 @@ export async function llmUsageForDay(sql: SQL, app: AppId, day: string, purpose:
   return { spentMicros: Math.round(Number(row?.usd ?? 0) * 1e6), requests: Number(row?.requests ?? 0) };
 }
 
+export function engineAttemptBudget(sql: SQL, clock: Clock, app: AppId, limits: EngineJudgeLimits) {
+  return async (host: string) => {
+    const id = randomUUID();
+    const day = dayOf(clock.now());
+    const { maxCostMicro, maxRequests } = limits;
+    await sql.begin(async tx => {
+      await boundReceiptTransaction(tx);
+      await tx`select set_config('app.app_id', ${app}, true)`;
+      await tx`select pg_advisory_xact_lock(hashtext(${`engine-judge-budget:${app}:${day}`}))`;
+      const [usage] = await tx<{ micros: string; requests: number }[]>`
+        select sum(micros)::text as micros, count(*)::int as requests from (
+          select coalesce(charged_micros, reserved_micros) as micros from network.engine_judge_reservations
+            where app_id=${app} and day=${day}
+          union all
+          select round(cost_usd*1000000) from network.cost_ledger
+            where app_id=${app} and day=${day} and kind='llm' and detail->>'purpose'='engine_judge'
+              and detail->>'reservationId' is null
+        ) as attempts`;
+      if (dayOf(clock.now()) !== day) throw new LLMError("budget", "Engine judge UTC day changed during admission", { host });
+      if (!usage || !engineJudgeAttemptAllowed(Number(usage.micros ?? 0), usage.requests, maxCostMicro, maxRequests)) {
+        throw new LLMError("budget", "Engine judge daily limit reached", { host });
+      }
+      await tx`insert into network.engine_judge_reservations(app_id, day, id, reserved_micros)
+        values (${app},${day},${id},${engineJudgeReserveMicros(maxCostMicro, maxRequests)})`;
+    });
+    return {
+      id,
+      async charge(micros: number) {
+        await sql.begin(async tx => {
+          await boundReceiptTransaction(tx);
+          await tx`select set_config('app.app_id', ${app}, true)`;
+          await tx`update network.engine_judge_reservations set charged_micros=${Math.ceil(micros)}
+            where app_id=${app} and day=${day} and id=${id} and charged_micros is null`;
+        });
+      },
+    };
+  };
+}
+
+function lockReviewSpend(tx: SQL, app: AppId, day: string) {
+  return tx`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:${app}:${day}`}))`;
+}
+
 function boundReceiptTransaction(tx: SQL) {
   return tx`select set_config('lock_timeout', '5s', true), set_config('statement_timeout', '15s', true)`;
 }
@@ -466,11 +510,25 @@ export class ReviewJudgeWorker {
       openCaseMembers: n.safetyCases().filter(c => c.status !== "closed").map(c => c.memberId),
     }));
     if (close.length) await rt.unitOfWork(n => n.closeUnjudgeable(close));
+    const batch = work.slice(0, judgeCallsPerRun);
+    const items = await Promise.all(batch.map(w => this.enrich(rt, w)));
+    for (const judgment of await this.decisions(rt, items, signal)) {
+      await rt.reviewUnitOfWork(n => n.recordJudgment(judgment),
+        judgment.verdict === "approve" ? { kind: "review", opportunityId: judgment.oppId } : undefined);
+    }
+    await this.purge(rt, now, new Set(openCaseMembers));
+  }
+
+  async externalDecision(rt: NetworkRuntime, work: JudgeWork, signal: AbortSignal): Promise<ReviewJudgment | undefined> {
+    if (signal.aborted || work.packet.rubric !== "adult" || !["external_sourcing", "external_event"].includes(work.packet.origin)) return;
+    const [judgment] = await this.decisions(rt, [await this.enrich(rt, work)], signal);
+    return judgment;
+  }
+
+  private async decisions(rt: NetworkRuntime, items: readonly Item[], signal: AbortSignal): Promise<ReviewJudgment[]> {
     const judge = this.o.judgeFor(rt.app.id);
     const minorJudge = this.o.minorJudgeFor?.(rt.app.id) ?? judge;
     const reviewer = rt.net.judgeReviewer;
-    const batch = work.slice(0, judgeCallsPerRun);
-    const items = await Promise.all(batch.map(w => this.enrich(rt, w)));
     if (items.length) {
       const cityId = cityIdFromNetworkId(rt.id);
       const activeCities = Math.max(1, this.o.activeCitiesFor ? this.o.activeCitiesFor(rt.app.id) : 1);
@@ -492,10 +550,9 @@ export class ReviewJudgeWorker {
           return activeJudge ? this.callAndStore(rt, activeJudge, c, signal) : Promise.resolve();
         }));
       }
-      if (!signal.aborted) await this.apply(rt, items);
     }
     this.transferReceipts(rt);
-    await this.purge(rt, now, new Set(openCaseMembers));
+    return signal.aborted || !items.length ? [] : this.storedDecisions(rt, items);
   }
 
   private async enrich(rt: NetworkRuntime, work: JudgeWork): Promise<Item> {
@@ -835,7 +892,7 @@ export class ReviewJudgeWorker {
     }
   }
 
-  private async apply(rt: NetworkRuntime, items: readonly Item[]): Promise<void> {
+  private async storedDecisions(rt: NetworkRuntime, items: readonly Item[]): Promise<ReviewJudgment[]> {
     const ids = [...new Set(items.map(i => i.packet.oppId))];
     const rows = await rt.scoped(tx => tx<StoredRow[]>`select opportunity_id, revision, packet_hash, base_packet_hash, rubric, verdict, reason, reviewer
       from network.review_judgments where app_id = ${rt.app.id} and network_id = ${rt.id} and status = 'decided'
@@ -853,14 +910,13 @@ export class ReviewJudgeWorker {
         basePacketHash: row.base_packet_hash, packetHash: row.packet_hash,
       });
     }
-    for (const judgment of judgments) {
-      await rt.reviewUnitOfWork(n => n.recordJudgment(judgment),
-        judgment.verdict === "approve" ? { kind: "review", opportunityId: judgment.oppId } : undefined);
-    }
+    return judgments;
   }
 
   private async purge(rt: NetworkRuntime, now: number, openCaseMembers: ReadonlySet<string>): Promise<void> {
     await rt.scoped(async tx => {
+      await tx`delete from network.engine_judge_reservations where app_id = ${rt.app.id}
+        and day < ${dayOf(now - reviewJudgmentRetentionMs)}`;
       await tx`delete from network.review_judge_reservations where app_id = ${rt.app.id} and receipts is null
         and day < ${dayOf(now - reviewJudgmentRetentionMs)}`;
       const rows = await tx<{ opportunity_id: string; revision: number; packet_hash: string; claimed_at: Date; member_ids: string[] }[]>`

@@ -122,6 +122,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
       platform: "instagram",
       accountId: "ig_ntwrk_nyc",
       text: "SoHo Thursday salon recap on ntwrk.party #Ad",
+      mediaUrl: "https://cdn.example/salon.jpg",
       idempotencyKey: "ig-media-1",
     });
     expect(igMedia.ok).toBe(true);
@@ -786,6 +787,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
       const posted = await social.dispatch({
         platform,
         text: `NYC weekend coffee tables on friends.help (${platform}) #Ad`,
+        ...(platform === "tiktok" ? { mediaUrl: "https://cdn.example/reel.mp4" } : {}),
         idempotencyKey: `wire-social-${platform}-1`,
       });
       expect(posted.ok, `${platform}: ${posted.reason}`).toBe(true);
@@ -1268,7 +1270,15 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
       dailyActionsUsed: 0,
       status: "online",
     });
-    const tapOutcome = await wdaBridge.executeDeviceAction(iosDevice, { kind: "wda_tap", x: 120, y: 240 }, {
+    const leased = await store.acquireDeviceLease(iosDevice.id, "wire-test", 60_000);
+    for (const stale of [iosDevice, { ...leased, leaseHolder: "other" }, { ...leased, leaseExpiresAt: "invalid" },
+      { ...leased, leaseExpiresAt: new Date(clock.now()).toISOString() }]) {
+      const blocked = await wdaBridge.executeDeviceAction(stale, { kind: "wda_tap", x: 120, y: 240 }, {
+        leaseHolder: "wire-test", lockdown: false, targetStopped: false,
+      });
+      expect(blocked).toMatchObject({ ok: false, executed: false, reason: "active_device_lease_required" });
+    }
+    const tapOutcome = await wdaBridge.executeDeviceAction(leased, { kind: "wda_tap", x: 120, y: 240 }, {
       leaseHolder: "wire-test",
       lockdown: false,
       targetStopped: false,

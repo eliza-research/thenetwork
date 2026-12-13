@@ -171,7 +171,7 @@ export function AnalyticsWorkspace() {
       {activeSub === "overview" && <OverviewTrends />}
       {activeSub === "cohorts" && <CohortsView />}
       {activeSub === "heatmap" && <DemandHeatmapView />}
-      {activeSub === "trajectories" && <TrajectoriesView />}
+      {activeSub === "trajectories" && <TrajectoriesView key={`${s.app}:${s.mode}:${s.authEpoch}`} />}
       {activeSub === "explorer" && <ExplorerView />}
       {activeSub === "corporation" && <CorporationWorkspace />}
       {activeSub === "emulators" && <MockTrafficPanel />}
@@ -463,6 +463,10 @@ function TrajectoriesView() {
   const entityIdRef = useRef(entityId);
   entityIdRef.current = entityId;
   const load = useCallback(() => {
+    setList(null);
+    setDetail(null);
+    setSelectedId(null);
+    setError("");
     listAbortRef.current?.abort();
     const controller = new AbortController();
     listAbortRef.current = controller;
@@ -471,7 +475,6 @@ function TrajectoriesView() {
       if (r.data) {
         setList(r.data);
         setError("");
-        setSelectedId(prev => prev && r.data!.traces.some(t => t.traceId === prev) ? prev : (r.data!.traces[0]?.traceId ?? null));
       } else if (r.error) {
         setError(r.error);
       }
@@ -482,17 +485,30 @@ function TrajectoriesView() {
     return () => { listAbortRef.current?.abort(); };
   }, [s.app, s.mode, load]);
 
+  const selected = list?.traces.find(t => t.traceId === selectedId);
+  const grant = selected?.entityType === "member" && selected.entityId ? s.revealFor(selected.entityId) : undefined;
   useEffect(() => {
-    if (!selectedId) { setDetail(null); return; }
+    setDetail(null);
+    if (!selectedId) return;
     const controller = new AbortController();
-    void store.trajectoryDetail(selectedId, controller.signal).then(r => {
-      if (!controller.signal.aborted) setDetail(r.data ?? null);
+    const expire = () => {
+      controller.abort();
+      setDetail(null);
+    };
+    const timer = grant && setInterval(() => {
+      if (store.revealFor(grant.memberId)?.until !== grant.until) expire();
+    }, 1000);
+    void store.trajectoryDetail(selectedId, controller.signal, grant).then(r => {
+      if (controller.signal.aborted) return;
+      if (grant && store.revealFor(grant.memberId)?.until !== grant.until) return expire();
+      if (r.error) setError(r.error);
+      setDetail(r.data ?? null);
     });
-    return () => { controller.abort(); };
-  }, [selectedId, s.app, s.mode]);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [selectedId, grant?.until]);
 
   const spans: TraceSpan[] = useMemo(() => {
-    const raw = detail?.spans ?? [];
+    const raw = detail?.traceId === selectedId ? detail.spans : [];
     if (!raw.length) return [];
     const base = Math.min(...raw.map(x => x.startedAt));
     return raw.map(sp => {
@@ -535,7 +551,7 @@ function TrajectoriesView() {
         attributes: attrs,
       };
     });
-  }, [detail]);
+  }, [detail, selectedId]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -571,7 +587,7 @@ function TrajectoriesView() {
               variant={selectedId === t.traceId ? "secondary" : "ghost"}
               size="sm"
               className="h-auto flex-col items-start gap-0.5 py-2 text-left font-normal"
-              onClick={() => setSelectedId(t.traceId)}
+              onClick={() => { setError(""); setSelectedId(t.traceId); }}
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="font-mono text-xs">{t.traceId.slice(0, 12)}</span>

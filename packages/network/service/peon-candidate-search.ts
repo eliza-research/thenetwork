@@ -11,7 +11,7 @@ import type { Accounts } from "../../platform/src/accounts.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
 
-type Skill = { id: string; level: number };
+type Skill = { id: string; level?: number };
 interface CandidateTerms {
   role: string;
   level: number;
@@ -88,27 +88,26 @@ function fieldsOf(text: string): CandidateTerms | undefined {
 const NATURAL_CANDIDATE_SEEK_RE = /\b(?:(?:i(?:'m| am)|we(?:'re| are))?\s*(?:looking|searching|hunting)\s+for|need|want|find\s+me|seeking)\b[^.!?]{0,60}\b(?:job|role|position|work)\b/i;
 const NATURAL_HIRING_GUARD_RE = /\b(?:hire|hiring|recruit(?:ing)?|post(?:ing)?\s+(?:a\s+)?job)\b/i;
 const NATURAL_ROLE_HINTS: readonly [RegExp, string][] = [
+  [/\b(?:customer\s+support|support\s+(?:rep|specialist|engineer)|help\s*desk)\b/i, "customer_support"],
   [/\b(?:software\s+engineer|frontend|backend|full[- ]?stack|react\s+dev|engineer|developer|swe)\b/i, "software_engineer"],
   [/\b(?:data\s+analyst|analytics|business\s+analyst|bi\s+analyst)\b/i, "data_analyst"],
   [/\b(?:accountant|accounting|cpa|bookkeeper|controller)\b/i, "accountant"],
   [/\b(?:registered\s+nurse|nurse|rn)\b/i, "registered_nurse"],
-  [/\b(?:customer\s+support|support\s+(?:rep|specialist|engineer)|help\s*desk)\b/i, "customer_support"],
   [/\b(?:sales\s+rep|account\s+executive|sdr|bdr|sales)\b/i, "sales_rep"],
   [/\b(?:warehouse|logistics|supply\s+chain|fulfillment)\b/i, "warehouse_logistics"],
 ];
 
-function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
-  if (!NATURAL_CANDIDATE_SEEK_RE.test(normalized) || NATURAL_HIRING_GUARD_RE.test(normalized)) return undefined;
-  const role = NATURAL_ROLE_HINTS.find(([rx]) => rx.test(normalized))?.[1];
-  if (!role || !peonSearchRoles.includes(role)) return undefined;
-  let level = 3;
+function naturalCandidateTerms(normalized: string, role: string): CandidateTerms | undefined {
+  if (/\b(?:not|no|except|exclude|excluding|avoid|without|sponsorship|start|only if|hourly|monthly|weekly|daily|per hour|per week|per month)\b|\/(?:hr|mo|hour|week|day)\b/.test(normalized)) return;
+  let level = Number(/\blevel (\d)\b/.exec(normalized)?.[1]);
   if (/\b(?:intern|entry|junior|jr)\b/i.test(normalized)) level = 1;
   else if (/\b(?:mid[- ]?level|associate)\b/i.test(normalized)) level = 2;
   else if (/\b(?:senior|sr)\b/i.test(normalized)) level = 4;
   else if (/\b(?:staff|principal|lead|director)\b/i.test(normalized)) level = 5;
 
   const payHit = /(\$\d{1,6}(?:,\d{3})*(?:\.\d{1,3})?k?)\b/i.exec(normalized);
-  const floorCents = payHit ? (annualPayFloorCents(payHit[1]!) ?? 0) : 0;
+  const floorCents = payHit ? annualPayFloorCents(payHit[1]!) : undefined;
+  if (floorCents === undefined || !Number.isInteger(level) || normalized.split("$").length !== 2) return;
 
   const modes: string[] = [];
   if (/\bremote\b/i.test(normalized)) modes.push("remote");
@@ -118,18 +117,10 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
     const spaced = area.replaceAll("_", " ");
     return normalized.includes(spaced) || normalized.includes(area);
   }).slice(0, 3);
-  if (modes.length === 0) modes.push(areas.length > 0 ? "hybrid" : "remote");
-  if (modes.some(m => m !== "remote") && areas.length === 0) {
-    modes.length = 0;
-    modes.push("remote");
-  }
   const skills: Skill[] = peonSearchSkills
     .filter(skill => new RegExp(`\\b${skill.replaceAll("_", "[ _]")}\\b`, "i").test(normalized))
-    .slice(0, 6)
-    .map(id => ({ id, level: 3 }));
-  if (/\breact\b|\btypescript\b/i.test(normalized) && !skills.some(s => s.id === "javascript") && skills.length < 6) {
-    skills.push({ id: "javascript", level: 3 });
-  }
+    .map(id => ({ id }));
+  if (skills.length > 6) return;
   if (!peonSearchTermsAllowed(peonSearchRoles.includes(role), level, floorCents, modes.length > 0,
     modes.some(mode => mode !== "remote"), areas.length > 0)) return undefined;
   return { role, level, floorCents, modes, areas, skills, exclude: [] };
@@ -144,8 +135,11 @@ export function peonSearchCommand(text: string): SearchCommand | undefined {
   const draftText = normalized.replace(/[.!]$/, "").replace(/^peon job search(?=\s|$)/, "job search");
   if (draftText === "job search") return { kind: "draft" };
   if (draftText.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(draftText.slice("job search ".length)) };
-  const natural = naturalCandidateTerms(draftText);
-  if (natural) return { kind: "draft", terms: natural };
+  if (!NATURAL_CANDIDATE_SEEK_RE.test(draftText) || NATURAL_HIRING_GUARD_RE.test(draftText)) return;
+  const role = NATURAL_ROLE_HINTS.find(([rx]) => rx.test(draftText))?.[1];
+  if (!role || !peonSearchRoles.includes(role)) return;
+  const terms = naturalCandidateTerms(draftText, role);
+  return terms ? { kind: "draft", terms } : { kind: "draft" };
 }
 
 /** The shared line recognizes the app name only as part of an explicit Peon command. */
@@ -175,7 +169,7 @@ function readBack(terms: CandidateTerms, reference: string): string {
     `Work modes: ${terms.modes.join(", ")}.`,
   ];
   if (terms.areas.length) lines.push(`Commute areas: ${terms.areas.map(label).join(", ")}.`);
-  if (terms.skills.length) lines.push(`Stated skills: ${terms.skills.map(skill => `${label(skill.id)} level ${skill.level}`).join(", ")}.`);
+  if (terms.skills.length) lines.push(`Stated skills: ${terms.skills.map(skill => skill.level === undefined ? `${label(skill.id)} (unrated)` : `${label(skill.id)} level ${skill.level}`).join(", ")}.`);
   // The recipient is the verified owner. Never put these labels in a match explanation or another person's text.
   if (terms.exclude.length) lines.push(`Employers to skip (private): ${terms.exclude.map(label).join(", ")}.`);
   if (terms.jobType !== undefined) lines.push(`Employment type: ${label(terms.jobType)}.`);
@@ -207,7 +201,10 @@ async function saveSearch(tx: SQL, memberId: string, draft: DraftRow, now: numbe
     ...(terms.sponsor === undefined ? [] : [`${T.needsSponsor}${terms.sponsor ? "yes" : "no"}`]),
     ...(terms.startWeeks === undefined ? [] : [`${T.start}${terms.startWeeks}`]),
   ]);
-  for (const skill of terms.skills) await fact(skill.id, "skill", `${label(skill.id)} level ${skill.level}`, [`${T.skill}${skill.id}:${skill.level}`]);
+  for (const skill of terms.skills) {
+    if (skill.level === undefined) await fact(skill.id, "skill", label(skill.id), [], "agent_private");
+    else await fact(skill.id, "skill", `${label(skill.id)} level ${skill.level}`, [`${T.skill}${skill.id}:${skill.level}`]);
+  }
   if (terms.exclude.length) await fact("companies", "boundary", "Private companies to exclude", terms.exclude.map(company => `${T.exclude}${company}`), "agent_private");
 }
 

@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import type { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import {
   cachedOpsMetricsFresh, catalogScanOverdue, countSendOutcome, judgeDownRaises, judgeRateRaises, opsRoundDue, reportedSmsTotal, roundReport, turnWatchAlertKey, turnWatchLeads, turnWatchLevel, turnWatchRaises, type TurnWatchCondition,
@@ -7,8 +8,8 @@ import {
 } from "../../packages/core/src/vibe/opsAlertShell.js";
 import { URGENT_REPORTS } from "../../packages/network/src/reports.ts";
 import { splitNetworkId } from "../../packages/network/src/store.ts";
-import { judgeModelOf } from "../../packages/core/src/llm.ts";
-import { qualifiedJudge, readJudgeQualifications } from "../../packages/network/service/review-qualified.ts";
+import { reviewJudgeRoute } from "../../packages/core/src/llm.ts";
+import { reviewRouteStatus, readJudgeQualifications } from "../../packages/network/service/review-qualified.ts";
 import { WAITING_STATUSES } from "../../packages/network/service/channel.ts";
 import { budgetLines, costBudgetsFromEnv, dayOf, type BudgetLine, type CostApp, type CostBudgets, type CostLedger } from "../../packages/network/service/cost.ts";
 import { BIAS_EVERY_MS } from "../../packages/network/service/bias.ts";
@@ -78,7 +79,7 @@ export function opsConfigFromEnv(e: Env, base: { env: string; build: string; dep
     everyMs: n("OPS_EVERY_MS", MIN, { min: 10_000 }),
     budgets: costBudgetsFromEnv(e),
     budgetWarnShare: n("COST_BUDGET_WARN_SHARE", 0.8, { max: 1 }),
-    judgeMayApproveRate: qualifiedJudge(readJudgeQualifications(base.warn ?? (line => { throw new Error(line); })), judgeModelOf(e))?.mayApproveRate ?? null,
+    judgeMayApproveRate: !base.deployed ? null : reviewRouteStatus(readJudgeQualifications(base.warn ?? (line => { throw new Error(line); })), reviewJudgeRoute(e, "adult")).qualified?.mayApproveRate ?? null,
   };
 }
 
@@ -370,7 +371,17 @@ export interface AlertStore {
   exclusive<T>(fn: (tx: AlertTx) => Promise<T>): Promise<T | undefined>;
 }
 
+function alertBatchHash(notices: Notice[], episodes: AlertState[]): string {
+  const starts = new Map(episodes.map(state => [state.key, state.firstAt]));
+  return createHash("sha256").update(JSON.stringify(notices.map(notice => [notice, starts.get(notice.key)]))).digest("hex");
+}
+
+function pendingEpisodes(states: AlertState[]): string {
+  return JSON.stringify(states.map(state => ({ ...state, text: state.text.slice(0, 500) })));
+}
+
 export class MemoryAlertStore implements AlertStore {
+  private retry?: { hash: string; key: string };
   readonly states = new Map<string, AlertState>();
   readonly posts: { at: number; alerts: number; ok: boolean }[] = [];
   async exclusive<T>(fn: (tx: AlertTx) => Promise<T>) {
@@ -378,7 +389,16 @@ export class MemoryAlertStore implements AlertStore {
       load: async () => [...this.states.values()].map(s => ({ ...s })),
       save: async ss => { for (const s of ss) this.states.set(s.key, { ...s }); },
       postsSince: async t => this.posts.filter(p => p.at > t).length,
-      recordPost: async (at, alerts, ok) => { this.posts.push({ at, alerts, ok }); },
+      reservePost: async (at, notices, episodes) => {
+        this.posts.push({ at, alerts: notices.length, ok: false });
+        const hash = alertBatchHash(notices, episodes);
+        if (this.retry?.hash !== hash) this.retry = { hash, key: randomUUID() };
+        return this.retry.key;
+      },
+      recordPost: async (_, accepted) => {
+        this.posts[this.posts.length - 1]!.ok = accepted === true;
+        if (accepted) this.retry = undefined;
+      },
     });
   }
 }
@@ -386,35 +406,69 @@ export class MemoryAlertStore implements AlertStore {
 export class PgAlertStore implements AlertStore {
   constructor(private sql: SQL) {}
   async exclusive<T>(fn: (tx: AlertTx) => Promise<T>): Promise<T | undefined> {
-    return this.sql.begin(async tx => {
-      const [got] = await tx`select pg_try_advisory_xact_lock(hashtext('thenetwork-ops-alerts')) as ok`;
+    const tx = await this.sql.reserve();
+    let locked = false;
+    let attempt: string | undefined;
+    try {
+      const [got] = await tx`select pg_try_advisory_lock(hashtext('thenetwork-ops-alerts')) as ok`;
       if (!got?.ok) return undefined;
-      const ms = (v: unknown) => (v === null || v === undefined ? undefined : new Date(v as string).getTime());
-      return fn({
-        load: async () => ((await tx`select * from network.ops_alerts`) as any[]).map(r => ({
-          key: r.key, level: r.level, count: r.count, text: r.text, open: r.open, firstAt: ms(r.first_at)!, lastAt: ms(r.last_at)!,
-          lastSentAt: ms(r.last_sent_at), lastSentLevel: r.last_sent_level ?? undefined, lastSentCount: r.last_sent_count ?? undefined,
-        })),
-        save: async ss => {
-          for (const s of ss) {
-            await tx`insert into network.ops_alerts (key, level, count, text, open, first_at, last_at, last_sent_at, last_sent_level, last_sent_count)
-              values (${s.key}, ${s.level}, ${s.count}, ${s.text.slice(0, 500)}, ${s.open}, ${new Date(s.firstAt)}, ${new Date(s.lastAt)},
-                ${s.lastSentAt === undefined ? null : new Date(s.lastSentAt)}, ${s.lastSentLevel ?? null}, ${s.lastSentCount ?? null})
-              on conflict (key) do update set level = excluded.level, count = excluded.count, text = excluded.text, open = excluded.open, first_at = excluded.first_at,
-                last_at = excluded.last_at, last_sent_at = excluded.last_sent_at, last_sent_level = excluded.last_sent_level, last_sent_count = excluded.last_sent_count`;
-          }
+      locked = true;
+      const ms = (v: Date | null) => v == null ? undefined : v.getTime();
+      return await fn({
+        load: async () => {
+          const [pending] = await tx<{ pending_episodes: AlertState[] }[]>`select pending_episodes from network.ops_alert_posts
+            where pending_episodes is not null order by id desc limit 1`;
+          if (pending) return pending.pending_episodes;
+          return (await tx`select * from network.ops_alerts`).map(r => ({
+            key: r.key, level: r.level, count: r.count, text: r.text, open: r.open, firstAt: ms(r.first_at)!, lastAt: ms(r.last_at)!,
+            lastSentAt: ms(r.last_sent_at), lastSentLevel: r.last_sent_level ?? undefined, lastSentCount: r.last_sent_count ?? undefined,
+          }));
         },
-        postsSince: async t => Number(((await tx`select count(*)::int as n from network.ops_alert_posts where at > ${new Date(t)}`) as any[])[0]?.n ?? 0),
-        recordPost: async (at, alerts, ok) => { await tx`insert into network.ops_alert_posts (at, alerts, ok) values (${new Date(at)}, ${alerts}, ${ok})`; },
+        save: async states => {
+          await tx`with applied as (
+            insert into network.ops_alerts (key, level, count, text, open, first_at, last_at, last_sent_at, last_sent_level, last_sent_count)
+            select key, level, count, left(text,500), open, to_timestamp("firstAt"/1000.0), to_timestamp("lastAt"/1000.0),
+              to_timestamp("lastSentAt"/1000.0), "lastSentLevel", "lastSentCount"
+            from jsonb_to_recordset(${JSON.stringify(states)}::text::jsonb) as episode(
+              key text, level text, count int, text text, open boolean, "firstAt" bigint, "lastAt" bigint,
+              "lastSentAt" bigint, "lastSentLevel" text, "lastSentCount" int)
+            on conflict (key) do update set level = excluded.level, count = excluded.count, text = excluded.text, open = excluded.open,
+              first_at = excluded.first_at, last_at = excluded.last_at, last_sent_at = excluded.last_sent_at,
+              last_sent_level = excluded.last_sent_level, last_sent_count = excluded.last_sent_count
+          ) update network.ops_alert_posts set pending_episodes = null where pending_episodes is not null`;
+        },
+        postsSince: async t => Number((await tx`select count(*)::int as n from network.ops_alert_posts where at > ${new Date(t)}`)[0]?.n ?? 0),
+        reservePost: async (at, notices, episodes) => {
+          const hash = alertBatchHash(notices, episodes);
+          const [prior] = await tx`select delivery_key, batch_hash, ok from network.ops_alert_posts order by id desc limit 1`;
+          const key: string = prior?.batch_hash === hash && !prior.ok ? prior.delivery_key : randomUUID();
+          const [row] = await tx`insert into network.ops_alert_posts (at, alerts, ok, delivery_key, batch_hash, outcome, pending_episodes)
+            values (${new Date(at)}, ${notices.length}, false, ${key}, ${hash}, 'unknown', ${pendingEpisodes(episodes)}::text::jsonb) returning id::text`;
+          attempt = row!.id;
+          return key;
+        },
+        recordPost: async (key, accepted, states) => {
+          if (accepted === undefined) return;
+          const pending = pendingEpisodes(states);
+          const rows = await tx`update network.ops_alert_posts set ok=${accepted}, outcome=${accepted ? "accepted" : "rejected"},
+            pending_episodes=${pending}::text::jsonb where id=${attempt!} and delivery_key=${key} and outcome='unknown' returning id`;
+          if (!rows.length) throw new Error("Missing pending alert delivery");
+        },
       });
-    }) as Promise<T | undefined>;
+    } finally {
+      try {
+        if (locked) await tx`select pg_advisory_unlock(hashtext('thenetwork-ops-alerts'))`;
+      } finally {
+        tx.release();
+      }
+    }
   }
 }
 
 export class AlertDispatcher {
   constructor(private o: {
     store: AlertStore;
-    post: (body: Record<string, unknown>) => Promise<boolean>;
+    post: (body: Record<string, unknown>, key: string) => Promise<boolean>;
     now: () => number;
     repeatMs: number;
     maxPostsPerHour: number;
@@ -427,7 +481,7 @@ export class AlertDispatcher {
     return this.o.store.exclusive(tx => dispatchOperationsAlerts(current, tx, {
       now: this.o.now(), repeatMs: this.o.repeatMs, maxPostsPerHour: this.o.maxPostsPerHour,
       sourceReadable: key => !unread || alertSourceReadable(key, unread),
-      post: notices => this.o.post(this.body(notices)),
+      post: (notices, key) => this.o.post(this.body(notices), key),
     }));
   }
 
@@ -440,10 +494,10 @@ export class AlertDispatcher {
   }
 }
 
-export function webhookPoster(url: string, fetchFn: typeof fetch = fetch): (body: Record<string, unknown>) => Promise<boolean> {
-  return async body => {
+export function webhookPoster(url: string, fetchFn: typeof fetch = fetch): (body: Record<string, unknown>, key: string) => Promise<boolean> {
+  return async (body, key) => {
     const r = await fetchFn(url, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(body),
       redirect: "manual", signal: AbortSignal.timeout(5_000),
     });
     await r.arrayBuffer().catch(() => undefined);

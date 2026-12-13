@@ -5,7 +5,7 @@ import type { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   BufferedTrajectoryWriter,
   LocalFsTrajectoryBlobStore,
-  MemoryTrajectoryBlobStore,
+  archiveConfigured,
   MemoryTrajectoryKeyRing,
   PgTrajectoryKeyRing,
   PgTrajectoryManifestStore,
@@ -30,8 +30,8 @@ export interface TrajectorySystemOptions {
 }
 
 export interface TrajectorySystem {
-  readonly writer: BufferedTrajectoryWriter;
-  readonly driver: TrajectoryBlobStore["kind"];
+  readonly writer?: BufferedTrajectoryWriter;
+  readonly driver: TrajectoryBlobStore["kind"] | "disabled";
   readonly hasManifestStore: boolean;
   readonly hasKeyRing: boolean;
   shutdown(): Promise<void>;
@@ -59,29 +59,23 @@ async function tableExists(sql: SQL, regclass: string): Promise<boolean> {
 export async function createTrajectorySystem(options: TrajectorySystemOptions): Promise<TrajectorySystem> {
   const env = options.env ?? process.env;
   const log = options.log ?? (() => {});
-  let blobStore = options.blobStore;
-  if (!blobStore) {
-    try {
-      const fromEnv = trajectoryBlobStoreFromEnv(env);
-      if (fromEnv.kind !== "memory") {
-        blobStore = fromEnv;
-      } else if (devShortcutsAllowed(env)) {
-        blobStore = new LocalFsTrajectoryBlobStore(resolve(options.defaultLocalDir ?? "runs/trajectories"));
-      } else {
-        blobStore = new MemoryTrajectoryBlobStore();
-      }
-    } catch (err) {
-      log(`[trajectory] blob store env config invalid, using fallback: ${(err as Error).message}`);
-      blobStore = devShortcutsAllowed(env)
-        ? new LocalFsTrajectoryBlobStore(resolve(options.defaultLocalDir ?? "runs/trajectories"))
-        : new MemoryTrajectoryBlobStore();
-    }
+  const deployed = !devShortcutsAllowed(env);
+  if (deployed && !options.blobStore && !archiveConfigured(env)) {
+    log("[trajectory] archive disabled, no R2 configuration");
+    return { driver: "disabled", hasManifestStore: false, hasKeyRing: false, async shutdown() {} };
   }
+  const configured = options.blobStore ?? trajectoryBlobStoreFromEnv(env);
+  if (deployed && configured.kind !== "r2") throw new Error("TRAJECTORY_STORAGE=r2 is required for a deployed archive");
+  const blobStore = !options.blobStore && configured.kind === "memory"
+    ? new LocalFsTrajectoryBlobStore(resolve(options.defaultLocalDir ?? "runs/trajectories"))
+    : configured;
 
   let manifestStore = options.manifestStore;
   if (!manifestStore && options.sql && (await tableExists(options.sql, "analytics.trajectory_manifests"))) {
     manifestStore = new PgTrajectoryManifestStore(options.sql);
   }
+
+  if (deployed && !manifestStore) throw new Error("Trajectory manifest store unavailable");
 
   let keyRing = options.keyRing;
   if (!keyRing) {
@@ -90,6 +84,7 @@ export async function createTrajectorySystem(options: TrajectorySystemOptions): 
       if (options.sql && (await tableExists(options.sql, "analytics.trajectory_deks"))) {
         keyRing = new PgTrajectoryKeyRing({ sql: options.sql, masterKey, clock: options.clock });
       } else {
+        if (deployed) throw new Error("Trajectory key store unavailable");
         keyRing = new MemoryTrajectoryKeyRing(masterKey);
       }
     }
@@ -117,9 +112,9 @@ export async function createTrajectorySystem(options: TrajectorySystemOptions): 
     hasKeyRing: !!keyRing,
     async shutdown() {
       if (closed) return;
-      closed = true;
       if (registerGlobal) setGlobalTrajectoryRecorder(undefined);
       await writer.shutdown();
+      closed = true;
     },
   };
 }

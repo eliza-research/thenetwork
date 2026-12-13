@@ -162,6 +162,10 @@ export class MemoryTrajectoryBlobStore implements TrajectoryBlobStore {
   }
 }
 
+export function archiveConfigured(env: Record<string, string | undefined>): boolean {
+  return Boolean(env.TRAJECTORY_STORAGE?.trim() || Object.keys(env).some(name => name.startsWith("TRAJECTORY_R2_") && env[name]?.trim()));
+}
+
 export function trajectoryBlobStoreFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): TrajectoryBlobStore {
@@ -181,6 +185,12 @@ export function trajectoryBlobStoreFromEnv(
         "TRAJECTORY_STORAGE=r2 requires TRAJECTORY_R2_ENDPOINT (or TRAJECTORY_R2_ACCOUNT_ID), TRAJECTORY_R2_BUCKET, TRAJECTORY_R2_ACCESS_KEY_ID, and TRAJECTORY_R2_SECRET_ACCESS_KEY",
       );
     }
+    if (platformEnv && platformEnv !== "dev") {
+      const url = URL.parse(endpoint);
+      if (url?.protocol !== "https:" || url.username || url.password) {
+        throw new Error("TRAJECTORY_R2_ENDPOINT must use HTTPS without embedded credentials");
+      }
+    }
     const r2Bucket = env.R2_BUCKET?.trim();
     if (r2Bucket && bucket === r2Bucket) {
       throw new Error("TRAJECTORY_R2_BUCKET must not reuse R2_BUCKET");
@@ -192,6 +202,7 @@ export function trajectoryBlobStoreFromEnv(
     return new R2TrajectoryBlobStore({ endpoint, bucket, accessKeyId, secretAccessKey });
   }
   if (mode === "memory") {
+    if (platformEnv && platformEnv !== "dev") throw new Error("TRAJECTORY_STORAGE=r2 is required for a deployed archive");
     return new MemoryTrajectoryBlobStore();
   }
   if (mode !== "local") {
@@ -213,6 +224,7 @@ export function aggregateManifestRows(rows: readonly TrajectoryManifestRow[]): T
   const endedAt = Math.max(...sorted.map(r => r.startedAt + r.durationMs));
   return {
     ...latest,
+    personId: sorted.every(row => row.personId === first.personId) ? first.personId : null,
     spanCount: sorted.reduce((sum, r) => sum + r.spanCount, 0),
     inputTokens: sorted.reduce((sum, r) => sum + r.inputTokens, 0),
     outputTokens: sorted.reduce((sum, r) => sum + r.outputTokens, 0),
@@ -260,7 +272,7 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
   async query(filter: TrajectoryQuery): Promise<TrajectoryManifestRow[]> {
     const limit = Math.max(1, Math.min(filter.limit ?? 100, 1000));
     const offset = Math.max(0, filter.offset ?? 0);
-    return this.rows
+    const matches = this.rows
       .filter(r => {
         if (filter.appId && r.appId !== filter.appId) return false;
         if (filter.traceId && r.traceId !== filter.traceId) return false;
@@ -273,8 +285,10 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
         if (filter.toMs !== undefined && r.startedAt > filter.toMs) return false;
         return true;
       })
-      .sort((a, b) => b.startedAt - a.startedAt || a.traceId.localeCompare(b.traceId))
-      .slice(offset, offset + limit);
+      .sort((a, b) => b.startedAt - a.startedAt || a.traceId.localeCompare(b.traceId) || b.objectKey.localeCompare(a.objectKey));
+    if (!filter.includeSegments || !filter.appId) return matches.slice(offset, offset + limit);
+    const selected = new Set([...new Set(matches.map(row => row.traceId))].slice(offset, offset + limit));
+    return matches.filter(row => selected.has(row.traceId));
   }
 
   async getByTraceId(appId: TrajectoryApp, traceId: string): Promise<TrajectoryManifestRow | undefined> {
@@ -402,14 +416,19 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
     const limitParam = params.length;
     params.push(Math.max(0, filter.offset ?? 0));
     const where = clauses.length > 0 ? `where ${clauses.join(" and ")}` : "";
+    const group = filter.includeSegments && filter.appId;
+    const segmentScope = group
+      ? `${where} and trace_id in (select trace_id from analytics.trajectory_manifests ${where}
+           group by trace_id order by max(started_at) desc, trace_id asc limit $${limitParam} offset $${params.length})`
+      : where;
     const rows = (await this.sql.unsafe(
       `select trace_id, app_id, city, kind, entity_type, entity_id, person_id::text, status, model,
               span_count, input_tokens, output_tokens, cost_micros, duration_ms, flags,
               storage_driver, object_key, byte_offset, byte_length, started_at
          from analytics.trajectory_manifests
-         ${where}
-         order by started_at desc, trace_id asc
-         limit $${limitParam} offset $${params.length}`,
+         ${segmentScope}
+         order by started_at desc, trace_id asc, object_key desc
+         ${group ? "" : `limit $${limitParam} offset $${params.length}`}`,
       params as never[],
     )) as PgManifestDbRow[];
     return rows.map(fromDbRow);

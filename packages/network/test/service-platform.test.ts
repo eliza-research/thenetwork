@@ -3,6 +3,7 @@
 // STOP versus leave, the lowest age across apps, restarts, the row-level security role, the consent
 // ledger on every send, and the production boot checks. Postgres in a database of its own per test
 // process. Nothing is sent: dry-run adapters, or Blooio with a fake provider; OTP codes come from a fake.
+import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findExecutable, spawnProcess } from "../../core/src/runtime/process.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
@@ -127,6 +128,118 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     await admin(`drop role if exists ${ROLE}`).catch(() => {});
   });
   const fresh = async () => { await sql?.close(); await cloneTestDb(DB, { skipUp: true }); sql = new SQL({ url: URL_, max: 2 }); };
+
+  test("signup and a received invitation share one private attribution key only after provider acceptance", async () => {
+    await fresh();
+    const clock = new SimClock(START);
+    const events: { eventKind: string; memberId: string; dedupeKey: string }[] = [];
+    const receiver = createServer(async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      events.push(JSON.parse(body));
+      response.writeHead(204).end();
+    });
+    await new Promise<void>(resolve => receiver.listen(0, "127.0.0.1", resolve));
+    try {
+      const address = receiver.address();
+      if (!address || typeof address === "string") throw new Error("Missing webhook listener");
+      const { s, otp } = service(clock, { env: {
+        PLATFORM_ENV: "dev", MARKETING_ATTRIBUTION_URL: `http://127.0.0.1:${address.port}/events`,
+      } });
+      const web = site(s, clock, otp);
+      const phone = newPhone();
+      await web.login("friends", phone);
+      expect((await web.call("friends", "POST", "/api/join", {
+        firstName: "Ana", age: 29, consent: { sms: true, wording: APPS.friends.consent.text },
+        attribution: { entrySurface: "web", utmSource: "local" },
+      })).status).toBe(200);
+      const member = (await memberOf("friends", phone))!;
+      const rt = s.runtimes.get("friends:nyc")!;
+      const memberId = member.id;
+      const oppId = "attribution-test-booking";
+      const now = clock.now();
+      const peer = "another-volunteer";
+      const meeting = (id: string) => ({
+        id, origin: "engine" as const, kind: "intro" as const, category: "social" as const,
+        objective: "climbing", detail: "climbing", stage: "done" as const, participants: [memberId, peer], alternates: [],
+        primed: [], status: [[memberId, "yes"], [peer, "yes"]] as [string, "yes"][], explanations: {}, bookedTold: [memberId, peer],
+        createdAt: now - DAY, deadline: now - 3 * HOUR, meetingAt: now - 4 * HOUR,
+        score: 0.8, generator: "fixture", components: { fit: 0, mutualBenefit: 0, warmPath: 0, novelty: 0, timingFit: 0,
+          activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0 },
+        exploration: false, sameDay: false, contacted: [memberId, peer], reminded: [], feedbackFrom: [], tags: [], replacements: 0,
+        review: { queuedAt: now - DAY, deadline: now - 3 * HOUR, decision: "approve" as const, approver: "judge" as const, reviewer: "fixture", decidedAt: now - 12 * HOUR },
+        settledAttendance: { [memberId]: "Attended" as const }, finalized: true,
+      });
+      await rt.unitOfWork(net => {
+        const state = net.exportState();
+        state.opps.push({ ...meeting(oppId), stage: "review", review: { queuedAt: now, deadline: now + HOUR },
+          meetingAt: undefined, bookedTold: undefined, status: [], settledAttendance: undefined, finalized: false });
+        net.importState(state);
+      });
+      const probe: Outbound = {
+        id: "test-invite", memberId: member.id, body: "A climbing invitation", kind: "proactive",
+        type: "probe", oppId, proactive: true, system: false, ts: clock.now(),
+      };
+      await s.delivered(rt, [probe]);
+      await expect.poll(() => events.find(e => e.eventKind === "signup_verified_adult"), { timeout: 5_000 }).toBeDefined();
+      expect.soft(JSON.stringify(events)).not.toContain(member.id);
+      const accepted = { ...probe, id: "accepted-invite", acceptedAt: now };
+      await s.delivered(rt, [accepted]);
+      expect.soft(events.some(e => e.eventKind === "first_proposal_received")).toBe(false);
+      await rt.unitOfWork(net => {
+        const state = net.exportState();
+        state.opps = [{ ...meeting(oppId), stage: "probing", status: [[memberId, "probing"]], bookedTold: undefined,
+          meetingAt: undefined, settledAttendance: undefined, finalized: false }];
+        net.importState(state);
+      });
+      await sql`insert into platform.staff_safety_holds(person_id, app_id, decision_id, held_at)
+        select person_id, app_id, gen_random_uuid(), ${new Date(now)} from network.members where app_id='friends' and id=${memberId}`;
+      await s.delivered(rt, [{ ...probe, id: "delayed-during-hold", acceptedAt: now - 1 }]);
+      await sql`delete from platform.staff_safety_holds where app_id='friends'
+        and person_id=(select person_id from network.members where app_id='friends' and id=${memberId})`;
+      await s.delivered(rt, [{ ...probe, id: "accepted-invite", acceptedAt: clock.now() }]);
+      await expect.poll(() => events.find(e => e.eventKind === "first_proposal_received"), { timeout: 5_000 }).toBeDefined();
+      const reveal = { ...accepted, id: "accepted-booking", proactive: false, type: "proposal" };
+      await s.delivered(rt, [reveal]);
+      expect(events.some(e => e.eventKind === "first_match_accepted")).toBe(false);
+      await rt.unitOfWork(net => {
+        net.member(memberId);
+        const state = net.exportState();
+        state.opps = [{ ...meeting(oppId), stage: "scheduled", meetingAt: now + DAY, settledAttendance: undefined, finalized: false }];
+        net.importState(state);
+        rt.unit.capital.push({ type: "member_joined", id: `member_joined:${memberId}`, member: memberId, age: 29, t: now },
+          { type: "plan_accepted", id: "accepted:booking", member: memberId, planId: oppId, kind: "intro", startsAt: now + DAY, t: now });
+      });
+      await s.delivered(rt, [{ ...reveal, acceptedAt: undefined }]);
+      expect.soft(events.some(e => e.eventKind === "first_match_accepted")).toBe(false);
+      await s.delivered(rt, [reveal]);
+      await expect.poll(() => events.filter(e => e.eventKind === "first_match_accepted")).toHaveLength(1);
+      await rt.store.withLock(async () => {
+        const state = (await rt.store.load())!;
+        for (const id of ["remote", "unverified", "first", "second"]) {
+          state.opps.push({ ...meeting(id), ...(id === "remote" ? { workIntro: { introId: id, app: "friends", candidateId: memberId, managerId: peer,
+            candidateOptIn: true, managerOptIn: true, channel: "ScheduledVideo" } as const } : {}) });
+          rt.unit.capital.push(
+            { type: "plan_accepted", id: `accept:${id}`, member: memberId, planId: id, kind: "intro", startsAt: now - HOUR, t: now },
+            { type: "plan_attended", id: `attend:${id}`, member: memberId, planId: id, counterparts: [peer], origin: "engine",
+              verifiedBy: id === "unverified" ? [] : ["checkin"], publicVenue: true, t: now },
+          );
+        }
+        rt.net.importState(state);
+        await rt.store.save(state);
+      });
+      await rt.tick();
+      await expect.poll(() => events.map(e => e.eventKind).filter(k => k === "irl_meeting_confirmed" || k === "second_meetup_retained").sort())
+        .toEqual(["irl_meeting_confirmed", "second_meetup_retained"]);
+      expect(events.filter(e => e.eventKind === "first_match_accepted")).toHaveLength(1);
+      expect(events.filter(e => e.eventKind === "first_proposal_received")).toHaveLength(1);
+      expect(new Set(events.map(e => e.memberId)).size).toBe(1);
+      expect(JSON.stringify(events)).not.toContain(member.id);
+      expect(JSON.stringify(events)).not.toContain(probe.body);
+    } finally {
+      await new Promise<void>(resolve => receiver.close(() => resolve()));
+    }
+  }, T);
 
   test("end to end: one phone joins two apps (by text on the shared line and on the web), STOP stops both, START resumes one, leave forgets one", async () => {
     await fresh();
@@ -280,6 +393,13 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
       await web.login(app, p);
       expect((await web.join(app, 30)).status).toBe(200);
     }
+    const slop = s.runtimeFor("slop")!;
+    const slopId = (await memberOf("slop", p))!.id;
+    const packHasMember = async () => {
+      await slop.dateStanding();
+      return slop.net.packInput(clock.now()).members.some(member => member.id === slopId);
+    };
+    expect(await packHasMember()).toBe(true);
     // A database failure after the person age commits must be repairable on retry.
     await sql.unsafe(`create function network.fail_age_update() returns trigger language plpgsql as $$
       begin if new.app_id = 'slop' and new.age = 16 then raise exception 'age propagation interrupted'; end if; return new; end $$`);
@@ -296,9 +416,14 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     // Matching must already see the canonical minimum, before any retry repairs the app row.
     const snapshot = await s.runtimeFor("slop")!.scoped(tx => loadSnapshot(tx, clock.now(), { app: "slop" }));
     expect(snapshot.members.find(m => m.id === staleSlop.id)?.age).toBe(16);
+    expect.soft(snapshot.members.find(m => m.id === staleSlop.id)?.prefs)
+      .toMatchObject({ romanceOptIn: false, categoriesOptIn: [] });
+    expect(await packHasMember()).toBe(false);
     // Even a retry with the old age must carry forward the committed lower age.
     expect((await web.join("slop", 30)).status).toBe(200);
     for (const app of ["friends", "slop"] as const) expect((await memberOf(app, p))!.age).toBe(16);
+    expect((await sql`select prefs from network.members where app_id='slop' and id=${slopId}`)[0]?.prefs)
+      .toMatchObject({ romanceOptIn: false, categoriesOptIn: [] });
   }, T);
 
   test("SVC-03 an attested adult who says 'I am 12 years old' is held, not deleted: rows stay, other apps treat them as a minor", async () => {

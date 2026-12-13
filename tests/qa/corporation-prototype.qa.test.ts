@@ -1,11 +1,17 @@
-// spec/corpTreasury.md, "Story: Run the DE PBC fiat treasury with 50/50 parity, 4-clause Purpose Trust veto, and Rule 152 cooldown"
-// spec/corpSponsorship.md, "Story: Monetize k-anonymous adult cohorts without leaking PII or pay-to-rank"
-// spec/corpDemandExchange.md, "Story: Fill unmet adult demand with bid-blind Stage 1 utility and 10% organic holdout"
-// spec/corpComputePool.md, "Story: Operate fiat-first compute tiers with TOPLOC verification and ConsumerOAuthPool block"
-// spec/corpMissions.md, "Story: Settle outcome-verified adult missions via 4-tier anti-Sybil vesting"
-// spec/corpVideoOutreach.md, "Story: Gate disclosed AI video demos on pre-buffer consent and keep 506(b) human-only"
-// spec/corpSelfEvolution.md, "Story: Lock Tier-2 immutable paths behind explicit human sign-off and 4 hard gates"
-// spec/corpModelFlywheel.md, "Story: Shred trajectory keys, block private DMs, and enforce strict >60,000 MAU routing crossover"
+// spec/corpComputePool.md, "Story: Assign clean compute work batches only on TOS-compliant tiers"
+// spec/corpDemandExchange.md, "Story: Gate offers on bid-blind organic utility, protect the 10% holdout cohort, and exclude minors completely"
+// spec/corpDemandExchange.md, "Story: Calibrate simulated response against actual outcomes and auto-quarantine poor merchants"
+// spec/corpMissions.md, "Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay"
+// spec/corpModelFlywheel.md, "Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release"
+// spec/corpModelFlywheel.md, "Story: Gate model self-hosting strictly above 60,000 MAU and keep the minor-safety judge on frontier models"
+// spec/corpSelfEvolution.md, "Story: Synthesize and verify changes only from fenced, clustered demand"
+// spec/corpSelfEvolution.md, "Story: Gate canary deployment on all 4 gates, protect all Tier-2 categories, and roll back failures"
+// spec/corpSponsorship.md, "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships"
+// spec/corpTreasury.md, "Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first"
+// spec/corpTreasury.md, "Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance"
+// spec/corpTreasury.md, "Story: Sequence securities offerings under SEC Rule 152"
+// spec/corpVideoOutreach.md, "Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates"
+// spec/corpVideoOutreach.md, "Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, gate recording pre-buffer on two-party consent, and cap call spend"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, normalize, resolve } from "node:path";
@@ -488,6 +494,62 @@ describe.skipIf(!isQaPlaywrightAvailable())(
           await page.locator('[data-proto-id="corp-offering-506c"]').click();
           expect(await page.locator('[data-proto-id="corp-const-rule152"]').textContent()).toContain("506(c)");
 
+          await page.evaluate(() => document.getElementById("corp-vote-slider")?.focus());
+          await page.keyboard.press("ArrowLeft");
+          await page.keyboard.press("ArrowLeft");
+          expect(await page.locator("#corp-vote-slider").getAttribute("value")).toBe("0.7");
+          await page.locator("#corp-asm-cast").click();
+          expect(await page.locator("#corp-asm-cast").isDisabled()).toBe(true);
+          await page.locator('[data-ballot="safety-audit"]').click();
+          expect(await page.locator("#corp-asm-cast").isEnabled()).toBe(true);
+
+          await page.locator('[data-tab="sponsorship"]').click();
+          await page.locator('[data-cohort="bk-craft"]').click();
+          expect(await page.locator("#corp-spon-verify-btn").isDisabled()).toBe(true);
+          await page.locator("#corp-spon-send-proposal").click();
+          await page.locator("#corp-spon-counter-val").fill("-20");
+          await page.locator("#corp-spon-counter-btn").click();
+          expect(await page.locator('[data-proto-id="corp-spon-amount-error"]').isVisible()).toBe(true);
+          await page.locator("#corp-spon-counter-val").fill("5620.51");
+          await page.locator("#corp-spon-counter-btn").click();
+          await page.locator("#corp-spon-approve").click();
+          expect(await page.locator("#corp-spon-counter-btn").isDisabled()).toBe(true);
+          for (const name of ["qrTally", "photoHash", "kAnonReceipt", "disclosure"]) {
+            await page.locator(`[data-pof="${name}"]`).check();
+          }
+          await page.locator("#corp-spon-verify-btn").click();
+          expect(await page.locator('[data-proto-id="corp-spon-settled-alert"]').textContent()).toContain("$5,620.51");
+          expect(await page.locator("#corp-spon-verify-btn").isDisabled()).toBe(true);
+
+          await page.locator('[data-tab="exchange"]').click();
+          await page.locator('[data-persona="minor"]').click();
+          const log = page.locator('[data-proto-id="corp-exchange-log"]');
+          expect(await page.locator("#corp-ex-accept").isDisabled()).toBe(true);
+          expect(await log.textContent()).not.toContain("Vital Brooklyn");
+          await page.locator('[data-persona="adult"]').click();
+          await page.locator("#corp-ex-holdout-toggle").click();
+          expect(await page.locator("#corp-ex-dispute").isDisabled()).toBe(true);
+          await page.locator("#corp-ex-holdout-toggle").click();
+          await page.locator("#corp-ex-dispute").click();
+          await page.locator('[data-exreq="bouldering"]').click();
+          expect(await page.locator("#corp-ex-accept").isDisabled()).toBe(true);
+
+          await page.locator('[data-tab="missions"]').click();
+          const release = page.locator("#corp-mission-release-usd");
+          expect(await release.isDisabled()).toBe(true);
+          await page.locator("#corp-mission-submit-qr").click();
+          await page.locator('[data-vday="7"]').click();
+          await release.click();
+          expect(await release.isDisabled()).toBe(true);
+          expect(await page.locator('[data-proto-id="corp-missions-cap"]').textContent()).toContain("$260.00");
+          await page.locator('[data-mission="referral"]').click();
+          expect(await release.isDisabled()).toBe(true);
+
+          await page.locator("#corp-mission-submit-qr").click();
+          await page.locator("#corp-mission-revoke").click();
+          expect(await release.isDisabled()).toBe(true);
+          expect(await page.locator("#corp-mission-submit-qr").isDisabled()).toBe(true);
+
           // 3. #compute: Keyboard navigation (ArrowDown / Enter) + DOUBLE_PAY_BLOCKED + ConsumerOAuthPool 403 block
           await page.locator('[data-proto-id="corp-tab-compute"]').click();
           await page.locator('[data-proto-id="corp-view-compute"]').waitFor({ state: "visible" });
@@ -518,6 +580,10 @@ describe.skipIf(!isQaPlaywrightAvailable())(
           expect(await page.locator('[data-proto-id="corp-compute-credits"]').textContent()).toContain("$150.90");
 
           // ConsumerOAuthPool 403 TOS_PROHIBITED block
+          await page.locator("#corp-compute-reset").click();
+          await page.locator("#corp-compute-toploc-bad").click();
+          expect(await page.locator("#corp-compute-run").isDisabled()).toBe(true);
+          expect(await page.locator('[data-proto-id="corp-compute-credits"]').textContent()).toContain("$148.50");
           await page.locator('[data-proto-id="corp-compute-oauth-btn"]').click();
           const oauthAlert = page.locator('[data-proto-id="corp-compute-oauth-alert"]');
           await oauthAlert.waitFor({ state: "visible" });
@@ -553,6 +619,13 @@ describe.skipIf(!isQaPlaywrightAvailable())(
           await page.locator('[data-proto-id="corp-vtool-deck"]').click();
           await page.locator('[data-proto-id="corp-video-tool-preview"]').waitFor({ state: "visible" });
 
+          await page.locator('[data-vmode="accredited506c"]').click();
+          expect(await page.locator("[data-vtool=deck]").isDisabled()).toBe(true);
+          await page.locator("#corp-video-accept").click();
+          await page.locator("#corp-video-optout").click();
+          await page.locator("#corp-video-reset").click();
+          expect(await page.locator("#corp-video-accept").isDisabled()).toBe(true);
+
           // 5. #evolution: Tier-2 .github/workflows/ci.yml lock
           await page.locator('[data-proto-id="corp-tab-evolution"]').click();
           await page.locator('[data-proto-id="corp-view-evolution"]').waitFor({ state: "visible" });
@@ -571,6 +644,13 @@ describe.skipIf(!isQaPlaywrightAvailable())(
           await page.locator('[data-proto-id="corp-evo-human-signoff"]').click();
           await page.locator('[data-proto-id="corp-evo-human-signed"]').waitFor({ state: "visible" });
           expect(await page.locator("#corp-evo-advance-canary").isEnabled()).toBe(true);
+
+          await page.locator("#corp-evo-advance-canary").click();
+          await page.locator("#corp-evo-regression").click();
+          expect(await page.locator("#corp-evo-advance-canary").isDisabled()).toBe(true);
+          await page.locator("#corp-evo-run-gates").click();
+          await page.locator('[data-evfile="packages/core/src/policy.ts"]').click();
+          expect(await page.locator("#corp-evo-human-signoff").isDisabled()).toBe(true);
 
           // 6. #flywheel: strict 60,000 vs 60,001 MAU crossover + FriendsPrivateDm block + Key-Erasure Shredding
           await page.locator('[data-proto-id="corp-tab-flywheel"]').click();
@@ -609,6 +689,9 @@ describe.skipIf(!isQaPlaywrightAvailable())(
           expect(await page.locator('[data-proto-id="corp-flywheel-spans"]').textContent()).toContain(
             "KeyErasureShredded",
           );
+          await page.locator("[data-shred=KEY-A209]").click();
+          await page.locator("[data-shred=KEY-A317]").click();
+          expect(await page.locator("#corp-fw-export-dp").isDisabled()).toBe(true);
 
           // 7. State Mode switcher (Live Demo | Empty State | Error/Fault State)
           await page.locator('[data-proto-id="corp-mode-empty"]').click();

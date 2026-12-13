@@ -104,13 +104,13 @@ describe("landing entry: Copy fallback, agent tile statuses, Messages waiting/se
     expect(messagesWaitMs).toBe(1500);
     // OtherDesktop shows fallback immediately.
     const desktop = landingStep(landingInitial, { type: "mount", device: "OtherDesktop" });
-    const desktopCopied = landingStep(desktop, { type: "chooseMessages", copied: true });
+    const desktopFailed = landingStep(desktop, { type: "chooseMessages" });
+    const desktopCopied = landingStep(desktopFailed, { type: "confirmMessageCopy", currentPress: true });
     expect(desktopCopied.messages).toBe("MessagesFallback");
     expect(desktopCopied.status).toBe("MessageCopied");
     expect(renderLanding("Friends", desktopCopied, { textLine: TEXT_LINE }))
       .toContain(`Message copied. Text it to ${TEXT_LINE} if iMessage did not open.`);
 
-    const desktopFailed = landingStep(desktop, { type: "chooseMessages", copied: false });
     expect(desktopFailed.status).toBe("TextTheNumber");
     expect(messagesFallbackTemplate(false)).toBe("Text “{message}” to {number}.");
     expect(renderLanding("Friends", desktopFailed, { textLine: TEXT_LINE }))
@@ -118,7 +118,8 @@ describe("landing entry: Copy fallback, agent tile statuses, Messages waiting/se
 
     // Phone waits for Messages, then opens if page goes hidden or falls back on timeout.
     const phone = landingStep(landingInitial, { type: "mount", device: "Phone" });
-    const waiting = landingStep(phone, { type: "chooseMessages", copied: true });
+    const pending = landingStep(phone, { type: "chooseMessages" });
+    const waiting = landingStep(pending, { type: "confirmMessageCopy", currentPress: true });
     expect(waiting.messages).toBe("MessagesWaiting");
     const opened = landingStep(waiting, { type: "settleMessages", pageLeft: true });
     expect(opened.messages).toBe("MessagesOpened");
@@ -126,6 +127,13 @@ describe("landing entry: Copy fallback, agent tile statuses, Messages waiting/se
     const timedOut = landingStep(waiting, { type: "settleMessages", pageLeft: false });
     expect(timedOut.messages).toBe("MessagesFallback");
     expect(timedOut.status).toBe("MessageCopied");
+    const retried = landingStep(timedOut, { type: "chooseMessages" });
+    expect(retried.status).toBe("StatusEmpty");
+    expect(landingStep(retried, { type: "confirmMessageCopy", currentPress: false }).messageCopied).toBe(false);
+    const switched = landingStep(waiting, { type: "chooseAgent", agent: "ChatGpt", copied: true });
+    expect(switched.status).toBe("AgentOpening");
+    expect(switched.messages).toBe("MessagesIdle");
+    expect(landingStep(waiting, { type: "pressCopy", copied: true }).messages).toBe("MessagesIdle");
 
     // Never-on-landing items are excluded.
     for (const excluded of neverOnLanding) {

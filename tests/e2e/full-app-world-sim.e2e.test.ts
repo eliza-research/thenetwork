@@ -1,7 +1,6 @@
 // Full-App Simulation Mode E2E verification over real Postgres (:54339) + real HTTP + Digital Twins.
 // Asserts Phase 0 (N=1 Cold Start) -> Phase 1 (Self-Marketing -> N=16/25+) -> Phase 2
 // (Multi-Lane Dense Matching, Teen Safety & teenStop parity, Venue Pivot, Referrals, 6 Chaos Waves),
-// strict zero external egress, 0 canary/PII leaks, all 9 teen_* gates === 0, and < 20s quick runtime.
 import { describe, expect, test } from "vitest";
 import { ALL_TEEN_GATE_NAMES } from "../../packages/sim/src/fullAppTypes.ts";
 import { pgAvailable, runFullAppSimulation } from "../../packages/sim/src/fullAppSim.ts";
@@ -14,7 +13,7 @@ const TIMEOUT_MS = 120_000;
 
 describe.skipIf(!pgAvailable)("Full-App Simulation Mode E2E (Real Stack + Postgres + Zero-Egress Digital Twins)", () => {
   test(
-    "runs Phase 0 (N=1) -> Phase 1 (Self-Marketing) -> Phase 2 (Dense Multi-Lane & 6 Chaos Waves) cleanly under 20s",
+    "runs Phase 0 (N=1) -> Phase 1 (Self-Marketing) -> Phase 2 (Dense Multi-Lane & 6 Chaos Waves) cleanly under 60s",
     async () => {
       const res = await runFullAppSimulation({
         seed: 7,
@@ -34,8 +33,10 @@ describe.skipIf(!pgAvailable)("Full-App Simulation Mode E2E (Real Stack + Postgr
       expect(res.phases.phase0.turnstileVerified).toBe(true);
       expect(res.phases.phase0.cloudSsoVerified).toBe(true);
       expect(res.phases.phase0.inNetworkCountAtJoin).toBe(0);
-      expect(res.phases.phase0.externalRecsDelivered).toBeGreaterThan(0);
       expect(res.phases.phase0.externalRecProvidersHit.length).toBeGreaterThanOrEqual(4);
+      expect(res.phases.phase0.externalRecsDelivered).toBeGreaterThan(0);
+      expect(res.phases.phase0.externalRecsReturned).toBeGreaterThan(res.phases.phase0.externalRecsDelivered);
+      expect(res.phases.phase0.firstValueHours).toBe(24);
       expect(res.phases.phase0.externalMatchmakerTriggered).toBe(true);
       expect(res.phases.phase0.supplyGapSignalsEmitted).toBeGreaterThan(0);
 
@@ -59,7 +60,7 @@ describe.skipIf(!pgAvailable)("Full-App Simulation Mode E2E (Real Stack + Postgr
       expect(res.phases.phase2.venueBackupPivots).toBeGreaterThanOrEqual(1);
       expect(res.phases.phase2.organicReferralsJoined).toBeGreaterThan(0);
       expect(res.phases.phase2.multiLaneExpansions).toBeGreaterThan(0);
-      expect(res.phases.phase2.teenStopAuditRows).toBeGreaterThanOrEqual(2);
+      expect(res.phases.phase2.teenStopAuditRows).toBe(4);
       expect(res.phases.phase2.chaosWaves).toHaveLength(6);
       expect(res.phases.phase2.chaosWaves.every((w) => w.passed)).toBe(true);
 

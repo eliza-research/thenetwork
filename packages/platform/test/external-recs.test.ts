@@ -311,12 +311,74 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(c.items).toHaveLength(1);
   });
 
+  test("successful empty refresh removes prior events and unavailability never restores expired items", async () => {
+    const clock = new SimClock(START_MS);
+    const sim = new SimulatedExternalProvider();
+    let removed = false;
+    const provider: ExternalRecProvider = {
+      ...sim,
+      isConfigured: () => true,
+      fetchCandidates: async (query, ctx) => {
+        const response = await sim.fetchCandidates(query, ctx);
+        return removed && response.ok ? { ...response, candidates: [] } : response;
+      },
+    };
+    const composite = new CompositeExternalRecProvider({ clock, providers: [provider] });
+    const input = { appId: "friends", city: "sf", domain: "friendship", kind: "ExtPublicEvent", memberAge: 26, candidateTags: [] } as const;
+    expect((await composite.query(input)).items.length).toBeGreaterThan(0);
+    expect((await composite.query({ ...input, city: "nyc" })).items.length).toBeGreaterThan(0);
+    clock.advance(2 * 3_600_000);
+    removed = true;
+    expect(await composite.query(input)).toMatchObject({ ok: true, items: [], staleServed: false });
+    sim.setSimulateCaptchaBlock(true);
+    expect((await composite.query({ ...input, city: "nyc" })).items).toEqual([]);
+    expect((await composite.query(input)).items).toEqual([]);
+  });
+
+  test("the provider concurrency limit applies across city keys and is released after exceptions", async () => {
+    const clock = new SimClock(START_MS);
+    const sim = new SimulatedExternalProvider();
+    let running = 0;
+    let peak = 0;
+    let fail = false;
+    const provider: ExternalRecProvider = {
+      ...sim,
+      pacing: { ...sim.pacing, maxConcurrency: 1 },
+      isConfigured: () => true,
+      fetchCandidates: async (query, ctx) => {
+        peak = Math.max(peak, ++running);
+        try {
+          await Promise.resolve();
+          if (fail) throw new Error("interrupted");
+          return await sim.fetchCandidates(query, ctx);
+        } finally {
+          running--;
+        }
+      },
+    };
+    const composite = new CompositeExternalRecProvider({ clock, providers: [provider] });
+    const search = (city: City) => composite.query({ appId: "friends", city, domain: "friendship", kind: "ExtPublicEvent", memberAge: 26, candidateTags: [] });
+    const batch = await Promise.all([search("nyc"), search("sf"), search("la")]);
+    expect(peak).toBe(1);
+    expect(batch.filter(x => x.ok)).toHaveLength(1);
+    fail = true;
+    expect((await search("miami")).ok).toBe(false);
+    clock.advance(3_600_000);
+    fail = false;
+    expect((await search("miami")).items.length).toBeGreaterThan(0);
+  });
+
   test("CAPTCHA/403 anti-bot block opens MultiSignalCircuitBreaker with 0 retries and falls back to stale cache", async () => {
     const clock = new SimClock(START_MS);
     const sim = new SimulatedExternalProvider();
     const composite = new CompositeExternalRecProvider({
       clock,
-      providers: [sim],
+      providers: [{
+        ...sim,
+        isConfigured: () => true,
+        pacing: { ...sim.pacing, cacheTtlMs: 60_000 },
+        fetchCandidates: (query, ctx) => sim.fetchCandidates(query, ctx),
+      }],
       allowLiveNetwork: false,
     });
 
@@ -332,17 +394,21 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(warm.items.length).toBeGreaterThan(0);
     expect(sim.fetchCalls).toBe(1);
 
-    clock.advance(2 * 3_600_000);
+    clock.advance(120_000);
     sim.setSimulateCaptchaBlock(true);
 
-    const blocked = await composite.query({
+    const input = {
       appId: "friends",
       city: "sf",
       domain: "friendship",
       kind: "ExtPublicEvent",
       memberAge: 26,
       candidateTags: [],
-    });
+    } as const;
+    const [blocked, noFallback] = await Promise.all([
+      composite.query(input), composite.query({ ...input, allowStaleOnError: false }),
+    ]);
+    expect(noFallback.items).toEqual([]);
     expect(blocked.ok).toBe(true);
     expect(blocked.staleServed).toBe(true);
     expect(blocked.items.length).toBe(warm.items.length);

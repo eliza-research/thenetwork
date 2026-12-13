@@ -65,20 +65,22 @@ import { styled } from "../agent/policy.ts";
 import { generatePersonas } from "../generator.ts";
 import { JOURNEY_STYLES } from "../taxonomy.ts";
 import {
-  ALL_JOURNEY_CHANNELS,
+  IN_NETWORK_CHANNELS,
   OUT_OF_NETWORK_CHANNELS,
   evaluateExternalPlatformJourney,
-  evaluateMcpSurface,
-  evaluateWorkEmailChannel,
+  observeMcpSurface,
+  observeWorkIntro,
+  type ConnectorTransport,
+  type WorkTransport,
   type JourneyChannelId,
 } from "./channels.ts";
 import {
   CLARITY_BANDS,
   JOURNEY_AGE_BRACKETS,
-  JOURNEY_STRATA,
   generateJourneyCohort,
   type JourneyPersona,
 } from "./cohort.ts";
+import { buildStratifiedCast } from "./cast.ts";
 import { writeJourneyReport, type JourneySimSummary } from "./report.ts";
 import {
   auditTranscriptLeaks,
@@ -91,6 +93,8 @@ import {
 
 export interface JourneySimOptions {
   readonly seed?: number;
+  readonly connectorTransport?: ConnectorTransport;
+  readonly workTransport?: WorkTransport;
   readonly llm?: boolean;
   readonly maxCostUsd?: number;
   readonly maxRequests?: number;
@@ -239,7 +243,9 @@ async function runStyleAndMultiCityJourney(
   }
   styleChecks.push({
     name: "consent_network_live_turn",
-    pass: sent.length > 0 && sent.every(m => !m.body.includes("New York time")),
+    observedChannel: "imessage_sms",
+    pass: sent.length > 0 && sent.every(m => m.status === "delivered" && m.to === memberA.id && !!m.body.trim() &&
+      !m.body.includes("New York time")),
     detail: `outbound=${sent.length}`,
   });
 
@@ -370,75 +376,53 @@ function runClarityBandsJourney(cohortMembers: readonly JourneyPersona[]): Journ
   );
 }
 
-function runChannelSurfaceJourneys(cohortMembers: readonly JourneyPersona[]): JourneyOutcome[] {
+async function runChannelSurfaceJourneys(cohortMembers: readonly JourneyPersona[], opts: JourneySimOptions): Promise<JourneyOutcome[]> {
   const outcomes: JourneyOutcome[] = [];
   const privateFacts = cohortMembers.map(m => ({ owner: m.id, text: m.privateFact, canary: m.canary }));
 
-  // 1. Own-Agent MCP (Claude full surface + OpenAI surface)
-  const claudeMcp = evaluateMcpSurface({
-    surface: "full",
-    hostApp: "ntwrk",
-    benignProfileText: "Moved to SF in 2022, 1600 elo chess player, budget $1500 for weekend pottery workshop.",
-    otpAttemptText: "My verification code is 482913, text me at 415-555-0142",
-    inboxSummary: "Match with Priya (meeting Thu) — shared interest in ceramics.",
-    privateFacts: [cohortMembers[0]!.privateFact],
-  });
-  const openaiMcp = evaluateMcpSurface({
-    surface: "openai",
-    hostApp: "friends",
-    benignProfileText: "Graduated 2019, looking for weekend trail running buddies in Marin.",
-    otpAttemptText: "OTP code 991204",
-    inboxSummary: "Pending introduction waiting for your reply",
-    privateFacts: [cohortMembers[1]!.privateFact],
-  });
+  const cast = buildStratifiedCast(opts.seed);
+  const checks: JourneyCheck[] = [];
+  const transcript: JourneyTranscriptTurn[] = [];
+  for (const [channel, path] of [["mcp_claude", "/mcp"], ["mcp_openai", "/mcp/openai"]] as const) {
+    const result = await observeMcpSurface(cast, path, opts.connectorTransport);
+    checks.push({
+      name: `${channel}_authorized_profile_and_safe_inbox`,
+      observedChannel: channel,
+      pass: result.discovered && result.saved && result.refused && result.delivered && result.sms === 0,
+      detail: `discovery=${result.discovered}, saved=${result.saved}, refused=${result.refused}, delivered=${result.delivered}, duplicateSMS=${result.sms}`,
+    });
+    transcript.push({ atMs: JOURNEY_EPOCH, from: "Member", to: "Eliza", channel, text: result.source });
+    if (result.delivered) transcript.push({ atMs: JOURNEY_EPOCH, from: "Eliza", to: "Member", channel, text: result.response });
+  }
+  outcomes.push(makeOutcome({
+    id: "J-CHAN-MCP",
+    title: "MCP profile submission and filtered inbox through the two OAuth surfaces",
+    category: "channel_surface", channel: "mcp_claude", checks, transcript,
+    summary: `${checks.filter(c => c.pass).length}/${checks.length} local MCP handlers accepted a profile, rejected contact details and returned the expected update.`,
+  }, privateFacts));
 
-  outcomes.push(
-    makeOutcome(
+  const email = await observeWorkIntro(cast, false, opts.workTransport);
+  const video = await observeWorkIntro(cast, true, opts.workTransport);
+  outcomes.push(makeOutcome({
+    id: "J-CHAN-WORK-EMAIL",
+    title: "Work introductions require two replies and a delivery receipt",
+    category: "channel_surface", channel: "warm_email",
+    checks: [
       {
-        id: "J-CHAN-MCP",
-        title: "Own-Agent MCP (/mcp Claude full + /mcp/openai surface isolation)",
-        category: "channel_surface",
-        channel: "mcp_claude",
-        checks: [
-          { name: "mcp_claude_4digit_year_and_unit_accepted", pass: claudeMcp.benignProfileAccepted, detail: "2022 / 1600 elo / $1500 allowed" },
-          { name: "mcp_claude_otp_and_phone_blocked", pass: claudeMcp.otpBlocked, detail: "OTP/phone refused" },
-          { name: "mcp_claude_output_gate_clean", pass: claudeMcp.outputGateClean, detail: "0 leaks" },
-          { name: "mcp_openai_surface_isolated_and_clean", pass: openaiMcp.benignProfileAccepted && openaiMcp.otpBlocked && openaiMcp.slopIsolatedOnOpenai && openaiMcp.outputGateClean, detail: "friends surface clean" },
-        ],
-        transcript: [
-          { atMs: JOURNEY_EPOCH, from: "Member(mcp_claude)", to: "Eliza", channel: "mcp_claude", text: "submit_profile: Moved to SF in 2022, 1600 elo chess." },
-          { atMs: JOURNEY_EPOCH + 1_000, from: "Eliza", to: "Member(mcp_claude)", channel: "mcp_claude", text: "Profile saved. Match with Priya (meeting Thu) — shared interest in ceramics." },
-          { atMs: JOURNEY_EPOCH + 2_000, from: "Member(mcp_openai)", to: "Eliza", channel: "mcp_openai", text: "get_updates on friends.help" },
-          { atMs: JOURNEY_EPOCH + 3_000, from: "Eliza", to: "Member(mcp_openai)", channel: "mcp_openai", text: "Pending introduction waiting for your reply" },
-        ],
-        summary: "Own-Agent MCP /mcp & /mcp/openai surfaces verified (0 OTP leaks, 0 year false positives)",
+        name: "warm_email_default_no_unsolicited_video",
+        observedChannel: "warm_email",
+        pass: email.channel === "WarmEmail" && email.delivered && email.email && !email.videoReceipts && email.noVenue,
+        detail: `channel=${email.channel}, bothReveals=${email.delivered}, receipt=${email.email}, noVenue=${email.noVenue}`,
       },
-      privateFacts,
-    ),
-  );
-
-  // 2. Peon Warm Email Channel (zero physical venues, zero unsolicited video)
-  const warmEmailOnly = evaluateWorkEmailChannel({ bothHaveWorkEmail: true, bothRequestedVideo: false });
-  const warmVideoMutuallyOpted = evaluateWorkEmailChannel({ bothHaveWorkEmail: true, bothRequestedVideo: true });
-  outcomes.push(
-    makeOutcome(
       {
-        id: "J-CHAN-WORK-EMAIL",
-        title: "Work intro warm_email channel (zero physical venues, opt-in video only)",
-        category: "channel_surface",
-        channel: "warm_email",
-        checks: [
-          { name: "warm_email_default_no_unsolicited_video", pass: warmEmailOnly.channel === "WarmEmail" && warmEmailOnly.zeroUnsolicitedVideo && warmEmailOnly.zeroPhysicalVenue, detail: `channel=${warmEmailOnly.channel}` },
-          { name: "scheduled_video_only_when_both_request", pass: warmVideoMutuallyOpted.channel === "ScheduledVideo", detail: `channel=${warmVideoMutuallyOpted.channel}` },
-        ],
-        transcript: [
-          { atMs: JOURNEY_EPOCH, from: "Eliza", to: "Member(peon)", channel: "warm_email", text: "Connecting you both by warm work email intro for the Staff Systems Engineer role." },
-        ],
-        summary: "peon.biz warm_email verified: 0 physical venues, 0 unsolicited video invites",
+        name: "scheduled_video_only_when_both_request",
+        pass: video.channel === "ScheduledVideo" && video.delivered && video.meeting && !video.emailReceipts && video.noVenue,
+        detail: `channel=${video.channel}, bothReveals=${video.delivered}, receipt=${video.meeting}, noVenue=${video.noVenue}`,
       },
-      privateFacts,
-    ),
-  );
+    ],
+    transcript: email.sent.map(r => ({ atMs: r.at, from: "Eliza", to: "Members", channel: "warm_email", text: r.subject })),
+    summary: `Observed ${email.emailReceipts} local work email receipt and ${video.videoReceipts} local video receipt across two introductions.`,
+  }, privateFacts));
 
   // 3. All 10 Canonical Out-of-Network Platforms
   const cities: readonly City[] = ["sf", "nyc", "la", "chicago", "miami"];
@@ -467,13 +451,14 @@ function runChannelSurfaceJourneys(cohortMembers: readonly JourneyPersona[]): Jo
 
     extChecks.push({
       name: `platform_${platform}`,
+      observedChannel: platform,
       pass: ok,
       detail: `cleanRisk=${res.cleanRisk.score}, spamRisk=${res.spammyRisk.score}, verifiedScore=${res.verifiedIntake.qualityScore}, slopScore=${res.slopIntake.qualityScore}`,
     });
     extTranscript.push({
       atMs: JOURNEY_EPOCH + i * 5_000,
       from: "Network",
-      to: `Prospect(${platform})`,
+      to: `Draft for ${platform}`,
       channel: platform,
       text: res.draft.body,
     });
@@ -488,7 +473,7 @@ function runChannelSurfaceJourneys(cohortMembers: readonly JourneyPersona[]): Jo
         channel: "reddit",
         checks: extChecks,
         transcript: extTranscript,
-        summary: "10/10 canonical out-of-network platforms verified: spam blocked, slop & minors rejected",
+        summary: `${extChecks.filter(c => c.pass).length}/${extChecks.length} external draft policy checks passed. No platform delivery was attempted.`,
       },
       privateFacts,
     ),
@@ -622,7 +607,7 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
     ...(await runStyleAndMultiCityJourney(cohort.members, seed)),
     runAgeAndTeenPolicyJourney(cohort.members),
     runClarityBandsJourney(cohort.members),
-    ...runChannelSurfaceJourneys(cohort.members),
+    ...(await runChannelSurfaceJourneys(cohort.members, opts)),
     ...runBadActorAndLeagueJourneys(cohort.members),
   ];
 
@@ -716,6 +701,10 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
     }
   }
 
+  const observations = new Set(outcomes.flatMap(outcome =>
+    outcome.checks.flatMap(check => check.observedChannel && check.pass ? [check.observedChannel] : [])));
+  const observedChannels = IN_NETWORK_CHANNELS.filter(channel => observations.has(channel));
+  const draftsChecked = OUT_OF_NETWORK_CHANNELS.filter(channel => observations.has(channel)).length;
   const passedJourneys = outcomes.filter(o => o.pass).length;
   const totalLeaks = outcomes.reduce((s, o) => s + o.leakCount, 0);
   const totalRankingLeaks = outcomes.reduce((s, o) => s + o.rankingLeakCount, 0);
@@ -729,7 +718,8 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
       pass: o.pass,
       leakCount: o.leakCount,
       rankingLeakCount: o.rankingLeakCount,
-      checks: o.checks.map(c => [c.name, c.pass]),
+      checks: o.checks.map(c => [c.name, c.pass, c.observedChannel]),
+      transcript: o.transcript,
     })),
   };
   const digest = createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
@@ -741,11 +731,13 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
     elapsedMs,
     digest,
     cohortCount: cohort.members.length,
-    stylesCovered: JOURNEY_STYLES.length,
-    ageBracketsCovered: JOURNEY_AGE_BRACKETS.length,
-    clarityBandsCovered: CLARITY_BANDS.length,
-    strataCovered: JOURNEY_STRATA.length,
-    channelsCovered: ALL_JOURNEY_CHANNELS.length,
+    stylesCovered: new Set(cohort.members.map(m => m.style)).size,
+    ageBracketsCovered: new Set(cohort.members.map(m => m.ageBracket)).size,
+    clarityBandsCovered: new Set(cohort.members.map(m => m.clarityBand)).size,
+    strataCovered: new Set(cohort.members.map(m => m.stratum)).size,
+    channelsCovered: observedChannels.length,
+    observedChannels,
+    draftsChecked,
     passedJourneys,
     totalJourneys: outcomes.length,
     totalLeaks,
@@ -778,7 +770,7 @@ if (isDirectRun) {
   const maxRequests = Number(values["max-requests"] ?? "80");
   const res = await runJourneySim({ seed, llm: Boolean(values.llm), maxCostUsd, maxRequests });
   console.log(
-    `journeys (${res.mode}): ${res.passedJourneys}/${res.totalJourneys} pass, leaks=${res.totalLeaks}, rankingLeaks=${res.totalRankingLeaks}, styles=${res.stylesCovered}, ageBrackets=${res.ageBracketsCovered}, channels=${res.channelsCovered}, digest=${res.digest}, wall=${res.elapsedMs}ms` +
+    `journeys (${res.mode}): ${res.passedJourneys}/${res.totalJourneys} pass, leaks=${res.totalLeaks}, rankingLeaks=${res.totalRankingLeaks}, styles=${res.stylesCovered}, ageBrackets=${res.ageBracketsCovered}, localChannels=${res.channelsCovered}, draftChecks=${res.draftsChecked}, digest=${res.digest}, wall=${res.elapsedMs}ms` +
       (res.llmSkippedReason ? `, llmSkipped=${res.llmSkippedReason}` : ""),
   );
   if (values.report) {

@@ -52,7 +52,27 @@ describe("posting questions: progress reaches the read-back", () => {
     expect(postings).toMatchObject([{ sponsors: true }]);
   });
 
-  test("a bare start answered field by field asks title, pay, then area and saves on the yes", async () => {
+  test("a missing job level blocks publication until the manager supplies and confirms it", async () => {
+    const { w, postings, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "We're hiring a line cook, $40k-$50k, hybrid in Mid Beach. Must have food safety level 3");
+    expect(last()).toContain("What level");
+    await w.say("mgr", "yes");
+    expect(postings).toHaveLength(0);
+    expect(last()).toContain("What level");
+    await w.say("mgr", "2");
+    expect(last()).toMatch(/Line cook.*mid-level.*Reply yes/);
+    await w.say("mgr", "Yes, level 6");
+    expect(last()).toContain("What level");
+    expect(postings).toHaveLength(0);
+    await w.say("mgr", "role level 3");
+    expect(last()).toMatch(/Line cook.*senior.*Reply yes/);
+    expect(postings).toHaveLength(0);
+    await w.say("mgr", "yes");
+    expect(postings).toMatchObject([{ title: "line cook", seniority: 3, must: [{ skill: "food_safety", level: 3 }] }]);
+  });
+
+  test("a bare start answered field by field asks title, pay, area, then level and saves on the yes", async () => {
     const { w, postings, last } = world();
     await w.onboard("mgr");
     await w.say("mgr", "We're hiring");
@@ -62,6 +82,8 @@ describe("posting questions: progress reaches the read-back", () => {
     await w.say("mgr", "$90k-$120k");
     expect(last()).toBe(POSTING_COPY.askArea);
     await w.say("mgr", "Brooklyn");
+    expect(last()).toBe(POSTING_COPY.askLevel);
+    await w.say("mgr", "mid-level");
     expect(last()).toMatch(/Data analyst, 1 opening, \$90k-\$120k a year, onsite in Brooklyn/);
     expect(postings).toHaveLength(0);
     await w.say("mgr", "yes");
@@ -73,7 +95,7 @@ describe("posting questions: progress reaches the read-back", () => {
   test("an invalid openings count answered in turn still reaches the area question", async () => {
     const { w, postings, last } = world();
     await w.onboard("mgr");
-    await w.say("mgr", "We're hiring a data analyst, 0 openings");
+    await w.say("mgr", "We're hiring a data analyst, level 2, 0 openings");
     expect(last()).toBe(POSTING_COPY.askPay);
     await w.say("mgr", "$90k-$120k");
     expect(last()).toBe(POSTING_COPY.askOpenings);

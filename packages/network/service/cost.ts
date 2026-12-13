@@ -329,6 +329,7 @@ export class CostLedger {
           || fallbackCount > 0;
         const detail: CostRow["detail"] = {
           purpose,
+          ...(i.reservationId ? { reservationId: i.reservationId } : {}),
           model: i.model,
           promptTokens: i.usage.promptTokens,
           completionTokens: i.usage.completionTokens,

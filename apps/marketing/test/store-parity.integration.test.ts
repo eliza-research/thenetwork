@@ -1144,7 +1144,6 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
       s.evaluateProof("proof-pass7-age", {
         workerAge: null,
         workerBanned: false,
-        shiftDone: true,
       }),
     );
     expect(mEval.proof.verdict).toBe("verified");
@@ -1447,7 +1446,6 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
     await w9Pg.evaluateProof(w9Proof.id, {
       workerAge: 30,
       workerBanned: false,
-      shiftDone: true,
     });
     const w9Admission = await w9Pg.claimFiatPayout({ taskId: newW9Task.id, proofId: w9Proof.id });
     expect(w9Admission).toEqual({ kind: "blocked", reason: "FIAT_PAYOUT_W9_REQUIRED" });
@@ -1507,5 +1505,92 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
     );
     expect(mAfterLock.verified).toBe(false);
     expect(pAfterLock.verified).toBe(false);
+  }, TEST_TIMEOUT);
+
+  test("manual claim review honors the hold, line type, media and previous decisions", async () => {
+    await pair.both(async (store, clock) => {
+      const campaign = await store.createCampaign({
+        slug: "review-claims", name: "Held claims", appId: "ntwrk", city: "nyc", status: "active",
+      });
+      const pending = await store.createAntiFraudClaim({
+        campaignId: campaign.id, personKey: "held-bonus", phoneLineType: "postpaid",
+        amountCents: 1_500, vestingTier: 2, status: "vesting", mediaHash: "original-fixture",
+      });
+      const deny = (id: string) => expect(store.updateAntiFraudClaim(id, { status: "approved" }))
+        .rejects.toMatchObject({ code: "CLAIM_REVIEW_BLOCKED" });
+      await deny(pending.id);
+      clock.advance(14 * 86_400_000);
+      expect(await store.updateAntiFraudClaim(pending.id, { status: "approved" })).toMatchObject({ status: "approved" });
+      await deny(pending.id);
+      const rejected = await store.createAntiFraudClaim({
+        campaignId: campaign.id, personKey: "voip-bonus", phoneLineType: "voip",
+        amountCents: 100, vestingTier: 2, status: "rejected", reason: "voip_blocked",
+      });
+      await deny(rejected.id);
+      const held = await store.createAntiFraudClaim({
+        campaignId: campaign.id, personKey: "held-risk", phoneLineType: "postpaid",
+        amountCents: 100, vestingTier: 2, status: "quarantined", reason: "sybil_ring",
+      });
+      await deny(held.id);
+      expect(await store.updateAntiFraudClaim(held.id, { status: "rejected" })).toMatchObject({ status: "rejected" });
+      await deny(held.id);
+    });
+  }, TEST_TIMEOUT);
+
+  test("operator proof decisions bind the assigned worker and cannot supply evidence or overturn a rejection", async () => {
+    await pg.migrate();
+    const { createMarketingServer } = await import("../src/server.ts");
+    await pair.both(async (store, clock) => {
+      const campaign = await store.createCampaign({
+        slug: "review-proof", name: "Proof review", city: "nyc", appId: "ntwrk", desireLane: "elite_serendipity",
+        monthlyBudgetCents: 500_000, dailyCapCents: 100_000, maxTaskCents: 50_000, status: "active",
+      });
+      const worker = (key: string, lowestAge: number | null) => store.upsertHuman({
+        handleOrEmailHmac: key, displayLabel: key, channel: "email", role: "street_worker", city: "nyc", lowestAge,
+      });
+      const first = await worker("proof-worker", 30);
+      const second = await worker("other-proof-worker", 28);
+      const unknown = await worker("unknown-proof-worker", null);
+      const task = (title: string, creator = false) => store.createTask({
+        campaignId: campaign.id, tier: 4, taskKind: creator ? "creator_video" : "street_fliering", title,
+        briefText: "Proof required", vendorChannel: creator ? "creator_direct" : "craigslist",
+        assigneeHumanId: first.id, amountCents: 3_000, payoutRail: "fiat_stripe", status: "shift_active",
+      });
+      const proof = (taskId: string, verifiedSignupsCount: number) => store.createProof({
+        taskId, verifiedSignupsCount, proofKind: "street_shift", evidenceUrl: "https://proof.example/photo",
+        ftcDisclosed: true, geoTimeValid: true, qrScansCount: 10, checkinMediaHashes: ["check1", "check2"],
+      });
+      const server = await createMarketingServer({ store, clock, port: 0, hostname: "127.0.0.1", env: { MARKETING_ENV: "development" } });
+      try {
+        const post = async (path: string, body: Record<string, unknown>) => {
+          const response = await fetch(server.url + path, {
+            method: "POST", headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+          });
+          return { status: response.status, body: await response.json() };
+        };
+        const review = (id: string, verdict: string) => post(`/api/proofs/${id}/review`, { verdict });
+        const valid = await proof((await task("Confirm")).id, 1);
+        expect(await review(valid.id, "verified")).toMatchObject({ status: 200, body: { approved: true } });
+        expect.soft(await review(valid.id, "rejected")).toMatchObject({ status: 200, body: { approved: false, proof: { verdict: "rejected" } } });
+        expect.soft(await store.getTask(valid.taskId)).toMatchObject({ proofVerified: false, status: "disputed" });
+        expect.soft((await review(valid.id, "verified")).status).toBe(400);
+        const scans = await proof((await task("Scans only")).id, 0);
+        expect.soft((await review(scans.id, "verified")).status).toBe(400);
+        const wrongKind = await proof((await task("Missing release", true)).id, 1);
+        expect.soft((await review(wrongKind.id, "verified")).status).toBe(400);
+        const moved = await proof((await task("Reassigned")).id, 1);
+        await store.updateTask(moved.taskId, { assigneeHumanId: second.id });
+        expect.soft((await review(moved.id, "verified")).status).toBe(400);
+        const fresh = await proof(moved.taskId, 2);
+        expect((await review(fresh.id, "verified")).status).toBe(200);
+        await expect.soft(store.updateTask(moved.taskId, { assigneeHumanId: unknown.id })).rejects.toMatchObject({ code: "UNDERAGE_OR_UNKNOWN_WORKER" });
+        const completed = await task("Recorded shift");
+        expect(await post("/api/proofs", { taskId: completed.id, proofKind: "street_shift", evidenceUrl: "https://proof.example/receipt",
+          ftcDisclosed: true, geoTimeValid: true, shiftDone: true, authorizePayout: false,
+        })).toMatchObject({ status: 201, body: { approved: true, payoutAuthorized: false } });
+        expect.soft((await store.listProofs({ taskId: completed.id }))[0]).toMatchObject({ shiftDone: true });
+        expect((await store.getCampaign(campaign.id))?.spentCents).toBe(0);
+      } finally { await server.stop(); }
+    });
   }, TEST_TIMEOUT);
 });

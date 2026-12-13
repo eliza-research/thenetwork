@@ -240,6 +240,32 @@ pure def lawATimedProbeKeepsItsTimeRejectionRules(rejectedTimes: bool, otherwise
   not(untimedProbeTimeRejectionNeedsClarification(true, rejectedTimes, otherwiseUnqualified))
 ```
 
+### A regular probe needs a receipt before a member can answer
+
+Use the provider receipt for the exact question to this member about this opportunity. A direct reply can accept, decline or change the proposed time only if the provider accepted the question at or before the reply arrived. The receive time must be no later than the current clock. Use the signed receive time when it is available. A held or refused question, a reaction event or a reply that arrived before acceptance cannot supply an answer to the question. A new request for times needs its own receipt.
+
+Keep the time of the member's initial yes. While a new request for times waits for delivery, a direct refusal of the whole introduction can still [withdraw that consent](opportunityLifecycle.md#a-member-can-withdraw-probe-consent-before-the-reveal). Require the same accepted seat, the same current opportunity and a refusal received at or after that yes. For an older record without the consent time, use the opening time of the new question. A time choice or an objection to a time cannot withdraw consent this way.
+
+```quint
+pure def regularProbeReplyCurrent(direct: bool, receiptAccepted: bool, acceptedAt: int, receivedAt: int, now: int): bool =
+  direct and receiptAccepted and acceptedAt <= receivedAt and receivedAt <= now
+
+pure def lawRegularProbeNeedsAReceipt(direct: bool, acceptedAt: int, receivedAt: int, now: int): bool =
+  not(regularProbeReplyCurrent(direct, false, acceptedAt, receivedAt, now))
+
+pure def lawRegularProbeNeedsOrderedTimes(acceptedAt: int, receivedAt: int, now: int): bool =
+  regularProbeReplyCurrent(true, true, acceptedAt, receivedAt, now) implies (acceptedAt <= receivedAt and receivedAt <= now)
+
+pure def pendingTimeWithdrawalAllowed(direct: bool, timeRetry: bool, agreed: bool, fullRefusal: bool,
+    agreedAt: int, receivedAt: int, now: int): bool =
+  direct and timeRetry and agreed and fullRefusal and agreedAt <= receivedAt and receivedAt <= now
+
+pure def lawPendingTimeWithdrawalNeedsConsent(direct: bool, timeRetry: bool, agreed: bool, fullRefusal: bool,
+    agreedAt: int, receivedAt: int, now: int): bool =
+  pendingTimeWithdrawalAllowed(direct, timeRetry, agreed, fullRefusal, agreedAt, receivedAt, now)
+    implies (agreed and fullRefusal and agreedAt <= receivedAt and receivedAt <= now)
+```
+
 ### A short acknowledgement must immediately follow its own probe
 
 A brief acknowledgement such as “OK” or a thumbs-up can answer a regular probe only while it remains the member's latest outgoing question and no other member turn has intervened. Two or more outgoing messages since the member last spoke make the acknowledgement ambiguous. A direct member reply must follow the accepted delivery of that question. A stale or ambiguous acknowledgement keeps the question open. A clear answer or an explicit choice of time uses the ordinary reply rules.
@@ -247,7 +273,7 @@ A brief acknowledgement such as “OK” or a thumbs-up can answer a regular pro
 ```quint
 pure def weakProbeAcknowledgementAllowed(direct: bool, latestProbe: bool, uninterrupted: bool, precedingMessages: int,
   receiptAccepted: bool, acceptedAt: int, receivedAt: int, now: int): bool =
-  direct and latestProbe and uninterrupted and precedingMessages < 2 and receiptAccepted and acceptedAt <= receivedAt and receivedAt <= now
+  regularProbeReplyCurrent(direct, receiptAccepted, acceptedAt, receivedAt, now) and latestProbe and uninterrupted and precedingMessages < 2
 
 pure def lawWeakAcknowledgementNeedsLatestProbe(precedingMessages: int, acceptedAt: int, receivedAt: int, now: int): bool =
   not(weakProbeAcknowledgementAllowed(true, false, true, precedingMessages, true, acceptedAt, receivedAt, now))

@@ -44,7 +44,13 @@ async function setup(prefs: Recipient["prefs"] = { channel: "imessage" }) {
   const queue = new OutboundQueue({
     recipientWindowKey: recipientWindowHasher("synthetic-recipient-window"),
     sql, clock, provider, line: "+12125550100", app: "friends",
-    checks: { live: () => true, recipient: queuePolicy(notifier, clock) },
+    checks: {
+      live: () => true, recipient: queuePolicy(notifier, clock),
+      leaks: async row => {
+        const url = await notifier.queuedDigestHandoffUrl(row.id, row.text);
+        return url ? { contactAllow: [url] } : {};
+      },
+    },
     leakAllow: Object.values(APPS).flatMap(a => [`https://${a.domain}`, a.domain]),
   });
   return { clock, now, store, notifier, queue, sink: queueSink(queue), sent, r };
@@ -221,7 +227,7 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
 
   test.each(["imessage", "sms"] as const)("an assistant whose links went unused twice is pointed at again after use (%s)", async channel => {
     // spec/notificationDelivery.md, "An assistant link records its selected surface"
-    const { clock, now, notifier, store, sink, r } = await setup({ channel, explicit: "claude" });
+    const { clock, now, notifier, store, queue, r } = await setup({ channel, explicit: "claude" });
     notifier.setAssistantUpdatesLookup(async (personId, app) => personId === r.personId && app === "friends" ? ["chatgpt", "claude"] : []);
     await notifier.setActive(r.personId, "chatgpt", true);
     await notifier.setActive(r.personId, "claude", true);
@@ -229,7 +235,13 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
       : { mode: "button_page", assistants: ["claude", "chatgpt"] };
     const send = async (subject: string) => {
       await notifier.add(req(r.personId, subject), now());
-      const { sent } = await notifier.dispatch(now(), sink);
+      const { sent } = await notifier.dispatch(now(), {
+        commit: (plan, record, cap) => sql.begin(async tx => {
+          if (!await store.recordDeliveryIn(tx, record, cap, true)) return false;
+          await queue.enqueue(tx, [{ id: record.deliveryId, to: plan.to, kind: "transactional", text: plan.text, timeZone: plan.timeZone, channel }]);
+          return true;
+        }),
+      });
       expect(sent).toHaveLength(1);
       return sent[0]!;
     };
@@ -237,7 +249,11 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
     for (const subject of ["u1", "u2"]) {
       const update = await send(subject);
       expect(update.delivery).toMatchObject(linked);
+      expect((await store.getDelivery(update.deliveryId))?.queueState).toBe("queued");
+      await queue.drain();
+      expect(await queue.statusOf(update.deliveryId)).toBe("sent");
       clock.advance(notifier.cfg.outcomeWindowMs + 60_000);
+      await store.reconcileQueue();
       await notifier.sweep(now());
       expect(await store.getDelivery(update.deliveryId)).toMatchObject({ target: "claude", outcome: "ignored" });
     }
@@ -245,10 +261,15 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
     expect(signals.find(signal => signal.surface === "claude")).toMatchObject({ ignored: 2, ignoredStreak: 2 });
     expect(signals.find(signal => signal.surface === channel)?.ignored ?? 0).toBe(0);
     expect(signals.find(signal => signal.surface === "chatgpt")?.ignored ?? 0).toBe(0);
+    await notifier.setActive(r.personId, "claude", false);
+    await notifier.setActive(r.personId, "claude", true);
     expect((await send("u3")).delivery).toMatchObject({ mode: "thread", reason: "explicit_link_unused" });
     // The member opens Claude and asks for their updates there (get_updates through the grant).
     clock.advance(60_000);
-    await notifier.readUpdates(r.personId, "claude", now());
+    expect((await notifier.readUpdates(r.personId, "web", now())).length).toBeGreaterThan(0);
+    expect((await store.signals(r.personId)).find(signal => signal.surface === "claude")?.ignoredStreak).toBe(2);
+    expect(await notifier.readUpdates(r.personId, "claude", now())).toHaveLength(0);
+    expect((await store.signals(r.personId)).find(signal => signal.surface === "claude")).toMatchObject({ ignored: 2, ignoredStreak: 0 });
     // Claude is in use again: the next update points there.
     const next = await send("u4");
     expect(next.delivery).toMatchObject(linked);

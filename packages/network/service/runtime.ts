@@ -17,6 +17,7 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
+import { memberTagSlots } from "./lanes-preferences.ts";
 import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isBusinessDomain, isCity, isDatingDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -36,6 +37,7 @@ import { probeResponseMs } from "../../core/src/generated/probeDispatch.ts";
 import { slopPairContactAllowed } from "../../core/src/generated/datingRadius.ts";
 import { cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
 import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "../../core/src/generated/groupLateArrival.ts";
+import { capitalMeetingCounts } from "../../core/src/generated/capitalLedger.ts";
 import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { isLateArrivalPairBooking, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedUpdateKey, rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
@@ -48,7 +50,7 @@ import {
   contextActiveItemCount, contextFacetEligible, contextFacetKept, contextFacetSizeLimit, contextItemLabel, contextMatchItemShown, contextMode, contextSinglePlayer,
   initial as initialContext, step as stepContext, type ContextMode,
 } from "../../core/src/generated/sharedContext.ts";
-import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingSlopIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
+import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingSlopIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, workIntroReady, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
 import { interruptionFeedbackKey } from "../src/interruption-feedback.ts";
 import { recordReliabilityChange, reliabilityEvidenceMoreRestrictive, type MemberReliabilityChange } from "../src/member-reliability.ts";
 import { planProbeReceiptSlot, probeReplyReceiptKey } from "../src/network.ts";
@@ -58,7 +60,8 @@ import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
 import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
-import { capitalWiring, replayCapitalEvents, type CapitalEvent } from "../src/capital.ts";
+import { ContributionHistory, readCapitalChanges, type CapitalChanges } from "./contribution-history.ts";
+import { capitalWiring, type CapitalEvent } from "../src/capital.ts";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
 import { applyVenueFeedbackPg, upsertWorkIntro } from "../../platform/src/venue-store.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
@@ -209,11 +212,14 @@ export interface Unit {
   legacyIntentState?: NetworkState;
   /** A signed member command prepares its own reply inside the save transaction. */
   memberCommand?: (tx: SQL) => Promise<void>;
+  saveProfile?: (tx: SQL) => Promise<void>;
   sends: Outbound[];
   events: EventRow[];
   blocks: [MemberId, MemberId][];
   runs: Row[];
   capital: CapitalEvent[];
+  capitalChanges?: CapitalChanges;
+  publishMilestones?: () => void;
   optOut: Map<MemberId, boolean>;
   forget: Set<MemberId>;
   collected: Set<string>;
@@ -328,6 +334,8 @@ export class NetworkRuntime {
   readonly view: StateView;
   readonly adapter: ChannelAdapter;
   readonly capital: ReturnType<typeof capitalWiring>;
+  readonly contributions: ContributionHistory;
+  private capitalCursor: CapitalChanges["cursor"] = { version: "0", seq: "0" };
   matchingAllowed: boolean;
   /** This app's engine pack, its engine config and its hooks (packs.ts). */
   readonly wiring: AppWiring;
@@ -398,6 +406,7 @@ export class NetworkRuntime {
 
   constructor(private readonly host: RuntimeHost, o: RuntimeOptions) {
     this.id = o.id; this.app = o.app; this.city = o.city; this.cities = o.cities; this.matchingAllowed = o.matchingAllowed;
+    this.contributions = new ContributionHistory(this.app.id);
     this.capital = capitalWiring(undefined, { reader: o.capitalLeversEnabled !== false });
     this.pg = new PgStore(host.sql, o.id);
     this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
@@ -432,6 +441,7 @@ export class NetworkRuntime {
       ...(w.pack ? { pack: w.pack } : {}), ...(w.hooks ? { hooks: w.hooks } : {}), ...(w.plansConfig ? { plansConfig: w.plansConfig } : {}), ...(w.plans !== undefined ? { plans: w.plans } : {}),
       ...(this.capital.capital ? { capital: this.capital.capital } : {}),
       ...o.network,
+      loadBookingReceipts: notices => this.loadBookingReceipts(notices),
       ...(venueProviderAdapter ? { venueProvider: venueProviderAdapter } : {}),
       workIntroEmailOf: o.network?.workIntroEmailOf ?? (id => this.emailOf(id)),
       ...(host.workEmailTransport ? {
@@ -445,8 +455,6 @@ export class NetworkRuntime {
         },
         stageVideoMeetingUpdate: req => {
           this.unit.pendingWorkIntros.push({ kind: "video_update", req });
-          const opp = this.net.opps.get(req.oppId) as (Record<string, unknown> | undefined);
-          if (opp) opp.workIntroPendingUpdate = { ...req };
         },
       } : {}),
       onVenueVisit: visit => { this.unit.venueVisits.push(visit); },
@@ -859,14 +867,14 @@ export class NetworkRuntime {
         select opportunity_id,kind,from_member,to_member,at,decision,review,reasons from network.relay_records where app_id=${app} and item_id=${id[1]!}`;
       if (!rec || rec.to_member !== to) return no("relay:not_passed");
       const withdrawn = rec.reasons.includes(SWAP_WITHDRAWN);
-      if (!relayRecordMayDispatch(rec.decision === "pass", rec.review === "rejected", withdrawn)) return no(withdrawn ? SWAP_WITHDRAWN : "relay:not_passed");
+      if (!relayRecordMayDispatch(rec.decision === "pass", rec.review ?? "", withdrawn)) return no(withdrawn ? SWAP_WITHDRAWN : "relay:not_passed");
       if (rec.kind === "contact_share") {
         const [other] = await tx<{ decision: string; review: string | null; reasons: string[] | null; status: string | null }[]>`
           select r.decision,r.review,r.reasons,o.status from network.relay_records r
           left join platform.outbound o on o.app_id = r.app_id and o.id = 'relay:' || r.item_id
           where r.app_id=${app} and r.opportunity_id=${rec.opportunity_id} and r.kind='contact_share'
             and r.from_member=${rec.to_member} and r.to_member=${rec.from_member} and r.at=${rec.at} limit 1`;
-        if (!other || !relayRecordMayDispatch(other.decision === "pass", other.review === "rejected", !!other.reasons?.includes(SWAP_WITHDRAWN))
+        if (!other || !relayRecordMayDispatch(other.decision === "pass", other.review ?? "", !!other.reasons?.includes(SWAP_WITHDRAWN))
           || (other.status && NOT_SENT.test(other.status))) return no("relay:swap_partner");
       }
       from = rec.from_member;
@@ -957,6 +965,9 @@ export class NetworkRuntime {
     const { gatheringRepeat: source, participants, review } = opportunity;
     const statuses = new Map(opportunity.status);
     const exactMessage = message.body === body && participants.includes(memberId);
+    if (message.type === "scheduling" && bookedUpdateKey(message.id)) {
+      return exactMessage && opportunity.stage === "scheduled" && statuses.get(memberId) === "yes" && reviewApproved(review);
+    }
     const probe = message.type === "probe" || message.type === "scheduling";
     const initialBooking = message.type === "proposal" && !message.id.startsWith(RESCHEDULE_QUEUE_PREFIX);
     if (!probe && !initialBooking) return exactMessage;
@@ -1073,6 +1084,7 @@ export class NetworkRuntime {
   /** The stored state of this network (inside an app-scoped transaction). */
   private async loadState(fence = false): Promise<NetworkState | undefined> {
     return this.scoped(async tx => {
+      if (fence) this.applyCapital(await readCapitalChanges(tx, this.app.id, this.capitalCursor));
       const [r] = await tx`select state, xmin::text as v from network.network_state where id = ${this.pg.id}`;
       const s = r?.state;
       if (fence) this.pg.seen = r?.v;
@@ -1089,8 +1101,7 @@ export class NetworkRuntime {
    * about an opportunity that closed.
    */
   async start() {
-    const stored = await this.scoped(tx => tx<{ event: CapitalEvent | string }[]>`select event from network.capital_events where app_id = ${this.app.id} order by seq`);
-    replayCapitalEvents(this.capital, stored.map(r => (typeof r.event === "string" ? JSON.parse(r.event) : r.event) as CapitalEvent));
+    await this.scoped(async tx => this.applyCapital(await readCapitalChanges(tx, this.app.id, this.capitalCursor)));
     // spec/runtimeUnit.md, "Runtime follow-up depends on the adapter and whether the tick ran"
     if (startupPlan(!!this.adapter.enqueue) === "RepairProjection") { await this.projectNotifications(); return; }
     const recovered = (await this.adapter.recover?.()) ?? 0;
@@ -1144,6 +1155,8 @@ export class NetworkRuntime {
           await this.view.saved(tx);
           if (u.reliability.length) await this.writeReliability(tx, u.reliability);
         });
+        if (u.capitalChanges) this.applyCapital(u.capitalChanges);
+        u.publishMilestones?.();
         this.invalidateSnapshotCache();
         if (u.recordedAges) this.recordedAges.push(...u.recordedAges);
         this.committed.push(...u.sends.filter(s => !u.collected.has(s.id)));
@@ -1282,6 +1295,20 @@ export class NetworkRuntime {
     }
   }
 
+  private async loadBookingReceipts(notices: Parameters<typeof currentBookingReceipts>[2]) {
+    const missing = notices.filter(({ oppId, memberId, revision }) =>
+      !this.initialInviteReceipts.has(bookingNoticeReceiptKey(oppId, memberId, revision)));
+    if (!missing.length) return;
+    const receipts = await this.scoped(tx => currentBookingReceipts(tx, this.app.id, missing));
+    const now = this.clock.now();
+    for (const [index, receipt] of receipts) {
+      const at = receipt?.sent_at?.getTime();
+      if (!receipt || at === undefined || !bookingNoticeReceived(receipt.status, at, now)) continue;
+      const { oppId, memberId, revision } = missing[index]!;
+      this.initialInviteReceipts.set(bookingNoticeReceiptKey(oppId, memberId, revision), { kind: "accepted", at });
+    }
+  }
+
   /** Read receipts for exact committed sends whose acceptance is still unresolved in Network state. */
   private async refreshInitialInviteReceipts(state: NetworkState | undefined) {
     this.initialInviteReceipts.clear();
@@ -1296,15 +1323,7 @@ export class NetworkRuntime {
           && (opp.stage === "scheduled" || (opp.stage === "done" && !opp.finalized)));
       const originalNotices = introductions.flatMap(opp =>
         opp.participants.map(memberId => ({ oppId: opp.id, memberId, revision: 0, lane: null })));
-      if (originalNotices.length) await this.scoped(async tx => {
-        const receipts = await currentBookingReceipts(tx, this.app.id, originalNotices);
-        for (const [index, receipt] of receipts) {
-          const at = receipt?.sent_at?.getTime();
-          if (!receipt || at === undefined || !bookingNoticeReceived(receipt.status, at, now)) continue;
-          const { oppId, memberId } = originalNotices[index]!;
-          this.initialInviteReceipts.set(bookingNoticeReceiptKey(oppId, memberId), { kind: "accepted", at });
-        }
-      });
+      await this.loadBookingReceipts(originalNotices);
     }
     const bookingReceiptsNeeded = (state?.opps ?? []).filter(opp => {
       if (opp.seat || opp.meetingAt === undefined) return false;
@@ -1429,7 +1448,7 @@ export class NetworkRuntime {
     for (let i = 0; i < snapshot.facets.length; i++) {
       const f = snapshot.facets[i]!;
       if (f.validFrom !== undefined && f.validFrom > now && f.validFrom < until) until = f.validFrom;
-      if (f.validTo !== undefined && f.validTo > now && f.validTo < until) until = f.validTo;
+      if (f.validTo !== undefined && f.validTo >= now && f.validTo < until) until = f.validTo + 1;
     }
     for (let i = 0; i < snapshot.presence.length; i++) {
       const p = snapshot.presence[i]!;
@@ -1538,7 +1557,7 @@ export class NetworkRuntime {
       await tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
         join network.members m on m.app_id = ci.app_id and m.id = ci.member_id
         where ci.app_id = ${this.app.id} and ci.channel = 'email'
-          and m.account_status not in ('invited', 'removed') order by ci.is_primary desc, ci.member_id`,
+          and m.account_status not in ('invited', 'removed') order by ci.is_primary desc, ci.member_id, ci.address`,
     ]);
     this.addrToMember.clear(); this.memberToAddr.clear(); this.memberToEmail.clear();
     for (const r of [...platform, ...legacy] as any[]) {
@@ -1944,6 +1963,44 @@ export class NetworkRuntime {
     }
   }
 
+  private applyCapital({ rows, cursor, rebuild }: CapitalChanges) {
+    if (rebuild) this.contributions.discard();
+    if (rows.length || cursor.version !== this.capitalCursor.version) this.capital.replay(rows, rebuild);
+    this.capitalCursor = cursor;
+  }
+
+  private async stageCapital(tx: SQL, u: Unit) {
+    const app = this.app.id;
+    await tx`select pg_advisory_xact_lock(hashtext('network.capital_events'), hashtext(${app}))`;
+    this.applyCapital(await readCapitalChanges(tx, this.app.id, this.capitalCursor));
+    u.capital = this.capital.prepare(u.capital);
+    const rows = u.capital.map(event => ({
+      app_id: app, id: event.id, type: event.type, member_id: "member" in event ? event.member : null,
+      t: new Date(event.t), event,
+    }));
+    const inserted = new Set<string>();
+    for (let i = 0; i < rows.length; i += 500) {
+      const saved = await tx<{ id: string }[]>`insert into network.capital_events ${tx(rows.slice(i, i + 500))}
+        on conflict (app_id, id) do nothing returning id`;
+      for (const row of saved) inserted.add(row.id);
+    }
+    u.capital = u.capital.filter(event => inserted.has(event.id));
+    for (const id of u.forget) {
+      await tx`with removed as (
+        delete from network.capital_events where app_id = ${app}
+          and (member_id = ${id} or position(${JSON.stringify(id)} in event::text) > 0)
+        returning *
+      ) insert into network.capital_events (app_id, id, type, member_id, t, event, seq) overriding system value
+        select app_id, id, type, member_id, t, event - 'vouchedBy', seq from removed
+        where type='member_joined' and member_id <> ${id} and event->>'vouchedBy' = ${id}`;
+    }
+    if (u.forget.size) {
+      await tx`insert into network.capital_erasure_versions (app_id, version) values (${app}, 1)
+        on conflict (app_id) do update set version = network.capital_erasure_versions.version + 1`;
+    }
+    u.capitalChanges = await readCapitalChanges(tx, this.app.id, this.capitalCursor);
+  }
+
   /** Everything the unit produced, inside the save transaction (app.app_id is set). Rows that name a member not in this app's network.members are skipped. */
   private async writeUnit(tx: SQL, u: Unit, state?: NetworkState) {
     const app = this.app.id;
@@ -1989,6 +2046,7 @@ export class NetworkRuntime {
         where m.app_id = ${app} and m.id = ${signal.memberId} and m.person_id is not null
         on conflict (person_id) do update set at = greatest(platform.person_minor_signals.at, excluded.at)`;
     }
+    await u.saveProfile?.(tx);
     const personIds = new Map<string, string>();
     if (u.forget.size) {
       const rows = await tx`select person.id,member.id as member_id from platform.people person
@@ -2000,6 +2058,9 @@ export class NetworkRuntime {
       ...u.standingIntents.map(change => change.memberId), ...u.blocks.flat(), ...u.optOut.keys(),
       ...u.postings.map(p => p.managerId), ...u.gigPostings.map(g => g.ownerId), ...u.structuredTags.map(b => b.memberId),
       ...u.venueVisits.map(v => v.memberId), ...u.venueRejections.map(r => r.memberId), ...u.meetupArrivals.map(a => a.memberId)]);
+    if (this.host.onLifecycleMilestone) {
+      for (const event of u.capital) if ("member" in event) named.add(event.member);
+    }
     const known = new Set<string>();
     if (named.size) for (const r of await tx`select id from network.members where app_id = ${app} and id in ${tx([...named])}`) known.add(r.id);
     const ok = (id: string) => known.has(id) && !u.forget.has(id);
@@ -2042,7 +2103,8 @@ export class NetworkRuntime {
     // the queue like any other send, where the same guard parks it for staff (parked_leak_review).
     if (queue) for (const s of u.sends) {
       if (!u.collected.has(s.id) || !s.to) continue;
-      const bookedLinks = s.kind === "reply" && s.type === "proposal" ? this.net.approvedBookingLinks(s.oppId, s.memberId, s.body, s.id) : [];
+      const bookedLinks = s.kind === "reply" && (s.type === "proposal" || (s.type === "scheduling" && bookedUpdateKey(s.id)))
+        ? this.net.approvedBookingLinks(s.oppId, s.memberId, s.body, s.id) : [];
       const staged = u.memberInvitation;
       const reviewToken = s.type === "member_invitation_review" && staged?.status === "review" && staged.review.inviterMemberId === s.memberId
         ? inviteReviewContactToken(s.body, staged.review.id) : undefined;
@@ -2107,72 +2169,48 @@ export class NetworkRuntime {
     }
     const events = u.events.filter(e => !membersOf(e).some(id => u.forget.has(id))).map(e => ({ ...e, app_id: app, at: new Date(e.at) }));
     for (let i = 0; i < events.length; i += 500) await tx`insert into network.events ${tx(events.slice(i, i + 500))}`;
-    const capital = u.capital.filter(e => this.capital.onLedger(e)).filter(e => !u.forget.has((e as { member?: string }).member ?? "")).map(e => ({
-      app_id: app, id: e.id, type: e.type, member_id: (e as { member?: string }).member ?? null, t: new Date(e.t), event: e,
-    }));
-    for (let i = 0; i < capital.length; i += 500) await tx`insert into network.capital_events ${tx(capital.slice(i, i + 500))} on conflict (app_id, id) do nothing`;
-    if (this.host.onLifecycleMilestone) {
-      const adultEligible = (id: MemberId): boolean => {
-        if (!ok(id)) return false;
-        try {
-          const m = this.net.member(id);
-          return Boolean(m && !this.net.ageInDoubt(id) && (m.age === undefined || m.age >= 18));
-        } catch {
-          return false;
-        }
-      };
+    if (this.host.onLifecycleMilestone && u.capital.length && state) u.publishMilestones = () => {
+      const { ledger } = this.capital;
+      const attendance = new Map<MemberId, Map<string, number>>();
       for (const ev of u.capital) {
-        if (ev.type === "member_activated" && adultEligible(ev.member)) {
-          this.pendingLifecycleMilestones.push({
+        if (ev.type !== "member_activated" && ev.type !== "plan_attended") continue;
+        if (!ok(ev.member) || !ledger.isEligible(ev.member)) continue;
+        const m = state.members.find(member => member.id === ev.member);
+        if (!m || this.net.ageInDoubt(ev.member) || !canBeMatched(m.age)) continue;
+        if (ev.type === "member_activated") {
+          if (m.activated) this.pendingLifecycleMilestones.push({
             kind: "onboarding_completed",
             memberId: ev.member,
             city: this.city,
             at: ev.t,
             dedupeKey: `t3:onboarding:${app}:${ev.member}`,
           });
-        } else if (ev.type === "plan_accepted" && adultEligible(ev.member)) {
-          this.pendingLifecycleMilestones.push({
-            kind: "first_match_accepted",
-            memberId: ev.member,
-            city: this.city,
-            at: ev.t,
-            dedupeKey: `t3:accepted:${app}:${ev.member}:${ev.planId}`,
-          });
-        } else if (ev.type === "plan_attended" && adultEligible(ev.member)) {
-          const attendedCount = this.capital.ledger.internalEntries(ev.member).filter(e => e.category === "attendance").length;
-          const kind: LifecycleMilestoneKind = attendedCount >= 2 ? "second_meetup_retained" : "irl_meeting_confirmed";
-          this.pendingLifecycleMilestones.push({
-            kind,
-            memberId: ev.member,
-            city: this.city,
-            at: ev.t,
-            dedupeKey: `t3:${kind}:${app}:${ev.member}:${ev.planId}`,
-          });
+          continue;
         }
-      }
-      for (const ev of u.events) {
-        if (ev.type === "proposal") {
-          const p = (ev.payload as { proposal?: { id?: string; participants?: string[] }; participants?: string[] } | undefined);
-          const participants = Array.isArray(p?.proposal?.participants)
-            ? p.proposal.participants
-            : Array.isArray(p?.participants)
-              ? p.participants
-              : [];
-          const evAtMs = typeof ev.at === "number" ? ev.at : new Date(ev.at).getTime();
-          for (const pid of participants) {
-            if (adultEligible(pid as MemberId)) {
-              this.pendingLifecycleMilestones.push({
-                kind: "first_proposal_received",
-                memberId: pid as MemberId,
-                city: this.city,
-                at: evAtMs,
-                dedupeKey: `t3:proposal:${app}:${pid}:${p?.proposal?.id ?? ev.object_id ?? evAtMs}`,
-              });
-            }
+        let order = attendance.get(ev.member);
+        if (!order) {
+          order = new Map();
+          for (const entry of ledger.internalEntries(ev.member)) {
+            if (entry.category !== "attendance" || !entry.provenance.planId) continue;
+            const opp = this.net.opps.get(entry.provenance.planId);
+            if (!opp || !capitalMeetingCounts(reviewApproved(opp.review), !opp.workIntro && !opp.seat,
+              opp.finalized === true && opp.settledAttendance?.[ev.member] === "Attended", ledger.isReversed(entry.id))) continue;
+            order.set(entry.provenance.eventId, order.size + 1);
           }
+          attendance.set(ev.member, order);
         }
+        const position = order.get(ev.id);
+        if (position === undefined) continue;
+        const kind = position === 1 ? "irl_meeting_confirmed" : "second_meetup_retained";
+        this.pendingLifecycleMilestones.push({
+          kind,
+          memberId: ev.member,
+          city: this.city,
+          at: ev.t,
+          dedupeKey: `t3:${kind}:${app}:${ev.member}:${ev.planId}`,
+        });
       }
-    }
+    };
     const blocks = u.blocks.filter(([from, to]) => ok(from) && ok(to));
     if (blocks.length) {
       // Queue claims lock the same canonical people before reading pair safety.
@@ -2195,7 +2233,9 @@ export class NetworkRuntime {
       const nowDate = new Date(this.clock.now());
       for (const batch of u.structuredTags) {
         if (!ok(batch.memberId)) continue;
+        const reserve = await memberTagSlots(tx, app, batch.memberId);
         for (const t of batch.tags) {
+          if (!reserve(t.tagId, t.polarity)) continue;
           await tx`insert into network.entity_tags
               (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
             values (${app}, ${batch.memberId}, 'member', ${batch.memberId}, ${t.tagId}, ${t.facet}, ${t.polarity}, ${t.filterMode}, ${t.privacyScope}, ${t.provenance}, ${t.confidencePm}, ${t.confirmedByMember}, ${nowDate}, ${nowDate})
@@ -2205,7 +2245,8 @@ export class NetworkRuntime {
               provenance = excluded.provenance,
               confidence_pm = greatest(network.entity_tags.confidence_pm, excluded.confidence_pm),
               confirmed_by_member = network.entity_tags.confirmed_by_member or excluded.confirmed_by_member,
-              updated_at = excluded.updated_at`;
+              updated_at = excluded.updated_at
+            where not network.entity_tags.confirmed_by_member or excluded.confirmed_by_member`;
         }
       }
     }
@@ -2303,15 +2344,17 @@ export class NetworkRuntime {
           }
         }
         if (opp.workIntro && opp.workIntro.channel !== "NoChannel" && !opp.participants.some(pid => u.forget.has(pid))) {
+          const ready = workIntroReady(opp);
+          const notices = Object.values(opp.bookedAt ?? {});
           await upsertWorkIntro(tx, app, {
             opportunityId: opp.id,
             channel: opp.workIntro.channel,
-            introSentAt: opp.workIntro.emailSentAt ?? opp.seatAcceptedAt ?? opp.meetingAt ?? this.clock.now(),
+            introSentAt: ready ? opp.workIntro.emailSentAt ?? (notices.length ? Math.min(...notices) : null) : null,
             slotConfirmedAt: opp.workIntro.videoSlotAt ?? null,
-            meetUrl: opp.workIntro.videoUrl ?? null,
+            meetUrl: opp.workIntroPendingUpdate ? null : opp.workIntro.videoUrl ?? null,
             followupDueAt: opp.workIntro.followupDueAt ?? opp.followupAt ?? null,
             followupSentAt: opp.feedbackSent ? (opp.workIntro.completedAt ?? this.clock.now()) : null,
-            stage: opp.stage === "done" ? "completed" : opp.stage === "closed" ? "closed" : "introduced",
+            stage: opp.stage === "done" ? "completed" : opp.stage === "closed" ? "closed" : ready ? "introduced" : "pending",
             updatedAt: this.clock.now(),
           });
         }
@@ -2397,10 +2440,13 @@ export class NetworkRuntime {
         or coalesce(payload->'participants', '[]'::jsonb) @> to_jsonb(${id}::text) or coalesce(payload->'members', '[]'::jsonb) @> to_jsonb(${id}::text)
         or jsonb_exists(coalesce(payload->'attendance', '{}'::jsonb), ${id}))`;
       await tx`delete from network.review_judgments where app_id = ${app} and ${id} = any(member_ids)`;
-      await tx`delete from network.capital_events where app_id = ${app} and (member_id = ${id} or position(${`"${id}"`} in event::text) > 0)`;
       await tx`update network.matching_runs set summary = jsonb_set(summary, '{top}', coalesce((select jsonb_agg(t order by n) from jsonb_array_elements(summary->'top') with ordinality as x(t, n)
           where not coalesce(t->'participants', '[]'::jsonb) @> to_jsonb(${id}::text)), '[]'::jsonb))
         where app_id = ${app} and jsonb_typeof(summary->'top') = 'array' and position(${`"${id}"`} in (summary->'top')::text) > 0`;
+      await tx`update network.matching_runs set summary = jsonb_set(summary, '{searchOutcomes}',
+          coalesce((select jsonb_agg(entry order by n) from jsonb_array_elements(summary->'searchOutcomes') with ordinality as x(entry, n)
+            where entry->>'memberId' is distinct from ${id}), '[]'::jsonb))
+        where app_id = ${app} and summary->'searchOutcomes' @> ${[{ memberId: id }]}::jsonb`;
       await tx`with removed as (
           delete from network.facets where app_id = ${app} and member_id = ${id}
           returning source, status, tags
@@ -2469,6 +2515,7 @@ export class NetworkRuntime {
       const refused = await this.adapter.enqueue(tx, queued, u.forget);
       for (const [id, status] of refused) await tx`update network.messages set status = ${status} where app_id = ${app} and id = ${id} and direction = 'outbound'`;
     }
+    if (u.capital.length || u.forget.size) await this.stageCapital(tx, u);
     // Last: the action receipt commits with the relay log, the messages and the queued rows, or none of them do.
     await u.completeAction?.(tx);
   }
@@ -2504,8 +2551,8 @@ export class NetworkRuntime {
       const notSent = ds.filter(d => NOT_SENT.test(d.status)).map(d => d.id);
       if (notSent.length) await this.host.capRelease?.(notSent);
       if (this.host.delivered) {
-        const accepted = new Set(ds.filter(d => /^(accepted|sent|delivered|read|dry_run)$/.test(d.status)).map(d => d.id));
-        const sent = go.filter(b => accepted.has(b.id));
+        const accepted = new Map(ds.filter(d => /^(accepted|sent|delivered|read|dry_run)$/.test(d.status)).map(d => [d.id, d.status]));
+        const sent = go.filter(b => accepted.has(b.id)).map(b => accepted.get(b.id) === "dry_run" ? b : { ...b, acceptedAt: this.clock.now() });
         if (sent.length) await this.host.delivered(this, sent).catch(e => this.host.log(`[deliver] delivered hook failed (${this.id}): ${(e as Error).message}`));
       }
     } catch (e) {
@@ -2645,6 +2692,30 @@ export class NetworkRuntime {
     return this.calendarViews.run(view, operation);
   }
 
+  private async workProviderCurrent(item: PendingWorkIntroDispatch): Promise<boolean> {
+    const roster = await this.readState(n => {
+      const current = item.kind === "email" ? n.workEmailDispatchCurrent(item.req) : n.workVideoDispatchCurrent(item.req);
+      const intro = n.opps.get(item.req.oppId)?.workIntro;
+      return current && intro?.app === this.app.id ? [intro.candidateId, intro.managerId] as const : undefined;
+    });
+    if (!roster) return false;
+    const [candidate, manager] = roster;
+    return this.scoped(async tx => {
+      if (await this.canonicalPairBlocked(tx, candidate, manager)) return false;
+      const parties = await this.relayParties([candidate, manager], tx);
+      for (const party of parties.values()) if (!party.adult || party.held || party.optedOut) return false;
+      const identities = await tx<{ id: MemberId; email: string | null }[]>`select a.member_id as id,
+          (select btrim(ci.address) from network.channel_identities ci
+            where ci.app_id = a.app_id and ci.member_id = a.member_id and ci.channel = 'email'
+            order by ci.is_primary desc, ci.address limit 1) as email
+        from platform.matching_ages a where a.app_id = ${this.app.id}
+          and a.member_id in (${candidate}, ${manager}) and not a.banned`;
+      return identities.length === 2 && (item.kind !== "email" || (
+        identities.find(r => r.id === candidate)?.email === item.req.candidateEmail
+        && identities.find(r => r.id === manager)?.email === item.req.managerEmail));
+    });
+  }
+
   async flushPendingWorkIntros(): Promise<void> {
     if (this.flushingWorkIntros) return;
     if (!this.pendingWorkIntros.length) {
@@ -2666,6 +2737,8 @@ export class NetworkRuntime {
               at: this.clock.now(),
             },
           });
+        } else if (p.kind === "WarmEmail") {
+          continue;
         } else if (p.kind === "ScheduledVideo" && this.host.videoMeetingTransport && p.videoSlotAt !== undefined) {
           this.pendingWorkIntros.push({
             kind: "video_create",
@@ -2685,60 +2758,20 @@ export class NetworkRuntime {
       }
       for (const o of this.net.opps.values()) {
         if (o.stage !== "scheduled" || o.workIntro?.channel !== "ScheduledVideo") continue;
-        const pendingUpdate = (o as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest }).workIntroPendingUpdate;
+        const pendingUpdate = o.workIntroPendingUpdate;
         if (!pendingUpdate) continue;
         if (this.host.videoMeetingTransport) {
-          this.pendingWorkIntros.push({ kind: "video_update", req: { ...pendingUpdate } });
-        } else {
-          await this.unitOfWork(n => {
-            const target = n.opps.get(o.id) as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest } | undefined;
-            if (target) delete target.workIntroPendingUpdate;
-          }).catch(e => this.host.log(`[work-comms] clear pending video update failed (${this.id} ${o.id}): ${(e as Error).message}`));
+          const { oppId, meetingId, title, startAt, durationMinutes, changeRef } = pendingUpdate;
+          this.pendingWorkIntros.push({ kind: "video_update", req: { oppId, meetingId, title, startAt, durationMinutes, changeRef } });
         }
       }
     }
     if (!this.pendingWorkIntros.length) return;
     this.flushingWorkIntros = true;
     try {
-      if (!this.pendingWorkIntros.length) {
-        const recovered = [...this.net.opps.values()]
-          .filter(o => o.stage === "scheduled" && o.workIntro && o.workIntroPending);
-        for (const o of recovered) {
-          const p = o.workIntroPending!;
-          if (p.kind === "WarmEmail" && this.host.workEmailTransport && p.candidateEmail && p.managerEmail) {
-            this.pendingWorkIntros.push({
-              kind: "email",
-              req: {
-                oppId: o.id,
-                app: this.app.id,
-                candidateId: p.candidateId,
-                managerId: p.managerId,
-                candidateEmail: p.candidateEmail,
-                managerEmail: p.managerEmail,
-                subject: p.subject,
-                at: this.clock.now(),
-              },
-            });
-          } else if (p.kind === "ScheduledVideo" && this.host.videoMeetingTransport && p.videoSlotAt !== undefined) {
-            this.pendingWorkIntros.push({
-              kind: "video_create",
-              req: {
-                oppId: o.id,
-                app: this.app.id,
-                candidateId: p.candidateId,
-                managerId: p.managerId,
-                startAt: p.videoSlotAt,
-                title: p.subject,
-              },
-            });
-          } else {
-            await this.unitOfWork(n => n.completeWorkIntroDispatch(o.id, { ok: false, error: "transport_unconfigured" }))
-              .catch(e => this.host.log(`[work-comms] fallback completion failed (${this.id} ${o.id}): ${(e as Error).message}`));
-          }
-        }
-      }
       while (this.pendingWorkIntros.length) {
         const item = this.pendingWorkIntros.shift()!;
+        if (!await this.workProviderCurrent(item)) continue;
         if (item.kind === "email") {
           const emailText = `${item.req.subject}\n${item.req.text ?? ""}`;
           const leakReasons = this.net.guardWorkIntroOutbound([item.req.candidateId, item.req.managerId], emailText);
@@ -2748,12 +2781,13 @@ export class NetworkRuntime {
             continue;
           }
           const transport = this.host.workEmailTransport;
-          const res = transport
-            ? await transport.send(item.req).catch(e => ({ ok: false as const, error: e instanceof Error ? e.message : "send_failed" }))
-            : { ok: false as const, error: "transport_unconfigured" };
-          await this.unitOfWork(n => n.completeWorkIntroDispatch(item.req.oppId, {
+          if (!transport) continue;
+          const res = await transport.send(item.req).catch(() => undefined);
+          if (!res || res.uncertain) continue;
+          await this.unitOfWork(n => n.workEmailDispatchCurrent(item.req) && n.completeWorkIntroDispatch(item.req.oppId, {
             ok: res.ok,
             ...("sentAt" in res && res.sentAt !== undefined ? { sentAt: res.sentAt } : {}),
+            ...(res.id?.trim() ? { emailMessageId: res.id.trim() } : {}),
             ...(res.error ? { error: res.error } : {}),
           }));
         } else if (item.kind === "video_create") {
@@ -2767,7 +2801,7 @@ export class NetworkRuntime {
           const res = transport
             ? await transport.create(item.req).catch(e => ({ ok: false as const, error: e instanceof Error ? e.message : "create_failed" }))
             : { ok: false as const, error: "transport_unconfigured" };
-          await this.unitOfWork(n => n.completeWorkIntroDispatch(item.req.oppId, {
+          await this.unitOfWork(n => n.workVideoDispatchCurrent(item.req) && n.completeWorkIntroDispatch(item.req.oppId, {
             ok: res.ok,
             ...("url" in res && res.url ? { videoUrl: res.url } : {}),
             ...("id" in res && res.id ? { meetingId: res.id } : {}),
@@ -2784,18 +2818,10 @@ export class NetworkRuntime {
           const transport = this.host.videoMeetingTransport;
           if (!transport) continue;
           const res = transport.update
-            ? await transport.update(item.req).catch(e => ({ ok: false as const, error: e instanceof Error ? e.message : "update_failed" }))
-            : { ok: false as const, error: "update_unsupported" };
-          if (res.ok && "url" in res && res.url) {
-            await this.unitOfWork(n => {
-              const updated = n.updateWorkIntroVideoUrl(item.req.oppId, res.url!, "id" in res ? res.id : undefined);
-              const target = n.opps.get(item.req.oppId) as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest } | undefined;
-              if (target) delete target.workIntroPendingUpdate;
-              return updated;
-            });
-          } else {
-            this.host.log(`[work-comms] video meeting update failed (${this.id} ${item.req.oppId}): ${"error" in res && res.error ? res.error : "update_failed"}`);
-          }
+            ? await transport.update(item.req).catch(() => undefined)
+            : { ok: false, error: "update_unsupported" };
+          if (!res || ("uncertain" in res && res.uncertain)) continue;
+          await this.unitOfWork(n => n.completeWorkVideoUpdate(item.req, res));
         }
       }
     } finally {
@@ -2825,6 +2851,7 @@ export class NetworkRuntime {
     await this.deliver();
     await this.flushPendingWorkIntros().catch(e => this.host.log(`[work-comms] dispatch after tick failed (${this.id}): ${(e as Error).message}`));
     await this.flushPendingVenueHoldPivots().catch(e => this.host.log(`[meetup] backup hold pivot after tick failed (${this.id}): ${(e as Error).message}`));
+    await this.flushPendingLifecycleMilestones().catch(e => this.host.log(`[attribution] lifecycle flush failed (${this.id}): ${(e as Error).message}`));
     await this.storeStatuses(await this.adapter.flush());
     if (tickRepairsProjection(ran, !!this.adapter.enqueue)) await this.projectNotifications();
     if (ran && this.capital.capital?.flags) {

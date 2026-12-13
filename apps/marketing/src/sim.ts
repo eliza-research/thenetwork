@@ -1688,6 +1688,8 @@ export async function runMarketingSim(
       ...deal,
       phoneCallbackVerified: true,
       contractHash: contract.contractHash,
+      contractText: contract.text,
+      contractAcceptedAt: nowIso12,
     };
     const toContracted = bdEngine.transitionStage(deal, "contracted");
     if (!toContracted.allowed) bdAndW9Violations += 1;

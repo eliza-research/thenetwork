@@ -41,7 +41,8 @@ await withConformanceDatabases("ops_alert_conformance", LANES, async databases =
         load: async () => { const res = await tx.load(); round.loaded++; return res; },
         save: async (states) => { await tx.save(states); round.saved++; },
         postsSince: async (since) => { const res = await tx.postsSince(since); round.countedPosts++; return res; },
-        recordPost: async (at, alerts, accepted) => { await tx.recordPost(at, alerts, accepted); round.recordedPosts++; },
+        reservePost: tx.reservePost,
+        recordPost: async (key, accepted, episodes) => { await tx.recordPost(key, accepted, episodes); round.recordedPosts++; },
       })),
     };
   }

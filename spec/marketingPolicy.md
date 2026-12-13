@@ -233,6 +233,29 @@ pure def lawCreatorProofRequiresLikenessRelease(
   ))
 ```
 
+### Proof review uses the recorded work and the decision on that submission
+
+The operator enters the verified signup count or confirms a completed shift. A raw QR scan, a pair of media hashes and a request to approve supply neither fact. Keep the shift confirmation with the submission for later checks. A creator video task needs creator video evidence and its signed release. A proof belongs to the task and worker that supplied it. An explicit rejection wins even when the evidence passes. A correction after rejection needs a new submission. A review cannot change a proof fixed to a pending or settled payout. The console submits proof without requesting payment. The separate payment action and authorized automatic payout requests still require complete proof and the spend checks.
+
+```quint
+pure def workCompletionRecorded(verifiedSignups: int, shiftDone: bool): bool =
+  verifiedSignups > 0 or shiftDone
+
+pure def proofReviewAllowed(reject: bool, wasRejected: bool, sameWorker: bool, creatorTask: bool, videoEvidence: bool): bool =
+  not(reject) and not(wasRejected) and sameWorker and (not(creatorTask) or videoEvidence)
+
+pure def lawProofRejectionWins(sameWorker: bool, creatorTask: bool, videoEvidence: bool): bool =
+  not(proofReviewAllowed(true, false, sameWorker, creatorTask, videoEvidence))
+    and not(proofReviewAllowed(false, true, sameWorker, creatorTask, videoEvidence))
+
+pure def lawCreatorTaskNeedsVideo(reject: bool, wasRejected: bool, sameWorker: bool): bool =
+  not(proofReviewAllowed(reject, wasRejected, sameWorker, true, false))
+
+pure def lawCompletedShiftOrVerifiedSignups(verifiedSignups: int): bool =
+  workCompletionRecorded(verifiedSignups, true)
+    and (workCompletionRecorded(verifiedSignups, false) implies verifiedSignups > 0)
+```
+
 ## Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility
 
 > As a campaign operator, I want referral bonuses, contractor payouts, venue deals, and bandit budget arms to stay inside hard anti-fraud, tax, verification, and safety thresholds.
@@ -241,11 +264,27 @@ pure def lawCreatorProofRequiresLikenessRelease(
 
 An anti-fraud payout check requires `tier >= 2` (blocking Tier-0 signup and Tier-1 phone-verified-only cash payouts), a positive payout amount, non-negative prior lifetime and annual totals, a non-VoIP phone line, at most 200 cents ($2) for prepaid or MVNO carriers, at most 2,000 cents ($20) cumulative lifetime consumer referral bonus for tiers below 4, a verified W-9 whenever cumulative annual worker payouts exceed 50,000 cents ($500), no duplicate media hash, and no Sybil cluster quarantine.
 
+An operator may reject an open claim. Approval of a vesting claim requires a fresh check of the stored terms and the hold. A claim held only for a W-9 also needs that worker’s recorded verification. A rejected claim, a settled decision and other quarantines cannot be converted to approvals. A review cannot change the amount, tier or cluster. Task payments use the same proof and anti-fraud checks on both the manual and automatic paths. A task charge cannot be posted as a manual budget entry. A pending provider outcome stays pending.
+
 ```quint
 pure val minPayableVestingTier: int = 2
 pure val mvnoBonusCapCents: int = 200
 pure val consumerLifetimeBonusCapCents: int = 2000
 pure val w9AnnualThresholdCents: int = 50000
+
+pure def claimReviewAllowed(
+  vesting: bool, quarantined: bool, w9Resolved: bool,
+  approve: bool, reject: bool, termsChanged: bool, recheckPassed: bool
+): bool =
+  not(termsChanged) and (
+    (reject and not(approve) and (vesting or quarantined))
+    or (approve and not(reject) and recheckPassed and (vesting or (quarantined and w9Resolved)))
+  )
+
+pure def lawClaimReviewCannotOverride(vesting: bool, quarantined: bool, w9Resolved: bool, recheckPassed: bool): bool =
+  not(claimReviewAllowed(vesting, quarantined, w9Resolved, true, false, false, false))
+    and not(claimReviewAllowed(vesting, quarantined, w9Resolved, true, false, true, recheckPassed))
+    and not(claimReviewAllowed(false, false, w9Resolved, true, false, false, recheckPassed))
 
 pure def antiFraudPayoutAllowed(
   tier: int,
@@ -355,6 +394,18 @@ pure def lawDuplicateOrQuarantinedBlocked(
   )) and not(antiFraudPayoutAllowed(
     tier, amountCents, isPrepaidOrMvno, isVoip, priorLifetimeCents, annualWorkerCents, hasW9, false, true
   ))
+```
+
+### Generating a venue agreement does not sign it
+
+Keep the exact text the partner reviewed. A generated hash alone and a successful business phone callback each leave the agreement unsigned. Record acceptance only on an explicit confirmation with a fresh one-use code bound to this deal, the recorded business phone and that text's hash. Refuse to replace accepted terms through edits. Existing unsigned agreements require confirmation.
+
+```quint
+pure def bdContractSigned(hasReceipt: bool, matchesTerms: bool): bool =
+  hasReceipt and matchesTerms
+
+pure def lawBdDraftCannotSign(matchesTerms: bool): bool =
+  not(bdContractSigned(false, matchesTerms))
 ```
 
 ### Automated BD venue deals stay inside venue budget bounds and require phone callback and signed contract
@@ -1129,6 +1180,8 @@ pure def lawSlopAndPeonStrictlyIsolated(
 
 Short-form video assets advance along the allowed stage graph only. Moving into voice rendering requires a passing safety and brand-isolation lint check (`safetyLintPass == true`). Publishing requires both `safetyLintPass == true` and explicit QA approval (`qaApproved == true`) from the QA stage. Killed assets are terminal and never re-enter any stage.
 
+An authorized publication still needs a video and a matching completed provider receipt before the asset advances. A voiceover supplies audio only. A preview, a missing receipt, a failed request or a processing response leaves the asset in QA. The local simulation may use a completed Digital Twin receipt. In a deployed environment only live receipts qualify.
+
 ```quint
 type VideoStage =
   | VideoTrend
@@ -1154,6 +1207,18 @@ pure def canTransitionVideoStage(
   else if (fromStage == VideoPublished and (toStage == VideoMeasured or toStage == VideoKilled)) true
   else if (fromStage == VideoMeasured and toStage == VideoKilled) true
   else false
+
+pure def videoPublicationConfirmed(
+  hasVideo: bool,
+  completed: bool,
+  live: bool,
+  localSimulation: bool
+): bool =
+  hasVideo and completed and (live or localSimulation)
+
+pure def lawUnconfirmedVideoStaysInQa(hasVideo: bool, completed: bool, live: bool, localSimulation: bool): bool =
+  videoPublicationConfirmed(hasVideo, completed, live, localSimulation) implies
+    (hasVideo and completed and (live or localSimulation))
 
 pure def lawVideoPublishRequiresSafetyAndQa(
   fromStage: VideoStage,

@@ -12,9 +12,17 @@ Production uses the generated [notification delivery rules](../notificationDeliv
 
 The model records the chosen outcome surface. It abstracts an assistant deep link and a button page with that assistant first as the same target. The VibeLang dispatch shell rechecks the recipient before recording. The Postgres store locks the selected items in ID order, checks that each still belongs to the recipient and remains pending, and records the claim and notice flags in one transaction. The machine treats that transaction's response as an effect result.
 
+A digest needs an active membership in the sending app and in each item's app. A pause in either one stops proactive content. Requested updates still qualify. Planning and rechecking can remove ineligible items. Recording and sending recheck the complete chosen set. Once queued, the text cannot change. An item from a newly paused app stops the whole text if it contains proactive content from that app.
+
+A queued digest reserves its place in the budget. A parked message or an uncertain outcome keeps that reservation. The model represents both by leaving the row queued. A confirmed refusal, expiry, removal or obsolete message releases the reservation when the store reconciles it. The item remains available to read while its membership and retention allow. Its used dispatch identity prevents automatic retries. Only a sent message can count as an ignored assistant link. The historical `refusedItemsStayPending` check requires another automatic dispatch and stays outside safety. A service commit includes recording and queuing. The two model steps also cover a scheduler with a separate sink.
+
+Opening the inbox on an assistant clears its streak of ignored links. Disconnecting and reconnecting alone preserves the streak. Clearing it restores the option for an active assistant. The separate score still includes the total number of ignored links.
+
 The model records each pending delivery's outcome and its effect on the surface signal in one step. The store commits both changes together. The model's token action combines redemption and display. In production, an app-scoped read marks only selected unseen items, and a surface that resolves subject IDs may acknowledge their display separately. The Network uses [booked meeting settlement](../meetingSettlement.md) to decide which attendance and feedback events to write to the capital ledger. This model's plan action represents two accepted seats with booking receipts. Its feedback action represents an exact prompt and a timely reply. Factual confirmation and worthwhile feedback are separate parts of that reply. The model takes the interpreted worthwhile signal as input. A direct positive account of the experience can supply that signal.
 
 The generated [Capital ledger spec](../capitalLedger.md) governs event admission, contribution qualification, append-only reversals, and which entries count against the rolling credit cap. The [Capital levers](../capitalLevers.md) use admitted credits to calculate allowances. The signed [contribution history](../contributionHistory.md) replays committed app events and projects only the current adult member's verified acts.
+
+Part B uses `mem` for the private projection of a batch, `unit` for the events that pass admission and `published` for the shared reader. Admission is evaluated as events arrive in the model. The service evaluates the same ordered batch at save under the app lock. The shared reader changes only at commit, erasure or reload. Its view must agree with replay even while a unit is open. Aborting the unit or forgetting a member rebuilds the view from stored events. An age restriction takes effect no earlier than the latest accepted event. Erasing an inviter removes the attribution on an invitee's join. The model checks that the remaining member is still known. Deleting other shared evidence can change balances. Lever thresholds, fraud review, credit decay, stake collection and cap arithmetic belong to the generated rules and ledger tests.
 
 Imported from `quint/notify_capital.qnt` at `30d950e`. See [model index](README.md) for scope and commands.
 
@@ -36,9 +44,8 @@ Imported from `quint/notify_capital.qnt` at `30d950e`. See [model index](README.
 //
 // Machines: notify-item, notify-weekly-cap, assistant-surface-signal (Part A); capital-member-eligibility,
 // capital-event-intake, capital-vouch-lifecycle, capital-plan-commitment, capital-entry-reversal (credit
-// only), capital-service-persistence (Part B). capital-fraud-review, capital-rate-windows and
-// capital-lever-locks have no production trigger (runtime.ts builds the ledger with reader: false,
-// so no flag, no fraud item, no lever read), so their actions are left out. Multipliers, decay and the
+// only), capital-service-persistence (Part B).
+// Multipliers, decay and the
 // period cap are fixed at 1 (an abstraction: they change amounts, not which state is reached).
 //
 // Oracles (quint/README.md rule 7): due time, quiet hours, the surface score in resolveDelivery, the
@@ -55,7 +62,7 @@ Imported from `quint/notify_capital.qnt` at `30d950e`. See [model index](README.
 // weeklyDigest decision keeps only requested items over the cap), MAX_IGNORED_STREAK, the dedupe key,
 // the delivery id hash, recordDelivery (one transaction, locks the pending items in id order, refuses
 // a known id or a notified, seen or expired item: SD-150), stillNeeded, the recipient (first member
-// with an address, The Network first, proactiveAllowed true), the ledger built with reader: false.
+// with an address, The Network first).
 // CLOSED in the code on this branch (2026-11-21, checked in the code; the model keeps the fixed behavior):
 //  - SD-151: Notifier.recordSent calls PgNotifyStore.addDelivered, which inserts the item, the net:<id> delivery
 //    and notified_at in one transaction [noRepeatOfNetworkText]
@@ -66,9 +73,6 @@ Imported from `quint/notify_capital.qnt` at `30d950e`. See [model index](README.
 //  - SD-150 (cap part, found by this model): PgNotifyStore.recordDelivery checks the weekly cap again
 //    under a lock of the person, so two overlapping replicas cannot both record a counting digest
 //    [schedulerRespectsCap] (packages/notify/test/wiring.test.ts "SD-150").
-// OPEN (not compared): the Part B ledger actions were not compared with spec/capitalLedger.md or packages/capital
-// on this branch; they are left as they were imported. Only Part A, the capital persistence and (2026-11-22) the
-// credit amounts ATTEND, FEEDBACK, HELP and VOUCH (equal to the default `credit` in config.ts) were compared.
 module notify_capital {
 
   // ================================================================================================
@@ -79,9 +83,6 @@ module notify_capital {
   // Network texts. Model a subject by its text ID. The stored subject may also carry the exact
   // opportunity ID (SD-303, SD-430).
   pure val TEXTS = Set(1, 2)
-  // Items from Notifier.add (scheduler.ts). No production producer calls it yet (notify
-  // README "Not yet: producers"); the API, its tests and a future producer do. Only these items can
-  // be pending, so only they reach dispatch.
   pure val ADDED = Set(3, 4)
   pure val SUBJECTS = TEXTS.union(ADDED)
   pure val REPLICAS = Set("r1", "r2")
@@ -135,10 +136,13 @@ module notify_capital {
   // peopleWithPending and unseen.filter(notifiedAt undefined) (pg-store.ts, scheduler.ts).
   def pending: Set[int] = SUBJECTS.filter(s => items.get(s).exists and not(items.get(s).seen) and items.get(s).notified == "")
 
-  // The notify recipient: the first live member, The Network first (service.ts). It does not
-  // read the item's app, and proactiveAllowed is always true (service.ts).
   def recipientApp: str =
     if (ms.get("ntwrk") == "active") "ntwrk" else if (ms.get("slop") == "active") "slop" else ""
+
+  def itemAllowed(s: int, via: str): bool =
+    if (via == "") false
+    else ms.get(via) == "active" and ms.get(subjApp(s)) == "active" and
+      (items.get(s).requested or (not(paused.get(via)) and not(paused.get(subjApp(s)))))
 
   // capSendsSince: deliveries that count toward the cap, net: and ntf_ alike (pg-store.ts capSendsSince).
   // The model has no time: every delivery is inside the 7-day window.
@@ -214,7 +218,7 @@ module notify_capital {
   // quiet hours are oracles: a hold is simply no step.
   action plan(r: str, target: str): bool = {
     val via = recipientApp
-    val p = pending
+    val p = pending.filter(s => itemAllowed(s, via))
     val overCap = capCount >= CAP and p.exists(s => not(items.get(s).requested))
     val send = if (overCap) p.filter(s => items.get(s).requested) else p
     all {
@@ -235,13 +239,12 @@ module notify_capital {
   // The cap is checked again when the plan is recorded (recordDelivery).
   action reread(r: str, target: str): bool = {
     val x = rep.get(r)
-    val fresh = x.items.filter(s => items.get(s).exists and not(items.get(s).seen) and items.get(s).notified == "")
+    val fresh = x.items.intersect(pending).filter(s => itemAllowed(s, recipientApp))
     all {
       x.phase == "planned",
       target.in(targets),
       rep' = if (fresh == Set()) rep.set(r, IDLE)
-             else if (fresh == x.items) rep.set(r, { ...x, phase: "checked" })
-             else if (recipientApp == "") rep.set(r, IDLE)
+             else if (fresh == x.items and x.via == recipientApp) rep.set(r, { ...x, phase: "checked" })
              else rep.set(r, { ...x, phase: "checked", items: fresh, counts: fresh.exists(s => not(items.get(s).requested)), target: target, via: recipientApp }),
       items' = items, net' = net, netDel' = netDel, netDelCounts' = netDelCounts, ntf' = ntf, queue' = queue,
       sig' = sig, ms' = ms, paused' = paused,
@@ -256,7 +259,7 @@ module notify_capital {
   // counted deliveries are under the cap.
   action recordDelivery(r: str): bool = {
     val x = rep.get(r)
-    val open = x.items.forall(s => items.get(s).exists and items.get(s).notified == "")
+    val open = x.items.forall(s => pending.contains(s) and itemAllowed(s, x.via))
     val withinCap = not(x.counts) or capCount < CAP
     all {
       x.phase == "checked",
@@ -309,17 +312,14 @@ module notify_capital {
     all {
       queue.keys().contains(k), q.status == "queued",
       stillNeeded(k),
-      ms.get(q.via) == "active",
-      not(q.proactive and paused.get(q.via)),
+      k.forall(s => itemAllowed(s, q.via)),
       queue' = queue.set(k, { ...q, status: "sent",
-        pausedLeak: q.proactive and k.exists(s => items.get(s).exists and not(items.get(s).requested) and paused.get(subjApp(s))) }),
+        pausedLeak: k.exists(s => not(items.get(s).requested) and (paused.get(subjApp(s)) or paused.get(q.via))) }),
       items' = items, net' = net, netDel' = netDel, netDelCounts' = netDelCounts, ntf' = ntf, rep' = rep,
       sig' = sig, ms' = ms, paused' = paused,
     }
   }
 
-  // The queue ends the row unsent: refused (consent ledger, person cap, opted out), expired, or
-  // obsolete (stale: stillNeeded is false). Notify is not told (no feedback path, SD-095).
   action queueEnd(k: Set[int], status: str): bool = {
     val q = queue.get(k)
     all {
@@ -338,13 +338,11 @@ module notify_capital {
   // app's selected unseen items seen. Production separately limits the response to current items.
   action readApp(app: str, surface: str): bool = all {
     ms.get(app) == "active",
-    // A read with nothing new is a stutter, except a use of a dropped surface.
     SUBJECTS.exists(s => items.get(s).exists and subjApp(s) == app and not(items.get(s).seen))
-      or (surface == "claude" and sig.exists and sig.streak >= MAX_IGNORED_STREAK),
+      or (surface == "claude" and (not(sig.exists) or sig.streak > 0)),
     items' = SUBJECTS.mapBy(s => if (items.get(s).exists and subjApp(s) == app) { ...items.get(s), seen: true } else items.get(s)),
     sig' = if (surface == "claude" and signalsAllowed)
-             if (sig.exists) { ...sig, usedWhileDropped: sig.usedWhileDropped or (sig.active and sig.streak >= MAX_IGNORED_STREAK) }
-             else { ...sig, exists: true, everCreated: true }
+             { ...sig, exists: true, everCreated: true, streak: 0, usedWhileDropped: sig.streak >= MAX_IGNORED_STREAK }
            else sig,
     net' = net, netDel' = netDel, netDelCounts' = netDelCounts, ntf' = ntf, queue' = queue, rep' = rep,
     ms' = ms, paused' = paused,
@@ -361,13 +359,13 @@ module notify_capital {
     net' = net, netDel' = netDel, netDelCounts' = netDelCounts, queue' = queue, rep' = rep, ms' = ms, paused' = paused,
   }
 
-  // sweep (scheduler.ts sweep): an open scheduler delivery past the outcome window is "ignored",
-  // and the target surface's streak goes up (pg-store.ts expireDeliveries).
   action sweepOne(k: Set[int]): bool = all {
     ntf.keys().contains(k), ntf.get(k).outcome == "open",
-    ntf' = ntf.set(k, { ...ntf.get(k), outcome: "ignored" }),
-    sig' = if (ntf.get(k).target == "claude" and signalsAllowed)
-             if (sig.exists) { ...sig, streak: sig.streak + 1 } else { ...sig, exists: true, everCreated: true, streak: 1 }
+    queue.keys().contains(k), queue.get(k).status != "queued",
+    ntf' = ntf.set(k, if (queue.get(k).status == "sent") { ...ntf.get(k), outcome: "ignored" }
+      else { ...ntf.get(k), counts: false, outcome: "unsent" }),
+    sig' = if (queue.get(k).status == "sent" and ntf.get(k).target == "claude" and signalsAllowed)
+             { ...sig, exists: true, everCreated: true, streak: sig.streak + 1, usedWhileDropped: false }
            else sig,
     items' = items, net' = net, netDel' = netDel, netDelCounts' = netDelCounts, queue' = queue, rep' = rep,
     ms' = ms, paused' = paused,
@@ -440,18 +438,23 @@ module notify_capital {
     ntf.keys().forall(k => k.forall(s => not(TEXTS.contains(s))))
     and TEXTS.forall(t => not(items.get(t).exists) or items.get(t).notified == "net")
 
-  // PRD 32.9 interruption budget: the weekly cap counts messages the member got. A scheduler
-  // delivery whose text ended unsent does not count.
-  // NOT IN `safety`: SD-095, skipped (needs a design decision: a feedback path from the outbound
-  // queue to the inbox that undoes the notified mark and the cap count and gives a retry a new
-  // identity; no production code calls Notifier.add, so no production item is pending).
   val refusedNotCounted: bool =
-    ntf.keys().forall(k => not(ntf.get(k).counts and queue.keys().contains(k)
-      and queue.get(k).status.in(Set("refused", "expired", "dropped"))))
+    ntf.keys().forall(k => {
+      val d = ntf.get(k)
+      if (not(queue.keys().contains(k))) d.outcome == "open"
+      else {
+        val q = queue.get(k)
+        if (q.status == "sent") d.outcome != "unsent" and d.counts == q.proactive
+        else if (q.status == "queued" or d.outcome == "open") d.outcome == "open" and d.counts == q.proactive
+        else d.outcome == "unsent" and not(d.counts)
+      }
+    })
 
-  // scheduler.ts: every unnotified item goes in the next message. An item whose only text was
-  // refused stays pending for a later text or a surface.
-  // NOT IN `safety`: SD-095, skipped (same reason as refusedNotCounted).
+  val refusedItemsStayReadable: bool =
+    queue.keys().filter(k => queue.get(k).status.in(Set("refused", "expired", "obsolete", "dropped"))).forall(k =>
+      k.forall(s => ms.get(subjApp(s)) == "removed" or
+        (items.get(s).exists and items.get(s).notified == "ntf" and not(pending.contains(s)))))
+
   val refusedItemsStayPending: bool =
     SUBJECTS.forall(s => not(items.get(s).exists and not(items.get(s).seen) and items.get(s).notified == "ntf"
       and queue.keys().filter(k => k.contains(s)).forall(k => queue.get(k).status.in(Set("refused", "expired")))
@@ -467,21 +470,13 @@ module notify_capital {
 
   // scheduler.ts: paused or held, only requested items go out; AGENTS.md per-app consent.
   // No proactive item of a paused app goes out in a scheduler text.
-  // NOT IN `safety`: SD-152, skipped (needs a founder or product decision on which app's member
-  // carries a digest of several apps and on per-item per-app consent in the Recipient contract; no
-  // production item reaches dispatch since the SD-151 fix).
   val pausedAppGetsNoProactive: bool =
     sentRows.forall(k => not(queue.get(k).pausedLeak))
 
   // surface.ts: a surface whose links went unused twice drops out "until the member uses it
   // again". After a use, the surface is not dropped.
-  // NOT IN `safety`: SD-339, not reproduced in production (disputed). Production prefs have no
-  // explicit surface and no production dispatch points at an assistant since the SD-151 fix; the
-  // model still reaches it through Notifier.add. A reset on touch would not bring the surface back
-  // through the score path (ignored*2 keeps the score under MIN_SCORE): a fix needs a new scoring
-  // rule, a product decision.
   val droppedSurfaceReturnsOnUse: bool =
-    not(sig.usedWhileDropped) or sig.streak < MAX_IGNORED_STREAK
+    not(sig.usedWhileDropped) or (sig.streak == 0 and (sig.active implies claudeUsable))
 
   // retention.sql: "Preserve them for another live or pending (invited) membership".
   // Signals that existed are gone only when every membership is removed. Was SD-341; holds since 428e246.
@@ -498,6 +493,10 @@ module notify_capital {
     oneNotifyTextPerItem,
     noRepeatOfNetworkText,
     schedulerRespectsCap,
+    pausedAppGetsNoProactive,
+    refusedNotCounted,
+    refusedItemsStayReadable,
+    droppedSurfaceReturnsOnUse,
     signalsKeptForPending,
     everyNetworkTextInInbox,
   }
@@ -623,7 +622,7 @@ module notify_capital {
 
   pure def recordAll(L: Ledger, es: List[Ev]): Ledger = es.foldl(L, (acc, e) => record(acc, e))
 
-  // SD-153 fix 777711f: a restart replays network.capital_events `order by seq` (migration 0057),
+  // SD-153 fix 777711f: a restart replays network.capital_events `order by seq` (migration 0075),
   // the insert order, which is the emit order. The stored events are a list in seq order.
   pure def replay(S: List[Ev]): Ledger = recordAll(EMPTY_LEDGER, S)
 
@@ -633,7 +632,6 @@ module notify_capital {
 
   pure def names(e: Ev, m: str): bool = e.member == m or e.other == m or e.others.contains(m)
   pure def ids(S: List[Ev]): Set[(str, str)] = S.foldl(Set(), (acc, e) => acc.union(Set((e.typ, e.key))))
-  // `insert ... on conflict (app_id, id) do nothing`: a stored id keeps its row and its seq.
   pure def store(S: List[Ev], es: List[Ev]): List[Ev] =
     es.foldl(S, (acc, e) => if (ids(acc).contains((e.typ, e.key))) acc else acc.append(e))
 
@@ -646,11 +644,9 @@ module notify_capital {
                             saidGood: false, confirmedRoster: false, gotValue: false }
   pure val NET0: NetC = { m: MEMBERS.mapBy(_ => NO_NETM), plan: Set(), planDone: false, helpDone: false }
 
-  // The runtime's in-memory ledger (runtime.ts, capital.ts capitalWiring).
   var mem: Ledger
-  // Unit.capital (runtime.ts): since SD-156 fix 95c3d82, only the events the live ledger accepted.
+  var published: Ledger
   var unit: List[Ev]
-  // network.capital_events in seq order (migrations 0007 and 0057; runtime.ts).
   var pg: List[Ev]
   // Ghost: every event any unit ever committed (pg before forget deletes rows), in seq order.
   var pgAll: List[Ev]
@@ -668,11 +664,8 @@ module notify_capital {
 
   pure def planKey(m: str): str = if (m == "a") "o1a" else if (m == "b") "o1b" else "o1c"
 
-  // onLedger (runtime.ts, capital.ts capitalWiring): the live ledger records the event (a refusal
-  // is caught and counted). SD-156 fix 95c3d82: onLedger returns whether the ledger accepted it, and
-  // only accepted events go into the unit. All events of one emit share t = now, so they are all
-  // accepted or all refused (except an id the ledger saw, which is accepted as a no-op).
   action emit(es: List[Ev], n2: NetC): bool = all {
+    published' = published,
     mem' = recordAll(mem, es),
     unit' = unit.concat(es.select(e => accepts(mem, e))),
     netc' = n2,
@@ -704,7 +697,7 @@ module notify_capital {
   // `${id}:minor:${now}`; the model flips a member to minor at most once, so the key is the member.
   action cLearnMinor(m: str): bool = all {
     live(m), not(netc.m.get(m).minor),
-    emit([ev("age_updated", m, now, m, "", Set(), false)],
+    emit([ev("age_updated", m, if (now < mem.lastT) mem.lastT else now, m, "", Set(), false)],
          { ...netc, m: netc.m.set(m, { ...netc.m.get(m), minor: true }) }),
   }
 
@@ -749,41 +742,43 @@ module notify_capital {
          { ...netc, helpDone: true }),
   }
 
-  // writeUnit (runtime.ts): the unit's events are stored in the save transaction,
-  // `on conflict (app_id, id) do nothing`, each new row with the next seq. The Network state commits
-  // with them (a unit with only Network state, such as a post answer, commits too).
   action cCommit: bool = all {
     unit != [] or netc != netCommitted,
     pg' = store(pg, unit), pgAll' = store(pgAll, unit),
     unit' = [], netCommitted' = netc,
+    published' = mem,
     mem' = mem, netc' = netc, now' = now, clockSteppedBack' = clockSteppedBack, forgotten' = forgotten,
     aborted' = aborted, restarts' = restarts,
   }
 
-  // The unit fails before commit: the unit is dropped and the Network state reloads at the next
-  // unit (runStored). The in-memory ledger keeps what it recorded (runtime.ts).
   action cAbort: bool = all {
     unit != [] or netc != netCommitted,
     unit' = [], netc' = netCommitted, aborted' = true,
-    mem' = mem, pg' = pg, pgAll' = pgAll, netCommitted' = netCommitted, now' = now,
+    published' = published,
+    mem' = replay(pg), pg' = pg, pgAll' = pgAll, netCommitted' = netCommitted, now' = now,
     clockSteppedBack' = clockSteppedBack, forgotten' = forgotten, restarts' = restarts,
   }
 
-  // Leave or delete: a unit that forgets the member (runtime.ts). It deletes every stored
-  // event whose JSON names the id (runtime.ts). The in-memory ledger is not changed.
+  pure def eraseMember(events: List[Ev], m: str): List[Ev] =
+    events.foldl([], (kept, e) =>
+      if (e.typ == "member_joined" and e.member != m and e.other == m) kept.append({ ...e, other: "" })
+      else if (names(e, m)) kept else kept.append(e))
+
   action cForget(m: str): bool = all {
     unit == [], netc == netCommitted, live(m),
-    pg' = pg.select(e => not(names(e, m))),
+    pg' = eraseMember(pg, m),
     netc' = { ...netc, m: netc.m.set(m, { ...netc.m.get(m), left: true }) },
     netCommitted' = { ...netc, m: netc.m.set(m, { ...netc.m.get(m), left: true }) },
     forgotten' = forgotten.union(Set(m)),
-    mem' = mem, unit' = unit, pgAll' = pgAll, now' = now, clockSteppedBack' = clockSteppedBack,
+    published' = replay(eraseMember(pg, m)),
+    mem' = replay(eraseMember(pg, m)), unit' = unit, pgAll' = pgAll, now' = now, clockSteppedBack' = clockSteppedBack,
     aborted' = aborted, restarts' = restarts,
   }
 
   // Process restart (runtime.ts): the ledger replays the stored events `order by seq`.
   action cRestart: bool = all {
     restarts < 2,
+    published' = replay(pg),
     mem' = replay(pg), unit' = [], netc' = netCommitted, restarts' = restarts + 1,
     pg' = pg, pgAll' = pgAll, netCommitted' = netCommitted, now' = now, clockSteppedBack' = clockSteppedBack,
     forgotten' = forgotten, aborted' = aborted,
@@ -792,11 +787,13 @@ module notify_capital {
   // The Clock (wall time). It can step back once (NTP): a bounded skew oracle.
   action cTick: bool = all {
     now < TMAX, now' = now + 1,
+    published' = published,
     mem' = mem, unit' = unit, pg' = pg, pgAll' = pgAll, netc' = netc, netCommitted' = netCommitted,
     clockSteppedBack' = clockSteppedBack, forgotten' = forgotten, aborted' = aborted, restarts' = restarts,
   }
   action cClockBack: bool = all {
     now > 0, not(clockSteppedBack), now' = now - 1, clockSteppedBack' = true,
+    published' = published,
     mem' = mem, unit' = unit, pg' = pg, pgAll' = pgAll, netc' = netc, netCommitted' = netCommitted,
     forgotten' = forgotten, aborted' = aborted, restarts' = restarts,
   }
@@ -808,33 +805,19 @@ module notify_capital {
   // teenFriendAgeRule, which is not in this model; the ledger keeps a minor out); PRD 39.2.6 "under-18s excluded";
   // ledger.ts: "a member found to be a minor stops accruing now". A member the
   // Network treats as a minor is not eligible in the ledger.
-  // NOT IN `safety` in this full form. SD-049 is fixed (f3f09b7, age_updated), and the fixed rule is
-  // `noMinorEligibleInOrder` below. Two residual routes remain, both found by this model:
-  //  (1) a failed unit: the ledger keeps the adult member_joined of the failed unit (memory before
-  //      commit, SD-344, refuted in the register); the Network reloads, the member joins again as a
-  // minor, and the ledger skips the same id (ledger.ts). Run test `minorAfterAbortTest`.
-  // (2) the wall clock steps back: the live ledger refuses age_updated (t < lastT, ledger.ts);
-  //      since SD-156 the refused event is not stored either. Run test `minorClockBackTest`.
-  // Both are latent: nothing reads the ledger in production (runtime.ts, reader: false). A fix
-  // needs a design decision (a ledger that follows the committed state, or a clock-skew rule).
   val noMinorEligible: bool =
-    MEMBERS.forall(m => not(netc.m.get(m).minor and eligibleIn(mem, m)))
+    MEMBERS.forall(m => not(netc.m.get(m).minor and eligibleIn(mem, m))
+      and not(netCommitted.m.get(m).minor and eligibleIn(published, m)))
 
-  // The SD-049 rule for traces where every unit committed and the clock did not step back.
-  val noMinorEligibleInOrder: bool = aborted or clockSteppedBack or noMinorEligible
-
-  // ledger.ts "A restart keeps balances, levers and audit"; store.ts and capital.md I5:
-  // the ledger state is a function of the accepted events in accepted order. After a commit, the
-  // replay of everything stored equals the live ledger (no forget, no failed unit in the trace;
-  // those have their own invariants). Was SD-153 and SD-156; holds since 777711f and 95c3d82.
   val replayEqualsLive: bool =
-    not(unit == [] and forgotten == Set() and not(aborted)) or view(replay(pgAll)) == view(mem)
+    view(replay(pg)) == view(published) and (unit == [] implies view(published) == view(mem))
 
-  // capital.md S4: forgetting one member leaves the other members' ledgers as they were. Compares
-  // the replay of what is stored after forget with the replay of everything committed, for the
-  // members that were not forgotten.
-  // NOT IN `safety`: SD-155, refuted in the register (latent: nothing reads the replayed ledger in
-  // production). member_joined:c names its voucher b, so forget(b) deletes it (runtime.ts).
+  val forgetKeepsOtherJoins: bool = {
+    val committed = ids(pgAll)
+    val retained = replay(pg)
+    MEMBERS.forall(m => m.in(forgotten) or committed.contains(("member_joined", m)) == retained.members.get(m).known)
+  }
+
   val forgetKeepsOthers: bool = {
     val after = replay(pg)
     val before = replay(pgAll)
@@ -858,7 +841,8 @@ module notify_capital {
     })
 
   val capitalSafety: bool = and {
-    noMinorEligibleInOrder,
+    noMinorEligible,
+    forgetKeepsOtherJoins,
     replayEqualsLive,
     vouchCreditFollowsValue,
   }
@@ -882,6 +866,7 @@ module notify_capital {
   }
 
   action capitalInit: bool = all {
+    published' = EMPTY_LEDGER,
     mem' = EMPTY_LEDGER, unit' = [], pg' = [], pgAll' = [], netc' = NET0, netCommitted' = NET0,
     now' = 0, clockSteppedBack' = false, forgotten' = Set(), aborted' = false, restarts' = 0,
   }
@@ -904,6 +889,7 @@ module notify_capital {
     rep' = rep, sig' = sig, ms' = ms, paused' = paused, part' = part,
   }
   action capitalUnchanged: bool = all {
+    published' = published,
     mem' = mem, unit' = unit, pg' = pg, pgAll' = pgAll, netc' = netc, netCommitted' = netCommitted,
     now' = now, clockSteppedBack' = clockSteppedBack, forgotten' = forgotten, aborted' = aborted, restarts' = restarts,
     part' = part,
@@ -1057,30 +1043,108 @@ module notify_capital {
       .then(all { queueSend(Set(3)), capitalUnchanged })
       .expect(and { oneNotifyTextPerItem, schedulerRespectsCap, safety })
 
-  // SD-095 (skipped): the queue refuses the text (person cap, consent); the delivery still counts
-  // and the item stays notified, so no later text carries it. Only through Notifier.add.
-  run refusedStillCountsTest =
+  run refusedDigestLeavesReadableItemTest =
+    initWith("notify", "active")
+      .then(all { setActive(true), capitalUnchanged })
+      .then(all { notifyAdd(3, false), capitalUnchanged })
+      .then(all { plan("r1", "claude"), capitalUnchanged })
+      .then(all { reread("r1", "claude"), capitalUnchanged })
+      .then(all { recordDelivery("r1"), capitalUnchanged })
+      .then(all { enqueue("r1"), capitalUnchanged })
+      .then(all { queueEnd(Set(3), "refused"), capitalUnchanged })
+      .expect(and { capCount == 1, sig.streak == 0, safety })
+      .then(all { sweepOne(Set(3)), capitalUnchanged })
+      .expect(and { capCount == 0, sig.streak == 0, not(items.get(3).seen), not(refusedItemsStayPending), pending == Set(), safety })
+      .then(all { readApp("ntwrk", "web"), capitalUnchanged })
+      .expect(and { items.get(3).seen, capCount == 0, safety })
+      .then(all { notifyAdd(4, false), capitalUnchanged })
+      .then(all { plan("r2", "imessage"), capitalUnchanged })
+      .expect(rep.get("r2").items == Set(4))
+
+  run unresolvedDigestRetainsReservationTest =
     initWith("notify", "active")
       .then(all { notifyAdd(3, false), capitalUnchanged })
       .then(all { plan("r1", "imessage"), capitalUnchanged })
       .then(all { reread("r1", "imessage"), capitalUnchanged })
       .then(all { recordDelivery("r1"), capitalUnchanged })
       .then(all { enqueue("r1"), capitalUnchanged })
-      .then(all { queueEnd(Set(3), "refused"), capitalUnchanged })
-      .expect(and { not(refusedNotCounted), not(refusedItemsStayPending), capCount == 1, pending == Set(), safety })
+      .expect(and { capCount == 1, ntf.get(Set(3)).outcome == "open", safety })
+      .then(all { sweepOne(Set(3)), capitalUnchanged })
+      .fail()
 
-  // SD-152 (skipped): a slop item goes out on the ntwrk member while slop is paused. Only through
-  // Notifier.add.
   run pausedSlopViaNtwrkTest =
     initWith("notify", "active")
       .then(all { notifyAdd(4, false), capitalUnchanged })
       .then(all { plan("r1", "imessage"), capitalUnchanged })
       .then(all { setPaused("slop", true), capitalUnchanged })
       .then(all { reread("r1", "imessage"), capitalUnchanged })
+      .expect(and { rep.get("r1").phase == "idle", pending == Set(4), capCount == 0, safety })
+
+  run pausedMixedDigestTest =
+    initWith("notify", "active")
+      .then(all { notifyAdd(3, true), capitalUnchanged })
+      .then(all { notifyAdd(4, false), capitalUnchanged })
+      .then(all { setPaused("slop", true), capitalUnchanged })
+      .then(all { plan("r1", "imessage"), capitalUnchanged })
+      .expect(rep.get("r1").items == Set(3))
+      .then(all { reread("r1", "imessage"), capitalUnchanged })
+      .then(all { recordDelivery("r1"), capitalUnchanged })
+      .then(all { enqueue("r1"), capitalUnchanged })
+      .then(all { queueSend(Set(3)), capitalUnchanged })
+      .expect(and { sentRows == Set(Set(3)), pending == Set(4), capCount == 0, safety })
+      .then(all { setPaused("slop", false), capitalUnchanged })
+      .then(all { plan("r2", "imessage"), capitalUnchanged })
+      .then(all { reread("r2", "imessage"), capitalUnchanged })
+      .then(all { recordDelivery("r2"), capitalUnchanged })
+      .then(all { enqueue("r2"), capitalUnchanged })
+      .then(all { queueSend(Set(4)), capitalUnchanged })
+      .expect(and { pausedAppGetsNoProactive, queue.get(Set(4)).via == "ntwrk", capCount == 1, safety })
+
+  run requestedDuringPauseTest =
+    initWith("notify", "active")
+      .then(all { setPaused("ntwrk", true), capitalUnchanged })
+      .then(all { setPaused("slop", true), capitalUnchanged })
+      .then(all { notifyAdd(4, true), capitalUnchanged })
+      .then(all { plan("r1", "imessage"), capitalUnchanged })
+      .then(all { reread("r1", "imessage"), capitalUnchanged })
       .then(all { recordDelivery("r1"), capitalUnchanged })
       .then(all { enqueue("r1"), capitalUnchanged })
       .then(all { queueSend(Set(4)), capitalUnchanged })
-      .expect(and { not(pausedAppGetsNoProactive), safety })
+      .expect(and { sentRows == Set(Set(4)), capCount == 0, safety })
+
+  run invitedOriginAndPausedCarrierTest =
+    initWith("notify", "invited")
+      .then(all { notifyAdd(3, true), capitalUnchanged })
+      .then(all { notifyAdd(4, false), capitalUnchanged })
+      .then(all { plan("r1", "imessage"), capitalUnchanged })
+      .expect(rep.get("r1").items == Set(3))
+      .then(all { acceptInvite("slop"), capitalUnchanged })
+      .then(all { plan("r2", "imessage"), capitalUnchanged })
+      .expect(rep.get("r2").items == Set(3, 4))
+      .then(all { setPaused("ntwrk", true), capitalUnchanged })
+      .then(all { reread("r2", "imessage"), capitalUnchanged })
+      .expect(and { rep.get("r2").items == Set(3), not(rep.get("r2").counts), safety })
+
+  run pauseBeforeRecordTest =
+    initWith("notify", "active")
+      .then(all { notifyAdd(4, false), capitalUnchanged })
+      .then(all { plan("r1", "imessage"), capitalUnchanged })
+      .then(all { reread("r1", "imessage"), capitalUnchanged })
+      .then(all { setPaused("slop", true), capitalUnchanged })
+      .then(all { recordDelivery("r1"), capitalUnchanged })
+      .expect(and { rep.get("r1").phase == "idle", pending == Set(4), capCount == 0, safety })
+
+  run pauseAfterQueueTest =
+    initWith("notify", "active")
+      .then(all { notifyAdd(4, false), capitalUnchanged })
+      .then(all { plan("r1", "imessage"), capitalUnchanged })
+      .then(all { reread("r1", "imessage"), capitalUnchanged })
+      .then(all { recordDelivery("r1"), capitalUnchanged })
+      .then(all { enqueue("r1"), capitalUnchanged })
+      .then(all { setPaused("slop", true), capitalUnchanged })
+      .expect(and { capCount == 1, safety })
+      .then(all { queueSend(Set(4)), capitalUnchanged })
+      .fail()
 
   // SD-303 (dedupe-key part fixed, 893944f; packages/network/test/notify-inbox.integration.test.ts
   // "SD-303 a second Network text about one opportunity becomes its own inbox item and counts
@@ -1110,6 +1174,7 @@ module notify_capital {
       .then(all { cJoin("a", true, ""), notifyUnchanged })
       .then(all { cJoin("b", true, ""), notifyUnchanged })
       .then(all { cHelp("a", "b"), notifyUnchanged })
+      .expect(and { balance(mem, "a") == HELP, balance(published, "a") == 0, replayEqualsLive })
       .then(all { cCommit, notifyUnchanged })
       .expect(and { balance(mem, "a") == HELP, balance(replay(pg), "a") == HELP, replayEqualsLive })
       .then(all { cRestart, notifyUnchanged })
@@ -1136,17 +1201,13 @@ module notify_capital {
       .then(all { cRestart, notifyUnchanged })
       .expect(and { mem.members.get("a").known, not(eligibleIn(mem, "a")), noMinorEligible, safety })
 
-  // SD-049 residual (1): the adult join is in a unit that fails; the ledger keeps it; the member
-  // joins again as a minor with the same event id, which the ledger skips.
   run minorAfterAbortTest =
     initWith("capital", "active")
       .then(all { cJoin("a", true, ""), notifyUnchanged })
       .then(all { cAbort, notifyUnchanged })
       .then(all { cJoin("a", false, ""), notifyUnchanged })
-      .expect(and { netc.m.get("a").minor, eligibleIn(mem, "a"), not(noMinorEligible), safety })
+      .expect(and { netc.m.get("a").minor, not(eligibleIn(mem, "a")), noMinorEligible, safety })
 
-  // SD-049 residual (2): the clock steps back before the member states a minor age; the ledger
-  // refuses age_updated (t < lastT) and the event is not stored (SD-156 fix).
   run minorClockBackTest =
     initWith("capital", "active")
       .then(all { cJoin("a", true, ""), notifyUnchanged })
@@ -1154,8 +1215,10 @@ module notify_capital {
       .then(all { cJoin("b", true, ""), notifyUnchanged })
       .then(all { cClockBack, notifyUnchanged })
       .then(all { cLearnMinor("a"), notifyUnchanged })
-      .expect(and { mem.rejects == 1, unit.select(e => e.typ == "age_updated") == [], eligibleIn(mem, "a"),
-                    not(noMinorEligible), safety })
+      .expect(and { mem.rejects == 0, unit.select(e => e.typ == "age_updated").length() == 1, not(eligibleIn(mem, "a")), safety })
+      .then(all { cCommit, notifyUnchanged })
+      .then(all { cRestart, notifyUnchanged })
+      .expect(and { not(eligibleIn(mem, "a")), noMinorEligible, safety })
 
   // The invitee's worthwhile reply and the counterpart's factual reply earn the voucher once.
   run vouchCreditedTest =
@@ -1205,6 +1268,19 @@ module notify_capital {
       .then(all { cRestart, notifyUnchanged })
       .expect(and { not(mem.members.get("b").known), safety })
 
+  run eraseBeforeEarlierJoinTest =
+    initWith("capital", "active")
+      .then(all { cTick, notifyUnchanged })
+      .then(all { cTick, notifyUnchanged })
+      .then(all { cJoin("c", true, ""), notifyUnchanged })
+      .then(all { cCommit, notifyUnchanged })
+      .then(all { cForget("c"), notifyUnchanged })
+      .then(all { cClockBack, notifyUnchanged })
+      .then(all { cJoin("a", true, ""), notifyUnchanged })
+      .then(all { cLearnMinor("a"), notifyUnchanged })
+      .then(all { cCommit, notifyUnchanged })
+      .expect(and { forgetKeepsOtherJoins, published.members.get("a").known, not(eligibleIn(published, "a")), safety })
+
   // SD-153 (second form, fixed): activate() emits member_joined then member_activated at one t.
   // The replay in seq order keeps the activation.
   run activateReplayTest =
@@ -1214,19 +1290,15 @@ module notify_capital {
       .then(all { cCommit, notifyUnchanged })
       .expect(and { mem.members.get("b").activated, replay(pg).members.get("b").activated, replayEqualsLive })
 
-  // SD-155 (refuted in the register): forget(b) deletes member_joined:c, which names b as voucher.
   run forgetVoucherTest =
     initWith("capital", "active")
       .then(all { cJoin("b", true, ""), notifyUnchanged })
       .then(all { cJoin("c", true, "b"), notifyUnchanged })
       .then(all { cCommit, notifyUnchanged })
       .then(all { cForget("b"), notifyUnchanged })
-      .expect(and { not(forgetKeepsOthers), not(replay(pg).members.get("c").known) })
+      .expect(and { not(forgetKeepsOthers), forgetKeepsOtherJoins, eligibleIn(mem, "c"), mem.members.get("c").vouchedBy == "", safety })
 
-  // SD-339 (not reproduced in production): two links to Claude go unused and the sweep drops the
-  // surface. The member then uses Claude (get_updates: touch) and turns the grant off and on; the
-  // streak stays at 2, so no later notification points at Claude again. Only through Notifier.add.
-  run droppedSurfaceStaysTest =
+  run droppedSurfaceReturnsOnUseTest =
     initWith("notify", "active")
       .then(all { setActive(true), capitalUnchanged })
       .then(all { notifyAdd(3, true), capitalUnchanged })
@@ -1239,11 +1311,16 @@ module notify_capital {
       .then(all { reread("r1", "claude"), capitalUnchanged })
       .then(all { recordDelivery("r1"), capitalUnchanged })
       .then(all { enqueue("r1"), capitalUnchanged })
+      .then(all { queueSend(Set(3)), capitalUnchanged })
+      .then(all { queueSend(Set(4)), capitalUnchanged })
       .then(all { sweepOne(Set(3)), capitalUnchanged })
       .then(all { sweepOne(Set(4)), capitalUnchanged })
       .then(all { setActive(false), capitalUnchanged })
       .then(all { setActive(true), capitalUnchanged })
+      .expect(and { sig.streak == 2, not(claudeUsable), targets == Set("imessage"), safety })
+      .then(all { readApp("ntwrk", "web"), capitalUnchanged })
+      .expect(and { sig.streak == 2, not(claudeUsable), safety })
       .then(all { readApp("ntwrk", "claude"), capitalUnchanged })
-      .expect(and { sig.streak == 2, not(claudeUsable), targets == Set("imessage"), not(droppedSurfaceReturnsOnUse) })
+      .expect(and { sig.streak == 0, claudeUsable, targets.contains("claude"), droppedSurfaceReturnsOnUse, safety })
 }
 ```

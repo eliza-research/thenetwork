@@ -647,6 +647,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
       platform: "youtube_shorts",
       title: "Why NYC supper clubs beat swipe apps",
       text: "Real neighborhood tables in SoHo this Thursday.",
+      mediaUrl: "https://cdn.example/reel.mp4",
       idempotencyKey: "yt-short-key-1",
     });
     expect(receipt.ok).toBe(true);
@@ -740,6 +741,48 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
 
     const resolved = resolveBanditArmForChannel(seeded.banditArms, { channel: "tiktok" });
     expect(resolved?.track).toBe("creator_video");
+  });
+
+  test("a refused campaign action retries on a corrected brief and records one durable draft", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const campaign = await store.createCampaign({
+      slug: "retry-salon", name: "Salon", city: "nyc", appId: "ntwrk", riskZone: "zone_1_green",
+      riskDial: "conservative", monthlyBudgetCents: 100_000, dailyCapCents: 10_000, maxTaskCents: 5_000,
+      billingArmed: false, slopCashEnabled: false, status: "active",
+    });
+    await store.upsertAgent({
+      id: "agent-operator", personaId: "operator", displayName: "The Operator", appId: "ntwrk", provider: "surplus",
+      failoverProvider: "claude", authMode: "api", sessionRef: "surplus:operator", dailyTurnCap: 50, status: "idle",
+    });
+    const deal = await store.createBdDeal({
+      campaignId: campaign.id, city: "nyc", desireLane: "elite_serendipity", venueName: "Mercer Salon Room",
+      vertical: "ntwrk", stage: "prospect", offeredCents: 0,
+    });
+    const task = await store.createTask({
+      campaignId: campaign.id, tier: 1, taskKind: "digital_outreach", city: "nyc", title: "Salon pitch",
+      briefText: "Prepare a small table.", vendorChannel: "internal", amountCents: 0, payoutRail: "fiat_stripe", status: "drafted",
+    });
+    const responses = ["empty", "missing", "corrected"];
+    const llm: LLM = {
+      async chat() {
+        const outcome = responses.shift();
+        return JSON.stringify({ actions: outcome === "empty" ? [] : [{
+          action: "draft_bd_pitch", dealId: outcome === "missing" ? "unknown" : deal.id,
+          subject: "A quiet neighborhood table", body: "Can we book a small table on Tuesday?",
+        }] });
+      },
+    };
+    const manager = () => new AgentLifecycleManager({
+      store, clock, dryRun: false, surplusClientFactory: () => llm, env: { NODE_ENV: "test", SURPLUS_API_KEY: "test-key" },
+    });
+    expect((await manager().runAutopilotTick(campaign.id)).executedActions).toEqual([]);
+    expect((await manager().runAutopilotTick(campaign.id)).executedActions).toMatchObject([{ executed: false, reason: "bd_deal_not_found" }]);
+    expect((await manager().runAutopilotTick(campaign.id)).skipped).toBe(true);
+    await store.updateTask(task.id, { briefText: "Prepare the pitch for Mercer Salon Room." });
+    expect((await manager().runAutopilotTick(campaign.id)).executedActions).toMatchObject([{ executed: true, entityId: deal.id }]);
+    expect((await manager().runAutopilotTick(campaign.id)).skipped).toBe(true);
+    expect((await store.getBdDeal(deal.id))?.notes?.match(/bd_pitch_draft/g)).toHaveLength(1);
   });
 
   test("9. agent-lifecycle enforces VIP FSM on triage_vip, injects real idle entities, allows luma/eventbrite/partiful, and executes draft_bd_pitch & draft_playbook_reply", async () => {

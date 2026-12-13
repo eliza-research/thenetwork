@@ -42,6 +42,8 @@ export type Event =
 /** Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release / Clean-room ingestion excludes minors, private DMs, and closed-lab CoT distillation, supports key-erasure shredding, and caps DP epsilon at 200 (spec/corpModelFlywheel.md) */
 export const maxDpEpsilonScaled: number = 200;
 /** Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release / Clean-room ingestion excludes minors, private DMs, and closed-lab CoT distillation, supports key-erasure shredding, and caps DP epsilon at 200 (spec/corpModelFlywheel.md) */
+export const minStoredFlywheelMembers: number = 25;
+/** Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release / Clean-room ingestion excludes minors, private DMs, and closed-lab CoT distillation, supports key-erasure shredding, and caps DP epsilon at 200 (spec/corpModelFlywheel.md) */
 export const selfHostMauCrossover: number = 60000;
 /** Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release / Clean-room ingestion excludes minors, private DMs, and closed-lab CoT distillation, supports key-erasure shredding, and caps DP epsilon at 200 (spec/corpModelFlywheel.md) */
 export const minSelfHostMonthlyApiSpendCents: number = 2500000;

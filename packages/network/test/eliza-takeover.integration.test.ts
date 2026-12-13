@@ -254,7 +254,7 @@ test("START is refused for a banned number and for a number on the recycled-numb
   expect(await service.accounts.optedIn("friends", recycled)).toBe(false);
 }, 60_000);
 
-test("a minor joins but is single-player only and never in an introduction", async () => {
+test("an age-only teen enrollment keeps the general relay tool off and never enters an introduction", async () => {
   const phone = "+12125550207";
   const memberId = await joinFriends(phone, "Kai", 15);
   // A minor's turns are single-player: the Network answers with public places itself, or an open turn says singlePlayer.

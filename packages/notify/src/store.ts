@@ -2,7 +2,7 @@
 // Postgres version (pg-store.ts, schema in db/schema.sql) keeps the same rules as this in-memory
 // one, and the same tests run against both.
 
-import { pendingDeliveryMayClose, pendingDeliveryMayExpire } from "../../core/src/generated/notificationAcknowledgement.ts";
+import { pendingDeliveryMayAct, pendingDeliveryMayExpire } from "../../core/src/generated/notificationAcknowledgement.ts";
 import { digestItemSetCanBeRecorded, digestWithinWeeklyCap, inboxItemDigestible } from "../../core/src/generated/notificationDispatch.ts";
 import type { SurfaceSignal } from "./surface.ts";
 import type { TaskToken } from "./tokens.ts";
@@ -29,6 +29,7 @@ export interface DeliveryRecord {
   countsTowardCap: boolean;
   sentAt: number;
   assistantLink?: DigestAssistantLink;
+  queueState?: "queued" | "unsent";
   /** Set when the member acts on it (token redeemed, thread reply) or the outcome window passes. */
   outcome?: "acted" | "ignored";
   outcomeAt?: number;
@@ -46,7 +47,7 @@ export interface NotifyStore {
   /** Unseen, unexpired items for a person, oldest first. */
   unseen(personId: string, now: number): Promise<InboxItem[]>;
   /** People with an unseen, unexpired, not yet notified item. */
-  peopleWithPending(now: number): Promise<string[]>;
+  peopleWithPending(now: number, after?: string, limit?: number): Promise<string[]>;
   /** Mark unseen items seen. `ids` omitted = all of the person's. Returns the ids changed. */
   markSeen(personId: string, surface: Surface, now: number, ids?: string[]): Promise<string[]>;
 
@@ -70,7 +71,6 @@ export interface NotifyStore {
 
   signals(personId: string): Promise<SurfaceSignal[]>;
   setActive(personId: string, surface: Surface, active: boolean): Promise<void>;
-  /** The member used this surface: lastUsedAt = at, and its ignored streak ends (surface.ts: a dropped surface comes back). */
   touch(personId: string, surface: Surface, at: number): Promise<void>;
 }
 
@@ -105,11 +105,11 @@ export class MemoryNotifyStore implements NotifyStore {
       .map(i => ({ ...i }));
   }
 
-  async peopleWithPending(now: number) {
+  async peopleWithPending(now: number, after?: string, limit?: number) {
     const people = new Set<string>();
     for (const i of this.items.values())
-      if (i.seenAt === undefined && i.notifiedAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now)) people.add(i.personId);
-    return [...people].sort();
+      if ((after === undefined || i.personId > after) && i.seenAt === undefined && i.notifiedAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now)) people.add(i.personId);
+    return [...people].sort().slice(0, limit);
   }
 
   async markSeen(personId: string, surface: Surface, now: number, ids?: string[]) {
@@ -164,19 +164,19 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async actOnDelivery(id: string, on: Surface, at: number) {
     const d = this.deliveries.get(id);
-    if (!d || !pendingDeliveryMayClose(d.outcome === undefined)) return false;
+    if (!d || !pendingDeliveryMayAct(d.outcome === undefined && !d.queueState, d.sentAt, at)) return false;
     this.settleDelivery(d, on, "acted", at);
     return true;
   }
 
   async pendingDeliveries(personId: string) {
-    return [...this.deliveries.values()].filter(d => d.personId === personId && !d.outcome).map(copyDelivery);
+    return [...this.deliveries.values()].filter(d => d.personId === personId && !d.outcome && !d.queueState).map(copyDelivery);
   }
 
   async expireDeliveries(before: number, at: number) {
     const out: DeliveryRecord[] = [];
     for (const d of this.deliveries.values()) {
-      if (!pendingDeliveryMayExpire(d.outcome === undefined, d.sentAt, before)) continue;
+      if (!pendingDeliveryMayExpire(d.outcome === undefined && !d.queueState, d.sentAt, before)) continue;
       this.settleDelivery(d, d.target, "ignored", at);
       out.push(copyDelivery(d));
     }
@@ -217,7 +217,7 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async touch(personId: string, surface: Surface, at: number) {
     const s = this.sig(personId, surface);
-    s.lastUsedAt = at;
+    s.lastUsedAt = Math.max(s.lastUsedAt ?? at, at);
     s.ignoredStreak = 0;
   }
 
@@ -225,7 +225,7 @@ export class MemoryNotifyStore implements NotifyStore {
     delivery.outcome = outcome;
     delivery.outcomeAt = at;
     const s = this.sig(delivery.personId, surface);
-    if (outcome === "acted") { s.acted++; s.ignoredStreak = 0; s.lastUsedAt = at; }
+    if (outcome === "acted") { s.acted++; s.ignoredStreak = 0; s.lastUsedAt = Math.max(s.lastUsedAt ?? at, at); }
     else { s.ignored++; s.ignoredStreak++; }
   }
 }

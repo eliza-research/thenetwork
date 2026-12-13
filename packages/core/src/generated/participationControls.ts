@@ -45,8 +45,21 @@ export function lawQuietHoursOffIsEmpty(startHour: number): boolean {
 
 /** Story: Change when and about what Eliza can contact me / A category changes only on an explicit request (spec/participationControls.md) @throws {never} */
 //@ pure
+export function adultParticipationCategory(category: string): boolean {
+  return category === "romance" || category === "professional";
+}
+
+/** Story: Change when and about what Eliza can contact me / A category changes only on an explicit request (spec/participationControls.md) @throws {never} */
+//@ pure
 export function participationCategoryAllowed(category: string, enable: boolean, appOffers: boolean, adult: boolean): boolean {
-  return !enable || (appOffers && (category !== "romance" || adult));
+  return !enable || (appOffers && (!adultParticipationCategory(category) || adult));
+}
+
+/** Story: Change when and about what Eliza can contact me / A category changes only on an explicit request (spec/participationControls.md) @throws {never} */
+//@ pure
+export function lawAdultCategoriesNeedEligibility(appOffers: boolean): boolean {
+  //@ ensures \result === true
+  return !participationCategoryAllowed("professional", true, appOffers, false) && !participationCategoryAllowed("romance", true, appOffers, false);
 }
 
 /** Story: Change when and about what Eliza can contact me / A category changes only on an explicit request (spec/participationControls.md) @throws {never} */
@@ -72,6 +85,19 @@ export function lawNonDatingCategoryLeavesDatingPermission(priorOptIn: boolean, 
 //@ pure
 export function participationControlState(pause: boolean): string {
   return pause ? "paused" : "normal";
+}
+
+/** Story: Change when and about what Eliza can contact me / Pause and resume apply immediately to matching (spec/participationControls.md) @throws {never} */
+//@ pure
+export function pauseDurationAllowed(units: number, days: number): boolean {
+  return units > 0 && units <= 90 && days >= units && days <= 180;
+}
+
+/** Story: Change when and about what Eliza can contact me / Pause and resume apply immediately to matching (spec/participationControls.md) @throws {never} */
+//@ pure
+export function lawPauseHasFiniteDuration(units: number, days: number): boolean {
+  //@ ensures \result === true
+  return !pauseDurationAllowed(units, days) || (days > 0 && days <= 180);
 }
 
 /** Story: Change when and about what Eliza can contact me / Pause and resume apply immediately to matching (spec/participationControls.md) @throws {never} */

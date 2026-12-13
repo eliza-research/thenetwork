@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DAY, RealClock, type Clock } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
@@ -5,7 +6,7 @@ import type { TrajectoryKeyRing, TrajectorySpan } from "../../core/src/trajector
 import type { CostApp, CostLedger, CostSink } from "../../network/service/cost.ts";
 import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
 import { ComputePoolEngine, computeProofOfWorkDigest, type ComputeTier } from "./compute-pool.ts";
-import { DemandExchangeEngine } from "./demand-exchange.ts";
+import { DemandExchangeEngine, minStoredDemandMembers } from "./demand-exchange.ts";
 import { HiringComplianceEngine } from "./hiring/engine.ts";
 import {
   isCaliforniaCity,
@@ -17,12 +18,14 @@ import {
 import {
   ModelFlywheelEngine,
   selfHostingUnlocked,
+  minStoredFlywheelMembers,
   type DataDomainKind,
   type TrainingSourceKind,
 } from "./model-flywheel.ts";
 import {
   createMemoryCorpRepository,
   type CorpAppId,
+  type CorpDemandAppId,
   type CorpRepository,
   type CorpVideoAppId,
 } from "./repository.ts";
@@ -31,6 +34,7 @@ import { SponsorshipEngine, type SponsorCategory, type SponsorVenueTier } from "
 import {
   TreasuryEngine,
   type PayoutRail,
+  type CastAssemblyVoteInput,
   type RunwayProjection,
 } from "./treasury.ts";
 import {
@@ -100,6 +104,7 @@ export interface DaySponsorshipEvent {
 }
 
 export interface DayDemandEvent {
+  appId?: CorpDemandAppId;
   merchantId: string;
   merchantName: string;
   memberId?: string;
@@ -338,8 +343,6 @@ export class AutonomousCorporation {
   readonly modelFlywheel: ModelFlywheelEngine;
   readonly hiring: HiringComplianceEngine;
   private cycleSeq = 0;
-  private daySeq = 0;
-  private persistenceSeq = 0;
 
   constructor(opts: AutonomousCorporationOptions = {}) {
     this.clock = opts.clock ?? new RealClock();
@@ -402,11 +405,6 @@ export class AutonomousCorporation {
     });
   }
 
-  private nextPersistId(prefix: string): string {
-    this.persistenceSeq += 1;
-    return `${prefix}_${this.persistenceSeq}`;
-  }
-
   verifyAllInvariants(): boolean {
     return (
       this.treasury.verifyInvariants() &&
@@ -422,11 +420,44 @@ export class AutonomousCorporation {
   }
 
   async runAutonomousDay(input: AutonomousDayInput): Promise<AutonomousDayReport> {
-    this.daySeq += 1;
     const atMs = this.clock.now();
     const dayKey = utcDayKey(atMs);
-    const dayId = input.dayId ?? `day_${this.daySeq}`;
+    const dayId = input.dayId ?? `${dayKey}:${input.appId ?? "shared"}:${input.city}`;
+    if (!dayId.trim()) throw new Error("A business day ID is required");
+    const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+    return this.repository.settleDay(dayId, fingerprint, async (repository, openingCash) => {
+      if (openingCash !== undefined) {
+        this.treasury.resumeDay(openingCash,
+          input.treasuryPayouts?.length ? await repository.listTreasuryLedger() : [],
+          input.assemblyVotes?.length ? await repository.listAssemblyVotes() : [],
+        );
+      }
+      return this.applyDay(input, dayId, dayKey, atMs, repository);
+    });
+  }
+
+  async castAssemblyVote(input: CastAssemblyVoteInput, repository = this.repository) {
+    const result = this.treasury.castAssemblyVote(input);
+    if (result.ok) {
+      const { vote } = result;
+      await repository.insertAssemblyVote({
+        id: vote.voteId, proposalId: vote.proposalId, voterId: vote.voterId, choice: vote.choice,
+        weightUnits: vote.delegatedVoteBps, minorExcluded: true, castAtMs: vote.atMs,
+      });
+    }
+    return result;
+  }
+
+  private async applyDay(
+    input: AutonomousDayInput, dayId: string, dayKey: string, atMs: number, repository: CorpRepository,
+  ): Promise<AutonomousDayReport> {
     const appId: CorpAppId = input.appId ?? "shared";
+    const cents = [input.baseRevenueCents, input.infraCostCents, input.activeMau];
+    const opening = this.treasury.getState().cashCents + input.baseRevenueCents;
+    if (!cents.every(value => Number.isSafeInteger(value) && value >= 0)
+      || !Number.isSafeInteger(opening) || opening < input.infraCostCents) {
+      throw new Error("Day requires valid amounts and sufficient funds for infrastructure");
+    }
 
     // 1. F66: Sponsorship deals
     let sponsorshipSettledCents = 0;
@@ -489,7 +520,7 @@ export class AutonomousCorporation {
         if (settled.treasuryBooking) {
           sponsorshipDirectBookedCents += settled.settledCents;
         }
-        await this.repository.upsertSponsorshipDeal({
+        await repository.upsertSponsorshipDeal({
           id: propRes.deal.dealId,
           sponsorName: sp.sponsorName,
           city: sp.city ?? input.city,
@@ -511,6 +542,10 @@ export class AutonomousCorporation {
     let demandBidClearedCents = 0;
     let demandHoldoutOrganicCount = 0;
     for (const dm of input.demandOffers ?? []) {
+      const offerApp = dm.appId ?? appId;
+      if ((offerApp !== "ntwrk" && offerApp !== "slop" && offerApp !== "friends")
+        || (appId !== "shared" && appId !== offerApp)
+        || dm.kSize === undefined || !Number.isSafeInteger(dm.kSize) || dm.kSize < minStoredDemandMembers) continue;
       this.demandExchange.registerMerchant(dm.merchantId, dm.merchantName);
       const st1 = this.demandExchange.admitStage1({
         merchantId: dm.merchantId,
@@ -526,12 +561,12 @@ export class AutonomousCorporation {
 
       if (st1.routedHoldoutOrganic) {
         demandHoldoutOrganicCount += 1;
-        await this.repository.upsertDemandOffer({
+        await repository.upsertDemandOffer({
           id: st1.offer.offerId,
           city: input.city,
-          appId: "ntwrk",
+          appId: offerApp,
           desireLane: dm.desireLane ?? "local_experience",
-          kSize: Math.max(25, dm.kSize ?? 30),
+          kSize: dm.kSize,
           epsilonScaled: 100,
           minorExcluded: true,
           offerCents: 0,
@@ -562,12 +597,12 @@ export class AutonomousCorporation {
           simPct: dm.simPct,
           actualPct: dm.actualPct,
         });
-        await this.repository.upsertDemandOffer({
+        await repository.upsertDemandOffer({
           id: st1.offer.offerId,
           city: input.city,
-          appId: "ntwrk",
+          appId: offerApp,
           desireLane: dm.desireLane ?? "local_experience",
-          kSize: Math.max(25, dm.kSize ?? 30),
+          kSize: dm.kSize,
           epsilonScaled: 100,
           minorExcluded: true,
           offerCents: st2.clearedBidCents,
@@ -580,8 +615,11 @@ export class AutonomousCorporation {
     }
 
     // 3. F68: Distributed Compute Pool (Minimal-Crypto fiat-first tiers + PoW HMAC verification)
+    const available = opening - input.infraCostCents + sponsorshipSettledCents - sponsorshipDirectCogsCents + demandBidClearedCents;
+    if (!Number.isSafeInteger(available)) throw new Error("Day revenue exceeds the supported range");
     let computePaidCents = 0;
     for (const cb of input.computeBatches ?? []) {
+      if (!Number.isSafeInteger(cb.rewardCents) || cb.rewardCents > available - computePaidCents) continue;
       const assignRes = this.computePool.assignBatch({
         batchId: cb.batchId,
         contributorId: cb.contributorId,
@@ -617,7 +655,7 @@ export class AutonomousCorporation {
         const payRes = this.computePool.payBatch(assignRes.batch.batchId);
         if (payRes.ok) {
           computePaidCents += payRes.payout.amountCents;
-          await this.repository.upsertComputeBatch({
+          await repository.upsertComputeBatch({
             id: assignRes.batch.batchId,
             contributorId: cb.contributorId,
             providerKind,
@@ -634,7 +672,7 @@ export class AutonomousCorporation {
           });
         }
       } else {
-        await this.repository.upsertComputeBatch({
+        await repository.upsertComputeBatch({
           id: assignRes.batch.batchId,
           contributorId: cb.contributorId,
           providerKind,
@@ -655,6 +693,7 @@ export class AutonomousCorporation {
     // 4. F69: Growth Missions (4-tier vesting incl. D30 Tier4Sustained + Bandit micro-boost)
     let missionPaidCents = 0;
     for (const ms of input.missions ?? []) {
+      if (!Number.isSafeInteger(ms.missionRewardCents) || ms.missionRewardCents > available - computePaidCents - missionPaidCents) continue;
       const missionCity = ms.city ?? input.city;
       const w2AgencyRouted = ms.w2AgencyRouted ?? isCaliforniaCity(missionCity);
       const campRes = this.missions.createCampaign({
@@ -713,7 +752,7 @@ export class AutonomousCorporation {
           }
         }
       }
-      await this.repository.upsertMission({
+      await repository.upsertMission({
         id: campRes.campaign.campaignId,
         title: campRes.campaign.title,
         city: campRes.campaign.city,
@@ -732,6 +771,8 @@ export class AutonomousCorporation {
     // 5. F70: Disclosed AI Video Outreach
     let videoCallSpentCents = 0;
     for (const vc of input.videoCalls ?? []) {
+      if (![vc.initialCostCents, vc.meteredDeltaCents].every(value => Number.isSafeInteger(value) && value >= 0)
+        || vc.initialCostCents + vc.meteredDeltaCents > available - computePaidCents - missionPaidCents - videoCallSpentCents) continue;
       const schedRes = this.videoOutreach.scheduleCall({
         callId: vc.callId,
         provider: vc.provider ?? "simli",
@@ -778,7 +819,7 @@ export class AutonomousCorporation {
         videoCallSpentCents += endRes.call.state.spentCents;
         const dbProvider =
           vc.provider === "livekit" ? "livekit" : vc.provider === "simli" ? "simli" : "custom";
-        await this.repository.upsertVideoSession({
+        await repository.upsertVideoSession({
           id: schedRes.call.callId,
           provider: dbProvider,
           city: input.city,
@@ -888,7 +929,7 @@ export class AutonomousCorporation {
       }
 
       if (!clsRes.proposal.protectedCategories.includes("AgePolicy")) {
-        await this.repository.upsertEvolutionProposal({
+        await repository.upsertEvolutionProposal({
           id: clsRes.proposal.proposalId,
           title: evo.topic,
           proposerId: evo.proposerId ?? "corp_orchestrator",
@@ -920,7 +961,8 @@ export class AutonomousCorporation {
     }
 
     let flywheelDpExported = false;
-    if (input.dpExportEpsilon !== undefined && input.dpExportEpsilon > 0 && this.modelFlywheel.getState().activeAdultRecords > 0) {
+    const contributorCount = input.dpExportEpsilon === undefined ? 0 : this.modelFlywheel.activeContributorCount();
+    if (input.dpExportEpsilon !== undefined && input.dpExportEpsilon > 0 && contributorCount >= minStoredFlywheelMembers) {
       const expRes = this.modelFlywheel.exportDpSynthetic({
         epsilon: input.dpExportEpsilon,
         sourceKind: "SyntheticDpCleanRoom",
@@ -928,17 +970,17 @@ export class AutonomousCorporation {
       });
       if (expRes.ok) {
         flywheelDpExported = true;
-        await this.repository.insertFlywheelExport({
+        await repository.insertFlywheelExport({
           id: expRes.exportRecord.exportId,
           city: input.city,
           appId,
           datasetKind: "dpo",
-          kSize: Math.max(25, expRes.exportRecord.includedRecordCount),
+          kSize: contributorCount,
           epsilonScaled: expRes.exportRecord.epsilonScaled,
           rowCount: expRes.exportRecord.includedRecordCount,
           piiScrubbed: true,
           minorExcluded: true,
-          objectKey: `clean-room/${dayKey}/${expRes.exportRecord.exportId}.jsonl.enc`,
+          objectKey: `simulation:${dayKey}:${expRes.exportRecord.exportId}`,
           createdAtMs: atMs,
         });
       }
@@ -969,9 +1011,10 @@ export class AutonomousCorporation {
     const cashBeforeDayCents = cashBeforeMeterCents - sponsorshipDirectBookedCents + sponsorshipDirectCogsCents;
     const meterRes = this.treasury.meterCashflow(meterRevenueCents, totalOperatingCostsCents, input.activeMau);
 
-    if (meterRes.ok && totalRevenueCents > 0) {
-      await this.repository.insertTreasuryLedger({
-        id: this.nextPersistId("led_rev"),
+    if (!meterRes.ok) throw new Error(meterRes.reason);
+    if (totalRevenueCents > 0) {
+      await repository.insertTreasuryLedger({
+        id: `revenue:${dayId}`,
         city: input.city,
         appId,
         entryType: "revenue",
@@ -989,9 +1032,9 @@ export class AutonomousCorporation {
         createdAtMs: atMs,
       });
     }
-    if (meterRes.ok && totalOperatingCostsCents + sponsorshipDirectCogsCents > 0) {
-      await this.repository.insertTreasuryLedger({
-        id: this.nextPersistId("led_cost"),
+    if (totalOperatingCostsCents + sponsorshipDirectCogsCents > 0) {
+      await repository.insertTreasuryLedger({
+        id: `cost:${dayId}`,
         city: input.city,
         appId,
         entryType: "cost_debit",
@@ -1016,7 +1059,7 @@ export class AutonomousCorporation {
       const payRes = this.treasury.disbursePayout(po);
       if (payRes.ok) {
         treasuryPayoutsCents += payRes.payout.amountCents;
-        await this.repository.insertTreasuryLedger({
+        await repository.insertTreasuryLedger({
           id: payRes.payout.payoutId,
           city: input.city,
           appId,
@@ -1034,19 +1077,8 @@ export class AutonomousCorporation {
 
     let assemblyVotesCast = 0;
     for (const av of input.assemblyVotes ?? []) {
-      const voteRes = this.treasury.castAssemblyVote(av);
-      if (voteRes.ok) {
-        assemblyVotesCast += 1;
-        await this.repository.insertAssemblyVote({
-          id: voteRes.vote.voteId,
-          proposalId: voteRes.vote.proposalId,
-          voterId: voteRes.vote.voterId,
-          choice: voteRes.vote.choice,
-          weightUnits: voteRes.vote.delegatedVoteBps,
-          minorExcluded: true,
-          castAtMs: voteRes.vote.atMs,
-        });
-      }
+      const voteRes = await this.castAssemblyVote(av, repository);
+      if (voteRes.ok) assemblyVotesCast += 1;
     }
 
     // Persist cost_per_mau_daily (total + category breakdown in micro-USD: 1 cent = 10,000 micros).
@@ -1056,7 +1088,7 @@ export class AutonomousCorporation {
     const throttleMode =
       costPerMauMicros > 1_000_000 ? "critical" : costPerMauMicros > 500_000 ? "conserve" : "normal";
 
-    await this.repository.upsertCostPerMauDaily({
+    await repository.upsertCostPerMauDaily({
       day: dayKey,
       appId,
       city: input.city,
@@ -1069,7 +1101,7 @@ export class AutonomousCorporation {
     });
 
     if (videoCallSpentCents > 0) {
-      await this.repository.upsertCostPerMauDaily({
+      await repository.upsertCostPerMauDaily({
         day: dayKey,
         appId,
         city: input.city,
@@ -1082,7 +1114,7 @@ export class AutonomousCorporation {
       });
     }
     if (computePaidCents > 0) {
-      await this.repository.upsertCostPerMauDaily({
+      await repository.upsertCostPerMauDaily({
         day: dayKey,
         appId,
         city: input.city,
@@ -1113,7 +1145,7 @@ export class AutonomousCorporation {
       flywheelRecordsIngested,
       flywheelDpExported,
       treasuryCashCents: this.treasury.getState().cashCents,
-      surplusPerMauCents: meterRes.ok ? meterRes.metrics.surplusPerMauCents : 0,
+      surplusPerMauCents: meterRes.metrics.surplusPerMauCents,
       costPerMauMicros,
       generalInferenceRoute: this.modelFlywheel.routeInference("GeneralAssistantTask"),
       minorJudgeRoute: this.modelFlywheel.routeInference("MinorSafetyReviewJudge"),

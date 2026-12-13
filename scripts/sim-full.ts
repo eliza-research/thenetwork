@@ -11,7 +11,7 @@ import {
   type FullAppSimOptions,
   type FullAppSimResult,
 } from "../packages/sim/src/fullAppTypes.ts";
-import { requirePositiveSimulationValue, simulationNumber, simulationSeed } from "../packages/sim/src/input.ts";
+import { requirePositiveSimulationValue, requireSimulationCount, simulationNumber, simulationSeed } from "../packages/sim/src/input.ts";
 
 const rawArgs = process.argv.slice(2);
 const cliArgs = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
@@ -55,7 +55,7 @@ const quick = Boolean(args.quick);
 const days = args.days !== undefined ? simulationNumber(args.days) : quick ? 14 : 21;
 requirePositiveSimulationValue(days, "--days");
 const citizensCount = args.citizens !== undefined ? simulationNumber(args.citizens) : quick ? 60 : 120;
-requirePositiveSimulationValue(citizensCount, "--citizens");
+requireSimulationCount(citizensCount, "--citizens", 1);
 const rawRespMode = (args["response-mode"] ?? "canned").trim().toLowerCase();
 if (rawRespMode !== "canned" && rawRespMode !== "hybrid" && rawRespMode !== "llm") {
   console.error(`Invalid --response-mode: "${rawRespMode}" (expected canned | hybrid | llm)`);

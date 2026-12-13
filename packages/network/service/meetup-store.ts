@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   ALCOHOL_CENTRIC_CATEGORIES,
+  validPartifulEventUrl,
   OFF_APP_PRESERVED_SOURCING_STATES,
   canBeMatched,
   consentStateToCoreCode,
@@ -383,7 +384,7 @@ export interface MeetupArrivalInput {
 const VALID_VENUE_STATUSES = new Set<VenueStatus>(["active", "suspect_closed", "closed_temporary", "closed_permanent"]);
 const VALID_PERSONA_STATUSES = new Set<PersonaHealthStatus>(["active", "degraded", "suspended"]);
 
-const ALLOWED_SOURCING_TRANSITIONS: Record<ExternalSourcingState, readonly ExternalSourcingState[]> = {
+export const ALLOWED_SOURCING_TRANSITIONS: Record<ExternalSourcingState, readonly ExternalSourcingState[]> = {
   member_sparse: ["brief_review", "closed"],
   brief_review: ["scouting", "closed"],
   scouting: ["prospect_qualifying", "closed"],
@@ -1015,9 +1016,12 @@ export async function upsertExternalEvent(
       review_item_id = coalesce(excluded.review_item_id, platform.external_events.review_item_id),
       status = excluded.status,
       updated_at = now()
+    where platform.external_events.app_id = excluded.app_id
+      and platform.external_events.provider_create_requested_at is null
     returning *
   `;
-  return mapExternalEventRow(row!);
+  if (!row) throw new Error("Event is already in use");
+  return mapExternalEventRow(row);
 }
 
 function externalEventAlreadyPublished(status: ExternalEventStatus): boolean {
@@ -1028,25 +1032,45 @@ function externalEventOpenForReview(status: ExternalEventStatus): boolean {
   return status === "draft" || status === "pending_review" || externalEventAlreadyPublished(status);
 }
 
+export async function eventForReview(sql: SQL, app: AppId, eventId: string): Promise<StoredExternalEvent | undefined> {
+  const [event] = await sql`select * from platform.external_events where app_id = ${app} and id = ${eventId}`;
+  return event && mapExternalEventRow(event);
+}
+
+interface EventReviewReceipt {
+  event: StoredExternalEvent;
+  packetHash: string;
+  held: boolean;
+  reviewedAt: number;
+}
+
 export async function reviewExternalEvent(
   sql: SQL,
   appId: AppId,
   eventId: string,
   approved: boolean,
   reviewer: string,
+  receipt?: EventReviewReceipt,
+  expectedUpdatedAt?: number,
 ): Promise<{ ok: true; event: StoredExternalEvent; reviewer: string } | { ok: false; reason: "not_found" | "event_not_open" }> {
   return inTx(sql, async tx => {
     const [current] = await tx`
       select * from platform.external_events where app_id = ${appId} and id = ${eventId} for update
     `;
     if (!current) return { ok: false, reason: "not_found" };
+    if (expectedUpdatedAt !== undefined && toMs(current.updated_at) !== expectedUpdatedAt) return { ok: false, reason: "event_not_open" };
     if (!externalEventOpenForReview(current.status)) return { ok: false, reason: "event_not_open" };
-    if (externalEventAlreadyPublished(current.status) && current.review_approved === approved) {
+    if (externalEventAlreadyPublished(current.status)) {
+      if (!approved || current.review_approved !== true) return { ok: false, reason: "event_not_open" };
       return { ok: true, event: mapExternalEventRow(current), reviewer };
+    }
+    if (approved && (!receipt || !reviewer.trim() || !receipt.packetHash
+      || JSON.stringify(receipt.event) !== JSON.stringify(mapExternalEventRow(current)))) {
+      return { ok: false, reason: "event_not_open" };
     }
     const [row] = await tx`
       update platform.external_events
-      set review_approved = ${approved},
+      set review_approved = ${approved}, review_item_id = ${receipt?.packetHash ?? null},
           status = case
             when ${!approved} and status in ('draft', 'pending_review') then 'cancelled'
             else status
@@ -1055,6 +1079,11 @@ export async function reviewExternalEvent(
       where app_id = ${appId} and id = ${eventId}
       returning *
     `;
+    if (approved && receipt) {
+      await tx`insert into network.staff_audit (at, actor, action, target_type, target_id, mode, ok, detail, app_id)
+        values (${new Date(receipt.reviewedAt)}, ${reviewer}, ${receipt.held ? "approve_held_event" : "authorize_event"},
+          'case', ${eventId}, 'real', true, ${{ packetHash: receipt.packetHash }}::jsonb, ${appId})`;
+    }
     return { ok: true, event: mapExternalEventRow(row!), reviewer };
   });
 }
@@ -1064,6 +1093,7 @@ export async function publishExternalEvent(
   appId: AppId,
   eventId: string,
   clockMs: number,
+  claimProvider = false,
 ): Promise<{ ok: true; event: StoredExternalEvent } | { ok: false; reason: string }> {
   return inTx(sql, async tx => {
     const [row] = await tx`
@@ -1098,9 +1128,11 @@ export async function publishExternalEvent(
         staff_held: boolean;
         report_held: boolean;
       }[]>`
-        select age, minor_signal_at, banned, staff_held, report_held
-        from platform.matching_ages
-        where app_id = ${eventAppId} and member_id = ${String(row.anchor_member_id)}
+        select a.age, a.minor_signal_at, a.banned, a.staff_held, a.report_held
+        from platform.matching_ages a
+        join network.members m on a.app_id = m.app_id and a.member_id = m.id
+        where a.app_id = ${eventAppId} and a.member_id = ${String(row.anchor_member_id)}
+          and m.account_status = 'active' and not m.opted_out
       `;
       const effectiveAge = anchorAge?.age != null ? Number(anchorAge.age) : undefined;
       allParticipantsAdult = !!anchorAge
@@ -1146,7 +1178,7 @@ export async function publishExternalEvent(
     }
     const allowed = canPublishExternalEvent({
       confirmedNetworkAnchors,
-      reviewApproved: row.review_approved === true,
+      reviewApproved: row.review_approved === true && (alreadyPublished || !!row.review_item_id),
       allParticipantsAdult,
       isPublicVenue: row.is_public === true && row.venue_is_public === true && row.venue_status === "active",
       sourceSanctioned,
@@ -1158,6 +1190,12 @@ export async function publishExternalEvent(
     });
     if (!allowed) return { ok: false, reason: "publish_gate_rejected" };
     if (alreadyPublished) return { ok: true, event: mapExternalEventRow(row) };
+    if (row.platform === "partiful" && !validPartifulEventUrl(String(row.external_url ?? ""))) {
+      return { ok: false, reason: "partiful_link_required" };
+    }
+    const needsProvider = (row.platform === "luma" || row.platform === "meetup") && !row.external_event_id;
+    if (needsProvider && row.provider_create_requested_at) return { ok: false, reason: "provider_receipt_pending" };
+    if (needsProvider && !claimProvider) return { ok: false, reason: "provider_receipt_required" };
     const startMs = toMs(row.start_at, clockMs);
     const endMs = Math.max(toMs(row.end_at, startMs + 2 * HOUR), startMs + 2 * HOUR);
     const hold = await reserveVenueConcurrentHold(tx, {
@@ -1171,7 +1209,8 @@ export async function publishExternalEvent(
     if (!hold.ok) return { ok: false, reason: hold.reason ?? "capacity_exceeded" };
     const [updated] = await tx`
       update platform.external_events
-      set status = 'published',
+      set status = case when ${needsProvider} then 'pending_review' else 'published' end,
+          provider_create_requested_at = case when ${needsProvider} then ${new Date(clockMs)} else provider_create_requested_at end,
           confirmed_network_total = ${confirmedNetworkTotal},
           approved_external_cap = ${approvedExternalCap},
           updated_at = ${new Date(clockMs)}
@@ -1192,10 +1231,12 @@ export async function setExternalEventProviderIds(
 ): Promise<StoredExternalEvent | null> {
   const [row] = await sql`
     update platform.external_events
-    set external_event_id = ${externalEventId},
+    set external_event_id = ${externalEventId.trim()},
         external_url = coalesce(${externalUrl ?? null}, external_url),
         updated_at = ${new Date(clockMs)}
-    where app_id = ${appId} and id = ${eventId}
+    where app_id = ${appId} and id = ${eventId} and platform in ('luma','meetup')
+      and status = 'pending_review' and review_approved and provider_create_requested_at is not null
+      and external_event_id is null and ${externalEventId.trim()} <> ''
     returning *
   `;
   return row ? mapExternalEventRow(row) : null;
@@ -1481,6 +1522,7 @@ export async function sweepExternalEventT24Quorum(
   const events = await sql<{ id: string }[]>`
     select id from platform.external_events
     where status in ('published', 'active') and start_at > ${new Date(clockMs)}
+      and (confirmed_network_anchors <= 0 or start_at <= ${new Date(clockMs + externalEventT24Hours * HOUR)})
     order by start_at asc, id asc
   `;
   for (const { id } of events) {
@@ -1497,7 +1539,7 @@ export async function sweepExternalEventT24Quorum(
         for update
       `;
       if (!event) return undefined;
-      const hoursToStart = Math.ceil((event.start_at.getTime() - clockMs) / 3_600_000);
+      const hoursToStart = Math.ceil((event.start_at.getTime() - clockMs) / HOUR);
       let currentApproved = 0;
       if (hoursToStart <= externalEventT24Hours) {
         const approved = await tx<{
@@ -1651,7 +1693,7 @@ export async function isPhoneHashSuppressed(sql: SQL, phoneHash: string | null |
   return row?.suppressed === true;
 }
 
-function withProspectWriteScope<T>(sql: SQL, run: (tx: SQL) => Promise<T>): Promise<T> {
+export function withProspectWriteScope<T>(sql: SQL, run: (tx: SQL) => Promise<T>): Promise<T> {
   return withAppScope(sql, "slop", async tx => {
     await tx`select pg_advisory_xact_lock(hashtextextended('network:external-prospect-retention', 0))`;
     return run(tx);
@@ -1695,7 +1737,7 @@ export async function suppressExternalProspect(
   });
 }
 
-function prospectConsentCutoff(tx: SQL, nowMs: number) {
+export function prospectConsentCutoff(tx: SQL, nowMs: number) {
   const cutoff = (consent: ExternalProspectConsentState) =>
     new Date(nowMs - prospectCacheTtlDays(consentStateToCoreCode(consent)) * DAY);
   return tx`case platform.external_prospects.consent_state
@@ -1776,8 +1818,8 @@ export async function upsertExternalProspect(
         seeks = excluded.seeks,
         neighborhood = excluded.neighborhood,
         facets = excluded.facets,
-        consent_state = excluded.consent_state,
-        expires_at = least(
+        consent_state = coalesce(${prospect.consentState ?? null}::text, platform.external_prospects.consent_state),
+        expires_at = case when ${prospect.consentState === undefined} then platform.external_prospects.expires_at else least(
           excluded.expires_at,
           platform.external_prospects.created_at + make_interval(secs => ${ttlMs / 1000}),
           case
@@ -1785,9 +1827,9 @@ export async function upsertExternalProspect(
             then platform.external_prospects.expires_at
             else excluded.expires_at
           end
-        ),
+        ) end,
         converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
-        held = excluded.held,
+        held = coalesce(${prospect.held ?? null}::boolean, platform.external_prospects.held),
         recontact_count = case
           when ${incRecontact} then platform.external_prospects.recontact_count + 1
           when ${explicitRecontact}::int is not null then greatest(platform.external_prospects.recontact_count, ${explicitRecontact}::int)
@@ -2193,7 +2235,7 @@ export async function upsertSourcingTicket(
           returning target.id
         ), invited as (
           update platform.external_sourcing_tickets
-          set state = 'warm_invite', updated_at = ${at}
+          set state = 'warm_invite', updated_at = ${at}, review_item_id = coalesce(${ticket.reviewItemId ?? null}, review_item_id)
           from claimed
           where platform.external_sourcing_tickets.id = claimed.id
           returning platform.external_sourcing_tickets.id
@@ -2325,6 +2367,7 @@ export async function getSourcingTicket(
   sql: SQL,
   appId: AppId,
   ticketId: string,
+  lock = false,
 ): Promise<StoredExternalSourcingTicket | null> {
   if (isBusinessDomain(appId)) return null;
   return withAppScope(sql, "slop", async tx => {
@@ -2332,7 +2375,7 @@ export async function getSourcingTicket(
       select *
       from platform.external_sourcing_tickets
       where app_id = ${appId} and id = ${ticketId}
-      limit 1
+      limit 1 ${lock ? tx`for update` : tx``}
     `;
     return row ? mapSourcingTicketRow(row) : null;
   });
@@ -2483,13 +2526,13 @@ export async function listCompletedExternalEventPostInviteCandidates(
     join platform.external_events e on e.id = r.event_id
     left join platform.venues v on v.id = e.venue_id
     where e.app_id = ${appId}
-      and (e.status = 'completed' or (e.status in ('published', 'active') and e.end_at <= ${nowDate}))
-      and r.status in ('approved', 'attended')
+      and e.status = 'completed' and e.end_at <= ${nowDate}
+      and r.status = 'attended'
       and r.network_vouched = true
       and r.safety_flag = false
       and r.invite_attempts = 0
       and r.invited_at is null
-      and r.stated_age >= 18
+      and r.stated_age between 18 and 120
     order by e.end_at desc, r.created_at asc
     limit ${Math.max(1, Math.min(100, limit))}
   `;
@@ -2526,6 +2569,10 @@ export async function markExternalEventRsvpInvited(
       and invited_at is null
       and network_vouched = true
       and safety_flag = false
+      and stated_age between 18 and 120
+      and status = 'attended'
+      and exists (select 1 from platform.external_events e where e.id = external_event_rsvps.event_id
+        and e.status = 'completed' and e.end_at <= ${nowDate})
     returning id
   `;
   return rows.length > 0;
@@ -2569,7 +2616,7 @@ export async function cityReadinessSnapshot(
     sql<{ city: string; id: string }[]>`
       select city, id
       from platform.networks
-      where (${normalizedCity ?? null}::text is null or city = ${normalizedCity ?? null})
+      where matching_enabled and (${normalizedCity ?? null}::text is null or city = ${normalizedCity ?? null})
       order by id
     `,
   ]);
@@ -2659,11 +2706,11 @@ export class PgMeetupStore {
   upsertExternalEvent(event: UpsertExternalEventInput) {
     return upsertExternalEvent(this.sql, event);
   }
-  reviewExternalEvent(appId: AppId, eventId: string, approved: boolean, reviewer: string) {
-    return reviewExternalEvent(this.sql, appId, eventId, approved, reviewer);
+  reviewExternalEvent(appId: AppId, eventId: string, approved: boolean, reviewer: string, receipt?: EventReviewReceipt, expectedUpdatedAt?: number) {
+    return reviewExternalEvent(this.sql, appId, eventId, approved, reviewer, receipt, expectedUpdatedAt);
   }
-  publishExternalEvent(appId: AppId, eventId: string, clockMs: number) {
-    return publishExternalEvent(this.sql, appId, eventId, clockMs);
+  publishExternalEvent(appId: AppId, eventId: string, clockMs: number, claimProvider = false) {
+    return publishExternalEvent(this.sql, appId, eventId, clockMs, claimProvider);
   }
   setExternalEventProviderIds(appId: AppId, eventId: string, externalEventId: string, externalUrl: string | null | undefined, clockMs: number) {
     return setExternalEventProviderIds(this.sql, appId, eventId, externalEventId, externalUrl, clockMs);

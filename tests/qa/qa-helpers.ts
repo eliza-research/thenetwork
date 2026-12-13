@@ -4,10 +4,6 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  computeStoryFingerprint,
-  recordQaReceipt,
-} from "../../tools/vibestack/vibestack/qa/cache.ts";
-import {
   attachQaProbes,
   defineStoryFlow,
   OVERFLOW_CHECK_SCRIPT,
@@ -19,8 +15,7 @@ import {
   type QaProbeOptions,
   type StoryFlow,
 } from "../../tools/vibestack/vibestack/qa/evidence.ts";
-import { discoverStories, findStories, slugifyStory } from "../../tools/vibestack/vibestack/qa/stories.ts";
-import { discoverMonorepoStories, getRepoDefaultBranch } from "../../scripts/vibestack-qa.ts";
+import { discoverStories, slugifyStory } from "../../tools/vibestack/vibestack/qa/stories.ts";
 
 import {
   installOfflineFirewall,
@@ -33,14 +28,11 @@ import {
 
 export {
   attachQaProbes,
-  computeStoryFingerprint,
   defineStoryFlow,
   discoverStories,
-  findStories,
   installOfflineFirewall,
   isLoopbackOrLocalUrl,
   OVERFLOW_CHECK_SCRIPT,
-  recordQaReceipt,
   slugifyStory,
   writeEvidenceBundle,
 };
@@ -250,26 +242,4 @@ export async function runBrowserStoryFlow<TContext>(
   }
 
   return bundle;
-}
-
-export function stampStoryReceipts(citations: readonly string[], note: string): number {
-  const stories = discoverMonorepoStories(QA_ROOT);
-  const branch = getRepoDefaultBranch(QA_ROOT);
-  let count = 0;
-  for (const citation of citations) {
-    const matched = findStories(stories, citation);
-    if (matched.length !== 1) continue;
-    const story = matched[0]!;
-    const fp = computeStoryFingerprint(QA_ROOT, story);
-    recordQaReceipt(QA_ROOT, {
-      storyId: story.id,
-      fingerprint: fp.fingerprint,
-      status: "pass",
-      testFiles: story.testFiles,
-      note,
-      branch,
-    });
-    count += 1;
-  }
-  return count;
 }

@@ -949,6 +949,10 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const q = (await (await staff(s, "saf-tok", "GET", "/apps/slop/safety/reports")).json() as any).reports as any[];
     const aboutCy = q.find(r => r.kind === "harassment")!, aboutDi = q.find(r => r.kind === "scam")!;
     expect((await staff(s, "saf-tok", "POST", "/apps/slop/safety/dismiss", { reportId: aboutCy.id, note: "a retaliation report" })).status).toBe(200);
+    const stale = { memberId: aboutCy.subjectId, reportId: aboutCy.id, note: "stale case decision" };
+    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/hold", stale)).json()).toMatchObject({ ok: false, reason: "unknown_report" });
+    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", { ...stale, by: "person" })).json()).toEqual({ ok: false, reason: "unknown_report" });
+    expect(await sql`select scope from platform.bans`).toEqual([]);
     expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/dismiss", { reportId: "nope", note: "no such report" })).json()).toEqual({ ok: false, reason: "unknown_report" });
     expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", { memberId: aboutDi.subjectId, by: "person", note: "scam confirmed" })).json()).toEqual({ ok: true });
     expect((await sql`select scope from platform.bans`).map((r: any) => r.scope)).toEqual(["person"]);
@@ -956,6 +960,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect((await web.json("slop", "GET", "/api/me")).status).toBe(401);
     expect((await unrelated.json("slop", "GET", "/api/me")).status).toBe(200);
     expect(await text(s, clock, di, "friends")).toBe("held");
+    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/hold", { memberId: aboutCy.subjectId, note: "independent hold" })).json()).toMatchObject({ ok: true });
   }, T);
 
   test("forget: a report or a minor report names neither party in network.events after that party leaves", async () => {

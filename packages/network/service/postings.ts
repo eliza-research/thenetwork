@@ -18,7 +18,8 @@
 //                    posting ends its open seat items at once. Each call writes network.staff_audit.
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { isBusinessDomain, isCity, listCities, resolveCity, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { GIG_INTENT, peonCompanyKey, type BusinessJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround } from "../../engine/src/packs/business/schema.ts";
+import { officialRoleAllowed } from "../../core/src/generated/postingPolicy.ts";
+import { GIG_INTENT, T, peonCompanyKey, type BusinessJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround } from "../../engine/src/packs/business/schema.ts";
 import { gigFacts, gigFromFacts, gigProblem, type GigPosting } from "../src/gigs.ts";
 import { postingFacts, postingFromFacts, postingProblem, type JobPosting } from "../src/jobs.ts";
 import type { AuditEntry, StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
@@ -27,8 +28,24 @@ import type { NetworkRuntime } from "./runtime.ts";
 
 const ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 
+class OfficialRoleLimit extends Error {}
+
+async function checkOfficialRoleLimit(tx: SQL, app: string, role: JobPosting | GigPosting): Promise<void> {
+  if (!role.officialRole || role.status !== "active") return;
+  const city = role.city ?? "nyc";
+  await tx`select pg_advisory_xact_lock(hashtext(${`official-role:${app}:${city}`}))`;
+  const [row] = await tx<{ occupied: number }[]>`select count(*)::int as occupied
+    from network.intents i join network.facets f
+      on f.app_id = i.app_id and f.member_id = i.member_id and f.id = i.id || '-revision'
+    where i.app_id = ${app} and i.id <> ${role.id} and i.status = 'active'
+      and i.created_at + i.horizon_days * interval '24 hours' > ${new Date(role.updatedAt)}
+      and ${T.officialRoleCity + city} = any(f.tags)`;
+  if (!row || !officialRoleAllowed(row.occupied)) throw new OfficialRoleLimit("ops_city_cap_reached");
+}
+
 /** Upsert a posting's rows (inside an app-scoped transaction). The facets tagged with its id are replaced. */
 export async function savePosting(tx: SQL, app: string, p: JobPosting): Promise<void> {
+  await checkOfficialRoleLimit(tx, app, p);
   const { intent, facets } = postingFacts(p);
   await tx`insert into network.intents (app_id, id, member_id, objective, category, details, horizon_days, status, created_at)
     values (${app}, ${intent.id}, ${intent.memberId}, ${intent.objective}, ${intent.category}, ${intent.details ?? null}, ${intent.horizonDays}, ${intent.status}, ${new Date(intent.createdAt)})
@@ -56,6 +73,7 @@ export async function loadPostings(tx: SQL, app: string, managerId?: MemberId): 
 }
 
 export async function saveGigPosting(tx: SQL, app: string, g: GigPosting): Promise<void> {
+  await checkOfficialRoleLimit(tx, app, g);
   const { intent, facets } = gigFacts(g);
   await tx`insert into network.intents (app_id, id, member_id, objective, category, details, horizon_days, status, created_at)
     values (${app}, ${intent.id}, ${intent.memberId}, ${intent.objective}, ${intent.category}, ${intent.details ?? null}, ${intent.horizonDays}, ${intent.status}, ${new Date(intent.createdAt)})
@@ -139,6 +157,13 @@ function cityOfArea(site: string) {
   return resolveCity(site) ?? resolveCity(site.replace(/[_-]+/g, " "));
 }
 
+function officialMarket(supplied: unknown, area: string | undefined, prev?: JobPosting | GigPosting) {
+  const site = area ?? prev?.area;
+  const market = site && cityOfArea(site);
+  const city = supplied === undefined ? market || prev?.city : str(supplied, 20)?.toLowerCase();
+  return isCity(city) && (!market || market === city) ? city : undefined;
+}
+
 export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: string) => Promise<Response | undefined> {
   const { rt } = deps;
   const audit = (action: string, ok: boolean, targetId?: string, detail?: Record<string, unknown>) =>
@@ -146,7 +171,10 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
   /** A staff write as service.ts staffAction does it: a "requested" row first (no row, no action), then the action, then a "result" row. */
   const audited = async (action: string, targetId: string, detail: Record<string, unknown>, act: () => Promise<{ ok: true } | { ok: false; reason: string }>) => {
     await audit(action, true, targetId, { ...detail, network: rt.id, phase: "requested" });
-    const r = await act();
+    const r = await act().catch((error: unknown) => {
+      if (error instanceof OfficialRoleLimit) return { ok: false as const, reason: error.message };
+      throw error;
+    });
     await audit(action, r.ok, targetId, { ...detail, network: rt.id, phase: "result", ...(r.ok ? {} : { reason: r.reason }) })
       .catch(e => deps.log(`[audit] result row failed: ${(e as Error).message}`));
     return r;
@@ -195,6 +223,9 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
         if (prev && prev.ownerId !== ownerId) return json({ ok: false, reason: "not_owner" }, 409);
         if (prev && prev.status === "closed") return json({ ok: false, reason: "gig_closed" }, 409);
         const cityStr = str(b.city, 20)?.toLowerCase();
+        const officialRole = prev?.officialRole || b.officialRole === true;
+        const city = officialRole ? officialMarket(b.city, str(b.area, 40), prev) : isCity(cityStr) ? cityStr : prev?.city;
+        if (officialRole && !city) return json({ ok: false, error: "invalid_city" }, 400);
         gig = {
           id,
           ownerId,
@@ -205,7 +236,8 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
           rateMaxCents: b.rateMaxCents ?? prev?.rateMaxCents ?? b.rateMinCents ?? 0,
           mode: b.mode ?? prev?.mode ?? "onsite",
           ...(str(b.area, 40) ?? prev?.area ? { area: (str(b.area, 40) ?? prev!.area)!.toLowerCase().replace(/[^a-z0-9]+/g, "_") } : {}),
-          ...(cityStr && isCity(cityStr) ? { city: cityStr } : prev?.city ? { city: prev.city } : {}),
+          ...(city ? { city } : {}),
+          ...(officialRole ? { officialRole: true } : {}),
           skills: b.skills === undefined && prev ? prev.skills : rawSkills.map(s => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_")),
           slots: b.slots ?? prev?.slots ?? 1,
           ...(Number.isSafeInteger(b.windowStart) ? { windowStart: b.windowStart } : prev?.windowStart !== undefined ? { windowStart: prev.windowStart } : {}),
@@ -252,20 +284,25 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       const id = b.id === undefined ? `post-${crypto.randomUUID().slice(0, 12)}` : str(b.id, 80);
       const must = skills(b.must), nice = skills(b.nice);
       if (!managerId || !ID.test(managerId) || !id || !must || !nice) return json({ ok: false, error: "invalid_posting" }, 400);
+      if (b.seniority !== undefined && !Number.isSafeInteger(b.seniority)) return json({ ok: false, error: "invalid_seniority" }, 400);
       const prev = await stored(id);
       if (prev && prev.managerId !== managerId) return json({ ok: false, reason: "not_owner" }, 409);
       const site = str(b.area, 40), siteId = site ? areaId(site) : undefined, areaCity = site ? cityOfArea(site) : undefined;
-      const city = !site ? prev?.city : areaCity && isCity(areaCity) ? areaCity : siteId === prev?.area ? prev?.city : undefined;
+      const officialRole = prev?.officialRole || b.officialRole === true;
+      const city = officialRole ? officialMarket(b.city, site, prev)
+        : !site ? prev?.city : areaCity && isCity(areaCity) ? areaCity : siteId === prev?.area ? prev?.city : undefined;
+      if (officialRole && !city) return json({ ok: false, error: "invalid_city" }, 400);
       const jobType = str(b.jobType, 32) ?? prev?.jobType;
       const timezone = str(b.timezone, 40) ?? prev?.timezone;
       posting = {
         id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: str(b.family, 48)?.toLowerCase().replace(/[^a-z0-9]+/g, "_") ?? prev?.family ?? (str(b.title, 80) ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_"),
-        ...(Number.isInteger(b.seniority) ? { seniority: b.seniority } : prev?.seniority ? { seniority: prev.seniority } : {}),
+        seniority: b.seniority ?? prev?.seniority,
         ...(jobType ? { jobType: jobType as BusinessJobType } : {}),
         ...(timezone ? { timezone } : {}),
         openings: b.openings ?? prev?.openings ?? 1, payMin: b.payMin ?? prev?.payMin, payMax: b.payMax ?? prev?.payMax,
         mode: b.mode ?? prev?.mode ?? "onsite", ...(str(b.area, 40) ?? prev?.area ? { area: (str(b.area, 40) ?? prev!.area)!.toLowerCase().replace(/[^a-z0-9]+/g, "_") } : {}),
         ...(city ? { city } : {}),
+        ...(officialRole ? { officialRole: true } : {}),
         must: b.must === undefined && prev ? prev.must : must, nice: b.nice === undefined && prev ? prev.nice : nice.map(x => x.skill),
         ...(typeof b.sponsors === "boolean" ? { sponsors: b.sponsors } : prev?.sponsors !== undefined ? { sponsors: prev.sponsors } : {}),
         status: "active", createdAt: prev?.createdAt ?? now, updatedAt: now,

@@ -14,6 +14,7 @@ import { gatheringRsvpReference } from "../service/monthly-gathering-rsvp.ts";
 import { NetworkService } from "../service/service.ts";
 import { gatheringRepeatOppPrefix, gatheringRepeatProbeKey } from "../src/network.ts";
 import type { GatheringRepeatSource, NetworkState } from "../src/network.ts";
+import { localBookingStart, venueSwapUpdateKey } from "../src/rescheduling.ts";
 
 // spec/monthlyGatheringFollowup.md, "Story: Confirm attendance and choose whom to meet again"
 test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering attendance and private follow-up preserve exact, current, bilateral consent (%s approval)", async approval => {
@@ -51,7 +52,7 @@ test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering at
       const body = JSON.stringify(input);
       const headers = signed ? await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) }) : {};
       const response = await service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers, body }));
-      return { status: response.status, ...await response.json() } as { status: number; replies?: string[]; reason?: string; error?: string };
+      return { status: response.status, ...await response.json() } as { status: number; replies?: string[]; replyIds?: string[]; reason?: string; error?: string };
     };
     const joined = [];
     for (const [position, name] of ["Ari", "Bea", "Cal"].entries()) {
@@ -229,6 +230,31 @@ test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering at
     expect(await mutual()).toEqual([]);
     expect(await claim(firstEpoch!)).toBe(false);
     expect((await send(bookingTurn)).status).toBe(409);
+    const booked = (await service.runtimeFor("ntwrk")!.pg.load())!.opps.find(o => o.id === oppId)!;
+    const original = booked.meetingAt!;
+    const saturday = Date.UTC(2026, 10, 21, 19);
+    const proposed = original === saturday ? saturday + HOUR : saturday;
+    const change = turn(second.to, `RESCHEDULE ${localBookingStart(original)} TO ${localBookingStart(proposed)}`);
+    const offer = await send(change);
+    expect.soft(offer).toMatchObject({ status: 200, replies: [expect.stringContaining("RESCHEDULE YES")] });
+    const peerOffer = sent.find(item => item.to === firstPending!.to_address && item.idempotencyKey.startsWith("tn:reschedule:offer:"));
+    const decline = /RESCHEDULE NO [a-p]{16}/.exec(peerOffer?.text ?? "")?.[0];
+    expect(decline).toBeDefined();
+    expect((await send(turn(peerOffer!.to, decline!))).status).toBe(200);
+    expect((await send(change)).status).toBe(409);
+    expect((await service.runtimeFor("ntwrk")!.pg.load())!.opps.find(o => o.id === oppId))
+      .toMatchObject({ stage: "scheduled", meetingAt: original });
+    const requester = joined.find(item => item.e164 === second.to)!.memberId;
+    const firstSwap = turn(second.to, "Too loud there, can we do somewhere quieter instead?");
+    const firstReply = await send(firstSwap);
+    expect(firstReply).toMatchObject({ status: 200, replyIds: [venueSwapUpdateKey(oppId, 1, requester)] });
+    expect(await send(firstSwap)).toEqual(firstReply);
+    const nextSwap = turn(second.to, "That place is too noisy. Let's meet somewhere else instead.");
+    const nextReply = await send(nextSwap);
+    expect(nextReply).toMatchObject({ status: 200, replyIds: [venueSwapUpdateKey(oppId, 2, requester)] });
+    expect(nextReply.replies).not.toEqual(firstReply.replies);
+    expect(await send(nextSwap)).toEqual(nextReply);
+    expect((await send(firstSwap)).status).toBe(409);
     clock.advance(MINUTE);
     expect((await send(makeAttendance(bea.e164))).replies?.[0]).toContain("I recorded that you attended");
     expect(await mutual()).toEqual([]);

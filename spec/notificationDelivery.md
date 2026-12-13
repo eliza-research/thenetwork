@@ -8,7 +8,7 @@ The [inbox flow model](models/notify_capital.md) covers planning, checking, reco
 
 ### Requested updates are due at once
 
-A requested update is due when it is created. Urgent updates use the urgent delay and other updates use the digest delay. The send path still checks quiet hours and the recipient's current eligibility.
+Read the pending people in stable order, one page at a time. Process the entire page before reading the next. Advance by the last person read, including a person on hold. A new arrival behind the cursor waits for the next tick. A requested update is due when it is created. Urgent updates use the urgent delay and other updates use the digest delay. The send path still checks quiet hours and the recipient's current eligibility.
 
 ```quint
 pure def inboxDueAt(createdAt: int, urgency: str, urgentDelay: int, digestDelay: int): int =

@@ -115,7 +115,7 @@
       };
 
       const AUTH_VIEWS = ["PhoneView", "CodeView", "CloudView", "ConsentView", "ConsentRetryView", "SignupView", "SignupCompleteView", "ApprovedView", "DeclinedView"];
-      const CONSENT_VIEWS = ["ConsentsList", "ConsentsEmpty", "SignInFirstView", "RetryLaterView", "NotAllowedView"];
+      const CONSENT_VIEWS = ["ConsentsList", "ConsentsEmpty", "SignInFirstView", "RetryLaterView"];
       const ALLOWED_VIEWS = new Set([...AUTH_VIEWS, ...CONSENT_VIEWS, ...Object.keys(STOP_VIEWS)]);
 
       function defaultLaneMapForBrand(brand) {
@@ -136,7 +136,9 @@
         redirectHost: "claude.ai",
         signupAvailable: true, // When true on ConsentView, "Finish signup" is primary & first!
         signupConfirmedBanner: false,
-        includeProfileRead: true,
+        signupOnGrant: false,
+        includeProfileRead: false,
+        check: "CheckSolved",
         includePhotosUse: false, // slop.date ONLY
         phone: "(212) 555-0100",
         phoneErr: "",
@@ -146,8 +148,8 @@
         cloudErr: "",
 
         // SignupView fields (birthday NEVER prefilled; homeCity starts at placeholder "")
-        signupDraftPrefilled: true,
-        signupFirstName: "Maya",
+        signupDraftPrefilled: false,
+        signupFirstName: "",
         signupBirthday: "",
         signupCity: "",
         signupInvite: "",
@@ -155,11 +157,11 @@
         signupConsent: false,
         signupErr: "",
         signupBirthdateErr: "",
-        recordedAgeFloor: null,
+        ageFloors: new Map(),
 
         // Connected Assistants (/oauth/consents)
         consentsNotice: "",
-        confirmRemoveId: null,
+        confirmation: null,
         grants: [
           {
             id: "g1",
@@ -196,6 +198,42 @@
         ],
       };
 
+      function resetSignup() {
+        state.signupDraftPrefilled = false;
+        state.signupFirstName = "";
+        state.signupBirthday = "";
+        state.signupCity = "";
+        state.signupInvite = "";
+        state.signupLanes = defaultLaneMapForBrand(state.brand);
+        state.signupConsent = false;
+        state.signupErr = "";
+        state.signupBirthdateErr = "";
+      }
+
+      function resetCredentials() {
+        state.phoneErr = "";
+        state.code = "";
+        state.codeErr = "";
+        state.codeStatus = "";
+        state.cloudErr = "";
+      }
+
+      function startRequest(brand, view) {
+        state.brand = brand;
+        state.view = view;
+        state.signupOnGrant = false;
+        state.signupAvailable = true;
+        state.signupConfirmedBanner = false;
+        state.confirmation = null;
+        state.consentsNotice = "";
+        state.includePhotosUse = false;
+        state.includeProfileRead = false;
+        state.check = "CheckSolved";
+        state.phone = "(212) 555-0100";
+        resetCredentials();
+        resetSignup();
+      }
+
       function activeScopes() {
         const list = ["apps:read", "membership:read", "profile:write"];
         if (state.includeProfileRead) list.push("profile:read");
@@ -216,23 +254,21 @@
             <input id="auth-phone" class="input input-lg" type="tel" placeholder="(212) 555-0100" value="${P.escapeHtml(state.phone)}" data-auth-phone data-proto-id="auth-phone-input" />
             ${state.phoneErr ? `<p class="field-error">${P.escapeHtml(state.phoneErr)}</p>` : ""}
           </div>
-          <div class="turnstile-box" data-proto-id="auth-turnstile">
+          ${state.check === "CheckOff" ? "" : `<div class="turnstile-box" data-proto-id="auth-turnstile">
             <span>Security check</span>
-            ${P.statusMarkHtml("ok", "Solved")}
-          </div>
+            ${state.check === "CheckSolved" ? P.statusMarkHtml("ok", "Solved") : '<button type="button" class="btn btn-outline btn-sm" data-auth-check>Confirm check</button>'}
+          </div>`}
           <div class="auth-actions">
-            <button type="button" class="btn btn-primary btn-lg" data-auth-send-code data-proto-id="auth-send-code-btn">Text me a code</button>
+            <button type="button" class="btn btn-primary btn-lg" data-auth-send-code ${state.check === "CheckWaiting" ? "disabled" : ""} data-proto-id="auth-send-code-btn">Text me a code</button>
             <button type="button" class="btn btn-outline btn-md" data-auth-cancel data-proto-id="auth-cancel-btn">Cancel</button>
           </div>
         </div>`;
       }
 
       function renderCodeView() {
-        const digits = state.phone.replace(/\D/g, "");
-        const last4 = digits.slice(-4) || "0100";
         return `<div class="stack-md" data-proto-id="auth-code-view">
           <div class="stack-xs">
-            <p class="auth-sub">Sent to ••• ${P.escapeHtml(last4)}.</p>
+            <p class="auth-sub">Sent to ${P.maskPhone(state.phone)}.</p>
             ${state.codeStatus ? `<p class="auth-sub" role="status" data-proto-id="auth-code-status">${P.escapeHtml(state.codeStatus)}</p>` : ""}
           </div>
           <div class="field">
@@ -256,7 +292,7 @@
           sign_in_unavailable: "Cloud sign-in is temporarily unavailable.",
         };
         return `<div class="stack-md" data-proto-id="auth-cloud-view">
-          <p class="auth-sub">Confirm your phone in Eliza Cloud to continue connecting <strong>${P.escapeHtml(state.unnamedClient ? "this assistant" : state.clientName)}</strong>.</p>
+          <p class="auth-sub">Confirm your phone in Eliza Cloud to continue.</p>
           ${state.cloudErr && cloudNotices[state.cloudErr] ? `<div class="alert alert-warn" data-proto-id="auth-cloud-error">${P.escapeHtml(cloudNotices[state.cloudErr])}</div>` : ""}
           <div class="auth-actions">
             <button type="button" class="btn btn-primary btn-lg" data-cloud-return="ok" data-proto-id="cloud-continue-btn">Continue with Cloud sign-in</button>
@@ -301,23 +337,37 @@
         </div>`;
       }
 
+      function invitationPrefix() {
+        const path = state.brand.id === "peon" ? "/join" : "/SKILL.md";
+        return `https://${state.brand.domain}${path}#invite=`;
+      }
+
+      function validInvitation(text) {
+        const prefix = invitationPrefix();
+        const token = text.startsWith(prefix) ? text.slice(prefix.length) : text;
+        return P.validInvitationToken(token);
+      }
+
       function renderSignupView() {
         const b = state.brand;
-        const age = P.ageFromBirthdate(state.signupBirthday);
-        const isTeen = age !== null && age >= 13 && age < 18;
+        const entered = P.ageFromBirthdate(state.signupBirthday);
+        const floor = state.ageFloors.get(P.phoneDigits(state.phone));
+        const age = entered === null ? (floor ?? null) : Math.min(entered, floor ?? entered);
+        const offerLanes = age === null || age >= P.minJoinAge;
+        const isTeen = age !== null && age >= P.minJoinAge && age < P.adultAge;
         const laneCopy = {
           Dating: { title: "Dating", desc: "1-on-1 dates", adultOnly: true },
           Friendship: { title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
           Business: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
         };
         const laneOrder = P.LANE_ORDER_BY_APP[b.id] || ["Friendship", "Dating", "Business"];
-        const startingLabel = b.id === "peon" ? "Work" : b.id === "slop" ? "Dating" : b.id === "friends" ? "Friends" : "";
+        const startingLabel = !offerLanes || (isTeen && b.id !== "friends") ? "" : b.id === "peon" ? "Work" : b.id === "slop" ? "Dating" : b.id === "friends" ? "Friends" : "";
         const hasAnyError = Boolean(state.signupErr || state.signupBirthdateErr);
         const requiresInvite = b.access === "InviteOnly";
         const teenFriendlyHost = b.id === "friends" || b.id === "network";
         const birthdateDescription = teenFriendlyHost
-          ? "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff."
-          : "If you are under 18, we never match you for dates or for work. Matching is 18+ only, except friendship for ages 13–17 (with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff).";
+          ? "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday. Everyone involved must pass an age check on the app making the introduction. Staff can pause introductions. Never send identity documents in chat."
+          : "If you are under 18, we never match you for dates or for work. Matching on this app is for adults only. People aged 13–17 can choose the separate Friends lane.";
 
         return `<div class="stack-md" data-proto-id="auth-signup-view">
           ${startingLabel ? `<p class="auth-sub">One Network account. Starting with ${P.escapeHtml(startingLabel)}.</p>` : ""}
@@ -332,7 +382,7 @@
             <p class="field-desc" data-proto-id="signup-bday-hint">${birthdateDescription}</p>
             ${state.signupBirthdateErr ? `<p class="field-error" data-proto-id="signup-bday-error">${P.escapeHtml(state.signupBirthdateErr)}</p>` : ""}
           </div>
-          <div class="stack-xs" data-lane-picker>
+          ${offerLanes ? `<div class="stack-xs" data-lane-picker>
             <span class="field-label">What you're open to</span>
             ${laneOrder.map((key) => {
               const m = laneCopy[key];
@@ -346,8 +396,8 @@
                 </div>
               </label>`;
             }).join("")}
-            ${isTeen ? '<p class="field-desc" data-proto-id="signup-minor-note">Under 18: friendship introductions only (ages 13–18, within 2 years of your birthday).</p>' : ""}
-          </div>
+            ${isTeen ? '<p class="field-desc" data-proto-id="signup-minor-note">Under 18: friendship introductions only (ages 13–18, within 2 years of your birthday). Everyone must pass an age check on the app making the introduction.</p>' : ""}
+          </div>` : ""}
           <div class="field">
             <label class="field-label" for="su-city">Home city</label>
             <select id="su-city" class="select" data-su-city data-proto-id="signup-city">
@@ -359,31 +409,36 @@
           </div>
           <div class="field">
             <label class="field-label" for="su-invite">${requiresInvite ? "Invitation link" : "Invitation link (optional)"}</label>
-            <input id="su-invite" class="input mono" value="${P.escapeHtml(state.signupInvite)}" data-su-invite data-proto-id="signup-invite" />
+            <input id="su-invite" class="input mono" autocomplete="off" spellcheck="false" ${requiresInvite ? "required" : ""} value="${P.escapeHtml(state.signupInvite)}" data-su-invite data-proto-id="signup-invite" />
           </div>
           <label class="consent-row">
             <input type="checkbox" ${state.signupConsent ? "checked" : ""} data-su-consent data-proto-id="signup-consent" />
             <span>${P.escapeHtml(P.consentTextFor(b))}</span>
           </label>
           <p class="auth-sub" data-proto-id="signup-legal-links">
-            <a href="index.html#view=terms&amp;brand=${b.id}" data-spec-href="/terms#sms">Text messaging terms</a>,
+            <a href="index.html#view=terms&amp;brand=${b.id}&amp;section=sms" data-spec-href="/terms#sms">Text messaging terms</a>,
             <a href="index.html#view=terms&amp;brand=${b.id}" data-spec-href="/terms">terms</a> and
             <a href="index.html#view=privacy&amp;brand=${b.id}" data-spec-href="/privacy">privacy policy</a>.
           </p>
           ${state.signupErr ? `<p class="field-error" data-proto-id="signup-general-error">${P.escapeHtml(state.signupErr)}</p>` : ""}
-          ${state.recordedAgeFloor !== null ? `<p class="auth-sub" data-proto-id="signup-age-floor-note">Server recorded numeric age refusal floor (age ${state.recordedAgeFloor}); birth date was cleared.</p>` : ""}
           <div class="auth-actions">
             <button type="button" class="btn btn-primary btn-lg" data-su-submit data-proto-id="signup-submit-btn">Finish signup</button>
-            <button type="button" class="btn btn-outline btn-md" data-su-back data-proto-id="signup-back-btn">Back to connection</button>
+            <button type="button" class="btn btn-outline btn-md" data-su-back data-proto-id="signup-back-btn">${state.signupOnGrant ? "Cancel" : "Back to connection"}</button>
           </div>
         </div>`;
+      }
+
+      function lanesHref() {
+        const floor = state.ageFloors.get(P.phoneDigits(state.phone));
+        const fixture = floor < P.adultAge ? "friends-only" : "member";
+        return `join.html#view=lanes&amp;brand=${state.brand.id}&amp;fixture=${fixture}`;
       }
 
       function renderSignupCompleteView() {
         // packages/mcp/src/pages.ts:151-172 signupCompletePage
         return `<div class="stack-md" data-proto-id="auth-signup-complete">
           <p style="margin:0;font-size:0.9375rem;line-height:1.5">Go back to your assistant and continue. You don't need to reconnect.</p>
-          <p class="auth-sub"><a href="join.html#view=lanes&amp;brand=${state.brand.id}" data-proto-id="signup-complete-lanes-link">Manage your lanes</a></p>
+          <p class="auth-sub"><a href="${lanesHref()}" data-proto-id="signup-complete-lanes-link">Manage your lanes</a></p>
         </div>`;
       }
 
@@ -399,7 +454,7 @@
             <div class="card card-compact">
               <p class="auth-sub" style="margin:0">No assistants are connected right now.</p>
             </div>
-            <div><a class="btn btn-outline btn-md" href="join.html#view=lanes&amp;brand=${state.brand.id}">Manage your lanes</a></div>
+            <div><a class="btn btn-outline btn-md" href="${lanesHref()}">Manage your lanes</a></div>
           </div>`;
         }
 
@@ -411,7 +466,7 @@
             const name = g.client
               ? `<strong>${P.escapeHtml(displayLabel)}</strong> <span class="muted">(as it calls itself)</span>`
               : `<strong>${P.escapeHtml(displayLabel)}</strong>`;
-            const confirming = state.confirmRemoveId === g.id;
+            const confirming = state.confirmation?.id === g.id;
             return `<div class="grant-card" data-proto-id="grant-card-${g.id}">
               <div>
                 <div style="font-size:0.9375rem">${name}</div>
@@ -426,7 +481,7 @@
                 : `<div><button type="button" class="btn btn-outline btn-sm" data-ask-remove="${g.id}" data-proto-id="grant-remove-btn-${g.id}">Remove access</button></div>`}
             </div>`;
           }).join("")}
-          <div><a class="btn btn-outline btn-md" href="join.html#view=lanes&amp;brand=${state.brand.id}">Manage your lanes</a></div>
+          <div><a class="btn btn-outline btn-md" href="${lanesHref()}">Manage your lanes</a></div>
         </div>`;
       }
 
@@ -497,26 +552,31 @@
 
       function bindEvents(root) {
         root.querySelector("[data-auth-phone]")?.addEventListener("input", (e) => { state.phone = e.target.value; state.phoneErr = ""; });
+        root.querySelector("[data-auth-check]")?.addEventListener("click", () => {
+          state.check = "CheckSolved"; render(); dock.refresh();
+        });
         root.querySelector("[data-auth-send-code]")?.addEventListener("click", () => {
-          if (state.phone.replace(/\D/g, "").length < 10) { state.phoneErr = "Enter a valid US/Canada phone number."; render(); return; }
-          state.codeErr = "";
-          state.codeStatus = "";
+          if (state.check === "CheckWaiting") return;
+          if (!P.phoneDigits(state.phone)) { state.phoneErr = "Enter a valid US/Canada phone number."; render(); return; }
+          resetCredentials();
+          if (state.check === "CheckSolved") state.check = "CheckWaiting";
           state.view = "CodeView"; render(); dock.refresh();
         });
         root.querySelector("[data-auth-code]")?.addEventListener("input", (e) => { state.code = e.target.value; state.codeErr = ""; });
         root.querySelector("[data-auth-verify]")?.addEventListener("click", () => {
           if (!/^\d{4,10}$/.test(state.code.trim())) { state.codeErr = "That code did not work. Check the newest text and try again."; state.codeStatus = ""; render(); return; }
+          resetCredentials();
           state.view = "ConsentView"; render(); dock.refresh();
         });
         // AuthCodeView.tsx:41 — Resend sets muted role="status", NOT red codeErr!
         root.querySelector("[data-auth-resend]")?.addEventListener("click", () => {
-          state.codeErr = "";
+          resetCredentials();
           state.codeStatus = "We sent a new code.";
           render();
         });
-        root.querySelector("[data-auth-diff-phone]")?.addEventListener("click", () => { state.view = "PhoneView"; render(); dock.refresh(); });
+        root.querySelector("[data-auth-diff-phone]")?.addEventListener("click", () => { resetCredentials(); state.view = "PhoneView"; render(); dock.refresh(); });
         root.querySelectorAll("[data-auth-cancel], [data-deny-auth]").forEach((btn) => {
-          btn.addEventListener("click", () => { state.view = "DeclinedView"; render(); dock.refresh(); });
+          btn.addEventListener("click", () => { resetCredentials(); resetSignup(); state.view = "DeclinedView"; render(); dock.refresh(); });
         });
         root.querySelectorAll("[data-cloud-return]").forEach((btn) => {
           btn.addEventListener("click", () => {
@@ -530,7 +590,18 @@
             render(); dock.refresh();
           });
         });
-        root.querySelector("[data-allow-auth]")?.addEventListener("click", () => { state.view = "ApprovedView"; render(); dock.refresh(); });
+        root.querySelector("[data-allow-auth]")?.addEventListener("click", () => {
+          const client = state.unnamedClient ? "" : state.clientName;
+          const domain = state.brand.domain;
+          const date = P.signupClockDay();
+          state.grants = state.grants.filter((g) => g.appDomain !== domain || g.client !== client);
+          state.grants.unshift({
+            id: "approved-" + state.brand.id + (state.unnamedClient ? "-unnamed" : ""),
+            appDomain: domain, appLabel: state.brand.name, client, scopes: activeScopes(),
+            date: [date.year, date.month, date.day].map((n) => String(n).padStart(2, "0")).join("-"),
+          });
+          state.view = "ApprovedView"; render(); dock.refresh();
+        });
         root.querySelector("[data-open-signup]")?.addEventListener("click", () => {
           state.view = "SignupView";
           state.signupErr = "";
@@ -542,7 +613,6 @@
         root.querySelector("[data-su-bday]")?.addEventListener("change", (e) => {
           state.signupBirthday = e.target.value;
           state.signupBirthdateErr = "";
-          state.recordedAgeFloor = null;
           render();
         });
         root.querySelector("[data-su-city]")?.addEventListener("change", (e) => { state.signupCity = e.target.value; });
@@ -551,11 +621,14 @@
           cb.addEventListener("change", () => { state.signupLanes[cb.getAttribute("data-su-lane")] = cb.checked; });
         });
         root.querySelector("[data-su-consent]")?.addEventListener("change", (e) => { state.signupConsent = e.target.checked; });
-        root.querySelector("[data-su-back]")?.addEventListener("click", () => { state.view = "ConsentView"; render(); dock.refresh(); });
+        root.querySelector("[data-su-back]")?.addEventListener("click", () => {
+          resetSignup();
+          state.view = state.signupOnGrant ? "PageExpiredView" : "ConsentView";
+          render(); dock.refresh();
+        });
         root.querySelector("[data-su-submit]")?.addEventListener("click", () => {
           state.signupErr = "";
           state.signupBirthdateErr = "";
-          state.recordedAgeFloor = null;
 
           // Preserve birthday when only first name, city, or consent is missing!
           if (!state.signupFirstName.trim()) {
@@ -566,7 +639,7 @@
             state.signupErr = "Choose your home city.";
             render(); return;
           }
-          if (state.brand.joinMode === "InviteOnly" && !state.signupInvite.trim()) {
+          if (state.brand.access === "InviteOnly" && !state.signupInvite.trim()) {
             state.signupErr = "Enter your invitation link.";
             render(); return;
           }
@@ -580,29 +653,48 @@
             state.signupErr = "Check the text consent box to finish signup.";
             render(); return;
           }
-          // Server-sim submission: < 13 submits to server so the numeric age floor is recorded and birthday cleared
-          if (age < 13) {
-            state.recordedAgeFloor = age;
-            state.signupBirthdateErr = "You must be at least 13 years old to join.";
+          if (state.signupInvite.trim() && !validInvitation(state.signupInvite.trim())) {
+            state.signupErr = "Enter a valid invitation for this app.";
             state.signupBirthday = "";
+            state.signupInvite = "";
+            state.signupConsent = false;
+            state.signupDraftPrefilled = false;
             render(); return;
           }
+          const phone = P.phoneDigits(state.phone);
+          const effectiveAge = Math.min(age, state.ageFloors.get(phone) ?? age);
+          state.ageFloors.set(phone, effectiveAge);
+          if (effectiveAge < P.minJoinAge) {
+            state.signupBirthdateErr = "You must be at least 13 years old to join.";
+            state.signupBirthday = "";
+            state.signupInvite = "";
+            state.signupConsent = false;
+            state.signupDraftPrefilled = false;
+            render(); return;
+          }
+          resetSignup();
           state.signupAvailable = false;
-          state.signupConfirmedBanner = true;
-          state.view = "SignupCompleteView";
+          state.signupConfirmedBanner = !state.signupOnGrant;
+          state.view = state.signupOnGrant ? "SignupCompleteView" : "ConsentView";
           render(); dock.refresh();
         });
 
         root.querySelectorAll("[data-ask-remove]").forEach((btn) => {
-          btn.addEventListener("click", () => { state.confirmRemoveId = btn.getAttribute("data-ask-remove"); render(); });
+          btn.addEventListener("click", () => {
+            state.consentsNotice = "";
+            state.confirmation = { id: btn.getAttribute("data-ask-remove"), endsAt: performance.now() + 300_000 };
+            render();
+          });
         });
-        root.querySelector("[data-keep-access]")?.addEventListener("click", () => { state.confirmRemoveId = null; render(); });
+        root.querySelector("[data-keep-access]")?.addEventListener("click", () => { state.confirmation = null; render(); });
         root.querySelectorAll("[data-confirm-remove]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const id = btn.getAttribute("data-confirm-remove");
-            state.grants = state.grants.filter((g) => g.id !== id);
-            state.confirmRemoveId = null;
-            state.consentsNotice = "Access removed.";
+            if (state.confirmation?.id === id && performance.now() < state.confirmation.endsAt) {
+              state.grants = state.grants.filter((g) => g.id !== id);
+              state.consentsNotice = "Access removed.";
+            }
+            state.confirmation = null;
             render();
           });
         });
@@ -614,9 +706,7 @@
         pageId: "auth",
         initialTheme: "light",
         onBrandChange(b) {
-          state.brand = b;
-          state.signupLanes = defaultLaneMapForBrand(b);
-          state.includePhotosUse = b.id === "slop";
+          startRequest(b, state.view);
           render();
         },
         renderExtra() {
@@ -648,7 +738,10 @@
                 <button type="button" class="proto-pill${state.signupAvailable ? " active" : ""}" data-toggle-su>Finish signup 1st</button>
                 <button type="button" class="proto-pill${state.unnamedClient ? " active" : ""}" data-toggle-unnamed>Unnamed client</button>
                 <button type="button" class="proto-pill${state.includePhotosUse ? " active" : ""}" data-toggle-photos>photos:use (slop)</button>
-                <button type="button" class="proto-pill${!state.signupDraftPrefilled ? " active" : ""}" data-toggle-nodraft>No draft</button>
+                <button type="button" class="proto-pill${state.includeProfileRead ? " active" : ""}" data-toggle-read>profile:read</button>
+                <button type="button" class="proto-pill${state.signupOnGrant ? " active" : ""}" data-existing-grant>Finish on existing grant</button>
+                ${state.view === "SignupView" ? '<button type="button" class="proto-pill" data-sample-invitation>Use sample invitation</button>' : ""}
+                ${["CheckOff", "CheckWaiting", "CheckSolved"].map((check) => `<button type="button" class="proto-pill${state.check === check ? " active" : ""}" data-check="${check}">${check}</button>`).join("")}
                 <button type="button" class="proto-pill${Boolean(state.signupBirthdateErr) ? " active" : ""}" data-toggle-bday-err>birthdateError</button>
                 <button type="button" class="proto-pill${Boolean(state.signupErr) ? " active" : ""}" data-toggle-gen-err>General error</button>
               </div>
@@ -659,21 +752,44 @@
           panel.querySelectorAll("[data-view]").forEach((btn) => {
             btn.addEventListener("click", () => {
               const nextView = btn.getAttribute("data-view");
-              if (nextView && ALLOWED_VIEWS.has(nextView)) { state.view = nextView; render(); refresh(); }
+              if (nextView && ALLOWED_VIEWS.has(nextView)) { startRequest(state.brand, nextView); render(); refresh(); }
             });
           });
-          panel.querySelector("[data-toggle-su]")?.addEventListener("click", () => { state.signupAvailable = !state.signupAvailable; state.view = "ConsentView"; render(); refresh(); });
-          panel.querySelector("[data-toggle-unnamed]")?.addEventListener("click", () => { state.unnamedClient = !state.unnamedClient; state.view = "ConsentView"; render(); refresh(); });
+          panel.querySelectorAll("[data-check]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              startRequest(state.brand, "PhoneView");
+              state.check = btn.getAttribute("data-check");
+              render(); refresh();
+            });
+          });
+          panel.querySelector("[data-toggle-su]")?.addEventListener("click", () => {
+            const available = !state.signupAvailable;
+            startRequest(state.brand, "ConsentView");
+            state.signupAvailable = available;
+            render(); refresh();
+          });
+          panel.querySelector("[data-toggle-read]")?.addEventListener("click", () => { if (state.signupOnGrant) startRequest(state.brand, "ConsentView"); state.includeProfileRead = !state.includeProfileRead; state.view = "ConsentView"; render(); refresh(); });
+          panel.querySelector("[data-toggle-unnamed]")?.addEventListener("click", () => { if (state.signupOnGrant) startRequest(state.brand, "ConsentView"); state.unnamedClient = !state.unnamedClient; state.view = "ConsentView"; render(); refresh(); });
           panel.querySelector("[data-toggle-photos]")?.addEventListener("click", () => {
+            if (state.signupOnGrant || state.brand.id !== "slop") startRequest(P.setBrand("slop"), "ConsentView");
             state.includePhotosUse = !state.includePhotosUse;
-            if (state.includePhotosUse) state.brand = P.setBrand("slop");
             state.view = "ConsentView";
             render(); refresh();
           });
-          panel.querySelector("[data-toggle-nodraft]")?.addEventListener("click", () => {
-            state.signupDraftPrefilled = !state.signupDraftPrefilled;
-            state.signupFirstName = state.signupDraftPrefilled ? "Maya" : "";
-            state.view = "SignupView";
+          panel.querySelector("[data-existing-grant]")?.addEventListener("click", () => {
+            const onGrant = !state.signupOnGrant;
+            startRequest(state.brand, "SignupView");
+            state.signupOnGrant = onGrant;
+            if (onGrant) {
+              state.signupDraftPrefilled = true;
+              state.signupFirstName = "Maya";
+              state.signupCity = "nyc";
+            }
+            render(); refresh();
+          });
+          panel.querySelector("[data-sample-invitation]")?.addEventListener("click", () => {
+            state.signupInvite = invitationPrefix() + "A".repeat(43);
+            state.signupErr = "";
             render(); refresh();
           });
           panel.querySelector("[data-toggle-bday-err]")?.addEventListener("click", () => {

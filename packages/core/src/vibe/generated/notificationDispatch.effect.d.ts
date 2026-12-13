@@ -3,8 +3,8 @@ import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./notificationDispatch.ts";
 import type * as T from "./notificationDispatch.ts";
 import type * as adapter_runtime from "./_machine.ts";
-import { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState } from "./notificationDispatch.effect.vibe.pure.js";
-export { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState };
+import { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestAppAllowsItem, lawPausedAppRequiresARequest, lawInactiveAppCannotNotify, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, digestReceipt, lawDigestAcceptanceNeedsTime, lawUncertainDigestKeepsItsSlot, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState } from "./notificationDispatch.effect.vibe.pure.js";
+export { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestAppAllowsItem, lawPausedAppRequiresARequest, lawInactiveAppCannotNotify, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, digestReceipt, lawDigestAcceptanceNeedsTime, lawUncertainDigestKeepsItsSlot, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 /**
  * A Schema for each type of gen/notificationDispatch.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
@@ -14,16 +14,19 @@ import * as adapter_codec from "effect/Schema";
 export declare const Schemas: {
     DigestPhase: adapter_codec.Codec<T.DigestPhase, T.DigestPhase, never, never>;
     DigestFlow: adapter_codec.Codec<T.DigestFlow, T.DigestFlow, never, never>;
+    DigestReceipt: adapter_codec.Codec<T.DigestReceipt, T.DigestReceipt, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 export declare const StandardSchemas: {
     readonly DigestPhase: import("effect/StandardSchema").StandardSchemaV1<T.DigestPhase, T.DigestPhase> & adapter_codec.Codec<T.DigestPhase, T.DigestPhase, never, never>;
     readonly DigestFlow: import("effect/StandardSchema").StandardSchemaV1<T.DigestFlow, T.DigestFlow> & adapter_codec.Codec<T.DigestFlow, T.DigestFlow, never, never>;
+    readonly DigestReceipt: import("effect/StandardSchema").StandardSchemaV1<T.DigestReceipt, T.DigestReceipt> & adapter_codec.Codec<T.DigestReceipt, T.DigestReceipt, never, never>;
     readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 export declare const StandardJsonSchemas: {
     readonly DigestPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.DigestPhase, T.DigestPhase> & adapter_codec.Codec<T.DigestPhase, T.DigestPhase, never, never>;
     readonly DigestFlow: import("effect/StandardSchema").StandardJSONSchemaV1<T.DigestFlow, T.DigestFlow> & adapter_codec.Codec<T.DigestFlow, T.DigestFlow, never, never>;
+    readonly DigestReceipt: import("effect/StandardSchema").StandardJSONSchemaV1<T.DigestReceipt, T.DigestReceipt> & adapter_codec.Codec<T.DigestReceipt, T.DigestReceipt, never, never>;
     readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";

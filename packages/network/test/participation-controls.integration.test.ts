@@ -73,6 +73,21 @@ test.skipIf(!pgAvailable)("signed participation controls commit with the reply a
     expect((await member("friends")).prefs).toMatchObject({ categoriesOptIn: ["social"], quietHours: [22, 8], romanceOptIn: false });
     expect((await member("peon")).prefs).toEqual(peersBefore);
 
+    const teenPhone = "+12125550178";
+    const joined = await service!.accounts.join(APPS.peon, { e164: teenPhone, personId: null }, {
+      firstName: "Sam", age: 16, consent: { sms: true, wording: APPS.peon.consent.text },
+    });
+    if (!joined.ok) throw new Error("Could not create the solo Peon member");
+    const workPrefs = async () => (await sql`select prefs from network.members where app_id='peon' and id=${joined.membership.memberId}`)[0]!.prefs.categoriesOptIn;
+    expect.soft(await workPrefs()).not.toContain("professional");
+    expect(await (await send(turn("peon", "Turn off work suggestions", teenPhone))).json())
+      .toMatchObject({ replies: ["Work suggestions are off for this app."] });
+    expect.soft(await (await send(turn("peon", "Turn on work suggestions", teenPhone))).json())
+      .toMatchObject({ replies: ["Work suggestions are unavailable for this membership."] });
+    expect.soft(await workPrefs()).not.toContain("professional");
+    expect(await (await say("peon", "Turn off work suggestions")).json()).toMatchObject({ replies: ["Work suggestions are off for this app."] });
+    expect(await (await say("peon", "Turn on work suggestions")).json()).toMatchObject({ replies: ["Work suggestions are on for this app."] });
+
     expect(await (await say("friends", "Pause matching")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is paused")] });
     await service!.close();
     await start();
@@ -92,13 +107,16 @@ test.skipIf(!pgAvailable)("signed participation controls commit with the reply a
     expect(await (await say("friends", "no texts before 7am plz")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours are 23:00 to 07:00 local time for this app."] });
     expect(await (await say("friends", "don't message me after 10pm ty")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours are 22:00 to 07:00 local time for this app."] });
     expect((await member("friends")).prefs.quietHours).toEqual([22, 7]);
-    expect(await (await say("friends", "stop receiving texts tonight thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours apply every night. Send whole local hours, like ‘quiet hours 10 pm to 8 am’, to set them."] });
-    expect(await (await say("friends", "tonight stop receiving texts plz")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours apply every night. Send whole local hours, like ‘quiet hours 10 pm to 8 am’, to set them."] });
-    expect(await (await say("friends", "stop receiving texts after 11 thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’."] });
-    expect(await (await say("friends", "stop receiving texts before 7 ty")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’."] });
+    expect(await (await say("friends", "stop receiving texts tonight thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours apply every night. Send whole local hours or half hours, like ‘quiet hours 10:30 pm to 8 am’, to set them."] });
+    expect(await (await say("friends", "tonight stop receiving texts plz")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours apply every night. Send whole local hours or half hours, like ‘quiet hours 10:30 pm to 8 am’, to set them."] });
+    expect(await (await say("friends", "stop receiving texts after 11 thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours or half hours, like ‘quiet hours 10:30 pm to 8 am’ or ‘quiet hours 22:30 to 08:00’."] });
+    expect(await (await say("friends", "stop receiving texts before 7 ty")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours or half hours, like ‘quiet hours 10:30 pm to 8 am’ or ‘quiet hours 22:30 to 08:00’."] });
     expect((await member("friends")).prefs.quietHours).toEqual([22, 7]);
     // A final mark before a closing thanks still turns quiet hours off.
     expect(await (await say("friends", "Quiet hours off. Thanks!")).json()).toMatchObject({ replies: ["Quiet hours are off for this app."] });
+    expect(await (await say("friends", "quiet hours 10:30 pm to 8 am")).json()).toMatchObject({ replies: ["Quiet hours are 22:30 to 08:00 local time for this app."] });
+    expect((await member("friends")).prefs.quietHours).toEqual([22.5, 8]);
+    expect(await (await say("friends", "Quiet hours off")).json()).toMatchObject({ replies: ["Quiet hours are off for this app."] });
     expect((await member("friends")).prefs.quietHours).toEqual([0, 0]);
     expect((await say("friends", "STOP")).status).toBe(200);
     expect((await send(quiet)).status).toBe(409);
@@ -158,6 +176,15 @@ test.skipIf(!pgAvailable)("a pause text naming a weekday stores a paused window 
       participation_state: "normal",
       participation_window: { state: "paused", until: "2026-11-20T05:00:00.000Z" },
     });
+    for (const text of ["Pause for 0 days", "Take a break for eight months", "Pause for 100 days", "Pause for -1 day"]) {
+      expect.soft(await (await send(text)).json()).toMatchObject({
+        reason: "participation_controls", replies: [expect.stringContaining("How long")],
+      });
+      expect.soft(await member()).toMatchObject({
+        participation_state: "normal",
+        participation_window: { state: "paused", until: "2026-11-20T05:00:00.000Z" },
+      });
+    }
   } finally {
     await service?.close();
     await sql.close();

@@ -4,6 +4,12 @@
 
 The `@thenetwork/marketing` app coordinates five subscription-connected brand agents, local MacBook-attached Android and iPhone devices, paid credit-card adapters, and automated NYC human street-team and creator hiring. Every transition enforces adult-only hiring, per-task/daily/monthly spend caps, `slop.cash` disablement and OSS-only rail fencing, proof verification with creator likeness releases before payout, anti-fraud bonus caps, Tier 3/4 billing and lockdown gates, agent turn quotas and session health, device battery/thermal/takeover/lease envelopes, and the global STOP fence.
 
+A paid event requires a successful provider receipt that matches the authorized claim. A missing or pending receipt does not establish settlement. The shell checks the provider response against the original correlation, destination, currency and value. For Tremendous it requires one corresponding reward in an executed order on dispatch and on recovery. The model represents unresolved payment with the prior unpaid task. The service keeps the reservation while it waits for a final receipt.
+
+Each task represents one proof under consideration. Work evidence means a recorded completed shift or verified signup. A manual approval supplies no missing facts. Rejection blocks the current proof until a new submission. The service checks the submission against the worker on the locked task and retains independent submissions separately.
+
+A venue can receive a callback before or after the operator generates the contract. The draft stays unsigned. Only explicit consent plus a fresh code bound to that phone and those exact terms can accept it. A change to a draft's phone clears the draft and its callback verification. An accepted agreement is immutable.
+
 ### Enforce all campaign safety invariants across tasks, anti-fraud bonuses, agents, devices, and contacts
 
 The [marketing policy](../marketingPolicy.md) and [marketing device safety](../marketingDevice.md) specs provide the generated TypeScript decisions (`packages/core/src/generated/marketingPolicy.ts` and `packages/core/src/generated/marketingDevice.ts`). This whole-flow model checks state transitions, budget release on cancellation, daily spend/quota rollover, telemetry drift and human-takeover challenges between device lease acquisition and execution, anti-fraud caps, and reachability of both happy paths and blocked safety edges.
@@ -98,9 +104,10 @@ module marketing_campaign {
     rail: str,
     hasMediaUrl: bool,
     hasFtcDisclosure: bool,
-    hasShiftOrScanEvidence: bool,
+    hasShiftOrSignupEvidence: bool,
     hasLikenessRelease: bool,
     proofVerified: bool,
+    proofRejected: bool,
   }
 
   type AgentState = {
@@ -150,6 +157,7 @@ module marketing_campaign {
   }
 
   type PaidEvent = {
+    receiptMatches: bool,
     taskId: str,
     tier: int,
     worker: str,
@@ -160,7 +168,7 @@ module marketing_campaign {
     proofVerified: bool,
     hasMediaUrl: bool,
     hasFtcDisclosure: bool,
-    hasShiftOrScanEvidence: bool,
+    hasShiftOrSignupEvidence: bool,
     hasLikenessRelease: bool,
   }
 
@@ -250,7 +258,7 @@ module marketing_campaign {
   type BdDealState = {
     stage: str,
     dtmfVerified: bool,
-    contractSigned: bool,
+    terms: str,
   }
 
   type BdLiveEvent = {
@@ -352,9 +360,10 @@ module marketing_campaign {
     rail: "",
     hasMediaUrl: false,
     hasFtcDisclosure: false,
-    hasShiftOrScanEvidence: false,
+    hasShiftOrSignupEvidence: false,
     hasLikenessRelease: false,
     proofVerified: false,
+    proofRejected: false,
   }
 
   // ---------------------------------------------------------------- pure core decisions
@@ -368,10 +377,10 @@ module marketing_campaign {
   pure def proofComplete(
     hasMediaUrl: bool,
     hasFtcDisclosure: bool,
-    hasShiftOrScanEvidence: bool,
+    hasShiftOrSignupEvidence: bool,
     hasLikenessRelease: bool
   ): bool =
-    hasMediaUrl and hasFtcDisclosure and hasShiftOrScanEvidence and hasLikenessRelease
+    hasMediaUrl and hasFtcDisclosure and hasShiftOrSignupEvidence and hasLikenessRelease
 
   pure def taskCommittedCents(t: Task): int =
     if (t.status == "authorized" or t.status == "hired" or t.status == "paid") t.amountCents else 0
@@ -549,7 +558,7 @@ module marketing_campaign {
       bdDeals: BD_DEALS.mapBy(_ => {
         stage: "negotiating",
         dtmfVerified: false,
-        contractSigned: false,
+        terms: "missing",
       }),
       nextSeq: 1,
       hiredEvents: Set(),
@@ -669,7 +678,7 @@ module marketing_campaign {
     }
   }
 
-  action submitProof(tid: str, mediaOk: bool, ftcOk: bool, shiftOk: bool, releaseOk: bool): bool = {
+  action recordProof(tid: str, mediaOk: bool, ftcOk: bool, shiftOk: bool, releaseOk: bool, automatic: bool): bool = {
     val t = s.tasks.get(tid)
     val verified = proofComplete(mediaOk, ftcOk, shiftOk, releaseOk)
     all {
@@ -681,10 +690,28 @@ module marketing_campaign {
           ...t,
           hasMediaUrl: mediaOk,
           hasFtcDisclosure: ftcOk,
-          hasShiftOrScanEvidence: shiftOk,
+          hasShiftOrSignupEvidence: shiftOk,
           hasLikenessRelease: releaseOk,
-          proofVerified: verified,
+          proofVerified: automatic and verified,
+          proofRejected: automatic and not(verified),
         }),
+      },
+    }
+  }
+
+  action submitProof(tid: str, mediaOk: bool, ftcOk: bool, shiftOk: bool, releaseOk: bool): bool =
+    recordProof(tid, mediaOk, ftcOk, shiftOk, releaseOk, true)
+
+  action reviewProof(tid: str, approve: bool): bool = {
+    val t = s.tasks.get(tid)
+    val verified = approve and not(t.proofRejected) and
+      proofComplete(t.hasMediaUrl, t.hasFtcDisclosure, t.hasShiftOrSignupEvidence, t.hasLikenessRelease)
+    all {
+      t.status == "hired",
+      t.tier == 4,
+      s' = {
+        ...s,
+        tasks: s.tasks.set(tid, { ...t, proofVerified: verified, proofRejected: not(verified) }),
       },
     }
   }
@@ -702,7 +729,7 @@ module marketing_campaign {
     }
   }
 
-  action payTask(tid: str, rail: str): bool = {
+  action payTask(tid: str, rail: str, receiptMatches: bool): bool = {
     val t = s.tasks.get(tid)
     all {
       t.status == "authorized" or t.status == "hired",
@@ -712,10 +739,11 @@ module marketing_campaign {
         s' = { ...s, blockedBillingGate: s.blockedBillingGate + 1 }
       else if (not(railAllowed(rail, s.slopCashEnabled)))
         s' = { ...s, blockedSlopCash: s.blockedSlopCash + 1 }
-      else if (t.tier == 4 and not(t.proofVerified and proofComplete(t.hasMediaUrl, t.hasFtcDisclosure, t.hasShiftOrScanEvidence, t.hasLikenessRelease)))
+      else if (t.tier == 4 and not(t.proofVerified and proofComplete(t.hasMediaUrl, t.hasFtcDisclosure, t.hasShiftOrSignupEvidence, t.hasLikenessRelease)))
         s' = { ...s, blockedProof: s.blockedProof + 1 }
       else if (not(t.amountCents > 0 and t.amountCents <= MAX_TASK_PAYOUT_CENTS and totalSpendCents(s.tasks) <= MAX_MONTHLY_BUDGET_CENTS))
         s' = { ...s, blockedBudget: s.blockedBudget + 1 }
+      else if (not(receiptMatches)) s' = s
       else
         val paidTask = { ...t, status: "paid", rail: rail }
         val nextTasks = s.tasks.set(tid, paidTask)
@@ -723,6 +751,7 @@ module marketing_campaign {
           ...s,
           tasks: nextTasks,
           paidEvents: s.paidEvents.union(Set({
+            receiptMatches: receiptMatches,
             taskId: tid,
             tier: t.tier,
             worker: t.worker,
@@ -733,7 +762,7 @@ module marketing_campaign {
             proofVerified: t.proofVerified,
             hasMediaUrl: t.hasMediaUrl,
             hasFtcDisclosure: t.hasFtcDisclosure,
-            hasShiftOrScanEvidence: t.hasShiftOrScanEvidence,
+            hasShiftOrSignupEvidence: t.hasShiftOrSignupEvidence,
             hasLikenessRelease: t.hasLikenessRelease,
           })),
         },
@@ -1058,11 +1087,27 @@ module marketing_campaign {
     }
   }
 
-  action updateBdVerification(deal: str, dtmfOk: bool, contractOk: bool): bool = {
+  action prepareBdDeal(deal: str, operation: str): bool = {
     val d = s.bdDeals.get(deal)
     all {
       d.stage == "negotiating",
-      s' = { ...s, bdDeals: s.bdDeals.set(deal, { ...d, dtmfVerified: dtmfOk, contractSigned: contractOk }) },
+      d.terms != "accepted",
+      Set("verifyCurrentPhone", "replacePhone", "draft").contains(operation),
+      s' = { ...s, bdDeals: s.bdDeals.set(deal,
+        if (operation == "verifyCurrentPhone") { ...d, dtmfVerified: true }
+        else if (operation == "replacePhone") { ...d, dtmfVerified: false, terms: "missing" }
+        else { ...d, terms: "draft" }) },
+    }
+  }
+
+  action confirmBdTerms(deal: str, consent: bool, freshCode: bool, matchesTerms: bool): bool = {
+    val d = s.bdDeals.get(deal)
+    all {
+      d.stage == "negotiating",
+      d.terms == "draft",
+      if (d.dtmfVerified and consent and freshCode and matchesTerms)
+        s' = { ...s, bdDeals: s.bdDeals.set(deal, { ...d, terms: "accepted" }) }
+      else s' = s,
     }
   }
 
@@ -1070,7 +1115,7 @@ module marketing_campaign {
     val d = s.bdDeals.get(deal)
     all {
       d.stage == "negotiating",
-      if (not(d.dtmfVerified and d.contractSigned))
+      if (not(d.dtmfVerified and d.terms == "accepted"))
         s' = { ...s, blockedBdDtmf: s.blockedBdDtmf + 1 }
       else
         s' = {
@@ -1081,7 +1126,7 @@ module marketing_campaign {
             seq: s.nextSeq,
             deal: deal,
             dtmfVerified: d.dtmfVerified,
-            contractSigned: d.contractSigned,
+            contractSigned: d.terms == "accepted",
           })),
         },
     }
@@ -1140,6 +1185,20 @@ module marketing_campaign {
 
   // ---------------------------------------------------------------- nondeterministic step
   action step = any {
+    {
+      nondet tid = TASKS.filter(id => s.tasks.get(id).status == "hired").oneOf()
+      val task = s.tasks.get(tid)
+      if (task.proofVerified) payTask(tid, task.rail, true)
+      else submitProof(tid, true, true, true, true)
+    },
+    {
+      nondet deal = BD_DEALS.filter(id => s.bdDeals.get(id).stage == "negotiating").oneOf()
+      val d = s.bdDeals.get(deal)
+      if (not(d.dtmfVerified)) prepareBdDeal(deal, "verifyCurrentPhone")
+      else if (d.terms == "missing") prepareBdDeal(deal, "draft")
+      else if (d.terms == "draft") confirmBdTerms(deal, true, true, true)
+      else activateBdDeal(deal)
+    },
     { nondet armed = Set(true, false).oneOf() setBillingArmed(armed) },
     { nondet dial = RISK_DIALS.oneOf() setRiskDial(dial) },
     {
@@ -1165,12 +1224,19 @@ module marketing_campaign {
       nondet ftcOk = Set(true, false).oneOf()
       nondet shiftOk = Set(true, false).oneOf()
       nondet releaseOk = Set(true, false).oneOf()
-      submitProof(tid, mediaOk, ftcOk, shiftOk, releaseOk)
+      nondet automatic = Set(true, false).oneOf()
+      recordProof(tid, mediaOk, ftcOk, shiftOk, releaseOk, automatic)
+    },
+    {
+      nondet tid = TASKS.filter(id => s.tasks.get(id).status == "hired").oneOf()
+      nondet approve = Set(true, false).oneOf()
+      reviewProof(tid, approve)
     },
     {
       nondet tid = TASKS.filter(id => s.tasks.get(id).status == "authorized" or s.tasks.get(id).status == "hired").oneOf()
       nondet rail = RAILS.oneOf()
-      payTask(tid, rail)
+      nondet receiptMatches = Set(true, false).oneOf()
+      payTask(tid, rail, receiptMatches)
     },
     {
       nondet tid = TASKS.filter(id => s.tasks.get(id).status == "authorized" or s.tasks.get(id).status == "hired").oneOf()
@@ -1280,9 +1346,15 @@ module marketing_campaign {
     },
     {
       nondet deal = BD_DEALS.filter(id => s.bdDeals.get(id).stage == "negotiating").oneOf()
-      nondet dtmfOk = Set(true, false).oneOf()
-      nondet contractOk = Set(true, false).oneOf()
-      updateBdVerification(deal, dtmfOk, contractOk)
+      nondet operation = Set("verifyCurrentPhone", "replacePhone", "draft").oneOf()
+      prepareBdDeal(deal, operation)
+    },
+    {
+      nondet deal = BD_DEALS.filter(id => s.bdDeals.get(id).terms == "draft").oneOf()
+      nondet consent = Set(true, false).oneOf()
+      nondet freshCode = Set(true, false).oneOf()
+      nondet matchesTerms = Set(true, false).oneOf()
+      confirmBdTerms(deal, consent, freshCode, matchesTerms)
     },
     {
       nondet deal = BD_DEALS.filter(id => s.bdDeals.get(id).stage == "negotiating").oneOf()
@@ -1330,13 +1402,19 @@ module marketing_campaign {
   }
 
   val inv_proof_required_before_payout = and {
+    s.paidEvents.forall(e => e.receiptMatches),
+    TASKS.forall(tid => {
+      val t = s.tasks.get(tid)
+      t.proofVerified implies (not(t.proofRejected) and
+        proofComplete(t.hasMediaUrl, t.hasFtcDisclosure, t.hasShiftOrSignupEvidence, t.hasLikenessRelease))
+    }),
     TASKS.forall(tid => {
       val t = s.tasks.get(tid)
       (t.tier == 4 and t.status == "paid") implies
-        (t.proofVerified and proofComplete(t.hasMediaUrl, t.hasFtcDisclosure, t.hasShiftOrScanEvidence, t.hasLikenessRelease))
+        (t.proofVerified and proofComplete(t.hasMediaUrl, t.hasFtcDisclosure, t.hasShiftOrSignupEvidence, t.hasLikenessRelease))
     }),
     s.paidEvents.forall(e =>
-      e.tier == 4 implies (e.proofVerified and e.hasMediaUrl and e.hasFtcDisclosure and e.hasShiftOrScanEvidence and e.hasLikenessRelease)
+      e.tier == 4 implies (e.proofVerified and e.hasMediaUrl and e.hasFtcDisclosure and e.hasShiftOrSignupEvidence and e.hasLikenessRelease)
     ),
   }
 
@@ -1433,7 +1511,7 @@ module marketing_campaign {
   val inv_bd_dtmf_required_before_live = and {
     BD_DEALS.forall(deal => {
       val d = s.bdDeals.get(deal)
-      (d.stage == "live") implies (d.dtmfVerified and d.contractSigned)
+      (d.stage == "live") implies (d.dtmfVerified and d.terms == "accepted")
     }),
     s.bdLiveEvents.forall(e => e.dtmfVerified and e.contractSigned),
   }
@@ -1535,7 +1613,7 @@ module marketing_campaign {
       .then(setBillingArmed(true))
       .then(hireHumanTask("t1", "adult_a", 150, "fiat_stripe"))
       .then(submitProof("t1", true, true, true, true))
-      .then(payTask("t1", "fiat_stripe"))
+      .then(payTask("t1", "fiat_stripe", true))
       .then(all {
         assert(s.tasks.get("t1").status == "paid"),
         assert(s.tasks.get("t1").proofVerified),
@@ -1544,6 +1622,7 @@ module marketing_campaign {
         assert(safety),
         s' = s,
       })
+      .expect(not(witness_human_paid_with_proof))
 
   run underageApplicantBlockedTest =
     init
@@ -1568,11 +1647,11 @@ module marketing_campaign {
     init
       .then(setBillingArmed(true))
       .then(hireHumanTask("t1", "adult_a", 100, "fiat_stripe"))
-      .then(payTask("t1", "fiat_stripe"))
+      .then(payTask("t1", "fiat_stripe", true))
       .then(submitProof("t1", true, false, true, true))
-      .then(payTask("t1", "fiat_stripe"))
+      .then(payTask("t1", "fiat_stripe", true))
       .then(submitProof("t1", true, true, true, false))
-      .then(payTask("t1", "fiat_stripe"))
+      .then(payTask("t1", "fiat_stripe", true))
       .then(all {
         assert(s.tasks.get("t1").status == "hired"),
         assert(not(s.tasks.get("t1").proofVerified)),
@@ -1582,7 +1661,34 @@ module marketing_campaign {
         s' = s,
       })
       .then(submitProof("t1", true, true, true, true))
-      .then(payTask("t1", "fiat_stripe"))
+      .then(payTask("t1", "fiat_stripe", true))
+      .then(all {
+        assert(s.tasks.get("t1").status == "paid"),
+        assert(safety),
+        s' = s,
+      })
+
+  run recordedProofReviewTest =
+    init
+      .then(setBillingArmed(true))
+      .then(hireHumanTask("t1", "adult_a", 100, "fiat_stripe"))
+      .then(recordProof("t1", true, true, false, true, false))
+      .then(reviewProof("t1", true))
+      .then(payTask("t1", "fiat_stripe", true))
+      .then(recordProof("t1", true, true, true, true, false))
+      .then(reviewProof("t1", false))
+      .then(reviewProof("t1", true))
+      .then(payTask("t1", "fiat_stripe", true))
+      .then(all {
+        assert(s.tasks.get("t1").proofRejected),
+        assert(s.blockedProof == 2),
+        assert(s.paidEvents.size() == 0),
+        assert(safety),
+        s' = s,
+      })
+      .then(recordProof("t1", true, true, true, true, false))
+      .then(reviewProof("t1", true))
+      .then(payTask("t1", "fiat_stripe", true))
       .then(all {
         assert(s.tasks.get("t1").status == "paid"),
         assert(safety),
@@ -1620,7 +1726,7 @@ module marketing_campaign {
       .then(hireHumanTask("t1", "adult_a", 100, "slop_cash"))
       .then(hireHumanTask("t1", "adult_a", 100, "fiat_stripe"))
       .then(submitProof("t1", true, true, true, true))
-      .then(payTask("t1", "slop_cash"))
+      .then(payTask("t1", "slop_cash", true))
       .then(all {
         assert(s.tasks.get("t1").status == "hired"),
         assert(s.blockedSlopCash == 2),
@@ -1628,7 +1734,14 @@ module marketing_campaign {
         assert(safety),
         s' = s,
       })
-      .then(payTask("t1", "fiat_tremendous"))
+      .then(payTask("t1", "fiat_tremendous", false))
+      .then(all {
+        assert(s.tasks.get("t1").status == "hired"),
+        assert(s.paidEvents.size() == 0),
+        assert(safety),
+        s' = s,
+      })
+      .then(payTask("t1", "fiat_tremendous", true))
       .then(all {
         assert(s.tasks.get("t1").status == "paid"),
         assert(s.tasks.get("t1").rail == "fiat_tremendous"),
@@ -1830,18 +1943,28 @@ module marketing_campaign {
       .then(reviewVideoAsset("v1", true, true))
       .then(publishVideoAsset("v1"))
       .then(activateBdDeal("bd1"))
-      .then(updateBdVerification("bd1", true, false))
+      .then(prepareBdDeal("bd1", "verifyCurrentPhone"))
+      .then(prepareBdDeal("bd1", "draft"))
       .then(activateBdDeal("bd1"))
-      .then(updateBdVerification("bd1", true, true))
+      .then(confirmBdTerms("bd1", false, true, true))
+      .then(confirmBdTerms("bd1", true, false, true))
+      .then(confirmBdTerms("bd1", true, true, false))
+      .then(prepareBdDeal("bd1", "replacePhone"))
+      .then(prepareBdDeal("bd1", "draft"))
+      .then(confirmBdTerms("bd1", true, true, true))
+      .then(activateBdDeal("bd1"))
+      .then(prepareBdDeal("bd1", "verifyCurrentPhone"))
+      .then(confirmBdTerms("bd1", true, true, true))
       .then(activateBdDeal("bd1"))
       .then(all {
         assert(s.blockedVideoQa == 2),
         assert(s.videoPublishes.size() == 1),
-        assert(s.blockedBdDtmf == 2),
+        assert(s.blockedBdDtmf == 3),
         assert(s.bdLiveEvents.size() == 1),
         assert(safety),
         s' = s,
       })
+      .expect(not(witness_bd_live_verified))
 
   run stopRateCeilingEqualityTest =
     init

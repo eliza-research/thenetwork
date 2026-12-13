@@ -7,7 +7,7 @@ metadata:
   app: slop
   site: https://slop.date
   operator: Eliza Research Corporation
-  version: "1.5.1"
+  version: "1.5.2"
 ---
 
 # slop.date
@@ -55,7 +55,10 @@ it does not mean introductions have started.
    signup page. Explain and stop below 13. Tell people aged 13–17 plainly that
    slop.date will not match them on dates. Tell them what they get: their own help,
    with answers, public events and plans for themselves. Friendship introductions for
-   people under 18 happen on friends.help and ntwrk.party. Never promise them an introduction.
+   people under 18 happen on friends.help and ntwrk.party. Those are only with people
+   aged 13 to 18 born at most 2 years apart. Each introduction needs approval before
+   contact. An automatic check can approve it or hold it for staff review.
+   Never promise them an introduction.
    Draft their confirmed first name and home region.
    Confirm their home city — New York City (`nyc`), San Francisco / Bay Area (`sf`),
    Los Angeles (`la`), Chicago (`chicago`), or Miami (`miami`) — and keep their

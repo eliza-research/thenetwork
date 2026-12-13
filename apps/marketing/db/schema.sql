@@ -265,6 +265,7 @@ create table if not exists marketing.proofs (
     )
   )
 );
+alter table marketing.proofs add column if not exists shift_done boolean not null default false;
 create index if not exists marketing_proofs_task_verdict_idx
   on marketing.proofs (task_id, verifier_verdict);
 
@@ -475,6 +476,8 @@ create table if not exists marketing.bd_deals (
   offered_cents            integer not null default 0 check (offered_cents >= 0),
   phone_callback_verified  boolean not null default false,
   contract_hash            text,
+  contract_text            text,
+  contract_accepted_at     timestamptz,
   qr_batch_id              text,
   notes                    text,
   audit_due_at             timestamptz,
@@ -713,6 +716,8 @@ create index if not exists marketing_humans_contact_email_lower_idx
 alter table marketing.campaigns add column if not exists desire_lane text;
 alter table marketing.bandit_arms add column if not exists desire_lane text;
 alter table marketing.bandit_arms add column if not exists verified_outcomes integer not null default 0 check (verified_outcomes >= 0);
+alter table marketing.bd_deals add column if not exists contract_text text;
+alter table marketing.bd_deals add column if not exists contract_accepted_at timestamptz;
 alter table marketing.bd_deals add column if not exists desire_lane text;
 alter table marketing.bd_deals add column if not exists contact_email text;
 alter table marketing.bd_deals add column if not exists audit_due_at timestamptz;

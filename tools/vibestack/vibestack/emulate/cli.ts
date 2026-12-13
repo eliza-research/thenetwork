@@ -324,7 +324,8 @@ async function runVerifySubcommand(
     } else {
       const contractHash = computeContractHash(resolvedRoot, files);
       const newEndpoints = runs.map((r) => `${r.method} ${r.requestPath.split("?")[0]}`);
-      const endpoints = [...new Set([...(existing?.verifiedEndpoints ?? []), ...newEndpoints])].sort();
+      const previous = existing?.status === "verified" && existing.contractHash === contractHash ? existing.verifiedEndpoints : undefined;
+      const endpoints = [...new Set([...(previous ?? []), ...newEndpoints])].sort();
       const defaultCapturesDir = path
         .relative(resolvedRoot, isDir ? captureAbs : path.dirname(captureAbs))
         .split(path.sep)

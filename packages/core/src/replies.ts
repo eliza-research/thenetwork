@@ -627,7 +627,7 @@ const SENT_SET = "(?:these|those|them|this|that)";
 const SENT_MESSAGE = ` (?:(?:${SEND_QUANTITY} (?:of ${SENT_SET}|${MSGS})|${MSGS})\\b|anything\\b(?!(?: (?!else\\b|further\\b|anymore\\b|again\\b|ever\\b))\\w))`;
 const STOP_RECEIVING = `(?:stop|quit|cease) (?:receiving|getting) (?:(?:these|the|your|any|any more|all) )?${MSGS}`;
 const RECEIVING_REQUEST = `(?:(?:(?:i|we) (?:want|need) to|(?:i|we)(?:'d| would) like to) )?${STOP_RECEIVING}`;
-const LIKELY_EN = new RegExp(`\\b(?:(?:stop|quit|cease) (?:texting|messaging|sending|contacting|writing|bothering)|${STOP_RECEIVING}|don't (?:text|message|contact)|${DONT_SEND_ME}|do not (?:text|message|contact|send)|no more (?:texts|messages|msgs)|take me off|remove me|unsubscribe me|leave me alone|opt (?:me )?out|i want out|(?:delete|remove|erase) (?:my|this) (?:number|account)|lose (?:my|this) number|wrong number|stop (?:it|this|pls|please)|please stop|pls stop|stop already)\\b`);
+const LIKELY_EN = new RegExp(`\\b(?:(?:stop|quit|cease) (?:texting|messaging|sending|contacting|emailing|writing|bothering)|${STOP_RECEIVING}|don't (?:text|message|contact)|${DONT_SEND_ME}|do not (?:text|message|contact|send)|no more (?:texts|messages|msgs)|take me off|remove me|unsubscribe me|leave me alone|opt (?:me )?out|i want out|(?:delete|remove|erase) (?:my|this) (?:number|account)|lose (?:my|this) number|wrong number|stop (?:it|this|pls|please)|please stop|pls stop|stop already)\\b`);
 const TEXT_REFUSAL = new RegExp(`^(?:please |pls )?i (?:don't|do not|dont|no longer) want (?:to (?:get|receive) )?(?:(these|your|any more|anymore|any|more|the|those) )?${MSGS}(?: (anymore|any more))?(?: (?:please|pls|thanks|thank you))?$`);
 
 function readsTextRefusal(clause: string): boolean {
@@ -635,11 +635,36 @@ function readsTextRefusal(clause: string): boolean {
   return match !== null && textRefusalStops(match[1] !== undefined, match[2] !== undefined);
 }
 
-const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
+const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|emailing|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
 const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:[ap] ?m)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d|(?:12\\s+)?(?:midnight|noon))";
 const BARE_STOP_REMAINDER = /\b(?:stop|unsubscribe)\b(?!\s+(?:by|at|in|over|for)\b)/;
 
-function clauseRefusalStops(clause: string, refuses: (value: string) => boolean, boundedText?: string): boolean {
+export function singleEmailMailbox(address: unknown): string | undefined {
+  if (typeof address !== "string") return;
+  const match = /^(?:[^<>,;@\r\n]*<([^<>\s,;@]+@[^<>\s,;@]+)>|([^<>\s,;@]+@[^<>\s,;@]+))$/.exec(address.trim());
+  return (match?.[1] ?? match?.[2])?.toLowerCase();
+}
+
+export function stripQuotedInboundText(rawText: string): string {
+  let cleaned = rawText.replace(/\r\n?/g, "\n");
+  cleaned = cleaned.replace(/(?:^|\n)\s*(?:-{2,}\s*(?:Forwarded message|Original Message)\s*-{2,}|Begin forwarded message:)[\s\S]*$/i, "");
+  cleaned = cleaned.replace(/\bOn\s+[\s\S]{3,160}?\bwrote:[\s\S]*$/i, "");
+  cleaned = cleaned.replace(
+    /(?:^|\n|\s)-{3,}\s*(?:Sent\s+by\b|Unsubscribe\b|Reply\s+STOP\b|Powered\s+by\b)[\s\S]*$/i,
+    "",
+  );
+  cleaned = cleaned.replace(/(?:^|\n)--\s*\n[\s\S]*$/, "");
+  cleaned = cleaned
+    .split("\n")
+    .filter((line) => !/^\s*>/.test(line))
+    .join("\n");
+  cleaned = cleaned.replace(/Sent\s+by\s+[^\n.]{1,80}?\bAI\s+assistant\b[^\n.]*\.?/gi, "");
+  cleaned = cleaned.replace(/Unsubscribe\s+instantly:\s*\S+(?:\s+or\s+reply\s+stop\.?)?/gi, "");
+  cleaned = cleaned.replace(/Reply\s+STOP\s+at\s+any\s+time(?:\s+or\s+unsubscribe:\s*\S+)?\.?/gi, "");
+  return cleaned.replace(/\s+/g, " ").trim();
+}
+
+export function clauseRefusalStops(clause: string, refuses: (value: string) => boolean, boundedText?: string): boolean {
   const hasRefusal = refuses(clause);
   const timeBounded = hasRefusal && (readClockBoundedRefusal(clause) !== undefined
     || (boundedText !== undefined && readClockBoundedRefusal(boundedText) !== undefined));
@@ -1045,6 +1070,19 @@ const EXACT_STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopEs, 
 function isStopKeyword(text: string): boolean {
   const key = keywordKey(text);
   return EXACT_STOP_WORDS.has(key) || stopCourtesyLanguage(key) !== undefined;
+}
+
+export function isGlobalOptOutText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const key = keywordKey(trimmed);
+  if (EXACT_STOP_WORDS.has(key) || /^S+T+O+P+$/.test(key)) return true;
+  if (/\bstop\b/i.test(trimmed) && splitOptOutParts(trimmed, OPT_OUT_SENTENCE)
+    .some(({ text: sentence, question }) => !question && stopStatementIsDirect(sentence)
+      && /\bstop\b/i.test(sentence) && isStopKeyword(sentence))) return true;
+  if (optOutPhrase(trimmed)) return true;
+  const parsed = parseOptOut(trimmed);
+  return parsed.match !== "none" && parsed.scope === "all";
 }
 
 const STOP_TAIL = `(?:${KEYWORDS.stopTail.join("|")})`;

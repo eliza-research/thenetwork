@@ -315,7 +315,7 @@ export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = fa
         }
         const chosen = values.domains ?? defaultDomains;
         const age = birthdateAccepted(birthday, today) ? ageOnDate(birthday, today) : undefined;
-        const domains = age !== undefined && age >= 13 && age < 18 ? filterLanesForAge(chosen, age) : chosen;
+        const domains = age === undefined ? chosen : filterLanesForAge(chosen, age);
         const attribution = readJoinAttribution();
         const answer = await joinApp({
           ...(view ? { signupView: view } : {}),

@@ -2,7 +2,7 @@
 // Every policy and device safety decision delegates directly to the Vibestack/Dafny-proved
 // generated cores in packages/core/src/generated/marketingPolicy.ts and marketingDevice.ts.
 
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { keyedHash, normalizePhone } from "../../../packages/platform/src/phone.ts";
 import { appKeys, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import {
@@ -21,9 +21,12 @@ import {
   antiFraudPayoutAllowed,
   banditArmEligible,
   banditMaxStopRateBps,
+  bdContractSigned,
   bdDealWithinBounds,
   brandsCompatibleForCampaign,
   canApproveCreatorProof,
+  proofReviewAllowed,
+  workCompletionRecorded,
   canAuthorizeApolloCredits,
   canAuthorizeTaskSpend,
   canDispatchAgentTurn,
@@ -54,10 +57,12 @@ import {
   type MarketingBrand,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { LeakGuard, setLeakLabelKey, type LeakOptions } from "../../../packages/core/src/guard.ts";
-import { keywordKey, optOutPhrase, parseOptOut } from "../../../packages/core/src/replies.ts";
+import { clauseRefusalStops } from "../../../packages/core/src/replies.ts";
+export { isGlobalOptOutText } from "../../../packages/core/src/replies.ts";
 import { getCityPack } from "./city-registry.ts";
 import { DEFAULT_BANDIT_MAX_CPA_CENTS, DEFAULT_DAILY_OUTREACH_CAP } from "./constants.ts";
 import type {
+  BdDeal,
   Campaign,
   DeviceNode,
   DeviceStatus,
@@ -207,21 +212,11 @@ export function assertSpendAuth(input: SpendAuthPolicyInput): void {
 }
 
 export interface ProofPolicyInput {
-  proof: Pick<
-    ProofSubmission,
-    | "proofKind"
-    | "evidenceUrl"
-    | "checkinMediaHashes"
-    | "qrScansCount"
-    | "verifiedSignupsCount"
-    | "ftcDisclosed"
-    | "geoTimeValid"
-    | "likenessReleaseOk"
-  >;
+  proof: ProofSubmission;
+  task: MarketingTask;
   workerAge: number | null;
   workerBanned: boolean;
-  shiftDone?: boolean;
-  requireHttpEvidenceUrl?: boolean;
+  reject?: boolean;
 }
 
 export interface ProofPolicyDecision {
@@ -230,18 +225,18 @@ export interface ProofPolicyDecision {
 }
 
 export function evaluateProofPolicy(input: ProofPolicyInput): ProofPolicyDecision {
-  const { proof, workerAge, workerBanned, shiftDone, requireHttpEvidenceUrl } = input;
-  const trimmedUrl = proof.evidenceUrl?.trim() ?? "";
-  const hasEvidenceUrl = requireHttpEvidenceUrl
-    ? /^https?:\/\//i.test(trimmedUrl)
-    : trimmedUrl.length > 0;
-  const verifiedSignupsOrShiftDone = Boolean(
-    shiftDone ||
-      proof.verifiedSignupsCount > 0 ||
-      proof.qrScansCount > 0 ||
-      proof.checkinMediaHashes.length >= 2,
-  );
+  const { proof, task, workerAge, workerBanned } = input;
+  const sameWorker = task.id === proof.taskId && task.assigneeHumanId === proof.humanId;
   const needsRelease = proof.proofKind === "creator_video";
+  if (!proofReviewAllowed(input.reject === true, proof.verdict === "rejected", sameWorker, task.taskKind === "creator_video", needsRelease)) {
+    const reason = !sameWorker ? "proof_worker_changed"
+      : input.reject ? "operator_rejected"
+      : proof.verdict === "rejected" ? "proof_already_rejected"
+      : "creator_video_proof_required";
+    return { approved: false, reason };
+  }
+  const hasEvidenceUrl = /^https?:\/\//i.test(proof.evidenceUrl?.trim() ?? "");
+  const verifiedSignupsOrShiftDone = workCompletionRecorded(proof.verifiedSignupsCount, proof.shiftDone);
   const effectiveAge =
     typeof workerAge === "number" && Number.isInteger(workerAge) ? workerAge : -1;
 
@@ -299,7 +294,7 @@ export function assertProofAndAdultForPayoutPolicy(
     proof: latestProof,
     workerAge,
     workerBanned,
-    shiftDone: latestProof.checkinMediaHashes.length > 0 || latestProof.verdict === "verified",
+    task,
   });
   if (!decision.approved) {
     throw new PolicyViolationError(
@@ -370,6 +365,13 @@ export function evaluateAntiFraudPayout(input: AntiFraudPolicyInput): AntiFraudP
   if (input.mediaDuplicate) return { allowed: false, reason: "duplicate_media_hash" };
   if (input.clusterQuarantined) return { allowed: false, reason: "sybil_cluster_quarantined" };
   return { allowed: false, reason: "antifraud_policy_blocked" };
+}
+
+export function signedBdContract(deal: Pick<BdDeal, "contractHash" | "contractText" | "contractAcceptedAt">): boolean {
+  return bdContractSigned(
+    Boolean(deal.contractAcceptedAt && Number.isFinite(Date.parse(deal.contractAcceptedAt))),
+    Boolean(deal.contractText && createHash("sha256").update(deal.contractText).digest("hex") === deal.contractHash),
+  );
 }
 
 export interface BdDealBoundsInput {
@@ -626,7 +628,7 @@ export function evaluateDeviceActionPolicy(
       ? "target_stopped"
       : lockdown
         ? "lockdown"
-        : leasedByOther
+        : leasedByOther && device.dailyActionsUsed < cap
           ? "leased_by_other"
           : !deviceOnline
             ? "device_offline"
@@ -1068,19 +1070,6 @@ export function canonicalContactHashes(
   return h ? [h] : [];
 }
 
-const GLOBAL_OPT_OUT_KEYS = new Set([
-  "STOP",
-  "STOP ALL",
-  "STOPALL",
-  "UNSUBSCRIBE",
-  "CANCEL",
-  "END",
-  "QUIT",
-  "REVOKE",
-  "OPTOUT",
-  "OPT OUT",
-]);
-
 const SHARED_OUTREACH_REFUSAL_RE =
   /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|please\s+remove\s+me|remove\s+me(?:\s+from)?|leave\s+me\s+alone|do\s+not\s+contact|don'?t\s+(?:contact|email|message|dm|text))\b/i;
 const SHARED_BARE_NO_RE = /^(?:no|nope|nah)(?:[\s,.!-]+not\s+(?:now|right\s+now|today|yet|interested))?[\s.!]*$/i;
@@ -1089,22 +1078,12 @@ export function isOutreachRefusalText(text: string): boolean {
   const cleaned = text.replace(/\u2019/g, "'").trim();
   if (!cleaned) return false;
   if (/\bbut\b[^.!?]*\byes\b/i.test(cleaned)) return false;
-  return SHARED_OUTREACH_REFUSAL_RE.test(cleaned.replace(/[^.!?]*\?/g, " "));
+  return clauseRefusalStops(cleaned, value => SHARED_OUTREACH_REFUSAL_RE.test(value.replace(/[^.!?]*\?/g, " ")));
 }
 
 export function isBareNoRefusalText(text: string): boolean {
   const cleaned = text.replace(/\u2019/g, "'").trim();
   return cleaned.length > 0 && SHARED_BARE_NO_RE.test(cleaned);
-}
-
-export function isGlobalOptOutText(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed) return false;
-  const key = keywordKey(trimmed);
-  if (GLOBAL_OPT_OUT_KEYS.has(key) || /^S+T+O+P+$/.test(key)) return true;
-  if (optOutPhrase(trimmed)) return true;
-  const parsed = parseOptOut(trimmed);
-  return parsed.match !== "none" && parsed.scope === "all";
 }
 
 export const MAX_PLATFORM_REPORT_RISK = maxPlatformReportRisk;

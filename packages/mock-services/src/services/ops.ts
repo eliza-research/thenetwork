@@ -1453,7 +1453,8 @@ export async function handleOpsRequest(
   const trmGetMatch = /^\/ops\/tremendous\/api\/v2\/orders\/([^/]+)$/.exec(path);
   if (trmGetMatch && req.method === "GET") {
     const id = decodeURIComponent(trmGetMatch[1]!);
-    const rec = ctx.state.opsRecords.get(id);
+    const rec = ctx.state.opsRecords.get(id) ?? [...ctx.state.opsRecords.values()].find(row =>
+      row.provider === "tremendous" && row.kind === "payout" && row.payload.external_id === id);
     if (!rec || rec.provider !== "tremendous" || rec.kind !== "payout") {
       return { service: "tremendous", response: jsonResponse({ errors: { message: "Order not found" } }, 404) };
     }

@@ -3,8 +3,8 @@ import { homeHelperSetAllowed } from "../../../../core/src/generated/boundedHelp
 import { exchangeItemForEntity, isExchangeEntityId } from "../../exchange.ts";
 import { isHomeEntry, isMinor, memberQualityBandOf, memberReliabilityTier, memberVampireTierOf, riskTerms } from "../../filters.ts";
 import type { CandidateRule, MemberRule, PairRule } from "../../pack.ts";
-import { CONTRIBUTOR_ROLES } from "../../types.ts";
-import { pairKey, type MemberIndex } from "../../world.ts";
+import { CONTRIBUTOR_ROLES, type Candidate } from "../../types.ts";
+import { pairKey, type MemberIndex, type World } from "../../world.ts";
 import { cofounderMustHavesFit } from "./cofounderFacts.ts";
 
 export const NETWORK_MEMBER_RULES: readonly MemberRule[] = [
@@ -116,10 +116,25 @@ export const NETWORK_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
   { id: "high_risk", check: (w, c) => (c.riskFlags?.length || riskTerms(w.cfg, c.riskText).length ? "high_risk" : null) },
 ];
 
+function requestsHomeEntry(w: World, c: Candidate): boolean {
+  if (!isHomeEntry(w.cfg, c.riskText)) return false;
+  if (c.generator !== "local_exchange" || !c.entities) return true;
+  const items = Object.values(c.entities).map(id => exchangeItemForEntity(w, id));
+  if (items.length !== 2 || !items.every(item => item?.category === "items")) return true;
+  const offer = items.find(item => item?.side === "offering");
+  const seeker = items.find(item => item?.side === "seeking");
+  if (!offer || !seeker) return true;
+  const pickup = `${offer.title} ${offer.summary}`;
+  if (!/\b(?:public pick[ -]?up|pick[ -]?up (?:at|near|by) (?:the )?(?:park entrance|library|station|public plaza))\b/i.test(pickup)) return true;
+  if (/\b(?:inside|indoors|enter|entry|bring|carry|deliver(?:y|ed)?|install(?:ation)?|assemble|upstairs|downstairs|come in|drop[ -]?off|no|not|without|cannot|instead)\b/i.test(c.riskText)) return true;
+  const use = `${seeker.title} ${seeker.summary}`.replace(/\bfor (?:a |my |the )?home (?:office|study)\b/gi, "");
+  return isHomeEntry(w.cfg, `${pickup} ${use}`);
+}
+
 export const NETWORK_CANDIDATE_POST_RULES: readonly CandidateRule[] = [
   {
     id: "home_entry_rule", check: (w, c) => {
-      if (c.kind === "help" && isHomeEntry(w.cfg, c.riskText)) {
+      if (c.kind === "help" && requestsHomeEntry(w, c)) {
         const requester = c.participants[0]!;
         const helpers = c.participants.slice(1);
         const helper = helpers[0];

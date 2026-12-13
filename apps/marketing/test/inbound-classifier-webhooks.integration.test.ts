@@ -1,12 +1,12 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
+import { stripQuotedInboundText } from "../../../packages/core/src/replies.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test/pg.ts";
 import { classifyPolledGmailMessage } from "../src/adapters/gmail-draft.ts";
 import {
   classifyInboundMessage,
   isOutOfOfficeMessage,
-  stripQuotedInboundText,
 } from "../src/inbound-classifier.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";

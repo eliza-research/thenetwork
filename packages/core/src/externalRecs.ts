@@ -645,7 +645,6 @@ export interface ExternalRecRankContext {
   readonly feedbackHistory?: readonly Pick<ExternalRecFeedback, "recId" | "action" | "createdAt">[];
   readonly providerDiversityPenalty?: number;
   readonly allowNoStartTimeEvents?: boolean;
-  readonly allowExpired?: boolean;
   readonly limit?: number;
 }
 
@@ -802,7 +801,7 @@ export function rankExternalRecs(
   const scored: RankedExternalRec[] = [];
   for (const rec of candidates) {
     if (rec.city !== memberCtx.city) continue;
-    if (!memberCtx.allowExpired && rec.expiresAt <= nowMs) continue;
+    if (rec.expiresAt <= nowMs) continue;
     if (dedup.has(rec.id)) continue;
     if (isEventRecKind(rec.kind) || rec.startsAt !== undefined) {
       if (rec.startsAt === undefined) {

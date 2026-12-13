@@ -182,7 +182,7 @@ export interface PlaywrightContextLike {
 }
 
 export interface PlaywrightBrowserLike {
-  newContext(options?: { viewport?: { width: number; height: number }; colorScheme?: "light" | "dark" }): Promise<PlaywrightContextLike>;
+  newContext(options?: { userAgent?: string; viewport?: { width: number; height: number }; colorScheme?: "light" | "dark" }): Promise<PlaywrightContextLike>;
   close(): Promise<void>;
 }
 

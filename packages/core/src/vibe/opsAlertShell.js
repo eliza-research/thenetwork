@@ -45,7 +45,6 @@ function prepareAlerts(alerts, stored, options) {
     }
     return { episodes: [...states.values()], notices, firing, resolved };
 }
-/** Run inside the adapter's existing exclusive store transaction. */
 export function dispatchOperationsAlerts(alerts, tx, options) {
     return runPromise(Effect.gen(function* () {
         const { now, maxPostsPerHour } = options;
@@ -58,23 +57,26 @@ export function dispatchOperationsAlerts(alerts, tx, options) {
         });
         let batch = yield* apply(initial, { type: "prepareDispatch", noticeCount: notices.length, postsLastHour, hourlyLimit: maxPostsPerHour });
         if (batch.phase === "PostingNotices") {
-            const accepted = yield* promise(() => options.post(notices).catch(() => false));
-            yield* tryPromise({
-                try: () => tx.recordPost(now, notices.length, accepted), catch: cause => new AlertStoreFailure({ message: "Could not record the alert post", cause }),
+            const key = yield* tryPromise({
+                try: () => tx.reservePost(now, notices, episodes), catch: cause => new AlertStoreFailure({ message: "Could not reserve the alert post", cause }),
             });
+            const response = yield* promise(() => options.post(notices, key).catch(() => undefined));
+            batch = yield* apply(batch, { type: "recordDelivery", accepted: response === true });
             postsLastHour++;
-            batch = yield* apply(batch, { type: "recordDelivery", accepted });
+            if (batchWasAccepted(batch)) {
+                for (const state of firing) {
+                    state.lastSentAt = now;
+                    state.lastSentLevel = state.level;
+                    state.lastSentCount = state.count;
+                }
+                for (const state of resolved)
+                    state.open = false;
+            }
+            yield* tryPromise({
+                try: () => tx.recordPost(key, response, episodes), catch: cause => new AlertStoreFailure({ message: "Could not record the alert post", cause }),
+            });
         }
         const ok = batchWasAccepted(batch);
-        if (ok) {
-            for (const state of firing) {
-                state.lastSentAt = now;
-                state.lastSentLevel = state.level;
-                state.lastSentCount = state.count;
-            }
-            for (const state of resolved)
-                state.open = false;
-        }
         yield* tryPromise({
             try: () => tx.save(episodes), catch: cause => new AlertStoreFailure({ message: "Could not save alert episodes", cause }),
         });

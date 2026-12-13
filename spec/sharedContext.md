@@ -76,7 +76,7 @@ pure def sometimesCanReturnContext(context: SharedContext): bool = context.phase
 
 ### Matching context requires local presence and eligible age
 
-Use single-player context if the member is away from the city for this matching window or is ineligible by their lowest known age. The runtime supplies the existing presence and age checks.
+Use single-player context if the member is away from the city for this matching window or is ineligible by their lowest known age. The runtime supplies the existing presence and age checks. The `singlePlayer` field in the signed agent context controls upstream relay permission. It stays true for every minor. Friendship matching uses [its own eligibility rule](friendIntroAge.md). A ready minor can receive an approved friendship invitation without getting permission to use the general relay tool.
 
 ```quint
 pure def contextSinglePlayer(present: bool, ageEligible: bool): bool = not(present and ageEligible)
@@ -84,9 +84,11 @@ pure def contextSinglePlayer(present: bool, ageEligible: bool): bool = not(prese
 pure def lawIneligibleAgeIsSinglePlayer(present: bool): bool = contextSinglePlayer(present, false)
 ```
 
-### Active items list only the member's live matches with a safe summary
+### Active items list only the member's current matches, invitations and bookings with a safe summary
 
-An active item is one live match of the member: a two-person match in which both members said yes and that is not closed. Offer an item that is not a teen friendship item only while the member is eligible to be matched by their lowest known age; offer a teen friendship item, to every member of it, only while it passes the age rule now with the switch on; and offer either only when its summary passes the output check. The summary names only the other member's first name, which both members learn after the mutual yes. Offer at most twenty items, newest first. With no item to offer, the context has no list. The switch is on while no staff stop is stored, on friends.help and in the Friend lane of The Network (`teenItemListed`). `singlePlayer` stays true for every minor, because upstream Eliza cannot read friendship-only items. Changed (audit SHA38 and owner decision 2026-11-22, D1): the context offered no active items, and no minor saw an item -> it offers the live matches, and a current teen friendship item to each of its members, because a relay could not name its match.
+A live match has two members who both said yes and has not closed. Show its other member's first name only after the mutual yes. List these matches first, newest first. The runtime can also list the member's own sent, unanswered invitations before their reply deadline, and accepted bookings before the meeting starts. Those summaries use a generic label and can include the booking day. Never add an invitation or booking for a match a second time.
+
+Check each item ID and summary for leaks. For a teen friendship item, check every participant's eligibility again and require the staff switch to be on. For any other item, require the member to be eligible by their lowest known age. Offer at most twenty items in total. With no item to offer, the context has no list.
 
 ```quint
 pure val contextActiveItemLimit: int = 20
@@ -106,7 +108,7 @@ pure def lawIneligibleAgeGetsNoActiveItem(liveMatch: bool, summarySafe: bool): b
 
 ### Active item summaries are distinct
 
-Two offered items never carry the same summary, so the agent never has to guess between two matches. The shell counts, among the member's live matches, the matches whose other member has the same first name, and the matches that also have the same day label. The day label is "meeting" and the day of the planned meeting, or "introduced" and the day of the introduction when no meeting is planned, in New York time (every network is in New York); both members know it. A first name that no other live match has is the whole summary. A shared first name adds the day label. When the first name and the day label are both shared, the shell leaves those items out, and a relay without an item gets the "which match" question. Changed (audit SHA38): two live matches with the same first name got the same summary -> the summary adds the day label or leaves the items out, because the agent could pick the wrong match.
+Two offered matches never carry the same summary, so the agent never has to guess between them. Generic invitation and booking labels do not identify a relay target. The shell counts, among the member's live matches, the matches whose other member has the same first name, and the matches that also have the same day label. The day label is "meeting" and the day of the planned meeting, or "introduced" and the day of the introduction when no meeting is planned, in the network city’s time zone. Both members know the day. A first name that no other live match has is the whole summary. A shared first name adds the day label. When the first name and the day label are both shared, the shell leaves those items out, and a relay without an item gets the "which match" question. Changed (audit SHA38): two live matches with the same first name got the same summary -> the summary adds the day label or leaves the items out, because the agent could pick the wrong match.
 
 ```quint
 type ContextItemLabel = ItemLabelName | ItemLabelNameAndDay | ItemLabelLeftOut

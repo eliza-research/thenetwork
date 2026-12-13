@@ -1098,12 +1098,16 @@ export function buildPartifulEventKit(
   };
 }
 
+export function validPartifulEventUrl(url: string): boolean {
+  return /^https:\/\/(?:www\.)?partiful\.com\/e\/[A-Za-z0-9_-]{4,}$/.test(url);
+}
+
 export function attachPartifulUrl(
   kit: PartifulEventKit,
   partifulUrl: string
 ): { ok: true; kit: PartifulEventKit } | { ok: false; reason: string } {
   const trimmed = partifulUrl.trim();
-  if (!/^https:\/\/(?:www\.)?partiful\.com\/e\/[A-Za-z0-9_-]{4,}$/.test(trimmed)) {
+  if (!validPartifulEventUrl(trimmed)) {
     return { ok: false, reason: "invalid_partiful_url" };
   }
   return {

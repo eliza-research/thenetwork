@@ -37,6 +37,16 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(got).toMatchObject({ seenAt: T0 + 20, seenOn: "claude" });
     });
 
+    test("pending pages use an exclusive person cursor and omit expired items", async () => {
+      for (const personId of ["p4", "p2", "p1", "p3"]) {
+        await s.addItem({ ...base, personId, subjectId: "one", ...(personId === "p2" ? { expiresAt: T0 + 1 } : {}) }, T0);
+      }
+      await s.addItem({ ...base, personId: "p1", subjectId: "two" }, T0);
+      expect(await s.peopleWithPending(T0 + 1, "p0", 2)).toEqual(["p1", "p3"]);
+      expect(await s.peopleWithPending(T0 + 1, "p3", 2)).toEqual(["p4"]);
+      expect(await s.peopleWithPending(T0 + 1, "p4", 2)).toEqual([]);
+    });
+
     test("deliveries: once per id, mark items notified, cap window, outcomes", async () => {
       const a = (await s.addItem({ ...base, personId: "c3", subjectId: "a" }, T0)).item;
       const d = { deliveryId: "ntf_c3a", personId: "c3", itemIds: [a.id], target: "imessage" as const, countsTowardCap: true, sentAt: T0 + 100 };
@@ -48,6 +58,7 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(await s.capSendsSince("c3", T0 + 101)).toEqual([]);
       expect((await s.getDelivery("ntf_c3a"))!.itemIds).toEqual([a.id]);
       expect((await s.pendingDeliveries("c3")).length).toBe(1);
+      expect(await s.actOnDelivery("ntf_c3a", "imessage", T0 + 99)).toBe(false);
       expect(await s.actOnDelivery("ntf_c3a", "imessage", T0 + 300)).toBe(true);
       expect(await s.actOnDelivery("ntf_c3a", "imessage", T0 + 301)).toBe(false);
       const b = (await s.addItem({ ...base, personId: "c3", subjectId: "b" }, T0)).item;
@@ -86,6 +97,11 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(await s.actOnDelivery(action, "claude", T0 + 3)).toBe(true);
       expect(await s.actOnDelivery(action, "imessage", T0 + 4)).toBe(false);
       expect(await s.signals(personId)).toMatchObject([{ surface: "claude", acted: 1, ignoredStreak: 0, lastUsedAt: T0 + 3 }]);
+      const delayed = await deliver("delayed", "claude", T0 + 1);
+      expect(await s.actOnDelivery(delayed, "claude", T0 + 2)).toBe(true);
+      expect.soft(await s.signals(personId)).toMatchObject([{ acted: 2, lastUsedAt: T0 + 3 }]);
+      await s.touch(personId, "claude", T0);
+      expect(await s.signals(personId)).toMatchObject([{ acted: 2, lastUsedAt: T0 + 3 }]);
     });
   });
 }

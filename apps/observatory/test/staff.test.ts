@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { DAY } from "@thenetwork/core";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { Lab, LAB_LIMITS, labEnv, resultsOf, validateLab } from "../src/lab.ts";
-import { createServer, WS_EXPIRED, WS_FORBIDDEN, type ObservatoryServer } from "../src/server.ts";
+import { createServer, redactLogError, WS_EXPIRED, WS_FORBIDDEN, type ObservatoryServer } from "../src/server.ts";
 import { AccessVerifier, parseTokenGrants } from "../src/staff.ts";
 import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 import { HIDDEN_MESSAGE } from "../src/sources/real.ts";
@@ -67,7 +67,8 @@ beforeAll(async () => {
     game: { seed: 1, judge: "hold-every-item", pushMs: 3_600_000, tickMs: 3_600_000 },
   });
   base = obs.url;
-  expect((await control(TOK.admin, { type: "step", ms: DAY })).status).toBe(200);
+  const firstStep = await control(TOK.admin, { type: "step", ms: DAY });
+  expect(firstStep.status, firstStep.ok ? undefined : redactLogError(await firstStep.text()).slice(0, 400)).toBe(200);
 }, T);
 afterAll(async () => { await obs?.stop(); await rm(dir, { recursive: true, force: true }); });
 
@@ -183,6 +184,32 @@ describe("staff roles, audit and PII reveal", () => {
     expect(cfg.history.map(h => [h.key, h.to, h.actor])).toEqual([["matching", false, admin], ["matching", true, admin]]);
     const { entries } = await (await as(TOK.admin, "/api/audit?limit=500")).json() as { entries: AuditEntry[] };
     expect(entries.some(e => e.action === "matching" && e.targetType === "config")).toBe(true);
+  }, T);
+
+  test("revoking a pending reveal during its audit cannot reopen the member", async () => {
+    const state = await (await as(TOK.admin, "/api/state")).json() as ObsState;
+    const id = state.members.find(m => m.joined)!.id;
+    const started = auditBarrier();
+    const release = auditBarrier();
+    const write = obs.audit.write;
+    obs.audit.write = async row => {
+      if (row.action === "reveal" && row.targetId === id) {
+        started.resolve();
+        await release.promise;
+      }
+      await write.call(obs.audit, row);
+    };
+    try {
+      const pending = post(TOK.admin, "/api/reveal", { memberId: id, reason: "check current access", minutes: 5 });
+      expect(await within(started.promise, 5_000)).toBeUndefined();
+      expect((await as(TOK.admin, `/api/reveal?memberId=${encodeURIComponent(id)}`, { method: "DELETE" })).status).toBe(200);
+      release.resolve();
+      expect((await pending).status).toBe(403);
+      expect(await (await as(TOK.admin, "/api/reveal")).json()).toEqual([]);
+    } finally {
+      release.resolve();
+      obs.audit.write = write;
+    }
   }, T);
 
   test("PII reveal: safety or admin, with a reason, for 5, 10 or 15 minutes only; audited before data; staff access shown on the member", async () => {
@@ -362,7 +389,7 @@ describe("SSO and the production switch", () => {
       expect(await (await get("/api/me", { "cf-access-jwt-assertion": await jwt("ana@example.org") })).json()).toMatchObject({ secondFactor: true });
       for (const single of [oneFactor, await jwt("ana@example.org", { amr: ["otp"] }), await jwt("ana@example.org", { amr: ["swk"] })]) {
         expect(await (await get("/api/me", { "cf-access-jwt-assertion": single })).json()).toMatchObject({ secondFactor: false });
-        for (const path of ["/api/audit", "/api/state", "/api/health", "/api/staff/home-help"]) {
+        for (const path of ["/api/mode", "/api/audit", "/api/state", "/api/health", "/api/staff/home-help"]) {
           const refused = await get(path, { "cf-access-jwt-assertion": single });
           expect([path, refused.status, (await refused.json()).code]).toEqual([path, 403, "second_factor_required"]);
         }
@@ -370,6 +397,39 @@ describe("SSO and the production switch", () => {
       const ticket = await fetch(sso.url + "/api/ws-ticket", { method: "POST", headers: { "cf-access-jwt-assertion": oneFactor } });
       expect([ticket.status, (await ticket.json()).code]).toEqual([403, "second_factor_required"]);
       expect(await webSocketUpgradeStatus(`${sso.url}/ws`, { "cf-access-jwt-assertion": oneFactor })).toBe(403);
+      const nativeFetch = globalThis.fetch;
+      const noRole = await jwt("stranger@example.org");
+      for (const [phase, assertion, origin] of [
+        ["NeedsSecondFactor", oneFactor, undefined],
+        ["NoStaffRole", noRole, undefined],
+        ["AskingAccess", undefined, undefined],
+        ["SiteRefused", oneFactor, "https://outside.example.org"],
+      ] as const) {
+        const path = `../web/store.ts?signed-${phase}`;
+        const { store } = await import(/* @vite-ignore */ path) as typeof import("../web/store.ts");
+        const reads: string[] = [];
+        globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          if (typeof input !== "string" || !input.startsWith("/api/")) return nativeFetch(input, init);
+          const headers = new Headers(init?.headers);
+          if (assertion) headers.set("cf-access-jwt-assertion", assertion);
+          if (origin) headers.set("origin", origin);
+          const url = new URL(input, sso.url);
+          reads.push(url.pathname);
+          return nativeFetch(url, { ...init, headers });
+        }) as typeof fetch;
+        try {
+          await store.load();
+          expect.soft(store.signIn.phase, phase).toBe(phase);
+          expect(store.me).toBeUndefined();
+          expect(store.members.size).toBe(0);
+          expect(reads).toContain("/api/me");
+          expect(reads).not.toContain("/api/state");
+          expect(reads).not.toContain("/api/ws-ticket");
+        } finally {
+          store.disconnect();
+          globalThis.fetch = nativeFetch;
+        }
+      }
       expect(k.calls()).toBe(3); // one fetch per verifier: the two above, then the server's, once for all its requests
     } finally { await sso.stop(); }
     // Not enabled: the headers mean nothing.
@@ -460,6 +520,9 @@ describe("SSO and the production switch", () => {
     const sql = new SQL(url);
     const game = new GameSource({ seed: 1, judge: "hold-every-item", tickMs: 3_600_000, pushMs: 3_600_000 });
     let startAudit!: () => void, finishAudit!: () => void;
+    const heldAudit = auditBarrier();
+    const photoAudit = auditBarrier();
+    const decisionAudit = auditBarrier();
     const auditStarted = new Promise<void>(resolve => { startAudit = resolve; });
     const auditCanFinish = new Promise<void>(resolve => { finishAudit = resolve; });
     let srv: ObservatoryServer | undefined;
@@ -480,6 +543,18 @@ describe("SSO and the production switch", () => {
         audit: {
           kind: "file", list: async () => [], close: async () => {},
           write: async row => {
+            if (row.action === "read_held_texts") {
+              heldAudit.resolve();
+              await auditCanFinish;
+            }
+            if (row.action === "read_relay_photo") {
+              photoAudit.resolve();
+              await auditCanFinish;
+            }
+            if (row.action === "held_reject" && row.detail?.phase === "requested") {
+              decisionAudit.resolve();
+              await auditCanFinish;
+            }
             if (row.action === "read_timeline" && row.detail?.revealed) {
               startAudit();
               await auditCanFinish;
@@ -495,18 +570,35 @@ describe("SSO and the production switch", () => {
       expect(member.revealed).toBeDefined();
       const timeline = `/api/member/${id}/timeline`;
       const pending = request(timeline);
-      await within(auditStarted, 5_000);
+      const queue = request("/api/held?queue=relay");
+      const photo = fetch(`${srv.url}/api/held/pri_${"a".repeat(32)}/photo`, {
+        headers: { "cf-access-jwt-assertion": jwt, "x-network-reason": "check the submitted photo" },
+      });
+      const decision = request("/api/held", {
+        method: "POST", body: JSON.stringify({ queue: "leak", id: "held", decision: "reject", reason: "reported text" }),
+      });
+      expect(await within(Promise.all([auditStarted, heldAudit.promise, photoAudit.promise, decisionAudit.promise]), 15_000)).not.toBe("timeout");
 
       await sql`delete from platform.staff_roles where email='rev@example.org'`;
       await expect.poll(async () => ((await (await request("/api/me")).json()) as StaffUser).roles, { timeout: 5_000 }).toEqual(["reviewer"]);
       finishAudit();
 
-      expect((await pending).status).toBe(403);
+      for (const response of await Promise.all([pending, queue, photo, decision])) expect(response.status).toBe(403);
       expect(await (await request("/api/reveal")).json()).toEqual([]);
       const next = await request(timeline);
       expect(next.status).toBe(200);
       const redacted = await next.json() as MemberTimeline;
       expect(redacted.revealed).toBeUndefined();
+      await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values ('rev@example.org','safety','ntwrk','test')`;
+      const hasSafety = async () => ((await (await request("/api/me")).json()) as StaffUser).roles.includes("safety");
+      await expect.poll(hasSafety, { timeout: 5_000 }).toBe(true);
+      const renew = await request("/api/reveal", { method: "POST", body: JSON.stringify({ memberId: id, reason: "new report", minutes: 5 }) });
+      expect(renew.status).toBe(200);
+      await sql`delete from platform.staff_roles where email='rev@example.org'`;
+      await expect.poll(hasSafety, { timeout: 5_000 }).toBe(false);
+      await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values ('rev@example.org','safety','ntwrk','test')`;
+      await expect.poll(hasSafety, { timeout: 5_000 }).toBe(true);
+      expect(await (await request("/api/reveal")).json()).toEqual([]);
       const messages = redacted.entries.filter(entry => entry.kind === "message" && entry.message.direction === "inbound");
       expect(messages.length).toBeGreaterThan(0);
       expect(messages.every(entry => entry.kind === "message" && entry.message.body === HIDDEN_MESSAGE)).toBe(true);
@@ -713,6 +805,11 @@ function openSocket(url: string, headers: Record<string, string>) {
   const done = new Promise<number>(ok => { ws.onclose = e => { closed = e.code; ok(e.code); }; });
   const open = new Promise<void>((ok, no) => { ws.onopen = () => ok(); ws.onerror = () => no(new Error("refused")); });
   return { ws, msgs, open, done, closed: () => closed };
+}
+function auditBarrier() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(release => { resolve = release; });
+  return { promise, resolve };
 }
 const within = <X>(p: Promise<X>, ms: number) => Promise.race([p, sleep(ms, undefined, { ref: false }).then(() => "timeout" as const)]);
 

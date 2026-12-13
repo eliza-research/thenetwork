@@ -43,6 +43,7 @@ const FIXED_NOW_MS = Date.UTC(2026, 11, 6, 16, 0, 0);
 const EXPECTED_CORP_TABLES = [
   "compute_batches",
   "cost_per_mau_daily",
+  "day_receipts",
   "demand_offers",
   "evolution_proposals",
   "flywheel_exports",
@@ -97,7 +98,7 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
     await execAdmin(`drop database if exists ${dbName} with (force)`);
   }, 60_000);
 
-  test("migration 0130 creates all 11 corp.* tables + analytics.trajectory_dek_tombstones with FORCE ROW LEVEL SECURITY", async () => {
+  test("migrations create the corp.* tables + analytics.trajectory_dek_tombstones with FORCE ROW LEVEL SECURITY", async () => {
     const versionRows = await sql<{ server_version: string }[]>`show server_version`;
     expect(versionRows[0]?.server_version).toMatch(/^1[6-9]\./);
 
@@ -130,7 +131,7 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
     expect(tombRows[0]!.relforcerowsecurity).toBe(true);
   });
 
-  test("createPgCorpRepository round-trips all 11 tables, restores twice idempotently, and enforces DB-level CHECK constraints", async () => {
+  test("createPgCorpRepository round-trips corporation snapshots, restores twice idempotently, and enforces DB-level CHECK constraints", async () => {
     const repo = createPgCorpRepository(sql);
 
     await repo.insertTreasuryLedger({
@@ -608,6 +609,17 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
     expect(bridgeRes.evolutionProposals[0]!.state.tier).toBe("Tier1Routine");
     expect(corp.selfEvolution.listProposals()).toHaveLength(1);
     expect(corp.verifyAllInvariants()).toBe(true);
+  });
+
+  test("two corporation workers persist both business days and deduplicate concurrent retries", async () => {
+    const make = () => new AutonomousCorporation({ clock: new SimClock(FIXED_NOW_MS), repository: createPgCorpRepository(sql) });
+    const day = { dayId: "parallel", city: "nyc", activeMau: 12, baseRevenueCents: 10000, infraCostCents: 500 };
+    const [a, b] = await Promise.all([make().runAutonomousDay(day), make().runAutonomousDay(day)]);
+    expect(a).toEqual(b);
+    const c = await make().runAutonomousDay({ ...day, dayId: "next" });
+    expect(c.treasuryCashCents).toBe(19000);
+    expect(await sql`select id from corp.treasury_ledger where reference_id in ('parallel', 'next')`).toHaveLength(4);
+    expect(await make().runAutonomousDay(day)).toEqual(a);
   });
 
   test("Platform Accounts.deleteAll() propagates GDPR erasure via onPersonErased -> createPlatformErasureBridge -> PgTrajectoryKeyRing + AgeAuthority", async () => {

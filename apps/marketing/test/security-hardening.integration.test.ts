@@ -1145,6 +1145,7 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
         body: JSON.stringify({
           campaignId: camp.id,
           title: "SoHo Coffee Tables",
+          videoUrl: "https://cdn.example/reel.mp4",
           platform: "instagram_reels",
           hook: "Skip loud mixers in SoHo #Ad",
           script: "Small 6-person adult coffee tables in NYC via ntwrk.party #Ad",
@@ -1169,13 +1170,13 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
         headers: auth,
         body: JSON.stringify({ stage: "published", personaId: "operator", qaApproved: true }),
       });
-      expect(reelsPubRes.status).toBe(200);
+      expect(reelsPubRes.status).toBe(202);
       expect(await reelsPubRes.json()).toMatchObject({
-        asset: { stage: "published" },
-        publishReceipt: { platform: "instagram" },
+        asset: { stage: "qa" },
+        publishReceipt: { platform: "instagram", mode: "dry_run" },
       });
 
-      // PATCH published video cannot clear ftcDisclosed
+      await store.updateVideoAsset(reelsAsset.id, { stage: "published" });
       const clearFtcRes = await fetch(`${srv.url}/api/videos/${reelsAsset.id}`, {
         method: "PATCH",
         headers: auth,
@@ -1200,6 +1201,7 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
         body: JSON.stringify({
           campaignId: camp.id,
           title: "NYC Coffee Shorts",
+          videoUrl: "https://cdn.example/reel.mp4",
           platform: "youtube_shorts",
           hook: "Small local coffee tables #Ad",
           script: "Meet 5 real adults over coffee in SoHo via ntwrk.party #Ad",
@@ -1223,10 +1225,10 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
         headers: auth,
         body: JSON.stringify({ stage: "published", personaId: "operator", qaApproved: true }),
       });
-      expect(ytPubRes.status).toBe(200);
+      expect(ytPubRes.status).toBe(202);
       expect(await ytPubRes.json()).toMatchObject({
-        asset: { stage: "published" },
-        publishReceipt: { platform: "youtube_shorts" },
+        asset: { stage: "qa" },
+        publishReceipt: { platform: "youtube_shorts", mode: "dry_run" },
       });
 
       // Unsupported publish platform (e.g. snapchat) fails closed with 400 instead of silently routing to tiktok

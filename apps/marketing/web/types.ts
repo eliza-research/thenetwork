@@ -1,3 +1,4 @@
+import type { HumanPartnerRecord } from "../src/store.ts";
 import type { GmailLocalStatus } from "../src/adapters/gmail-draft.ts";
 import type {
   AnomalyAlert,
@@ -25,7 +26,7 @@ import type {
   DailyLlmUsage,
   DeviceNode,
   DiscoveredLead,
-  HumanPartner,
+  IntakeCandidateRecord,
   LlmTrajectory,
   MarketingAgent,
   MarketingTask,
@@ -623,25 +624,6 @@ export type AgentTickResult = {
   actions?: Array<Record<string, unknown>>;
 };
 
-export type IntakeCandidateDto = {
-  id: string;
-  campaignId?: string | null;
-  city: string;
-  targetAppId: string;
-  desireLane?: string | null;
-  sourcePlatform: string;
-  contactIdentifier?: string;
-  contactHash?: string;
-  statedAge?: number | null;
-  qualityScore?: number;
-  score?: number;
-  status: string;
-  isMinorSignal?: boolean;
-  priorInviteCount?: number;
-  reasons?: string[];
-  createdAt?: string;
-};
-
 export type PlaybookHealthItem = {
   platform: string;
   status?: string;
@@ -831,9 +813,9 @@ export type WorkspaceDatasets = {
   tasks: MarketingTask[];
   proofs: ProofSubmission[];
   claims: AntiFraudClaim[];
-  humans: HumanPartner[];
+  humans: HumanPartnerRecord[];
   suppressions: ContactSuppression[];
-  intakeCandidates: IntakeCandidateDto[];
+  intakeCandidates: IntakeCandidateRecord[];
   playbookHealth: PlaybookHealthItem[];
   llmTrajectories: LlmTrajectory[];
   trajectories: TrajectoryManifestRow[];

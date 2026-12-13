@@ -22,6 +22,7 @@ import {
   minMerchantSatisfactionPct,
   minOrganicUtility,
   minReliabilityHoldoutSamples,
+  minStoredDemandMembers,
   organicHoldoutPct,
   passiveSettlementAllowed,
   passiveSettlementFeeCents,
@@ -67,6 +68,7 @@ export {
   minMerchantSatisfactionPct,
   minOrganicUtility,
   minReliabilityHoldoutSamples,
+  minStoredDemandMembers,
   organicHoldoutPct,
   passiveSettlementAllowed,
   passiveSettlementFeeCents,
@@ -279,6 +281,7 @@ export class DemandExchangeEngine {
   private readonly leakGuard: LeakGuard;
   private readonly treasury?: TreasuryEngine;
   private readonly merchants = new Map<string, MerchantExchangeRecord>();
+  private readonly memberBuckets = new Map<string, number>();
   private readonly offers = new Map<string, ManagedDemandOffer>();
   private readonly primaryOfferByMerchant = new Map<string, string>();
   private readonly pendingSettlements = new Map<string, PendingMerchantSettlement[]>();
@@ -444,8 +447,11 @@ export class DemandExchangeEngine {
     }
 
     const u = Math.trunc(input.expectedUtility);
-    const holdoutBucket = input.holdoutBucket !== undefined ? Math.trunc(input.holdoutBucket) : this.drawHoldoutBucket();
-    if (!holdoutBucketValid(holdoutBucket)) {
+    const memberId = ageCheck.resolution.personId;
+    const assigned = memberId ? this.memberBuckets.get(memberId) : undefined;
+    const holdoutBucket = assigned ?? input.holdoutBucket ??
+      (memberId ? new Rng("corp-holdout").fork(memberId).int(0, 99) : this.drawHoldoutBucket());
+    if (!Number.isInteger(holdoutBucket) || !holdoutBucketValid(holdoutBucket)) {
       return {
         ok: false,
         code: "INVALID_HOLDOUT_BUCKET",
@@ -537,6 +543,7 @@ export class DemandExchangeEngine {
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
     };
+    if (memberId) this.memberBuckets.set(memberId, holdoutBucket);
     this.offers.set(offerId, offer);
     if (!routedHoldoutOrganic) {
       merchant.activeOfferIds.push(offerId);
@@ -583,7 +590,10 @@ export class DemandExchangeEngine {
     merchantIdOrOfferId: string,
     offerId?: string,
   ): DemandExchangeResult<{ merchant: MerchantExchangeRecord; offer?: ManagedDemandOffer }> {
-    const resolvedOffer = offerId ? this.offers.get(offerId) : this.offers.get(merchantIdOrOfferId);
+    const resolvedOffer = this.offers.get(offerId ?? merchantIdOrOfferId);
+    if (offerId !== undefined && resolvedOffer?.merchantId !== merchantIdOrOfferId) {
+      return { ok: false, code: "OFFER_NOT_FOUND", reason: "The merchant has no such offer." };
+    }
     const merchant = resolvedOffer
       ? this.merchants.get(resolvedOffer.merchantId)
       : this.merchants.get(merchantIdOrOfferId);
@@ -592,7 +602,10 @@ export class DemandExchangeEngine {
     }
 
     const targetOffer = resolvedOffer ?? this.findLatestMerchantOffer(merchant.merchantId, "stage1_admitted");
-    const targetState = targetOffer ? targetOffer.state : merchant.state;
+    if (!targetOffer) {
+      return { ok: false, code: "OFFER_NOT_FOUND", reason: "The merchant has no such offer." };
+    }
+    const targetState = targetOffer.state;
     const ev: DemandExchangeEvent = { type: "routeHoldoutOrganicOnly" };
 
     if (!canRouteHoldoutOrganicOnly(targetState) || !demandExchangeEnabled(targetState, ev)) {
@@ -605,7 +618,7 @@ export class DemandExchangeEngine {
     }
 
     const nextOfferState = stepDemandExchange(targetState, ev);
-    const isPrimary = targetOffer && this.primaryOfferByMerchant.get(merchant.merchantId) === targetOffer.offerId;
+    const isPrimary = this.primaryOfferByMerchant.get(merchant.merchantId) === targetOffer.offerId;
     if (isPrimary && canRouteHoldoutOrganicOnly(merchant.state)) {
       merchant.state = stepDemandExchange(merchant.state, ev);
       this.primaryOfferByMerchant.delete(merchant.merchantId);
@@ -616,19 +629,17 @@ export class DemandExchangeEngine {
     merchant.holdoutRoutedCount += 1;
 
     const nowMs = this.clock.now();
-    if (targetOffer) {
-      targetOffer.state = nextOfferState;
-      targetOffer.status = "holdout_organic_only";
-      targetOffer.updatedAtMs = nowMs;
-      merchant.activeOfferIds = merchant.activeOfferIds.filter((id) => id !== targetOffer.offerId);
-    }
+    targetOffer.state = nextOfferState;
+    targetOffer.status = "holdout_organic_only";
+    targetOffer.updatedAtMs = nowMs;
+    merchant.activeOfferIds = merchant.activeOfferIds.filter((id) => id !== targetOffer.offerId);
     merchant.updatedAtMs = nowMs;
 
     return {
       ok: true,
       state: { ...nextOfferState },
       merchant: this.cloneMerchant(merchant),
-      ...(targetOffer ? { offer: this.cloneOffer(targetOffer) } : {}),
+      offer: this.cloneOffer(targetOffer),
     };
   }
 
@@ -636,8 +647,12 @@ export class DemandExchangeEngine {
     merchantId: string,
     status: ManagedDemandOffer["status"],
   ): ManagedDemandOffer | undefined {
-    const matches = [...this.offers.values()].filter((o) => o.merchantId === merchantId && o.status === status);
-    return matches.at(-1);
+    const ids = this.merchants.get(merchantId)?.activeOfferIds ?? [];
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const offer = this.offers.get(ids[i]!);
+      if (offer?.status === status) return offer;
+    }
+    return undefined;
   }
 
   deliverOffer(input: {
@@ -721,7 +736,7 @@ export class DemandExchangeEngine {
       };
     }
 
-    const targetState = offer ? offer.state : merchant.state;
+    const targetState = offer.state;
 
     if (targetState.holdoutCohort) {
       return {
@@ -744,7 +759,7 @@ export class DemandExchangeEngine {
     }
 
     const nextOfferState = stepDemandExchange(targetState, ev);
-    const isPrimary = offer && this.primaryOfferByMerchant.get(merchant.merchantId) === offer.offerId;
+    const isPrimary = this.primaryOfferByMerchant.get(merchant.merchantId) === offer.offerId;
     if (isPrimary && canDeliverOffer(merchant.state, ageCheck.age, bidCents)) {
       merchant.state = stepDemandExchange(merchant.state, ev);
     }
@@ -754,12 +769,10 @@ export class DemandExchangeEngine {
     this.merchantCounts.set(merchant.merchantId, counts);
 
     const nowMs = this.clock.now();
-    if (offer) {
-      offer.state = nextOfferState;
-      offer.status = "delivered";
-      offer.clearedBidCents = bidCents;
-      offer.updatedAtMs = nowMs;
-    }
+    offer.state = nextOfferState;
+    offer.status = "delivered";
+    offer.clearedBidCents = bidCents;
+    offer.updatedAtMs = nowMs;
     merchant.totalBidsClearedCents += bidCents;
     merchant.updatedAtMs = nowMs;
 
@@ -767,7 +780,7 @@ export class DemandExchangeEngine {
       ok: true,
       state: { ...nextOfferState },
       merchant: this.cloneMerchant(merchant),
-      ...(offer ? { offer: this.cloneOffer(offer) } : {}),
+      offer: this.cloneOffer(offer),
       clearedBidCents: bidCents,
     };
   }
@@ -785,10 +798,13 @@ export class DemandExchangeEngine {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId}'.` };
     }
 
-    const offer = input.offerId
+    const offer = input.offerId !== undefined
       ? this.offers.get(input.offerId)
       : this.findLatestMerchantOffer(merchant.merchantId, "delivered");
-    if (offer && offer.merchantId !== merchant.merchantId) {
+    if (!offer) {
+      return { ok: false, code: "OFFER_NOT_FOUND", reason: "No matching offer was found." };
+    }
+    if (offer.merchantId !== merchant.merchantId) {
       return {
         ok: false,
         code: "OFFER_MERCHANT_MISMATCH",
@@ -796,7 +812,7 @@ export class DemandExchangeEngine {
         state: { ...offer.state },
       };
     }
-    const targetState = offer ? offer.state : merchant.state;
+    const targetState = offer.state;
 
     const simPct = Math.trunc(input.simPct);
     const actualPct = Math.trunc(input.actualPct);
@@ -818,12 +834,12 @@ export class DemandExchangeEngine {
     }
 
     const nextOfferState = stepDemandExchange(targetState, ev);
-    const isPrimary = offer && this.primaryOfferByMerchant.get(merchant.merchantId) === offer.offerId;
+    const isPrimary = this.primaryOfferByMerchant.get(merchant.merchantId) === offer.offerId;
     if (isPrimary && canRecordOutcome(merchant.state, input.satisfied, input.disputed, simPct, actualPct)) {
       merchant.state = stepDemandExchange(merchant.state, ev);
       this.primaryOfferByMerchant.delete(merchant.merchantId);
       this.drainPendingSettlements(merchant);
-    } else if (offer) {
+    } else {
       const q = this.pendingSettlements.get(merchant.merchantId) ?? [];
       q.push({
         memberAge: offer.memberAge,
@@ -850,15 +866,13 @@ export class DemandExchangeEngine {
 
     const driftPct = absPercentDiff(simPct, actualPct);
     const nowMs = this.clock.now();
-    if (offer) {
-      offer.state = nextOfferState;
-      offer.status = "outcome_recorded";
-      offer.updatedAtMs = nowMs;
-      merchant.activeOfferIds = merchant.activeOfferIds.filter((id) => id !== offer.offerId);
-    }
+    offer.state = nextOfferState;
+    offer.status = "outcome_recorded";
+    offer.updatedAtMs = nowMs;
+    merchant.activeOfferIds = merchant.activeOfferIds.filter((id) => id !== offer.offerId);
     merchant.calibrationSamples.push({
       merchantId: merchant.merchantId,
-      ...(offer ? { offerId: offer.offerId } : {}),
+      offerId: offer.offerId,
       simExpectedPct: simPct,
       actualResponsePct: actualPct,
       driftPct,
@@ -872,7 +886,7 @@ export class DemandExchangeEngine {
       ok: true,
       state: { ...merchant.state },
       merchant: this.cloneMerchant(merchant),
-      ...(offer ? { offer: this.cloneOffer(offer) } : {}),
+      offer: this.cloneOffer(offer),
       quarantined: merchant.state.merchantStatus === "MerchantQuarantined",
       calibrationDriftPct: driftPct,
     };

@@ -101,6 +101,7 @@ class SeatWorld {
   ctx(): NetworkContext {
     return {
       clock: this.clock,
+      createVideoMeeting: req => ({ url: `https://meet.ntwrk.party/room/${req.oppId}` }),
       send: (memberId, body, o) => {
         const t = this.clock.now();
         this.sent.push({ t, to: memberId, body, meta: o?.meta ?? {} });
@@ -259,7 +260,7 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
       for (const id of ids) expect(await w.runUntil(() => w.probedFor(candidate(id), id))).toBe(true);
       const question = () => w.net.memberList().find(m => m.id === "manager")?.awaiting;
       const questionsSent = () => w.to("manager").flatMap(send => send.meta.probe ? [send.meta.probe.key] : []);
-      const secondPost = "We're hiring a barista, 1 opening, $40k-$50k, onsite in Manhattan";
+      const secondPost = "We're hiring a barista, level 1, 1 opening, $40k-$50k, onsite in Manhattan";
       if (firstAnswerWaits) await w.say("manager", secondPost);
       await w.say(candidate(first), "yes");
       if (reverseOrder) await w.say(candidate(second!), "yes");
@@ -293,11 +294,14 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
       }
       w.restart();
       await w.say("manager", "yes");
-      expect(w.meetings.map(meeting => meeting.proposalId)).toEqual([first]);
+      const accepted = () => w.logs.filter(event => event.kind === "work_intro").map(event => event.detail.oppId);
+      expect(accepted()).toEqual([first]);
+      expect(w.meetings).toEqual([]);
       if (second) {
         expect(await w.runUntil(() => w.probedFor("manager", second))).toBe(true);
         await w.say("manager", "yes");
-        expect(w.meetings.map(meeting => meeting.proposalId)).toEqual([first, second]);
+        expect(accepted()).toEqual([first, second]);
+        expect(w.meetings).toEqual([]);
       }
     });
   }
@@ -313,7 +317,7 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
       await world.say("manager", POST.replace("2 openings", "1 opening"));
       await world.say("manager", "yes");
       const seat = seatIdOf(world.saved[0]!.id);
-      await world.say("manager", "We're hiring a barista, 5 openings, $40k-$50k, onsite in Manhattan");
+      await world.say("manager", "We're hiring a barista, level 1, 5 openings, $40k-$50k, onsite in Manhattan");
       await world.say("manager", "yes");
       const otherSeat = seatIdOf(world.saved[1]!.id);
       const matchWorld = () => new World(world.net.packInput(world.clock.now()), resolveConfig(PEON_ENGINE_CONFIG), localEmbed, peonPack);
@@ -329,9 +333,15 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
       await world.say(candidate, "yes");
       expect(await world.runUntil(() => world.probedFor("manager", first))).toBe(true);
       const acceptedAt = world.clock.now();
+      if (attendance === "completed") {
+        const slot = acceptedAt + DAY;
+        world.net.opps.get(first)!.picks = { [candidate]: [slot], manager: [slot] };
+      }
       await world.say("manager", "yes");
       expect(world.opp(first)?.stage).toBe("scheduled");
       if (attendance === "completed") {
+        expect(world.opp(first)!.workIntro?.channel).toBe("ScheduledVideo");
+        expect(world.meetings.map(booking => booking.proposalId)).toEqual([first]);
         const interviewAt = world.opp(first)!.meetingAt!;
         expect(interviewAt).toBeGreaterThan(world.clock.now());
         const readHistory = () => {
@@ -361,7 +371,8 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
       }
       expect(otherSlateCap(matchWorld())).toBe(5);
       const respondent = attendance === "manager missed" ? "manager" : candidate;
-      expect(await world.runUntil(() => world.net.memberList().find(m => m.id === respondent)?.awaiting?.kind === "feedback", 7 * DAY)).toBe(true);
+      const checkIn = world.opp(first)!.workIntro!.followupDueAt!;
+      expect(await world.runUntil(() => world.net.memberList().find(m => m.id === respondent)?.awaiting?.kind === "feedback", checkIn - world.clock.now() + HOUR)).toBe(true);
       const feedbackAt = world.clock.now();
       if (attendance !== "unanswered") await world.say(respondent, attendance === "completed" ? "We both showed up" : "I couldn't make it");
       world.restart();
@@ -503,7 +514,7 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
       if (employerDeclines) await world.say("manager", "no");
       expect(await world.runUntil(() => world.opp(id)?.stage === "closed")).toBe(true);
       const expected = { outcome: employerDeclines ? "declined" : "expired", acceptedBy: ["candidate"],
-        declinedBy: employerDeclines ? [seat] : [], noResponse: undefined };
+        declinedBy: employerDeclines ? [seat] : [], noResponse: employerDeclines ? [] : [seat] };
       for (let restart = 0; restart < 2; restart++) {
         const input = world.net.packInput(world.clock.now());
         const records = input.interactions!.filter(r => r.id === id);
@@ -534,9 +545,12 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
     const noPay = readPostingText("We're hiring a barista, 1 opening, onsite in Queens", { postings: [], newId: "p-2", storedPosting })!;
     expect(noPay.ready).toBe(false);
     expect(noPay.text).toBe(POSTING_COPY.askPay);
-    const fixed = readPostingText("$40k-$50k", { draft: noPay.draft!, postings: [], newId: "p-3", storedPosting })!;
+    const level = readPostingText("$40k-$50k", { draft: noPay.draft!, postings: [], newId: "p-3", storedPosting })!;
+    expect(level.text).toBe(POSTING_COPY.askLevel);
+    expect(level.ready).toBe(false);
+    const fixed = readPostingText("entry-level", { draft: level.draft!, postings: [], newId: "p-3", storedPosting })!;
     expect(fixed.ready).toBe(true);
-    expect(fixed.draft).toMatchObject({ id: "p-2", title: "barista", payMin: 40, payMax: 50 });
+    expect(fixed.draft).toMatchObject({ id: "p-2", title: "barista", seniority: 1, payMin: 40, payMax: 50 });
     expect(parsePosting("We're hiring 3 baristas, $30k-$35k, onsite in Queens")).toMatchObject({ title: "baristas", openings: 3 });
     expect(parsePosting("We're hiring two line cooks, $40k-$50k, onsite in Queens")).toMatchObject({ title: "line cooks", openings: 2 });
     expect(parsePosting("We're hiring 60 cashiers, $30k-$35k, onsite in Queens")).toMatchObject({ title: "cashiers", openings: 60 });
@@ -604,7 +618,7 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
     expect(draftWorld.saved.length).toBe(1);
     expect(draftWorld.saved[0]).toMatchObject({ title: "data analyst", payMin: 120, payMax: 140, mode: "hybrid", area: "astoria", status: "active" });
 
-    await draftWorld.say("manager", "We're hiring a barista, 1 opening, $45k-$55k, remote");
+    await draftWorld.say("manager", "We're hiring a barista, level 1, 1 opening, $45k-$55k, remote");
     expect(draftWorld.last("manager")).toMatch(/Barista, 1 opening, \$45k-\$55k a year, remote\..*Reply yes/);
     await draftWorld.say("manager", "Yes, maybe");
     expect(draftWorld.last("manager")).toBe(POSTING_COPY.askChange);
@@ -640,7 +654,7 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
   await b.run("intake: read back first, saved only on the manager's yes", async () => {
     const m = w.mark();
     await w.say("hm1", POST);
-    expect(w.to("hm1", m).at(-1)?.body).toMatch(/^Here's your job post: Data analyst, 2 openings, \$90k-\$120k a year, hybrid in Brooklyn\. Must-haves: sql\..*Reply yes/);
+    expect(w.to("hm1", m).at(-1)?.body).toMatch(/^Here's your job post: Data analyst, 2 openings, \$90k-\$120k a year, hybrid in Brooklyn\. Role level is mid-level\. Must-haves: sql\..*Reply yes/);
     expect(w.saved.length).toBe(0);
     await w.say("hm1", "yes");
     expect(w.saved.length).toBe(1);
@@ -655,7 +669,7 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
     expect(w.last("hm2")).toBe(POSTING_COPY.adultsOnly);
     await w.say("hm3", "We're hiring a cook, 1 opening, $40k-$50k, onsite in Queens");
     expect(w.last("hm3")).toBe(POSTING_COPY.optIn);
-    const base: JobPosting = { id: "staff-1", managerId: "hm2", title: "cashier", family: "cashier", openings: 1, payMin: 30, payMax: 35, mode: "onsite", area: "queens", must: [], nice: [], status: "active", createdAt: w.clock.now(), updatedAt: w.clock.now() };
+    const base: JobPosting = { id: "staff-1", managerId: "hm2", title: "cashier", family: "cashier", seniority: 1, openings: 1, payMin: 30, payMax: 35, mode: "onsite", area: "queens", must: [], nice: [], status: "active", createdAt: w.clock.now(), updatedAt: w.clock.now() };
     expect(w.net.applyPosting(base, "staff")).toEqual({ ok: false, reason: "adults_only" });
     expect(w.net.applyPosting({ ...base, managerId: "hm3" }, "staff")).toEqual({ ok: false, reason: "opt_in" });
     expect(w.net.applyPosting({ ...base, payMax: 20 }, "staff")).toEqual({ ok: false, reason: "pay_range_required" });

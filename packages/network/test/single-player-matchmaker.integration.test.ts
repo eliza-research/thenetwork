@@ -179,8 +179,8 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         memberId: "m-solo-slop-1" as MemberId,
         memberFirstName: "Alex",
         memberAge: 30,
-        memberGender: "man",
-        memberSeeks: ["woman"],
+        memberGender: "woman",
+        memberSeeks: ["man"],
         neighborhood: "West Village",
         interests: ["coffee", "books", "architecture"],
         channels: ["hinge"],
@@ -295,12 +295,12 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
 
     expect(res.enabled).toBe(true);
     expect(res.ticketsProcessed).toBe(8);
-    expect(res.outreachSent).toBe(8);
-    expect(res.qualifiedCount).toBe(8);
-    expect(res.memberProbedCount).toBe(8);
-    expect(res.warmInvitesSent).toBe(8);
-    expect(res.conversionsRecorded).toBe(8);
-    expect(recordedAttributions).toHaveLength(8);
+    expect(res.outreachSent).toBe(7);
+    expect(res.qualifiedCount).toBe(7);
+    expect(res.memberProbedCount).toBe(7);
+    expect(res.warmInvitesSent).toBe(7);
+    expect(res.conversionsRecorded).toBe(7);
+    expect(recordedAttributions).toHaveLength(7);
 
     // Every single channel was genuinely scouted over HTTP twins
     for (const ch of [
@@ -316,8 +316,12 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       expect(res.channelsScouted).toContain(ch);
     }
 
-    // Verify all 8 tickets progressed through required sourcing lifecycle stages to converted
     for (const t of res.tickets) {
+      if (t.ticketId === "tkt_ntwrk_craigslist") {
+        expect(t).toMatchObject({ converted: false, closedReason: "no_eligible_prospect" });
+        expect(t.outreachMessage).toBeUndefined();
+        continue;
+      }
       expect(t.converted).toBe(true);
       expect(t.state).toBe("closed");
       expect(t.closedReason).toBe("converted");
@@ -358,7 +362,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     expect(pathsHit.some((p) => p.includes("POST /dating/bumble/v1/like/"))).toBe(true);
     expect(pathsHit.some((p) => p.includes("POST /exchange/upwork/v1/proposals"))).toBe(true);
     expect(pathsHit.some((p) => p.includes("POST /jobs/yc/v1/intros"))).toBe(true);
-    expect(pathsHit.some((p) => p.includes("POST /exchange/craigslist/reply/"))).toBe(true);
+    expect(pathsHit.some((p) => p.includes("POST /exchange/craigslist/"))).toBe(false);
     expect(pathsHit.some((p) => p.includes("POST /exchange/fb-marketplace/v1/messages"))).toBe(true);
     expect(pathsHit.some((p) => p.includes("POST /social/linkedin/v2/messages"))).toBe(true);
   });
@@ -559,8 +563,6 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     const clock = new SimClock(START_MS);
     sim = await bootSimulationMode({ clock });
 
-    // 1. Default / production-like mode with NO hooks and an adapter returning no prospect reply:
-    //    sends outreach and STOPS cleanly in `scouting` with 0 fabricated replies, 0 warm invites, 0 conversions!
     const noReplyAdapter: ExternalPlatformAdapter = {
       channel: "hinge",
       supportedApps: ["slop"],
@@ -592,6 +594,34 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         };
       },
     };
+    const request: SparseMemberSourcingRequest = {
+      ticketId: "tkt_opener_safety", appId: "slop", city: "nyc", memberId: "m-opener" as MemberId,
+      memberAge: 30, memberGender: "man", memberSeeks: ["woman"], channels: ["hinge"],
+    };
+    const unmatched = await new ExternalMatchmakerRunner({ clock, env: sim.env }).runTick({
+      force: true, allowSyntheticProspectSimulation: true, requests: [request],
+    });
+    expect(unmatched).toMatchObject({ outreachSent: 1, qualifiedCount: 0, memberProbedCount: 0, warmInvitesSent: 0, conversionsRecorded: 0 });
+    expect(unmatched.tickets[0]?.closedReason).toBe("declined");
+    expect(unmatched.tickets[0]?.candidateFirstName).toBeUndefined();
+    const unknown = new ExternalMatchmakerRunner({
+      clock, env: sim.env, adapters: [{
+        ...noReplyAdapter,
+        scout: async (req, ctx) => (await noReplyAdapter.scout(req, ctx)).map(candidate => ({ ...candidate, statedAge: null })),
+      }],
+    });
+    expect.soft((await unknown.runTick({ force: true, requests: [request] })).outreachSent).toBe(0);
+    const failInvite = new ExternalMatchmakerRunner({
+      clock, env: sim.env, adapters: [{
+        ...noReplyAdapter,
+        sendFollowup: async () => ({ ok: false, channel: "hinge", error: "refused" }),
+      }],
+    });
+    const refused = await failInvite.runTick({ force: true, allowSyntheticProspectSimulation: true, requests: [request] });
+    expect(refused.memberProbedCount).toBe(1);
+    expect.soft(refused.warmInvitesSent).toBe(0);
+    expect.soft(refused.conversionsRecorded).toBe(0);
+    expect.soft(refused.blocked).toContainEqual(expect.objectContaining({ reason: "platform_error" }));
     const prodRunner = new ExternalMatchmakerRunner({
       clock,
       env: {
@@ -618,16 +648,18 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       ],
     });
     expect(prodRes.enabled).toBe(true);
-    expect(prodRes.outreachSent).toBe(1);
+    expect(prodRes.outreachSent).toBe(0);
+    expect(prodRes.channelsScouted).toEqual([]);
+    expect(prodRes.blocked).toContainEqual(expect.objectContaining({ reason: "review_required" }));
     expect(prodRes.qualifiedCount).toBe(0);
     expect(prodRes.memberProbedCount).toBe(0);
     expect(prodRes.warmInvitesSent).toBe(0);
     expect(prodRes.conversionsRecorded).toBe(0);
     expect(prodRes.attributions).toHaveLength(0);
     expect(prodRes.tickets).toHaveLength(1);
-    expect(prodRes.tickets[0]?.state).toBe("scouting");
-    expect(prodRes.tickets[0]?.stateHistory).toEqual(["member_sparse", "brief_review", "scouting"]);
-    expect(prodRes.tickets[0]?.outreachMessage).toBeDefined();
+    expect(prodRes.tickets[0]?.state).toBe("brief_review");
+    expect(prodRes.tickets[0]?.stateHistory).toEqual(["member_sparse", "brief_review"]);
+    expect(prodRes.tickets[0]?.outreachMessage).toBeUndefined();
     expect(prodRes.tickets[0]?.replyText).toBeUndefined();
     expect(prodRes.tickets[0]?.memberProbeMessage).toBeUndefined();
     expect(prodRes.tickets[0]?.warmInviteMessage).toBeUndefined();
@@ -649,8 +681,8 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
           memberId: "m-sim-default" as MemberId,
           memberFirstName: "Alex",
           memberAge: 30,
-          memberGender: "man",
-          memberSeeks: ["woman"],
+          memberGender: "woman",
+          memberSeeks: ["man"],
           channels: ["hinge"],
         },
       ],
@@ -678,8 +710,8 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
           memberId: "m-stop-review" as MemberId,
           memberFirstName: "Alex",
           memberAge: 30,
-          memberGender: "man",
-          memberSeeks: ["woman"],
+          memberGender: "woman",
+          memberSeeks: ["man"],
           channels: ["hinge"],
         },
       ],
@@ -713,8 +745,8 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
           memberId: "m-stop-convert" as MemberId,
           memberFirstName: "Alex",
           memberAge: 30,
-          memberGender: "man",
-          memberSeeks: ["woman"],
+          memberGender: "woman",
+          memberSeeks: ["man"],
           channels: ["hinge"],
         },
       ],
@@ -734,6 +766,9 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     expect(convertStopRes.qualifiedCount).toBe(1);
     expect(convertStopRes.memberProbedCount).toBe(1);
     expect(convertStopRes.warmInvitesSent).toBe(1);
+    expect(convertStopRes.simulatedReviews.map(review => [review.phase, review.decision.approver])).toEqual([
+      ["brief_review", "JudgeApprover"], ["pair_review_desk", "JudgeApprover"], ["quality_gate", "JudgeApprover"],
+    ]);
     expect(convertStopRes.conversionsRecorded).toBe(0);
     expect(convertStopRes.tickets[0]?.state).toBe("warm_invite");
     expect(convertStopRes.tickets[0]?.warmInviteMessage).toBeDefined();
@@ -1185,8 +1220,14 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
       new Set(["friends", "slop", "peon", "ntwrk"]),
     );
     for (const t of organicTickets) {
-      expect(t.state).toBe("scouting");
-      expect(t.outreachMessage).toBeDefined();
+      if (t.appId === "slop") {
+        expect(t.state).toBe("closed");
+        expect(t.closedReason).toBe("declined");
+        expect(t.outreachMessage).toBeUndefined();
+      } else {
+        expect(t.state).toBe("scouting");
+        expect(t.outreachMessage).toBeDefined();
+      }
       expect(t.replyText).toBeUndefined();
       expect(t.warmInviteMessage).toBeUndefined();
       expect(t.converted).toBe(false);
@@ -1194,9 +1235,8 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     }
     expect(svc.externalMatchmaker.listAttributions().filter((a) => a.outcome === "converted")).toHaveLength(0);
 
-    // Verify Postgres persistence after organic fail-closed pass: slop ticket is open in `scouting`
     const slopTicketsAfterOrganic = await svc.meetup.listSourcingTickets("slop", { city: "nyc" });
-    expect(slopTicketsAfterOrganic.some((t) => t.memberId === "sp-slop-1" && t.state === "scouting")).toBe(true);
+    expect(slopTicketsAfterOrganic.some((t) => t.memberId === "sp-slop-1" && t.state === "closed" && t.closedReason === "declined")).toBe(true);
 
     // 2. Verify explicit simulation-mode runExternalMatchmakerTick({ force: true, allowSyntheticProspectSimulation: true })
     //    progresses full lifecycle & upholds Peon firewall in Postgres

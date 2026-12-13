@@ -33,6 +33,14 @@ pure def lawScrapedSourceRejected(sourceCode: int): bool =
 
 Publishing or syndicating an external event requires at least one confirmed adult Network anchor, recorded approval under [automated review](automatedReview.md), an adult-only roster, a public third-party venue, a sanctioned source, a hidden guest list, RSVP approval gating, upfront crowd disclosure, and a planned headcount within both the 15-person ceiling and the venue's walk-in capacity.
 
+A named operator in the event's app authorizes publication even when the
+judge approves the draft. A held draft needs an explicit approval for the
+same review packet. Verify the current draft under lock. For Luma or Meetup,
+reserve a single creation attempt and keep the listing pending until the
+provider confirms its identifier. Do not create a second listing when a
+receipt is uncertain. Partiful requires the reviewed manual event link.
+Repeating publication of an active or published listing cannot rewrite it.
+
 ```quint
 type PublishExternalEventInput = {
   confirmedNetworkAnchors: int,
@@ -256,6 +264,11 @@ pure def lawExternalRsvpRequiresBothApprovals(reviewRecorded: bool, providerConf
 ### Invite an external attendee to the Network only after a positive, safe completed event
 
 A post-event Network invite is sent at most once and only when the event completed, Network attendee feedback is positive, no safety flag exists, the attendee is an adult aged 18 to 120, the attendee is not opted out, banned, or already a member, zero prior invites were sent, and the local follow-up window is safe.
+
+Only a recorded attendee of a completed event can enter the candidate list.
+A reservation or elapsed end time alone does not establish attendance.
+A candidate remains unsent without a permitted contact, current eligibility
+and confirmation of delivery. A provider guest identifier is insufficient.
 
 ```quint
 type InviteExternalEventAttendeeInput = {

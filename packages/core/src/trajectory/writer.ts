@@ -139,6 +139,7 @@ export class BufferedTrajectoryWriter {
   private readonly hotRing: { span: TrajectorySpan; personId?: string }[] = [];
   private readonly shreddedPeople = new Set<string>();
   private readonly minorPeople = new Set<string>();
+  private retry?: { count: number; bytes: number; at: number; sequence: number };
   private chunkSeq = 0;
   private flushTimer?: ReturnType<typeof setInterval>;
   private activeFlush: Promise<FlushResult> | null = null;
@@ -215,7 +216,7 @@ export class BufferedTrajectoryWriter {
     this.pending.push(pendingSpan);
     this.pendingBytes += 256 + (scrubbedPayload ? JSON.stringify(scrubbedPayload).length : 0);
 
-    if (this.pending.length >= this.maxBatchSpans || this.pendingBytes >= this.maxBatchBytes) {
+    if (!this.activeFlush && (this.pending.length >= this.maxBatchSpans || this.pendingBytes >= this.maxBatchBytes)) {
       void this.flush().catch(err => this.onError?.(err as Error));
     }
   }
@@ -277,17 +278,8 @@ export class BufferedTrajectoryWriter {
   }
 
   async flush(): Promise<FlushResult> {
-    if (this.activeFlush) {
-      await this.activeFlush;
-    }
-    if (this.pending.length === 0) {
-      return { chunksWritten: 0, spansWritten: 0, objectKeys: [] };
-    }
-    const batch = this.pending;
-    this.pending = [];
-    this.pendingBytes = 0;
-
-    const run = this.writeBatch(batch);
+    while (this.activeFlush) await this.activeFlush;
+    const run = this.drain();
     this.activeFlush = run;
     try {
       return await run;
@@ -296,7 +288,26 @@ export class BufferedTrajectoryWriter {
     }
   }
 
-  private async writeBatch(batch: TrajectorySpan[]): Promise<FlushResult> {
+  private async drain(): Promise<FlushResult> {
+    const total: FlushResult = { chunksWritten: 0, spansWritten: 0, objectKeys: [] };
+    let remaining = this.pending.length;
+    while (remaining > 0) {
+      const batch = this.retry ??= {
+        count: this.pending.length, bytes: this.pendingBytes, at: this.clock.now(), sequence: ++this.chunkSeq,
+      };
+      const result = await this.writeBatch(this.pending.slice(0, batch.count), batch.at, batch.sequence);
+      this.pending.splice(0, batch.count);
+      this.pendingBytes -= batch.bytes;
+      this.retry = undefined;
+      remaining -= batch.count;
+      total.chunksWritten += result.chunksWritten;
+      total.spansWritten += result.spansWritten;
+      total.objectKeys.push(...result.objectKeys);
+    }
+    return total;
+  }
+
+  private async writeBatch(batch: TrajectorySpan[], flushTs: number, seq: number): Promise<FlushResult> {
     const byApp = new Map<TrajectoryApp, TrajectorySpan[]>();
     for (const span of batch) {
       const list = byApp.get(span.app) ?? [];
@@ -312,9 +323,7 @@ export class BufferedTrajectoryWriter {
 
     for (const [appId, appSpans] of byApp) {
       appSpans.sort((a, b) => a.traceId.localeCompare(b.traceId) || a.startedAt - b.startedAt);
-      const flushTs = this.clock.now();
       const { day, hour } = utcDayAndHour(flushTs);
-      const seq = ++this.chunkSeq;
       const objectKey = `trajectories/raw/app=${appId}/dt=${day}/hr=${hour}/${this.workerId}-${flushTs}-${seq}.ndjson.zst`;
 
       const lineBuffers: Buffer[] = [];
@@ -322,8 +331,7 @@ export class BufferedTrajectoryWriter {
 
       interface TraceAcc {
         first: TrajectorySpan;
-        personId: string | null;
-        hasMinor: boolean;
+        personId?: string | null;
         status: TrajectoryStatus;
         model: string | null;
         spanCount: number;
@@ -382,8 +390,6 @@ export class BufferedTrajectoryWriter {
         if (!acc) {
           acc = {
             first: span,
-            personId: null,
-            hasMinor: false,
             status: span.status,
             model: span.metrics?.model ?? null,
             spanCount: 0,
@@ -399,6 +405,9 @@ export class BufferedTrajectoryWriter {
           traceAccs.set(span.traceId, acc);
         }
         const shreddedInKeyRing = Boolean(this.keyRing && !isMinorSpan && span.payload && stored.dekRef === "redacted");
+        if (stored.dekRef === "redacted" || span.flags?.includes("shredded")) acc.personId = null;
+        else if (span.personId && acc.personId === undefined) acc.personId = span.personId;
+        else if (span.personId && span.personId !== acc.personId) acc.personId = null;
         acc.spanCount += 1;
         acc.byteLength = currentOffset - acc.byteOffset;
         if (STATUS_SEVERITY[span.status] > STATUS_SEVERITY[acc.status]) acc.status = span.status;
@@ -412,14 +421,10 @@ export class BufferedTrajectoryWriter {
         if (stored.leakDetected) acc.flags.add("pii_masked");
         if (shreddedInKeyRing) {
           acc.flags.add("shredded");
-          if (acc.personId === span.personId) acc.personId = null;
         }
         if (isMinorSpan) {
-          acc.hasMinor = true;
           acc.personId = null;
           acc.flags.add("minor_redacted");
-        } else if (!acc.hasMinor && acc.personId === null && span.personId && !shreddedInKeyRing) {
-          acc.personId = span.personId;
         }
       }
 
@@ -432,7 +437,7 @@ export class BufferedTrajectoryWriter {
       spansWritten += appSpans.length;
 
       for (const [traceId, acc] of traceAccs) {
-        const shredded = acc.personId !== null && this.shreddedPeople.has(acc.personId);
+        const shredded = acc.personId && this.shreddedPeople.has(acc.personId);
         if (shredded) acc.flags.add("shredded");
         const row: TrajectoryManifestRow = {
           traceId,
@@ -441,7 +446,7 @@ export class BufferedTrajectoryWriter {
           kind: acc.first.kind,
           entityType: acc.first.entityType ?? null,
           entityId: acc.first.entityId ?? null,
-          personId: shredded ? null : acc.personId,
+          personId: shredded ? null : acc.personId ?? null,
           status: acc.status,
           model: acc.model,
           spanCount: acc.spanCount,
@@ -547,43 +552,46 @@ export class BufferedTrajectoryWriter {
   async readTrace(
     appId: TrajectoryApp,
     traceId: string,
-    options: { decrypt?: boolean; objectKey?: string; byteOffset?: number; byteLength?: number } = {},
+    options: { decrypt?: boolean; objectKey?: string; byteOffset?: number; byteLength?: number; segments?: readonly TrajectoryManifestRow[] } = {},
   ): Promise<DecryptedTrajectorySpan[]> {
-    // A trace can span several flush chunks (e.g. LLM retries across the flush interval);
-    // read every chunk the manifest knows, not only the latest one.
-    const chunks: { objectKey: string; byteOffset?: number; byteLength?: number }[] = [];
-    if (this.manifestStore) {
-      const rows = await queryAllTraceManifestRows(this.manifestStore, appId, traceId);
-      for (const row of rows) chunks.push({ objectKey: row.objectKey, byteOffset: row.byteOffset, byteLength: row.byteLength });
+    const { objectKey, byteOffset, byteLength } = options;
+    if (!objectKey) {
+      const segments = options.segments ?? (this.manifestStore ? await queryAllTraceManifestRows(this.manifestStore, appId, traceId) : []);
+      const spans: DecryptedTrajectorySpan[] = [];
+      for (const row of [...segments].reverse()) {
+        if (!row.objectKey || row.appId !== appId || row.traceId !== traceId) throw new Error("Invalid trajectory segment");
+        const chunk = await this.readTrace(appId, traceId, {
+          decrypt: options.decrypt, objectKey: row.objectKey, byteOffset: row.byteOffset, byteLength: row.byteLength,
+        });
+        if (chunk.length !== row.spanCount) throw new Error("Trajectory segment unavailable");
+        spans.push(...chunk);
+      }
+      return spans.sort((a, b) => a.startedAt - b.startedAt);
     }
-    if (chunks.length === 0 && options.objectKey) {
-      chunks.push({ objectKey: options.objectKey, byteOffset: options.byteOffset, byteLength: options.byteLength });
-    }
-    if (chunks.length === 0) return [];
+    const compressed = await this.blobStore.get(objectKey);
+    if (!compressed) throw new Error("Trajectory segment unavailable");
 
-    const lines: string[] = [];
-    for (const chunk of chunks) {
-      const compressed = await this.blobStore.get(chunk.objectKey);
-      if (!compressed) continue;
-      const raw = Buffer.from(await decompressZstd(compressed));
-      const slice =
-        chunk.byteOffset !== undefined && chunk.byteLength !== undefined && chunk.byteLength > 0 && chunk.byteOffset + chunk.byteLength <= raw.length
-          ? raw.subarray(chunk.byteOffset, chunk.byteOffset + chunk.byteLength)
-          : raw;
-      lines.push(...slice.toString("utf8").split("\n").filter(line => line.trim().length > 0));
-    }
+    const raw = Buffer.from(await decompressZstd(compressed));
+    const slice =
+      byteOffset !== undefined && byteLength !== undefined && byteLength > 0 && byteOffset + byteLength <= raw.length
+        ? raw.subarray(byteOffset, byteOffset + byteLength)
+        : raw;
+
+    const lines = slice.toString("utf8").split("\n").filter(line => line.trim().length > 0);
     const results: DecryptedTrajectorySpan[] = [];
 
     for (const line of lines) {
       const rec = JSON.parse(line) as StoredTrajectoryRecord;
-      if (rec.traceId !== traceId) continue;
-      const { payloadEnc, ...meta } = rec;
+      if (rec.app !== appId || rec.traceId !== traceId) continue;
+      const { payloadEnc, payloadPlain, ...meta } = rec;
       if (rec.dekRef === "redacted") {
         results.push({ ...meta, payloadState: "redacted" });
         continue;
       }
-      if (rec.payloadPlain !== undefined) {
-        results.push({ ...meta, payload: rec.payloadPlain, payloadState: "plain" });
+      if (payloadPlain !== undefined) {
+        results.push(options.decrypt && this.allowPlaintextDev
+          ? { ...meta, payload: payloadPlain, payloadState: "plain" }
+          : { ...meta, payloadState: "redacted" });
         continue;
       }
       if (!payloadEnc) {

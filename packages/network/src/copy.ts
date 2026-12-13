@@ -134,6 +134,11 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     `Tell me which day and time you'd like to move it to (for example, “reschedule to Thursday 7pm”), or use RESCHEDULE YYYY-MM-DD HH:MM TO YYYY-MM-DD HH:MM with the old and proposed ${tzLabel(city)} starts in 24-hour time.`,
   rescheduleUnavailable: "I couldn't apply that time change.",
   reschedulePending: "The time change needs everyone's acceptance.",
+  videoChangePending: "I'm still checking the new time with the video service.",
+  videoRoomUnconfirmed: "I couldn't confirm the video room. Please don't use the old link. You can ask for another time.",
+  videoChangeDeclined: "I couldn't move the video call. The original time and link still apply.",
+  videoChangeUpdated: (proposed: string, zone: string, url: string) =>
+    `Everyone agreed. Your video call is now ${proposed} (${zone}). Join here ${url}`,
   rescheduleDeclined: "Thanks. I closed that time change request.",
   rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) =>
     `Got it — I've asked the others about moving to ${proposed} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`,
@@ -416,39 +421,18 @@ export function formatCrossDomainBridge(
 }
 
 export interface BringAFriendInviteCopyOpts {
-  readonly planLabel?: string;
   readonly friendName?: string;
   readonly adultAllowed?: boolean;
   readonly canInvite?: boolean;
-  readonly inviteLink?: string;
 }
 
-/** LeakGuard-safe, adult-only copy for +1 Bring a Friend invites on confirmed plans or hosted events. */
 export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {}): string {
-  if (opts.adultAllowed === false) {
-    return "Bringing a +1 friend through an invite link is for adults 18+. I can still help you join all-ages public plans.";
-  }
-  if (opts.canInvite === false) {
-    return "You don't have an open invite spot right now, so I can't issue a +1 invite link yet.";
-  }
-  const plan = opts.planLabel ? ` for ${cleanPhrase(opts.planLabel)}` : "";
-  const friend = opts.friendName ? cleanPhrase(opts.friendName) : undefined;
-  if (friend && opts.inviteLink) {
-    return clampSms(
-      `Here is a personal +1 invite link for ${friend}${plan}: ${opts.inviteLink}`,
-      `Here is a +1 invite link for ${friend}: ${opts.inviteLink}`,
-    );
-  }
-  if (friend) {
-    return clampSms(
-      `Love that — to send a +1 invite link for ${friend}${plan}, tell me how long and how well you've known them.`,
-      `To send a +1 invite link for ${friend}, tell me how long and how well you've known them.`,
-    );
-  }
-  return clampSms(
-    `Want to bring a +1${plan}? Reply with your friend's first name (for example, "Invite my friend Maya") and I'll start a personal vouch link.`,
-    `Want to bring a +1? Reply with your friend's first name to start a personal vouch link.`,
-  );
+  if (opts.adultAllowed === false) return "Membership invitations are for adults 18+. I can't add a guest to a plan.";
+  if (opts.canInvite === false) return "You have no membership invitations available right now. I can't add a guest to a plan.";
+  const limit = "A membership invitation doesn't reserve a seat at a plan.";
+  return opts.friendName
+    ? `${limit} To invite ${cleanPhrase(opts.friendName)} to join, tell me how long and how well you've known them.`
+    : `${limit} Want to invite a friend to join? Reply with your friend's first name.`;
 }
 
 export function isSpanishText(text: string): boolean {

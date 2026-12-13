@@ -91,7 +91,7 @@ pure def lawFooterLinksExistOnEverySite(app: AppKey, page: SitePage): bool =
 
 ### The terms page has a text messaging section that a link can open
 
-The section has the anchor `sms`. It describes the program, how a person opts in, the message frequency, STOP for every app on the number, "leave" and the domain for one app, START, HELP, the costs, and that no number is shared for marketing.
+The section has the anchor `sms`. It describes the program, how a person opts in, the message frequency, STOP for every app on the number, "leave" and the domain for one app, START, HELP, the costs, and that no number is shared for marketing. The app keyword starts [text signup](textEnrollment.md). The service records the app opt-in when the person completes signup. On the shared line, replying START to the STOP confirmation resumes [only the app it names](carrierConsent.md). Other apps stay stopped.
 
 ```quint
 type SmsTermsItem = SmsProgram | SmsOptIn | SmsFrequency | SmsStopEverything | SmsLeaveOne |

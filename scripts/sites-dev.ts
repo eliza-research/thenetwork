@@ -144,6 +144,8 @@ export async function serveSite(s: Site, opts: DevOptions) {
             BACKEND_ORIGIN: opts.apiOrigin,
             APP_ID: s.app,
             SITE_HOST: s.domain,
+            PLATFORM_ENV: "dev",
+            MARKETING_BEACON_SECRET: (opts.env ?? process.env).MARKETING_BEACON_SECRET,
             ...(secret ? { PLATFORM_PROXY_SECRET: secret } : {}),
             ...(sinkUrl ? { TELEMETRY_SINK_URL: sinkUrl } : {}),
           },

@@ -66,7 +66,7 @@
     "dev:cf": "ALCHEMY_FAST_DISTILLED=1 bash scripts/alchemy.sh dev",
     "deploy": "ALCHEMY_FAST_DISTILLED=1 bash scripts/alchemy.sh deploy",
     "deploy:plan": "ALCHEMY_FAST_DISTILLED=1 bash scripts/alchemy.sh plan",
-    "test:deploy": "corepack pnpm@10.24.0 run sites:build ntwrk && node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --config deploy/vitest.config.ts",
+    "test:deploy": "corepack pnpm@10.24.0 run sites:build && ALCHEMY_FAST_DISTILLED=1 node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --config deploy/vitest.config.ts",
     "design:build": "corepack pnpm@10.24.0 --filter @thenetwork/design-system run build",
     "design:check": "corepack pnpm@10.24.0 --filter @thenetwork/design-system run check",
     "connector:css": "corepack pnpm@10.24.0 --filter @thenetwork/mcp run build:css",

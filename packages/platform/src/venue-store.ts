@@ -905,7 +905,7 @@ export async function upsertWorkIntro(
         channel = excluded.channel,
         intro_sent_at = coalesce(excluded.intro_sent_at, network.work_intros.intro_sent_at),
         slot_confirmed_at = coalesce(excluded.slot_confirmed_at, network.work_intros.slot_confirmed_at),
-        meet_url = coalesce(excluded.meet_url, network.work_intros.meet_url),
+        meet_url = case when ${intro.meetUrl !== undefined} then excluded.meet_url else network.work_intros.meet_url end,
         followup_due_at = coalesce(excluded.followup_due_at, network.work_intros.followup_due_at),
         followup_sent_at = coalesce(excluded.followup_sent_at, network.work_intros.followup_sent_at),
         stage = excluded.stage,

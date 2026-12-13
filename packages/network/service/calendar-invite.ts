@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { canJoin, checkMeetupIcsLeaks, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
-import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible } from "../../core/src/generated/calendarInvite.ts";
+import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible, calendarOwnerEligible } from "../../core/src/generated/calendarInvite.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
@@ -61,8 +61,6 @@ interface Booking {
   revision: number;
   booking_told: boolean;
   city: string | null;
-  category: string | null;
-  lane: string | null;
   teen_ruled: boolean;
   work_channel: string | null;
   video_slot_at: number | null;
@@ -80,23 +78,6 @@ interface CalendarGrant {
   expires_at: Date;
 }
 
-function calendarOwnerAccess(age: number | undefined, app: AppInfo): "adult" | "minor_friend" | "none" {
-  if (canMatchInApp(age, app)) return "adult";
-  if (age !== undefined && validAge(age) && isMinor(age) && canJoin(age) && age >= app.minJoinAge && teenFriendApp(app.id)) {
-    return "minor_friend";
-  }
-  return "none";
-}
-
-function bookingAllowedForAccess(row: Booking, app: AppInfo, access: "adult" | "minor_friend" | "none"): boolean {
-  if (access === "adult") return true;
-  if (access !== "minor_friend") return false;
-  if (!row.teen_ruled) return false;
-  if (app.id === "friends") return row.category === "friends" || row.category === "social" || row.category === "hobby";
-  if (app.id === "ntwrk") return row.lane === "Friend" || row.category === "friends";
-  return false;
-}
-
 function bookingStartMs(row: Booking): number {
   if (row.work_channel === "ScheduledVideo" && typeof row.video_slot_at === "number" && Number.isFinite(row.video_slot_at)) {
     return row.video_slot_at;
@@ -107,10 +88,11 @@ function bookingStartMs(row: Booking): number {
 async function bookings(tx: SQL, app: AppInfo, networkId: string, memberId: string, now: number, id?: string) {
   return await tx<Booking[]>`select opp.id,opp.meeting_at,item->>'venue' as venue,item->>'venueArea' as venue_area,
     (item#>>'{plan,window,end}')::float8 as end_at,coalesce((item->>'scheduleRevision')::int,0) as revision,
-    coalesce(item->'bookedTold' ? ${memberId},false) as booking_told,
+    coalesce(item->'bookedTold' ? ${memberId},false)
+      and (item#>>'{workIntro,channel}' is distinct from 'ScheduledVideo'
+        or (coalesce(jsonb_typeof(item->'bookedAt'->${memberId}::text) = 'number',false)
+          and not (item ? 'workIntroPendingUpdate' or item ? 'workIntroPending'))) as booking_told,
     coalesce(nullif(item->>'city',''), ${networkCityOf(networkId)}) as city,
-    item->>'category' as category,
-    item->>'lane' as lane,
     (item ? 'teenRuleAt' and item->>'teenRuleAt' is not null) as teen_ruled,
     item#>>'{workIntro,channel}' as work_channel,
     (item#>>'{workIntro,videoSlotAt}')::float8 as video_slot_at,
@@ -132,21 +114,19 @@ async function bookings(tx: SQL, app: AppInfo, networkId: string, memberId: stri
 function eligible(row: Booking, now: number): boolean {
   const isVideo = row.work_channel === "ScheduledVideo";
   const hasPlace = isVideo ? !!row.video_url?.trim() : !!row.venue?.trim();
-  const told = isVideo ? true : row.booking_told;
-  return calendarMeetingEligible(true, true, true, told, hasPlace, bookingStartMs(row) - now);
+  return calendarMeetingEligible(true, true, true, row.booking_told, hasPlace, bookingStartMs(row) - now);
 }
 
 export async function issueCalendarInvite(tx: SQL, accounts: Accounts, owner: MemberCommandOwner, networkId: string,
   request: CalendarRequest, origin: string, now: number): Promise<{ body: string; link?: string } | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   if (!binding?.member) return;
-  const access = calendarOwnerAccess(await accounts.lowestAge(owner.e164, binding.person), owner.app);
-  if (access === "none") return;
+  const adult = canMatchInApp(await accounts.lowestAge(owner.e164, binding.person), owner.app);
+  if (!adult) return;
   const memberCity = binding.member.home_city || networkCityOf(networkId);
-  const rows = (await bookings(tx, owner.app, networkId, owner.memberId, now))
-    .filter(row => bookingAllowedForAccess(row, owner.app, access));
+  const rows = await bookings(tx, owner.app, networkId, owner.memberId, now);
   const wanted = rows.filter(row => {
-    if (!eligible(row, now)) return false;
+    if (!calendarOwnerEligible(adult, row.teen_ruled) || !eligible(row, now)) return false;
     if (!request.localStart) return true;
     const selectorCity = row.work_channel === "ScheduledVideo" ? memberCity : row.city;
     return localStart(bookingStartMs(row), selectorCity) === request.localStart;
@@ -174,10 +154,11 @@ async function currentCalendarInvite(tx: SQL, accounts: Accounts, app: AppInfo, 
   if (!locked.length) return;
   const phone = owner ? { e164: owner.e164 } : await accounts.byPhoneHash(grant.phone_hash);
   const binding = phone ? await memberCommandOwner(tx, accounts, { app, memberId: grant.member_id, e164: phone.e164 }) : undefined;
-  const access = phone && binding?.member ? calendarOwnerAccess(await accounts.lowestAge(phone.e164, binding.person), app) : "none";
-  const [rawCurrent] = access !== "none" ? await bookings(tx, app, grant.network_id, grant.member_id, clock(), grant.opportunity_id) : [];
-  const current = rawCurrent && bookingAllowedForAccess(rawCurrent, app, access) ? rawCurrent : undefined;
-  const currentOwner = access !== "none" && !!current;
+  if (!phone || !binding?.member) return;
+  const adult = canMatchInApp(await accounts.lowestAge(phone.e164, binding.person), app);
+  if (!adult) return;
+  const [current] = await bookings(tx, app, grant.network_id, grant.member_id, clock(), grant.opportunity_id);
+  const currentOwner = !!current && calendarOwnerEligible(adult, current.teen_ruled);
   const now = clock();
   if (!current || !calendarDownloadAllowed(currentOwner, eligible(current, now), bookingStartMs(current) === grant.meeting_at.getTime(),
     current.revision === grant.schedule_revision, now, grant.expires_at.getTime())) return;
@@ -187,7 +168,7 @@ async function currentCalendarInvite(tx: SQL, accounts: Accounts, app: AppInfo, 
 export async function calendarReplyCurrent(tx: SQL, accounts: Accounts, owner: MemberCommandOwner, reply: string, clock: () => number): Promise<boolean> {
   if (reply === NO_BOOKING || isWhichBookingReply(reply)) {
     const binding = await memberCommandOwner(tx, accounts, owner);
-    return !!binding?.member && calendarOwnerAccess(await accounts.lowestAge(owner.e164, binding.person), owner.app) !== "none";
+    return !!binding?.member && canMatchInApp(await accounts.lowestAge(owner.e164, binding.person), owner.app);
   }
   const pattern = isDevLoopbackAllowed()
     ? /\n(?:https:\/\/[^/\s]+|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)\/api\/calendar\/invite\?code=([A-Za-z0-9_-]{43})$/

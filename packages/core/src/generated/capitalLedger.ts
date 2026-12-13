@@ -86,6 +86,26 @@ export function sometimesRejectsTimeOrder(flow: CapitalEventFlow): boolean {
   return flow.phase === "OutOfOrderCapitalEvent";
 }
 
+/** Story: Count what I contributed once and preserve its history / A clock correction cannot keep an underage member eligible (spec/capitalLedger.md) @throws {never} */
+//@ pure
+export function capitalAdmissionTime(restrictsAge: boolean, observed: number, previous: number): number {
+  return restrictsAge && observed < previous ? previous : observed;
+}
+
+/** Story: Count what I contributed once and preserve its history / A clock correction cannot keep an underage member eligible (spec/capitalLedger.md) @throws {never} */
+//@ pure
+export function lawOnlyRestrictionCanCatchUp(restrictsAge: boolean, observed: number, previous: number): boolean {
+  //@ ensures \result === true
+  return !(capitalAdmissionTime(restrictsAge, observed, previous) !== observed) || (restrictsAge && observed < previous && capitalAdmissionTime(restrictsAge, observed, previous) === previous);
+}
+
+/** Story: Count what I contributed once and preserve its history / A clock correction cannot keep an underage member eligible (spec/capitalLedger.md) @throws {never} */
+//@ pure
+export function lawAgeRestrictionInOrder(observed: number, previous: number): boolean {
+  //@ ensures \result === true
+  return capitalAdmissionTime(true, observed, previous) >= previous;
+}
+
 /** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalHelpSourceMayStart(sameMember: boolean, sourceExists: boolean): boolean {
@@ -126,6 +146,26 @@ export function acceptsCapitalAttendanceProof(evidence: AttendanceEvidence, hasE
 //@ pure
 export function mayEarnCapital(eligible: boolean, removed: boolean, positiveBase: boolean): boolean {
   return eligible && !removed && positiveBase;
+}
+
+/** Story: Count what I contributed once and preserve its history / A meeting milestone needs confirmed attendance at an in-person plan (spec/capitalLedger.md) @throws {never} */
+//@ pure
+export function capitalMeetingCounts(approved: boolean, inPerson: boolean, settledAttendance: boolean, reversed: boolean): boolean {
+  return approved && inPerson && settledAttendance && !reversed;
+}
+
+/** Story: Count what I contributed once and preserve its history / A meeting milestone needs confirmed attendance at an in-person plan (spec/capitalLedger.md) @throws {never} */
+//@ pure
+export function lawReversedMeetingDoesNotCount(approved: boolean, inPerson: boolean, settledAttendance: boolean): boolean {
+  //@ ensures \result === true
+  return !capitalMeetingCounts(approved, inPerson, settledAttendance, true);
+}
+
+/** Story: Count what I contributed once and preserve its history / A meeting milestone needs confirmed attendance at an in-person plan (spec/capitalLedger.md) @throws {never} */
+//@ pure
+export function lawRemoteMeetingDoesNotCount(approved: boolean, settledAttendance: boolean, reversed: boolean): boolean {
+  //@ ensures \result === true
+  return !capitalMeetingCounts(approved, false, settledAttendance, reversed);
 }
 
 /** Story: Count what I contributed once and preserve its history / Organizing and needs use their original contribution source (spec/capitalLedger.md) @throws {never} */

@@ -1,6 +1,7 @@
-import { classifyYesNo, DAY, fromLocal, HOUR, localParts, MINUTE, type MemberId } from "@thenetwork/core";
+import { classifyYesNo, DAY, fromLocal, HOUR, isDevLoopbackUrl, isLoopbackHostname, localParts, MINUTE, type MemberId, type WorkIntroState } from "@thenetwork/core";
 import { sha256 } from "@thenetwork/engine/src/hash.ts";
 import { rescheduleDraftCurrent } from "../../core/src/generated/meetingReschedule.ts";
+import { workChannelReady } from "../../core/src/generated/workIntroChannel.ts";
 import { NY } from "./outreach.ts";
 
 export type RescheduleDraft = {
@@ -506,14 +507,43 @@ export function sameRescheduleRoster(left: readonly MemberId[], right: readonly 
   return left.length === right.length && left.every((member, index) => member === right[index]);
 }
 
+export function isValidWorkVideoLink(raw: string): boolean {
+  if (!raw || /\s/.test(raw)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) return false;
+  if (isLoopbackHostname(parsed.hostname)) return isDevLoopbackUrl(raw);
+  return parsed.protocol === "https:";
+}
+
+type WorkBooking = {
+  workIntro?: WorkIntroState | null;
+  workIntroPending?: unknown;
+  workIntroPendingUpdate?: unknown;
+};
+
+export function workIntroReady(o: WorkBooking): boolean {
+  const intro = o.workIntro;
+  return !!intro && workChannelReady(intro.channel, !!o.workIntroPending, intro.emailSentAt !== undefined,
+    intro.videoSlotAt !== undefined && !!intro.videoUrl && isValidWorkVideoLink(intro.videoUrl));
+}
+
+export function videoNoticeCurrent(booking: WorkBooking): boolean {
+  return booking.workIntro?.channel !== "ScheduledVideo" || (!booking.workIntroPendingUpdate && workIntroReady(booking));
+}
+
 export function rescheduleNoticeCurrent(
-  booking: { id: string; current: boolean; meetingAt?: number; scheduleRevision?: number; reschedule?: RescheduleDraft },
+  booking: WorkBooking & { id: string; current: boolean; meetingAt?: number; scheduleRevision?: number; reschedule?: RescheduleDraft },
   roster: readonly MemberId[], member: MemberId, id: string, now: number, viableSlot: boolean,
 ): boolean {
   const { meetingAt, reschedule: draft } = booking;
   const revision = booking.scheduleRevision ?? 0;
   if (!booking.current || meetingAt === undefined || meetingAt <= now || !roster.includes(member)) return false;
-  if (id === rescheduleUpdateKey(booking.id, revision, member)) return revision > 0;
+  if (id === rescheduleUpdateKey(booking.id, revision, member)) return revision > 0 && videoNoticeCurrent(booking);
   return !!draft && id === rescheduleOfferKey(draft, member) && draft.offered.includes(member) && !draft.accepted.includes(member)
     && rescheduleDraftCurrent(true, draft.originalAt === meetingAt, sameRescheduleRoster(draft.roster, roster),
       draft.revision === revision, viableSlot, now, draft.expiresAt);

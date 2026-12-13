@@ -214,7 +214,6 @@ export interface CorporationSignoffInput {
 export interface CorporationShredInput {
   memberId?: string;
   keyId?: string;
-  memberAge?: number;
   ageEvidence?: AgeEvidence;
 }
 
@@ -239,7 +238,6 @@ export class ObservatoryCorporationRuntime {
   private readonly rng: Rng;
   private dayCount = 0;
   private currentMau = 48_500;
-  private readonly knownKeyIdsByMember = new Map<string, string>();
   private readonly knownMemberByKeyId = new Map<string, string>();
   private readonly rejectedProposals = new Map<string, CorporationEvolutionDecision>();
   private readonly decisionHistory: CorporationEvolutionDecision[] = [];
@@ -264,13 +262,11 @@ export class ObservatoryCorporationRuntime {
 
   private syncKnownKeysFromRecords(): void {
     for (const rec of this.corporation.modelFlywheel.listRecords()) {
-      this.knownKeyIdsByMember.set(rec.memberId, rec.keyId);
       this.knownMemberByKeyId.set(rec.keyId, rec.memberId);
     }
   }
 
   private trackFlywheelKey(memberId: string, keyId: string): void {
-    this.knownKeyIdsByMember.set(memberId, keyId);
     this.knownMemberByKeyId.set(keyId, memberId);
   }
 
@@ -421,6 +417,8 @@ export class ObservatoryCorporationRuntime {
       ],
       demandOffers: [
         {
+          appId: "ntwrk" as const,
+          kSize: 32,
           merchantId: "merch_blue_bottle_nyc",
           merchantName: "Blue Bottle Roastery",
           memberId: "adult_maya_01",
@@ -438,6 +436,8 @@ export class ObservatoryCorporationRuntime {
           desireLane: "coffee_meetup",
         },
         {
+          appId: "ntwrk" as const,
+          kSize: 32,
           merchantId: "merch_blue_bottle_nyc",
           merchantName: "Blue Bottle Roastery",
           memberId: "adult_devon_02",
@@ -455,6 +455,8 @@ export class ObservatoryCorporationRuntime {
           desireLane: "coffee_meetup",
         },
         {
+          appId: "ntwrk" as const,
+          kSize: 32,
           merchantId: "merch_climbing_gym_sf",
           merchantName: "Mission Boulders",
           memberId: "adult_priya_03",
@@ -737,6 +739,8 @@ export class ObservatoryCorporationRuntime {
       ],
       demandOffers: [
         {
+          appId: "ntwrk" as const,
+          kSize: 32,
           merchantId: "merch_blue_bottle_nyc",
           merchantName: "Blue Bottle Roastery",
           memberId: adultId,
@@ -965,7 +969,7 @@ export class ObservatoryCorporationRuntime {
 
   /**
    * Triggers real cryptographic GDPR Key-Erasure Shredding (`ModelFlywheelEngine.shredKey`)
-   * for a specified adult member ID or key ID.
+   * for the registered owner of a member ID or key ID.
    */
   async shredFlywheelMember(input: CorporationShredInput): Promise<
     | { ok: true; keyId: string; memberId: string; purgedRecords: number; shreddedAtMs: number }
@@ -978,53 +982,16 @@ export class ObservatoryCorporationRuntime {
       return { ok: false, status: 400, code: "MEMBER_OR_KEY_REQUIRED", reason: "memberId or keyId is required." };
     }
 
-    if (input.memberAge !== undefined || input.ageEvidence !== undefined) {
-      const ageCheck = this.corporation.ageAuthority.assertAdultSubject(
-        { personId: rawMemberId || undefined, statedAge: input.memberAge },
-        input.ageEvidence,
-        "Model flywheel GDPR key-erasure shred",
-      );
-      if (!ageCheck.ok) {
-        return { ok: false, status: 400, code: ageCheck.code, reason: ageCheck.reason };
-      }
-    } else if (rawMemberId && this.corporation.ageAuthority.getRecord(rawMemberId)) {
-      const ageCheck = this.corporation.ageAuthority.assertAdult(
-        { personId: rawMemberId },
-        "Model flywheel GDPR key-erasure shred",
-      );
-      if (!ageCheck.ok) {
-        return { ok: false, status: 400, code: ageCheck.code, reason: ageCheck.reason };
-      }
+    const engine = this.corporation.modelFlywheel;
+    const resolvedKeyId = rawKeyId || engine.listKeys(rawMemberId)[0]?.keyId;
+    const key = resolvedKeyId ? engine.getKey(resolvedKeyId) : undefined;
+    const owner = input.ageEvidence?.personId;
+    if (!key || (rawMemberId && key.memberId !== rawMemberId)
+      || (owner !== undefined && (typeof owner !== "string" || key.memberId !== owner.trim()))) {
+      return { ok: false, status: 404, code: "KEY_NOT_FOUND", reason: "No matching flywheel key." };
     }
 
-    let resolvedKeyId = rawKeyId;
-    if (!resolvedKeyId && rawMemberId) {
-      resolvedKeyId =
-        this.knownKeyIdsByMember.get(rawMemberId) ??
-        this.corporation.modelFlywheel.listRecords().find((r) => r.memberId === rawMemberId)?.keyId ??
-        (this.corporation.modelFlywheel.getKey(rawMemberId) ? rawMemberId : "");
-    }
-
-    if (!resolvedKeyId) {
-      return {
-        ok: false,
-        status: 404,
-        code: "KEY_NOT_FOUND",
-        reason: `No model flywheel key found for member '${rawMemberId || rawKeyId}'.`,
-      };
-    }
-
-    const existing = this.corporation.modelFlywheel.getKey(resolvedKeyId);
-    if (!existing) {
-      return {
-        ok: false,
-        status: 404,
-        code: "KEY_NOT_FOUND",
-        reason: `Unknown flywheel key '${resolvedKeyId}'.`,
-      };
-    }
-
-    const shredded = await this.corporation.modelFlywheel.shredKey(resolvedKeyId);
+    const shredded = await engine.shredKey(key.keyId);
     if (!shredded.ok) {
       return { ok: false, status: 400, code: shredded.code, reason: shredded.reason };
     }
@@ -1044,7 +1011,7 @@ export class ObservatoryCorporationRuntime {
    * (enforcing 1-adult-1-vote, >= 60d tenure, verified IRL/work anchor, and <= 50 bps cap).
    */
   castTreasuryVote(input: CorporationVoteInput) {
-    return this.corporation.treasury.castAssemblyVote({
+    return this.corporation.castAssemblyVote({
       proposalId: input.proposalId.trim(),
       voterId: input.voterId.trim(),
       voterAge: input.voterAge,

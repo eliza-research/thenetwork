@@ -1,6 +1,6 @@
 // GENERATED from spec/outreachPolicy.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
-import { inboundMayCommand as postingPolicy_inboundMayCommand, lawAssistantProfileNeverCommands as postingPolicy_lawAssistantProfileNeverCommands, missingPostingFields as postingPolicy_missingPostingFields, postingNeedsArea as postingPolicy_postingNeedsArea, lawOnsiteDraftWithoutAreaNeedsAnswer as postingPolicy_lawOnsiteDraftWithoutAreaNeedsAnswer, maxOpenings as postingPolicy_maxOpenings, openingsInRange as postingPolicy_openingsInRange, openingCountNeedsCorrection as postingPolicy_openingCountNeedsCorrection, lawOmittedCountUsesDefault as postingPolicy_lawOmittedCountUsesDefault, lawInvalidStatedCountNeedsCorrection as postingPolicy_lawInvalidStatedCountNeedsCorrection, payRangeAllowed as postingPolicy_payRangeAllowed, lawPayRangeIsOrdered as postingPolicy_lawPayRangeIsOrdered, confirmPosting as postingPolicy_confirmPosting, lawEditedPostingNeedsReadback as postingPolicy_lawEditedPostingNeedsReadback, lawStalePostingCannotBeConfirmed as postingPolicy_lawStalePostingCannotBeConfirmed, postingDraftCurrent as postingPolicy_postingDraftCurrent, lawClosedPostingIsNeverCurrent as postingPolicy_lawClosedPostingIsNeverCurrent, lawChangedPostingIsNeverCurrent as postingPolicy_lawChangedPostingIsNeverCurrent, lawNewDraftNeverOverwrites as postingPolicy_lawNewDraftNeverOverwrites, postingJobTypes as postingPolicy_postingJobTypes, postingTimezones as postingPolicy_postingTimezones, postingJobTypeAllowed as postingPolicy_postingJobTypeAllowed, postingTimezoneAllowed as postingPolicy_postingTimezoneAllowed, lawOmittedJobTypeAllowed as postingPolicy_lawOmittedJobTypeAllowed, lawOmittedTimezoneAllowed as postingPolicy_lawOmittedTimezoneAllowed } from "./postingPolicy.ts";
+import { inboundMayCommand as postingPolicy_inboundMayCommand, lawAssistantProfileNeverCommands as postingPolicy_lawAssistantProfileNeverCommands, missingPostingFields as postingPolicy_missingPostingFields, postingNeedsArea as postingPolicy_postingNeedsArea, lawOnsiteDraftWithoutAreaNeedsAnswer as postingPolicy_lawOnsiteDraftWithoutAreaNeedsAnswer, postingNeedsLevel as postingPolicy_postingNeedsLevel, lawPublishedPostingHasLevel as postingPolicy_lawPublishedPostingHasLevel, lawCloseDoesNotNeedLevel as postingPolicy_lawCloseDoesNotNeedLevel, maxOpenings as postingPolicy_maxOpenings, openingsInRange as postingPolicy_openingsInRange, openingCountNeedsCorrection as postingPolicy_openingCountNeedsCorrection, lawOmittedCountUsesDefault as postingPolicy_lawOmittedCountUsesDefault, lawInvalidStatedCountNeedsCorrection as postingPolicy_lawInvalidStatedCountNeedsCorrection, payRangeAllowed as postingPolicy_payRangeAllowed, lawPayRangeIsOrdered as postingPolicy_lawPayRangeIsOrdered, confirmPosting as postingPolicy_confirmPosting, lawEditedPostingNeedsReadback as postingPolicy_lawEditedPostingNeedsReadback, lawStalePostingCannotBeConfirmed as postingPolicy_lawStalePostingCannotBeConfirmed, postingDraftCurrent as postingPolicy_postingDraftCurrent, lawClosedPostingIsNeverCurrent as postingPolicy_lawClosedPostingIsNeverCurrent, lawChangedPostingIsNeverCurrent as postingPolicy_lawChangedPostingIsNeverCurrent, lawNewDraftNeverOverwrites as postingPolicy_lawNewDraftNeverOverwrites, postingJobTypes as postingPolicy_postingJobTypes, postingTimezones as postingPolicy_postingTimezones, postingJobTypeAllowed as postingPolicy_postingJobTypeAllowed, postingTimezoneAllowed as postingPolicy_postingTimezoneAllowed, lawOmittedJobTypeAllowed as postingPolicy_lawOmittedJobTypeAllowed, lawOmittedTimezoneAllowed as postingPolicy_lawOmittedTimezoneAllowed, officialRoleLimit as postingPolicy_officialRoleLimit, officialRoleAllowed as postingPolicy_officialRoleAllowed, lawNoFourthOfficialRole as postingPolicy_lawNoFourthOfficialRole, lawEveryAvailableOfficialPlace as postingPolicy_lawEveryAvailableOfficialPlace } from "./postingPolicy.ts";
 
 
 /** Story: Limit unsolicited messages across apps / The default daily proactive limit is three across all apps (spec/outreachPolicy.md) */
@@ -122,6 +122,20 @@ export function lawAssistantProfileKeepsUnanswered(count: number): boolean {
 
 /** Story: Pause new offers after two unanswered invitations / Re-engagement requires current evidence of silence (spec/outreachPolicy.md) @throws {never} */
 //@ pure
+export function reengagementCutoffIndex(count: number): number {
+  return count <= 0 ? -1 : quotient_outreachPolicy(exact_outreachPolicy(count - 1), 4);
+}
+
+/** Story: Pause new offers after two unanswered invitations / Re-engagement requires current evidence of silence (spec/outreachPolicy.md) @throws {never} */
+//@ pure
+export function lawReengagementTopQuarter(count: number): boolean {
+  //@ ensures \result === true
+  const local_0 = reengagementCutoffIndex(count);
+  return count <= 0 ? local_0 === -1 : local_0 >= 0 && exact_outreachPolicy(local_0 * 4) < count && exact_outreachPolicy(exact_outreachPolicy(local_0 + 1) * 4) >= count;
+}
+
+/** Story: Pause new offers after two unanswered invitations / Re-engagement requires current evidence of silence (spec/outreachPolicy.md) @throws {never} */
+//@ pure
 export function reengagementEvidenceCurrent(onlyWhenAsked: boolean, heldHighAt: number, now: number): boolean {
   return onlyWhenAsked && heldHighAt > 0 && heldHighAt <= now && exact_outreachPolicy(now - heldHighAt) <= reengagementHighValueMs;
 }
@@ -221,4 +235,12 @@ export function lawInviteJoinNoticeNeverNamesARole(directMemberTurn: boolean, re
 export function exact_outreachPolicy(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
   return n === 0 ? 0 : n;
+}
+
+/** Whole-number division as Quint does it: towards zero. */
+//@ pure
+export function quotient_outreachPolicy(a: number, b: number): number {
+  //@ requires b !== 0
+  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

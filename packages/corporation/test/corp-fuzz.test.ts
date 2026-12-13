@@ -404,7 +404,7 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                 ? corp.treasury.startOffering(rng.pick(OFFERING_TRACKS))
                 : sub === 1
                   ? corp.treasury.closeOffering()
-                  : corp.treasury.completeCooldown(rng.bool(0.5) ? 31 : 12);
+                  : corp.treasury.completeCooldown();
             if (res.ok) totalValidMutations += 1;
             else totalAdversarialRejections += 1;
           }

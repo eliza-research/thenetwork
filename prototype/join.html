@@ -282,6 +282,7 @@
         joinTurnstile: "CheckPassed", // NoCheck | CheckRunning | CheckPassed | CheckBroken
         joinNotice: "NoNotice", // NoNotice | ApiUnreachable | SessionEnded | AccountChanged | sign_in_expired | sign_in_refused | sign_in_unavailable
         joinPhone: "(212) 555-0123",
+        joinInvalidInvitation: false,
         joinCode: "",
         joinCodeErr: "",
         joinCodeStatus: "",
@@ -289,10 +290,10 @@
         joinBirthday: "", // NEVER prefilled from fragment (spec/browserJoin.md)
         joinLanes: { Business: true, Friendship: false, Dating: false },
         joinConsent: false, // starts unticked
-        joinViaAgent: true,
+        joinViaAgent: false,
         joinProfileErr: "",
         joinBlockReason: "UnderAge", // UnderAge | InviteOnly | InReview | NotValid
-        recordedAgeFloor: null, // Server-sim numeric age floor recorded on <13 refusal
+        ageFloors: new Map(),
 
         // Shared StepSignIn state for one-step pages (/lanes, /phone, /home-help)
         stepSignInAuthMode: "OtpMode", // OtpMode | CloudMode
@@ -328,19 +329,20 @@
         // /home-help (spec/homeHelpPage.md)
         helpScreen: "HelpChoose", // HelpBadLink | HelpLoading | HelpSignIn | HelpChecking | HelpChoose | HelpAddress | HelpSaved | HelpRevealed | HelpRemoved | HelpClosed | HelpUnavailable
         helpRole: "Unknown", // Requester | Helper | Unknown
-        helpAddress: "148 Mercer St, Apt 4B, New York, NY 10012 — buzz 4B",
+        helpAddress: "",
+        helpSavedAddress: "148 Mercer St, Apt 4B, New York, NY 10012 — buzz 4B",
         helpErr: "",
 
         // /photos/add (spec/photoUploadPage.md)
         addScreen: "PhotoPick", // PhotoBadLink | PhotoChecking | PhotoPick | PhotoDone | PhotoAllRefused | PhotoLinkClosed
         addCheckingError: "", // "" | PhotoUnreachable | PhotoRequestFailed
         addFiles: [
-          { name: "cafe-sunlight.jpg", size: "1.4 MiB" },
-          { name: "prospect-park.webp", size: "920 KiB" },
+          { name: "cafe-sunlight.jpg", type: "image/jpeg", size: 1468006 },
+          { name: "prospect-park.webp", type: "image/webp", size: 942080 },
         ],
         addConsentRequired: true,
         addConsentChecked: false,
-        addSomeRefused: false,
+        addAnswer: "Saved",
         addErr: "",
 
         // /photos/check (spec/photosCheckPage.md — all 11 screens)
@@ -388,19 +390,92 @@
       };
 
       let joinSubmitTimer = null;
+      let savedLanes = lanesSnapshot();
 
-      function defaultBrandForFlow(flow) {
-        if (flow === "join") return "peon";
-        if (flow === "home-help") return "network";
-        if (flow.startsWith("photos-")) return "slop";
-        return state.brand.id;
+      function lanesSnapshot() {
+        const { lanesAge, lanesSelected, lanesWorkModes, lanesExchangeEnabled, lanesSelectedTags } = state;
+        return structuredClone({ lanesAge, lanesSelected, lanesWorkModes, lanesExchangeEnabled, lanesSelectedTags });
       }
 
-      function setFlow(flow) {
-        state.flow = flow;
-        state.brand = P.setBrand(defaultBrandForFlow(flow));
+      function saveLaneChoices(partial) {
+        const blocked = partial ? ["Business", "Dating"].filter((key) => state.lanesSelected[key] && !savedLanes.lanesSelected[key]) : [];
+        if (blocked.length) {
+          for (const key of blocked) state.lanesSelected[key] = false;
+          if (blocked.includes("Business")) state.lanesWorkModes = { ...savedLanes.lanesWorkModes };
+          const labels = blocked.map((key) => key === "Business" ? "Work" : key);
+          state.lanesErr = `We could not enable ${labels.join(" or ")} for this account.`;
+          if (orderedLanesForCurrentBrand().every((key) => state.lanesSelected[key] === savedLanes.lanesSelected[key])) {
+            Object.assign(state, structuredClone(savedLanes));
+            return;
+          }
+        }
+        savedLanes = lanesSnapshot();
+        state.lanesSaved = state.lanesAge < P.adultAge
+          ? "Saved. Under-18 accounts keep friendship introductions only."
+          : "Saved.";
+      }
+
+      const flows = [
+        { id: "join", label: "peon.biz/join", brand: "peon" },
+        { id: "lanes", label: "/lanes" },
+        { id: "phone", label: "/phone" },
+        { id: "home-help", label: "/home-help", brand: "network" },
+        { id: "photos-add", label: "/photos/add", brand: "slop" },
+        { id: "photos-check", label: "/photos/check", brand: "slop" },
+        { id: "photos-mine", label: "/photos/mine", brand: "slop" },
+        { id: "photos-view", label: "/photos/view", brand: "slop" },
+      ];
+
+      function resetSignIn() {
         state.stepSignInStage = "Phone";
         state.stepSignInErr = "";
+        state.stepSignInCloudErr = "";
+        state.stepSignInCode = "";
+      }
+
+      function resetJoin() {
+        clearTimeout(joinSubmitTimer);
+        state.joinInvalidInvitation = false;
+        state.joinFirstName = "";
+        state.joinBirthday = "";
+        state.joinLanes = { Business: true, Friendship: false, Dating: false };
+        state.joinConsent = false;
+        state.joinProfileErr = "";
+        state.joinCode = "";
+        state.joinCodeErr = "";
+        state.joinCodeStatus = "";
+        state.joinNotice = "NoNotice";
+        state.joinScreen = "Phone";
+      }
+
+      function setFlow(id) {
+        const flow = flows.find((candidate) => candidate.id === id) || flows[0];
+        if (state.flow === "join" && state.joinScreen === "Checking") resetJoin();
+        state.flow = flow.id;
+        state.brand = P.setBrand(flow.brand || state.brand.id);
+        state.phoneCode = "";
+        state.helpAddress = "";
+        resetSignIn();
+      }
+
+      function clearSaveFeedback() {
+        state.lanesSaved = "";
+        state.lanesErr = "";
+        state.lanesNotice = "";
+      }
+
+      function openLanes(age, selected) {
+        clearSaveFeedback();
+        state.lanesAge = age;
+        state.lanesSelected = age < P.adultAge
+          ? { Business: false, Friendship: selected.Friendship, Dating: false }
+          : { ...selected };
+        state.lanesSelectedTags = [];
+        state.lanesExchangeEnabled = false;
+        state.lanesWorkModes = {};
+        state.lanesSaveOutcome = "SaveOk";
+        state.lanesScreen = "LanesEdit";
+        savedLanes = lanesSnapshot();
       }
 
       function orderedLanesForCurrentBrand() {
@@ -408,7 +483,7 @@
       }
 
       function renderLanePicker(selectedMap, age, order, prefix) {
-        const isTeen = age !== null && age >= 13 && age < 18;
+        const isTeen = age !== null && age >= P.minJoinAge && age < P.adultAge;
         const meta = {
           Business: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
           Friendship: { title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
@@ -417,6 +492,7 @@
         const items = order.map((key) => {
           const m = meta[key];
           const locked = isTeen && m.adultOnly;
+          if (prefix === "lanes" && locked) return "";
           const checked = locked ? false : Boolean(selectedMap[key]);
           return `<label class="lane-card${locked ? " disabled" : ""}" data-proto-id="${prefix}-lane-${key.toLowerCase()}">
             <input type="checkbox" data-lane-key="${key}" ${checked ? "checked" : ""} ${locked ? "disabled" : ""} />
@@ -430,7 +506,7 @@
           </label>`;
         }).join("");
         const teenNote = isTeen
-          ? `<div class="alert alert-info" data-proto-id="${prefix}-teen-note">Under 18: friendship introductions only (ages 13–18, within 2 years of your birthday).</div>`
+          ? `<div class="alert alert-info" data-proto-id="${prefix}-teen-note">Under 18: friendship introductions only (ages 13–18, within 2 years of your birthday). Everyone must pass an age check on the app making the introduction.</div>`
           : "";
         return `<fieldset class="fieldset-clean" data-lane-picker>
           <legend class="field-label" style="margin-bottom:0.25rem">${prefix === "lanes" ? "Choose what The Network introduces you for" : "What you're open to"}</legend>
@@ -475,7 +551,7 @@
           return `<div class="step-frame" data-proto-id="${opts.prefix}-signin-code">
             <h1>Enter the code</h1>
             ${cloudNotice}
-            <p class="step-sub">Sent to ${P.escapeHtml(state.stepSignInPhone)}.</p>
+            <p class="step-sub">Sent to ${P.maskPhone(state.stepSignInPhone)}.</p>
             <div class="field">
               <label class="field-label" for="step-code-input">Code</label>
               <input id="step-code-input" class="input input-lg mono" inputmode="numeric" maxlength="8" placeholder="123456" value="${P.escapeHtml(state.stepSignInCode)}" data-step-code-input />
@@ -546,7 +622,7 @@
               ? P.statusMarkHtml("ok", "Verified")
               : state.joinTurnstile === "CheckBroken"
                 ? P.statusMarkHtml("destructive", "Security check failed")
-                : P.statusMarkHtml("neutral", "Checking browser…");
+                : '<button type="button" class="btn btn-outline btn-sm" data-join-solve-check>Confirm security check</button>';
             body = `<div class="step-frame" data-proto-id="join-phone-otp">
               <h1>Confirm your phone number</h1>
               <div class="field">
@@ -563,7 +639,7 @@
         } else if (state.joinScreen === "Code") {
           body = `<div class="step-frame" data-proto-id="join-code-step">
             <h1>Enter the code</h1>
-            <p class="step-sub">Sent to ${P.escapeHtml(state.joinPhone)}.</p>
+            <p class="step-sub">Sent to ${P.maskPhone(state.joinPhone)}.</p>
             ${state.joinCodeStatus ? `<p class="step-sub" role="status">${P.escapeHtml(state.joinCodeStatus)}</p>` : ""}
             <div class="field">
               <label class="field-label" for="join-code-input">Code</label>
@@ -577,11 +653,13 @@
             </div>
           </div>`;
         } else if (state.joinScreen === "Profile") {
-          const age = P.ageFromBirthdate(state.joinBirthday);
+          const entered = P.ageFromBirthdate(state.joinBirthday);
+          const floor = state.ageFloors.get(P.phoneDigits(state.joinPhone));
+          const age = entered === null ? (floor ?? null) : Math.min(entered, floor ?? entered);
           const laneOrder = orderedLanesForCurrentBrand();
           body = `<div class="step-frame" data-proto-id="join-profile-step">
             <h1>Join The Network</h1>
-            <p class="step-sub">One Network account. Starting with ${P.escapeHtml(b.defaultLane)}.</p>
+            ${age === null || age >= P.adultAge ? `<p class="step-sub">One Network account. Starting with ${P.escapeHtml(b.defaultLane)}.</p>` : ""}
             ${state.joinProfileErr ? `<div class="alert alert-destructive">${P.escapeHtml(state.joinProfileErr)}</div>` : ""}
             <div class="field">
               <label class="field-label" for="join-first-name">First name</label>
@@ -590,15 +668,15 @@
             <div class="field">
               <label class="field-label" for="join-birthday">Birthday</label>
               <input id="join-birthday" class="input" type="date" value="${P.escapeHtml(state.joinBirthday)}" data-join-bday data-proto-id="join-birthday" />
-              <p class="field-desc">Join at 13+. Matching is 18+ only, except friendship for ages 13–17.</p>
+              <p class="field-desc">Join at 13+. Work introductions are for ages 18+. People aged 13–17 can choose the separate Friends lane.</p>
             </div>
-            ${renderLanePicker(state.joinLanes, age, laneOrder, "join")}
+            ${age === null || age >= P.minJoinAge ? renderLanePicker(state.joinLanes, age, laneOrder, "join") : ""}
             <label class="consent-row" data-proto-id="join-sms-consent">
               <input type="checkbox" ${state.joinConsent ? "checked" : ""} data-join-consent />
               <span>${P.escapeHtml(P.consentTextFor(b))}</span>
             </label>
             <p class="step-sub" data-proto-id="join-legal-links">
-              See the <a href="index.html#view=terms&amp;brand=${b.id}" data-spec-href="/terms#sms">text messaging terms</a>,
+              See the <a href="index.html#view=terms&amp;brand=${b.id}&amp;section=sms" data-spec-href="/terms#sms">text messaging terms</a>,
               <a href="index.html#view=terms&amp;brand=${b.id}" data-spec-href="/terms">terms</a> and
               <a href="index.html#view=privacy&amp;brand=${b.id}" data-spec-href="/privacy">privacy policy</a>.
             </p>
@@ -628,7 +706,6 @@
           body = `<div class="step-frame" data-proto-id="join-blocked-step">
             <h1>We can't add you</h1>
             <div class="alert alert-destructive">${P.escapeHtml(reasons[state.joinBlockReason])}</div>
-            ${state.joinBlockReason === "UnderAge" && state.recordedAgeFloor !== null ? `<p class="step-sub" data-proto-id="age-floor-recorded">Server recorded minimum age refusal floor (age ${state.recordedAgeFloor}); birth date was not kept.</p>` : ""}
             <div class="btn-row"><a class="btn btn-outline btn-md" href="index.html#view=landing&amp;brand=${b.id}">Back to ${P.escapeHtml(b.name)}</a></div>
           </div>`;
         }
@@ -645,6 +722,7 @@
             prefix: "lanes",
             title: "Confirm your number",
             subHtml: "We verify your number before showing your Network lanes.",
+            extraNoticeHtml: state.lanesNotice ? `<div class="alert alert-warn">${P.escapeHtml(state.lanesNotice)}</div>` : "",
           });
         }
         if (state.lanesScreen === "LanesNotMember") {
@@ -659,7 +737,7 @@
             <div class="alert alert-warn">Your account is currently on hold. Email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a> for help.</div>
           </div>`;
         }
-        const isMinor = state.lanesAge < 18;
+        const isMinor = state.lanesAge < P.adultAge;
         const showWorkModes = !isMinor && Boolean(state.lanesSelected.Business);
         const allowedTags = P.tagsForAge(state.lanesAge);
         const allowedTagIds = new Set(allowedTags.map((t) => t.id));
@@ -766,7 +844,7 @@
         if (state.phoneScreen === "PhoneCode") {
           return `<div class="step-frame" data-proto-id="phone-code">
             <h1>Enter the code</h1>
-            <p class="step-sub">We sent a code to ${P.escapeHtml(state.phoneNewNumber)}.</p>
+            <p class="step-sub">We sent a code to ${P.maskPhone(state.phoneNewNumber)}.</p>
             ${err && err.tone === "status" ? `<p class="step-sub" role="status" data-proto-id="phone-status">${P.escapeHtml(err.text)}</p>` : ""}
             <div class="field">
               <label class="field-label" for="phone-code-input">Code</label>
@@ -788,7 +866,7 @@
         }
         return `<div class="step-frame" data-proto-id="phone-done">
           <h1>Your number is changed</h1>
-          <div class="alert alert-ok">Future texts will go to ${P.escapeHtml(state.phoneNewNumber)}.</div>
+          <div class="alert alert-ok">Future texts will go to ${P.maskPhone(state.phoneNewNumber)}.</div>
           ${state.phoneCloudSignedOut ? '<p class="step-sub" data-proto-id="phone-cloud-signed-out">You have been signed out of this browser session.</p>' : ""}
         </div>`;
       }
@@ -796,13 +874,22 @@
       function validateHomeHelpAddress(text) {
         const trimmed = text.trim();
         if (!trimmed) return "Enter a street address.";
-        // HelpAddressBadChars: reject control characters (except newline/tab) or angle brackets
-        if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/.test(trimmed)) {
-          return "Remove unsupported control or markup characters from the address.";
+        if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(trimmed)) {
+          return "Remove line breaks or unsupported characters from the address.";
         }
         const bytes = new TextEncoder().encode(trimmed).length;
         if (bytes > 300) return "Address must be at most 300 UTF-8 bytes.";
         return "";
+      }
+
+      function openHelp(screen) {
+        if ((state.helpRole === "Helper" && ["HelpAddress", "HelpSaved", "HelpRemoved"].includes(screen)) ||
+          (state.helpRole === "Requester" && screen === "HelpRevealed")) screen = "HelpChoose";
+        if (screen === "HelpRemoved") state.helpSavedAddress = "";
+        if (screen === "HelpRevealed" && !state.helpSavedAddress) screen = "HelpClosed";
+        state.helpScreen = screen;
+        state.helpAddress = "";
+        state.helpErr = "";
       }
 
       function renderHomeHelp() {
@@ -861,7 +948,7 @@
         if (state.helpScreen === "HelpRevealed") {
           return `<div class="step-frame" data-proto-id="home-help-revealed">
             <h1>The address</h1>
-            <div class="card card-compact" style="font-size:1.0625rem;line-height:1.5;white-space:pre-wrap" data-proto-id="help-revealed-box">${P.escapeHtml(state.helpAddress)}</div>
+            <div class="card card-compact" style="font-size:1.0625rem;line-height:1.5;white-space:pre-wrap" data-proto-id="help-revealed-box">${P.escapeHtml(state.helpSavedAddress)}</div>
             <p class="step-sub">Shown in this browser view only.</p>
           </div>`;
         }
@@ -881,6 +968,24 @@
           <h1>This plan is closed</h1>
           <p class="step-sub">This home-help address is no longer available.</p>
         </div>`;
+      }
+
+      function batchError(files) {
+        if (files.length > 4) return "Choose at most 4 photos.";
+        let total = 0;
+        for (const file of files) {
+          if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return "Only JPEG, PNG, or WebP files are allowed.";
+          if (!file.size || file.size > 4 * 1024 * 1024) return "Each photo must be nonempty and 4 MiB or smaller.";
+          total += file.size;
+        }
+        return total > 8 * 1024 * 1024 ? "All photos together must be 8 MiB or smaller." : "";
+      }
+
+      function selectFiles(files) {
+        state.addFiles = files;
+        state.addErr = batchError(files);
+        state.addConsentChecked = false;
+        render();
       }
 
       function renderPhotosAdd() {
@@ -910,17 +1015,22 @@
             <p class="step-sub">It works once, for 15 minutes. Text <span class="mono">ADD PHOTOS</span> for a new link.</p>
           </div>`;
         }
-        if (state.addScreen === "PhotoDone") {
-          const saved = Math.max(1, state.addFiles.length);
+        const partial = state.addAnswer === "Some refused";
+        const saved = state.addFiles.length - Number(partial);
+        const refused = state.addScreen === "PhotoAllRefused" || saved < 1 ? state.addFiles : state.addFiles.slice(saved);
+        const reasons = refused.map((file) => `<p class="field-error">${P.escapeHtml(file.name)} did not pass the photo checks.</p>`).join("");
+        if (state.addScreen === "PhotoDone" && saved > 0 && !batchError(state.addFiles)) {
           return `<div class="step-frame" data-proto-id="photos-add-done">
             <h1>${saved} photo${saved === 1 ? "" : "s"} saved</h1>
-            <div class="alert alert-ok">${state.addSomeRefused ? "Your accepted photos are stored privately. Some files were not accepted." : "Your photos are stored privately."}</div>
+            <div class="alert alert-ok">Your photos are stored privately.</div>
+            ${reasons}
             <p class="step-sub">Text <span class="mono">DELETE PHOTOS</span> to remove them.</p>
           </div>`;
         }
-        if (state.addScreen === "PhotoAllRefused") {
+        if (state.addScreen === "PhotoAllRefused" || state.addScreen === "PhotoDone") {
           return `<div class="step-frame" data-proto-id="photos-add-refused">
             <h1>Photos not saved</h1>
+            ${reasons}
             <div class="alert alert-destructive">None of the selected files passed format and safety checks. Text <span class="mono">ADD PHOTOS</span> for a new link.</div>
           </div>`;
         }
@@ -929,8 +1039,8 @@
           <p class="step-sub">Choose 1–4 JPEG, PNG, or WebP files (up to 4 MiB each, 8 MiB total).</p>
           <div class="card card-compact stack-xs" data-proto-id="photos-add-filelist">
             ${state.addFiles.map((f, i) => `<div class="row-between" style="font-size:0.875rem">
-              <span class="mono">${P.escapeHtml(f.name)}</span>
-              <span class="muted tabular">${P.escapeHtml(f.size)} <button type="button" class="btn btn-ghost btn-sm" data-remove-file="${i}">Remove</button></span>
+              <span class="mono" style="overflow-wrap:anywhere">${P.escapeHtml(f.name)}</span>
+              <span class="muted tabular">${Math.ceil(f.size / 1024)} KiB <button type="button" class="btn btn-ghost btn-sm" data-remove-file="${i}">Remove</button></span>
             </div>`).join("") || '<span class="muted" style="font-size:0.875rem">No files selected.</span>'}
             <div class="btn-row">
               <label class="btn btn-outline btn-sm" for="photo-file-input" data-proto-id="photos-file-picker-label">
@@ -1168,7 +1278,7 @@
         else if (state.flow === "photos-add") inner = renderPhotosAdd();
         else if (state.flow === "photos-check") inner = renderPhotosCheck();
         else if (state.flow === "photos-mine") inner = renderPhotosMine();
-        else inner = renderPhotosView();
+        else if (state.flow === "photos-view") inner = renderPhotosView();
 
         const root = document.getElementById("app");
         root.innerHTML = `<div class="page-shell" data-proto-id="one-step-shell">
@@ -1190,29 +1300,45 @@
       }
 
       function completeStepSignIn() {
-        state.stepSignInStage = "Phone";
-        state.stepSignInErr = "";
-        state.stepSignInCloudErr = "";
-        if (state.flow === "lanes") state.lanesScreen = "LanesEdit";
-        else if (state.flow === "phone") { state.phoneScreen = "PhoneNewNumber"; state.phoneErrorKind = "PhoneNoError"; }
-        else if (state.flow === "home-help") state.helpScreen = state.helpRole === "Requester" ? "HelpAddress" : "HelpChoose";
+        resetSignIn();
+        if (state.flow === "lanes") {
+          const phone = P.phoneDigits(state.stepSignInPhone);
+          if (phone && phone === P.phoneDigits(state.phoneCurrentNumber) && !(state.ageFloors.get(phone) < P.minJoinAge)) {
+            Object.assign(state, structuredClone(savedLanes));
+            state.lanesScreen = "LanesEdit";
+          } else {
+            state.lanesScreen = "LanesNotMember";
+          }
+          state.lanesSaveOutcome = "SaveOk";
+          clearSaveFeedback();
+        } else if (state.flow === "phone") {
+          state.phoneCode = "";
+          state.phoneScreen = "PhoneNewNumber";
+          state.phoneErrorKind = "PhoneNoError";
+          state.phoneReauthNotice = false;
+        } else if (state.flow === "home-help") openHelp("HelpChoose");
         render();
         dock.refresh();
       }
 
       function bindEvents(root) {
+        root.querySelector(".skip-link").addEventListener("click", (event) => {
+          event.preventDefault();
+          const main = root.querySelector("#main");
+          main.tabIndex = -1;
+          main.focus();
+        });
         // Shared StepSignIn bindings (/lanes, /phone, /home-help)
         root.querySelector("[data-step-phone-input]")?.addEventListener("input", (e) => {
           state.stepSignInPhone = e.target.value;
           state.stepSignInErr = "";
         });
         root.querySelector("[data-step-send-code]")?.addEventListener("click", () => {
-          const d = state.stepSignInPhone.replace(/\D/g, "");
-          if (d.length !== 10 && !(d.length === 11 && d.startsWith("1"))) {
+          if (!P.phoneDigits(state.stepSignInPhone)) {
             state.stepSignInErr = "Enter a 10-digit US mobile number.";
             render(); return;
           }
-          state.stepSignInErr = "";
+          resetSignIn();
           state.stepSignInStage = "Code";
           render();
         });
@@ -1228,8 +1354,7 @@
           completeStepSignIn();
         });
         root.querySelector("[data-step-back-phone]")?.addEventListener("click", () => {
-          state.stepSignInStage = "Phone";
-          state.stepSignInErr = "";
+          resetSignIn();
           render();
         });
         root.querySelector("[data-step-start-cloud]")?.addEventListener("click", () => {
@@ -1251,6 +1376,7 @@
 
         // Join bindings
         root.querySelector("[data-join-cloud-go]")?.addEventListener("click", () => {
+          state.joinInvalidInvitation = false;
           state.joinScreen = "LeftForCloud";
           state.joinNotice = "NoNotice";
           render(); dock.refresh();
@@ -1280,14 +1406,21 @@
           state.joinPhone = e.target.value;
           state.joinCodeErr = "";
         });
+        root.querySelector("[data-join-solve-check]")?.addEventListener("click", () => {
+          state.joinTurnstile = "CheckPassed";
+          state.joinCodeErr = "";
+          render(); dock.refresh();
+        });
         root.querySelector("[data-join-send-code]")?.addEventListener("click", () => {
-          const digits = state.joinPhone.replace(/\D/g, "");
-          if (digits.length !== 10 && !(digits.length === 11 && digits.startsWith("1"))) {
+          if (!P.phoneDigits(state.joinPhone)) {
             state.joinCodeErr = "Enter a 10-digit US mobile number.";
             render(); return;
           }
           state.joinCodeErr = "";
           state.joinCodeStatus = "";
+          state.joinCode = "";
+          if (state.joinTurnstile !== "NoCheck") state.joinTurnstile = "CheckRunning";
+          state.joinNotice = "NoNotice";
           state.joinScreen = "Code";
           render(); dock.refresh();
         });
@@ -1300,17 +1433,25 @@
             state.joinCodeErr = "Enter the 4–8 digit code we texted you.";
             render(); return;
           }
+          state.joinCode = "";
           state.joinCodeErr = "";
           state.joinScreen = "Profile";
           render(); dock.refresh();
         });
         root.querySelector("[data-join-resend]")?.addEventListener("click", () => {
           state.joinCodeErr = "";
-          state.joinCodeStatus = "We sent a new code.";
-          render();
+          state.joinCode = "";
+          if (state.joinTurnstile === "NoCheck") {
+            state.joinCodeStatus = "We sent a new code.";
+          } else {
+            state.joinCodeErr = "Confirm the security check to request another code.";
+            state.joinScreen = "Phone";
+          }
+          render(); dock.refresh();
         });
         root.querySelector("[data-join-back-phone]")?.addEventListener("click", () => {
           state.joinScreen = "Phone";
+          state.joinCode = "";
           state.joinCodeErr = "";
           state.joinCodeStatus = "";
           render(); dock.refresh();
@@ -1327,9 +1468,7 @@
             if (state.flow === "join") state.joinLanes[k] = cb.checked;
             else {
               state.lanesSelected[k] = cb.checked;
-              state.lanesSaved = "";
-              state.lanesErr = "";
-              state.lanesNotice = "";
+              clearSaveFeedback();
               render();
             }
           });
@@ -1338,9 +1477,7 @@
           cb.addEventListener("change", () => {
             const key = cb.getAttribute("data-work-mode");
             state.lanesWorkModes[key] = cb.checked;
-            state.lanesSaved = "";
-            state.lanesErr = "";
-            state.lanesNotice = "";
+            clearSaveFeedback();
             render();
           });
         });
@@ -1352,9 +1489,7 @@
             const tagId = btn.getAttribute("data-saved-tag");
             state.lanesSelectedTags = state.lanesSelectedTags.filter((id) => id !== tagId);
             state.lanesDisclosureOpen = true;
-            state.lanesSaved = "";
-            state.lanesErr = "";
-            state.lanesNotice = "";
+            clearSaveFeedback();
             render();
           });
         });
@@ -1365,18 +1500,14 @@
               state.lanesSelectedTags = [...state.lanesSelectedTags, tagId];
             }
             state.lanesDisclosureOpen = true;
-            state.lanesSaved = "";
-            state.lanesErr = "";
-            state.lanesNotice = "";
+            clearSaveFeedback();
             render();
           });
         });
         root.querySelector("[data-exchange-toggle]")?.addEventListener("change", (e) => {
           state.lanesExchangeEnabled = e.target.checked;
           state.lanesDisclosureOpen = true;
-          state.lanesSaved = "";
-          state.lanesErr = "";
-          state.lanesNotice = "";
+          clearSaveFeedback();
           render();
         });
         root.querySelector("[data-join-consent]")?.addEventListener("change", (e) => { state.joinConsent = e.target.checked; });
@@ -1385,19 +1516,35 @@
           const age = P.ageFromBirthdate(state.joinBirthday);
           if (age === null) { state.joinProfileErr = "Enter a valid birthday (yyyy-mm-dd)."; render(); return; }
           if (!state.joinConsent) { state.joinProfileErr = "Check the text-message consent box to join."; render(); return; }
-          // spec/browserJoin.md: DO NOT block < 13 client-side! Submit to server-sim so the age floor is recorded.
+          if (state.joinInvalidInvitation) {
+            resetJoin();
+            state.joinBlockReason = "NotValid";
+            state.joinScreen = "Blocked";
+            render(); dock.refresh();
+            return;
+          }
           state.joinProfileErr = "";
           state.joinScreen = "Checking";
           render(); dock.refresh();
           clearTimeout(joinSubmitTimer);
           joinSubmitTimer = setTimeout(() => {
-            if (age < 13) {
-              state.recordedAgeFloor = age;
-              state.joinBirthday = "";
+            const phone = P.phoneDigits(state.joinPhone);
+            const effectiveAge = Math.min(age, state.ageFloors.get(phone) ?? age);
+            state.ageFloors.set(phone, effectiveAge);
+            state.joinBirthday = "";
+            state.joinConsent = false;
+            state.joinNotice = "NoNotice";
+            if (effectiveAge < P.minJoinAge) {
+              resetJoin();
+              resetSignIn();
+              state.stepSignInPhone = state.joinPhone;
+              state.lanesScreen = "LanesNotMember";
               state.joinBlockReason = "UnderAge";
               state.joinScreen = "Blocked";
             } else {
-              state.recordedAgeFloor = null;
+              state.phoneCurrentNumber = state.joinPhone;
+              state.stepSignInPhone = state.joinPhone;
+              openLanes(effectiveAge, state.joinLanes);
               state.joinScreen = "Done";
             }
             render(); dock.refresh();
@@ -1411,24 +1558,28 @@
         });
 
         root.querySelector("[data-lanes-save]")?.addEventListener("click", () => {
-          state.lanesSaved = "";
-          state.lanesErr = "";
-          state.lanesNotice = "";
-          if (state.lanesSaveOutcome === "SavePartialBlocked") {
-            state.lanesSaved = "Saved.";
-            state.lanesErr = "Some lanes could not be enabled for your account.";
-          } else if (state.lanesSaveOutcome === "SaveNotAllowed") {
+          clearSaveFeedback();
+          const answer = state.lanesSaveOutcome;
+          state.lanesSaveOutcome = "SaveOk";
+          if (answer === "SaveNotAllowed") {
+            Object.assign(state, structuredClone(savedLanes));
             state.lanesErr = "Those lanes are not allowed for your account.";
-          } else if (state.lanesSaveOutcome === "SaveFailed") {
+          } else if (answer === "SaveReview") {
+            state.lanesScreen = "LanesHeld";
+          } else if (answer === "SaveNotMember") {
+            state.lanesScreen = "LanesNotMember";
+          } else if (answer === "SaveSignedOut") {
+            resetSignIn();
+            state.lanesScreen = "LanesSignIn";
+            state.lanesNotice = "Your session ended. Confirm your number again.";
+          } else if (answer === "SaveFailed") {
             state.lanesErr = "We could not save your lanes right now. Try again.";
-          } else if (state.lanesSaveOutcome === "SaveUnreachable") {
+          } else if (answer === "SaveUnreachable") {
             state.lanesNotice = "We could not reach The Network. Check your connection and try again.";
           } else {
-            state.lanesSaved = state.lanesAge < 18
-              ? "Saved. Under-18 accounts keep friendship introductions only."
-              : "Saved.";
+            saveLaneChoices(answer === "SavePartialBlocked");
           }
-          render();
+          render(); dock.refresh();
         });
 
         // Phone bindings
@@ -1437,15 +1588,12 @@
           state.phoneErrorKind = "PhoneNoError";
         });
         root.querySelector("[data-phone-send-new]")?.addEventListener("click", () => {
-          const normalizeUs10 = (raw) => {
-            const digits = String(raw || "").replace(/\D/g, "");
-            return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
-          };
-          const d = normalizeUs10(state.phoneNewNumber);
-          const cur = normalizeUs10(state.phoneCurrentNumber);
-          if (d.length !== 10) { state.phoneErrorKind = "PhoneInvalidNumber"; render(); return; }
+          const d = P.phoneDigits(state.phoneNewNumber);
+          const cur = P.phoneDigits(state.phoneCurrentNumber);
+          if (!d) { state.phoneErrorKind = "PhoneInvalidNumber"; render(); return; }
           if (d === cur) { state.phoneErrorKind = "PhoneSameNumber"; render(); return; }
           state.phoneErrorKind = "PhoneNoError";
+          state.phoneCode = "";
           state.phoneScreen = "PhoneCode";
           render(); dock.refresh();
         });
@@ -1456,14 +1604,19 @@
         root.querySelector("[data-phone-confirm]")?.addEventListener("click", () => {
           if (!/^\d{4,10}$/.test(state.phoneCode.trim())) { state.phoneErrorKind = "PhoneCodeFormat"; render(); return; }
           state.phoneErrorKind = "PhoneNoError";
+          state.phoneCode = "";
+          state.phoneCurrentNumber = state.phoneNewNumber;
+          state.stepSignInPhone = state.phoneNewNumber;
           state.phoneScreen = "PhoneDone";
           render(); dock.refresh();
         });
         root.querySelector("[data-phone-resend]")?.addEventListener("click", () => {
+          state.phoneCode = "";
           state.phoneErrorKind = "PhoneNewCodeSent";
           render();
         });
         root.querySelector("[data-phone-back]")?.addEventListener("click", () => {
+          state.phoneCode = "";
           state.phoneScreen = "PhoneNewNumber";
           state.phoneErrorKind = "PhoneNoError";
           render(); dock.refresh();
@@ -1471,7 +1624,7 @@
 
         // Home-help bindings — in-place counter & validation update on input (NO full render() -> preserves focus!)
         root.querySelectorAll("[data-help-to]").forEach((btn) => {
-          btn.addEventListener("click", () => { state.helpScreen = btn.getAttribute("data-help-to"); state.helpErr = ""; render(); dock.refresh(); });
+          btn.addEventListener("click", () => { openHelp(btn.getAttribute("data-help-to")); render(); dock.refresh(); });
         });
         const helpTextarea = root.querySelector("[data-help-addr]");
         if (helpTextarea) {
@@ -1495,8 +1648,8 @@
             state.helpErr = err;
             render(); return;
           }
-          state.helpErr = "";
-          state.helpScreen = "HelpSaved";
+          state.helpSavedAddress = state.helpAddress.trim();
+          openHelp("HelpSaved");
           render(); dock.refresh();
         });
 
@@ -1507,42 +1660,40 @@
           render(); dock.refresh();
         });
         root.querySelector("[data-photo-file-input]")?.addEventListener("change", (e) => {
-          const files = Array.from(e.target.files || []);
-          if (!files.length) return;
-          const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
-          if (files.length > 4) { state.addErr = "Choose at most 4 photos."; render(); return; }
-          let total = 0;
-          for (const f of files) {
-            if (!allowed.has(f.type)) { state.addErr = "Only JPEG, PNG, or WebP files are allowed."; render(); return; }
-            if (f.size > 4 * 1024 * 1024) { state.addErr = "Each photo must be 4 MiB or smaller."; render(); return; }
-            total += f.size;
-          }
-          if (total > 8 * 1024 * 1024) { state.addErr = "All photos together must be 8 MiB or smaller."; render(); return; }
-          state.addErr = "";
-          state.addFiles = files.map((f) => ({
-            name: f.name,
-            size: f.size >= 1048576 ? `${(f.size / 1048576).toFixed(1)} MiB` : `${Math.max(1, Math.round(f.size / 1024))} KiB`,
-          }));
-          render();
+          selectFiles(Array.from(e.target.files, ({ name, size, type }) => ({ name, size, type })));
         });
         root.querySelectorAll("[data-remove-file]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            state.addFiles.splice(Number(btn.getAttribute("data-remove-file")), 1);
-            render();
+            selectFiles(state.addFiles.filter((_, i) => i !== Number(btn.getAttribute("data-remove-file"))));
           });
         });
         root.querySelector("[data-add-sample-file]")?.addEventListener("click", () => {
-          if (state.addFiles.length < 4) {
-            state.addFiles.push({ name: `photo-${state.addFiles.length + 1}.jpg`, size: "1.1 MiB" });
-            render();
-          }
+          selectFiles([...state.addFiles, { name: `photo-${state.addFiles.length + 1}.jpg`, type: "image/jpeg", size: 1153434 }]);
         });
         root.querySelector("[data-add-consent]")?.addEventListener("change", (e) => { state.addConsentChecked = e.target.checked; });
         root.querySelector("[data-add-upload]")?.addEventListener("click", () => {
           if (state.addFiles.length === 0) { state.addErr = "Select 1–4 photos first."; render(); return; }
+          state.addErr = batchError(state.addFiles);
+          if (state.addErr) { render(); return; }
           if (state.addConsentRequired && !state.addConsentChecked) { state.addErr = "Confirm the photo consent box first."; render(); return; }
-          state.addErr = "";
-          state.addScreen = "PhotoDone";
+          const retry = {
+            "Consent needed": "Confirm the photo consent box first.",
+            "Too large": "The server could not accept that batch. Try smaller photos.",
+            "Request failed": "Upload failed. Try again.",
+            "Unreachable": "We could not reach the server. Try again.",
+          }[state.addAnswer];
+          if (retry) {
+            if (state.addAnswer === "Consent needed") {
+              state.addConsentRequired = true;
+              state.addConsentChecked = false;
+            }
+            state.addErr = retry;
+            state.addAnswer = "Saved";
+          } else if (state.addAnswer === "Closed") {
+            state.addScreen = "PhotoLinkClosed";
+          } else {
+            state.addScreen = state.addAnswer === "All refused" ? "PhotoAllRefused" : "PhotoDone";
+          }
           render(); dock.refresh();
         });
 
@@ -1607,21 +1758,19 @@
       const dock = P.mountProtoDock({
         pageId: "join",
         initialTheme: "light",
+        showBrand: () => state.flow === "lanes" || state.flow === "phone",
         onBrandChange(b) {
+          if (state.brand === b) return;
+          resetSignIn();
+          state.phoneCode = "";
+          state.phoneNewNumber = "";
+          state.phoneScreen = "PhoneSignIn";
+          state.lanesScreen = "LanesSignIn";
+          clearSaveFeedback();
           state.brand = b;
           render();
         },
         renderExtra() {
-          const flows = [
-            { id: "join", label: "peon.biz/join" },
-            { id: "lanes", label: "/lanes" },
-            { id: "phone", label: "/phone" },
-            { id: "home-help", label: "/home-help" },
-            { id: "photos-add", label: "/photos/add" },
-            { id: "photos-check", label: "/photos/check" },
-            { id: "photos-mine", label: "/photos/mine" },
-            { id: "photos-view", label: "/photos/view" },
-          ];
           let sub = "";
           if (state.flow === "join") {
             const screens = ["Loading", "Phone", "Code", "LeftForCloud", "Checking", "Profile", "Member", "Done", "Blocked"];
@@ -1636,9 +1785,9 @@
               <div class="proto-pills">
                 <button type="button" class="proto-pill${state.joinAuthMode === "OtpMode" ? " active" : ""}" data-authmode="OtpMode">OTP</button>
                 <button type="button" class="proto-pill${state.joinAuthMode === "CloudMode" ? " active" : ""}" data-authmode="CloudMode">Cloud</button>
-                <button type="button" class="proto-pill" data-bday-preset="1997-04-12">Adult (29)</button>
-                <button type="button" class="proto-pill" data-bday-preset="2010-05-10">Teen (16)</button>
-                <button type="button" class="proto-pill" data-bday-preset="2015-05-10">Under 13 (11)</button>
+                ${["NoCheck", "CheckRunning", "CheckPassed", "CheckBroken"].map((check) => `<button type="button" class="proto-pill${state.joinTurnstile === check ? " active" : ""}" data-check-preset="${check}">${check}</button>`).join("")}
+                ${[[29, "Adult"], [16, "Teen"], [11, "Under 13"]].map(([age, title]) => `<button type="button" class="proto-pill" data-bday-preset="${P.signupClockDay().year - age}-01-01">${title} (${age})</button>`).join("")}
+                <button type="button" class="proto-pill" data-notice="AccountChanged">AccountChanged</button>
                 <button type="button" class="proto-pill${state.joinNotice === "SessionEnded" ? " active" : ""}" data-notice="${state.joinNotice === "SessionEnded" ? "NoNotice" : "SessionEnded"}">SessionEnded</button>
                 <button type="button" class="proto-pill${state.joinNotice === "sign_in_expired" ? " active" : ""}" data-notice="${state.joinNotice === "sign_in_expired" ? "NoNotice" : "sign_in_expired"}">sign_in_expired</button>
                 <button type="button" class="proto-pill${state.joinNotice === "sign_in_refused" ? " active" : ""}" data-notice="${state.joinNotice === "sign_in_refused" ? "NoNotice" : "sign_in_refused"}">sign_in_refused</button>
@@ -1656,9 +1805,10 @@
               </div>
             </div>
             <div class="proto-group">
-              <div class="proto-group-label">Save Answer Preset</div>
+              <div class="proto-group-label">Next save response</div>
+              <div class="muted">SavePartialBlocked refuses newly selected Work and Dating lanes.</div>
               <div class="proto-pills">
-                ${["SaveOk", "SavePartialBlocked", "SaveNotAllowed", "SaveFailed", "SaveUnreachable"].map((s) => `<button type="button" class="proto-pill${state.lanesSaveOutcome === s ? " active" : ""}" data-lanes-save-preset="${s}">${s.replace("Save", "")}</button>`).join("")}
+                ${["SaveOk", "SavePartialBlocked", "SaveNotAllowed", "SaveReview", "SaveNotMember", "SaveSignedOut", "SaveFailed", "SaveUnreachable"].map((s) => `<button type="button" class="proto-pill${state.lanesSaveOutcome === s ? " active" : ""}" data-lanes-save-preset="${s}">${s.replace("Save", "")}</button>`).join("")}
               </div>
             </div>`;
           } else if (state.flow === "phone") {
@@ -1697,7 +1847,13 @@
               <div class="proto-pills">
                 ${["PhotoBadLink", "PhotoChecking", "PhotoPick", "PhotoDone", "PhotoAllRefused", "PhotoLinkClosed"].map((s) => `<button type="button" class="proto-pill${state.addScreen === s ? " active" : ""}" data-add-scr="${s}">${s.replace("Photo", "")}</button>`).join("")}
                 <button type="button" class="proto-pill${state.addCheckingError === "PhotoUnreachable" ? " active" : ""}" data-add-check-err>Checking retry err</button>
-                <button type="button" class="proto-pill${state.addSomeRefused ? " active" : ""}" data-add-some-refused>someRefused</button>
+                <button type="button" class="proto-pill${state.addConsentRequired ? "" : " active"}" data-add-prior-consent>Prior consent</button>
+              </div>
+            </div>
+            <div class="proto-group">
+              <div class="proto-group-label">Next upload reply</div>
+              <div class="proto-pills">
+                ${["Saved", "Some refused", "All refused", "Consent needed", "Too large", "Request failed", "Unreachable", "Closed"].map((answer) => `<button type="button" class="proto-pill${state.addAnswer === answer ? " active" : ""}" data-add-answer="${answer}">${answer}</button>`).join("")}
               </div>
             </div>`;
           } else if (state.flow === "photos-check") {
@@ -1737,33 +1893,47 @@
             btn.addEventListener("click", () => { setFlow(btn.getAttribute("data-flow")); render(); refresh(); });
           });
           panel.querySelectorAll("[data-join-scr]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.joinScreen = btn.getAttribute("data-join-scr"); render(); refresh(); });
+            btn.addEventListener("click", () => { clearTimeout(joinSubmitTimer); state.joinCode = ""; state.joinScreen = btn.getAttribute("data-join-scr"); render(); refresh(); });
           });
           panel.querySelectorAll("[data-authmode]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.joinAuthMode = btn.getAttribute("data-authmode"); state.joinScreen = "Phone"; render(); refresh(); });
+            btn.addEventListener("click", () => { resetJoin(); state.joinAuthMode = btn.getAttribute("data-authmode"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-check-preset]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              resetJoin();
+              state.joinTurnstile = btn.getAttribute("data-check-preset");
+              render(); refresh();
+            });
           });
           panel.querySelectorAll("[data-bday-preset]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.joinBirthday = btn.getAttribute("data-bday-preset"); state.joinScreen = "Profile"; render(); refresh(); });
+            btn.addEventListener("click", () => { clearTimeout(joinSubmitTimer); state.joinBirthday = btn.getAttribute("data-bday-preset"); state.joinScreen = "Profile"; render(); refresh(); });
           });
           panel.querySelectorAll("[data-notice]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.joinNotice = btn.getAttribute("data-notice"); render(); refresh(); });
+            btn.addEventListener("click", () => {
+              const notice = btn.getAttribute("data-notice");
+              if (notice !== "NoNotice") resetJoin();
+              if (notice === "SessionEnded" || notice === "AccountChanged") state.joinPhone = "";
+              if (notice === "AccountChanged") state.joinScreen = "Profile";
+              state.joinNotice = notice;
+              render(); refresh();
+            });
           });
           panel.querySelector("[data-step-auth-toggle]")?.addEventListener("click", () => {
             state.stepSignInAuthMode = state.stepSignInAuthMode === "CloudMode" ? "OtpMode" : "CloudMode";
-            state.stepSignInStage = "Phone";
+            resetSignIn();
             render(); refresh();
           });
           panel.querySelectorAll("[data-lanes-scr]").forEach((btn) => {
             btn.addEventListener("click", () => { state.lanesScreen = btn.getAttribute("data-lanes-scr"); render(); refresh(); });
           });
           panel.querySelectorAll("[data-lanes-age]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.lanesAge = Number(btn.getAttribute("data-lanes-age")); state.lanesScreen = "LanesEdit"; render(); refresh(); });
+            btn.addEventListener("click", () => { openLanes(Number(btn.getAttribute("data-lanes-age")), { Business: true, Friendship: true, Dating: true }); render(); refresh(); });
           });
           panel.querySelectorAll("[data-lanes-save-preset]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.lanesSaveOutcome = btn.getAttribute("data-lanes-save-preset"); state.lanesScreen = "LanesEdit"; render(); refresh(); });
+            btn.addEventListener("click", () => { clearSaveFeedback(); state.lanesSaveOutcome = btn.getAttribute("data-lanes-save-preset"); state.lanesScreen = "LanesEdit"; render(); refresh(); });
           });
           panel.querySelectorAll("[data-phone-scr]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.phoneScreen = btn.getAttribute("data-phone-scr"); state.phoneErrorKind = "PhoneNoError"; render(); refresh(); });
+            btn.addEventListener("click", () => { state.phoneCode = ""; state.phoneScreen = btn.getAttribute("data-phone-scr"); state.phoneErrorKind = "PhoneNoError"; render(); refresh(); });
           });
           panel.querySelectorAll("[data-phone-err-preset]").forEach((btn) => {
             btn.addEventListener("click", () => {
@@ -1784,10 +1954,10 @@
             render(); refresh();
           });
           panel.querySelectorAll("[data-help-scr]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.helpScreen = btn.getAttribute("data-help-scr"); render(); refresh(); });
+            btn.addEventListener("click", () => { openHelp(btn.getAttribute("data-help-scr")); render(); refresh(); });
           });
           panel.querySelectorAll("[data-help-role]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.helpRole = btn.getAttribute("data-help-role"); state.helpScreen = "HelpChoose"; render(); refresh(); });
+            btn.addEventListener("click", () => { state.helpRole = btn.getAttribute("data-help-role"); openHelp("HelpChoose"); render(); refresh(); });
           });
           panel.querySelectorAll("[data-add-scr]").forEach((btn) => {
             btn.addEventListener("click", () => { state.addScreen = btn.getAttribute("data-add-scr"); state.addCheckingError = ""; render(); refresh(); });
@@ -1797,10 +1967,20 @@
             state.addCheckingError = state.addCheckingError ? "" : "PhotoUnreachable";
             render(); refresh();
           });
-          panel.querySelector("[data-add-some-refused]")?.addEventListener("click", () => {
-            state.addSomeRefused = !state.addSomeRefused;
-            state.addScreen = "PhotoDone";
+          panel.querySelector("[data-add-prior-consent]")?.addEventListener("click", () => {
+            state.addConsentRequired = !state.addConsentRequired;
+            state.addConsentChecked = false;
+            state.addScreen = "PhotoPick";
+            state.addErr = batchError(state.addFiles);
             render(); refresh();
+          });
+          panel.querySelectorAll("[data-add-answer]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.addAnswer = btn.getAttribute("data-add-answer");
+              state.addScreen = "PhotoPick";
+              state.addErr = batchError(state.addFiles);
+              render(); refresh();
+            });
           });
           panel.querySelectorAll("[data-chk-scr]").forEach((btn) => {
             btn.addEventListener("click", () => { state.checkScreen = btn.getAttribute("data-chk-scr"); render(); refresh(); });
@@ -1823,8 +2003,20 @@
       });
 
       const h = P.parseHashParams();
-      if (h.view) setFlow(h.view);
-      if (h.brand && P.BRANDS[h.brand]) state.brand = P.setBrand(h.brand);
+      if (h.brand && Object.hasOwn(P.BRANDS, h.brand)) state.brand = P.setBrand(h.brand);
+      setFlow(h.view);
+      if (state.flow === "lanes" && (h.fixture === "friends-only" || h.fixture === "member")) {
+        const allowed = new Set(state.brand.defaultLanes);
+        const selected = Object.fromEntries(orderedLanesForCurrentBrand().map((lane) => [lane, allowed.has(lane)]));
+        openLanes(h.fixture === "friends-only" ? 16 : 28, selected);
+      }
+      if (state.flow === "join") {
+        state.joinViaAgent = new URLSearchParams(location.search).get("via") === "agent";
+        if (state.joinViaAgent || h.firstName) state.joinFirstName = (h.firstName || "").trim().slice(0, 50);
+        const invites = new URLSearchParams(location.hash.slice(1)).getAll("invite");
+        state.joinInvalidInvitation = invites.length > 1 || (invites.length === 1 && !P.validInvitationToken(invites[0]));
+        if (h.firstName || h.birthdate || h.birthday || h.age || invites.length) location.replace("#view=join");
+      }
       render();
       dock.refresh();
     })();

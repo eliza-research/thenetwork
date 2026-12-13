@@ -69,7 +69,7 @@ const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
   "ExtDatingSingles",
 ]);
 
-function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number, allowExpired = false): ExternalRecRankContext {
+function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number): ExternalRecRankContext {
   return {
     city: opts.city,
     age: opts.memberAge,
@@ -92,7 +92,6 @@ function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number, a
     } : {}),
     providerDiversityPenalty: PROVIDER_DIVERSITY_PENALTY,
     allowNoStartTimeEvents: true,
-    ...(allowExpired ? { allowExpired: true } : {}),
     ...(limit !== undefined ? { limit } : {}),
   };
 }
@@ -111,11 +110,10 @@ export function rankExternalRecommendations(
   opts: ExternalRecQueryOptions,
   nowMs: number,
   limit?: number,
-  allowExpired = false,
 ): ExternalRecommendation[] {
   const cap = limit !== undefined ? Math.max(0, Math.min(items.length, limit)) : items.length;
   if (cap === 0 || items.length === 0) return [];
-  return rankExternalRecs(items, toCanonicalRankContext(opts, cap, allowExpired), nowMs).map(r => r.rec);
+  return rankExternalRecs(items, toCanonicalRankContext(opts, cap), nowMs).map(r => r.rec);
 }
 
 function buildCacheKey(appId: string, query: SanitizedExternalQuery): string {
@@ -155,7 +153,8 @@ export class CompositeExternalRecProvider {
   private readonly aimds = new Map<ExternalRecProviderId, AimdController>();
   private readonly breakers = new Map<ExternalRecProviderId, MultiSignalCircuitBreaker>();
   private readonly l1Cache = new Map<string, CacheEntry>();
-  private readonly inFlight = new Map<string, Promise<CacheEntry & { rejectedCount: number; staleServed: boolean; blockedReason?: string }>>();
+  private readonly activeCalls = new Map<ExternalRecProviderId, number>();
+  private readonly inFlight = new Map<string, Promise<CacheEntry & { rejectedCount: number; refreshed: boolean; blockedReason?: string }>>();
 
   private readonly quarantinedIds = new Set<string>();
   private readonly quarantinedSimHashes = new Set<string>();
@@ -322,14 +321,13 @@ export class CompositeExternalRecProvider {
     }
 
     const query = sanitized.query;
-    const cacheKey = buildCacheKey(opts.appId, query);
+    const syndicated = opts.hitlSyndicatedApproved ?? (this.env.NETWORK_EXTERNAL_SYNDICATED_HITL_APPROVED === "1");
+    const cacheKey = buildCacheKey(opts.appId, query) + (syndicated ? "|approved" : "|default");
     const now = this.clock.now();
-
-    await this.refreshQuarantineFromPg();
 
     const cached = this.readL1(cacheKey) ?? (await this.readL2(cacheKey));
     if (cached && now < cached.expiresAt) {
-      const finalItems = this.applyCallerFilters(cached.items, opts, query);
+      const finalItems = await this.applyCallerFilters(cached.items, opts, query);
       return {
         ok: true,
         items: finalItems,
@@ -342,63 +340,28 @@ export class CompositeExternalRecProvider {
 
     let pending = this.inFlight.get(cacheKey);
     if (!pending) {
-      pending = this.fetchAndScreen(cacheKey, query, opts, isMinor, cached);
+      pending = this.fetchAndScreen(cacheKey, query, opts, isMinor);
       this.inFlight.set(cacheKey, pending);
-      pending.finally(() => {
-        if (this.inFlight.get(cacheKey) === pending) {
-          this.inFlight.delete(cacheKey);
-        }
-      });
     }
 
-    const result = await pending;
-    const finalItems = this.applyCallerFilters(result.items, opts, query, result.staleServed);
-
-    if (result.staleServed) {
+    try {
+      const result = await pending;
+      const fallback = !result.refreshed && result.blockedReason && cached
+        && opts.allowStaleOnError !== false && this.clock.now() < cached.staleUntil;
+      const items = await this.applyCallerFilters(fallback && cached ? cached.items : result.items, opts, query);
+      const staleServed = Boolean(fallback && items.length);
       return {
-        ok: true,
-        items: finalItems,
-        cacheHit: true,
-        staleServed: true,
+        ok: items.length > 0 || result.refreshed || !result.blockedReason,
+        items,
+        cacheHit: staleServed,
+        staleServed,
         providersCalled: result.providersCalled,
         rejectedCount: result.rejectedCount,
         ...(result.blockedReason ? { blockedReason: result.blockedReason } : {}),
       };
+    } finally {
+      if (this.inFlight.get(cacheKey) === pending) this.inFlight.delete(cacheKey);
     }
-
-    if (result.providersCalled.length === 0 && cached && opts.allowStaleOnError !== false && now <= cached.staleUntil) {
-      return {
-        ok: true,
-        items: this.applyCallerFilters(cached.items, opts, query, true),
-        cacheHit: true,
-        staleServed: true,
-        providersCalled: [],
-        rejectedCount: result.rejectedCount,
-        ...(result.blockedReason ? { blockedReason: result.blockedReason } : {}),
-      };
-    }
-
-    if (result.blockedReason && finalItems.length === 0 && cached && opts.allowStaleOnError !== false && now <= cached.staleUntil) {
-      return {
-        ok: true,
-        items: this.applyCallerFilters(cached.items, opts, query, true),
-        cacheHit: true,
-        staleServed: true,
-        providersCalled: result.providersCalled,
-        rejectedCount: result.rejectedCount,
-        blockedReason: result.blockedReason,
-      };
-    }
-
-    return {
-      ok: finalItems.length > 0 || !result.blockedReason,
-      items: finalItems,
-      cacheHit: false,
-      staleServed: false,
-      providersCalled: result.providersCalled,
-      rejectedCount: result.rejectedCount,
-      ...(result.blockedReason ? { blockedReason: result.blockedReason } : {}),
-    };
   }
 
   private async fetchAndScreen(
@@ -406,8 +369,7 @@ export class CompositeExternalRecProvider {
     query: SanitizedExternalQuery,
     opts: ExternalRecQueryOptions,
     isMinor: boolean,
-    staleFallback: CacheEntry | null,
-  ): Promise<CacheEntry & { rejectedCount: number; staleServed: boolean; blockedReason?: string }> {
+  ): Promise<CacheEntry & { rejectedCount: number; refreshed: boolean; blockedReason?: string }> {
     const now = this.clock.now();
     const eligible = this.providers.filter((provider) => {
       if (!provider.supportedDomains.includes(query.domain)) return false;
@@ -430,6 +392,7 @@ export class CompositeExternalRecProvider {
     const accepted: ExternalRecommendation[] = [];
     const seenSimHashes: bigint[] = [];
     const providersCalled: ExternalRecProviderId[] = [];
+    let refreshed = false;
     let rejectedCount = 0;
     let blockedReason: string | undefined;
     let minTtlMs = 6 * 3_600_000;
@@ -464,6 +427,12 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
+      const active = this.activeCalls.get(provider.id) ?? 0;
+      if (active >= aimdCheck.concurrency) {
+        blockedReason ??= "provider_busy";
+        continue;
+      }
+
       const gcraSpecs = buildHierarchySpecs({
         platform: {
           key: `ext:${provider.id}`,
@@ -486,6 +455,7 @@ export class CompositeExternalRecProvider {
 
       const startMs = this.clock.now();
       let result;
+      this.activeCalls.set(provider.id, active + 1);
       try {
         result = await provider.fetchCandidates({ ...query, limit: CACHE_POOL_LIMIT }, ctx);
       } catch (err) {
@@ -499,6 +469,8 @@ export class CompositeExternalRecProvider {
         });
         blockedReason = err instanceof Error ? err.message : "provider_fetch_error";
         continue;
+      } finally {
+        this.activeCalls.set(provider.id, this.activeCalls.get(provider.id)! - 1);
       }
 
       providersCalled.push(provider.id);
@@ -539,6 +511,7 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
+      refreshed = true;
       breaker.recordDelivery({ ok: true, status: result.status || 200, probeGrant });
       aimd.record({
         ok: true,
@@ -582,14 +555,12 @@ export class CompositeExternalRecProvider {
       providersCalled,
     };
 
-    if (accepted.length > 0) {
+    if (refreshed) {
       this.writeL1(cacheKey, entry);
       await this.writeL2(cacheKey, query, entry);
-    } else if (staleFallback && opts.allowStaleOnError !== false && now <= staleFallback.staleUntil) {
-      return { ...staleFallback, providersCalled, rejectedCount, staleServed: true, blockedReason };
     }
 
-    return { ...entry, rejectedCount, staleServed: false, blockedReason };
+    return { ...entry, rejectedCount, refreshed, blockedReason };
   }
 
   private filterQuarantinedItems(items: readonly ExternalRecommendation[]): ExternalRecommendation[] {
@@ -606,12 +577,12 @@ export class CompositeExternalRecProvider {
     });
   }
 
-  private applyCallerFilters(
+  private async applyCallerFilters(
     items: readonly ExternalRecommendation[],
     opts: ExternalRecQueryOptions,
     query: SanitizedExternalQuery,
-    allowExpired = false,
-  ): ExternalRecommendation[] {
+  ): Promise<ExternalRecommendation[]> {
+    await this.refreshQuarantineFromPg(items);
     const nowMs = this.clock.now();
     let filtered = this.filterQuarantinedItems(items).filter((rec) =>
       externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, opts.memberAge),
@@ -642,7 +613,7 @@ export class CompositeExternalRecProvider {
         return nextUrl === rec.url ? rec : { ...rec, url: nextUrl };
       });
     }
-    return rankExternalRecommendations(filtered, opts, nowMs, query.limit, allowExpired);
+    return rankExternalRecommendations(filtered, opts, nowMs, query.limit);
   }
 
   private readL1(cacheKey: string): CacheEntry | null {
@@ -705,7 +676,7 @@ export class CompositeExternalRecProvider {
           ${query.domain},
           ${providerLabel},
           ${toDbAudienceCeiling(query.audienceCeiling)},
-          ${JSON.stringify(entry.items)}::jsonb,
+          ${JSON.stringify(entry.items)}::text::jsonb,
           ${fetchedIso}::timestamptz,
           ${expiresIso}::timestamptz
         )
@@ -719,19 +690,23 @@ export class CompositeExternalRecProvider {
     }
   }
 
-  private async refreshQuarantineFromPg(): Promise<void> {
-    if (!this.sql) return;
-    try {
-      const rows = (await this.sql`
-        select key, kind from platform.external_rec_quarantine
-      `) as Array<{ key: string; kind: QuarantineKind }>;
-      for (const row of rows) {
-        if (row.kind === "rec_id") this.quarantinedIds.add(row.key);
-        else if (row.kind === "simhash") this.quarantinedSimHashes.add(row.key.toLowerCase());
-        else if (row.kind === "domain") this.quarantinedDomains.add(row.key.toLowerCase());
-      }
-    } catch {
-      // Ignore if quarantine table is absent in standalone environments.
+  private async refreshQuarantineFromPg(items: readonly ExternalRecommendation[]): Promise<void> {
+    if (!this.sql || !items.length) return;
+    const keys = new Set<string>();
+    for (const item of items) {
+      keys.add(item.id.toLowerCase());
+      keys.add(item.simHashHex.toLowerCase());
+      const url = URL.parse(item.url);
+      if (url) keys.add(url.hostname.toLowerCase());
+    }
+    const rows = await this.sql<{ key: string; kind: QuarantineKind }[]>`
+      select key, kind from platform.external_rec_quarantine
+      where lower(key) = any(${this.sql.array([...keys], "TEXT")})
+    `;
+    for (const row of rows) {
+      if (row.kind === "rec_id") this.quarantinedIds.add(row.key);
+      else if (row.kind === "simhash") this.quarantinedSimHashes.add(row.key.toLowerCase());
+      else this.quarantinedDomains.add(row.key.toLowerCase());
     }
   }
 }

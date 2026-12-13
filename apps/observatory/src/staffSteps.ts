@@ -102,6 +102,7 @@ interface StaffStepDeps {
   identified: (handler: (req: Routed, user: StaffUser) => Promise<Response>) => (req: Routed) => Promise<Response>;
   appOf: (req: Request) => AppId | Response;
   mode: () => Mode;
+  current: (user: StaffUser, app: AppId, step: StaffStep) => boolean;
   modeRefusal: (req: Request) => Response | undefined;
   record: (u: StaffUser, app: AppId, e: Omit<AuditEntry, "at" | "actor" | "roles" | "mode" | "app">, m?: Mode) => Promise<Response | undefined>;
   forwarder: (app: AppId) => Promise<StaffStepForward | undefined>;
@@ -168,6 +169,10 @@ function handler(d: StaffStepDeps, s: ConsoleStep) {
     if (!forward) return d.json({ ok: false, error: "staff steps go through the Network service: set NETWORK_SERVICE_URL and NETWORK_SERVICE_TOKEN", code: "read_only" }, 503);
     const refused = await d.record(user, app, { action: s.action, ...target, ok: true, ...(reason ? { reason } : {}), ...(write ? { detail: { phase: "requested" } } : {}) }, "real");
     if (refused) return refused;
+    if (d.mode() !== "real" || !d.current(user, app, s.step)) {
+      if (write) await d.record(user, app, { action: s.action, ...target, ok: false, detail: { phase: "result", refused: "forbidden" } }, "real");
+      return d.json({ ok: false, error: "Staff access changed. Reload the console.", code: "forbidden" }, 403);
+    }
     let answer: StaffStepAnswer;
     try { answer = await forward(user.id, s.method, path, body); } catch (e) {
       if (isTimeout(e)) {

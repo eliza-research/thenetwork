@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DAY, Rng, SimClock, canBeMatched, canJoin, hash32, isMinor } from "@thenetwork/core";
+import { createMarketingServer } from "../../../apps/marketing/src/server.ts";
+import { MemoryMarketingStore } from "../../../apps/marketing/src/store.ts";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { startMockServices } from "../../mock-services/src/index.ts";
 import {
   ALL_EXTERNAL_CITIZEN_ARCHETYPES,
@@ -8,6 +11,7 @@ import {
 } from "../src/fullAppTypes.ts";
 import {
   ExternalWorldDriver,
+  type ExternalWorldFlowContext,
   buildDeterministicExternalCitizens,
   classifyInboundCitizenMessage,
   evaluateCitizenReaction,
@@ -241,6 +245,121 @@ describe("ExternalCitizens deterministic population & archetype state machine", 
     }
   });
 
+  it("requires signed venue terms before co-hosting and leaves Craigslist read-only", async () => {
+    const clock = new SimClock(FULL_APP_SIM_DEFAULT_START_MS);
+    const mock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7, startMs: clock.now(), clock });
+    const store = new MemoryMarketingStore({ clock, hashKey: "external-citizen-test-hash-key-32bytes" });
+    const campaign = await store.createCampaign({
+      slug: "citizen-contract", name: "Citizen contract", appId: "friends", status: "active", city: "nyc",
+    });
+    const marketing = await createMarketingServer({
+      store, clock, hostname: "127.0.0.1", port: 0, token: "citizen-loopback-test-marketing-token",
+      env: { NODE_ENV: "test", MARKETING_ENV: "dev", MARKETING_MOCK_BASE_URL: mock.url },
+    });
+    const headers = { authorization: `Bearer ${marketing.token}`, "content-type": "application/json" };
+    const declined = await serveHttp({
+      hostname: "127.0.0.1", port: 0,
+      fetch: async request => {
+        const path = new URL(request.url).pathname;
+        const body = await request.text();
+        return fetch(marketing.url + path, {
+          headers, method: "POST",
+          body: path.endsWith("/clickwrap") ? JSON.stringify({ ...JSON.parse(body), accepted: false }) : body,
+        });
+      },
+    });
+    try {
+      const driver = new ExternalWorldDriver({
+        clock, seed: 7, startMs: clock.now(), cities: ["nyc"], citizensCount: 60,
+        mockBaseUrl: mock.url, responseMode: "canned",
+      });
+      const ctx: ExternalWorldFlowContext = {
+        mockBaseUrl: mock.url, marketingUrl: marketing.url, marketingHeaders: headers,
+        campaignId: campaign.id, campaignSlug: campaign.slug, primaryCity: "nyc",
+        joinActor: async () => ({ ok: false, status: 409, body: {} }),
+        verifyMember: async () => { throw new Error("A failed join cannot verify."); },
+        checkContactFence: async () => ({ allowed: true }), forwardPlatformStop: async () => {},
+        advanceClock: ms => clock.advance(ms),
+      };
+      const refused = await driver.runBdVenueDtmfClickwrapLuma({ ...ctx, marketingUrl: declined.url.origin });
+      expect(refused).toEqual({ dtmfVerified: true, clickwrapAccepted: false, qrScanned: false, lumaCoHosted: false });
+      expect(await store.listQrBatches({ campaignId: campaign.id })).toEqual([]);
+      expect(mock.requests.list().some(r => r.path.includes("/event/create"))).toBe(false);
+      expect(await driver.runBdVenueDtmfClickwrapLuma(ctx)).toEqual({
+        dtmfVerified: true, clickwrapAccepted: true, qrScanned: true, lumaCoHosted: true,
+      });
+      const flow = await driver.runGigPayoutExchangeJoin(ctx);
+      expect(flow).toMatchObject({ craigslistRead: true, exchangeReplied: true, upworkPaid: true, tremendousPaid: true });
+      const requests = mock.requests.list();
+      expect(requests.filter(r => r.path.startsWith("/exchange/craigslist/")).map(r => r.method)).toEqual(["GET"]);
+      expect(requests.filter(r => r.path.endsWith("/fb-marketplace/v1/messages")).map(r => r.method)).toEqual(["POST"]);
+      expect(driver.getSummary().surfaces.gigPayoutExchangeJoin).toBe(0);
+    } finally {
+      await declined.stop(true);
+      await marketing.stop();
+      await mock.stop();
+    }
+  }, 60_000);
+
+  it("keeps the requested quick sample and both real out-of-office variants", async () => {
+    const clock = new SimClock(FULL_APP_SIM_DEFAULT_START_MS);
+    const mock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7, startMs: clock.now(), clock });
+    try {
+      const driver = new ExternalWorldDriver({
+        seed: 7, clock, cities: ["nyc"], citizensCount: 60, mockBaseUrl: mock.url,
+      });
+      expect(await driver.syncFromMock()).toBe(true);
+      const summary = driver.getSummary();
+      expect.soft(summary.seededCitizens).toBe(60);
+      for (const arch of ALL_EXTERNAL_CITIZEN_ARCHETYPES) {
+        expect(driver.getByArchetype(arch, "nyc").length).toBeGreaterThan(0);
+      }
+      const variants = driver.getByArchetype("out_of_office_auto");
+      expect(new Set(variants.map(c => Boolean(c.oooStopTrap)))).toEqual(new Set([true, false]));
+      const res = await fetch(`${mock.url}/__control/citizens?archetype=out_of_office_auto`);
+      const { citizens } = await res.json() as { citizens: { citizenId: string; oooStopTrap?: boolean }[] };
+      const traps = citizens.filter(c => c.oooStopTrap).map(c => c.citizenId);
+      for (const variant of variants) {
+        expect.soft(Boolean(variant.oooStopTrap)).toBe(traps.includes(variant.citizenId));
+      }
+      expect(await driver.triggerMockCitizen("missing", "accept_linkedin")).toBe(false);
+      expect.soft(driver.getSummary().citizenControlPlaneSynced).toBe(false);
+      expect(await driver.syncFromMock()).toBe(true);
+      expect(driver.getSummary().citizenControlPlaneSynced).toBe(true);
+    } finally {
+      await mock.stop(true);
+    }
+  });
+
+  it("revokes control plane evidence after a malformed tick or an incomplete refresh", async () => {
+    const clock = new SimClock(FULL_APP_SIM_DEFAULT_START_MS);
+    const mock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7, startMs: clock.now(), clock });
+    let incomplete = false;
+    const proxy = await serveHttp({
+      hostname: "127.0.0.1", port: 0,
+      fetch: async request => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/tick")) return Response.json({ ok: false });
+        return fetch(mock.url + url.pathname + (incomplete ? "?limit=1" : url.search));
+      },
+    });
+    try {
+      const driver = new ExternalWorldDriver({
+        seed: 7, clock, cities: ["nyc"], citizensCount: 60, mockBaseUrl: proxy.url.origin,
+      });
+      expect(await driver.syncFromMock()).toBe(true);
+      expect.soft(await driver.tickMockCitizens()).toEqual({ ok: false, executed: 0 });
+      expect.soft(driver.getSummary().citizenControlPlaneSynced).toBe(false);
+      expect(await driver.syncFromMock()).toBe(true);
+      incomplete = true;
+      expect.soft(await driver.syncFromMock()).toBe(false);
+      expect.soft(driver.getSummary().citizenControlPlaneSynced).toBe(false);
+    } finally {
+      await proxy.stop(true);
+      await mock.stop(true);
+    }
+  });
+
   it("syncs with MockServicesServer, exercises LinkedIn/Apollo/trigger control plane, and preserves identity parity", async () => {
     const clock = new SimClock(FULL_APP_SIM_DEFAULT_START_MS);
     const mock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 3, startMs: clock.now(), clock });
@@ -258,7 +377,7 @@ describe("ExternalCitizens deterministic population & archetype state machine", 
       expect(synced).toBe(true);
       const summary = driver.getSummary();
       expect(summary.citizenControlPlaneSynced).toBe(true);
-      expect(summary.seededCitizens).toBeGreaterThanOrEqual(120);
+      expect(summary.seededCitizens).toBe(120);
       for (const arch of ALL_EXTERNAL_CITIZEN_ARCHETYPES) {
         expect(summary.archetypesSeeded[arch]).toBeGreaterThanOrEqual(1);
       }

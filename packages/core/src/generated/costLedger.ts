@@ -99,3 +99,36 @@ export function lawZeroBudgetIsDisabled(budget: number): boolean {
   //@ ensures \result === true
   return !(budget === 0) || !costBudgetIsEnabled(budget);
 }
+
+/** Story: Report the spend against a daily budget / Reserve an engine judge attempt before sending it (spec/costLedger.md) @throws {never} */
+//@ pure
+export function engineJudgeReserveMicros(limit: number, attempts: number): number {
+  return limit > 0 && attempts > 0 ? exact_costLedger(quotient_costLedger(exact_costLedger(limit - 1), attempts) + 1) : 0;
+}
+
+/** Story: Report the spend against a daily budget / Reserve an engine judge attempt before sending it (spec/costLedger.md) @throws {never} */
+//@ pure
+export function engineJudgeAttemptAllowed(spent: number, used: number, limit: number, attempts: number): boolean {
+  return spent >= 0 && used >= 0 && limit > 0 && used < attempts && exact_costLedger(spent + engineJudgeReserveMicros(limit, attempts)) <= limit;
+}
+
+/** Story: Report the spend against a daily budget / Reserve an engine judge attempt before sending it (spec/costLedger.md) @throws {never} */
+//@ pure
+export function lawEngineAttemptsBounded(spent: number, used: number, limit: number, attempts: number): boolean {
+  //@ ensures \result === true
+  return !engineJudgeAttemptAllowed(spent, used, limit, attempts) || (exact_costLedger(used + 1) <= attempts && spent < limit && engineJudgeReserveMicros(limit, attempts) > 0);
+}
+
+/** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
+export function exact_costLedger(n: number): number {
+  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  return n === 0 ? 0 : n;
+}
+
+/** Whole-number division as Quint does it: towards zero. */
+//@ pure
+export function quotient_costLedger(a: number, b: number): number {
+  //@ requires b !== 0
+  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
+}

@@ -21,6 +21,7 @@ import { START } from "./mini.ts";
 import { holdEveryItem, modelReviewJudge, simulatedReviewJudge, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
 import { dayOf } from "../service/cost.ts";
+import { engineAttemptBudget } from "../service/review-judge.ts";
 
 const T = 300_000;
 const core14Receipt = process.env.NETWORK_LT_CORE_14_RECEIPT;
@@ -180,6 +181,44 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     });
   }, T);
 
+  test("engine replicas share the last request across a restart, timeout and UTC rollover", async () => {
+    await reset();
+    const clock = new SimClock(START);
+    const replica = new SQL({ url: URL_, max: 2 });
+    const reserve = (db: SQL) => engineAttemptBudget(db, clock, "ntwrk", { maxRequests: 1, maxCostMicro: 10_000 });
+    try {
+      const decisions = await Promise.allSettled([reserve(sql)("fixture"), reserve(replica)("fixture")]);
+      expect(decisions.filter(item => item.status === "fulfilled")).toHaveLength(1);
+      expect(decisions.find(item => item.status === "rejected")).toMatchObject({ reason: { code: "budget" } });
+      await expect(reserve(sql)("restart")).rejects.toMatchObject({ code: "budget" });
+      clock.advance(DAY);
+      const next = await reserve(replica)("new-day");
+      await next.charge(1500);
+      await next.charge(4000);
+      const rows = await sql`select charged_micros::int as cost from network.engine_judge_reservations order by day`;
+      expect(rows).toEqual([{ cost: null }, { cost: 1500 }]);
+    } finally {
+      await replica.close();
+    }
+  }, T);
+
+  test("engine admission cannot use a prior UTC day after waiting for the budget lock", async () => {
+    await reset();
+    const clock = new SimClock(START);
+    const reserve = engineAttemptBudget(sql, clock, "ntwrk", { maxRequests: 1, maxCostMicro: 10_000 });
+    let result: Promise<unknown> | undefined;
+    await sql.begin(async hold => {
+      await hold`select pg_advisory_xact_lock(hashtext(${`engine-judge-budget:ntwrk:${dayOf(START)}`}))`;
+      result = reserve("delayed").catch((error: unknown) => error);
+      await expect.poll(async () => (await hold`select exists(select 1 from pg_locks blocked
+        where blocked.locktype = 'advisory' and not blocked.granted and pg_backend_pid() = any(pg_blocking_pids(blocked.pid))) as waiting`)[0]?.waiting).toBe(true);
+      clock.advance(DAY);
+    });
+    expect(await result).toMatchObject({ code: "budget" });
+    await reserve("new-day");
+    expect(await sql`select day::text as day from network.engine_judge_reservations`).toEqual([{ day: dayOf(clock.now()) }]);
+  }, T);
+
   test("engine spend stays capped while its charged response waits to enter the ledger", async () => {
     await withEngineBudget({ budgetUsd: "0.001", maxRequests: "8", concurrency: 1 }, async ({ clock, attempts, s, tick }) => {
       await sql`update network.members set account_status = 'invited' where id not in ('a', 'b')`;
@@ -283,7 +322,7 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
   test("staff API: roles, the matching switch, review through the API after a restart, then the next tick contacts the members", async () => {
     await reset();
     const clock = new SimClock(START);
-    const a = service(clock, "first");
+    const a = service(clock, "first", { env: { PLATFORM_ENV: "dev", SURPLUS_API_KEY: "fixture" } });
     // Auth: no token, a wrong role, and the review mode that is never exposed.
     expect((await a.fetch(new Request("http://127.0.0.1/review"))).status).toBe(401);
     expect((await staff(a, "ana-tok", "GET", "/review")).status).toBe(403);
@@ -293,7 +332,14 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     expect(inline.main.net.judgeReviewer).toBe("review_judge");
     expect(Reflect.get(inline.main.net, "inlineJudge")).toBeUndefined();
     // A new Network starts with matching off; an admin turns it on.
-    expect((await (await staff(a, "ana-tok", "GET", "/health")).json()).matchingEnabled).toBe(false);
+    expect(await (await staff(a, "ana-tok", "GET", "/health")).json()).toMatchObject({
+      matchingEnabled: false,
+      reviewJudge: { qualified: null, adult: { state: "unavailable" }, minor: { state: "unavailable" } },
+    });
+    const injected = service(clock, "injected", { env: { PLATFORM_ENV: "dev", SURPLUS_API_KEY: "fixture" }, reviewJudge: holdEveryItem.judge });
+    expect((await injected.health()).reviewJudge).toMatchObject({
+      qualified: null, adult: { state: "injected" }, minor: { state: "injected" },
+    });
     expect((await staff(a, "adm-tok", "POST", "/matching", { on: true })).status).toBe(200);
 
     // Onboarding and a member request through the webhook; a restart in the middle.
@@ -723,7 +769,7 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
   }, T);
 
   // spec/publicEventCatalog.md, "A successful complete scan replaces the previous source and expires if refresh stops"
-  test.each(["current", "moved after queuing", "age lowered after queuing"] as const)("publishes public Parks events and checks matching through dispatch (%s)", async listingState => {
+  test.each(["current", "moved after queuing", "age lowered after queuing", "moved after acceptance"] as const)("publishes public Parks events and checks matching through dispatch (%s)", async listingState => {
     await reset();
     await sql`update network.members set account_status = 'invited' where id <> 'a'`;
     const clock = new SimClock(START);
@@ -861,14 +907,15 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     expect(await messages()).toHaveLength(0);
     const runtime = s.runtimeFor("ntwrk")!;
     const adapter = runtime.adapter as BlooioAdapter;
-    if (listingState !== "current") await adapter.lineSafety("review", "fixture");
+    const holdDispatch = listingState === "moved after queuing" || listingState === "age lowered after queuing";
+    if (holdDispatch) await adapter.lineSafety("review", "fixture");
     expect((await staff(s, "rev-tok", "POST", `/review/${replacement.oppId}`, { decision: "approve", revision: replacement.revision })).status).toBe(200);
     expect(await s.tick()).toBe(true);
     const first = (await messages()).filter(m => m.type === "probe");
     expect(first).toHaveLength(1);
     expect(first[0]!.body).toContain("Outdoor climbing");
     expect(first[0]!.body).not.toMatch(/\b(Ana|Ben)\b/);
-    if (listingState !== "current") {
+    if (holdDispatch) {
       const queued = async () => (await sql<{ id: string; status: string; attempts: number; next_attempt_at: Date }[]>`
         select id,status,attempts,next_attempt_at from platform.outbound where opportunity_id=${replacement.oppId}`)[0];
       const held = await queued();
@@ -895,10 +942,25 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     const probes = (await messages()).filter(m => m.type === "probe");
     expect(probes.map(m => m.member_id).sort()).toEqual(["a", "b"]);
     expect((await messages()).filter(m => m.type === "proposal")).toHaveLength(0);
+    if (listingState === "moved after acceptance") {
+      clock.advance(MINUTE);
+      expect(await importPublicEvents(sql, clock, fetchFixture)).toEqual({ published: true, events: 1 });
+      expect(await s.tick()).toBe(true);
+      expect(await s.tick()).toBe(true);
+      const closed = (await s.pg.load())?.opps.find(o => o.id === replacement.oppId);
+      expect(closed).toMatchObject({ stage: "closed", closedReason: "public_event_changed" });
+      const released = (await messages()).filter(m => m.type === "cancellation");
+      expect(released.map(m => m.member_id)).toEqual([first[0]!.member_id]);
+      expect(released[0]!.body).not.toMatch(/Ana|Ben|Park|https:/);
+      await s.close();
+      return;
+    }
     await say(s, clock, probes.find(m => m.member_id !== first[0]!.member_id)!.member_id, "A");
     expect(await s.tick()).toBe(true);
     const booked = (await s.pg.load())?.opps.find(o => o.id === replacement.oppId);
     expect(booked).toMatchObject({ stage: "scheduled", meetingAt: Date.UTC(2026, 9, 7, 22), venue: "Transmitter Park" });
+    expect(booked?.status).toEqual(expect.arrayContaining([["a", "yes"], ["b", "yes"]]));
+    expect(booked?.bookedTold?.toSorted()).toEqual(["a", "b"]);
     const confirmations = (await messages()).filter(m => m.type === "proposal");
     const dispatchTrace = await sql`select type, payload from network.events where type in ('guard_blocked', 'send_refused', 'venue') order by id`;
     expect(confirmations.map(m => m.member_id).sort(), JSON.stringify(dispatchTrace)).toEqual(["a", "b"]);
@@ -907,6 +969,14 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
       expect(confirmation.body).toContain("https://www.nycgovparks.org/events/2026/10/07/fitness");
       expect(delivered).toContainEqual(expect.objectContaining({ to: phone(confirmation.member_id), text: confirmation.body }));
     }
+    await say(s, clock, "a", "I can't make it.");
+    expect(await s.tick()).toBe(true);
+    expect((await s.pg.load())?.opps.find(o => o.id === replacement.oppId)).toMatchObject({
+      stage: "closed", closedFrom: "scheduled",
+    });
+    const cancellation = (await messages()).filter(m => m.type === "cancellation");
+    expect(cancellation).toEqual([expect.objectContaining({ member_id: "b", status: "accepted" })]);
+    expect(delivered.filter(r => r.to === phone("b") && r.text === cancellation[0]!.body)).toHaveLength(1);
     await s.close();
   }, T);
 
@@ -1076,5 +1146,66 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     const declined = await run(async (s, clock) => { await say(s, clock, "u", "hi"); await say(s, clock, "u", "I am 12 years old"); });
     expect(declined.sent.filter(r => r.to === phone("u")).length).toBe(2);
     expect((await outbound("u")).length).toBe(0);
+  }, T);
+
+  test.each(["decline", "two yeses"])("Friends sends both anonymous probes after approval and waits for both yeses (%s)", async response => {
+    await reset();
+    await sql`insert into network.members (app_id, id, name, home_city, home_area, account_status, age, prefs, joined_at)
+      select 'friends', 'friends-' || id, name, home_city, home_area, 'active', age, prefs, joined_at
+      from network.members where app_id = 'ntwrk' and id in ('a', 'b')`;
+    for (const id of ["a", "b"]) {
+      const member = `friends-${id}`;
+      await sql`insert into network.channel_identities (app_id, member_id, channel, address, is_primary)
+        values ('friends', ${member}, 'imessage', ${phone(id)}, true)`;
+      await sql`insert into network.presence (app_id, member_id, city, type, areas)
+        values ('friends', ${member}, 'nyc', 'home', '{Greenpoint}')`;
+      await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
+        values ('friends', ${member + "-interest"}, ${member}, 'interest', 'climbing', '{climbing,hiking,coffee}', 'shareable', 'said', 'chat', 1, 'confirmed', ${new Date(START - DAY)}),
+          ('friends', ${member + "-verified"}, ${member}, 'fact', 'Verified', '{verify:liveness:pass,verify:age:pass}', 'agent_private', 'said', 'chat', 1, 'confirmed', ${new Date(START - DAY)})`;
+    }
+    const clock = new SimClock(START);
+    const s = service(clock, "friends-symmetric", {
+      id: "friends:nyc", webhookSecrets: { friends: SECRET },
+      reviewJudge: simulatedServiceJudge({ exceptions: false }), env: { PLATFORM_ENV: "dev" },
+      network: { seed: 1, maxNewPerDay: 1, plans: false, growth: false, selective: false,
+        engine: { floors: { fit: 0, mutualBenefit: 0, confidence: 0 }, retrieval: { minSim: 0 }, thresholds: { byState: { normal: 0 } } },
+      },
+    });
+    const reply = async (id: string, text: string) => {
+      const { req, body } = signed(clock, phone(id), text);
+      const res = await s.fetch(new Request(`http://127.0.0.1${WEBHOOK_PATH}/friends`, { method: "POST", headers: req().headers, body }));
+      expect(res.status).toBe(200);
+      clock.advance(MINUTE);
+    };
+    for (const id of ["a", "b"]) for (const text of ONBOARD) await reply(id, text);
+    expect((await staff(s, "adm-tok", "POST", "/apps/friends/matching", { on: true })).status).toBe(200);
+    clock.set(START + 90 * MINUTE);
+    await s.main.tick({ forceMatching: true });
+    const [review] = await sql<{ opportunity_id: string }[]>`select opportunity_id from network.review_items
+      where app_id = 'friends' and origin = 'engine' and decision is null`;
+    expect(review).toBeDefined();
+    const id = review!.opportunity_id;
+    const current = async () => (await s.pg.load())!.opps.find(o => o.id === id)!;
+    const messages = () => sql<{ member_id: string; type: string; body: string }[]>`select member_id, type, body from network.messages
+      where app_id = 'friends' and opportunity_id = ${id} and direction = 'outbound' order by member_id, ts`;
+    expect(await messages()).toEqual([]);
+    await s.reviewJudgeTick();
+    await s.tick();
+    const probes = await messages();
+    expect(probes.map(row => [row.member_id, row.type])).toEqual([["friends-a", "probe"], ["friends-b", "probe"]]);
+    for (const probe of probes) expect(probe.body).not.toMatch(/\b(?:Ana|Ben|Diaz|Ito)\b/i);
+    if (response === "decline") {
+      await reply("a", "No thanks. I don't want to meet.");
+      expect((await current()).stage).toBe("closed");
+      expect((await messages()).filter(row => row.type === "proposal")).toEqual([]);
+      return;
+    }
+    await reply("a", "The first option works for me.");
+    expect((await current()).stage).not.toBe("scheduled");
+    expect((await messages()).filter(row => row.type === "proposal")).toEqual([]);
+    await reply("b", "The first option works for me.");
+    expect((await current()).stage).toBe("scheduled");
+    expect((await messages()).filter(row => row.type === "proposal").map(row => row.member_id))
+      .toEqual(["friends-a", "friends-b"]);
   }, T);
 });

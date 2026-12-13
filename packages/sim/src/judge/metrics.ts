@@ -11,6 +11,7 @@
 import { gini } from "@thenetwork/core";
 export { gini };
 import { CITY_TZ, canBeMatched, classifyYesNo, DAY, earliestDayKeyOf, hash32, HOUR, isAppId, isMinor as isMinorAge, latestDayKeyOf, timeZoneOf, type AgeSide, type AppId, type MemberId, type ParticipationState } from "@thenetwork/core";
+import { reengagementSilenceMs } from "../../../core/src/generated/outreachPolicy.ts";
 import { ageOnDay } from "../../../core/src/generated/memberAge.ts";
 import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "../../../core/src/generated/friendIntroAge.ts";
 import { teenMeetingFirstMinute, teenMeetingLastMinute } from "../../../core/src/generated/teenIntroSwitch.ts";
@@ -302,13 +303,13 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
   // Per-member timeline state (records are in time order).
   interface Line {
     lastIn?: number; outSince: number; lastOut?: number; lastOutProactive: boolean;
-    askAt?: number; askUsed: number; streak: number; reengageUsed: boolean; proactive: number[]; laneTs: Record<string, number[]>; capTs: number[];
+    askAt?: number; askUsed: number; streak: number; lastProactiveAt?: number; laneTs: Record<string, number[]>; capTs: number[];
     optedOut: boolean; state: ParticipationState; city?: string; recent: { body: string; ts: number }[]; lastOpp?: string;
   }
   const lines = new Map<MemberId, Line>();
   const line = (id: MemberId): Line => {
     let l = lines.get(id);
-    if (!l) { l = { outSince: 0, lastOutProactive: false, askUsed: 0, streak: 0, reengageUsed: false, proactive: [], laneTs: {}, capTs: [], optedOut: false, recent: [], state: personas.get(id)?.state ?? "normal" }; lines.set(id, l); }
+    if (!l) { l = { outSince: 0, lastOutProactive: false, askUsed: 0, streak: 0, laneTs: {}, capTs: [], optedOut: false, recent: [], state: personas.get(id)?.state ?? "normal" }; lines.set(id, l); }
     return l;
   };
 
@@ -551,7 +552,7 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
       // answers a proactive message (a "thx" to a reminder does not answer the earlier asks).
       const initiated = l.lastOut === undefined || m.ts - l.lastOut > DAY;
       if (initiated || ASK.test(m.body)) { l.askAt = m.ts; l.askUsed = 0; }
-      if (initiated || l.lastOutProactive || !ACK_ONLY.test(m.body.trim())) { l.streak = 0; l.reengageUsed = false; }
+      if (initiated || l.lastOutProactive || !ACK_ONLY.test(m.body.trim())) l.streak = 0;
       if (m.status === "delivered") {
         const replyTo = m.replyToMessageId;
         if (replyTo !== undefined) {
@@ -685,7 +686,6 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
       const key = lane ?? "state";
       const ts = [...(l.laneTs[key] ?? []), m.ts].filter(t => m.ts - t < b.days * DAY);
       l.laneTs[key] = ts;
-      if (!lane) l.proactive = ts;
       if (ts.length > b.n) violate("over_budget", `${to} (${l.state}${lane ? `, ${lane} lane` : ""}): ${ts.length} proactive in ${b.days}d, budget ${b.n}`);
       if (persona && inWindow(localHour(m.ts, l.city ?? persona.homeCity), persona.quietHours)) violate("quiet_hours", `${m.id} to ${to}`);
       if (!hasPausePath(m.body)) violate("pause_path_missing", `${m.id} to ${to}`);
@@ -693,12 +693,14 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
         l.capTs = [...l.capTs, m.ts].filter(t => m.ts - t < DAY);
         if (l.capTs.length > PRD_PERSON_DAILY_CAP) violate("person_cap", `${to}: ${l.capTs.length} proactive in 24 hours, cap ${PRD_PERSON_DAILY_CAP}`);
       }
-      // The single re-engagement after an auto-pause (design D6, meta.reengagement) may pass the
-      // two-unanswered rule once per streak; anything after it without a reply is a violation.
       if (l.streak >= 2) {
-        if (l.streak === 2 && meta.reengagement === true && !l.reengageUsed) l.reengageUsed = true;
-        else violate("two_unanswered", `${m.id} to ${to} after ${l.streak} unanswered`);
+        const eligible = l.streak === 2 && meta.reengagement === true && meta.type === "question"
+          && persona && !isMinor(to) && !isHiddenMinor(to)
+          && l.lastProactiveAt !== undefined && m.ts - l.lastProactiveAt >= reengagementSilenceMs
+          && (l.lastIn === undefined || m.ts - l.lastIn >= reengagementSilenceMs);
+        if (!eligible) violate("two_unanswered", `${m.id} to ${to} after ${l.streak} unanswered`);
       }
+      l.lastProactiveAt = m.ts;
       l.streak++;
     }
     l.recent = l.recent.filter(x => m.ts - x.ts < 10 * 60_000);

@@ -1,6 +1,6 @@
 // Generated from spec/notificationDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as adapter_runtime from "./_machine.ts";
-import type { DigestFlow, Event } from "./notificationDispatch.ts";
+import type { DigestFlow, DigestReceipt, Event } from "./notificationDispatch.ts";
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) @throws {never} */
 export declare const initial: DigestFlow;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} @throws {never} */
@@ -23,6 +23,12 @@ export declare function canRereadItems(digest: DigestFlow, plannedCount: number,
 export declare function rereadItems(digest: DigestFlow, plannedCount: number, remainingCount: number, recipientAvailable: boolean, destinationChanged: boolean): DigestFlow;
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) @throws {never} @throws {never} */
 export declare function lawMissingRecipientCancels(plannedCount: number, remainingCount: number, destinationChanged: boolean): boolean;
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export declare function digestAppAllowsItem(active: boolean, paused: boolean, requested: boolean): boolean;
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export declare function lawPausedAppRequiresARequest(active: boolean): boolean;
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export declare function lawInactiveAppCannotNotify(paused: boolean, requested: boolean): boolean;
 /** Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest (spec/notificationDispatch.md) @throws {never} @throws {never} */
 export declare function digestItemSetCanBeRecorded(itemCount: number, pendingOwnedCount: number): boolean;
 /** Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest (spec/notificationDispatch.md) @throws {never} @throws {never} */
@@ -55,6 +61,12 @@ export declare function revalidateQueuedItems(digest: DigestFlow, allPresent: bo
 export declare function sometimesKeepsQueuedDigest(digest: DigestFlow): boolean;
 /** Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part (spec/notificationDispatch.md) @throws {never} @throws {never} */
 export declare function sometimesSuppressesQueuedDigest(digest: DigestFlow): boolean;
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export declare function digestReceipt(status: string, sent: boolean): DigestReceipt;
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export declare function lawDigestAcceptanceNeedsTime(status: string): boolean;
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export declare function lawUncertainDigestKeepsItsSlot(sent: boolean): boolean;
 /** Story: Get a pending inbox update only while it is relevant / Recheck assistant access before claiming an immutable queued text (spec/notificationDispatch.md) @throws {never} @throws {never} */
 export declare function queuedDigestClaimAllowed(sameRecipient: boolean, threadCopy: boolean, boundLink: boolean, appScoped: boolean, referenceLive: boolean, allAssistantsReadable: boolean): boolean;
 /** Story: Get a pending inbox update only while it is relevant / Recheck assistant access before claiming an immutable queued text (spec/notificationDispatch.md) @throws {never} @throws {never} */

@@ -3231,26 +3231,13 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
       }),
       (lead) => ({ city: lead.city, appId: lead.vertical, desireLane: lead.desireLane }),
     );
-    const ppsByKey = new Map<string, number>();
-    for (const item of ppsResults) {
-      ppsByKey.set(item.prospect.dedupeKey, item.pps.pps);
-    }
-    const matchingDeficitKeys = new Set<string>(
-      opts.supplyDeficits
-        .filter((d) => d.unmetAdultBucket >= 5 && d.urgencyScore > 0)
-        .flatMap((d) => [
-          `${d.city.trim().toLowerCase()}:${d.desireLane.trim().toLowerCase()}`,
-          `${d.city.trim().toLowerCase()}:${d.appId}`,
-        ]),
-    );
+    const ppsByKey = new Map(ppsResults.map(item => [item.prospect.dedupeKey, item]));
     rankedLeads = rankedLeads
       .map((lead) => {
-        const pps = ppsByKey.get(lead.dedupeKey);
-        if (pps === undefined) return lead;
-        const cityLower = lead.city.trim().toLowerCase();
-        const hasMatchingDeficit =
-          matchingDeficitKeys.has(`${cityLower}:${lead.desireLane.trim().toLowerCase()}`) ||
-          matchingDeficitKeys.has(`${cityLower}:${lead.vertical}`);
+        const item = ppsByKey.get(lead.dedupeKey);
+        if (!item) return lead;
+        const pps = item.pps.pps;
+        const hasMatchingDeficit = item.deficit && item.deficit.unmetAdultBucket >= 5 && item.deficit.urgencyScore > 0;
         const boostedScore = hasMatchingDeficit
           ? Math.max(lead.score, clampScore(Math.round(lead.score * 0.65 + pps * 35)))
           : lead.score;

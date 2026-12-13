@@ -1,5 +1,5 @@
 import type { AppId, MemberId } from "@thenetwork/core";
-import { publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
+import { invitationLinkPrefix } from "../../platform/src/invite-links.ts";
 
 export type InviteRelationship = "friend" | "coworker" | "roommate" | "family";
 export type InviteDepth = "met_once" | "somewhat" | "well";
@@ -160,11 +160,6 @@ export function inviteReviewContactToken(body: string, stagedReference: string |
   if (!reference) return;
   const token = `${reference}.`;
   if (body.endsWith(` CHECK INVITE ${token}`) && body.indexOf(reference) === body.lastIndexOf(reference)) return token;
-}
-
-function invitationLinkPrefix(app: { id: AppId; domain: string }): string {
-  const path = publicSignupUsesBrowser(app.id) ? "/join" : "/SKILL.md";
-  return `https://${app.domain}${path}#invite=`;
 }
 
 export function memberInvitationLink(app: { id: AppId; domain: string }, token: string): string {

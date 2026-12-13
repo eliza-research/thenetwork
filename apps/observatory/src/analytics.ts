@@ -1,7 +1,8 @@
+import { acceptedInvitationMilestone } from "../../../packages/core/src/generated/notificationAcknowledgement.ts";
+import { observatoryMeetingHeld } from "../../../packages/core/src/generated/observatoryRoster.ts";
 import {
   AnalyticsEngine,
   DAY,
-  HOUR,
   K_ANONYMITY_FLOOR,
   SimClock,
   detectAnomalies,
@@ -25,6 +26,7 @@ import {
   type OutreachHeatmap,
   type OutreachTelemetryRecord,
   type SafetyInvariantCounters,
+  type SimMessage,
   type SliceDimension,
   type SliceGranularity,
   type SliceMetric,
@@ -62,15 +64,46 @@ export interface ObservatorySqlResult {
   truncated: boolean;
 }
 
+export function trajectorySummary(row: TrajectoryManifestRow) {
+  const { personId, objectKey, byteOffset, byteLength, ...summary } = row;
+  return summary;
+}
+
+export function trajectorySummaries(segments: readonly TrajectoryManifestRow[]) {
+  const traces = new Map<string, ReturnType<typeof trajectorySummary>>();
+  const severity = ["ok", "fallback", "budget_blocked", "flagged", "leak_blocked", "error"];
+  for (const row of segments) {
+    const summary = traces.get(row.traceId);
+    if (!summary) {
+      traces.set(row.traceId, trajectorySummary(row));
+      continue;
+    }
+    const end = Math.max(summary.startedAt + summary.durationMs, row.startedAt + row.durationMs);
+    summary.startedAt = Math.min(summary.startedAt, row.startedAt);
+    summary.durationMs = end - summary.startedAt;
+    summary.spanCount += row.spanCount;
+    summary.inputTokens += row.inputTokens;
+    summary.outputTokens += row.outputTokens;
+    summary.costMicros += row.costMicros;
+    if (severity.indexOf(row.status) > severity.indexOf(summary.status)) summary.status = row.status;
+    summary.flags = [...new Set([...summary.flags, ...row.flags])];
+    if (summary.entityType !== row.entityType || summary.entityId !== row.entityId) {
+      summary.entityType = null;
+      summary.entityId = null;
+    }
+  }
+  return [...traces.values()];
+}
+
 export interface ObservatoryTrajectoriesResponse {
-  traces: TrajectoryManifestRow[];
+  traces: ReturnType<typeof trajectorySummary>[];
   hotTail: TrajectorySpan[];
   driver: TrajectoryStorageDriver;
 }
 
 export interface ObservatoryTraceDetailResponse {
   traceId: string;
-  manifest: TrajectoryManifestRow | null;
+  manifest: ReturnType<typeof trajectorySummary> | null;
   spans: DecryptedTrajectorySpan[];
 }
 
@@ -153,9 +186,17 @@ export interface EmulateControlFault {
   body?: unknown;
 }
 
+export interface MemberActivity {
+  days: Set<number>;
+  firstProposalAt?: number;
+  day30ReplyAt?: number;
+}
+
 export interface AnalyticsBuildExtras {
+  simulatedMessages?: readonly SimMessage[];
   funnelEvents?: readonly FunnelEvent[];
   outreach?: readonly OutreachTelemetryRecord[];
+  memberActivity?: ReadonlyMap<string, MemberActivity>;
   safety?: Partial<SafetyInvariantCounters>;
   nowMs?: number;
 }
@@ -265,27 +306,27 @@ export function buildAnalyticsEngineFromState(
   safety: SafetyInvariantCounters;
   intentDemand: IntentDemandSignal[];
 } {
+  const simulated = state.env.mode === "game";
   const nowMs = extras.nowMs ?? state.clock.now;
   const clock = new SimClock(nowMs);
   const engine = new AnalyticsEngine({ clock, kFloor: K_ANONYMITY_FLOOR });
 
-  const firstOppByMember = new Map<string, number>();
+  const simulatedActivity = new Map<string, MemberActivity>();
   const firstMeetingByMember = new Map<string, { at: number; enjoyment?: number }>();
-  const activeDaysByMember = new Map<string, Set<number>>();
   const expiredByMember = new Map<string, number>();
   const cancelledByMember = new Map<string, number>();
 
   const memberById = new Map(state.members.map(m => [m.id, m]));
   const events: FunnelEvent[] = [];
-  const outreach: OutreachTelemetryRecord[] = [];
+  const outreach = [...(extras.outreach ?? [])];
   let seq = 0;
 
   for (const o of state.opportunities) {
     if (o.source === "shadow") continue;
     const lane = resolveDesireLane({ appId, category: o.category, objective: o.objective });
+    const held = observatoryMeetingHeld(o.participants.filter(id => o.status[id] === "attended").length);
+    const completed = o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED";
     for (const memberId of o.participants) {
-      const prevOpp = firstOppByMember.get(memberId);
-      if (prevOpp === undefined || o.createdAt < prevOpp) firstOppByMember.set(memberId, o.createdAt);
       if (o.review?.decision === "expired") {
         expiredByMember.set(memberId, (expiredByMember.get(memberId) ?? 0) + 1);
       }
@@ -294,23 +335,8 @@ export function buildAnalyticsEngineFromState(
       }
       const member = memberById.get(memberId);
       const ageBand = member ? (member.ageUnknown ? "unknown" : member.minor ? "13-17" : "18+") : "unknown";
-      events.push({
-        eventId: `obs-prop-${++seq}`,
-        occurredAt: o.createdAt,
-        appId,
-        city: o.city,
-        stage: "first_proposal",
-        actorKey: memberId,
-        channel: member?.invitedBy ? "referral" : "organic",
-        desireLane: lane,
-        ageBand,
-        isAdultVerified: ageBand === "18+",
-      });
       const st = o.status[memberId];
-      // A held meeting counts only for participants recorded as attended;
-      // no_show/cancelled/declined participants did not meet. Unrecorded
-      // status on a held opportunity keeps the legacy count.
-      if (st === "attended" || (st === undefined && (o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED"))) {
+      if (st === "attended" && held && completed && !o.workIntroChannel) {
         const at = o.meetingAt ?? o.updatedAt;
         const enj = o.enjoyment[memberId];
         const prevMeet = firstMeetingByMember.get(memberId);
@@ -334,135 +360,67 @@ export function buildAnalyticsEngineFromState(
     }
   }
 
-  for (const item of state.feed) {
-    const firstMember = item.members?.[0] ? memberById.get(item.members[0]) : undefined;
-    const city = firstMember?.city ?? "nyc";
-    const local = localParts(item.t, timeZoneOf(city));
-    const dow = local.weekday;
-    const hour = local.hour;
-    if (item.kind === "invite" || item.kind === "probe" || item.kind === "message" || item.kind === "proposal") {
-      outreach.push({
-        occurredAt: item.t,
-        appId,
-        city,
-        channel: "sms",
-        templateId: item.kind,
-        personaId: appId,
-        localDayOfWeek: dow,
-        localHour: hour,
-        sent: 1,
-        delivered: 1,
-        clicked: item.kind === "invite" ? 1 : 0,
-        replied: item.kind === "message" ? 1 : 0,
-        converted: 0,
-        stopped: 0,
-        bounced: 0,
-        rateLimited429: 0,
-      });
-    } else if (item.kind === "accept" || item.kind === "meeting" || item.kind === "opt_out") {
-      outreach.push({
-        occurredAt: item.t,
-        appId,
-        city,
-        channel: "sms",
-        templateId: item.kind,
-        personaId: appId,
-        localDayOfWeek: dow,
-        localHour: hour,
-        sent: 1,
-        delivered: 1,
-        clicked: 0,
-        replied: item.kind === "accept" ? 1 : 0,
-        converted: item.kind === "meeting" ? 1 : 0,
-        stopped: item.kind === "opt_out" ? 1 : 0,
-        bounced: 0,
-        rateLimited429: 0,
-      });
-    }
-    if (item.members) {
-      for (const mid of item.members) {
-        const m = memberById.get(mid);
-        if (!m?.joinedAt) continue;
-        const deltaDay = Math.max(0, Math.floor((item.t - m.joinedAt) / DAY));
-        const set = activeDaysByMember.get(mid) ?? new Set<number>();
-        set.add(deltaDay);
-        activeDaysByMember.set(mid, set);
+  if (simulated) {
+    const opportunities = new Map(state.opportunities.map(o => [o.id, o]));
+    for (const msg of extras.simulatedMessages ?? []) {
+      const member = memberById.get(msg.memberId);
+      if (!member?.joined || member.declined || member.joinedAt === undefined || msg.system ||
+          msg.status !== "delivered" || msg.ts < member.joinedAt || msg.ts > nowMs) continue;
+      let activity = simulatedActivity.get(member.id);
+      if (!activity) {
+        activity = { days: new Set() };
+        simulatedActivity.set(member.id, activity);
       }
+      if (msg.direction === "inbound") {
+        const day = Math.floor((msg.ts - member.joinedAt) / DAY);
+        activity.days.add(day);
+        if (day === 30 && (activity.day30ReplyAt === undefined || msg.ts < activity.day30ReplyAt)) activity.day30ReplyAt = msg.ts;
+        continue;
+      }
+      const meta = msg.meta;
+      const local = localParts(msg.ts, timeZoneOf(member.city));
+      outreach.push({
+        occurredAt: msg.ts, appId, city: member.city, channel: msg.channel,
+        templateId: meta?.type ?? "message", personaId: appId,
+        localDayOfWeek: local.weekday, localHour: local.hour,
+        sent: 1, delivered: 1, clicked: 0, replied: 0, converted: 0,
+        stopped: 0, bounced: 0, rateLimited429: 0,
+      });
+      if (!acceptedInvitationMilestone(true, meta?.proactive === true, false, meta?.type ?? "")) continue;
+      const id = meta?.probe?.key ?? meta?.plan?.planId ?? meta?.proposalId;
+      const item = id ? opportunities.get(id) : undefined;
+      if (!item || item.source === "shadow" || !item.participants.includes(member.id) ||
+          item.review?.decision !== "approve" || !item.review.approver || item.review.invalidated ||
+          item.review.decidedAt === undefined || item.review.decidedAt > msg.ts) continue;
+      if (activity.firstProposalAt === undefined || msg.ts < activity.firstProposalAt) activity.firstProposalAt = msg.ts;
     }
   }
 
   const members: MemberLifecycleRecord[] = [];
   for (const m of state.members) {
-    if (m.declined) continue;
-    const joinedAt = m.joinedAt ?? state.clock.start;
+    if (m.declined || !m.joined || m.joinedAt === undefined || m.joinedAt > nowMs) continue;
+    const joinedAt = m.joinedAt;
     const ageBand = m.ageUnknown ? "unknown" : m.minor ? "13-17" : "18+";
     const channel = m.invitedBy ? "referral" : "organic";
     const desireLane = resolveDesireLane({ appId });
-    const firstProposalAt = firstOppByMember.get(m.id);
+    const activity = simulated ? simulatedActivity.get(m.id) : extras.memberActivity?.get(m.id);
+    const firstProposalAt = activity?.firstProposalAt;
     const firstMeet = firstMeetingByMember.get(m.id);
 
-    if (m.joined) {
-      events.push({
-        eventId: `obs-visit-${++seq}`,
-        occurredAt: Math.max(state.clock.start, joinedAt - HOUR),
-        appId,
-        city: m.city,
-        stage: "site_visit",
-        actorKey: m.id,
-        channel,
-        desireLane,
-        ageBand,
-        isAdultVerified: ageBand === "18+",
-      });
-      events.push({
-        eventId: `obs-join-${++seq}`,
-        occurredAt: joinedAt,
-        appId,
-        city: m.city,
-        stage: "signup_verified",
-        actorKey: m.id,
-        channel,
-        desireLane,
-        ageBand,
-        isAdultVerified: ageBand === "18+",
-      });
-      events.push({
-        eventId: `obs-onb-${++seq}`,
-        occurredAt: joinedAt + 10 * 60_000,
-        appId,
-        city: m.city,
-        stage: "onboarding_completed",
-        actorKey: m.id,
-        channel,
-        desireLane,
-        ageBand,
-        isAdultVerified: ageBand === "18+",
-      });
-    }
+    const actor = {
+      appId, city: m.city, actorKey: m.id, channel, desireLane, ageBand,
+      isAdultVerified: ageBand === "18+",
+    } as const;
+    events.push({ ...actor, eventId: `obs-join-${++seq}`, occurredAt: joinedAt, stage: "signup_verified" });
+    if (firstProposalAt !== undefined) events.push({
+      ...actor, eventId: `obs-received-${++seq}`, occurredAt: firstProposalAt, stage: "first_proposal",
+    });
 
-    const days = activeDaysByMember.get(m.id) ?? new Set<number>();
+    const days = new Set(activity?.days);
     days.add(0);
-    if (m.counters.msgsIn > 0) days.add(1);
-    if (m.counters.accepted > 0) days.add(3);
-    if (m.counters.meetings > 0) {
-      days.add(7);
-      if (nowMs - joinedAt >= 14 * DAY) days.add(14);
-      if (nowMs - joinedAt >= 30 * DAY && m.state !== "opted_out") {
-        days.add(30);
-        events.push({
-          eventId: `obs-ret-${++seq}`,
-          occurredAt: joinedAt + 30 * DAY,
-          appId,
-          city: m.city,
-          stage: "retained_d30",
-          actorKey: m.id,
-          channel,
-          desireLane,
-          ageBand,
-          isAdultVerified: ageBand === "18+",
-        });
-      }
-    }
+    if (activity?.day30ReplyAt !== undefined) events.push({
+      ...actor, eventId: `obs-ret-${++seq}`, occurredAt: activity.day30ReplyAt, stage: "retained_d30",
+    });
 
     members.push({
       memberKey: m.id,
@@ -473,7 +431,6 @@ export function buildAnalyticsEngineFromState(
       channel,
       desireLane,
       invitedByFriend: Boolean(m.invitedBy),
-      onboardingComplete: m.joined,
       ...(firstProposalAt !== undefined ? { firstProposalAt } : {}),
       ...(firstMeet ? { firstMeetingAt: firstMeet.at, firstMeetingEnjoyment: firstMeet.enjoyment } : {}),
       activeDays: [...days].sort((a, b) => a - b),
@@ -486,7 +443,7 @@ export function buildAnalyticsEngineFromState(
 
   engine.ingestEvents(extras.funnelEvents?.length ? [...extras.funnelEvents, ...events] : events);
   engine.ingestMembers(members);
-  engine.ingestOutreach(extras.outreach?.length ? [...extras.outreach, ...outreach] : outreach);
+  engine.ingestOutreach(outreach);
 
   const memberCity = new Map(state.members.map(m => [m.id, m.city]));
   const intentDemand = summarizeIntentDemand(
@@ -828,7 +785,10 @@ export function scopeAnalyticsSqlToApp(validatedSql: string, appId: string): str
       : tbl === "analytics.outreach_hourly"
         ? `app_id IN ('${appId}', 'all')`
         : `app_id = '${appId}'`;
-    return `${SCOPED_ANALYTICS_CTES[tbl]} AS (SELECT * FROM ${tbl} WHERE ${scopePredicate})`;
+    const projection = tbl === "analytics.trajectory_manifests"
+      ? "trace_id, app_id, city, kind, entity_type, entity_id, status, model, span_count, input_tokens, output_tokens, cost_micros, duration_ms, flags, storage_driver, started_at"
+      : "*";
+    return `${SCOPED_ANALYTICS_CTES[tbl]} AS (SELECT ${projection} FROM ${tbl} WHERE ${scopePredicate})`;
   }).join(", ");
   const withRecursive = /^with\s+recursive\b/i.exec(rewritten);
   if (withRecursive) {
@@ -877,7 +837,7 @@ export function redactTraceDetailForRole(
   allowPayload: boolean,
 ): DecryptedTrajectorySpan[] {
   return spans.map(span => {
-    const { payload, payloadPlain: _plain, ...rest } = span;
+    const { payload, payloadPlain: _plain, dekRef: _ref, ...rest } = span;
     const meta = { ...rest } as DecryptedTrajectorySpan & { personId?: unknown; isMinor?: unknown };
     delete meta.personId;
     delete meta.isMinor;

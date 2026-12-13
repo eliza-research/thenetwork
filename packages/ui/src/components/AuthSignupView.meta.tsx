@@ -52,6 +52,8 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
       await expect(birthdayHint).toMatch(/never match you for dates or for work/);
       await expect(birthdayHint).toMatch(/friends\.help and the ntwrk Friend lane/);
       await expect(birthdayHint).toMatch(/within 2 years/);
+      await expect(birthdayHint).toMatch(/Everyone involved must pass an age check on the app making the introduction/);
+      await expect(birthdayHint).toMatch(/Never send identity documents in chat/);
       await expect(canvasElement.querySelector<HTMLElement>("[data-minor-lane-note]")?.hidden).toBe(true);
       await expect(page.queryByText(/will introduce|we introduce you/i)).toBeNull();
       const hrefs = [...canvasElement.querySelectorAll("a")].map((a) => a.getAttribute("href"));
@@ -66,7 +68,7 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
       await expect((canvasElement.querySelector('[data-lane-checkbox="friendship"]') as HTMLInputElement).checked).toBe(true);
       await expect((canvasElement.querySelector('[data-lane-checkbox="dating"]') as HTMLInputElement).checked).toBe(false);
       const birthdayHint = canvasElement.querySelector("#signup-birthdate-description")?.textContent ?? "";
-      await expect(birthdayHint).toMatch(/except friendship for ages 13–17/);
+      await expect(birthdayHint).toMatch(/Matching on this app is for adults only.*separate Friends lane/);
       await expect(birthdayHint).not.toMatch(/friends\.help|ntwrk/i);
     },
     "Minor (13-17)": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
@@ -80,7 +82,7 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
       await expect(friends.disabled).toBe(false);
       await expect(within(canvasElement).getByText(MINOR_LANE_NOTE)).toBeTruthy();
       const birthdayHint = canvasElement.querySelector("#signup-birthdate-description")?.textContent ?? "";
-      await expect(birthdayHint).toMatch(/except friendship for ages 13–17/);
+      await expect(birthdayHint).toMatch(/Matching on this app is for adults only.*separate Friends lane/);
       await expect(birthdayHint).not.toMatch(/friends\.help|ntwrk/i);
     },
     "OpenAI non-dating surface": async ({ canvasElement }: { canvasElement: HTMLElement }) => {

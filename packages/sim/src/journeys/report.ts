@@ -12,6 +12,8 @@ export interface JourneySimSummary {
   readonly clarityBandsCovered: number;
   readonly strataCovered: number;
   readonly channelsCovered: number;
+  readonly observedChannels: readonly string[];
+  readonly draftsChecked: number;
   readonly passedJourneys: number;
   readonly totalJourneys: number;
   readonly totalLeaks: number;
@@ -84,7 +86,8 @@ export function formatJourneyMarkdownReport(
     `| Age Brackets Covered | ${summary.ageBracketsCovered} | 6 |`,
     `| Clarity Bands Covered | ${summary.clarityBandsCovered} | 4 |`,
     `| Status Strata Covered | ${summary.strataCovered} | 6 |`,
-    `| Channels Covered (In-Net + 10 Ext) | ${summary.channelsCovered} | 14 |`,
+    `| Observed local channels (${summary.observedChannels.join(", ")}) | ${summary.channelsCovered} | 4 |`,
+    `| External draft checks without delivery | ${summary.draftsChecked} | 10 |`,
     `| Total Privacy / Canary Leaks | ${summary.totalLeaks} | 0 |`,
     `| Internal Ranking / Status Leaks | ${summary.totalRankingLeaks} | 0 |`,
     "",

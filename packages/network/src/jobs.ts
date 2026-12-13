@@ -16,7 +16,7 @@
 //                 (must-have checkmarks, never a score, never a name), the intro after both yeses, and
 //                 the check-in. Every text still goes through the Network's leak guard.
 import { CITIES, isCity, parseReply, resolveCity, timeZoneLabel, type Category, type City, type Facet, type Intent, type MemberId, type WorldSnapshot } from "@thenetwork/core";
-import { maxOpenings, missingPostingFields, openingCountNeedsCorrection, openingsInRange, payRangeAllowed, postingJobTypeAllowed, postingNeedsArea, postingTimezoneAllowed } from "../../core/src/generated/postingPolicy.ts";
+import { maxOpenings, missingPostingFields, openingCountNeedsCorrection, openingsInRange, payRangeAllowed, postingJobTypeAllowed, postingNeedsArea, postingNeedsLevel, postingTimezoneAllowed } from "../../core/src/generated/postingPolicy.ts";
 import { isSeatId, postingIdOf, seatIdOf, seatOwnerOf } from "@thenetwork/engine";
 import type { EngineInput } from "@thenetwork/engine";
 import { JOB_INTENT, JOB_TYPES, T, type BusinessJobType, type PeonMode } from "@thenetwork/engine/src/packs/peon/schema.ts";
@@ -31,6 +31,7 @@ export interface JobPosting {
   timezone?: string;
   openings: number; payMin: number; payMax: number;
   mode: PeonMode; area?: string; city?: City;
+  officialRole?: true;
   must: { skill: string; level: number }[]; nice: string[];
   sponsors?: boolean;
   status: "active" | "closed";
@@ -52,7 +53,7 @@ export interface PostingDraft {
   /** Questions asked for this draft (at most 2 before it is dropped). */
   asks?: number;
   /** The field the last question asked for; only a reply to "What's the job title?" can be a bare title. */
-  asked?: "title" | "pay" | "openings" | "area";
+  asked?: "title" | "pay" | "openings" | "area" | "seniority";
   /** Read back in full: the manager's yes saves it. */
   ready?: boolean;
 }
@@ -83,6 +84,7 @@ const REFUSED_OPENINGS = new RegExp(
 );
 const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(${SPELLED_COUNT}|${MULTIPLIER_COUNT}|\\d+)\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
+const ROLE_LEVELS = ["entry-level", "mid-level", "senior", "staff", "principal"];
 const NEW_GRAD = "(?:new|recent)[- ]grad(?:uate)?s?";
 const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5], [new RegExp(String.raw`\b${NEW_GRAD}\b`, "i"), 1]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
@@ -265,7 +267,7 @@ export function parsePosting(body: string): PostingDraft {
   const counted = TITLE_OPENING_COUNT.exec(t);
   const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
   const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText.replace(REFUSED_MODE, ","));
-  if (title) {
+  if (title && !/^(?:role|job)\s+level\b/i.test(title[0])) {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
   }
@@ -325,7 +327,7 @@ export function parsePosting(body: string): PostingDraft {
     .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ");
   for (const [re, n] of SENIORITY) if (re.test(levelText)) { d.seniority = n; break; }
-  const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
+  const lvl = /(?:^|[\s,:;(])level\s*:?\s*([-+]?\d+(?:\.\d+)?)\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
@@ -351,11 +353,16 @@ export function parsePosting(body: string): PostingDraft {
   return d;
 }
 
+function needsLevel(close: boolean, level?: number): boolean {
+  return postingNeedsLevel(close, level !== undefined && Number.isSafeInteger(level) ? level : 0);
+}
+
 /** The fields still missing before a draft can be read back. */
 export function missing(d: PostingDraft): NonNullable<PostingDraft["asked"]>[] {
   const fields = missingPostingFields(!!d.close, !!d.title, d.payMin !== undefined && d.payMax !== undefined) as ("title" | "pay")[];
   if (openingCountNeedsCorrection(!!d.close, d.openings !== undefined, d.openings ?? 0)) return [...fields, "openings"];
   if (postingNeedsArea(!!d.close, (d.mode ?? "onsite") === "remote", AREA_IDS.has(d.area ?? ""))) return [...fields, "area"];
+  if (needsLevel(!!d.close, d.seniority)) return [...fields, "seniority"];
   return fields;
 }
 
@@ -375,6 +382,7 @@ export const POSTING_COPY = {
   askTitle: "What's the job title?",
   askPay: "What's the pay range for the role (for example $90k-$120k)? We only show jobs with a posted pay range.",
   askArea: "Which neighborhood is the job in?",
+  askLevel: "What level is this job? Reply entry-level, mid-level, senior, staff or principal.",
   askOpenings: `How many openings are there? Give a whole number from 1 to ${MAX_OPENINGS}.`,
   askChange: "What should I change? Reply yes to post it as shown, or send the updated details.",
   askCloseChange: (title: string) => `Still open: ${title}. Reply yes to close it, or tell me which post to close.`,
@@ -385,22 +393,25 @@ export const POSTING_COPY = {
     const title = cap(d.title ?? "the job");
     const bits = [title, plural(d.openings ?? 1, "opening"), `$${d.payMin}k-$${d.payMax}k a year`, where(d.mode, d.area)];
     if (d.timezone) bits.push(timeZoneLabel(d.timezone));
+    const level = d.seniority ? ROLE_LEVELS[d.seniority - 1] : undefined;
+    const role = level ? ` Role level is ${level}.` : "";
     const must = d.must?.length ? ` Must-haves: ${d.must.map(m => human(m.skill)).join(", ")}.` : "";
     const nice = d.nice?.length ? ` Nice to have: ${d.nice.map(human).join(", ")}.` : "";
     const sp = d.sponsors === undefined ? "" : d.sponsors ? " Visa sponsorship: yes." : " Visa sponsorship: no.";
-    return `Here's your job post: ${bits.join(", ")}.${must}${nice}${sp} Reply yes to post it, or tell me what to change.`;
+    return `Here's your job post: ${bits.join(", ")}.${role}${must}${nice}${sp} Reply yes to post it, or tell me what to change.`;
   },
   readBackClose: (title: string) => `Close your ${title} post? Intros for it that are not done yet end, and no new candidates are sent. Reply yes or no.`,
 };
 
 /** The postings of one manager in a (seat) snapshot. */
-export function postingsOf(snap: Pick<WorldSnapshot, "members" | "intents" | "facets">, managerId: MemberId): PostingRef[] {
-  const out: PostingRef[] = [];
+export function postingsOf(snap: Pick<WorldSnapshot, "members" | "intents" | "facets">, managerId: MemberId) {
+  const out: (PostingRef & { intent: Intent })[] = [];
   for (const m of snap.members) {
     if (seatOwnerOf(m) !== managerId) continue;
     const i = snap.intents.find(x => x.memberId === m.id && (x.details ?? "").startsWith(JOB_INTENT));
+    if (!i) continue;
     const openings = Number(snap.facets.find(f => f.id === `${m.id}:openings`)?.tags.find(t => t.startsWith(T.openings))?.slice(T.openings.length) ?? 0);
-    out.push({ id: postingIdOf(m.id), seat: m.id, title: (i?.objective ?? "").replace(/^Hire:\s*/i, "") || "your job", active: i?.status === "active", openings });
+    out.push({ id: postingIdOf(m.id), seat: m.id, intent: i, title: i.objective.replace(/^Hire:\s*/i, "") || "your job", active: i.status === "active", openings });
   }
   return out.sort((a, b) => (a.id < b.id ? -1 : 1));
 }
@@ -416,7 +427,7 @@ export interface IntakeStep { draft?: PostingDraft; text: string; ready: boolean
 export function postingRevision(p: JobPosting): string {
   return JSON.stringify([
     p.id, p.managerId, p.title, p.family, p.seniority, p.jobType, p.timezone, p.openings, p.payMin, p.payMax, p.mode, p.area, p.city, p.sponsors,
-    p.status, p.closedReason, p.createdAt, p.updatedAt,
+    p.status, p.closedReason, p.createdAt, p.updatedAt, p.officialRole,
     p.must.map(m => `${m.skill}:${m.level}`).sort(),
     [...p.nice].sort(),
   ]);
@@ -600,6 +611,11 @@ export function readPostingText(body: string, ctx: {
     if (title) read.title = title;
   } else if (pending?.asked === "openings" && OPENING_COUNT_ANSWER.test(t.trim())) {
     read.openings = readOpeningCount(t.trim());
+  } else if (pending?.asked === "seniority" && read.seniority === undefined) {
+    const level = t.trim().replace(/[.!]+$/, "");
+    if (/^\d+(?:\.\d+)?$/.test(level)) read.seniority = Number(level);
+    else if (/^entry$/i.test(level)) read.seniority = 1;
+    else if (parseReply(t).answer === "yes") read.seniority = 0;
   }
   if ((update || (pending && !pending.close && !newPost && !pending.chooseUpdate)) && read.area === undefined) {
     const place = bareReplyPlace(update ? t.slice(update[0].length) : t);
@@ -618,7 +634,7 @@ export function readPostingText(body: string, ctx: {
   }
   const { asked: _asked, ...merged }: PostingDraft = { ...base, ...read };
   const [need] = missing(merged);
-  const questions = { title: POSTING_COPY.askTitle, pay: POSTING_COPY.askPay, openings: POSTING_COPY.askOpenings, area: POSTING_COPY.askArea };
+  const questions = { title: POSTING_COPY.askTitle, pay: POSTING_COPY.askPay, openings: POSTING_COPY.askOpenings, area: POSTING_COPY.askArea, seniority: POSTING_COPY.askLevel };
   if (need) return { draft: { ...merged, asks: need === pending?.asked ? merged.asks : 0, asked: need }, text: questions[need], ready: false };
   const unchanged = pending?.ready && !newPost && !update && !pending.chooseUpdate && !postingDetailsChanged(t, pending);
   return { draft: unchanged ? { ...merged, asks: (merged.asks ?? 0) + 1 } : merged, text: POSTING_COPY.readBack(merged), ready: true };
@@ -634,12 +650,13 @@ export function postingFromDraft(d: PostingDraft, managerId: MemberId, now: numb
   const mode = d.mode ?? prev?.mode ?? "onsite";
   const area = d.area ?? prev?.area;
   if (postingNeedsArea(false, mode === "remote", AREA_IDS.has(area ?? ""))) return undefined;
+  const seniority = d.seniority ?? prev?.seniority;
+  if (needsLevel(false, seniority)) return undefined;
   const jobType = d.jobType ?? prev?.jobType;
   const timezone = d.timezone ?? prev?.timezone;
   return {
-    // An unstated level saves as mid-level: the matcher builds no Hire
-    // membership without a seniority, so the post would never be shown.
-    id: d.id, managerId, title, family: d.family ?? prev?.family ?? slug(title), seniority: d.seniority ?? prev?.seniority ?? 3,
+    id: d.id, managerId, title, family: d.family ?? prev?.family ?? slug(title), seniority,
+    ...(prev?.officialRole ? { officialRole: true } : {}),
     ...(jobType ? { jobType } : {}), ...(timezone ? { timezone } : {}),
     openings: d.openings ?? prev?.openings ?? 1, payMin, payMax, mode, ...(area ? { area } : {}), ...(d.city ?? prev?.city ? { city: d.city ?? prev?.city } : {}),
     must: d.must ?? prev?.must ?? [], nice: d.nice ?? prev?.nice ?? [], ...((d.sponsors ?? prev?.sponsors) !== undefined ? { sponsors: (d.sponsors ?? prev?.sponsors)! } : {}),
@@ -657,6 +674,7 @@ export function postingProblem(p: JobPosting): string | undefined {
   if (!postingJobTypeAllowed(p.jobType !== undefined, p.jobType ?? "")) return "invalid_job_type";
   if (!postingTimezoneAllowed(p.timezone !== undefined, p.timezone ?? "")) return "invalid_timezone";
   if (postingNeedsArea(p.status !== "active", p.mode === "remote", AREA_IDS.has(p.area ?? ""))) return "missing_area";
+  if (needsLevel(p.status !== "active", p.seniority)) return "invalid_seniority";
   if (p.must.length > 12 || p.nice.length > 12 || p.must.some(m => !m.skill || !Number.isInteger(m.level) || m.level < 0 || m.level > 5)) return "invalid_skills";
   return undefined;
 }
@@ -679,6 +697,7 @@ export function postingFacts(p: JobPosting): { intent: Intent; facets: Facet[] }
   const facets: Facet[] = [
     f("revision", "fact", "Posting revision", [
       `${T.postingUpdatedAt}${p.updatedAt}`,
+      ...(p.officialRole ? [`${T.officialRoleCity}${market}`] : []),
       ...(p.status === "closed" && p.closedReason ? [`${T.postingClosedReason}${p.closedReason}`] : []),
     ], "agent_private"),
     f("role", "fact", `${p.title} role`, [
@@ -717,6 +736,7 @@ export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobP
   const city = marketRaw && isCity(marketRaw) ? marketRaw : undefined;
   return {
     id: intent.id, managerId: intent.memberId, title: intent.objective.replace(/^Hire:\s*/i, ""), family: one(T.family) ?? slug(intent.objective),
+    ...(one(T.officialRoleCity) ? { officialRole: true } : {}),
     ...(seniority ? { seniority: Number(seniority) } : {}),
     ...(jobType ? { jobType } : {}),
     ...(timezone ? { timezone } : {}),

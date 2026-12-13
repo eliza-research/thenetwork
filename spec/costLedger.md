@@ -71,3 +71,20 @@ pure def costBudgetIsEnabled(budget: int): bool = budget > 0
 pure def lawZeroBudgetIsDisabled(budget: int): bool =
   budget == 0 implies not(costBudgetIsEnabled(budget))
 ```
+
+### Reserve an engine judge attempt before sending it
+
+All workers share one request and spend limit per app and UTC day. Recheck the UTC day after the budget lock and usage read. Refuse a stale admission. Count each HTTP attempt, including a retry or a provider fallback. Reserve the average allowance rounded up to a whole microdollar. Refuse an attempt that would exceed either limit. Keep that reservation if no price returns. Replace the reserve with the known cost once, on the day of admission. An actual price can exceed the estimate. Count older receipts without a reservation once. Count the review judge separately.
+
+```quint
+pure def engineJudgeReserveMicros(limit: int, attempts: int): int =
+  if (limit > 0 and attempts > 0) (limit - 1) / attempts + 1 else 0
+
+pure def engineJudgeAttemptAllowed(spent: int, used: int, limit: int, attempts: int): bool =
+  spent >= 0 and used >= 0 and limit > 0 and used < attempts and
+    spent + engineJudgeReserveMicros(limit, attempts) <= limit
+
+pure def lawEngineAttemptsBounded(spent: int, used: int, limit: int, attempts: int): bool =
+  engineJudgeAttemptAllowed(spent, used, limit, attempts) implies
+    (used + 1 <= attempts and spent < limit and engineJudgeReserveMicros(limit, attempts) > 0)
+```

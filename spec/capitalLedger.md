@@ -8,7 +8,7 @@ The Network projects its own events into the private Capital ledger. This module
 
 ### Validate and deduplicate an event before applying it
 
-Validate each event before looking up its ID. A well-formed replay of an event ID has no effect, even after the ledger has advanced. An unseen event must be at or after the last accepted time. Append an admitted event to the configured store before updating the in-memory ledger. Only a successful append moves the event to applying (`recordLedgerAppend`). The shell records the append only after the store accepts it, so after a failed append the event stays in the appending phase and is never applied. The service stores an event of a unit of work only when the live ledger accepted it (applied, or a duplicate), and a restart replays the stored events in the order they were stored, which is the order the Network emitted them (`seq`). The live ledger records the events of a unit when the unit saves; a commit that fails after the record leaves the live ledger ahead of the store until the next restart. Changed 2026-11-19: the service stored the events that the ledger refused (SD-156), and a restart replayed them by time and ID, so two events of one unit could change places and the activation of a new member was lost (SD-153).
+Validate each event before looking up its ID. A well-formed replay of an event ID has no effect, even after the ledger has advanced. An unseen event must be at or after the last accepted time. Append an admitted event to the configured store before updating the in-memory ledger. Only a successful append moves the event to applying (`recordLedgerAppend`). The shell records the append only after the store accepts it, so after a failed append the event stays in the appending phase and is never applied. The service checks a batch in order against committed app events. Only newly inserted events can produce lifecycle notifications. Publish the ledger and these notifications after commit. A rollback leaves the previous ledger intact. Each unit checks for new events in stored order (`seq`). Within an equal-time group use the [contribution evidence order](contributionHistory.md). Keep sequence order within each priority. Rebuild when a new event must precede an event at the last indexed time. This also applies to a late age restriction admitted at that time. After an erasure, rebuild from the remaining events. When an inviter leaves, remove their identifier from another member's join without deleting that member's own join. Changed 2026-11-19: the service stored the events that the ledger refused (SD-156), and a restart replayed them by time and ID, so two events of one unit could change places and the activation of a new member was lost (SD-153).
 
 ```quint
 type CapitalEventPhase =
@@ -36,6 +36,22 @@ pure def sometimesSkipsDuplicateLedgerEvent(flow: CapitalEventFlow): bool = flow
 pure def sometimesRejectsTimeOrder(flow: CapitalEventFlow): bool = flow.phase == OutOfOrderCapitalEvent
 ```
 
+### A clock correction cannot keep an underage member eligible
+
+A service that learns that a member is ineligible while the Clock is behind the ledger records the restriction at the last admitted time. Keep the original event ID. This never advances the effective time of a credit, join or restoration of adult eligibility.
+
+```quint
+pure def capitalAdmissionTime(restrictsAge: bool, observed: int, previous: int): int =
+  if (restrictsAge and observed < previous) previous else observed
+
+pure def lawOnlyRestrictionCanCatchUp(restrictsAge: bool, observed: int, previous: int): bool =
+  capitalAdmissionTime(restrictsAge, observed, previous) != observed implies
+    (restrictsAge and observed < previous and capitalAdmissionTime(restrictsAge, observed, previous) == previous)
+
+pure def lawAgeRestrictionInOrder(observed: int, previous: int): bool =
+  capitalAdmissionTime(true, observed, previous) >= previous
+```
+
 ### Participation credit needs eligible members and verified outcomes
 
 A help offer can be recorded once per help ID when the helper and recipient differ. The intended recipient can resolve that record once. Its credit requires that the recipient is eligible and says the help was useful. Attendance resolves a previously accepted plan once. If only counterparts verified attendance, at least one eligible counterpart must be a confirmer. Credits go to eligible members who have not been removed and have a positive base.
@@ -58,6 +74,21 @@ pure def acceptsCapitalAttendanceProof(evidence: AttendanceEvidence, hasEligible
 
 pure def mayEarnCapital(eligible: bool, removed: bool, positiveBase: bool): bool =
   eligible and not(removed) and positiveBase
+```
+
+### A meeting milestone needs confirmed attendance at an in-person plan
+
+Count attendance once per plan in ledger order. Count only an approved plan with a settled attendance mark and a matching attendance entry that has not been reversed. Exclude work introductions by phone, video or email. The first qualifying attendance records a meeting. Each later attendance records a repeat. A repeat does not establish day 30 retention.
+
+```quint
+pure def capitalMeetingCounts(approved: bool, inPerson: bool, settledAttendance: bool, reversed: bool): bool =
+  approved and inPerson and settledAttendance and not(reversed)
+
+pure def lawReversedMeetingDoesNotCount(approved: bool, inPerson: bool, settledAttendance: bool): bool =
+  not(capitalMeetingCounts(approved, inPerson, settledAttendance, true))
+
+pure def lawRemoteMeetingDoesNotCount(approved: bool, settledAttendance: bool, reversed: bool): bool =
+  not(capitalMeetingCounts(approved, false, settledAttendance, reversed))
 ```
 
 ### Organizing and needs use their original contribution source

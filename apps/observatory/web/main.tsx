@@ -31,7 +31,7 @@ import {
   DAY, DOMAIN_IDS, DOMAIN_LABELS, EDGE_TYPES, HOUR, LAUNCH_CITY_IDS, MEMBER_FILTERS, originLabel, RANGES, STATE_GROUPS, store, useStore,
   type ColorLens, type MemberFilter, type RangeKey, type StateGroup,
 } from "./store.ts";
-import { consoleNav, humanize, localDate, localTime, NAV_FILTER, pickMember, staffSignIn, staffView, stamp } from "./ui.tsx";
+import { consoleNav, humanize, localDate, localTime, NAV_FILTER, pickMember, staffView, stamp } from "./ui.tsx";
 
 type SimStep = "15m" | "1h" | "1d";
 const MINUTE = 60_000;
@@ -85,7 +85,7 @@ export function App() {
     window.addEventListener("keydown", onUnhandledKey);
     return () => window.removeEventListener("keydown", onUnhandledKey);
   }, []);
-  const signIn = staffSignIn(s);
+  const signIn = s.signIn;
   if (signInView(signIn.phase) !== "ShowConsole") {
     return (
       <main className="flex h-full items-center justify-center bg-background p-4 font-sans text-foreground">

@@ -128,10 +128,11 @@ function reviewPacketFixture(id: string): ReviewPacket {
   return { ...fixture.packet, basePacketHash: "fixture", packetHash: "fixture" };
 }
 
-async function reviewRequest(value: ReviewPacket) {
+async function reviewRequest(value: ReviewPacket, inspect?: (message: string) => void) {
   const requests: { system: string; cacheKey: string | undefined }[] = [];
   await modelReviewJudge({
-    async chat([system], options) {
+    async chat([system, message], options) {
+      inspect?.(message?.content ?? "");
       requests.push({ system: system?.content ?? "", cacheKey: options?.promptCacheKey });
       const checks = { fit: "pass", texts_safe: "pass", red_flags: "none", ...(value.rubric === "minor" ? { minor: "pass" } : {}) };
       return JSON.stringify({ explanation: "Synthetic response.", checks, verdict: "approve", reason: "none" });
@@ -141,6 +142,15 @@ async function reviewRequest(value: ReviewPacket) {
   expect(requests[0]?.system).toContain("No text asks for contact details");
   return requests[0]!;
 }
+
+test("an adult work probe describes the other member to its recipient without allowing contact requests", async () => {
+  const work = reviewPacketFixture("adult-peon-5");
+  const result = await reviewRequest(work);
+  expect(result.system).toContain("The probe ref identifies the reader");
+  expect(result.system).toContain("Flag a reversed role");
+  expect(result.system).not.toContain("separate bilateral consent flow");
+  expect((await reviewRequest({ ...work, rubric: "minor" })).system).not.toContain("The probe ref identifies the reader");
+});
 
 test("only exact adult Peon Hire packets get the relay and employer must-have review instructions", async () => {
   const packet = reviewPacketFixture("adult-peon-hire-relay-option");
@@ -203,8 +213,21 @@ test("only an exact adult Friends planner reveal gets the confirmed-roster previ
   }
 });
 
+test("reviewers get local plan times and no invented zone for an unknown city", async () => {
+  const plan = reviewPacketFixture("adult-friends-plan-roster-preview");
+  const messages: string[] = [];
+  for (const networkId of ["friends:nyc", "friends:sf", "friends:unknown"]) {
+    await reviewRequest({ ...plan, networkId }, message => messages.push(message));
+  }
+  expect(messages[0]).toContain("America/New_York");
+  expect(messages[0]).toMatch(/Saturday.*2:00.PM/);
+  expect(messages[0]).toMatch(/Sunday.*2:00.PM/);
+  expect(messages[1]).toMatch(/Saturday.*11:00.AM/);
+  expect(messages[2]).not.toContain("localSchedule");
+});
+
 test("the prompt set fingerprint covers the system messages sent for every review scope", async () => {
-  const fixtures = ["adult-friends-1", "teen-friends-1", "adult-friends-plan-roster-preview", "adult-peon-hire-relay-option"];
+  const fixtures = ["adult-friends-1", "teen-friends-1", "adult-peon-5", "adult-friends-plan-roster-preview", "adult-peon-hire-relay-option"];
   const observed = await Promise.all(fixtures.map(async id => {
     const { cacheKey, system } = await reviewRequest(reviewPacketFixture(id));
     if (!cacheKey) throw new Error(`Missing prompt cache key for ${id}`);

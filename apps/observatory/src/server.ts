@@ -425,6 +425,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     if (m === "real") for (const app of APP_IDS) await sources.get(key("game", app))?.control({ type: "pause" });
     mode = m;
     modeRevision++;
+    reveals.clear();
+    pendingReveals.clear();
+    photoPreviews.clear();
     for (const ws of [...sockets]) recheck(ws);
     server?.publish(TOPIC, JSON.stringify({ type: "mode", mode: m }));
   }
@@ -527,19 +530,25 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   }
   const rolesUrl = opts.staffRolesUrl === false ? undefined : opts.staffRolesUrl ?? (trustCfAccess && (realOnly || mode === "real") ? opts.real?.url ?? process.env.NETWORK_DATABASE_URL ?? process.env.DATABASE_URL : undefined);
   const rolesSql = rolesUrl ? new SQL({ url: rolesUrl, max: 1, idleTimeout: 30, connection: { default_transaction_read_only: "on", application_name: "network-observatory-roles" } }) : undefined;
-  const stored = rolesSql ? new PgStaffRoles(rolesSql, opts.staffRolesEveryMs, undefined, () => clock.now()) : undefined;
+  const reveals = new Map<string, RevealGrant>();
+  const pendingReveals = new Map<string, symbol>();
+  const photoPreviews = new Map<string, { token: string; until: number }>();
+  function clearStaffGrants(email: string) {
+    for (const grants of [reveals, pendingReveals, photoPreviews]) {
+      for (const key of grants.keys()) if (key.startsWith(`${email}|`)) grants.delete(key);
+    }
+  }
+  const stored = rolesSql ? new PgStaffRoles(rolesSql, opts.staffRolesEveryMs, undefined, () => clock.now(), clearStaffGrants) : undefined;
   await stored?.start();
   const auth = { tokens, trustCfAccess, roles, access, stored };
   const audit: AuditSink = opts.audit && "write" in opts.audit ? opts.audit : createAudit(opts.audit as { url?: string; dir?: string } | undefined);
   const lab = new Lab({ ...opts.lab, clock, disabled: realOnly });
   const corpRuntime = new ObservatoryCorporationRuntime({ corporation: opts.corporation });
-  if (!opts.corporation) await corpRuntime.seedInitialState();
+  if (mode === "game" && !opts.corporation) await corpRuntime.seedInitialState();
   const corporation = corpRuntime.corporation;
   const pUrl = opts.peopleUrl === false ? undefined : opts.peopleUrl ?? opts.real?.url ?? peopleUrl();
   let people: PeopleView | undefined;
   const costs = new CostView();
-  const reveals = new Map<string, RevealGrant>();
-  const photoPreviews = new Map<string,{token:string;until:number}>();
   const revealKey = (u: StaffUser, app: AppId, memberId: string, readMode = mode) => `${u.id}|${readMode}|${app}|${memberId}`;
   const tickets = new Map<string, { user: StaffUser; app: AppId; until: number }>();
   const lensOn = new Set<string>();
@@ -566,8 +575,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     const site = siteCheck(req);
     if (site) return site;
     const a = await authenticateStaff(req, auth);
-    if (!("user" in a)) return json({ error: a.error }, a.status, a.status === 401 ? { "www-authenticate": "Bearer" } : undefined);
-    if (a.user.expiresAt !== undefined && a.user.expiresAt <= clock.now()) return json({ error: "sign-in expired" }, 401);
+    if (!("user" in a)) return json({ error: a.error }, a.status, {
+      "x-observatory-auth": auth.trustCfAccess ? "sso" : "token",
+      ...(a.status === 401 ? { "www-authenticate": "Bearer" } : {}),
+    });
+    if (a.user.expiresAt !== undefined && a.user.expiresAt <= clock.now()) return json({ error: "sign-in expired" }, 401, { "x-observatory-auth": a.user.via });
     if (!identityCheck && !identityServed(a.user.via === "sso", a.user.secondFactor === true)) {
       return json({ error: "sign in again through Cloudflare Access with a second factor", code: "second_factor_required" }, 403);
     }
@@ -723,6 +735,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     if (req.method !== "GET" && said && said !== seen) return modeChanged();
     try { return await h(req, u); } catch (e) { return fail(e); }
   };
+  const corporationGame = (handler: Parameters<typeof global>[0], need?: readonly StaffRole[]) =>
+    global((req, user) => mode === "game" ? handler(req, user) : json({
+      ok: false, code: "corporation_simulation_only", error: "The corporation is available in game mode only.",
+    }, 503), need);
   const withAuth = <T extends { env?: EnvInfo }>(x: T): T => (
     x.env
       ? {
@@ -843,12 +859,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     const refused = await record(u, app, { action, ok: false, detail: { refused: "forbidden" } }, readMode);
     return refused ?? forbidden(`${s} needs ${["admin", ...staffStepRoles(s)].join(" or ")} for ${app}`);
   }
-  const currentSafety = (u: StaffUser, app: AppId, readMode: Mode): boolean => {
-    const staff = u.via === "sso" ? staffUser(u.id, ssoGrants(u.id, auth), "sso") : u;
-    return allowed(staff, ["safety"], app, readMode);
+  const currentStaff = (u: StaffUser) => {
+    const source = stored?.current === false ? { roles } : auth;
+    return u.via === "sso" ? staffUser(u.id, ssoGrants(u.id, source), "sso") : u;
   };
+  const currentSafety = (u: StaffUser, app: AppId, readMode: Mode): boolean =>
+    allowed(currentStaff(u), ["safety"], app, readMode);
   const SAFETY_REPORT_EVENTS: ReadonlySet<string> = new Set(["report_received", "minor_reported"]);
-  function revealCurrent(u: StaffUser, app: AppId, readMode: Mode, until: number): boolean {
+  function revealCurrent(u: StaffUser, app: AppId, readMode: Mode, until = Number.MAX_SAFE_INTEGER): boolean {
     const now = clock.now();
     return staffRevealMayDisclose(readMode === mode, currentSafety(u, app, readMode), u.expiresAt === undefined || u.expiresAt > now, until - now);
   }
@@ -991,25 +1009,25 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         return json({ mode, apps: out });
       }),
       "/api/corporation/overview": {
-        GET: global(async (_req, u) => {
+        GET: corporationGame(async (_req, u) => {
           const no = await record(u, undefined, { action: "read_corporation_overview", targetType: "corporation", ok: true });
           if (no) return no;
           return json(corpRuntime.buildOverview(mode));
         }, ["analyst", "safety"]),
       },
       "/api/corporation/cycle": {
-        POST: global(async (req, u) => {
+        POST: corporationGame(async (req, u) => {
           const parsed = await readJsonBody<CorporationCycleOptions>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
-          if (b.activeMau !== undefined && (typeof b.activeMau !== "number" || !Number.isFinite(b.activeMau) || b.activeMau < 0)) {
-            return json({ ok: false, code: "INVALID_MAU", error: "activeMau must be a non-negative finite number" }, 400);
+          if (b.activeMau !== undefined && (typeof b.activeMau !== "number" || !Number.isSafeInteger(b.activeMau) || b.activeMau < 0)) {
+            return json({ ok: false, code: "INVALID_MAU", error: "activeMau must be a non-negative safe integer" }, 400);
           }
-          if (b.baseRevenueCents !== undefined && (typeof b.baseRevenueCents !== "number" || !Number.isFinite(b.baseRevenueCents) || b.baseRevenueCents < 0)) {
-            return json({ ok: false, code: "INVALID_REVENUE", error: "baseRevenueCents must be a non-negative finite number" }, 400);
+          if (b.baseRevenueCents !== undefined && (typeof b.baseRevenueCents !== "number" || !Number.isSafeInteger(b.baseRevenueCents) || b.baseRevenueCents < 0)) {
+            return json({ ok: false, code: "INVALID_REVENUE", error: "baseRevenueCents must be a non-negative safe integer" }, 400);
           }
-          if (b.infraCostCents !== undefined && (typeof b.infraCostCents !== "number" || !Number.isFinite(b.infraCostCents) || b.infraCostCents < 0)) {
-            return json({ ok: false, code: "INVALID_COST", error: "infraCostCents must be a non-negative finite number" }, 400);
+          if (b.infraCostCents !== undefined && (typeof b.infraCostCents !== "number" || !Number.isSafeInteger(b.infraCostCents) || b.infraCostCents < 0)) {
+            return json({ ok: false, code: "INVALID_COST", error: "infraCostCents must be a non-negative safe integer" }, 400);
           }
           const no = await record(u, undefined, {
             action: "corporation_cycle",
@@ -1030,7 +1048,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         }, []),
       },
       "/api/corporation/evolution/signoff": {
-        POST: global(async (req, u) => {
+        POST: corporationGame(async (req, u) => {
           const parsed = await readJsonBody<{
             proposalId?: string;
             decision?: string;
@@ -1122,12 +1140,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         }, []),
       },
       "/api/corporation/flywheel/shred": {
-        POST: global(async (req, u) => {
+        POST: corporationGame(async (req, u) => {
           const parsed = await readJsonBody<{
             memberId?: string;
             keyId?: string;
             reason?: string;
-            memberAge?: number;
             ageEvidence?: AgeEvidence;
           }>(req, {});
           if (parsed instanceof Response) return parsed;
@@ -1136,7 +1153,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const keyId = typeof b.keyId === "string" ? b.keyId.trim() : "";
           const reason = typeof b.reason === "string" && b.reason.trim() ? b.reason.trim() : "gdpr_key_erasure_shred";
           const targetId = memberId || keyId || undefined;
-          if (!targetId) {
+          if (
+            !targetId ||
+            (b.memberId !== undefined && !memberId) ||
+            (b.keyId !== undefined && !keyId) ||
+            (b.ageEvidence !== undefined && (!b.ageEvidence || typeof b.ageEvidence !== "object" || Array.isArray(b.ageEvidence)))
+          ) {
             await record(u, undefined, { action: "corporation_flywheel_shred", targetType: "corporation", ok: false, detail: { code: "MEMBER_OR_KEY_REQUIRED" } });
             return json({ ok: false, code: "MEMBER_OR_KEY_REQUIRED", error: "memberId or keyId is required" }, 400);
           }
@@ -1152,7 +1174,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const result = await corpRuntime.shredFlywheelMember({
             memberId: memberId || undefined,
             keyId: keyId || undefined,
-            memberAge: typeof b.memberAge === "number" ? b.memberAge : undefined,
             ageEvidence: b.ageEvidence,
           });
           if (!result.ok) {
@@ -1185,7 +1206,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         }, ["safety"]),
       },
       "/api/corporation/treasury/vote": {
-        POST: global(async (req, u) => {
+        POST: corporationGame(async (req, u) => {
           const parsed = await readJsonBody<{
             proposalId?: string;
             voterId?: string;
@@ -1206,15 +1227,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             await record(u, undefined, { action: "corporation_treasury_vote", targetType: "corporation", targetId: voterId || proposalId || undefined, ok: false, detail: { code: "INVALID_BALLOT" } });
             return json({ ok: false, code: "INVALID_BALLOT", error: "proposalId, voterId, and choice ('for' | 'against' | 'abstain') are required" }, 400);
           }
-          if (typeof b.voterAge !== "number" || !Number.isFinite(b.voterAge)) {
+          if (typeof b.voterAge !== "number" || !Number.isSafeInteger(b.voterAge)) {
             await record(u, undefined, { action: "corporation_treasury_vote", targetType: "corporation", targetId: voterId, ok: false, detail: { code: "INVALID_VOTER_AGE" } });
             return json({ ok: false, code: "INVALID_VOTER_AGE", error: "voterAge must be a finite number" }, 400);
           }
-          if (typeof b.tenureDays !== "number" || !Number.isFinite(b.tenureDays)) {
+          if (typeof b.tenureDays !== "number" || !Number.isSafeInteger(b.tenureDays)) {
             await record(u, undefined, { action: "corporation_treasury_vote", targetType: "corporation", targetId: voterId, ok: false, detail: { code: "INVALID_TENURE" } });
             return json({ ok: false, code: "INVALID_TENURE", error: "tenureDays must be a finite number" }, 400);
           }
-          if (typeof b.delegatedVoteBps !== "number" || !Number.isFinite(b.delegatedVoteBps)) {
+          if (typeof b.delegatedVoteBps !== "number" || !Number.isSafeInteger(b.delegatedVoteBps)) {
             await record(u, undefined, { action: "corporation_treasury_vote", targetType: "corporation", targetId: voterId, ok: false, detail: { code: "INVALID_VOTE_BPS" } });
             return json({ ok: false, code: "INVALID_VOTE_BPS", error: "delegatedVoteBps must be a finite number" }, 400);
           }
@@ -1234,7 +1255,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
                   ...(b.birthDate ? { birthDate: b.birthDate } : {}),
                 }
               : undefined;
-          const result = corpRuntime.castTreasuryVote({
+          const result = await corpRuntime.castTreasuryVote({
             proposalId,
             voterId,
             voterAge: b.voterAge,
@@ -1604,35 +1625,44 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const b = parsed.body;
           const memberId = String(b.memberId ?? ""), reason = String(b.reason ?? "").trim();
           if (!memberId || reason.length < 5) return json({ ok: false, error: "a member and a reason (at least 5 characters) are required" }, 400);
-          const s = await source(readMode, app);
-          if (revision !== modeRevision) return modeChanged();
-          if (!s.state().members.some(m => m.id === memberId)) {
-            const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: false, detail: { refused: "unknown_member" } });
+          const key = revealKey(u, app, memberId, readMode);
+          const request = Symbol();
+          pendingReveals.set(key, request);
+          try {
+            const s = await source(readMode, app);
+            if (revision !== modeRevision) return modeChanged();
+            if (!s.state().members.some(m => m.id === memberId)) {
+              const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: false, detail: { refused: "unknown_member" } });
+              if (no) return no;
+              return json({ ok: false, error: "unknown member" }, 404);
+            }
+            const minutes = b.minutes === undefined ? REVEAL_MAX_MINUTES : typeof b.minutes === "number" && Number.isInteger(b.minutes) ? b.minutes : 0;
+            if (!staffRevealMinutesAccepted(minutes)) {
+              const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: false, detail: { refused: "bad_minutes" } });
+              if (no) return no;
+              return json({ ok: false, error: "a reveal lasts 5, 10 or 15 minutes", code: "bad_minutes" }, 400);
+            }
+            const at = clock.now(), grant: RevealGrant = { memberId, reason, at, until: Math.min(at + minutes * 60_000, u.expiresAt ?? Infinity) };
+            const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: true, detail: { minutes } });
             if (no) return no;
-            return json({ ok: false, error: "unknown member" }, 404);
+            if (revision !== modeRevision) return modeChanged();
+            if (pendingReveals.get(key) !== request || !revealCurrent(u, app, readMode, grant.until)) return forbidden("the reveal is no longer active");
+            const now = clock.now();
+            for (const [k, v] of reveals) if (v.until <= now) reveals.delete(k);
+            reveals.set(key, grant);
+            return json({ ok: true, ...grant });
+          } finally {
+            if (pendingReveals.get(key) === request) pendingReveals.delete(key);
           }
-          const minutes = b.minutes === undefined ? REVEAL_MAX_MINUTES : typeof b.minutes === "number" && Number.isInteger(b.minutes) ? b.minutes : 0;
-          if (!staffRevealMinutesAccepted(minutes)) {
-            const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: false, detail: { refused: "bad_minutes" } });
-            if (no) return no;
-            return json({ ok: false, error: "a reveal lasts 5, 10 or 15 minutes", code: "bad_minutes" }, 400);
-          }
-          const at = clock.now(), grant: RevealGrant = { memberId, reason, at, until: at + minutes * 60_000 };
-          const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: true, detail: { minutes } });
-          if (no) return no;
-          if (revision !== modeRevision) return modeChanged();
-          if (!revealCurrent(u, app, readMode, grant.until)) return forbidden("the reveal is no longer active");
-          const now = clock.now();
-          for (const [k, v] of reveals) if (v.until <= now) reveals.delete(k);
-          reveals.set(revealKey(u, app, memberId, readMode), grant);
-          return json({ ok: true, ...grant });
         }, ["safety"]),
         DELETE: guard(async (req, u, app, seen) => {
           const revision = modeRevision;
           const memberId = new URL(req.url).searchParams.get("memberId") ?? "";
           if (!memberId) return json({ ok: false, error: "memberId is required" }, 400);
           if (revision !== modeRevision) return modeChanged();
-          const had = reveals.delete(revealKey(u, app, memberId, seen));
+          const key = revealKey(u, app, memberId, seen);
+          const pending = pendingReveals.delete(key);
+          const had = reveals.delete(key) || pending;
           const no = await record(u, app, { action: "reveal_revoke", targetType: "member", targetId: memberId, ok: had }, seen);
           if (no) return no;
           return json({ ok: had }, had ? 200 : 404);
@@ -1868,6 +1898,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const no = await record(u, app, { action: "read_relay_photo", targetType: "case", targetId: id, reason, ok: true }, seen);
           if (no) return no;
           if (revision !== modeRevision) return modeChanged();
+          if (!revealCurrent(u, app, seen)) return forbidden("photo access is no longer active");
           const key = revealKey(u, app, `relay-photo:${id}`, seen);
           photoPreviews.delete(key);
           const response = await src.heldPhoto(id, u.id, reason), token = response.headers.get("x-network-photo-review-token"), until = Number(token?.split(".")[0]);
@@ -1880,10 +1911,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const now = clock.now();
           if (!token || !Number.isSafeInteger(until) || until <= now) { await response.body?.cancel(); return json({ error: "This photo preview expired. Load it again." }, 409); }
           if (revision !== modeRevision) { await response.body?.cancel(); return modeChanged(); }
+          if (!revealCurrent(u, app, seen, until)) {
+            await response.body?.cancel();
+            return forbidden("photo access is no longer active");
+          }
           for (const [k, v] of photoPreviews) if (v.until <= now) photoPreviews.delete(k);
           if (photoPreviews.size >= 1000) { await response.body?.cancel(); return json({ error: "Too many active previews. Retry shortly." }, 429); }
           // The service sets until on its own clock: the console keeps the preview at most 5 minutes on its clock.
-          photoPreviews.set(key, { token, until: Math.min(until, now + PHOTO_PREVIEW_MS) });
+          photoPreviews.set(key, { token, until: Math.min(until, now + PHOTO_PREVIEW_MS, u.expiresAt ?? Infinity) });
           const headers = new Headers(response.headers);
           headers.delete("x-network-photo-review-token");
           for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
@@ -1902,8 +1937,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const no = await record(u, app, { action: "read_held_texts", ok: true, detail: { queue } });
           if (no) return no;
           if (revision !== modeRevision) return modeChanged();
+          if (!revealCurrent(u, app, seen)) return forbidden("queue access is no longer active");
           const r = await src.held(queue, u.id);
           if (revision !== modeRevision) return modeChanged();
+          if (!revealCurrent(u, app, seen)) return forbidden("queue access is no longer active");
           return json(r, r.ok ? 200 : r.code === "not_available" ? 404 : 502);
         }),
         POST: guard(async (req, u, app, seen) => {
@@ -1932,6 +1969,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (revision !== modeRevision) {
             await record(u, app, { action: `held_${b.decision}`, ...target, ok: false, detail: { phase: "result", queue: b.queue, code: "mode_changed" } }, seen);
             return modeChanged();
+          }
+          if (!revealCurrent(u, app, seen)) {
+            await record(u, app, { action: `held_${b.decision}`, ...target, ok: false, detail: { phase: "result", queue: b.queue, code: "forbidden" } }, seen);
+            return forbidden("queue access is no longer active");
+          }
+          if (photo && b.decision === "release" && (!preview || preview.until <= clock.now() ||
+              photoPreviews.get(revealKey(u, app, `relay-photo:${b.id}`, seen)) !== preview)) {
+            await record(u, app, { action: `held_${b.decision}`, ...target, ok: false, detail: { phase: "result", queue: b.queue, code: "photo_preview_required" } }, seen);
+            return json({ ok: false, error: "Load and review this selected photo before releasing it.", code: "photo_preview_required" }, 409);
           }
           const r = await src.heldDecision(b.queue, b.id, b.decision, reason, u.id, photo && b.decision === "release" ? preview!.token : undefined);
           if (photo && r.ok) photoPreviews.delete(revealKey(u, app, `relay-photo:${b.id}`, seen));
@@ -2103,20 +2149,30 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           ...(sp.get("traceId") ? { traceId: sp.get("traceId")! } : {}),
           limit: Math.min(200, Math.max(1, Number(sp.get("limit")) || 50)),
         };
-        const allowPayload = allowed(u, ["safety"], app, seen);
-        return json(await src.trajectories(query, { allowPayload }));
+        return json(await src.trajectories(query, { allowPayload: false }));
       }, TRAJECTORY_ROLES),
       "/api/trajectories/:traceId": guard(async (req, u, app, seen) => {
         let traceId: string;
         try { traceId = decodeURIComponent(req.params.traceId!); } catch { return json({ error: "invalid traceId" }, 400); }
         if (!traceId || traceId.length > 200) return json({ error: "invalid traceId" }, 400);
-        const no = await record(u, app, { action: "read_trajectory", targetType: "trajectory", targetId: traceId, ok: true }, seen);
+        const revision = modeRevision;
+        const params = new URL(req.url).searchParams;
+        const requested = params.get("decrypt") === "1" && allowed(u, ["safety"], app, seen);
+        const memberId = params.get("memberId");
+        const grant = requested && seen === "real" && memberId ? revealFor(u, app, memberId, seen) : undefined;
+        const allowPayload = requested && (seen === "game" || !!grant);
+        const no = await record(u, app, {
+          action: "read_trajectory", targetType: "trajectory", targetId: traceId, ok: true,
+          ...(grant ? { detail: { revealed: true, memberId: grant.memberId }, reason: grant.reason } : {}),
+        }, seen);
         if (no) return no;
         const src = await source(seen, app);
         if (!src.trajectoryDetail) return json({ traceId, manifest: null, spans: [] });
-        const allowPayload = allowed(u, ["safety"], app, seen);
-        const decrypt = new URL(req.url).searchParams.get("decrypt") !== "0" && allowPayload;
-        return json(await src.trajectoryDetail(traceId, { decrypt, allowPayload }));
+        const read = { id: grant?.memberId ?? "", readMode: seen, revision, grant };
+        const refused = memberReadRefusal(u, app, read);
+        if (refused) return refused;
+        const detail = await src.trajectoryDetail(traceId, { decrypt: allowPayload, allowPayload, memberId: grant?.memberId });
+        return memberReadRefusal(u, app, read) ?? json(detail);
       }, TRAJECTORY_ROLES),
       "/api/mocks/manifest": guard(async (_req, u, app, seen) => {
         const target = await resolveMockTarget(seen, app);
@@ -2514,6 +2570,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       },
       ...staffStepRoutes({
         identified: h => global(h), appOf, mode: () => mode, record, json,
+        current: (user, app, step) => {
+          const staff = currentStaff(user);
+          return (user.expiresAt === undefined || user.expiresAt > clock.now()) &&
+            staffStepAdmitted(step, app, [...rolesFor(staff, app, "real")], globalRolesFor(staff));
+        },
         modeRefusal: req => { const said = req.headers.get(MODE_HEADER); return req.method !== "GET" && said && said !== mode ? modeChanged() : undefined; },
         forwarder: async app => { const src = await source("real", app); return src instanceof RealSource ? src.staffStepForward() : undefined; },
       }),
@@ -2575,6 +2636,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       for (const timer of expiryTimers.values()) clearTimeout(timer);
       expiryTimers.clear();
       reveals.clear();
+      pendingReveals.clear();
       tickets.clear();
       photoPreviews.clear();
       lastRead.clear();

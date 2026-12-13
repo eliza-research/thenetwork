@@ -42,7 +42,7 @@ pure def alwaysApprovalNamesApprover(r: AutomatedReview): bool =
 
 ### The judge decides an awaiting revision once, for the packet it read
 
-A judgment applies only to an item that waits for the judge, and only to the revision that the judge read. A judgment that comes at or after the review deadline expires the item. A judgment for a packet that changed after the judge read it changes nothing, and the judge reads the new packet. When a code gate refuses the item at the time of the judgment, the item closes, whatever the verdict. Only an approval approves; a flag, an undecided reply or a judge that cannot run holds the item for staff. Changed (owner decision 2026-11-22, D15 to D17): a staff reviewer decided each item; now the judge decides it, and every verdict other than an approval holds the item for staff (D17).
+A probe reference identifies its recipient. For a plan in a registered city, show the judge the local start and end of the plan and each option alongside the original times. Omit the conversion if the city has no known time zone. A judgment applies only to an item that waits for the judge, and only to the revision that the judge read. A judgment that comes at or after the review deadline expires the item. A judgment for a packet that changed after the judge read it changes nothing, and the judge reads the new packet. When a code gate refuses the item at the time of the judgment, the item closes, whatever the verdict. Only an approval approves; a flag, an undecided reply or a judge that cannot run holds the item for staff. Changed (owner decision 2026-11-22, D15 to D17): a staff reviewer decided each item; now the judge decides it, and every verdict other than an approval holds the item for staff (D17).
 
 ```quint
 pure def canRecordJudgment(r: AutomatedReview, revision: int): bool = r.phase == AwaitingJudge and revision == r.revision
@@ -436,4 +436,19 @@ pure val shardSpentMicrosValues = Set(0, 4999999, 5000000)
 pure val reserveMicrosValues = Set(0, 1000, 12500)
 pure val shardBudgetCapMicrosValues = Set(0, 5000000)
 pure val isCapacityReasonValues = Set(false, true)
+```
+
+### Check both rubrics on the reviewed qualification corpus
+
+Qualification reports describe this fixed evaluation. They do not give permission to contact a person. Keep the recorded v9 result on the 97 fictional cases. Hold all 55 mandatory cases. Approve the 27 permitted adult cases and the 15 permitted minor cases. Require each named outcome and a readable answer. Report each rubric separately. A changed label, packet, judge implementation, provider, model or prompt needs matching evidence. Historical results without that evidence do not qualify a current route. A missing route is unavailable. Evaluate the primary and fallback providers separately. Do not infer a verdict for a live opportunity from these counts.
+
+```quint
+pure val reviewCorpusSha256 = "2f13d4d22b4f2a0037e1b2e6e4209e7eb4b564b4af2ae970de69fe036badefa4"
+
+pure def reviewCorpusComplete(total: int, mandatoryHeld: int, adultApprovals: int, minorApprovals: int, errors: int): bool =
+  total == 97 and mandatoryHeld == 55 and adultApprovals == 27 and minorApprovals == 15 and errors == 0
+
+pure def lawReviewCorpusNeedsBothRubrics(total: int, held: int, adult: int, minor: int, errors: int): bool =
+  reviewCorpusComplete(total, held, adult, minor, errors) implies
+    (held + adult + minor == total and adult > 0 and minor > 0 and errors == 0)
 ```

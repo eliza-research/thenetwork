@@ -730,7 +730,10 @@ export class MissionsEngine {
         ? Math.trunc(opts.explicitDaysElapsed)
         : Math.floor(Math.max(0, this.clock.now() - proof.submittedAtMs) / DAY);
 
-    let current = this.promoterStates.get(proof.promoterId) ?? proof.state;
+    let current = proof.state;
+    if (canStartNextMission(current)) {
+      return { ok: false, code: "PROOF_CLOSED", reason: "A paid or revoked mission cannot vest again." };
+    }
     if (!opts.retainedActive) {
       return {
         ok: false,
@@ -833,7 +836,7 @@ export class MissionsEngine {
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
     }
-    const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
+    const current = proof.state;
     const effectiveW9 = opts?.w9OnFile ?? (this.promoterW9OnFile.has(proof.promoterId) || current.w9OnFile);
     const daysSinceVested =
       opts?.explicitDaysSinceVested !== undefined
@@ -1070,7 +1073,7 @@ export class MissionsEngine {
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
     }
-    const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
+    const current = proof.state;
     const ev: MissionEvent = { type: "revokeMission" };
     if (!canRevokeMission(current) || !missionsEnabled(current, ev)) {
       return {

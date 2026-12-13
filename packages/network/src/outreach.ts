@@ -8,10 +8,10 @@ import {
   withinQuietHours, type OutreachBudget, type ParticipationState,
 } from "@thenetwork/core";
 import { DEFAULT_ATTENTION } from "@thenetwork/engine";
+import { unansweredInviteLimit, unansweredInviteWaitMs } from "../../core/src/generated/outreachPolicy.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
 import { APPS, type AppId } from "../../platform/src/apps.ts";
 import { brandOf, copy, copyFor } from "./copy.ts";
-import { reengagementSilenceMs, unansweredInviteLimit, unansweredInviteWaitMs } from "../../core/src/generated/outreachPolicy.ts";
 
 export const NY = "America/New_York";
 
@@ -41,10 +41,6 @@ export const OUTREACH = {
   maxPerWeek: initialInviteBudget("open").limit,
   unansweredAfterMs: unansweredInviteWaitMs,
   unansweredLimit: unansweredInviteLimit,
-  /** One re-engagement message is allowed after this much silence (founder default D6)... */
-  reengageAfterMs: reengagementSilenceMs,
-  /** ...and only when something we're holding for them scored in the top quartile of its engine run (D6). */
-  reengageMinQuantile: 0.75,
   /** A standalone acknowledgement ("Thanks, noted") is folded into the next message sent within this window, never sent alone. */
   ackFoldMs: 24 * HOUR,
   /** One-question rule: an ask (profiling, growth, weekly check-in) with no reply blocks the next ask for this long. */

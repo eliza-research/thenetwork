@@ -2,7 +2,7 @@
 
 The `/lanes` page lets a member enable or pause relationship domains (`Dating`, `Friendship`, `Business`) on their Network account, manage adult-only Peon work modes (**Hiring / Seeking** and **Gigs Posting / Taking**), toggle adult-only **Local Exchange**, remove saved tags, and pick quick chips from the age-filtered `TAG_BY_ID` catalog ([tag policy](tagPolicy.md), [local exchange](localExchange.md)). The link is `https://<domain>/lanes`, with no token, no query and no fragment: the authority is a verified site session on the member's phone. The page is on every site ([one-step pages](oneStepPage.md)), tells search engines not to index it, and is never linked from the landing page or footer ([site pages](sitePages.md)). The server owns domain eligibility, age rules, bans, safety holds, and backing membership provisioning ([member domains](memberDomains.md)). For a minor aged 13 to 17, only `Friendship` and teen-allowed `TAG_BY_ID` quick chips are available; adult domains, Peon work modes, and `Local Exchange` stay hidden and blocked by the server. This spec models only what the page shows and what the page lets the person do. The shell sends each server answer to this machine as one event.
 
-**Model header.** The state is the screen, one embedded sign-in sub-flow (`StepSignIn` from the library), the save request that runs, the inline error, the shared notice, and whether the last save succeeded. Each server answer is one variant of `LanesLoadResult` or `LanesSaveAnswer`; the shell maps each status and error code of `/api/me` and `/api/me/domains` to one variant. These stay outside the model: the fetch calls, the checkbox state for individual domains, work-mode toggles, the Local Exchange toggle, saved tag removal and `TAG_BY_ID` chip selection, the security check widget, the Cloud redirect, focus and the copy.
+**Model header.** The state is the screen, one embedded sign-in sub-flow (`StepSignIn` from the library), the save request that runs, the inline error, the shared notice, and whether the last save succeeded. Each server answer is one variant of `LanesLoadResult` or `LanesSaveAnswer`; the shell maps each status and error code of `GET /api/me/domains?details=1` and `POST /api/me/domains` to one variant. These stay outside the model: the fetch calls, the checkbox state for individual domains, work-mode toggles, the Local Exchange toggle, saved tag removal and `TAG_BY_ID` chip selection, the security check widget, the Cloud redirect, focus and the copy.
 
 ## Story: Manage my relationship lanes from a link
 
@@ -10,7 +10,7 @@ The `/lanes` page lets a member enable or pause relationship domains (`Dating`, 
 
 ### The page reads the session and membership when it opens
 
-The page opens and shows a loading step while it reads `/api/me`. A live member opens the lanes editor. A signed-in phone with no Network membership shows the not-member step. A held, quarantined or banned phone shows the held step. A signed-out session goes to the sign-in step and shows any Cloud return error notice (`noticeOnOpen`). When the page cannot read the session, it goes to the sign-in step and says that the server cannot be reached. After loading, the page reads the sign-in mode on any non-loading screen.
+The page opens and shows a loading step while it reads `GET /api/me/domains?details=1`. A live member opens the lanes editor. A signed-in phone with no Network membership shows the not-member step. A held, quarantined or banned phone shows the held step. A signed-out session goes to the sign-in step and shows any Cloud return error notice (`noticeOnOpen`). When the page cannot read the session, it goes to the sign-in step and says that the server cannot be reached. After loading, the page reads the sign-in mode on any non-loading screen.
 
 ```quint
 import oneStepPage.* from "./oneStepPage"
@@ -53,7 +53,7 @@ pure def lanesScreenWaiting(p: LanesPage): bool =
 
 ### The sign-in step confirms the phone and reads the membership again
 
-The sign-in step embeds the shared sign-in. The page reads the sign-in mode on any screen after loading and stays on that screen. The other sign-in events come only on the sign-in step. A verified code moves to the checking step, where the page reads `/api/me` again. A live member opens the lanes editor and clears the notice. A phone with no membership shows the not-member step. A held phone shows the held step. A signed-out or unreadable answer starts the sign-in again with its session notice.
+The sign-in step embeds the shared sign-in. The page reads the sign-in mode on any screen after loading and stays on that screen. The other sign-in events come only on the sign-in step. A verified code moves to the checking step, where the page reads `GET /api/me/domains?details=1` again. A live member opens the lanes editor and clears the notice. A phone with no membership shows the not-member step. A held phone shows the held step. A signed-out or unreadable answer starts the sign-in again with its session notice.
 
 ```quint
 pure def canMoveLanesSignIn(p: LanesPage, attempt: SignInAttempt): bool =

@@ -28,7 +28,9 @@ export interface AlertTx {
     /** @throws {never} */
     postsSince(since: number): Promise<number>;
     /** @throws {never} */
-    recordPost(at: number, alerts: number, accepted: boolean): Promise<void>;
+    reservePost(at: number, notices: Notice[], episodes: AlertState[]): Promise<string>;
+    /** @throws {never} */
+    recordPost(key: string, accepted: boolean | undefined, episodes: AlertState[]): Promise<void>;
 }
 export interface Notice {
     key: string;
@@ -56,11 +58,8 @@ interface DispatchOptions {
     /** @throws {never} */
     sourceReadable(key: string): boolean;
     /** @throws {never} */
-    post(notices: Notice[]): Promise<boolean>;
+    post(notices: Notice[], key: string): Promise<boolean>;
 }
-/**
- * Run inside the adapter's existing exclusive store transaction.
- * @throws {never}
- */
+/** @throws {never} */
 export declare function dispatchOperationsAlerts(alerts: Alert[], tx: AlertTx, options: DispatchOptions): Promise<DispatchResult>;
 export {};

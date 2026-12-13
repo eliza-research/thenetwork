@@ -12,8 +12,8 @@ import { afterAll, beforeAll, describe, expect, test, vi, type TestContext } fro
 import { parse as parseToml } from "smol-toml";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { dropDb, emptyDb, pgAvailable } from "../../packages/platform/test/pg.ts";
-import { migrate, migrations } from "../../packages/db/migrate.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { migrations } from "../../packages/db/migrate.ts";
 import { SimClock } from "../../packages/core/src/clock.ts";
 import { createPublicEventRefresh } from "./public-events.ts";
 import { PROXY_MAX_SKEW_S, signProxyHeaders } from "../../packages/platform/src/proxy.ts";
@@ -904,6 +904,10 @@ describe("graceful shutdown", () => {
 // ------------------------------------------------------------------ the real process
 
 describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () => {
+  const { deploy } = parseToml(readFileSync(resolve(import.meta.dirname, "railway.toml"), "utf8"));
+  const deadline = deploy && typeof deploy === "object" && "healthcheckTimeout" in deploy ? deploy.healthcheckTimeout : undefined;
+  if (typeof deadline !== "number" || !Number.isSafeInteger(deadline) || deadline < 1) throw new Error("Expected a positive healthcheckTimeout in seconds");
+  const startupMs = deadline * 1000;
   const role = `backend_boot_${process.pid}`;
   let url = "";
   afterAll(async () => {
@@ -927,9 +931,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
   }
 
   beforeAll(async () => {
-    url = await emptyDb("backend_boot");
-    // The owner migrates; the service runs as a network_service login that RLS applies to (the boot check refuses the owner).
-    await migrate(url, { lockTimeout: "5s" });
+    url = await migratedDb("backend_boot");
     const owner = new SQL({ url, max: 1 });
     try {
       await owner.unsafe(`drop role if exists ${role}`).catch(() => {});
@@ -1000,6 +1002,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       R2_ENDPOINT: "https://r2.example.test", R2_BUCKET: "boot-photos", R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: "fixture",
     };
     const faultImport = closeFault ? ["--import", poolCloseFault(closeFault)] : [];
+    const launched = performance.now();
     const proc = spawnProcess([process.execPath, "--import", "tsx", ...faultImport, `${import.meta.dirname}/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
     const out = new Response(proc.stdout).text();
     const err = new Response(proc.stderr).text();
@@ -1009,11 +1012,13 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     const monitor = new SQL({ url, max: 2 });
     try {
       let ok = false;
-      for (let i = 0; i < 250 && !ok; i++) {
+      const starting = AbortSignal.timeout(startupMs);
+      while (!exited && !ok && !starting.aborted) {
         await sleep(100);
-        ok = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
+        ok = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: starting }).then(r => r.status === 200, () => false);
       }
-      if (!ok) { proc.kill("SIGKILL"); throw new Error(`the backend did not become healthy:\n${(await out).split("\n").filter(l => !l.includes('"applied ')).slice(-5).join("\n")}\n${(await err).split("\n").slice(-5).join("\n")}`); }
+      const readyMs = Math.round(performance.now() - launched);
+      if (!ok || readyMs > startupMs) { if (!exited) proc.kill("SIGKILL"); throw new Error(`the backend did not become healthy:\n${(await out).split("\n").filter(l => !l.includes('"applied ')).slice(-5).join("\n")}\n${(await err).split("\n").slice(-5).join("\n")}`); }
       const health = async () => {
         const response = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(5000) });
         return { status: response.status, build: response.headers.get(BUILD_HEADER), body: await response.json() };
@@ -1105,7 +1110,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       `;
       expect(sessions?.count).toBe(0);
       await annotate(JSON.stringify({
-        graceMs, responseMs, exitMs: Math.round(completion.at - held.signalAt),
+        startupMs, readyMs, graceMs, responseMs, exitMs: Math.round(completion.at - held.signalAt),
         responseStatus: response.status, exitCode: completion.code, remainingDatabaseSessions: sessions?.count, closeFault,
         newPublicConnection: "ECONNREFUSED", newStaffConnection: "ECONNREFUSED",
       }), "LT-DEPLOY-04");
@@ -1135,10 +1140,10 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
 
   // spec/backendLifecycle.md, "The grace period covers listener and work drain"
   test("migrates on boot, serves /healthz and /api/app per site host, refuses spoofed edges, drains real HTTP work on SIGTERM",
-    { timeout: 60_000 }, ({ annotate }) => exerciseShutdown(undefined, annotate));
+    { timeout: startupMs + 60_000 }, ({ annotate }) => exerciseShutdown(undefined, annotate));
 
   test.for(["health", "audit", "oauth"] as const)("real SIGTERM reports a %s pool close failure",
-    { timeout: 60_000 }, (closeFault, { annotate }) => exerciseShutdown(closeFault, annotate));
+    { timeout: startupMs + 60_000 }, (closeFault, { annotate }) => exerciseShutdown(closeFault, annotate));
 });
 
 // spec/publicEventCatalog.md, "The backend scans once a day, at most one process at a time, and waits after a failed attempt"
@@ -1148,8 +1153,7 @@ describe.skipIf(!pgAvailable)("public event catalog refresh (dev Postgres, the i
   afterAll(async () => { if (url) await dropDb(url); });
 
   test("scans when the catalog is missing or a day old, never twice at once, and waits an hour after a failure", async () => {
-    url = await emptyDb("backend_events");
-    await migrate(url, { lockTimeout: "5s" });
+    url = await migratedDb("backend_events");
     const owner = new SQL({ url, max: 1 });
     const HOUR = 3_600_000, DAY = 24 * HOUR;
     const clock = new SimClock(Date.UTC(2026, 9, 6, 12));

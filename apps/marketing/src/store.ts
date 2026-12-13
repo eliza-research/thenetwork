@@ -4,9 +4,11 @@
 // and implements full Memory + Pg CRUD across all 17 marketing.* tables.
 
 import { createHmac, randomUUID } from "node:crypto";
+import { HttpValidationError } from "./validation.ts";
 import { DAY, RealClock } from "../../../packages/core/src/clock.ts";
 import { warmupDailyCap } from "../../../packages/core/src/generated/marketingDevice.ts";
-import { isOssDevBounty } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import { AntiFraudEngine, type AntiFraudEvaluationInput, type AntiFraudEvaluationResult } from "./antifraud.ts";
+import { claimReviewAllowed, isOssDevBounty } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { fileAt } from "../../../packages/core/src/runtime/files.ts";
 import { installPendingPlatformStopQueue } from "../../../packages/core/src/runtime/platform-suppression.ts";
 import { SQL, lockDatabaseMigrations } from "../../../packages/core/src/runtime/postgres.ts";
@@ -264,11 +266,22 @@ export interface DeviceTelemetryUpdate {
 export interface RecordDeviceActionInput {
   deviceId: string;
   leaseHolder: string;
+  previewOnly?: boolean;
   lockdown?: boolean;
   targetHumanId?: string | null;
   targetStopped?: boolean;
   challengeDetected?: boolean;
   telemetry?: DeviceOperatingTelemetry;
+}
+
+function takeoverAudit(deviceId: string, input?: { resolution?: "completed" | "dismissed"; note?: string | null }): RecordOperatorAuditInput {
+  return {
+    actor: "operator",
+    action: "device_takeover_resolved",
+    targetType: "device",
+    targetId: deviceId,
+    detail: { resolution: input?.resolution ?? "completed", note: input?.note ?? null },
+  };
 }
 
 export interface DeviceActionReceipt {
@@ -398,6 +411,8 @@ export interface UpdateTaskInput {
 }
 
 export interface CreateProofInput {
+  expectedHumanId?: string | null;
+  shiftDone?: boolean;
   id?: string;
   taskId: string;
   proofKind: ProofKind;
@@ -414,7 +429,7 @@ export interface CreateProofInput {
 export interface EvaluateProofOptions {
   workerAge: number | null;
   workerBanned: boolean;
-  shiftDone?: boolean;
+  decision?: "verified" | "rejected" | "duplicate";
   verifierNotes?: string | null;
 }
 
@@ -563,12 +578,15 @@ export interface CreateBdDealInput {
   offeredCents?: number;
   phoneCallbackVerified?: boolean;
   contractHash?: string | null;
+  contractText?: string | null;
+  contractAcceptedAt?: string | null;
   qrBatchId?: string | null;
   notes?: string | null;
   auditDueAt?: string | null;
 }
 
 export interface UpdateBdDealInput {
+  expected?: BdDeal;
   desireLane?: DesireLaneId | null;
   venueName?: string;
   vertical?: AppId;
@@ -578,9 +596,34 @@ export interface UpdateBdDealInput {
   offeredCents?: number;
   phoneCallbackVerified?: boolean;
   contractHash?: string | null;
+  contractText?: string | null;
+  contractAcceptedAt?: string | null;
   qrBatchId?: string | null;
   notes?: string | null;
   auditDueAt?: string | null;
+}
+
+function checkedBdPatch(deal: BdDeal, patch: UpdateBdDealInput): UpdateBdDealInput {
+  const fields = ["businessPhone", "venueName", "offeredCents", "vertical"] as const;
+  const expected = patch.expected;
+  if (expected && (fields.some(key => deal[key] !== expected[key]) ||
+      expected.stage !== deal.stage || expected.contractHash !== deal.contractHash ||
+      expected.contractAcceptedAt !== deal.contractAcceptedAt || expected.qrBatchId !== deal.qrBatchId)) {
+    throw new HttpValidationError(409, "BD_CHANGED", "The venue deal changed. Review it again.");
+  }
+  const changed = fields.some(key => patch[key] !== undefined && patch[key] !== deal[key]);
+  if (deal.contractAcceptedAt && (changed || patch.contractHash !== undefined || patch.contractText !== undefined)) {
+    throw new HttpValidationError(409, "BD_ALREADY_SIGNED", "The accepted agreement cannot be changed.");
+  }
+  if (!changed) return patch;
+  return {
+    ...patch,
+    ...(patch.businessPhone !== undefined && patch.businessPhone !== deal.businessPhone
+      ? { phoneCallbackVerified: false } : {}),
+    contractHash: null,
+    contractText: null,
+    contractAcceptedAt: null,
+  };
 }
 
 export interface CreateQrBatchInput {
@@ -719,6 +762,9 @@ export interface BanditArmBatchUpdate {
   weight: number;
   status: BanditArmStatus;
 }
+
+type ClaimSubmission = Omit<AntiFraudEvaluationInput, "annualWorkerCents" | "priorLifetimeCents" | "knownMediaHashes">;
+type RecordedClaim = { evaluation: AntiFraudEvaluationResult; claim: AntiFraudClaim };
 
 export interface CreateAntiFraudClaimInput {
   id?: string;
@@ -1001,6 +1047,7 @@ export interface MarketingStore {
     outcome: "sent" | "discarded",
     expectedStatus?: GmailDiscardStatus,
     externalRef?: string | null,
+    isCold?: boolean,
   ): Promise<OutreachMessage | null>;
   listOutreachMessages(filter?: OutreachMessageFilter): Promise<OutreachMessage[]>;
   updateOutreachStatus(
@@ -1090,6 +1137,7 @@ export interface MarketingStore {
   ): Promise<VideoAssetRecord[]>;
   updateVideoAsset(id: string, patch: UpdateVideoAssetInput): Promise<VideoAssetRecord>;
 
+  evaluateAndRecordClaim(input: ClaimSubmission): Promise<RecordedClaim>;
   createAntiFraudClaim(input: CreateAntiFraudClaimInput): Promise<AntiFraudClaim>;
   getAntiFraudClaim(id: string): Promise<AntiFraudClaim | null>;
   listAntiFraudClaims(
@@ -1423,6 +1471,41 @@ const HIRED_OR_LATER_STATUSES: ReadonlySet<TaskStatus> = new Set([
   "pending_settlement",
   "paid",
 ]);
+
+function reviewedClaim(
+  claim: AntiFraudClaim,
+  patch: UpdateAntiFraudClaimInput,
+  clock: Clock,
+  totals: { lifetime: number; annual: number; verified: boolean; duplicate: boolean },
+): AntiFraudClaim {
+  const vesting = claim.status === "vesting";
+  const approve = patch.status === "approved";
+  const w9Resolved = claim.reason === `w9_required_over_${w9AnnualThresholdCents}c` && totals.verified;
+  const termsChanged = patch.amountCents !== undefined || patch.vestingTier !== undefined || patch.clusterId !== undefined;
+  const check = approve ? new AntiFraudEngine({ clock }).evaluateClaim({
+    ...claim,
+    vestingTier: claim.vestingTier as 0 | 1 | 2 | 3 | 4,
+    priorLifetimeCents: totals.lifetime - (vesting ? claim.amountCents : 0),
+    annualWorkerCents: totals.annual,
+    hasW9: totals.verified,
+    createdAtIso: claim.createdAt,
+    organicAnchorVerified: claim.reason === "tier3_48h_hold_active",
+    knownMediaHashes: totals.duplicate && claim.mediaHash ? new Set([claim.mediaHash]) : undefined,
+  }) : null;
+  if (!claimReviewAllowed(vesting, claim.status === "quarantined", w9Resolved, approve, patch.status === "rejected", termsChanged, check?.allowed === true)) {
+    throw new PolicyViolationError(
+      "CLAIM_REVIEW_BLOCKED", "inv_antifraud_caps_respected",
+      check?.reasons.join(", ") || "The claim decision or its recorded terms prevent this change.",
+    );
+  }
+  return { ...claim, status: approve ? "approved" : "rejected", reason: patch.reason ?? null };
+}
+
+function assertProofAssignee(task: MarketingTask, expectedHumanId?: string | null): void {
+  if (expectedHumanId !== undefined && task.assigneeHumanId !== expectedHumanId) {
+    throw new PolicyViolationError("PROOF_WORKER_CHANGED", "inv_proof_required_before_payout", "The assignee changed. Submit proof for the current assignee.");
+  }
+}
 
 function workerContactHashes(human: HumanPartner, hashKey?: string): string[] {
   const emailHash = human.contactEmail
@@ -2286,8 +2369,9 @@ export class MemoryMarketingStore implements MarketingStore {
     const decision = evaluateDeviceActionPolicy({
       device: measuredDevice,
       leaseHolder: input.leaseHolder,
+      leaseSeconds: deviceLeaseMaxSeconds,
       nowMs,
-      lockdown: Boolean(input.lockdown),
+      lockdown: Boolean(input.lockdown) || [...this.campaigns.values()].some(c => c.riskDial === "lockdown"),
       targetStopped,
       challengeDetected: input.challengeDetected,
     });
@@ -2305,9 +2389,13 @@ export class MemoryMarketingStore implements MarketingStore {
       });
     }
 
+    if (input.previewOnly) return { allowed: true, device };
     const updated: StoredDeviceNode = {
       ...storedDevice,
       ...input.telemetry,
+      status: "leased",
+      leaseHolder: `action:${this.idGen()}`,
+      leaseExpiresAt: new Date(nowMs + deviceLeaseMaxSeconds * 1000).toISOString(),
       dailyActionsUsed: device.dailyActionsUsed + 1,
       dailyActionUtcDay: Math.max(storedDevice.dailyActionUtcDay, currentDay),
       dailyActionCap: warmupDailyCap(device.warmupDay),
@@ -2710,12 +2798,14 @@ export class MemoryMarketingStore implements MarketingStore {
     const humanId =
       patch.assigneeHumanId !== undefined ? patch.assigneeHumanId : existing.assigneeHumanId;
     const human = humanId ? this.humans.get(humanId) ?? null : null;
+    const reassigned = humanId !== existing.assigneeHumanId;
     const nextAge = minAgeReading(
-      existing.assigneeAgeYears,
+      reassigned ? null : existing.assigneeAgeYears,
       human?.lowestAge,
       patch.assigneeAgeYears !== undefined ? validPersistableAge(patch.assigneeAgeYears) : null,
     );
-    const nextStatus = patch.status ?? existing.status;
+    const status = patch.status ?? existing.status;
+    const nextStatus = reassigned && (status === "proof_verified" || status === "proof_submitted") ? "hired" : status;
     if (existing.tier === 4 && HIRED_OR_LATER_STATUSES.has(nextStatus)) {
       if (!isAdultReading(nextAge) || this.hasMinorWorkerDecision(human)) {
         return Promise.reject(
@@ -2737,7 +2827,7 @@ export class MemoryMarketingStore implements MarketingStore {
       qrBatchCode: patch.qrBatchCode !== undefined ? patch.qrBatchCode : existing.qrBatchCode,
       dubShortUrl: patch.dubShortUrl !== undefined ? patch.dubShortUrl : existing.dubShortUrl,
       payoutRail: nextRail,
-      proofVerified: patch.proofVerified ?? existing.proofVerified,
+      proofVerified: reassigned ? false : patch.proofVerified ?? existing.proofVerified,
       status: nextStatus,
       paidAt: patch.paidAt !== undefined ? patch.paidAt : existing.paidAt,
     };
@@ -2770,7 +2860,7 @@ export class MemoryMarketingStore implements MarketingStore {
     const human = task.assigneeHumanId ? this.humans.get(task.assigneeHumanId) ?? null : null;
 
     const proofs = [...this.proofs.values()]
-      .filter((p) => p.taskId === taskId)
+      .filter((p) => p.taskId === taskId && p.humanId === task.assigneeHumanId)
       .sort(sortProofsVerifiedFirst);
     if (task.tier === 4) assertNoMinorWorkerDecision(this.hasMinorWorkerDecision(human));
     assertProofAndAdultForPayoutPolicy(task, proofs[0] ?? null, human);
@@ -2809,9 +2899,12 @@ export class MemoryMarketingStore implements MarketingStore {
   createProof(input: CreateProofInput): Promise<ProofSubmission> {
     const task = this.tasks.get(input.taskId);
     if (!task) return Promise.reject(new Error(`Task not found: ${input.taskId}`));
+    assertProofAssignee(task, input.expectedHumanId);
     const proof: ProofSubmission = {
       id: input.id ?? this.idGen(),
       taskId: input.taskId,
+      humanId: task.assigneeHumanId,
+      shiftDone: input.shiftDone === true,
       proofKind: input.proofKind,
       evidenceUrl: input.evidenceUrl ?? null,
       checkinMediaHashes: [...(input.checkinMediaHashes ?? [])],
@@ -2860,6 +2953,9 @@ export class MemoryMarketingStore implements MarketingStore {
     if (!task) return Promise.reject(new Error(`Task not found: ${proof.taskId}`));
     const human = task.assigneeHumanId ? this.humans.get(task.assigneeHumanId) ?? null : null;
 
+    if (opts.decision !== undefined && opts.decision !== "duplicate" && ["paid", "cancelled", "payout_queued", "pending_settlement"].includes(task.status)) {
+      throw new PolicyViolationError("TASK_PROOF_FIXED", "inv_proof_required_before_payout", "This task is closed for review.");
+    }
     const effectiveAge = task.tier === 4 && this.hasMinorWorkerDecision(human)
       ? null
       : minAgeReading(validPersistableAge(opts.workerAge), task.assigneeAgeYears, human?.lowestAge);
@@ -2868,9 +2964,13 @@ export class MemoryMarketingStore implements MarketingStore {
       proof,
       workerAge: effectiveAge,
       workerBanned,
-      shiftDone: opts.shiftDone,
+      task,
+      reject: opts.decision === "rejected" || opts.decision === "duplicate",
     });
 
+    if (proof.humanId !== task.assigneeHumanId || proof.verdict === "rejected") {
+      return Promise.resolve({ ...decision, task: { ...task }, proof: { ...proof, checkinMediaHashes: [...proof.checkinMediaHashes] } });
+    }
     const updatedProof: ProofSubmission = {
       ...proof,
       verdict: decision.approved ? "verified" : "rejected",
@@ -2892,7 +2992,7 @@ export class MemoryMarketingStore implements MarketingStore {
       decision.approved ||
       (!workerBanned &&
         isAdultReading(effectiveAge) &&
-        [...this.proofs.values()].some((p) => p.taskId === task.id && p.verdict === "verified"));
+        [...this.proofs.values()].some((p) => p.taskId === task.id && p.humanId === task.assigneeHumanId && p.verdict === "verified"));
     const updatedTask: MarketingTask = immutableTerminal
       ? { ...task }
       : {
@@ -2960,6 +3060,7 @@ export class MemoryMarketingStore implements MarketingStore {
       createdAt: now,
     };
     const hasSendReceipt = status === "sent" || status === "delivered";
+    if (this.outreach.has(msg.id)) throw new Error("Outreach message already exists");
     this.outreach.set(msg.id, { message: msg, hasSendReceipt });
     trimMapFifo(this.outreach, MAX_MEMORY_APPEND_ITEMS);
 
@@ -3043,6 +3144,7 @@ export class MemoryMarketingStore implements MarketingStore {
     outcome: "sent" | "discarded",
     expectedStatus: GmailDiscardStatus = "gmail_review",
     externalRef?: string | null,
+    isCold = false,
   ): Promise<OutreachMessage | null> {
     const targetState = outcome === "discarded" ? "gmail_discarded" : "sent";
     if (
@@ -3084,7 +3186,7 @@ export class MemoryMarketingStore implements MarketingStore {
       contactHash: human.handleOrEmailHmac,
       campaignId: msg.campaignId,
       surface: "outreach",
-      isCold: false,
+      isCold,
       replied: false,
       touchedAt: now,
     });
@@ -3571,6 +3673,8 @@ export class MemoryMarketingStore implements MarketingStore {
       offeredCents: input.offeredCents ?? 0,
       phoneCallbackVerified: input.phoneCallbackVerified ?? false,
       contractHash: input.contractHash ?? null,
+      contractText: input.contractText ?? null,
+      contractAcceptedAt: input.contractAcceptedAt ?? null,
       qrBatchId: input.qrBatchId ?? null,
       notes: input.notes ?? null,
       auditDueAt: input.auditDueAt ?? null,
@@ -3601,6 +3705,7 @@ export class MemoryMarketingStore implements MarketingStore {
   updateBdDeal(id: string, patch: UpdateBdDealInput): Promise<BdDealRecord> {
     const existing = this.bdDeals.get(id);
     if (!existing) return Promise.reject(new Error(`BD deal not found: ${id}`));
+    patch = checkedBdPatch(existing, patch);
     const next: BdDealRecord = {
       ...existing,
       desireLane:
@@ -3614,6 +3719,8 @@ export class MemoryMarketingStore implements MarketingStore {
       offeredCents: patch.offeredCents ?? existing.offeredCents,
       phoneCallbackVerified: patch.phoneCallbackVerified ?? existing.phoneCallbackVerified,
       contractHash: patch.contractHash !== undefined ? patch.contractHash : existing.contractHash,
+      contractText: patch.contractText !== undefined ? patch.contractText : existing.contractText,
+      contractAcceptedAt: patch.contractAcceptedAt !== undefined ? patch.contractAcceptedAt : existing.contractAcceptedAt,
       qrBatchId: patch.qrBatchId !== undefined ? patch.qrBatchId : existing.qrBatchId,
       notes: patch.notes !== undefined ? patch.notes : existing.notes,
       auditDueAt: patch.auditDueAt !== undefined ? patch.auditDueAt : (existing.auditDueAt ?? null),
@@ -3855,6 +3962,17 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...next });
   }
 
+  async evaluateAndRecordClaim(input: ClaimSubmission): Promise<RecordedClaim> {
+    const { workerId, mediaHash } = input;
+    const evaluation = new AntiFraudEngine({ clock: this.clock }).evaluateClaim({
+      ...input,
+      priorLifetimeCents: this.lifetimeBonus(input.personKey),
+      annualWorkerCents: workerId ? this.annualExposureNow(workerId) : 0,
+      knownMediaHashes: mediaHash && this.mediaAlreadyUsed(mediaHash, input.taskId ?? undefined) ? new Set([mediaHash]) : undefined,
+    });
+    return { evaluation, claim: await this.createAntiFraudClaim(evaluation.claim) };
+  }
+
   createAntiFraudClaim(input: CreateAntiFraudClaimInput): Promise<AntiFraudClaim> {
     if (!this.campaigns.has(input.campaignId)) {
       return Promise.reject(new Error(`Campaign not found: ${input.campaignId}`));
@@ -3901,19 +4019,18 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve(paginateArray(list, filter));
   }
 
-  updateAntiFraudClaim(id: string, patch: UpdateAntiFraudClaimInput): Promise<AntiFraudClaim> {
+  async updateAntiFraudClaim(id: string, patch: UpdateAntiFraudClaimInput): Promise<AntiFraudClaim> {
     const existing = this.antifraudClaims.get(id);
-    if (!existing) return Promise.reject(new Error(`Anti-fraud claim not found: ${id}`));
-    const next: AntiFraudClaim = {
-      ...existing,
-      clusterId: patch.clusterId !== undefined ? patch.clusterId : existing.clusterId,
-      vestingTier: patch.vestingTier ?? existing.vestingTier,
-      amountCents: patch.amountCents ?? existing.amountCents,
-      status: patch.status ?? existing.status,
-      reason: patch.reason !== undefined ? patch.reason : existing.reason,
-    };
+    if (!existing) throw new Error(`Anti-fraud claim not found: ${id}`);
+    const { workerId, mediaHash } = existing;
+    const next = reviewedClaim(existing, patch, this.clock, {
+      lifetime: this.lifetimeBonus(existing.personKey),
+      annual: workerId ? this.annualExposureNow(workerId) : 0,
+      verified: !!workerId && this.humans.get(workerId)?.w9Verified === true,
+      duplicate: !!mediaHash && this.mediaAlreadyUsed(mediaHash, existing.taskId ?? undefined, id),
+    });
     this.antifraudClaims.set(id, next);
-    return Promise.resolve({ ...next });
+    return { ...next };
   }
 
   private annualPaidCentsNow(workerId: string, year: number): number {
@@ -3948,14 +4065,15 @@ export class MemoryMarketingStore implements MarketingStore {
     return total;
   }
 
+  private annualExposureNow(workerId: string): number {
+    const year = new Date(this.clock.now()).getUTCFullYear();
+    return Math.max(this.annualPaidCentsNow(workerId, year), this.annualApprovedClaimsCentsNow(workerId, year));
+  }
+
   private assertAnnualW9CapNow(task: MarketingTask, human: HumanPartnerRecord | null, hasW9: boolean): void {
     if (!human) return;
     if (hasW9 || human.w9Verified) return;
-    const year = new Date(this.clock.now()).getUTCFullYear();
-    const annual = Math.max(
-      this.annualPaidCentsNow(human.id, year),
-      this.annualApprovedClaimsCentsNow(human.id, year),
-    );
+    const annual = this.annualExposureNow(human.id);
     if (annual + task.amountCents > w9AnnualThresholdCents) {
       throw new PolicyViolationError(
         "W9_REQUIRED",
@@ -3970,21 +4088,29 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   getLifetimePersonBonusCents(personKey: string): Promise<number> {
+    return Promise.resolve(this.lifetimeBonus(personKey));
+  }
+
+  private lifetimeBonus(personKey: string): number {
     let total = 0;
     for (const c of this.antifraudClaims.values()) {
       if (c.personKey === personKey && (c.status === "approved" || c.status === "vesting")) {
         total += c.amountCents;
       }
     }
-    return Promise.resolve(total);
+    return total;
   }
 
   hasMediaHash(mediaHash: string, excludeTaskId?: string): Promise<boolean> {
+    return Promise.resolve(this.mediaAlreadyUsed(mediaHash, excludeTaskId));
+  }
+
+  private mediaAlreadyUsed(mediaHash: string, excludeTaskId?: string, excludeClaimId?: string): boolean {
     const target = mediaHash.trim();
-    if (!target) return Promise.resolve(false);
+    if (!target) return false;
     for (const c of this.antifraudClaims.values()) {
-      if (c.mediaHash === target && (!excludeTaskId || c.taskId !== excludeTaskId)) {
-        return Promise.resolve(true);
+      if (c.id !== excludeClaimId && c.mediaHash === target && (!excludeTaskId || c.taskId !== excludeTaskId)) {
+        return true;
       }
     }
     for (const p of this.proofs.values()) {
@@ -3992,10 +4118,10 @@ export class MemoryMarketingStore implements MarketingStore {
         p.checkinMediaHashes.includes(target) &&
         (!excludeTaskId || p.taskId !== excludeTaskId)
       ) {
-        return Promise.resolve(true);
+        return true;
       }
     }
-    return Promise.resolve(false);
+    return false;
   }
 
   resetDailyCounters(): Promise<void> {
@@ -4651,6 +4777,10 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   recordOperatorAudit(input: RecordOperatorAuditInput): Promise<OperatorAuditEntry> {
+    return Promise.resolve(this.appendOperatorAudit(input));
+  }
+
+  private appendOperatorAudit(input: RecordOperatorAuditInput): OperatorAuditEntry {
     const entry: OperatorAuditEntry = {
       id: input.id ?? this.idGen(),
       actor: input.actor.trim() || "operator",
@@ -4664,7 +4794,7 @@ export class MemoryMarketingStore implements MarketingStore {
     if (this.operatorAudit.length > MAX_MEMORY_APPEND_ITEMS) {
       this.operatorAudit.splice(0, this.operatorAudit.length - MAX_MEMORY_APPEND_ITEMS);
     }
-    return Promise.resolve({ ...entry, detail: { ...entry.detail } });
+    return { ...entry, detail: { ...entry.detail } };
   }
 
   listOperatorAudit(limit = 50): Promise<OperatorAuditEntry[]> {
@@ -5384,6 +5514,7 @@ export class MemoryMarketingStore implements MarketingStore {
   ): Promise<DeviceNode> {
     const existing = this.devices.get(deviceId.trim());
     if (!existing) return Promise.reject(new Error(`Device not found: ${deviceId}`));
+    if (existing.status !== "needs_takeover") return Promise.resolve(this.mapDevice(existing));
     const nowMs = this.clock.now();
     const nextStatus = deriveDeviceTelemetryStatus(
       true,
@@ -5399,6 +5530,7 @@ export class MemoryMarketingStore implements MarketingStore {
       leaseExpiresAt: null,
       lastSeenAt: new Date(nowMs).toISOString(),
     };
+    this.appendOperatorAudit(takeoverAudit(existing.id, input));
     this.devices.set(updated.id, updated);
     if (input?.resolution || input?.note) {
       this.runtimeState.set(`device_takeover_resolution:${updated.id}`, {
@@ -5810,6 +5942,8 @@ export class PgMarketingStore implements MarketingStore {
     return {
       id: asStr(r.id),
       taskId: asStr(r.task_id),
+      humanId: asOptStr(r.human_id),
+      shiftDone: asBool(r.shift_done),
       proofKind: (rawKind === "agency_recap" ? "street_shift" : rawKind) as ProofKind,
       evidenceUrl: asOptStr(r.evidence_url),
       checkinMediaHashes: toStringArray(r.checkin_media_hashes),
@@ -5948,6 +6082,8 @@ export class PgMarketingStore implements MarketingStore {
       offeredCents: asNum(r.offered_cents),
       phoneCallbackVerified: asBool(r.phone_callback_verified),
       contractHash: asOptStr(r.contract_hash),
+      contractText: asOptStr(r.contract_text),
+      contractAcceptedAt: toIsoOrNull(r.contract_accepted_at),
       qrBatchId: asOptStr(r.qr_batch_id),
       notes: asOptStr(r.notes),
       auditDueAt: toIsoOrNull(r.audit_due_at),
@@ -6145,7 +6281,7 @@ export class PgMarketingStore implements MarketingStore {
       where (${filter?.city ?? null}::text is null or c.city = ${filter?.city ?? null})
         and (${filter?.appId ?? null}::text is null or c.app_id = ${filter?.appId ?? null})
         and (${filter?.status ?? null}::text is null or c.status = ${filter?.status ?? null})
-      order by c.created_at desc
+      order by c.created_at desc, c.id desc
       limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapCampaign(r));
@@ -6274,7 +6410,7 @@ export class PgMarketingStore implements MarketingStore {
     const { limit, offset } = normalizePagination(filter);
     const rows = await this.sql`
       select * from marketing.agents
-      order by persona_id
+      order by persona_id, id desc
       limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapAgent(r));
@@ -6594,11 +6730,13 @@ export class PgMarketingStore implements MarketingStore {
       const currentDay = deviceActionUtcDay(nowMs);
       const device = this.mapDevice(dr, currentDay);
       const measuredDevice = { ...device, ...input.telemetry };
+      const emergency = firstRow(await tx`select 1 from marketing.campaigns where risk_dial = 'lockdown' limit 1`);
       const decision = evaluateDeviceActionPolicy({
         device: measuredDevice,
         leaseHolder: input.leaseHolder,
+        leaseSeconds: deviceLeaseMaxSeconds,
         nowMs,
-        lockdown: Boolean(input.lockdown),
+        lockdown: Boolean(input.lockdown || emergency),
         targetStopped,
         challengeDetected: input.challengeDetected,
       });
@@ -6621,10 +6759,14 @@ export class PgMarketingStore implements MarketingStore {
         return { allowed: false, device, reason: decision.reason };
       }
 
+      if (input.previewOnly) return { allowed: true, device };
       const rows = await tx`
         update marketing.devices set
           battery_pct = ${measuredDevice.batteryPct},
           temp_c = ${measuredDevice.tempC},
+          status = 'leased',
+          lease_holder = ${`action:${this.idGen()}`},
+          lease_expires_at = ${new Date(nowMs + deviceLeaseMaxSeconds * 1000)},
           daily_actions_used = ${device.dailyActionsUsed + 1},
           daily_action_utc_day = greatest(daily_action_utc_day, ${currentDay}),
           daily_action_cap = ${warmupDailyCap(device.warmupDay)},
@@ -7024,7 +7166,7 @@ export class PgMarketingStore implements MarketingStore {
           ${input.title}, ${input.briefText}, ${input.vendorChannel},
           ${effectiveAge}, ${input.amountCents ?? 0}, ${input.qrBatchCode ?? null},
           ${input.dubShortUrl ?? null}, ${payoutRail}, false,
-          ${dbStatus}, ${metaJson}::jsonb, ${now}, ${now}
+          ${dbStatus}, ${metaJson}::text::jsonb, ${now}, ${now}
         ) returning *
       `;
       return this.mapTask(firstRow(rows)!);
@@ -7101,12 +7243,14 @@ export class PgMarketingStore implements MarketingStore {
       const humanId =
         patch.assigneeHumanId !== undefined ? patch.assigneeHumanId : existing.assigneeHumanId;
       const human = humanId ? await this.getHuman(humanId, tx) : null;
+      const reassigned = humanId !== existing.assigneeHumanId;
       const nextAge = minAgeReading(
-        existing.assigneeAgeYears,
+        reassigned ? null : existing.assigneeAgeYears,
         human?.lowestAge,
         patch.assigneeAgeYears !== undefined ? validPersistableAge(patch.assigneeAgeYears) : null,
       );
-      const nextStatus = patch.status ?? existing.status;
+      const status = patch.status ?? existing.status;
+      const nextStatus = reassigned && (status === "proof_verified" || status === "proof_submitted") ? "hired" : status;
       if (existing.tier === 4 && HIRED_OR_LATER_STATUSES.has(nextStatus)) {
         if (!isAdultReading(nextAge) || await this.hasMinorWorkerDecision(tx, human)) {
           throw new PolicyViolationError(
@@ -7119,6 +7263,9 @@ export class PgMarketingStore implements MarketingStore {
 
       const now = new Date(this.clock.now());
       const dbStatus = nextStatus === "pending_settlement" ? "payout_queued" : nextStatus;
+      const metadata = toJsonObj(tr.metadata);
+      if (nextStatus === "pending_settlement") metadata.logicalStatus = nextStatus;
+      else delete metadata.logicalStatus;
       const rows = await tx`
         update marketing.tasks set
           title = ${patch.title ?? existing.title},
@@ -7129,12 +7276,9 @@ export class PgMarketingStore implements MarketingStore {
           qr_batch_code = ${patch.qrBatchCode !== undefined ? patch.qrBatchCode : existing.qrBatchCode},
           short_url = ${patch.dubShortUrl !== undefined ? patch.dubShortUrl : existing.dubShortUrl},
           payout_rail = ${nextRail},
-          proof_verified = ${patch.proofVerified ?? existing.proofVerified},
+          proof_verified = ${reassigned ? false : patch.proofVerified ?? existing.proofVerified},
           status = ${dbStatus},
-          metadata = case
-            when ${nextStatus === "pending_settlement"} then coalesce(metadata, '{}'::jsonb) || '{"logicalStatus":"pending_settlement"}'::jsonb
-            else coalesce(metadata, '{}'::jsonb) - 'logicalStatus'
-          end,
+          metadata = ${JSON.stringify(metadata)}::text::jsonb,
           paid_at = ${patch.paidAt !== undefined ? (patch.paidAt ? new Date(patch.paidAt) : null) : (existing.paidAt ? new Date(existing.paidAt) : null)},
           updated_at = ${now}
         where id = ${id}
@@ -7365,7 +7509,7 @@ export class PgMarketingStore implements MarketingStore {
       // H-01: Prioritize verified proofs deterministically over same-timestamp or later rejected/pending rows.
       const proofRow = firstRow(await tx`
         select * from marketing.proofs
-        where task_id = ${taskId}
+        where task_id = ${taskId} and human_id is not distinct from ${task.assigneeHumanId}::text
         order by (verifier_verdict = 'verified') desc, verified_at desc nulls last, created_at desc, id desc
         limit 1
       `);
@@ -7405,11 +7549,7 @@ export class PgMarketingStore implements MarketingStore {
     });
   }
 
-  private async assertAnnualW9CapInTx(tx: SQL, task: MarketingTask, hasW9: boolean): Promise<void> {
-    const workerId = task.assigneeHumanId;
-    if (!workerId) return;
-    const workerRow = firstRow(await tx`select w9_verified from marketing.humans where id = ${workerId} for update`);
-    if (hasW9 || asBool(workerRow?.w9_verified)) return;
+  private async annualExposureInTx(tx: SQL, workerId: string): Promise<number> {
     const nowYear = new Date(this.clock.now()).getUTCFullYear();
     const yearStart = new Date(Date.UTC(nowYear, 0, 1));
     const nextYearStart = new Date(Date.UTC(nowYear + 1, 0, 1));
@@ -7438,9 +7578,21 @@ export class PgMarketingStore implements MarketingStore {
             and status = 'approved'
             and created_at >= ${yearStart}
             and created_at < ${nextYearStart}
-        ), 0)::int as claims_total
+        ), 0)::int as claims_total,
+        coalesce((
+          select sum(amount_cents) from marketing.fiat_payouts
+          where worker_id = ${workerId} and state = 'in_doubt'
+        ), 0)::int as pending_held_cents
     `);
-    const annual = Math.max(asNum(annualRow?.paid_total), asNum(annualRow?.claims_total));
+    return Math.max(asNum(annualRow?.paid_total), asNum(annualRow?.claims_total)) + asNum(annualRow?.pending_held_cents);
+  }
+
+  private async assertAnnualW9CapInTx(tx: SQL, task: MarketingTask, hasW9: boolean): Promise<void> {
+    const workerId = task.assigneeHumanId;
+    if (!workerId) return;
+    const workerRow = firstRow(await tx`select w9_verified from marketing.humans where id = ${workerId} for update`);
+    if (hasW9 || asBool(workerRow?.w9_verified)) return;
+    const annual = await this.annualExposureInTx(tx, workerId);
     if (annual + task.amountCents > w9AnnualThresholdCents) {
       throw new PolicyViolationError(
         "W9_REQUIRED",
@@ -7541,28 +7693,7 @@ export class PgMarketingStore implements MarketingStore {
         useSlopCash: false, slopCashEnvEnabled: false,
       });
       const now = new Date(this.clock.now());
-      const nowYear = now.getUTCFullYear();
-      const yearStart = new Date(Date.UTC(nowYear, 0, 1));
-      const nextYearStart = new Date(Date.UTC(nowYear + 1, 0, 1));
-      const annualRow = firstRow(await tx`
-        select
-          coalesce((
-            select sum(amount_cents) from marketing.tasks
-            where human_id = ${workerId}
-              and status = 'paid'
-              and paid_at >= ${yearStart}
-              and paid_at < ${nextYearStart}
-          ), 0)::int as annual_paid_cents,
-          coalesce((
-            select sum(amount_cents) from marketing.fiat_payouts
-            where worker_id = ${workerId}
-              and state = 'in_doubt'
-          ), 0)::int as pending_held_cents
-      `);
-      const annualCommitted = asNum(annualRow?.annual_paid_cents);
-      const pendingHeld = asNum(annualRow?.pending_held_cents);
-      const w9Verified = asBool(workerRow.w9_verified);
-      if (!w9Verified && annualCommitted + pendingHeld + task.amountCents > w9AnnualThresholdCents) {
+      if (!asBool(workerRow.w9_verified) && (await this.annualExposureInTx(tx, workerId)) + task.amountCents > w9AnnualThresholdCents) {
         return { kind: "blocked", reason: "FIAT_PAYOUT_W9_REQUIRED" };
       }
       const claim: FiatPayoutClaim = {
@@ -7651,20 +7782,21 @@ export class PgMarketingStore implements MarketingStore {
       const task = this.mapTask(tr);
       const id = input.id ?? this.idGen();
       const now = new Date(this.clock.now());
+      assertProofAssignee(task, input.expectedHumanId);
       const hashes = JSON.stringify(input.checkinMediaHashes ?? []);
       const rows = await tx`
         insert into marketing.proofs (
           id, task_id, human_id, proof_kind, evidence_url, checkin_media_hashes,
           geo_time_valid, qr_scans_count, verified_signups_count, ftc_disclosed,
           likeness_releases_count, featured_interviewees_count, likeness_release_ok,
-          verifier_verdict, verifier_notes, created_at
+          verifier_verdict, verifier_notes, shift_done, created_at
         ) values (
           ${id}, ${input.taskId}, ${task.assigneeHumanId}, ${input.proofKind},
           ${input.evidenceUrl ?? null}, ${hashes}::text::jsonb,
           ${input.geoTimeValid ?? false}, ${input.qrScansCount ?? 0},
           ${input.verifiedSignupsCount ?? 0}, ${input.ftcDisclosed ?? false},
           ${input.likenessReleaseOk ? 1 : 0}, ${input.proofKind === "creator_video" ? 1 : 0},
-          ${input.likenessReleaseOk ?? false}, 'pending', ${input.verifierNotes ?? null}, ${now}
+          ${input.likenessReleaseOk ?? false}, 'pending', ${input.verifierNotes ?? null}, ${input.shiftDone === true}, ${now}
         ) returning *
       `;
       const canMarkSubmitted =
@@ -7723,6 +7855,9 @@ export class PgMarketingStore implements MarketingStore {
 
       const human = task.assigneeHumanId ? await this.getHuman(task.assigneeHumanId, tx) : null;
 
+      if (opts.decision !== undefined && opts.decision !== "duplicate" && ["paid", "cancelled", "payout_queued", "pending_settlement"].includes(task.status)) {
+        throw new PolicyViolationError("TASK_PROOF_FIXED", "inv_proof_required_before_payout", "This task is closed for review.");
+      }
       const incomingValidAge = validPersistableAge(opts.workerAge);
       const effectiveAge = task.tier === 4 && await this.hasMinorWorkerDecision(tx, human)
         ? null
@@ -7732,9 +7867,13 @@ export class PgMarketingStore implements MarketingStore {
         proof,
         workerAge: effectiveAge,
         workerBanned,
-        shiftDone: opts.shiftDone,
+        task,
+        reject: opts.decision === "rejected" || opts.decision === "duplicate",
       });
 
+      if (proof.humanId !== task.assigneeHumanId || proof.verdict === "rejected") {
+        return { ...decision, proof, task };
+      }
       const now = new Date(this.clock.now());
       const notes =
         opts.verifierNotes ??
@@ -7767,7 +7906,7 @@ export class PgMarketingStore implements MarketingStore {
       if (!hasVerifiedProof && !workerBanned && isAdultReading(effectiveAge)) {
         const verifiedCheck = firstRow(await tx`
           select 1 as ok from marketing.proofs
-          where task_id = ${task.id} and verifier_verdict = 'verified'
+          where task_id = ${task.id} and human_id is not distinct from ${task.assigneeHumanId}::text and verifier_verdict = 'verified'
           limit 1
         `);
         hasVerifiedProof = Boolean(verifiedCheck);
@@ -7932,6 +8071,7 @@ export class PgMarketingStore implements MarketingStore {
     outcome: "sent" | "discarded",
     expectedStatus: GmailDiscardStatus = "gmail_review",
     externalRef?: string | null,
+    isCold = false,
   ): Promise<OutreachMessage | null> {
     const targetState = outcome === "discarded" ? "gmail_discarded" : "sent";
     if (
@@ -8001,7 +8141,7 @@ export class PgMarketingStore implements MarketingStore {
       `;
       await tx`
         insert into marketing.contact_touchpoints (id, contact_hash, campaign_id, surface, is_cold, replied, touched_at)
-        values (${this.idGen()}, ${human.handleOrEmailHmac}, ${msg.campaignId}, 'outreach', false, false, ${now})
+        values (${this.idGen()}, ${human.handleOrEmailHmac}, ${msg.campaignId}, 'outreach', ${isCold}, false, ${now})
       `;
       return msg;
     });
@@ -8020,7 +8160,7 @@ export class PgMarketingStore implements MarketingStore {
         and (${filter?.agentId ?? null}::text is null or agent_id = ${filter?.agentId ?? null})
         and (${filter?.status ?? null}::text is null or status = ${filter?.status ?? null})
         ${analyticsFilter}
-      order by ${sortTime} desc
+      order by ${sortTime} desc, id desc
       limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapOutreach(r));
@@ -8194,7 +8334,7 @@ export class PgMarketingStore implements MarketingStore {
         and (${filter?.taskId ?? null}::text is null or task_id = ${filter?.taskId ?? null})
         and (${filter?.qrBatchCode ?? null}::text is null or qr_batch_code = ${filter?.qrBatchCode ?? null})
         and (${filter?.appId ?? null}::text is null or app_id = ${filter?.appId ?? null})
-      order by created_at desc
+      order by created_at desc, id desc
       limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapAttribution(r));
@@ -8250,7 +8390,7 @@ export class PgMarketingStore implements MarketingStore {
       where (${filter?.campaignId ?? null}::text is null or campaign_id = ${filter?.campaignId ?? null})
         and (${filter?.taskId ?? null}::text is null or task_id = ${filter?.taskId ?? null})
         and (${filter?.entryType ?? null}::text is null or entry_type = ${filter?.entryType ?? null})
-      order by created_at desc
+      order by created_at desc, id desc
       limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapBudgetEntry(r));
@@ -8426,13 +8566,14 @@ export class PgMarketingStore implements MarketingStore {
     const rows = await this.sql`
       insert into marketing.bd_deals (
         id, campaign_id, city, desire_lane, venue_name, vertical, contact_email, business_phone,
-        stage, offered_cents, phone_callback_verified, contract_hash, qr_batch_id,
+        stage, offered_cents, phone_callback_verified, contract_hash, contract_text, contract_accepted_at, qr_batch_id,
         notes, audit_due_at, created_at, updated_at
       ) values (
         ${id}, ${input.campaignId}, ${input.city ?? campaign.city}, ${input.desireLane ?? campaign.desireLane ?? null},
         ${input.venueName}, ${input.vertical}, ${input.contactEmail ?? null}, ${input.businessPhone ?? null},
         ${input.stage ?? "prospect"}, ${input.offeredCents ?? 0},
         ${input.phoneCallbackVerified ?? false}, ${input.contractHash ?? null},
+        ${input.contractText ?? null}, ${input.contractAcceptedAt ?? null},
         ${input.qrBatchId ?? null}, ${input.notes ?? null}, ${auditDueAt}, ${now}, ${now}
       ) returning *
     `;
@@ -8467,6 +8608,7 @@ export class PgMarketingStore implements MarketingStore {
       );
       if (!existingRow) throw new Error(`BD deal not found: ${id}`);
       const existing = this.mapBdDeal(existingRow);
+      patch = checkedBdPatch(existing, patch);
       const now = new Date(this.clock.now());
       const nextAuditDueAt =
         patch.auditDueAt !== undefined
@@ -8483,6 +8625,8 @@ export class PgMarketingStore implements MarketingStore {
           offered_cents = ${patch.offeredCents ?? existing.offeredCents},
           phone_callback_verified = ${patch.phoneCallbackVerified ?? existing.phoneCallbackVerified},
           contract_hash = ${patch.contractHash !== undefined ? patch.contractHash : existing.contractHash},
+          contract_text = ${patch.contractText !== undefined ? patch.contractText : existing.contractText ?? null},
+          contract_accepted_at = ${patch.contractAcceptedAt !== undefined ? patch.contractAcceptedAt : existing.contractAcceptedAt ?? null},
           qr_batch_id = ${patch.qrBatchId !== undefined ? patch.qrBatchId : existing.qrBatchId},
           notes = ${patch.notes !== undefined ? patch.notes : existing.notes},
           audit_due_at = ${nextAuditDueAt},
@@ -8734,10 +8878,24 @@ export class PgMarketingStore implements MarketingStore {
     });
   }
 
-  async createAntiFraudClaim(input: CreateAntiFraudClaimInput): Promise<AntiFraudClaim> {
+  async evaluateAndRecordClaim(input: ClaimSubmission): Promise<RecordedClaim> {
+    return this.sql.begin(async tx => {
+      const { workerId, mediaHash } = input;
+      if (workerId) await tx`select id from marketing.humans where id = ${workerId} for update`;
+      const evaluation = new AntiFraudEngine({ clock: this.clock }).evaluateClaim({
+        ...input,
+        priorLifetimeCents: await this.getLifetimePersonBonusCents(input.personKey, tx),
+        annualWorkerCents: workerId ? await this.annualExposureInTx(tx, workerId) : 0,
+        knownMediaHashes: mediaHash && await this.hasMediaHash(mediaHash, input.taskId ?? undefined, tx) ? new Set([mediaHash]) : undefined,
+      });
+      return { evaluation, claim: await this.createAntiFraudClaim(evaluation.claim, tx) };
+    });
+  }
+
+  async createAntiFraudClaim(input: CreateAntiFraudClaimInput, db = this.sql): Promise<AntiFraudClaim> {
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
-    const rows = await this.sql`
+    const rows = await db`
       insert into marketing.antifraud_claims (
         id, campaign_id, person_key, worker_id, task_id, phone_line_type,
         media_hash, cluster_id, vesting_tier, amount_cents, status, reason, created_at
@@ -8789,13 +8947,18 @@ export class PgMarketingStore implements MarketingStore {
       );
       if (!existingRow) throw new Error(`Anti-fraud claim not found: ${id}`);
       const existing = this.mapAntiFraudClaim(existingRow);
+      const { workerId, mediaHash } = existing;
+      const worker = workerId ? firstRow(await tx`select w9_verified from marketing.humans where id = ${workerId} for update`) : undefined;
+      const next = reviewedClaim(existing, patch, this.clock, {
+        lifetime: await this.getLifetimePersonBonusCents(existing.personKey, tx),
+        annual: workerId ? await this.annualExposureInTx(tx, workerId) : 0,
+        verified: worker?.w9_verified === true,
+        duplicate: !!mediaHash && await this.hasMediaHash(mediaHash, existing.taskId ?? undefined, tx, id),
+      });
       const rows = await tx`
         update marketing.antifraud_claims set
-          cluster_id = ${patch.clusterId !== undefined ? patch.clusterId : existing.clusterId},
-          vesting_tier = ${patch.vestingTier ?? existing.vestingTier},
-          amount_cents = ${patch.amountCents ?? existing.amountCents},
-          status = ${patch.status ?? existing.status},
-          reason = ${patch.reason !== undefined ? patch.reason : existing.reason}
+          status = ${next.status},
+          reason = ${next.reason}
         where id = ${id}
         returning *
       `;
@@ -8830,8 +8993,8 @@ export class PgMarketingStore implements MarketingStore {
     return asNum(firstRow(rows)?.total);
   }
 
-  async getLifetimePersonBonusCents(personKey: string): Promise<number> {
-    const rows = await this.sql`
+  async getLifetimePersonBonusCents(personKey: string, db = this.sql): Promise<number> {
+    const rows = await db`
       select coalesce(sum(amount_cents), 0)::int as total
       from marketing.antifraud_claims
       where person_key = ${personKey}
@@ -8840,14 +9003,14 @@ export class PgMarketingStore implements MarketingStore {
     return asNum(firstRow(rows)?.total);
   }
 
-  async hasMediaHash(mediaHash: string, excludeTaskId?: string): Promise<boolean> {
+  async hasMediaHash(mediaHash: string, excludeTaskId?: string, db = this.sql, excludeClaimId?: string): Promise<boolean> {
     const target = mediaHash.trim();
     if (!target) return false;
-    const rows = await this.sql`
+    const rows = await db`
       select (
         exists(
           select 1 from marketing.antifraud_claims
-          where media_hash = ${target}
+          where media_hash = ${target} and id is distinct from ${excludeClaimId ?? null}::text
             and (${excludeTaskId ?? null}::text is null or task_id is distinct from ${excludeTaskId ?? null})
         )
         or exists(
@@ -9997,13 +10160,17 @@ export class PgMarketingStore implements MarketingStore {
     return r ? this.mapQrBatch(r) : null;
   }
 
-  async recordOperatorAudit(input: RecordOperatorAuditInput): Promise<OperatorAuditEntry> {
+  recordOperatorAudit(input: RecordOperatorAuditInput): Promise<OperatorAuditEntry> {
+    return this.insertOperatorAudit(this.sql, input);
+  }
+
+  private async insertOperatorAudit(tx: SQL, input: RecordOperatorAuditInput): Promise<OperatorAuditEntry> {
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
     const detailJson = JSON.stringify(input.detail ?? {});
     const targetType = input.targetType?.trim() || "system";
     const targetId = input.targetId?.trim() ?? "";
-    const rows = await this.sql`
+    const rows = await tx`
       insert into marketing.operator_audit (
         id, actor, action, target_type, target_id, detail, created_at
       ) values (
@@ -11026,6 +11193,8 @@ export class PgMarketingStore implements MarketingStore {
       const now = new Date(this.clock.now());
       const currentDay = deviceActionUtcDay(now.getTime());
       const existing = this.mapDevice(existingRow, currentDay);
+      if (existing.status !== "needs_takeover") return existing;
+      await this.insertOperatorAudit(tx, takeoverAudit(existing.id, input));
       const nextStatus = deriveDeviceTelemetryStatus(
         true,
         existing.batteryPct,

@@ -140,7 +140,8 @@ type Fetched<T> = { data?: T; status?: number; error?: string };
 
 /** Load from an endpoint on mount, when `key` changes, and every `everyMs` (0: never). */
 function useFetch<T>(load: () => Promise<{ data?: T; status: number; error?: string }>, key: unknown, everyMs = 0, scopeKey: unknown = key, enabled = true) {
-  const [d, setD] = useState<{ scopeKey: unknown; data?: T; status: number; error?: string }>();
+  const { authEpoch } = useStore();
+  const [d, setD] = useState<{ scopeKey: unknown; authEpoch: number; data?: T; status: number; error?: string }>();
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!enabled) return;
@@ -148,17 +149,17 @@ function useFetch<T>(load: () => Promise<{ data?: T; status: number; error?: str
     const run = () => load().then(x => {
       if (!live) return;
       setD(prev => {
-        if (x.data === undefined && prev && prev.scopeKey === scopeKey && prev.data !== undefined && x.status !== 401 && x.status !== 403) {
+        if (x.data === undefined && prev && prev.authEpoch === authEpoch && prev.scopeKey === scopeKey && prev.data !== undefined && x.status !== 401 && x.status !== 403) {
           return prev;
         }
-        return { scopeKey, ...x };
+        return { scopeKey, authEpoch, ...x };
       });
     });
     run();
     const h = everyMs ? setInterval(run, everyMs) : undefined;
     return () => { live = false; if (h) clearInterval(h); };
-  }, [key, n, everyMs, scopeKey, enabled]);
-  const current = d && d.scopeKey === scopeKey ? d : undefined;
+  }, [key, n, everyMs, scopeKey, enabled, authEpoch]);
+  const current = enabled && d?.authEpoch === authEpoch && d.scopeKey === scopeKey ? d : undefined;
   return { data: current?.data, status: current?.status, error: current?.error, reload: () => setN(x => x + 1) };
 }
 
@@ -254,7 +255,7 @@ export function SafetyCases() {
       {info.reports && (
         <InspectorSection title={`Post-meeting reports (${reports.length})`}>
           <StatusRow view={panelView("ReportsPanel", "AnswerRows", reports.length)} empty={s.nothing()}>
-            {reports.slice(0, 80).map(x => <ReportItem key={x.id} r={x} mode={mode} onDone={r.reload} />)}
+            {reports.slice(0, 80).map(x => <ReportItem key={JSON.stringify([x.id, x.subjectId, x.kind])} r={x} mode={mode} onDone={r.reload} />)}
           </StatusRow>
           {!info.canBan && <p className={quiet}>Hold and ban by phone or person go to the Network service (real mode with NETWORK_SERVICE_URL).</p>}
         </InspectorSection>
@@ -264,7 +265,7 @@ export function SafetyCases() {
         action={<Segments aria-label="Cases" value={show} onValueChange={v => setShow(v as "open" | "all")} options={[{ value: "open", label: "Open" }, { value: "all", label: "All" }]} />}
       >
         <StatusRow view={panelView("CasesPanel", "AnswerRows", cases.length)} empty={s.nothing()}>
-          {cases.slice(0, 80).map(c => <CaseItem key={c.id} c={c} mode={mode} canAct={info.canAct} onDone={r.reload} />)}
+          {cases.slice(0, 80).map(c => <CaseItem key={JSON.stringify([c.id, c.memberId])} c={c} mode={mode} canAct={info.canAct} onDone={r.reload} />)}
         </StatusRow>
         {!info.canAct && <p className={quiet}>Read-only here: real mode acts through the Network service (set NETWORK_SERVICE_URL and NETWORK_SERVICE_TOKEN).</p>}
       </InspectorSection>
@@ -387,10 +388,11 @@ function CaseItem({ c, mode, canAct, onDone }: { c: ObsSafetyCase; mode: WorkMod
   const s = useStore();
   const viewer = useViewer(mode);
   const onHold = c.level === "hold" || c.status === "held";
-  const closed = c.status === "closed";
   const [row, setRow] = useState(() => (canReceiveCase(viewer) ? receiveCase(viewer, onHold) : viewer).caseRow);
+  useEffect(() => { setRow(x => x.onHold === onHold ? x : { ...x, onHold }); }, [onHold]);
   const [note, setNote] = useState("");
-  const current = { ...row, onHold, status: closed ? "CaseRowClosed" as const : row.status };
+  const closed = c.status === "closed" || row.status === "CaseRowClosed";
+  const current = { ...row, onHold: row.onHold && onHold, status: closed ? "CaseRowClosed" as const : row.status };
   const ws: Workspace = { ...viewer, caseRow: current };
   const act = async (step: "LiftStep" | "CloseStep") => {
     if (!canActOnCase(ws, step)) return;
@@ -407,7 +409,7 @@ function CaseItem({ c, mode, canAct, onDone }: { c: ObsSafetyCase; mode: WorkMod
       name={c.memberName}
       level={{ tone: LEVEL_TONE[c.level] ?? "neutral", label: c.level }}
       urgent={c.urgent}
-      meta={`${c.status} · opened ${stamp(c.opened)} · ${c.events.length} event${c.events.length === 1 ? "" : "s"}`}
+      meta={`${closed ? "closed" : onHold && !current.onHold ? "hold lifted" : c.status} · opened ${stamp(c.opened)} · ${c.events.length} event${c.events.length === 1 ? "" : "s"}`}
       due={closed
         ? c.closedAt ? <span className={quiet}>closed {stamp(c.closedAt)}{c.closedBy ? ` by ${c.closedBy.replace(/^token:/, "")}` : ""}</span> : undefined
         : <Countdown deadline={c.dueAt} now={s.now()} prefix="due in " overdue={c.overdue} deadlineLabel={stamp(c.dueAt)} />}
@@ -449,7 +451,8 @@ function ReportItem({ r, mode, onDone }: { r: SafetyReport; mode: WorkMode; onDo
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [row, setRow] = useState(() => (canReceiveReport(viewer) ? receiveReport(viewer, r.kind === "minor") : viewer).report);
-  const current = { ...row, status: REPORT_PHASE[r.status] };
+  const current = r.status === "open" ? row : { ...row, status: REPORT_PHASE[r.status] };
+  const status = current.status === "ReportOpen" ? "open" : current.status.replace(/^Report/, "").toLowerCase();
   const ws: Workspace = { ...viewer, report: current };
   const n = note.trim();
   const act = async (step: ReportStep) => {
@@ -468,9 +471,9 @@ function ReportItem({ r, mode, onDone }: { r: SafetyReport; mode: WorkMode; onDo
       onToggle={() => setOpen(!open)}
       kind={{ tone: r.kind === "harassment" || r.kind === "unsafe" ? "destructive" : "warn", label: humanize(r.kind) }}
       name={s.members.get(r.subjectId)?.name ?? r.subjectId}
-      urgent={r.urgent && r.status === "open"}
-      meta={`${r.status} · ${stamp(r.at)}${r.priorReports ? ` · ${r.priorReports} earlier report${r.priorReports > 1 ? "s" : ""}` : ""}`}
-      due={r.status === "open" ? <Countdown deadline={r.dueAt} now={s.now()} prefix="due in " overdue={r.overdue} deadlineLabel={stamp(r.dueAt)} /> : undefined}
+      urgent={r.urgent && reportOpen(ws)}
+      meta={`${status} · ${stamp(r.at)}${r.priorReports ? ` · ${r.priorReports} earlier report${r.priorReports > 1 ? "s" : ""}` : ""}`}
+      due={reportOpen(ws) ? <Countdown deadline={r.dueAt} now={s.now()} prefix="due in " overdue={r.overdue} deadlineLabel={stamp(r.dueAt)} /> : undefined}
       detail={<p className="text-sm">Reported <Member id={r.subjectId} /> · by <Member id={r.reporterId} />{r.opportunityId && <> · after {s.opps.has(r.opportunityId) ? <Opportunity o={s.opps.get(r.opportunityId)!} /> : r.opportunityId}</>}</p>}
       steps={steps}
       note={note}
@@ -799,6 +802,39 @@ const externalEventColumns: DataColumn[] = [
   { key: "action", label: "Action", hideLabel: true },
 ];
 
+function ExternalEventActions({ event, reload }: { event: ExternalEventRow; reload: () => void }) {
+  const [held, setHeld] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  if (event.status !== "draft" && event.status !== "pending_review") return null;
+  const publish = event.reviewApproved === true;
+  const review = async (action: "approve" | "reject" | "publish") => {
+    const { authEpoch, app } = store;
+    setBusy(true);
+    const result = await store.reviewExternalEvent(event, action, action === "reject" ? undefined : held);
+    setBusy(false);
+    if (authEpoch !== store.authEpoch || app !== store.app || store.mode !== "real") return;
+    if (result.state === "held") {
+      setHeld(result.packet);
+      return;
+    }
+    setHeld(undefined);
+    if (result.state === "failed") store.toast(humanize(result.reason), "bad");
+    else store.toast(`Event ${result.state}`, "good");
+    reload();
+  };
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {held && <span role="status">Held for review. Check the draft before you decide.</span>}
+      <div className="flex flex-wrap gap-1">
+        <Button variant="outline" disabled={busy} size="sm" onClick={() => void review(publish ? "publish" : "approve")}>
+          {held ? (publish ? "Approve held draft and publish" : "Approve held draft") : publish ? "Publish" : "Approve"}
+        </Button>
+        <Button variant="ghost" disabled={busy} size="sm" onClick={() => void review("reject")}>Reject</Button>
+      </div>
+    </div>
+  );
+}
+
 export function CityOpsConsole() {
   const s = useStore();
   const canCities = s.isAdmin();
@@ -824,12 +860,6 @@ export function CityOpsConsole() {
     if (r.data?.ok !== false && r.status === 200) { store.toast(`Venue updated to ${humanize(status)}`, "good"); venuesRes.reload(); }
     else store.toast(r.error ?? r.data?.error ?? "Could not update venue", "bad");
   };
-  const reviewEvent = async (id: string, decision: "approve" | "reject") => {
-    const r = await store.reviewExternalEvent(id, decision, `Console event ${decision}`);
-    if (r.data?.ok !== false && r.status === 200) { store.toast(`Event ${decision}d`, "good"); eventsRes.reload(); }
-    else store.toast(r.error ?? r.data?.error ?? "Could not review event", "bad");
-  };
-
   return (
     <InspectorSection
       title="City ops, venues & external events"
@@ -916,15 +946,14 @@ export function CityOpsConsole() {
                 <TableRow key={ev.id}>
                   <DataCell>
                     <span>{ev.title}</span>
+                    <div className="text-xs text-muted-foreground">{[ev.venueName ?? ev.venueId, ev.city, ev.platform].filter(Boolean).join(" · ")}</div>
+                    {ev.description && ev.description !== ev.title && <div className="whitespace-pre-wrap break-words text-sm">{ev.description}</div>}
                     {ev.allAges && <span className="ml-2 text-xs text-ok">all-ages</span>}
                   </DataCell>
                   <DataCell muted>{startMs ? stamp(startMs) : "–"}</DataCell>
-                  <DataCell><StatusMark tone={isApproved ? "ok" : isCancelled ? "destructive" : "warn"} label={humanize(ev.status)} showLabel /></DataCell>
+                  <DataCell><StatusMark tone={isApproved ? "ok" : isCancelled ? "destructive" : "warn"} label={isApproved && (ev.status === "draft" || ev.status === "pending_review") ? "Approved" : humanize(ev.status)} showLabel /></DataCell>
                   <DataCell>
-                    <div className="flex items-center gap-1">
-                      {!isApproved && !isCancelled && <Button variant="outline" size="sm" onClick={() => void reviewEvent(ev.id, "approve")}>Approve</Button>}
-                      {!isCancelled && <Button variant="ghost" size="sm" onClick={() => void reviewEvent(ev.id, "reject")}>Reject</Button>}
-                    </div>
+                    <ExternalEventActions key={`${s.authEpoch}:${s.app}:${ev.updatedAt}`} event={ev} reload={eventsRes.reload} />
                   </DataCell>
                 </TableRow>
               );

@@ -21,7 +21,8 @@ import {
   resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
 import { marketingLeakAllowlist, type SocialObjectionKey } from "../constants.ts";
-import { classifyInboundMessage, isBareNoText, stripQuotedInboundText } from "../inbound-classifier.ts";
+import { stripQuotedInboundText } from "../../../../packages/core/src/replies.ts";
+import { classifyInboundMessage, isBareNoText } from "../inbound-classifier.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
 import { createMarketingLeakGuard, keyedContactHash } from "../policy.ts";
 import type { MarketingStore } from "../store.ts";
@@ -175,6 +176,7 @@ export interface GmailLocalSendInput {
   readonly brandName?: string;
   readonly humanId?: string;
   readonly city?: string;
+  readonly beforeSend?: () => Promise<void>;
   readonly idempotencyKey?: string;
   readonly recipientCountry?: string;
   readonly hasRecordedConsent?: boolean;
@@ -2036,9 +2038,9 @@ export class GmailLocalAdapter {
       executedAt,
     });
 
-    if (input.idempotencyKey) {
+    if (!input.forceDryRun && input.idempotencyKey) {
       const prior = this.idempotencyReceipts.get(`${mode}:${input.idempotencyKey}`);
-      if (prior) return prior;
+      if (prior?.ok && prior.mode === mode) return prior;
     }
 
     if (this.needsTakeover) {
@@ -2260,10 +2262,6 @@ export class GmailLocalAdapter {
         reason: "Dry-run receipt requested (all compliance gates passed; no browser opened).",
         executedAt,
       };
-      if (input.idempotencyKey) {
-        this.recordIdempotencyReceipt(`${mode}:${input.idempotencyKey}`, dryReceipt);
-        await this.persistState();
-      }
       return dryReceipt;
     }
 
@@ -2287,6 +2285,10 @@ export class GmailLocalAdapter {
       return fail("blocked_policy", "compose_unavailable", "Another local Gmail browser action is already running.");
     }
 
+    if (mode === "send" && input.beforeSend) await input.beforeSend();
+    if (this.inFlight) {
+      return fail("blocked_policy", "compose_unavailable", "Another local Gmail browser action is already running.");
+    }
     this.inFlight = true;
     const startMs = this.clock.now();
     try {

@@ -65,6 +65,10 @@ in a top-level Vibespec module. For a flow with I/O or concurrency, use the
 | Work modes, lanes, tags, and local exchange ([F57](stories.md#story-f57--deliver-non-in-person-work-introductions-on-peonbiz), [F58](stories.md#story-f58--manage-my-relationship-lanes-work-modes-tags-and-local-exchange-from-lanes), [F61](stories.md#story-f61--capture-and-match-interests-skills-and-needs-through-the-universal-tag-graph)–[F63](stories.md#story-f63--exchange-local-items-services-and-housing-drafts-safely-for-adults)) | [Work introduction channel](../workIntroChannel.md), [manage my lanes page](../lanesPage.md), [member domains](../memberDomains.md), [one-step pages](../oneStepPage.md), [tag policy](../tagPolicy.md), [Peon gigs](../peonGig.md), [Peon cofounder matching](../peonCofounder.md), [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [local exchange](../localExchange.md) |
 | Marketing policy and device safety ([F59](stories.md#story-f59--enforce-marketing-policy-spend-caps-anti-fraud-brand-isolation-and-craigslist-zero-outbound-rules), [F60](stories.md#story-f60--keep-local-marketing-devices-and-sessions-safe-under-warm-up-and-human-takeover-rules)) | [Marketing policy](../marketingPolicy.md), [marketing device safety](../marketingDevice.md) |
 
+### Corporation simulation
+
+[F65 to F72](stories.md#story-f65--govern-fiat-first-de-pbc-treasury-purpose-trust-golden-share-5050-ownership-ledger-and-digital-member-assembly) define the corporation prototype in `prototype/corporation.html`. See the [eight executable models](../models/README.md#corporation-simulation). Simulated approvals and payments give no authority for live operations. The deferred scope above still applies.
+
 The product directory also records provider, rollout, and human requirements
 that need separate evidence. The [model index](../models/README.md) links
 generated transitions and decision libraries to their runtime flows. The

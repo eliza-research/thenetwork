@@ -13,12 +13,13 @@ import {
   type FunnelEvent,
   type FunnelResult,
   type MemberLifecycleRecord,
+  type SimMessage,
   type TrajectorySpan,
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { buildAnalyticsEngineFromState, computeTimeSeries, normalizeSliceQuery, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
-import type { ObsState } from "../src/types.ts";
+import type { ObsOpportunity, ObsState } from "../src/types.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
 const ANALYST_TOKEN = "b".repeat(36);
@@ -180,7 +181,7 @@ describe("slice query filter normalization", () => {
 });
 
 describe("outreach heatmap local time", () => {
-  it("buckets feed outreach by the member city's local Mon=0 day and hour, not UTC", () => {
+  it("buckets delivered simulated outreach by the member city's local Mon=0 day and hour, not UTC", () => {
     // 2026-12-08T03:00Z is Monday 19:00 in San Francisco and Monday 22:00 in New York.
     const t = Date.UTC(2026, 11, 8, 3, 0, 0);
     const member = (id: string, city: string) => ({
@@ -193,6 +194,7 @@ describe("outreach heatmap local time", () => {
       counters: { msgsIn: 0, msgsOut: 0, proactive: 0, proposals: 0, accepted: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 },
     });
     const state = {
+      env: { mode: "game" },
       clock: { now: t, start: t - 40 * DAY },
       members: [member("sf-1", "sf"), member("nyc-1", "nyc")],
       opportunities: [],
@@ -203,7 +205,19 @@ describe("outreach heatmap local time", () => {
       stats: {},
       requests: [],
     } as unknown as ObsState;
-    const { engine } = buildAnalyticsEngineFromState(state, "ntwrk", { nowMs: t });
+    const messages = state.members.map<SimMessage>(m => ({
+      id: `outbound-${m.id}`, ts: t, direction: "outbound", channel: "sms",
+      from: "network", to: m.id, memberId: m.id, body: "Hello", status: "delivered",
+    }));
+    const { engine } = buildAnalyticsEngineFromState(state, "ntwrk", {
+      nowMs: t,
+      simulatedMessages: [
+        ...messages,
+        { ...messages[0]!, status: "failed" },
+        { ...messages[0]!, system: true },
+        { ...messages[0]!, direction: "inbound" },
+      ],
+    });
     const cells = engine.computeOutreachHeatmap({ appId: "ntwrk" }).cells.filter(c => c.sent > 0);
     expect(cells.map(c => [c.dayOfWeek, c.hour, c.sent]).sort()).toEqual([[0, 19, 1], [0, 22, 1]]);
   });
@@ -340,6 +354,65 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(auditEntries.some(e => e.action === "read_analytics_sql" && e.ok === true)).toBe(true);
   });
 
+  it("counts actual simulated invitations, attendance and day 30 replies by recipient and referral", async () => {
+    const server = await startGameServer();
+    const game = await server.source("game", "ntwrk") as GameSource;
+    const state = game.state();
+    const now = state.clock.now, joinedAt = now - 30 * DAY - HOUR;
+    const members = state.members.filter(m => !m.minor).slice(0, 6).map((m, i) => ({
+      ...m, joined: true, joinedAt, invitedBy: i === 0 ? "referrer" : undefined,
+      counters: { ...m.counters, meetings: 1 },
+    }));
+    expect(members).toHaveLength(6);
+    const [a, b, c] = members.map(m => m.id);
+    const opportunity: ObsOpportunity = {
+      id: "plan", kind: "group", participants: [a!, b!, c!], alternates: [], source: "engine",
+      state: "PROPOSED", createdAt: joinedAt, updatedAt: now, status: {}, enjoyment: {},
+      generator: "local", city: "nyc", objective: "walk", score: 1, explanations: {}, exploration: false,
+      review: { queuedAt: joinedAt, deadline: joinedAt + DAY },
+    };
+    const messages: SimMessage[] = [];
+    const counts = (channel?: string, fromMs?: number) => {
+      const { engine } = buildAnalyticsEngineFromState({
+        ...state, members, opportunities: [opportunity],
+        feed: [{ seq: 1, t: now, kind: "proposal", text: "Review pending", members: members.map(m => m.id) }],
+      }, "ntwrk", { simulatedMessages: messages });
+      return Object.fromEntries(engine.computeFunnel({ channel, fromMs }).steps.map(step => [step.stage, step.count]));
+    };
+    expect(counts()).toMatchObject({ first_proposal: 0, first_irl_meeting: 0, retained_d30: 0 });
+    const probe = game.world.channel.send(a!, "Available for a walk?", {
+      meta: { type: "probe", proactive: true, probe: { key: opportunity.id, category: "social" } },
+    });
+    messages.push(probe);
+    expect(counts().first_proposal).toBe(0);
+    opportunity.review = { queuedAt: joinedAt, deadline: joinedAt + DAY, decision: "approve", approver: "judge", decidedAt: joinedAt };
+    messages.push({ ...probe, memberId: b!, status: "failed" }, { ...probe, memberId: c!, meta: { ...probe.meta, proactive: false } });
+    messages.push({ ...probe, memberId: members[5]!.id }, game.world.channel.receive(c!, "I'm back"));
+    opportunity.state = "COMPLETED";
+    opportunity.status = { [a!]: "attended", [b!]: "attended", [c!]: "no_show" };
+    expect(counts()).toMatchObject({ first_proposal: 1, first_irl_meeting: 2, retained_d30: 1 });
+    expect(counts("referral")).toMatchObject({ first_proposal: 1, first_irl_meeting: 1, retained_d30: 0 });
+    expect(counts("organic", now - 1).retained_d30).toBe(1);
+  });
+
+  it("keeps simulated visits, onboarding, historical counters and feed items out of real analytics", async () => {
+    const server = await startGameServer();
+    const source = await server.source("game", "ntwrk");
+    const state = source.state();
+    const joinedAt = state.clock.now - 35 * DAY;
+    const members = state.members.slice(0, 5).map(m => ({
+      ...m, joinedAt, joined: true, declined: false, counters: { ...m.counters, meetings: 1 },
+    }));
+    expect(members).toHaveLength(5);
+    const { engine } = buildAnalyticsEngineFromState({
+      ...state, members, env: { ...state.env, mode: "real" }, opportunities: [],
+      feed: [{ seq: 1, t: state.clock.now, kind: "proposal", text: "Review pending", members: members.map(m => m.id) }],
+    }, "ntwrk");
+    const counts = Object.fromEntries(engine.computeFunnel().steps.map(({ stage, count }) => [stage, count]));
+    expect(counts).toMatchObject({ signup_verified: 5, site_visit: 0, onboarding_completed: 0, retained_d30: 0 });
+    expect(engine.computeOutreachHeatmap().totalSent).toBe(0);
+  });
+
   it("enforces trajectory RBAC (analyst redacted, safety decrypted) and DEK crypto-shredding", async () => {
     const server = await startGameServer();
     const src = await server.source("game", "ntwrk");
@@ -370,7 +443,17 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(listAnalystR.status).toBe(200);
     const listAnalyst = await listAnalystR.json() as { traces: { traceId: string }[]; hotTail: { payload?: unknown }[] };
     expect(listAnalyst.traces.some(t => t.traceId === traceId)).toBe(true);
+    expect(JSON.stringify(listAnalyst)).not.toContain(personId);
     for (const sp of listAnalyst.hotTail) expect(sp.payload).toBeUndefined();
+
+    const safety = { headers: authHeaders(SAFETY_TOKEN) };
+    for (const path of ["", `/${traceId}`, `/${traceId}?decrypt=0`]) {
+      const response = await fetch(`${server.url}/api/trajectories${path}`, safety);
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).not.toContain(personId);
+      expect(text).not.toContain("Invite Alice");
+    }
 
     const detailAnalystR = await fetch(`${server.url}/api/trajectories/${traceId}?decrypt=1`, { headers: authHeaders(ANALYST_TOKEN) });
     expect(detailAnalystR.status).toBe(200);
@@ -723,9 +806,10 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     for (const id of attended) status[id] = "attended";
     absent.forEach((id, i) => { status[id] = i % 2 ? "no_show" : "cancelled_with_notice"; });
     const state = {
+      env: { mode: "game" },
       clock: { now: at, start: at - 30 * DAY },
       members: [...attended, ...absent].map(id => ({
-        id, city: "nyc", minor: false, joinedAt: at - 30 * DAY,
+        id, city: "nyc", minor: false, joined: true, joinedAt: at - 30 * DAY,
         counters: { msgsIn: 1, proactive: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 },
       })),
       opportunities: [{
@@ -737,8 +821,8 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
       requests: [],
       stats: {},
     } as unknown as ObsState;
-    const { engine } = buildAnalyticsEngineFromState(state, "friends" as never);
-    const funnel = engine.computeFunnel({ appId: "friends" as never });
+    const { engine } = buildAnalyticsEngineFromState(state, "friends");
+    const funnel = engine.computeFunnel({ appId: "friends" });
     expect(funnel.steps.find(s => s.stage === "first_irl_meeting")?.count).toBe(6);
   });
 });

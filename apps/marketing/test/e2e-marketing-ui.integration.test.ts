@@ -739,7 +739,7 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
       });
       await store.createProof({
         taskId: adultTask.id,
-        proofKind: "street_shift",
+        proofKind: "creator_video",
         evidenceUrl: "https://ntwrk.party/proof/ok-ftc-ui",
         qrScansCount: 12,
         verifiedSignupsCount: 3,

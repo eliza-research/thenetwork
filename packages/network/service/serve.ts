@@ -98,6 +98,7 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
       app: id => svc.apps[id],
       // The same cookie as the platform API (packages/platform/src/api.ts): sid_<app> in dev, __Host-sid elsewhere.
       cookieName: id => (dev ? `sid_${id}` : "__Host-sid"), secureCookie: !dev,
+      publicTags: async (personId, app, adult) => await svc.laneTags(app, personId, adult) ?? [],
       submitProfile: (personId, app, e164, text, extras) => (isAppId(app) ? (extras ? svc.submitProfile(personId, app, e164, text, { extras }) : svc.submitProfile(personId, app, e164, text)) : Promise.resolve("not_member" as const)),
       setAvailability: (personId, app, phoneKey, input) => (isAppId(app)
         ? svc.setMemberAvailability(app, personId, phoneKey, input)

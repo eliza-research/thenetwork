@@ -77,16 +77,20 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("Peon built browser authenticati
           await page.locator('[data-join-step="Phone"]').waitFor();
           expect(page.url()).toBe(`${origin}/join?via=agent`);
           await page.getByLabel("Mobile number").fill(fixture.phone.slice(2));
-          const started = page.waitForResponse(posted("/api/auth/otp/start"));
-          await page.getByRole("button", { name: "Text me a code" }).click();
-          expect((await started).status()).toBe(200);
+          const [started] = await Promise.all([
+            page.waitForResponse(posted("/api/auth/otp/start")),
+            page.getByRole("button", { name: "Text me a code" }).click(),
+          ]);
+          expect(started.status()).toBe(200);
           await page.locator('[data-join-step="Code"]').waitFor();
           const code = stack.otp.last(fixture.phone);
           if (!code) throw new Error("The local OTP fixture did not issue a code");
           await page.getByLabel("Code").fill(code);
-          const verified = page.waitForResponse(posted("/api/auth/otp/verify"));
-          await page.getByRole("button", { name: "Continue", exact: true }).click();
-          expect((await verified).status()).toBe(200);
+          const [verified] = await Promise.all([
+            page.waitForResponse(posted("/api/auth/otp/verify")),
+            page.getByRole("button", { name: "Continue", exact: true }).click(),
+          ]);
+          expect(verified.status()).toBe(200);
           await page.locator('[data-join-step="Profile"]').waitFor();
           expect(await page.getByLabel("First name").inputValue()).toBe(fixture.name);
           expect(await page.getByLabel("Birthday", { exact: true }).inputValue()).toBe("");
@@ -100,12 +104,13 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("Peon built browser authenticati
           await page.getByLabel("Birthday", { exact: true }).fill(fixture.birthdate);
           if (fixture.screen === "Done") await friendship.check();
           await consentCheckbox.click();
-          const submitted = page.waitForResponse(posted("/api/join"));
-          await page.getByRole("button", { name: "Join", exact: true }).click();
-          const result = await submitted;
+          const [result] = await Promise.all([
+            page.waitForResponse(posted("/api/join")),
+            page.getByRole("button", { name: "Join", exact: true }).click(),
+          ]);
           expect(result.status()).toBe(fixture.status);
           const payload = result.request().postDataJSON();
-          const domains = fixture.screen === "Done" ? ["business", "friendship"] : ["business"];
+          const domains = fixture.screen === "Done" ? ["business", "friendship"] : [];
           expect(payload).toMatchObject({
             firstName: fixture.name, birthdate: fixture.birthdate, consent: { sms: true, wording },
             domains: expect.arrayContaining(domains),
@@ -159,8 +164,10 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("Peon built browser authenticati
       const { close, page } = await openPage(browser);
       try {
         const submit = async (path: string, name: string) => {
-          const response = page.waitForResponse(posted(path));
-          await page.getByRole("button", { name, exact: true }).click();
+          const [response] = await Promise.all([
+            page.waitForResponse(posted(path)),
+            page.getByRole("button", { name, exact: true }).click(),
+          ]);
           return response;
         };
         const phone = page.getByLabel("Your phone number");

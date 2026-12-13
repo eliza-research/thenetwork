@@ -561,6 +561,7 @@ export class LiveConsentHarness {
   net: ConsentNetwork;
   private readonly memberNames = new Map<MemberId, string>();
   private readonly opts: NetworkOptions;
+  private readonly workTransport?: Pick<NetworkContext, "sendWorkEmail" | "createVideoMeeting">;
   private readonly snapshotTransform?: (snap: ReturnType<NetworkContext["snapshot"]>) => ReturnType<NetworkContext["snapshot"]>;
   private seq = 0;
 
@@ -569,12 +570,14 @@ export class LiveConsentHarness {
     city: City;
     startMs: number;
     networkOptions: NetworkOptions;
+    workTransport?: Pick<NetworkContext, "sendWorkEmail" | "createVideoMeeting">;
     snapshotTransform?: (snap: ReturnType<NetworkContext["snapshot"]>) => ReturnType<NetworkContext["snapshot"]>;
   }) {
     this.app = cfg.app;
     this.city = cfg.city;
     this.clock = new SimClock(cfg.startMs);
     this.opts = cfg.networkOptions;
+    this.workTransport = cfg.workTransport;
     this.snapshotTransform = cfg.snapshotTransform;
     this.net = new ConsentNetwork(this.opts);
     this.net.init(this.ctx());
@@ -750,9 +753,9 @@ export class LiveConsentHarness {
       log: (kind, detail) => {
         this.logs.push({ t: this.clock.now(), kind, detail });
       },
-      ...(this.opts.workIntroEmailOf ? {
+      ...(this.workTransport ?? (this.opts.workIntroEmailOf ? {
         sendWorkEmail: req => ({ delivered: true, sentAt: req.at }),
-      } : {}),
+      } : {})),
     };
   }
 

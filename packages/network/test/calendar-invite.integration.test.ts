@@ -19,7 +19,7 @@ import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { bookedReminderKey } from "../src/network.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
-import { localBookingStart, rescheduleUpdateKey } from "../src/rescheduling.ts";
+import { localBookingStart, rescheduleUpdateKey, venueSwapUpdateKey } from "../src/rescheduling.ts";
 import { Mini } from "./mini.ts";
 
 const provisionalAbsenceCountsOnce = "a signed self-report confirms the same provisional absence without a second strike";
@@ -30,6 +30,10 @@ const calendarRevealExpiry = "a signed booking link expires four hours after the
 const expiredBookingNotice = "an original booking notice cannot send or replay once the meeting starts";
 const curatedVenueBooking = "an official venue booking link follows the accepted meeting on both delivery paths";
 const staleCuratedVenueBooking = "a booking link for a changed venue is suppressed at claim and signed replay";
+const staleVenueSwap = "a venue change cannot send or replay after the time changes at the same venue";
+const silentBookingConfirmation = "silent confirmation waits 48 hours from receipt and skips a held booking";
+const explicitBookingConfirmation = "explicit confirmation requires the signed booking receipt before the answer";
+const revisedBookingConfirmation = "a received original booking cannot confirm a revised venue still in the queue";
 const museumLink = "https://secure.brooklynmuseum.org/";
 const cancelAfterNotice = "a cancellation reaches a booked participant who received the details";
 const cancelBeforeNotice = "a cancellation stays private from a booked participant whose details never sent";
@@ -47,7 +51,8 @@ const unilateralRepeat = "LT-CORE-20 does not queue a repeat from only one signe
 
 test.skipIf(!pgAvailable).each([
   calendarJourney, calendarRevealExpiry, expiredBookingNotice, curatedVenueBooking, staleCuratedVenueBooking, cancelAfterNotice, cancelBeforeNotice, cancelWaitingForNotice, cancelAfterExpiredProviderNotice, feedbackReception, feedbackWaitingForNotice,
-  attendanceRequiresBooking, independentMeetingValue, sentimentIsNotMeetingProof,
+  attendanceRequiresBooking, independentMeetingValue, sentimentIsNotMeetingProof, staleVenueSwap,
+  silentBookingConfirmation, explicitBookingConfirmation, revisedBookingConfirmation,
 ] as const)("%s", async scenario => {
   await runCalendarScenario(scenario);
 }, 120_000);
@@ -202,9 +207,20 @@ async function runCalendarScenario(
     const usesCuratedVenue = scenario === curatedVenueBooking || scenario === staleCuratedVenueBooking;
     if (usesCuratedVenue) awaiting.opps.find(opp => opp.id === id)!.fixedVenue = "brooklyn-museum";
     if (scenario === negativeSeedVenue) awaiting.opps.find(opp => opp.id === id)!.fixedVenue = "sf-dogpatch-boulders";
-    await rt.unitOfWork(n => n.importState({ ...n.exportState(), members: awaiting.members, opps: awaiting.opps }));
     const adapter = rt.adapter as BlooioAdapter;
-    if (scenario === expiredBookingNotice || scenario === staleCuratedVenueBooking || scenario === cancelBeforeNotice || scenario === feedbackReception || scenario === attendanceRequiresBooking) {
+    const question = awaiting.members.find(member => member.id === ids[1])?.awaiting;
+    const probe = world.to(ids[1]!).findLast(message => message.meta.type === "probe" && message.meta.probe?.key === id);
+    if (!probe || question?.kind !== "probe" || !question.probeReceiptId || question.oppId !== id) throw new Error("Missing second invitation");
+    const deliveryId = question.probeReceiptId;
+    await adapter.engaged(phones[1]!);
+    await rt.unitOfWork(n => {
+      n.importState({ ...n.exportState(), members: awaiting.members, opps: awaiting.opps });
+      rt.unit.sends.push({ id: deliveryId, memberId: ids[1]!, to: phones[1]!, body: probe.body,
+        kind: "proactive", type: "probe", oppId: id, proactive: true, system: false, ts: question.at });
+    });
+    expect(await adapter.queue.statusOf(deliveryId)).toBe("accepted");
+    expect(delivered.filter(call => call.idempotencyKey === `tn:${deliveryId}`).map(call => call.to)).toEqual([phones[1]]);
+    if (scenario === expiredBookingNotice || scenario === staleCuratedVenueBooking || scenario === cancelBeforeNotice || scenario === feedbackReception || scenario === attendanceRequiresBooking || scenario === silentBookingConfirmation) {
       await adapter.lineSafety("review", "hold the booking notice");
     }
     const confirm = turn("calendar-booking", "yes", phones[1]);
@@ -214,6 +230,84 @@ async function runCalendarScenario(
     const bookedState = (await rt.pg.load())!;
     const booked = bookedState.opps.find(opp => opp.id === id && opp.stage === "scheduled")!;
     expect(booked.bookedTold).toEqual(expect.arrayContaining(ids));
+    const bookingState = async () => (await rt.pg.load())!.opps.find(opp => opp.id === id)!;
+    if (scenario === silentBookingConfirmation) {
+      expect(booked.meetingAt!).toBeGreaterThan(clock.now() + 49 * HOUR);
+      clock.advance(HOUR);
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      clock.advance(47 * HOUR);
+      expect(await rt.tick()).toBe(true);
+      expect((await bookingState()).confirmed ?? []).toEqual([]);
+      clock.advance(30 * MINUTE);
+      expect(await rt.tick()).toBe(true);
+      expect((await rt.pg.load())!.members.find(m => m.id === ids[1])?.awaiting).toMatchObject({ kind: "booked", oppId: id });
+      clock.advance(30 * MINUTE);
+      expect(await rt.tick()).toBe(true);
+      expect((await bookingState()).confirmed).toEqual([ids[1]]);
+      clock.set(booked.meetingAt!);
+      expect(await rt.tick()).toBe(true);
+      expect((await bookingState()).confirmed).toEqual([ids[1]]);
+      return;
+    }
+    if (scenario === explicitBookingConfirmation) {
+      const early = turn("booking-too-soon", "Great, see you there.", phones[1]);
+      expect((await send(early)).status).toBe(200);
+      expect((await bookingState()).confirmed ?? []).toEqual([]);
+      clock.advance(MINUTE);
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      expect((await send({ ...early, messageId: "booking-delayed-yes" })).status).toBe(200);
+      expect((await bookingState()).confirmed ?? []).toEqual([]);
+      expect((await send(turn("booking-current-yes", early.text, phones[1]))).status).toBe(200);
+      expect(await bookingState()).toMatchObject({ confirmed: [ids[1]], explicit: [ids[1]] });
+      return;
+    }
+    if (scenario === revisedBookingConfirmation) {
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      await adapter.lineSafety("review", "hold the venue update");
+      const change = turn("booking-new-venue", "Too loud there, can we do somewhere quieter instead?", phones[1]);
+      const reply = await (await send(change)).json();
+      expect(reply.replyIds).toEqual([venueSwapUpdateKey(id, 1, ids[1]!)]);
+      expect((await acceptCollected(change, reply.replyIds)).status).toBe(200);
+      clock.set(booked.meetingAt!);
+      await rt.unitOfWork(n => n.tick(clock.now()));
+      expect(await bookingState()).toMatchObject({ scheduleRevision: 1, confirmed: [ids[1]] });
+      return;
+    }
+    if (scenario === staleVenueSwap) {
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      await adapter.lineSafety("review", "hold the venue update");
+      const change = turn("signed-venue-change", "Too loud there, can we do somewhere quieter instead?", phones[1]);
+      const reply = await (await send(change)).json();
+      expect(reply.replyIds).toEqual([venueSwapUpdateKey(id, 1, ids[1]!)]);
+      expect(await (await send(change)).json()).toEqual(reply);
+      const partner = venueSwapUpdateKey(id, 1, ids[0]!);
+      const notice = async () => (await sql`select status,attempts,next_attempt_at from platform.outbound where id=${partner}`)[0];
+      const held = await notice();
+      expect(held).toMatchObject({ status: "retry_scheduled", attempts: 0 });
+      await adapter.lineSafety(undefined);
+      const swapped = (await rt.pg.load())!.opps.find(opp => opp.id === id)!;
+      expect(swapped.venue).not.toBe(booked.venue);
+      const saturday = Date.UTC(2026, 10, 21, 18);
+      const proposed = booked.meetingAt === saturday ? saturday + HOUR : saturday;
+      const move = turn("venue-change-move", `RESCHEDULE ${localBookingStart(booked.meetingAt!)} TO ${localBookingStart(proposed)}`);
+      const offer = await (await send(move)).json();
+      const yes = /RESCHEDULE YES [a-p]{16}/.exec(offer.replies.join(" "))?.[0];
+      expect(yes).toBeDefined();
+      expect((await acceptCollected(move, offer.replyIds)).status).toBe(200);
+      const peerOffer = delivered.find(item => item.to === phones[1] && item.text.includes("Reply RESCHEDULE YES"));
+      const peerYes = /RESCHEDULE YES [a-p]{16}/.exec(peerOffer?.text ?? "")?.[0];
+      expect(peerYes).toBeDefined();
+      expect((await send(turn("venue-change-peer-yes", peerYes!, phones[1]))).status).toBe(200);
+      const confirmation = await (await send(turn("venue-change-yes", yes!))).json();
+      expect(confirmation.replyIds).toEqual([rescheduleUpdateKey(id, 2, ids[0]!)]);
+      expect.soft(confirmation.replies[0]).toContain(swapped.venue);
+      expect.soft((await send(change)).status).toBe(409);
+      clock.set(held!.next_attempt_at.getTime() + MINUTE);
+      await rt.deliver();
+      expect.soft(await notice()).toMatchObject({ status: "suppressed_ineligible", attempts: 0 });
+      expect(delivered.some(item => item.idempotencyKey === `tn:${partner}`)).toBe(false);
+      return;
+    }
     if (feedbackVenue) {
       expect(booked.venueId).toBe(feedbackVenue.id);
       const futurePick = () => rt.readState(n => n.proposeTopOneVenueFor(ids, booked.meetingAt! + 7 * DAY, { venues: [feedbackVenue] }).current?.venue.id);
@@ -828,7 +922,7 @@ async function runCalendarScenario(
   }
 }
 
-test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF) and allow 13-17 teens on legitimate friends bookings while blocking adult-only/slop bookings", async () => {
+test.skipIf(!pgAvailable)("calendar invites honor San Francisco time and withhold requested and reveal links on teen bookings", async () => {
   const url = await migratedDb("calendar_invite_city_teen");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 18)); // 10:00 AM SF (PST = UTC-8)
@@ -852,6 +946,7 @@ test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF
     const teenPhone = "+14155550116";
     const peerPhone = "+14155550117";
     const adultPhone = "+14155550128";
+    const adultPeerPhone = "+14155550129";
 
     const joinMember = async (appId: "friends" | "slop", phone: string, name: string, age: number) => {
       const appInfo = APPS[appId];
@@ -868,6 +963,7 @@ test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF
     const teenId = await joinMember("friends", teenPhone, "Riley", 16);
     const peerId = await joinMember("friends", peerPhone, "Jordan", 17);
     const adultId = await joinMember("friends", adultPhone, "Casey", 28);
+    const adultPeerId = await joinMember("friends", adultPeerPhone, "Jules", 29);
     const slopTeenId = await joinMember("slop", teenPhone, "Riley", 16);
 
     const slot1 = Date.UTC(2026, 10, 18, 22, 0); // 2026-11-18 14:00 SF (17:00 NYC)
@@ -906,7 +1002,6 @@ test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF
       ...(teenRuleAt !== undefined ? { teenRuleAt } : {}),
     });
 
-    // Insert 2 teen bookings in SF so we test BOTH SF timezone disambiguation AND teen .ics access
     await sfRt.unitOfWork(net => {
       const st = net.exportState();
       net.importState({
@@ -914,40 +1009,40 @@ test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF
         opps: [
           ...st.opps,
           makeOpp("opp-sf-teen-1", [teenId, peerId], slot1, clock.now()) as unknown as (typeof st.opps)[number],
-          makeOpp("opp-sf-teen-2", [teenId, peerId], slot2, clock.now()) as unknown as (typeof st.opps)[number],
-          makeOpp("opp-sf-adult-only", [teenId, adultId], slot2 + HOUR) as unknown as (typeof st.opps)[number],
+          makeOpp("opp-sf-adult-1", [adultId, adultPeerId], slot1) as unknown as (typeof st.opps)[number],
+          makeOpp("opp-sf-adult-2", [adultId, adultPeerId], slot2) as unknown as (typeof st.opps)[number],
         ],
       });
     });
 
-    // Disambiguation MUST name San Francisco (not New York!)
-    const ambigRes = await sendTurn("friends", teenPhone, "cal-sf-ambig", "calendar invite");
+    const teenRequest = await sendTurn("friends", teenPhone, "cal-sf-teen", "calendar invite on 2026-11-18 at 14:00");
+    expect(teenRequest.status).toBe(200);
+    expect((await teenRequest.json() as { replies: string[] }).replies.join(" ")).not.toContain("/api/calendar/invite?code=");
+    expect(await sql`select member_id from platform.calendar_invites where member_id=${teenId}`).toEqual([]);
+    const teenBooking = (await sfRt.pg.load())!.opps.find(o => o.id === "opp-sf-teen-1")!;
+    expect(sfService.calendarLinkFor("friends", teenBooking, teenId)).toBeUndefined();
+    expect(await sfRt.readState(net => net.calendarEventFor(teenBooking.id, teenId))).toBeUndefined();
+
+    const ambigRes = await sendTurn("friends", adultPhone, "cal-sf-ambig", "calendar invite");
     expect(ambigRes.status).toBe(200);
     const ambigJson = await ambigRes.json() as { replies: string[] };
     expect(ambigJson.replies[0]).toContain("San Francisco date and 24-hour time");
     expect(ambigJson.replies[0]).not.toContain("New York");
 
-    // Selecting by SF local time (14:00, NOT NYC 17:00) issues a valid downloadable .ics link for the 16yo teen!
-    const nycWrong = await (await sendTurn("friends", teenPhone, "cal-sf-wrong-tz", "calendar invite on 2026-11-18 at 17:00")).json() as { replies: string[] };
+    const nycWrong = await (await sendTurn("friends", adultPhone, "cal-sf-wrong-tz", "calendar invite on 2026-11-18 at 17:00")).json() as { replies: string[] };
     expect(nycWrong.replies[0]).toContain("couldn't find a confirmed upcoming meeting");
 
-    const sfExact = await (await sendTurn("friends", teenPhone, "cal-sf-exact-tz", "calendar invite on 2026-11-18 at 14:00")).json() as { replies: string[] };
+    const sfExact = await (await sendTurn("friends", adultPhone, "cal-sf-exact-tz", "calendar invite on 2026-11-18 at 14:00")).json() as { replies: string[] };
     expect(sfExact.replies[0]).toContain("https://friends.help/api/calendar/invite?code=");
     const code = sfExact.replies[0]!.match(/code=([A-Za-z0-9_-]{43})/)?.[1];
     expect(code).toBeDefined();
 
-    // Teen can download the .ics file for their legitimate teen friends booking
     const icsRes = await sfRt.scoped(tx => import("../service/calendar-invite.ts").then(m =>
       m.requestedCalendarFile(tx, sfService.accountsFor(tx), APPS.friends, code!, () => clock.now())
     ));
     expect(icsRes.status).toBe(200);
     expect(await icsRes.text()).toContain("Gamescape SF");
 
-    // Teen CANNOT get a calendar invite for an adult-only booking (no teenRuleAt)
-    const adultSlotRes = await (await sendTurn("friends", teenPhone, "cal-sf-adult-blocked", "calendar invite on 2026-11-19 at 16:00")).json() as { replies: string[] };
-    expect(adultSlotRes.replies[0]).toContain("couldn't find a confirmed upcoming meeting");
-
-    // Teen CANNOT get a calendar invite on slop
     expect(slopTeenId).toBeTruthy();
     const slopRes = await sendTurn("slop", teenPhone, "cal-sf-slop-teen", "calendar invite");
     const slopJson = await slopRes.json() as { reason?: string; replies: string[] };

@@ -1560,8 +1560,8 @@ export function buildSmsOptInScript(
 export function buildMemberExpectationScript(cityName: string): string {
   const city = cleanPhrase(cityName);
   return clampSms(
-    `Quick heads up: our local ${city} circle is still a bit light for your exact criteria, so I'm having our ${city} matchmaker scout outside our circle for you. Same rules — I'll vet them against your dealbreakers first and only text you if I find someone solid. Cool if I look?`,
-    `Our local ${city} circle is light for your criteria, so I can have our local matchmaker scout and vet someone for you. Cool if I look?`
+    `Would you like a local matchmaker to look outside our ${city} circle? I'll check your dealbreakers before asking about an intro. Reply MATCHMAKER YES to allow it or MATCHMAKER NO to decline or stop.`,
+    "Can a local matchmaker look outside our circle for you? Reply MATCHMAKER YES to allow it or MATCHMAKER NO to decline or stop."
   );
 }
 
@@ -1805,8 +1805,8 @@ export function buildAutonomousMatchmakerOpenerScript(params: {
   if (params.appId === "slop") {
     const detail = sanitizeUntrustedOpenerDetail(params.detail, "your profile");
     return clampSms(
-      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Loved your note about ${detail} — open to me setting up a real intro?`,
-      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Open to a real intro?`,
+      `Hi ${name} — I'm an AI matchmaker representing someone great in ${city} (not dating myself). Loved your note about ${detail} — open to me setting up a real intro?`,
+      `Hi ${name} — I'm an AI matchmaker representing someone great in ${city} (not dating myself). Open to a real intro?`,
     );
   }
   if (params.appId === "peon") {

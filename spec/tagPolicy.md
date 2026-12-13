@@ -10,6 +10,10 @@ This library holds pure rules for the eighteen canonical tag facets, their priva
 
 The system assigns every tag a privacy scope. A sensitive tag (health, finances, religion, sexuality, relationship status, or children) always receives `AgentPrivateTag` and never enters `MatchableTag`. A member can keep at most fifty active tags, and a listing can carry at most ten tags.
 
+Count the combined set of saved lane chips and app tags by canonical ID and polarity. A chip has polarity `has`. Count private tags toward the limit. A change can remove tags or update existing ones at the limit. Lock the member before counting and adding. Apply explicit removals before additions. An inferred tag must never replace a confirmed tag.
+
+The lanes page and a connected assistant with profile read access show saved public chips and the current app’s confirmed, matchable `has` tags. Apply age and privacy checks before returning them. Keep inferred and private tags out of those views. A page save must not copy an app-only tag into the shared list. Removing a public chip removes its matching entry for the current app. A direct removal or an approved assistant removal also removes the chip.
+
 ```quint
 type TagFacet =
   | FacetInterest

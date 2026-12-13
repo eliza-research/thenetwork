@@ -23,6 +23,7 @@ import {
   type AppPack, type EngineConfigInput, type EngineInput, type PlansConfigInput, type World,
 } from "@thenetwork/engine";
 import { classifyYesNo } from "@thenetwork/core";
+import { participationCategoryAllowed } from "../../core/src/generated/participationControls.ts";
 import {
   ageBand, applyCorrection, distancePhrase, emptyOnboarding, extractSlopProfile, markAsked,
   SLOP_ONBOARD_QUESTIONS, slopBookedText, slopCheckInText, slopOnboardTags, slopProbeText, type OnboardField, type SlopOnboarding,
@@ -61,6 +62,11 @@ export interface AppWiringOptions {
 }
 
 const NTWRK_CATEGORIES = ["social", "hobby", "professional", "events", "growth", "help"];
+function initialPreferences(age: number, categories: readonly string[]) {
+  const adult = canBeMatched(age);
+  const categoriesOptIn = categories.filter(category => participationCategoryAllowed(category, true, true, adult));
+  return { categoriesOptIn, romanceOptIn: categoriesOptIn.includes("romance") };
+}
 const asEngineCity = (city: CityId): City => (isCity(city) ? city : "nyc");
 
 export type DomainWiringTarget = DomainId | "network" | "ntwrk";
@@ -74,18 +80,18 @@ export function domainWiring(domain: DomainWiringTarget, city: CityId = "nyc", o
       return {
         pack, engine: { ...DATING_ENGINE_CONFIG, cities: [market] }, hooks: datingHooks(pack.options, market, opts?.venues), plans: false,
         dateStanding: w => new DateStandings(w, pack.options).validity,
-        prefs: age => ({ categoriesOptIn: canBeMatched(age) ? ["romance"] : [], romanceOptIn: canBeMatched(age) }),
+        prefs: age => initialPreferences(age, ["romance"]),
       };
     }
     case "business":
       return {
         pack: businessPack, engine: { ...BUSINESS_ENGINE_CONFIG, cities: [market] }, plans: false, hooks: businessHooks(),
-        prefs: () => ({ categoriesOptIn: ["professional"], romanceOptIn: false }),
+        prefs: age => initialPreferences(age, ["professional"]),
       };
     case "friendship":
-      return { pack: friendshipPack, engine: { cities: [market] }, plansConfig: FRIENDSHIP_PLANS, prefs: () => ({ categoriesOptIn: ["social", "hobby"], romanceOptIn: false }) };
+      return { pack: friendshipPack, engine: { cities: [market] }, plansConfig: FRIENDSHIP_PLANS, prefs: age => initialPreferences(age, ["social", "hobby"]) };
     default:
-      return { prefs: () => ({ categoriesOptIn: NTWRK_CATEGORIES, romanceOptIn: false }) };
+      return { prefs: age => initialPreferences(age, NTWRK_CATEGORIES) };
   }
 }
 

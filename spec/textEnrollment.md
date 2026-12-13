@@ -280,25 +280,25 @@ pure def lawMinorEnrollsOnlyInFriendApps(appName: str): bool =
 
 ### A first-contact notice cannot substitute for enrollment
 
-The notice is available only in the signed turn for a number without a current or older runtime membership and with no applicable ban. A known underage floor or refused age prevents the notice. The service can collect the reply while the turn is running. It records the one-time notice key only when it commits a completed response containing the notice. A failed or abandoned turn leaves the notice available to the next eligible turn. A join refused for age discards any collected notice. Normal enrollment separately checks age and consent.
+The notice is available only in the signed turn for a number without a current or older runtime membership and with no applicable ban. A known underage floor, refused age, current app opt-out, global STOP that still applies to the app or active number suppression prevents the notice. The notice remains available for a later eligible signup. The existing compliance replies and limited resume hint remain separate. The service can collect the reply while the turn is running. It records the one-time notice key only when it commits a completed response containing the notice. A failed or abandoned turn leaves the notice available to the next eligible turn. A join refused for age discards any collected notice. Normal enrollment separately checks age and consent.
 
 ```quint
 pure def firstContactMayCheckAge(signedTurn: bool, nonMember: bool, banned: bool): bool =
   signedTurn and nonMember and not(banned)
 
 pure def firstContactNoticeAllowed(signedTurn: bool, nonMember: bool, banned: bool,
-    joinAgeAllowed: bool, ageFloorAllowed: bool): bool =
-  firstContactMayCheckAge(signedTurn, nonMember, banned) and joinAgeAllowed and ageFloorAllowed
+    joinAgeAllowed: bool, ageFloorAllowed: bool, optedOut: bool, suppressed: bool): bool =
+  firstContactMayCheckAge(signedTurn, nonMember, banned) and joinAgeAllowed and ageFloorAllowed and not(optedOut) and not(suppressed)
 
 pure def lawFirstContactNoticeRequiresEligibleNumber(signedTurn: bool, nonMember: bool, banned: bool,
-    joinAgeAllowed: bool, ageFloorAllowed: bool): bool =
-  firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed)
-    implies (signedTurn and nonMember and not(banned) and joinAgeAllowed and ageFloorAllowed)
+    joinAgeAllowed: bool, ageFloorAllowed: bool, optedOut: bool, suppressed: bool): bool =
+  firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed, optedOut, suppressed)
+    implies (signedTurn and nonMember and not(banned) and joinAgeAllowed and ageFloorAllowed and not(optedOut) and not(suppressed))
 
 pure def lawMemberOrBannedGetsNoNotice(signedTurn: bool, nonMember: bool, banned: bool,
-    joinAgeAllowed: bool, ageFloorAllowed: bool): bool =
-  (not(nonMember) or banned or not(signedTurn)) implies
-    not(firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed))
+    joinAgeAllowed: bool, ageFloorAllowed: bool, optedOut: bool, suppressed: bool): bool =
+  (not(nonMember) or banned or not(signedTurn) or optedOut or suppressed) implies
+    not(firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed, optedOut, suppressed))
 ```
 
 ## Story: Tell a teen what the text line does with their age

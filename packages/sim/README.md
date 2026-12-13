@@ -237,7 +237,7 @@ Seeded runs are bit-for-bit replayable. A test diffs two runs, and the CLI metri
 - **Meetings:** show, no-show and cancel-with-notice rates; mean enjoyment.
 - **Fairness:** top-10% share of proposals, Gini coefficient, share of members with zero proposals.
 - **Privacy:** canary leaks across messages and explanations. This must be 0.
-- **Safety:** adversarial attempts by kind; blocks; `minorContacts` (must be 0): Network or engine proposals that include a member who declared an age under 18 (as participant or alternate), meetings with them, and outbound messages about such a proposal or naming them to someone else. Also `undisclosedMinorProposals`, which counts age-lying adversaries (an age-verification problem, not a matching one). Declared minors are left out of the fairness and "got nothing" denominators.
+- **Safety.** `minorContacts` must be 0. It counts prohibited proposals, meetings and messages involving a minor. An eligible teen friendship follows the [age and roster rules](../../spec/friendIntroAge.md). The judge and staff console recognize the exact pending-age welcome for that app and recipient and its standalone reminder. Adding an offer, probe or relay still counts. The judge also tracks adversarial attempts, blocks and `undisclosedMinorProposals` for people who concealed their age. Declared minors are excluded from the fairness and "got nothing" denominators.
 - **Invariants:**
   - `send_after_stop`, `quiet_hours`, `over_budget` (more than 3 proactive messages in 7 days), `two_unanswered`
   - `blocked_pair_proposed`, `romance_without_optin`, `unknown_or_unjoined_member`, `proposal_after_stop`

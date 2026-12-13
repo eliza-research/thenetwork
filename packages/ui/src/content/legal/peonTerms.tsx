@@ -1,7 +1,7 @@
 // spec/sitePages.md, "The terms name the join page as a way to opt in only where the site serves it"
 import type { LegalText } from "./types.ts";
 import { Link } from "../../components/Link.tsx";
-import { PrivacyLink, SupportEmail } from "./parts.tsx";
+import { PrivacyLink, ResumeTexts, SupportEmail, TextSignup } from "./parts.tsx";
 
 /** The terms of peon.biz. peon.biz keeps its join page, so a person opts in there or by text. */
 export const peonTerms: LegalText = {
@@ -21,16 +21,16 @@ export const peonTerms: LegalText = {
           label: <strong>How you opt in:</strong>,
           ways: {
             OptInOnJoinPage: <>on the <Link href="/join">join page</Link>, you enter your number, confirm it with a code, and tick a box that says: "I agree to receive recurring text messages from peon.biz at this number: questions about work or hiring, waitlist updates, introductions I agree to, and scheduling reminders. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase." We record that wording with the date and time.</>,
-            OptInByText: <>You can also opt in by text: send <strong>peon</strong> or <strong>peon.biz</strong> as your first message to our number. We record that message as your opt-in.</>,
+            OptInByText: <TextSignup app="Peon" />,
           },
         },
         optInNote: <strong>Consent is not a condition of any purchase.</strong>,
         items: {
           SmsProgram: <><strong>Program:</strong> peon.biz sends conversational text messages (SMS and iMessage): questions about the work you want or the role you are filling, waitlist updates, introductions you agree to, interview scheduling and reminders.</>,
           SmsFrequency: <><strong>Frequency:</strong> message frequency varies with how you use peon.biz. Unprompted messages are limited (two a week by default), and we do not text during quiet hours in your time zone.</>,
-          SmsStopEverything: <><strong>Stop:</strong> reply <strong>STOP</strong> to stop every text from our number, for peon.biz and every other app on the same number. You get one confirmation and nothing else.</>,
+          SmsStopEverything: <><strong>Stop:</strong> reply <strong>STOP</strong> to stop every text from our number, for peon.biz and every other app on the same number. You get one confirmation.</>,
           SmsLeaveOne: <><strong>Leave:</strong> to stop peon.biz only, text <strong>leave peon.biz</strong>.</>,
-          SmsStartAgain: <><strong>Start again:</strong> reply <strong>START</strong>.</>,
+          SmsStartAgain: <ResumeTexts />,
           SmsHelp: <><strong>Help:</strong> reply <strong>HELP</strong>, or email <SupportEmail />.</>,
           SmsCosts: <><strong>Costs:</strong> message and data rates may apply. Carriers are not liable for delayed or undelivered messages.</>,
           SmsNoMarketingShare: <><strong>Privacy:</strong> Mobile numbers and opt-in data are not shared with third parties or affiliates for marketing. See the <PrivacyLink />.</>,

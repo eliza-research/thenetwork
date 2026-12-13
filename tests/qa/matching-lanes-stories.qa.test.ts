@@ -208,6 +208,8 @@ import {
   fairMidpointNetCostScaled,
   isWithinTravelLimit,
 } from "../../packages/core/src/generated/venueSelection.ts";
+import { DAY } from "../../packages/core/src/index.ts";
+import { Mini } from "../../packages/network/test/mini.ts";
 import { defineStoryFlow } from "./qa-helpers.ts";
 
 describe("Matching, Outreach, Venues, Groups, Friends, Slop, Peon, and Photo Policy Story QA", () => {
@@ -224,7 +226,6 @@ describe("Matching, Outreach, Venues, Groups, Friends, Slop, Peon, and Photo Pol
         'spec/matchingBudgets.md, "Story: Wait after a decline or negative feedback"',
         'spec/matchingHistory.md, "Story: Use what each invitee did"',
         'spec/opportunityLifecycle.md, "Story: Review a proposal before contacting anyone"',
-        'spec/opportunityLifecycle.md, "Story: Book and conclude a proposal that comes together"',
       ],
       run() {
         expect(standingCeiling).toBeGreaterThan(0);
@@ -245,6 +246,45 @@ describe("Matching, Outreach, Venues, Groups, Friends, Slop, Peon, and Photo Pol
         expect(canStartProbing(oppInitial, true, true)).toBe(true);
         const probing = startProbing(oppInitial, true, true);
         expect(oppInv(probing)).toBe(true);
+      },
+    });
+    await flow.run(undefined);
+  });
+
+  test("two people agree on a time before the booking is revealed and cancellation survives restart", async () => {
+    const flow = defineStoryFlow({
+      id: "qa-pair-time-booking-cancellation",
+      title: "Booking after both people accept and one cancellation after restart",
+      stories: ['spec/opportunityLifecycle.md, "Story: Book and conclude a proposal that comes together"'],
+      async run() {
+        const ids = ["ari", "blair"];
+        const pair = new Mini(ids.map(id => ({
+          id, name: id === "ari" ? "Ari Hale" : "Blair West", age: 30, area: "Greenpoint",
+          interests: ["climbing", "hiking"], skills: ["belaying"],
+        })), { plans: false, growth: false });
+        await pair.onboard(...ids);
+        const id = pair.propose(ids);
+        const proposal = () => pair.net.exportState().opps.find(o => o.id === id);
+        const recipients = (type: string) => pair.sent.filter(s => s.meta.proposalId === id && s.meta.type === type).map(s => s.to).sort();
+        expect(await pair.runUntil(() => pair.probed("ari"), DAY)).toBe(true);
+        await pair.say("ari", "yes");
+        expect(proposal()?.stage).toBe("probing");
+        expect(proposal()?.status).toContainEqual(["ari", "available"]);
+        expect(recipients("proposal")).toEqual([]);
+        expect(pair.meetings).toHaveLength(0);
+        await pair.answerProbes(["blair"]);
+        pair.restart();
+        const booking = proposal();
+        expect(booking?.stage).toBe("scheduled");
+        expect(booking?.status).toEqual(expect.arrayContaining(ids.map(member => [member, "yes"])));
+        expect(booking?.meetingAt).toBeGreaterThan(pair.clock.now());
+        expect(booking?.bookedTold?.toSorted()).toEqual(ids);
+        expect(recipients("proposal")).toEqual(ids);
+        await pair.say("ari", "I can't make it.");
+        pair.restart();
+        expect(proposal()).toMatchObject({ stage: "closed", closedFrom: "scheduled" });
+        expect(recipients("cancellation")).toEqual(["blair"]);
+        expect(recipients("proposal")).toEqual(ids);
       },
     });
     await flow.run(undefined);

@@ -228,6 +228,13 @@ test("approveBlock enforces reviewer role, real-mode teen stop, domain/alternate
 
     // Valid held teen friendship item is approvable
     expect(approveBlock(heldTeen)).toBeUndefined();
+    const alternates = ["r1", "r2", "r3", "r4", "r5"];
+    for (const id of alternates) store.members.set(id, makeMember(id, id, 18, false));
+    const full = { ...heldTeen, alternates: alternates.slice(0, 4) };
+    expect(approveBlock(full)).toBeUndefined();
+    expect(approveBlock({ ...full, teenChecksPending: true })).toBeDefined();
+    expect(approveBlock({ ...heldTeen, alternates })).toBeDefined();
+    expect(approveBlock({ ...heldTeen, alternates: ["missing"] })).toBeDefined();
     // Non-held awaiting item is blocked
     expect(approveBlock({ ...heldTeen, review: { queuedAt: NOW, deadline: NOW + 7_200_000 } })).toBe("Waiting for the judge");
     // Real-mode stopped switch blocks teen item

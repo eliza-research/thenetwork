@@ -33,6 +33,7 @@ import {
 import {
   createMarketingLeakGuard,
   evaluateBdDealBounds,
+  signedBdContract,
   evaluateBdKitOrLivePolicy,
   evaluateContactHygiene,
   isLocalQuietHours,
@@ -334,7 +335,7 @@ export class BdPipelineEngine {
     let removed = 0;
     for (const [dealId, challenge] of this.dtmfChallenges.entries()) {
       const expMs = Date.parse(challenge.expiresAtIso);
-      if (!Number.isFinite(expMs) || nowMs > expMs) {
+      if (!Number.isFinite(expMs) || nowMs >= expMs) {
         this.dtmfChallenges.delete(dealId);
         removed += 1;
       }
@@ -356,6 +357,7 @@ export class BdPipelineEngine {
     dealId: string,
     submittedPin: string,
     signingSecret?: string,
+    expectedPhone?: string | null,
   ): { readonly verified: boolean; readonly reason?: string } {
     const challenge = this.getDtmfChallenge(dealId);
     if (!challenge) {
@@ -366,7 +368,7 @@ export class BdPipelineEngine {
       this.dtmfChallenges.delete(dealId);
       return { verified: false, reason: "dtmf_max_attempts_exceeded" };
     }
-    const res = this.verifyDtmfPin(challenge, submittedPin, signingSecret);
+    const res = this.verifyDtmfPin(challenge, submittedPin, signingSecret, expectedPhone);
     if (res.verified) {
       this.dtmfChallenges.delete(dealId);
       return res;
@@ -417,12 +419,13 @@ export class BdPipelineEngine {
     dealId: string,
     submittedPin: string,
     signingSecret?: string,
+    expectedPhone?: string | null,
   ): Promise<{ readonly verified: boolean; readonly reason?: string }> {
     const stateKey = `${DTMF_STATE_KEY_PREFIX}${dealId}`;
     if (typeof this.runtimeStore?.verifyDtmfChallengeAtomic === "function") {
       const result = await this.runtimeStore.verifyDtmfChallengeAtomic(
         stateKey,
-        (challenge) => this.verifyDtmfPin(challenge, submittedPin, signingSecret),
+        (challenge) => this.verifyDtmfPin(challenge, submittedPin, signingSecret, expectedPhone),
         MAX_DTMF_FAILED_ATTEMPTS,
       );
       if (
@@ -445,7 +448,7 @@ export class BdPipelineEngine {
           this.dtmfChallenges.delete(dealId);
         }
       }
-      const result = this.verifyStoredDtmfPin(dealId, submittedPin, signingSecret);
+      const result = this.verifyStoredDtmfPin(dealId, submittedPin, signingSecret, expectedPhone);
       if (
         result.verified ||
         result.reason === "dtmf_max_attempts_exceeded" ||
@@ -465,7 +468,7 @@ export class BdPipelineEngine {
   }
 
   validateDealBoundsForWrite(
-    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash" | "stage" | "qrBatchId">,
+    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash" | "contractText" | "contractAcceptedAt" | "stage" | "qrBatchId">,
     maxVenueCents = this.maxVenueOfferCents,
   ): { readonly allowed: boolean; readonly reason?: string } {
     if (!Number.isFinite(deal.offeredCents) || deal.offeredCents < 0) {
@@ -486,7 +489,7 @@ export class BdPipelineEngine {
               offeredCents: deal.offeredCents,
               maxVenueCents,
               dtmfCallbackVerified: deal.phoneCallbackVerified,
-              contractSigned: Boolean(deal.contractHash && deal.contractHash.trim().length >= 16),
+              contractSigned: signedBdContract(deal),
               contactSafe: true,
             })
           : this.evaluateBounds(deal, maxVenueCents);
@@ -506,14 +509,14 @@ export class BdPipelineEngine {
   }
 
   evaluateBounds(
-    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash">,
+    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash" | "contractText" | "contractAcceptedAt">,
     maxVenueCents = this.maxVenueOfferCents,
   ): { readonly allowed: boolean; readonly reason?: string } {
     return evaluateBdDealBounds({
       offeredCents: deal.offeredCents,
       maxVenueCents,
       hasPhoneCallback: deal.phoneCallbackVerified,
-      contractSigned: Boolean(deal.contractHash && deal.contractHash.trim().length >= 16),
+      contractSigned: signedBdContract(deal),
     });
   }
 
@@ -539,7 +542,7 @@ export class BdPipelineEngine {
               offeredCents: deal.offeredCents,
               maxVenueCents: maxCents,
               dtmfCallbackVerified: deal.phoneCallbackVerified,
-              contractSigned: Boolean(deal.contractHash && deal.contractHash.trim().length >= 16),
+              contractSigned: signedBdContract(deal),
               contactSafe: true,
             })
           : this.evaluateBounds(deal, maxCents);
@@ -629,10 +632,14 @@ export class BdPipelineEngine {
     challenge: DtmfCallbackChallenge,
     submittedPin: string,
     signingSecret?: string,
+    expectedPhone?: string | null,
   ): { readonly verified: boolean; readonly reason?: string } {
     const nowMs = this.clock.now();
     const expMs = Date.parse(challenge.expiresAtIso);
-    if (!Number.isFinite(expMs) || nowMs > expMs) {
+    if (expectedPhone !== undefined && expectedPhone?.trim() !== challenge.businessPhone) {
+      return { verified: false, reason: "dtmf_phone_changed" };
+    }
+    if (!Number.isFinite(expMs) || nowMs >= expMs) {
       return { verified: false, reason: "dtmf_challenge_expired" };
     }
     const normalized = submittedPin.trim();

@@ -4,6 +4,15 @@ import { travelPresenceCommand } from "../service/travel-presence.ts";
 describe("travelPresenceCommand cross-year natural dates with explicit end year", () => {
   const nov2026 = Date.UTC(2026, 10, 30, 16, 0, 0);
 
+  it("keeps until exclusive for both written months and ISO dates", () => {
+    const iso = travelPresenceCommand("I'll be in NYC from 2026-12-28 until 2027-01-03", nov2026);
+    const written = travelPresenceCommand("I'll be in NYC from Dec 28 until Jan 3, 2027", nov2026);
+    expect(iso?.dates?.to).toBe("2027-01-03");
+    expect(written?.dates).toEqual(iso?.dates);
+    expect(travelPresenceCommand("I'm visiting SF May 10 until 14, 2027", nov2026)?.dates?.to).toBe("2027-05-14");
+    expect(travelPresenceCommand("I'm visiting SF May 10 through 14, 2027", nov2026)?.dates?.to).toBe("2027-05-15");
+  });
+
   it("infers the previous year for the start date when only the end year is written across Dec-Jan", () => {
     const cmd = travelPresenceCommand("I'll be in NYC Dec 28 to Jan 3, 2027", nov2026);
     expect(cmd?.city).toBe("nyc");

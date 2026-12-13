@@ -2,6 +2,8 @@
 //@ backend dafny
 
 /** Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current (spec/notificationAcknowledgement.md) */
+export type DeliveryMilestone = "NoDeliveryMilestone" | "InvitationReceived" | "MatchAccepted";
+/** Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current (spec/notificationAcknowledgement.md) */
 export type NetworkTextProjection = "SkipRecordedText" | "ProjectOpportunityText" | "ProjectUnboundText";
 /** Story: See my own updates on the surface I am using / A read marks the selected items seen before responding (spec/notificationAcknowledgement.md) */
 export type AcknowledgementPhase = "AcknowledgementStarting" | "AwaitingReadToken" | "MarkingInboxSeen" | "InboxSeen" | "NoInboxRead";
@@ -67,6 +69,39 @@ export function lawSharedThreadStillNeedsActiveAppOwner(sameRoutedApp: boolean, 
 //@ pure
 export function networkTextCanProduceInboxItem(system: boolean, messageType: string): boolean {
   return !system && (messageType === "probe" || messageType === "plan_probe" || messageType === "proposal" || messageType === "reveal" || messageType === "pre_brief" || messageType === "venue_pivot" || messageType === "checkin" || messageType === "relay" || messageType === "reminder" || messageType === "feedback_request" || messageType === "cancellation" || messageType === "scheduling");
+}
+
+/** Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current (spec/notificationAcknowledgement.md) @throws {never} */
+//@ pure
+export function acceptedInvitationMilestone(accepted: boolean, proactive: boolean, system: boolean, messageType: string): boolean {
+  return accepted && proactive && !system && (messageType === "probe" || messageType === "plan_probe");
+}
+
+/** Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current (spec/notificationAcknowledgement.md) @throws {never} */
+//@ pure
+export function lawInvitationMilestoneRequiresReceipt(proactive: boolean, system: boolean, messageType: string): boolean {
+  //@ ensures \result === true
+  return !acceptedInvitationMilestone(false, proactive, system, messageType);
+}
+
+/** Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current (spec/notificationAcknowledgement.md) @throws {never} */
+//@ pure
+export function deliveryMilestone(accepted: boolean, proactive: boolean, system: boolean, messageType: string, approved: boolean, participant: boolean, stage: string, status: string, booked: boolean): DeliveryMilestone {
+  return !(approved && participant && accepted) || system ? "NoDeliveryMilestone" : (acceptedInvitationMilestone(accepted, proactive, system, messageType) && (stage === "PROPOSED" || stage === "SCHEDULED" || stage === "COMPLETED") ? "InvitationReceived" : (messageType === "proposal" && booked && (stage === "SCHEDULED" || stage === "COMPLETED") && (status === "confirmed" || status === "accepted" || status === "attended" || status === "no_show") ? "MatchAccepted" : "NoDeliveryMilestone"));
+}
+
+/** Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current (spec/notificationAcknowledgement.md) @throws {never} */
+//@ pure
+export function lawPendingReviewHasNoMilestone(proactive: boolean, messageType: string, stage: string, status: string): boolean {
+  //@ ensures \result === true
+  return deliveryMilestone(true, proactive, false, messageType, false, true, stage, status, true) === "NoDeliveryMilestone";
+}
+
+/** Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current (spec/notificationAcknowledgement.md) @throws {never} */
+//@ pure
+export function lawDryRunHasNoMilestone(proactive: boolean, messageType: string, stage: string, status: string): boolean {
+  //@ ensures \result === true
+  return deliveryMilestone(false, proactive, false, messageType, true, true, stage, status, true) === "NoDeliveryMilestone";
 }
 
 /** Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current (spec/notificationAcknowledgement.md) @throws {never} */
@@ -235,6 +270,19 @@ export function sometimesLeavesInboxUnchanged(flow: AcknowledgementFlow): boolea
 //@ pure
 export function pendingDeliveryMayClose(pending: boolean): boolean {
   return pending;
+}
+
+/** Story: See my own updates on the surface I am using / Count a delivery action only when the store closes a pending delivery (spec/notificationAcknowledgement.md) @throws {never} */
+//@ pure
+export function pendingDeliveryMayAct(pending: boolean, sentAt: number, actionAt: number): boolean {
+  return pendingDeliveryMayClose(pending) && sentAt <= actionAt;
+}
+
+/** Story: See my own updates on the surface I am using / Count a delivery action only when the store closes a pending delivery (spec/notificationAcknowledgement.md) @throws {never} */
+//@ pure
+export function lawNoActionBeforeSend(pending: boolean, sentAt: number, actionAt: number): boolean {
+  //@ ensures \result === true
+  return !(actionAt < sentAt) || !pendingDeliveryMayAct(pending, sentAt, actionAt);
 }
 
 /** Story: See my own updates on the surface I am using / Count a delivery action only when the store closes a pending delivery (spec/notificationAcknowledgement.md) @throws {never} */

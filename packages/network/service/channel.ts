@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, MINUTE, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, nonVideoWorkIntro, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, nonVideoWorkIntro, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, venueSwapNoticeCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
-import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, VENUE_SWAP_PREFIX, venueSwapUpdateKey } from "../src/rescheduling.ts";
+import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, videoNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, VENUE_SWAP_PREFIX, venueSwapUpdateKey } from "../src/rescheduling.ts";
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "../../blooio/src/outbound-queue.ts";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "../../blooio/src/types.ts";
 import type { NetworkRuntime } from "./runtime.ts";
@@ -34,6 +34,7 @@ import { birthColumns, birthFieldsOf, effectiveAgeOf, effectiveParticipation, pr
 import { storedAgeReading } from "./teen-roster.ts";
 import { lockGatheringAdmission, monthlyGatheringInvitePrefix } from "./monthly-gathering-delivery.ts";
 import { lockGatheringNoticeAdmission, monthlyGatheringNoticePrefix } from "./monthly-gathering-notices.ts";
+import { exchangeFallbackCurrent, exchangeFallbackPrefix } from "./exchange-store.ts";
 import { lockPublicEventContact, publicEventContactAdmission } from "./public-event-admission.ts";
 import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
 import { approvedVenueBookingLink, bookingNoticeRevision, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
@@ -151,13 +152,15 @@ async function emptyIntentAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, 
 
 async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
   const refused = { ok: false, reason: "venue_swap_changed" } as const;
-  if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
+  const keyed = row.id.startsWith(VENUE_SWAP_PREFIX);
+  if (!row.memberId || !row.oppId || (row.kind !== "transactional" && !(keyed && row.kind === "reply"))) return keyed ? refused : { ok: true };
   const named = /^(?:.*?\s)?Quick tweak for .+: let's do (.+) instead\. Still works for you\?$/.exec(row.text);
-  if (!named) return { ok: true };
+  if (!named && !keyed) return { ok: true };
   const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
   const opp = saved?.state.opps.find(o => o.id === row.oppId);
   if (!opp || opp.stage !== "scheduled" || !opp.venue) return refused;
-  if (new Map(opp.status).get(row.memberId) !== "yes") return refused;
+  if (keyed ? !venueSwapNoticeCurrent(opp, row.memberId, row.id) : new Map(opp.status).get(row.memberId) !== "yes") return refused;
+  if (!named) return { ok: true };
   const name = cleanPhrase(opp.venue);
   const withArea = opp.venueArea ? `${name} (${cleanPhrase(opp.venueArea)})` : name;
   return named[1] === name || named[1] === withArea ? { ok: true } : refused;
@@ -429,10 +432,11 @@ export async function originalBookingNoticeStale(tx: SQL, app: string, runtimeId
   const rows = await tx<{
     id: string;
     scheduled: boolean; confirmed: boolean | null; revision: number | null; meeting_at: Date | null;
-    work_intro: WorkIntroState | null;
+    work_intro: WorkIntroState | null; work_pending: boolean;
     group_booking: boolean | null; roster_recorded: boolean; roster_includes_recipient: boolean | null; roster_accepted: boolean;
   }[]>`select msg.id,opp.meeting_at,
     booking."workIntro" as work_intro,
+    (booking."workIntroPending" is not null or booking."workIntroPendingUpdate" is not null) as work_pending,
     (booking.id is not null and opp.state='SCHEDULED') as scheduled,
     (seat.role='participant' and seat.status='confirmed') as confirmed,booking."scheduleRevision" as revision,
     opp.kind='group' as group_booking,msg.booking_roster_member_ids is not null as roster_recorded,
@@ -449,14 +453,16 @@ export async function originalBookingNoticeStale(tx: SQL, app: string, runtimeId
     left join network.opportunities opp on opp.app_id=msg.app_id and opp.id=msg.opportunity_id
     left join network.participations seat on seat.app_id=msg.app_id and seat.opportunity_id=msg.opportunity_id and seat.member_id=msg.member_id
     left join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
-    left join lateral jsonb_to_recordset(saved.state->'opps') as booking(id text,"scheduleRevision" int,status jsonb,"workIntro" jsonb) on booking.id=msg.opportunity_id
+    left join lateral jsonb_to_recordset(saved.state->'opps') as booking(id text,"scheduleRevision" int,status jsonb,
+      "workIntro" jsonb,"workIntroPending" jsonb,"workIntroPendingUpdate" jsonb) on booking.id=msg.opportunity_id
     where msg.app_id=${app} and msg.id in ${tx(ids)} and msg.direction='outbound' and msg.type='proposal' and msg.opportunity_id is not null`;
   const now = clock.now();
   return rows.some(row => {
     const deadlineAt = row.work_intro
       ? (row.work_intro.videoSlotAt ?? row.work_intro.followupDueAt ?? (row.meeting_at?.getTime() ?? now) + 7 * DAY)
       : (row.meeting_at?.getTime() ?? now);
-    return !originalBookingNoticeCurrent(row.scheduled === true, row.confirmed === true,
+    return !videoNoticeCurrent({ workIntro: row.work_intro, workIntroPending: row.work_pending })
+      || !originalBookingNoticeCurrent(row.scheduled === true, row.confirmed === true,
       (row.revision ?? 0) === bookingNoticeRevision(row.id), deadlineAt - now)
       || !bookingNoticeRosterCurrent(row.group_booking === true, row.roster_recorded, row.roster_includes_recipient === true, row.roster_accepted);
   })
@@ -618,8 +624,9 @@ async function meetingFeedbackAdmission(tx: SQL, row: QueueRow, runtimeId: strin
       finalized boolean,"feedbackFrom" jsonb,status jsonb,"workIntro" jsonb) on schedule.id=opp.id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId} and msg.opportunity_id=${row.oppId}
       and msg.direction='outbound' and msg.type='feedback_request' and msg.body=${row.text}`;
-  if (!meeting?.meeting_at) return refused;
-  const start = meeting.work_intro ? meeting.followup_due_at ?? meeting.meeting_at.getTime() : meeting.meeting_at.getTime();
+  if (!meeting) return refused;
+  const start = meeting.work_intro ? meeting.followup_due_at : meeting.meeting_at?.getTime();
+  if (start == null || !Number.isFinite(start)) return refused;
   const elapsed = now - start;
   const exact = row.id === meetingFeedbackKey(row.oppId, row.memberId, meeting.revision);
   const receipt = meeting.open && meeting.accepted && exact && feedbackClaimWindow(meeting.work_intro, elapsed)
@@ -1001,7 +1008,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       const venueAddress = rt.net.publicMeetupVenueAddress(row.oppId, row.text);
       const bookingLinks = row.kind === "reply" || row.kind === "transactional"
         ? rt.net.approvedBookingLinks(row.oppId, recipient, row.text, row.id) : [];
-      const coldStartLinks = row.id.startsWith("coldstart:")
+      const coldStartLinks = row.id.startsWith("coldstart:") || row.id.startsWith(exchangeFallbackPrefix)
         ? await rt.approvedColdStartLinks(row.id, recipient, row.text) : [];
       const contactAllow = [...new Set([...bookingLinks, ...coldStartLinks])];
       const allow = [...(number ? [number] : []), ...(venueAddress ? [venueAddress] : [])];
@@ -1023,6 +1030,10 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       return true;
     },
     admit: async (row, tx) => {
+      if (row.id.startsWith(exchangeFallbackPrefix)
+        && (row.app !== "ntwrk" || !row.memberId || !await exchangeFallbackCurrent(tx, row.memberId, row.id, o.clock.now()))) {
+        return { ok: false, reason: "exchange_listing_changed" };
+      }
       if (row.id.startsWith("ntf_")) {
         return await rt.notificationClaimCurrent(tx, row) ? { ok: true } : { ok: false, reason: "notification_obsolete" };
       }
@@ -1066,7 +1077,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(cofounderDeliveryIdPrefix)) {
         const authority = await rt.cofounderAdmission(tx, row);
         const prefix = `${cofounderDeliveryIdPrefix}reveal:`;
-        if (authority.ok && row.id.startsWith(`${prefix}${VENUE_SWAP_PREFIX}`)) return venueSwapNoticeAdmission(tx, row, rt.pg.id);
+        if (authority.ok && row.id.startsWith(`${prefix}${VENUE_SWAP_PREFIX}`)) return venueSwapNoticeAdmission(tx, { ...row, id: row.id.slice(prefix.length) }, rt.pg.id);
         if (!authority.ok || !row.id.startsWith(`${prefix}${RESCHEDULE_QUEUE_PREFIX}`)) return authority;
         return rescheduleAdmission(tx, { ...row, id: row.id.slice(prefix.length) }, rt.pg.id, o.clock.now());
       }

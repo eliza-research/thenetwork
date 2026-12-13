@@ -67,6 +67,19 @@ export function lawTakeoverBlocksDeviceStep(deviceOnline: boolean, leasedByOther
 
 /** Story: Protect attached phones from battery, thermal, and warm-up abuse / Physical device leases are time-bounded and reject VoIP-only SIM carriers (spec/marketingDevice.md) @throws {never} */
 //@ pure
+export function deviceActionLeaseActive(leased: boolean, holderMatches: boolean, unexpired: boolean): boolean {
+  return leased && holderMatches && unexpired;
+}
+
+/** Story: Protect attached phones from battery, thermal, and warm-up abuse / Physical device leases are time-bounded and reject VoIP-only SIM carriers (spec/marketingDevice.md) @throws {never} */
+//@ pure
+export function lawStaleDeviceLeaseBlocked(leased: boolean, holderMatches: boolean): boolean {
+  //@ ensures \result === true
+  return !deviceActionLeaseActive(leased, holderMatches, false);
+}
+
+/** Story: Protect attached phones from battery, thermal, and warm-up abuse / Physical device leases are time-bounded and reject VoIP-only SIM carriers (spec/marketingDevice.md) @throws {never} */
+//@ pure
 export function deviceLeaseDurationAndCarrierSafe(leaseSeconds: number, isVoipSim: boolean): boolean {
   return leaseSeconds > 0 && leaseSeconds <= deviceLeaseMaxSeconds && !isVoipSim;
 }

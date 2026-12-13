@@ -36,6 +36,7 @@ import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { isVoipLineType } from "../../platform/src/accounts.ts";
 import type { AppId } from "../../platform/src/apps.ts";
 import { readCapped } from "../../platform/src/body.ts";
+import { lanesHost } from "./lanes-preferences.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
 import type { BoundedHomeHelpVenue, HomeHelpVenueActor, HomeHelpVenueVersion } from "../src/bounded-home-help-venue.ts";
 import {
@@ -266,11 +267,36 @@ export async function listMemberExchangeItems(
   return rows.map(rowToExchangeItem);
 }
 
+export function exchangeOptIn(tx: SQL, memberId?: MemberId) {
+  return tx`exists (
+    select 1 from network.members m cross join lateral (${lanesHost(tx)}) host
+    where m.app_id = 'ntwrk' and m.id = ${memberId ?? tx`network.exchange_items.member_id`}
+      and m.account_status = 'active' and not m.opted_out and host.preferences->'exchangeEnabled' = 'true'::jsonb
+  )`;
+}
+
+export async function exchangeMemberOptedIn(tx: SQL, memberId: MemberId): Promise<boolean> {
+  const [row] = await tx<{ enabled: boolean }[]>`select ${exchangeOptIn(tx, memberId)} as enabled`;
+  return row?.enabled === true;
+}
+
+export const exchangeFallbackPrefix = "exchange_fallback:";
+
+export async function exchangeFallbackCurrent(tx: SQL, memberId: MemberId, sendId: string, now: number): Promise<boolean> {
+  const [prefix, itemId, day, extra] = sendId.split(":");
+  if (`${prefix}:` !== exchangeFallbackPrefix || !itemId || !day || extra !== undefined) return false;
+  const [row] = await tx`select 1 from network.exchange_items
+    where app_id = 'ntwrk' and member_id = ${memberId} and id::text = ${itemId}
+      and status = 'active' and expires_at > ${new Date(now)}
+      and ${exchangeOptIn(tx)}`;
+  return Boolean(row);
+}
+
 export async function listActiveExchangeItemsForCity(
   tx: SQL,
   city: City,
   now: number,
-  opts: { category?: ExchangeCategory; side?: ExchangeSide; limit?: number } = {},
+  opts: { category?: ExchangeCategory; side?: ExchangeSide; limit?: number; createdBy?: number } = {},
 ): Promise<ExchangeItem[]> {
   const limit = Math.max(1, Math.min(500, Math.round(opts.limit ?? 200)));
   const rows = await tx<ExchangeItemRow[]>`
@@ -279,6 +305,8 @@ export async function listActiveExchangeItemsForCity(
       and city = ${city}
       and status = 'active'
       and expires_at > ${new Date(now)}
+      and ${exchangeOptIn(tx)}
+      ${opts.createdBy !== undefined ? tx`and created_at <= ${new Date(opts.createdBy)}` : tx``}
       ${opts.category ? tx`and category = ${opts.category}` : tx``}
       ${opts.side ? tx`and side = ${opts.side}` : tx``}
     order by created_at desc, id asc
@@ -697,6 +725,8 @@ export async function findIsoWakeupCandidates(
       and status = 'active'
       and expires_at > ${new Date(now)}
       and member_id <> ${newOffer.memberId}
+      and ${exchangeOptIn(tx)}
+      and ${exchangeOptIn(tx, newOffer.memberId)}
     order by created_at asc, id asc
     limit 200
   `;
@@ -1160,7 +1190,6 @@ export async function handleExchangeStaff(
     return jsonResponse(400, { ok: false, error: "reason_required" });
   }
 
-  const nextStatus: ExchangeItemStatus = action === "remove" ? "removed_safety" : "active";
   const decision = action === "remove" ? "remove_safety" : "restore";
   const now = deps.now();
 
@@ -1346,7 +1375,7 @@ export async function handleExchangeStaff(
     const [row] = action === "restore"
       ? await tx<ExchangeItemRow[]>`
           update network.exchange_items
-          set status = ${nextStatus}, updated_at = ${new Date(now)}
+          set status = coalesce(removed_from, 'draft'), removed_from = null, updated_at = ${new Date(now)}
           where app_id = 'ntwrk' and id = ${id}::uuid
             and status = 'removed_safety'
             and expires_at > ${new Date(now)}
@@ -1354,7 +1383,8 @@ export async function handleExchangeStaff(
         `
       : await tx<ExchangeItemRow[]>`
           update network.exchange_items
-          set status = ${nextStatus}, updated_at = ${new Date(now)}
+          set removed_from = case when status = 'removed_safety' then removed_from else status end,
+              status = 'removed_safety', updated_at = ${new Date(now)}
           where app_id = 'ntwrk' and id = ${id}::uuid
           returning *
         `;

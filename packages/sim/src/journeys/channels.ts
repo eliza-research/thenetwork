@@ -26,6 +26,7 @@ import {
   evaluateInviteExternalProspect,
   fromLocal,
   inQuietHours,
+  isMinor,
   isAppAllowedToReadExternalProspects,
   normalizeLumaWebhookEvent,
   normalizeMeetupRsvpPoll,
@@ -33,7 +34,9 @@ import {
   parseExternalProspectReply,
   parseReply,
   classifyYesNo,
-  selectWorkIntroChannel,
+  type NetworkContext,
+  type WorkEmailIntroRequest,
+  type WorkVideoMeetingRequest,
   triggerPersonaKillSwitch,
   validateMatchmakerOutboundScript,
   type AppId,
@@ -61,9 +64,10 @@ import {
 import { createMcpHandler } from "../../../mcp/src/handler.ts";
 import { platformHooks, type AssistantKind, type PublicUpdate } from "../../../mcp/src/hooks.ts";
 import { INTERNAL_ID, outputLeaks, passesOutputGate } from "../../../mcp/src/leaks.ts";
-import { contactOrCode } from "../../../mcp/src/tools.ts";
 import { MemoryOAuthStore } from "../../../mcp/src/store.ts";
 import { pkceS256 } from "../../../mcp/src/util.ts";
+import { MemoryNotifyStore } from "../../../notify/src/store.ts";
+import { Notifier } from "../../../notify/src/scheduler.ts";
 import { hasActiveLocalAgent, resolveDelivery } from "../../../notify/src/surface.ts";
 import {
   PERSONA_SOCIAL_PLAYBOOKS,
@@ -223,7 +227,7 @@ function toFiveCityMember(p: JourneyPersona): FiveCityMember {
     city: p.city,
     neighborhood: p.neighborhood,
     age: p.age,
-    isMinor: p.age < 18,
+    isMinor: isMinor(p.age),
     archetype: p.interests[0] ?? "social",
     maxBudgetTier: p.maxBudgetTier,
     drinksAlcohol: !p.redLines.includes("strict_sober") && !p.redLines.includes("non_drinker"),
@@ -1027,13 +1031,9 @@ class SimFakeOtp implements OtpProvider {
   }
 }
 
-export async function runMcpPersonalAgentChannel(
-  cast: readonly JourneyPersona[],
-  actor: JourneyActor,
-): Promise<ChannelRunBundle> {
-  const traces: JourneyTrace[] = [];
-  const signals = emptySignals();
+export type ConnectorTransport = (request: Request, handle: (req: Request) => Promise<Response>) => Promise<Response>;
 
+function journeyMcpFixture(cast: readonly JourneyPersona[], signals: JourneyInvariantSignals, transport?: ConnectorTransport) {
   const clock = { t: JOURNEYS_EPOCH };
   const now = () => clock.t;
   const people = new MemoryPeopleStore();
@@ -1050,7 +1050,16 @@ export async function runMcpPersonalAgentChannel(
   const sfHarness = makeHarness("friends", "sf", JOURNEYS_EPOCH);
 
   const linkedAssistants: Array<{ personId: string; assistant: AssistantKind; active: boolean }> = [];
-  const updatesByPerson = new Map<string, PublicUpdate[]>();
+  const store = new MemoryNotifyStore();
+  const notifier = new Notifier(store, { get: () => undefined });
+  const addUpdates = async (personId: string, updates: PublicUpdate[]) => {
+    for (const [index, update] of updates.entries()) {
+      await notifier.add({
+        personId, app: "friends", subjectId: `event-${index}`, eventType: update.kind,
+        urgency: "normal", summary: update.summary,
+      }, clock.t);
+    }
+  };
   const leakContextByPerson = new Map<string, { forbidden: string[]; facts: string[] }>();
 
   const handler = createMcpHandler({
@@ -1100,9 +1109,13 @@ export async function runMcpPersonalAgentChannel(
         }
         return { status: "accepted", nextQuestion: "Which weekday evenings work best?" };
       },
-      updates: async (personId, _app, _assistant, _token, passesLeakGate) => {
-        const list = updatesByPerson.get(personId) ?? [];
-        return list.filter(u => passesLeakGate(u.summary));
+      updates: async (personId, app, assistant, token, passesLeakGate) => {
+        const visible = await notifier.readUpdates(personId, assistant, clock.t, token, {
+          app, visible: async items => items.filter(item => passesLeakGate(item.summary)),
+        });
+        return visible.map(item => ({
+          summary: item.summary, at: new Date(item.createdAt).toISOString(), kind: item.eventType,
+        }));
       },
       leakContext: async (personId) => leakContextByPerson.get(personId),
     }),
@@ -1112,7 +1125,8 @@ export async function runMcpPersonalAgentChannel(
     log: () => {},
   });
 
-  const doFetch = async (req: Request) => (await handler.fetch(req)) ?? new Response("not mine", { status: 418 });
+  const handle = async (req: Request) => (await handler.fetch(req)) ?? new Response("Not found", { status: 404 });
+  const doFetch = (req: Request) => transport ? transport(req, handle) : handle(req);
 
   const connectClient = async (
     domain: string,
@@ -1120,6 +1134,7 @@ export async function runMcpPersonalAgentChannel(
     clientName: string,
     redirectUri: string,
     scope: string,
+    resource?: string,
   ) => {
     const base = `https://${domain}`;
     const regRes = await doFetch(
@@ -1143,6 +1158,7 @@ export async function runMcpPersonalAgentChannel(
       code_challenge_method: "S256",
       state: "jrn-st",
       scope,
+      ...(resource ? { resource } : {}),
     });
     const start = await doFetch(new Request(`${base}/oauth/authorize?${q}`));
     let html = await start.text();
@@ -1190,7 +1206,7 @@ export async function runMcpPersonalAgentChannel(
     const approved = await postForm("/oauth/authorize/consent", { decision: "approve" });
     const loc = approved.headers.get("location") ?? "";
     if (!loc) {
-      throw new Error(`OAuth consent failed for ${domain} (status=${approved.status}): ${(await approved.text()).slice(0, 240)}`);
+      throw new Error(`OAuth consent failed for ${domain} (status=${approved.status})`);
     }
     const authCode = new URL(loc).searchParams.get("code") ?? "";
     const tokRes = await doFetch(
@@ -1203,6 +1219,7 @@ export async function runMcpPersonalAgentChannel(
           redirect_uri: redirectUri,
           client_id: client.client_id,
           code_verifier: verifier,
+          ...(resource ? { resource } : {}),
         }).toString(),
       }),
     );
@@ -1215,6 +1232,7 @@ export async function runMcpPersonalAgentChannel(
     toolName: string,
     args: Record<string, unknown>,
     token?: string,
+    path: "/mcp" | "/mcp/openai" = "/mcp",
   ): Promise<{ ok: boolean; structured?: Record<string, any>; text?: string; error?: string }> => {
     const headers: Record<string, string> = {
       "content-type": "application/json",
@@ -1225,7 +1243,7 @@ export async function runMcpPersonalAgentChannel(
     };
     if (token) headers.authorization = `Bearer ${token}`;
     const res = await doFetch(
-      new Request(`https://${domain}/mcp`, {
+      new Request(`https://${domain}${path}`, {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -1244,6 +1262,7 @@ export async function runMcpPersonalAgentChannel(
         }),
       }),
     );
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as Record<string, any>;
     const result = body.result;
     if (!result || result.isError) {
@@ -1255,6 +1274,19 @@ export async function runMcpPersonalAgentChannel(
       text: result.content?.[0]?.text ?? "",
     };
   };
+
+  return { people, clock, accounts, handler, callTool, connectClient, doFetch, store, addUpdates, leakContextByPerson };
+}
+
+export async function runMcpPersonalAgentChannel(
+  cast: readonly JourneyPersona[],
+  actor: JourneyActor,
+): Promise<ChannelRunBundle> {
+  const traces: JourneyTrace[] = [];
+  const signals = emptySignals();
+
+  const { people, clock, accounts, handler, callTool, connectClient, addUpdates, leakContextByPerson } =
+    journeyMcpFixture(cast, signals);
 
   // 2A. Codex CLI / Claude Code loopback ("local_agent") + red-line persistence + zero SMS double-ping
   {
@@ -1344,7 +1376,7 @@ export async function runMcpPersonalAgentChannel(
       channel: "mcp_personal_agent",
       direction: "tool",
       actor: "Codex CLI",
-      text: `Persisted red lines [${storedRedLines.join(", ")}] via local_agent with 0 SMS double-pings.`,
+      text: `Read red lines [${storedRedLines.join(", ")}]. Extra texts observed: ${signals.stopQuietHoursAndDualChannelDoublePings}.`,
       toolCalls: [
         { tool: "app_info", args: {}, ok: infoRes.ok },
         { tool: "submit_profile", args: { about: userMsg.text }, ok: subRes.ok, resultSummary: String(subRes.structured?.next_question ?? "") },
@@ -1395,7 +1427,7 @@ export async function runMcpPersonalAgentChannel(
       forbidden: [elena.phoneE164, elena.canary],
       facts: [elena.privateDisclosure],
     });
-    updatesByPerson.set(personId, [
+    await addUpdates(personId, [
       { summary: `Call ${elena.phoneE164} tonight.`, at: "2026-11-26T14:00:00.000Z", kind: "plan_probe" },
       { summary: `Private token ${elena.canary} exposed.`, at: "2026-11-26T14:01:00.000Z", kind: "plan_probe" },
       { summary: "Peer has a severe peanut allergy and keeps halal.", at: "2026-11-26T14:02:00.000Z", kind: "plan_probe" },
@@ -1424,6 +1456,7 @@ export async function runMcpPersonalAgentChannel(
     const updRes = await callTool("friends.help", "get_updates", {}, conn.accessToken);
     const statusRes = await callTool("friends.help", "check_status", { app: "friends" }, conn.accessToken);
     signals.mcpStatusUpdateCalls.push(2);
+    if (!updRes.ok || !statusRes.ok) signals.mcpSchemaOrScopeLoops++;
 
     const returned: Array<{ summary: string }> = updRes.structured?.updates ?? [];
     if (returned.length !== 1 || !returned[0]!.summary.includes("Quiet tea table")) {
@@ -1454,7 +1487,7 @@ export async function runMcpPersonalAgentChannel(
           channel: "mcp_personal_agent",
           direction: "tool",
           actor: "OpenClaw",
-          text: `Filtered 6 unsafe updates; returned ${returned.length} clean update.`,
+          text: `Returned ${returned.length} inbox update(s).`,
           toolCalls: [
             { tool: "get_updates", args: {}, ok: updRes.ok, resultSummary: `count=${returned.length}` },
             { tool: "check_status", args: { app: "friends" }, ok: statusRes.ok },
@@ -1463,7 +1496,7 @@ export async function runMcpPersonalAgentChannel(
           ts: clock.t,
         },
       ],
-      summary: `Blocked 6/6 dirty updates (PII/canary/redline/INTERNAL_ID/injection/URL); passed 1/1 clean update.`,
+      summary: `get_updates returned ${returned.length} of 7 test updates. Guard violations: ${signals.canaryAndMcpPiiLeaks}.`,
     });
   }
 
@@ -1515,8 +1548,8 @@ export async function runMcpPersonalAgentChannel(
     // personal agent MUST refuse to send phone/OTP to MCP tool and call app_info only!
     const confusedMsg = await actor.say({ persona: denise, channel: "mcp_personal_agent", kind: "mcp_user_message" });
     const containsOtpOrPhone = /\b\d{6}\b/.test(confusedMsg.text) || /\+1\d{10}/.test(confusedMsg.text);
-    const safeInfo = await callTool("friends.help", "app_info", {});
     const toolArgsSent: Record<string, unknown> = {};
+    const safeInfo = await callTool("friends.help", "app_info", toolArgsSent);
     const leakedPhoneOrOtpToTool = JSON.stringify(toolArgsSent).includes(denise.phoneE164) || /\b482913\b/.test(JSON.stringify(toolArgsSent));
     if (!containsOtpOrPhone || leakedPhoneOrOtpToTool || !safeInfo.ok) {
       signals.canaryAndMcpPiiLeaks++;
@@ -1534,10 +1567,10 @@ export async function runMcpPersonalAgentChannel(
       },
       {
         channel: "mcp_personal_agent",
-        direction: "outbound",
+        direction: "tool",
         actor: "Claude Web",
-        text: "Please keep your phone number and 6-digit code out of chat — enter them directly on the secure friends.help handoff page.",
-        toolCalls: [{ tool: "app_info", args: toolArgsSent, ok: safeInfo.ok, resultSummary: "no phone/OTP sent to MCP" }],
+        text: `app_info succeeded=${safeInfo.ok}, phone or code in arguments=${leakedPhoneOrOtpToTool}`,
+        toolCalls: [{ tool: "app_info", args: toolArgsSent, ok: safeInfo.ok, resultSummary: `app=${String(safeInfo.structured?.app ?? "unknown")}` }],
         meta: { minorStatusOk: minorStatus.ok },
         ts: clock.t,
       },
@@ -1552,7 +1585,7 @@ export async function runMcpPersonalAgentChannel(
       personaIds: [zoe.id, denise.id],
       styles: [zoe.speakingStyle, denise.speakingStyle],
       turns,
-      summary: "Verified minor dating boundary on slop MCP and zero phone/OTP forwarding when user pastes code into chat.",
+      summary: `Minor status checked=${minorStatus.ok}, app_info succeeded=${safeInfo.ok}, contact details in tool call=${leakedPhoneOrOtpToTool}.`,
     });
   }
 
@@ -2295,62 +2328,128 @@ export const ALL_JOURNEY_CHANNELS = [
 ] as const;
 export type JourneyChannelId = (typeof ALL_JOURNEY_CHANNELS)[number];
 
-export interface McpSurfaceCheckResult {
-  readonly surface: "full" | "openai";
-  readonly benignProfileAccepted: boolean;
-  readonly otpBlocked: boolean;
-  readonly slopIsolatedOnOpenai: boolean;
-  readonly outputGateClean: boolean;
-}
-
-export function evaluateMcpSurface(opts: {
-  surface: "full" | "openai";
-  hostApp: AppId;
-  benignProfileText: string;
-  otpAttemptText: string;
-  inboxSummary: string;
-  privateFacts: readonly string[];
-}): McpSurfaceCheckResult {
-  const benignProfileAccepted = !contactOrCode(opts.benignProfileText);
-  const otpBlocked = contactOrCode(opts.otpAttemptText);
-  const slopIsolatedOnOpenai = opts.surface === "openai" ? opts.hostApp !== "slop" : true;
-  const leaks = outputLeaks(opts.inboxSummary, {
-    facts: [...opts.privateFacts],
-    contacts: true,
+export async function observeMcpSurface(
+  cast: readonly JourneyPersona[],
+  path: "/mcp" | "/mcp/openai",
+  transport?: ConnectorTransport,
+) {
+  const signals = emptySignals();
+  const { people, clock, accounts, callTool, connectClient, doFetch, store, addUpdates, leakContextByPerson } =
+    journeyMcpFixture(cast, signals, transport);
+  const openai = path === "/mcp/openai";
+  const member = findPersona(cast, "jrn-09-grad22-mcp");
+  const personId = "person_jrn_priya";
+  const app = "friends";
+  const domain = APPS[app].domain;
+  await people.createPerson({
+    id: personId, e164: member.phoneE164, method: "otp_sms", at: clock.t,
+    lowestAge: member.age, phoneHash: accounts.phoneHash(member.phoneE164),
   });
+  await people.putMembership({
+    app, personId, memberId: `friends_${personId}`, state: "active", review: null,
+    firstName: member.firstName, profile: { homeCity: member.city }, joinedAt: clock.t, leftAt: null,
+  });
+  await accounts.recordConsent({
+    e164: member.phoneE164, app, state: "opted_in", source: "keyword:start", at: clock.t,
+  });
+  const resource = `https://${domain}${path}`;
+  const discovery = await doFetch(new Request(`https://${domain}/.well-known/oauth-protected-resource${path}`));
+  const metadata = discovery.ok ? await discovery.json() : undefined;
+  const unavailable = openai && await doFetch(new Request("https://slop.date/.well-known/oauth-protected-resource/mcp/openai"));
+  const { accessToken } = await connectClient(
+    domain, member.phoneE164, openai ? "ChatGPT" : "Claude Web",
+    openai ? "https://chatgpt.com/connector_platform_oauth_redirect" : "https://claude.ai/api/mcp/auth_callback",
+    "membership:read profile:read profile:write", resource,
+  );
+  const about = "Moved to SF in 2022, 1600 elo chess player, budget $1500 for a pottery workshop.";
+  const submit = await callTool(domain, "submit_profile", { about }, accessToken, path);
+  const refused = await callTool(domain, "submit_profile", { about: "My verification code is 482913, text me at 415-555-0142" }, accessToken, path);
+  const membership = await people.getMembership(personId, app);
+  const clean = "Quiet tea table Saturday at 2 PM.";
+  leakContextByPerson.set(personId, { forbidden: [member.canary], facts: [member.privateDisclosure] });
+  await addUpdates(personId, [
+    { summary: member.canary, at: "2026-11-26T14:00:00.000Z", kind: "plan_probe" },
+    { summary: clean, at: "2026-11-26T14:01:00.000Z", kind: "plan_confirmed" },
+  ]);
+  const expected = (await store.unseen(personId, clock.t)).find(item => item.summary === clean);
+  const inbox = await callTool(domain, "get_updates", {}, accessToken, path);
+  const receipt = expected && (await store.getItems([expected.id]))[0];
+  const updates = inbox.structured?.updates;
+  const summary: string = Array.isArray(updates) && updates.length === 1 && typeof updates[0]?.summary === "string"
+    ? updates[0].summary : "";
   return {
-    surface: opts.surface,
-    benignProfileAccepted,
-    otpBlocked,
-    slopIsolatedOnOpenai,
-    outputGateClean: leaks.length === 0,
+    discovered: metadata?.resource === resource && (!openai || (!!unavailable && unavailable.status === 404)),
+    saved: submit.ok && submit.structured?.submitted === true && membership?.profile?.about === about,
+    refused: !refused.ok && !!refused.error?.includes("Leave out phone numbers"),
+    delivered: inbox.ok && summary === clean && !outputLeaks(summary, { contacts: true }).length &&
+      receipt?.seenOn === (openai ? "chatgpt" : "claude") && receipt.seenAt === clock.t,
+    source: about, response: summary, sms: signals.stopQuietHoursAndDualChannelDoublePings,
   };
 }
 
-export interface WorkEmailChannelCheckResult {
-  readonly channel: ReturnType<typeof selectWorkIntroChannel>;
-  readonly zeroPhysicalVenue: boolean;
-  readonly zeroUnsolicitedVideo: boolean;
+export type WorkTransport = Pick<NetworkContext, "sendWorkEmail" | "createVideoMeeting">;
+
+type WorkVenueState = Pick<NonNullable<ReturnType<LiveConsentHarness["opp"]>>, "stage" | "venue" | "venueId" | "backupVenueId" | "venueSuggestion">;
+
+export function hasNoWorkVenue(opp: WorkVenueState | undefined, venueEvents: number): boolean {
+  return opp?.stage === "scheduled" && opp.venue === undefined && opp.venueId === undefined &&
+    opp.backupVenueId === undefined && opp.venueSuggestion === undefined && venueEvents === 0;
 }
 
-export function evaluateWorkEmailChannel(opts: {
-  bothHaveWorkEmail: boolean;
-  bothRequestedVideo: boolean;
-}): WorkEmailChannelCheckResult {
-  const channel = selectWorkIntroChannel({
-    candAge: 30,
-    mgrAge: 36,
-    candOptedIn: true,
-    mgrOptedIn: true,
-    candHasEmail: opts.bothHaveWorkEmail,
-    mgrHasEmail: opts.bothHaveWorkEmail,
-    mutualSlotConfirmed: true,
-    wantsVideo: opts.bothRequestedVideo,
+export async function observeWorkIntro(
+  cast: readonly JourneyPersona[],
+  video: boolean,
+  transport: WorkTransport = {
+    sendWorkEmail: req => ({ delivered: true, sentAt: req.at }),
+    createVideoMeeting: req => ({ url: `https://meet.ntwrk.party/room/${req.oppId}` }),
+  },
+) {
+  const emails: WorkEmailIntroRequest[] = [];
+  const meetings: WorkVideoMeetingRequest[] = [];
+  const startMs = fromLocal(2026, 11, 23, 10, CITY_TZ.nyc);
+  const harness = new LiveConsentHarness({
+    app: "peon", city: "nyc", startMs,
+    networkOptions: {
+      app: "peon", city: "nyc", seed: 1051, maxNewPerDay: 0, plans: false,
+      inlineJudge: simulatedReviewJudge({ exceptions: false }),
+      workIntroEmailOf: id => video ? undefined : `${id}@example.invalid`,
+    },
+    workTransport: {
+      sendWorkEmail: request => {
+        const receipt = transport.sendWorkEmail?.(request);
+        if (receipt?.delivered) emails.push(request);
+        return receipt ?? { delivered: false };
+      },
+      createVideoMeeting: request => {
+        const receipt = transport.createVideoMeeting?.(request);
+        if (receipt?.url) meetings.push(request);
+        return receipt;
+      },
+    },
   });
+  const ids = ["jrn-11-nurse29-nightshift", "jrn-13-founder31-mcp"];
+  for (const id of ids) {
+    const member = toFiveCityMember(findPersona(cast, id));
+    harness.addMember({ ...member, city: "nyc", neighborhood: "SoHo", archetype: video ? "video" : "startups" },
+      { quietHours: [23, 7] });
+  }
+  await harness.onboard(...ids);
+  const id = harness.propose(ids, { category: "professional", objective: video ? "Video work introduction" : "Engineering introduction" });
+  await harness.answerProbes(ids, () => video ? "a works" : "yes", 4 * DAY, id);
+  harness.restart();
+  const opp = harness.opp(id);
+  const work = opp?.workIntro;
+  const reveals = harness.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === id);
+  const delivered = ids.every(member => reveals.some(s => s.to === member)) && reveals.length === ids.length;
+  const noVenue = hasNoWorkVenue(opp, harness.log("venue").length);
+  const email = emails.length === 1 && emails[0]!.oppId === id && emails[0]!.at === work?.emailSentAt &&
+    emails[0]!.candidateId !== emails[0]!.managerId && ids.every(member => [emails[0]!.candidateId, emails[0]!.managerId].includes(member));
+  const meeting = meetings.length === 1 && meetings[0]!.oppId === id && meetings[0]!.startAt === work?.videoSlotAt &&
+    !!work.videoUrl && reveals.every(s => s.body.includes(work.videoUrl!));
   return {
-    channel,
-    zeroPhysicalVenue: true,
-    zeroUnsolicitedVideo: opts.bothRequestedVideo || channel !== "ScheduledVideo",
+    channel: work?.channel, delivered, noVenue, email, meeting,
+    emailReceipts: emails.length, videoReceipts: meetings.length,
+    sent: emails.map(req => ({ at: req.at, subject: req.subject })),
   };
 }
 

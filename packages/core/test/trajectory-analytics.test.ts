@@ -395,6 +395,52 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     expect(spans[1]!.payload).toEqual({ note: "system span" });
   });
 
+  it("replays archive write failures and reads every segment of a trace", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27));
+    let failBlob = true;
+    let failManifest = true;
+    const blobStore = new class extends MemoryTrajectoryBlobStore {
+      override async put(key: string, bytes: Uint8Array, contentType: string) {
+        if (failBlob) {
+          failBlob = false;
+          throw new Error("blob unavailable");
+        }
+        await super.put(key, bytes, contentType);
+      }
+    }();
+    const manifestStore = new class extends MemoryTrajectoryManifestStore {
+      override async insertBatch(...args: Parameters<MemoryTrajectoryManifestStore["insertBatch"]>) {
+        await super.insertBatch(...args);
+        if (failManifest) {
+          failManifest = false;
+          throw new Error("lost acknowledgement");
+        }
+      }
+    }();
+    const writer = new BufferedTrajectoryWriter({ clock, blobStore, manifestStore, workerId: "recover",
+      keyRing: new MemoryTrajectoryKeyRing(MASTER_KEY), flushIntervalMs: 0 });
+    const span: TrajectorySpan = { schemaVersion: 1, app: "slop", traceId: "multi", spanId: "first", name: "chat",
+      kind: "llm", startedAt: clock.now(), durationMs: 5, status: "ok", personId: "old", payload: { text: "prior" } };
+    writer.record(span);
+    await expect(writer.flush()).rejects.toThrow("blob unavailable");
+    expect(writer.pendingCount()).toBe(1);
+    await expect(writer.flush()).rejects.toThrow("lost acknowledgement");
+    await writer.shredPerson("old");
+    clock.advance(60_000);
+    writer.record({ ...span, spanId: "next", personId: "new", payload: { text: "latest" }, startedAt: clock.now() });
+    await writer.shutdown();
+    expect(writer.pendingCount()).toBe(0);
+    expect(blobStore.size()).toBe(2);
+    const rows = await manifestStore.query({ traceId: "multi" });
+    expect(rows.map(row => row.personId)).toEqual(["new", null]);
+    const spans = await writer.readTrace("slop", "multi", { decrypt: true });
+    expect(spans.map(s => s.spanId)).toEqual(["first", "next"]);
+    expect(spans[0]!.payload).toBeUndefined();
+    expect(spans[1]!.payload).toEqual({ text: "latest" });
+    await blobStore.delete(rows[1]!.objectKey);
+    await expect(writer.readTrace("slop", "multi")).rejects.toThrow(/unavailable/);
+  });
+
   it("PgTrajectoryKeyRing queries analytics.trajectory_deks without caching plaintext DEKs across shreds", async () => {
     const { PgTrajectoryKeyRing } = await import("../src/trajectory/keyring.ts");
     const clock = new SimClock(Date.UTC(2026, 10, 27, 14, 0, 0));

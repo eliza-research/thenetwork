@@ -1,4 +1,5 @@
-import type { City, MemberId, WorldSnapshot } from "@thenetwork/core";
+import type { AppId, City, MemberId, WorldSnapshot } from "@thenetwork/core";
+import { appWiring } from "../../../packages/network/service/packs.ts";
 import { emptySearchTally, runEngine, type EngineProposal, type MatchingRunLog } from "@thenetwork/engine";
 import type { Engine } from "@thenetwork/core";
 import type { EngineRunSummary } from "./types.ts";
@@ -41,9 +42,11 @@ export type StoredRunSummary = Omit<EngineRunSummary, "search" | "searchOutcomes
 export const storedRunSummary = (stored: StoredRunSummary): EngineRunSummary =>
   ({ ...stored, search: { ...emptySearchTally, ...stored.search }, searchOutcomes: stored.searchOutcomes ?? [] });
 
-export async function runEngineSummarized(snapshot: WorldSnapshot, opts: { seed: number; city?: City; shadow?: boolean }) {
+export async function runEngineSummarized(snapshot: WorldSnapshot, opts: { app: AppId; seed: number; city?: City; shadow?: boolean }) {
   const t0 = performance.now();
-  const { proposals, runLog } = await runEngine(snapshot, opts.city ? { seed: opts.seed, cities: [opts.city] } : { seed: opts.seed });
+  const wiring = appWiring(opts.app, opts.city);
+  const config = { ...wiring.engine, seed: opts.seed, ...(opts.city ? { cities: [opts.city] } : {}) };
+  const { proposals, runLog } = await runEngine(snapshot, config, { pack: wiring.pack });
   const mine = opts.city ? proposals.filter(p => p.city === opts.city) : proposals;
   const summary = summarizeRun(runLog, mine, { at: snapshot.now, city: opts.city, wallMs: Math.round(performance.now() - t0), shadow: opts.shadow });
   return { proposals: mine, runLog, summary };
@@ -52,11 +55,11 @@ export async function runEngineSummarized(snapshot: WorldSnapshot, opts: { seed:
 export class CapturingEngine implements Engine {
   readonly name = "engine-v1";
   readonly runOf = new Map<string, string>();
-  constructor(private onRun: (s: EngineRunSummary) => void, private onStart?: (city?: City) => void) {}
+  constructor(private app: AppId, private onRun: (s: EngineRunSummary) => void, private onStart?: (city?: City) => void) {}
   async propose(snapshot: WorldSnapshot, opts?: { city?: City; seed?: number | string }) {
     this.onStart?.(opts?.city);
     const seed = typeof opts?.seed === "number" ? opts.seed : 1;
-    const { proposals, summary } = await runEngineSummarized(snapshot, { seed, city: opts?.city });
+    const { proposals, summary } = await runEngineSummarized(snapshot, { app: this.app, seed, city: opts?.city });
     for (const p of proposals) this.runOf.set(p.id, summary.id);
     this.onRun(summary);
     return proposals;

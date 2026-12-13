@@ -62,8 +62,8 @@ async function turn(s: NetworkService, clock: SimClock, from: string, body: stri
   clock.advance(MINUTE);
   return (await res.json() as { replies: string[] }).replies;
 }
-const memberId = async (e164: string) =>
-  ((await sql`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = 'peon' and ph.e164 = ${e164}`)[0] as { id: string } | undefined)?.id;
+const memberId = async (e164: string, app: "peon" | "ntwrk" = "peon") =>
+  ((await sql`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = ${app} and ph.e164 = ${e164}`)[0] as { id: string } | undefined)?.id;
 const last = async (id: string) =>
   ((await sql`select body from network.messages where app_id = 'peon' and member_id = ${id} and direction = 'outbound' order by ts desc, id desc limit 1`)[0] as { body: string } | undefined)?.body ?? "";
 const postings = async (id: string) => (await sql`select id, status, objective, details from network.intents where app_id = 'peon' and member_id = ${id} and details like 'peon:job%' order by id`) as any[];
@@ -96,7 +96,7 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       await text(s, clock, manager, "peon");
       await text(s, clock, manager, "Mina, 32");
       const id = (await memberId(manager))!;
-      const request = "We're hiring a data analyst, 2 openings, $90k-$120k";
+      const request = "We're hiring a data analyst, level 2, 2 openings, $90k-$120k";
       for (const site of ["onsite", "hybrid in forest hills", "hybrid in Jersey City, but I live in Brooklyn"]) {
         await text(s, clock, manager, `${request}, ${site}`);
         expect(await last(id)).toBe(POSTING_COPY.askArea);
@@ -182,7 +182,7 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
     expect((await call("POST", verifyPath, { company: "Acme", note: "called the office" })).body.ok).toBe(true);
     const audited = await sql`select ok, detail->>'phase' as phase from network.staff_audit where app_id = 'peon' and action = 'verify_employer' and target_id = ${rowan} order by id`;
     expect(audited).toEqual([{ ok: true, phase: "requested" }, { ok: true, phase: "result" }]);
-    const minor = await call("POST", "/postings", { managerId: kai, title: "cashier", openings: 1, payMin: 30, payMax: 35, mode: "onsite", area: "queens" });
+    const minor = await call("POST", "/postings", { managerId: kai, title: "cashier", seniority: 1, openings: 1, payMin: 30, payMax: 35, mode: "onsite", area: "queens" });
     expect(minor).toMatchObject({ status: 409, body: { ok: false, reason: "adults_only" } });
     const listed = await call("GET", `/postings?managerId=${encodeURIComponent(rowan)}`);
     expect(listed.body.postings).toHaveLength(1);
@@ -218,6 +218,8 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
     await text(s, clock, ROWAN, "Data analyst");
     expect(await last(rowan)).toBe(POSTING_COPY.askArea);
     await text(s, clock, ROWAN, "Brooklyn");
+    expect(await last(rowan)).toBe(POSTING_COPY.askLevel);
+    await text(s, clock, ROWAN, "mid-level");
     expect(await last(rowan)).toMatch(/Data analyst, 1 opening, \$65k-\$75k/);
     await text(s, clock, ROWAN, "yes");
     expect(await last(rowan)).toMatch(/^Posted: data analyst\./);
@@ -279,17 +281,102 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       });
       expect(onsite).toMatchObject({ status: 400, body: { error: "missing_area" } });
 
-      const remote = await call("POST", "/postings", {
-        managerId: rowan, title: "barista", openings: 1,
-        payMin: 30, payMax: 35, mode: "remote",
-      });
+      const role = { managerId: rowan, title: "barista", openings: 1, payMin: 30, payMax: 35, mode: "remote" };
+      for (const seniority of [undefined, null, 0, 6, 1.5, "2"]) {
+        const result = await call("POST", "/postings", { ...role, seniority });
+        expect(result).toMatchObject({ status: 400, body: { error: "invalid_seniority" } });
+      }
+      const remote = await call("POST", "/postings", { ...role, seniority: 1 });
       expect(remote.status).toBe(200);
+      const edit = await call("POST", "/postings", { managerId: rowan, id: remote.body.posting.id, seniority: 1.5 });
+      expect(edit).toMatchObject({ status: 400, body: { error: "invalid_seniority" } });
+      const saved = await call("GET", "/postings");
+      expect(saved.body.postings.filter((job: JobPosting) => job.id === remote.body.posting.id)).toMatchObject([{ id: remote.body.posting.id, seniority: 1 }]);
 
       const withArea = await call("POST", "/postings", {
-        managerId: rowan, title: "barista", openings: 1,
+        managerId: rowan, title: "barista", seniority: 1, openings: 1,
         payMin: 30, payMax: 35, mode: "onsite", area: "queens",
       });
       expect(withArea.status).toBe(200);
+    } finally { await s.close(); }
+  }, T);
+
+  test("Marketing sends the supplied job level and shares a city limit with hourly gigs without adding applicant skills", async () => {
+    const { createMarketingServer } = await import("../../../apps/marketing/src/server.ts");
+    const { MemoryMarketingStore } = await import("../../../apps/marketing/src/store.ts");
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      const manager = "+12125550177";
+      await text(s, clock, manager, "peon");
+      await text(s, clock, manager, "Avery, 31");
+      const ownerId = (await memberId(manager))!;
+      const host = "+12125550170";
+      await text(s, clock, host, "ntwrk");
+      await text(s, clock, host, "Devin, 31");
+      const exchangeOwner = (await memberId(host, "ntwrk"))!;
+      const marketing = await createMarketingServer({
+        store: new MemoryMarketingStore({ clock, hashKey: "fictional-operator-role-test-key" }),
+        clock, hostname: "127.0.0.1", port: 0,
+        env: { MARKETING_ENV: "development", NETWORK_SERVICE_URL: "http://127.0.0.1", NETWORK_ADMIN_TOKEN: "adm-tok", NETWORK_OPS_PEON_OWNER_ID: ownerId, NETWORK_OPS_EXCHANGE_MEMBER_ID: exchangeOwner },
+        discoveryFetch: (input, init) => s.fetch(new Request(input, init)),
+      });
+      try {
+        const submit = async (role: Record<string, unknown>, path = "peon-role") => {
+          const response = await fetch(`${marketing.url}/api/dogfood/${path}`, {
+            method: "POST", headers: { Authorization: `Bearer ${marketing.token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ city: "nyc", role: "event_host", neighborhood: "Brooklyn", ...role }),
+          });
+          return { status: response.status, result: await response.json() };
+        };
+        expect((await submit({ kind: "job" })).status).toBe(400);
+        expect(await postings(ownerId)).toHaveLength(0);
+        const job = await submit({ kind: "job", seniority: 2 });
+        const gig = await submit({ hourlyRateUsd: 40 });
+        expect.soft(job).toMatchObject({ status: 201, result: { core: { data: { posting: { managerId: ownerId, seniority: 2 } } } } });
+        expect(gig).toMatchObject({ status: 201, result: { plan: { totalBudgetCents: 12000 }, core: { data: { gig: { ownerId, rateUnit: "hourly", rateMinCents: 4000, rateMaxCents: 4000 } } } } });
+        expect.soft(job).toMatchObject({ result: { core: { data: { posting: { must: [{ skill: "event_host", level: 2 }] } } } } });
+        expect.soft(gig).toMatchObject({ result: { core: { data: { gig: { skills: ["event_host"] } } } } });
+        const [first] = await postings(ownerId);
+        const finalSlot = await Promise.all([
+          submit({ kind: "job", seniority: 3, existingActiveOpsTasksInCity: 0 }),
+          submit({ existingActiveOpsTasksInCity: 0 }),
+        ]);
+        expect.soft(finalSlot.map(r => r.status).sort()).toEqual([201, 409]);
+        expect.soft(finalSlot.find(r => r.status === 409)?.result).toMatchObject({ blocked: true, reason: "ops_city_cap_reached", plan: { allowed: false } });
+        const refused = await sql`select ok, detail->>'phase' as phase from network.staff_audit
+          where app_id='peon' and target_id=${ownerId} and detail->>'reason'='ops_city_cap_reached'`;
+        expect.soft([...refused]).toEqual([{ ok: false, phase: "result" }]);
+        expect.soft((await submit({ city: "chicago", neighborhood: "Wicker Park" })).status).toBe(201);
+        expect.soft((await submit({ city: "chicago", neighborhood: "Brooklyn" })).status).toBe(400);
+        const admin = async (path: string, body: Record<string, unknown>) => s.fetch(new Request(`http://127.0.0.1/apps/peon${path}`, {
+          method: "POST", headers: { authorization: "Bearer adm-tok", "content-type": "application/json" }, body: JSON.stringify(body),
+        }));
+        expect((await admin("/postings", { managerId: ownerId, title: "Barista", seniority: 1, payMin: 35, payMax: 45, mode: "onsite", area: "Brooklyn" })).status).toBe(200);
+        expect((await admin("/postings", { managerId: ownerId, id: first.id, openings: 2 })).status).toBe(200);
+        expect.soft((await submit({})).status).toBe(409);
+        expect((await admin(`/postings/${first.id}/close`, { reason: "filled" })).status).toBe(200);
+        expect((await submit({})).status).toBe(201);
+        expect.soft((await submit({})).status).toBe(409);
+        expect((await admin("/postings", { managerId: ownerId, id: first.id })).status).toBe(409);
+        clock.advance(14 * DAY);
+        expect((await submit({})).status).toBe(201);
+        const markers = await sql`select privacy_scope from network.facets where app_id='peon' and member_id=${ownerId}
+          and 'peon:official_role_city:nyc'=any(tags)`;
+        expect(markers).toHaveLength(5);
+        expect(markers.every(row => row.privacy_scope === "agent_private")).toBe(true);
+        const leaks = await sql`select id from network.facets where app_id='peon' and member_id=${ownerId}
+          and 'peon:must:official_network_role:2'=any(tags)`;
+        expect(leaks).toHaveLength(0);
+        expect.soft((await submit({ hourlyRateUsd: 15 })).status).toBe(400);
+        expect.soft((await submit({ hourlyRateUsd: 130 })).status).toBe(400);
+        expect.soft((await submit({ shiftHours: 10 })).status).toBe(400);
+        expect.soft((await submit({ shiftHours: 1.5, hourlyRateUsd: 35.50 }))).toMatchObject({ status: 201, result: { plan: { totalBudgetCents: 5325 }, core: { data: { gig: { rateMinCents: 3550, rateMaxCents: 3550 } } } } });
+        const exchange = () => submit({ kind: "cohost_dinner", existingActiveOpsTasksInCity: 0 }, "exchange-task");
+        for (let i = 0; i < 3; i++) expect((await exchange()).status).toBe(201);
+        expect(await exchange()).toMatchObject({ status: 409, result: { blocked: true, reason: "ops_city_cap_reached", plan: { allowed: false } } });
+      } finally { await marketing.stop(); }
     } finally { await s.close(); }
   }, T);
 
@@ -308,14 +395,14 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       };
       const marketTags = async (postingId: string) => (await sql`select tags from network.facets where app_id='peon' and member_id=${id} and ${`peon:posting:${postingId}`} = any(tags)`)
         .flatMap(row => row.tags as string[]).filter(tag => tag.startsWith("peon:market:"));
-      await text(s, clock, manager, "We're hiring a line cook, 1 opening, $40k-$50k, onsite in Wicker Park");
+      await text(s, clock, manager, "We're hiring a line cook, level 2, 1 opening, $40k-$50k, onsite in Wicker Park");
       await text(s, clock, manager, "yes");
       const [job] = await postings(id);
       expect(await marketTags(job.id)).toEqual(["peon:market:chicago"]);
       const edited = await call("POST", "/postings", { id: job.id, managerId: id, payMax: 55 });
       expect(edited).toMatchObject({ status: 200, body: { posting: { payMax: 55, area: "wicker_park", city: "chicago" } } });
       expect(await marketTags(job.id)).toEqual(["peon:market:chicago"]);
-      const created = await call("POST", "/postings", { managerId: id, title: "server", openings: 1, payMin: 35, payMax: 40, mode: "onsite", area: "brickell" });
+      const created = await call("POST", "/postings", { managerId: id, title: "server", seniority: 1, openings: 1, payMin: 35, payMax: 40, mode: "onsite", area: "brickell" });
       expect(created).toMatchObject({ status: 200, body: { posting: { area: "brickell", city: "miami" } } });
       expect(await marketTags(created.body.posting.id)).toEqual(["peon:market:miami"]);
       const movedSf = await call("POST", "/postings", { id: job.id, managerId: id, area: "soma_yerba_buena" });
@@ -324,7 +411,7 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       const movedNyc = await call("POST", "/postings", { id: job.id, managerId: id, area: "flatiron_union_square" });
       expect(movedNyc).toMatchObject({ status: 200, body: { posting: { area: "flatiron_union_square", city: "nyc" } } });
       expect(await marketTags(job.id)).toEqual(["peon:market:nyc"]);
-      const hyphen = await call("POST", "/postings", { managerId: id, title: "host", openings: 1, payMin: 35, payMax: 40, mode: "onsite", area: "wicker-park" });
+      const hyphen = await call("POST", "/postings", { managerId: id, title: "host", seniority: 1, openings: 1, payMin: 35, payMax: 40, mode: "onsite", area: "wicker-park" });
       expect(hyphen).toMatchObject({ status: 200, body: { posting: { area: "wicker_park", city: "chicago" } } });
       expect(await marketTags(hyphen.body.posting.id)).toEqual(["peon:market:chicago"]);
     } finally { await s.close(); }
@@ -339,14 +426,14 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       await text(s, clock, manager, "peon");
       await text(s, clock, manager, "Nora, 38");
       const id = (await memberId(manager))!;
-      await text(s, clock, manager, "We're hiring 3 baristas, $30k-$35k, onsite in Queens");
+      await text(s, clock, manager, "We're hiring 3 baristas, level 1, $30k-$35k, onsite in Queens");
       expect(await last(id)).toMatch(/^Here's your job post: Baristas, 3 openings, \$30k-\$35k a year, onsite in Queens\./);
       await text(s, clock, manager, "yes");
       const [job] = await postings(id);
       expect(job).toMatchObject({ status: "active", objective: "Hire: baristas" });
       const tags = (await sql`select tags from network.facets where app_id='peon' and member_id=${id} and ${`peon:posting:${job.id}`} = any(tags)`).flatMap(row => row.tags as string[]);
       expect(tags).toContain("peon:openings:3");
-      await text(s, clock, manager, "We're hiring 60 cashiers, $30k-$35k, onsite in Queens");
+      await text(s, clock, manager, "We're hiring 60 cashiers, level 1, $30k-$35k, onsite in Queens");
       expect(await last(id)).toBe(POSTING_COPY.askOpenings);
       await text(s, clock, manager, "two");
       expect(await last(id)).toMatch(/^Here's your job post: Cashiers, 2 openings, \$30k-\$35k a year, onsite in Queens\./);
@@ -388,10 +475,16 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       const lineCook = "We're hiring a line cook, $40k-$50k, hybrid in mid-beach";
       expect(parsePosting(lineCook).seniority).toBeUndefined();
       await text(s, clock, manager, lineCook);
+      expect(await last(id)).toBe(POSTING_COPY.askLevel);
+      await text(s, clock, manager, "yes");
+      expect(await last(id)).toBe(POSTING_COPY.askLevel);
+      expect((await postings(id)).some(p => p.objective === "Hire: line cook")).toBe(false);
+      await text(s, clock, manager, "2");
+      expect(await last(id)).toMatch(/Line cook.*mid-level.*Reply yes/);
       await text(s, clock, manager, "yes");
       const cook = await roleTags("Hire: line cook");
       expect(cook).toContain("peon:area:mid_beach");
-      expect(level(cook)).toEqual(["peon:seniority:3"]);
+      expect(level(cook)).toEqual(["peon:seniority:2"]);
 
       await text(s, clock, manager, "We're hiring a mid-level designer, $80k-$90k, onsite in Mid-Wilshire");
       await text(s, clock, manager, "yes");
@@ -595,7 +688,7 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
 });
 
 describe("peon postings: bare hiring intake (Mini)", () => {
-  test("a bare hiring text with a title and pay range posts on yes while non-posts stay unhandled", async () => {
+  test("a bare hiring text with title, pay range and level posts on yes while non-posts stay unhandled", async () => {
     const saved: JobPosting[] = [];
     const w = new Mini([{ id: "mgr", name: "Morgan Lee", age: 30, area: "Greenpoint", interests: ["climbing"], skills: ["sql"] }], {
       plans: false, hooks: { postings: true }, onPosting: p => { saved.push(p); },
@@ -628,11 +721,18 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "Hiring a data analyst, $90k-$120k, remote. Questions? DM me",
     ]) {
       expect(isPostingCommand(valid), valid).toBe(true);
-      const step = readPostingText(valid, { postings: [], newId: "job-new", storedPosting: () => undefined });
-      expect(step?.ready, valid).toBe(true);
+      const ctx = { postings: [], newId: "job-new", storedPosting: () => undefined };
+      const step = readPostingText(valid, ctx);
+      if (valid.includes("senior")) expect(step?.ready, valid).toBe(true);
+      else {
+        expect(step?.text, valid).toBe(POSTING_COPY.askLevel);
+        expect(readPostingText("level 2", { ...ctx, draft: step?.draft })?.ready, valid).toBe(true);
+      }
     }
 
     await w.say("mgr", "Hiring a data analyst role, 2 openings, $90k-$120k, remote");
+    expect(lastOut()).toBe(POSTING_COPY.askLevel);
+    await w.say("mgr", "mid-level");
     expect(lastOut()).toMatch(/Reply yes to post it/);
     await w.say("mgr", "yes");
     expect(saved.at(-1)).toMatchObject({ title: "data analyst", openings: 2, payMin: 90, payMax: 120, mode: "remote", status: "active" });
@@ -689,12 +789,12 @@ describe("peon postings: bare hiring intake (Mini)", () => {
 
   test("change and edit update a job posting while non-job posts and idioms stay unhandled", () => {
     const stored: JobPosting = {
-      id: "job-1", managerId: "mgr", title: "data analyst", family: "data_analyst",
+      id: "job-1", managerId: "mgr", title: "data analyst", family: "data_analyst", seniority: 2,
       openings: 2, payMin: 90, payMax: 120, mode: "hybrid", area: "brooklyn",
       must: [{ skill: "sql", level: 2 }], nice: [], status: "active", createdAt: 1, updatedAt: 1,
     };
     const postDoc: JobPosting = {
-      id: "job-2", managerId: "mgr", title: "post-doc", family: "research",
+      id: "job-2", managerId: "mgr", title: "post-doc", family: "research", seniority: 2,
       openings: 1, payMin: 70, payMax: 80, mode: "onsite", area: "manhattan",
       must: [], nice: [], status: "active", createdAt: 1, updatedAt: 1,
     };

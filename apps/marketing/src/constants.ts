@@ -24,7 +24,7 @@ import {
   relayMinorAge,
   relayMinorEstimate,
 } from "../../../packages/core/src/policy.ts";
-import { parseOptOut } from "../../../packages/core/src/replies.ts";
+import { clauseRefusalStops, parseOptOut } from "../../../packages/core/src/replies.ts";
 import type { DesireLaneId } from "./desire-lanes.ts";
 import type {
   AgentAuthMode,
@@ -664,6 +664,8 @@ export type SocialObjectionKey =
   | "privacy_data"
   | "is_it_free"
   | "how_does_it_work"
+  | "link_declined"
+  | "different_app"
   | "ready_to_join";
 
 export interface SocialChannelGuidance {
@@ -761,8 +763,8 @@ function makeStandardPlaybook(input: {
   const brandName = BRAND_DISPLAY_NAMES[input.appId];
   const disclosureStatement =
     input.appId === "ntwrk"
-      ? `Yes — I am ${input.displayName}, an AI concierge representing ${brandName}.`
-      : `Yes — I am ${input.displayName}, an AI agent representing ${brandName} (part of The Network).`;
+      ? `I am ${input.displayName}, an AI concierge representing ${brandName}.`
+      : `I am ${input.displayName}, an AI agent representing ${brandName} (part of The Network).`;
   const ageGateScript =
     input.appId === "friends" || input.appId === "ntwrk"
       ? `Thanks for reaching out — our social outreach and events are strictly 18+ only, so I can't continue this thread or sign you up here.`
@@ -793,6 +795,8 @@ function makeStandardPlaybook(input: {
       privacy_data: `Your info stays private and is never sold or posted publicly — intros only happen after both sides opt in, and phone verification happens directly on the ${brandName} site, never in DMs. Reply STOP anytime.`,
       is_it_free: `${input.freeAnswer} Reply STOP anytime if you'd rather not hear more.`,
       how_does_it_work: `${input.whatItDoes} Both sides review and opt in before anyone meets in public. Want the link to check out ${brandName}?`,
+      link_declined: "Understood. I won't send a link.",
+      different_app: "That keyword is for a different service. Which one did you mean?",
       ready_to_join: handoffScript,
     },
     forbiddenTopics: input.forbiddenTopics,
@@ -941,8 +945,9 @@ const OBJECTION_PRIVACY_RE =
 const OBJECTION_FREE_RE =
   /\b(how\s+much|cost|price|pricing|pay|subscription|fee|is\s+(?:it|this|that)\s+free|for\s+free|free\s+to\s+join)\b/i;
 const OBJECTION_READY_RE =
-  /\b(send\s+(?:me\s+)?(?:the\s+)?link|link\??|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+in|i(?:'m|\s+am)\s+down|interested|count\s+me\s+in|comment(?:ing|ed)?\s+(?:SLOP|PEON|FRIENDS|NTWRK))\b/i;
-const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
+  /\b(send\s+(?:me\s+)?(?:the\s+)?link|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+in|i(?:'m|\s+am)\s+down|interested|count\s+me\s+in|comment(?:ing|ed)?\s+(?:SLOP|PEON|FRIENDS|NTWRK))\b/i;
+const CTA_KEYWORD_RE = /(?:^|\bcomment(?:ing|ed)?\s+|\bsend\s+(?:me\s+)?(?:the\s+)?)(SLOP|PEON|FRIENDS|NTWRK)(?:\s+link)?[!?.]*$/i;
+const LINK_DECLINED_RE = /\b(?:no|never|don't|do\s+not|not|without|don't\s+need|don't\s+want|don't\s+send)\b[^.!?]*\blinks?\b|\blinks?\s+(?:is\s+)?(?:not\s+(?:needed|wanted)|unnecessary)\b/i;
 const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
 
 const SOCIAL_REFUSAL_RE =
@@ -989,7 +994,7 @@ function isSocialRefusal(text: string): boolean {
   return false;
 }
 
-export function matchSocialObjection(inboundText: string): SocialObjectionKey | null {
+export function matchSocialObjection(inboundText: string, appId?: BrandAppId): SocialObjectionKey | null {
   const trimmed = inboundText.trim();
   if (!trimmed) return null;
 
@@ -1000,19 +1005,21 @@ export function matchSocialObjection(inboundText: string): SocialObjectionKey | 
   const optOut = parseOptOut(trimmed);
   if (
     optOut.match !== "none" ||
-    /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+contact|don't\s+message|stop\s+messaging|remove\s+me)\b/i.test(
-      trimmed,
-    ) ||
-    isSocialRefusal(trimmed)
+    clauseRefusalStops(trimmed, value =>
+      /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+contact|don't\s+message|stop\s+messaging|remove\s+me)\b/i.test(value) ||
+      isSocialRefusal(value))
   ) {
     return "opt_out_stop";
   }
 
+  if (LINK_DECLINED_RE.test(trimmed.replace(/’/g, "'"))) return "link_declined";
   if (OBJECTION_AI_RE.test(trimmed)) return "are_you_ai";
   if (OBJECTION_SPAM_RE.test(trimmed)) return "is_this_spam_or_scam";
   if (OBJECTION_PRIVACY_RE.test(trimmed)) return "privacy_data";
   if (OBJECTION_FREE_RE.test(trimmed)) return "is_it_free";
-  if (OBJECTION_READY_RE.test(trimmed) || STANDALONE_CTA_KEYWORD_RE.test(trimmed)) return "ready_to_join";
+  const keyword = CTA_KEYWORD_RE.exec(trimmed)?.[1]?.toLowerCase();
+  if (keyword && appId && keyword !== appId) return "different_app";
+  if (keyword || OBJECTION_READY_RE.test(trimmed)) return "ready_to_join";
   if (OBJECTION_HOW_RE.test(trimmed)) return "how_does_it_work";
   return null;
 }
@@ -1034,7 +1041,7 @@ export function renderSocialPlaybookReply(
   inboundText: string,
 ): SocialPlaybookReplyResult {
   const playbook = PERSONA_SOCIAL_PLAYBOOKS[personaId];
-  const objection = matchSocialObjection(inboundText);
+  const objection = matchSocialObjection(inboundText, playbook.appId);
   const reply =
     objection !== null
       ? playbook.objectionHandlers[objection]

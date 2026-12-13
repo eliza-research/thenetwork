@@ -4,6 +4,8 @@
 
 A member needs STOP to take effect on every app that shares the line.
 
+The turns here assume a stable phone owner. Before START enters this model, [the phone binding check](../accountPrivacy.md#a-leave-records-app-consent-before-cleanup) compares the signed receive time with the current verification. The [signed service test](../../packages/network/test/shared-agent.integration.test.ts) moves an opted-out account between numbers and exercises both sides of that boundary.
+
 ### Safety rules and reachability
 
 Check turn claims, STOP and START, consent ordering, and gateway projections. The model defines the checks in `safety`, the reachable states in `witness_*`, and the replay traces in `run` definitions.

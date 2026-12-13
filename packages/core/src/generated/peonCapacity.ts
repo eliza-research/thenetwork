@@ -34,21 +34,41 @@ export function interactionOccupies(disposition: string): boolean {
 
 /** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) @throws {never} */
 //@ pure
-export function bookedOccupies(hasMeeting: boolean, closed: boolean): boolean {
-  return hasMeeting && !closed;
+export function peonBookingPresent(stage: string, hasMeeting: boolean, acceptedAt: number, now: number): boolean {
+  return (stage === "scheduled" || stage === "done") && (hasMeeting || (acceptedAt >= 0 && acceptedAt <= now));
 }
 
 /** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) @throws {never} */
 //@ pure
-export function bookedNeedsSyntheticAcceptance(hasMeeting: boolean, closed: boolean, hasFeedback: boolean): boolean {
-  return bookedOccupies(hasMeeting, closed) && !hasFeedback;
-}
-
-/** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) @throws {never} */
-//@ pure
-export function lawFeedbackReplacesSyntheticAcceptance(hasMeeting: boolean, closed: boolean): boolean {
+export function lawAcceptedSeatNeedsNoMeeting(acceptedAt: number, now: number): boolean {
   //@ ensures \result === true
-  return !bookedNeedsSyntheticAcceptance(hasMeeting, closed, true);
+  return !(acceptedAt >= 0 && acceptedAt <= now) || peonBookingPresent("scheduled", false, acceptedAt, now);
+}
+
+/** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) @throws {never} */
+//@ pure
+export function lawNoBookingFromPendingReview(hasMeeting: boolean, acceptedAt: number, now: number): boolean {
+  //@ ensures \result === true
+  return !peonBookingPresent("review", hasMeeting, acceptedAt, now);
+}
+
+/** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) @throws {never} */
+//@ pure
+export function bookedOccupies(hasBooking: boolean, closed: boolean): boolean {
+  return hasBooking && !closed;
+}
+
+/** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) @throws {never} */
+//@ pure
+export function bookedNeedsSyntheticAcceptance(hasBooking: boolean, closed: boolean, hasFeedback: boolean): boolean {
+  return bookedOccupies(hasBooking, closed) && !hasFeedback;
+}
+
+/** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) @throws {never} */
+//@ pure
+export function lawFeedbackReplacesSyntheticAcceptance(hasBooking: boolean, closed: boolean): boolean {
+  //@ ensures \result === true
+  return !bookedNeedsSyntheticAcceptance(hasBooking, closed, true);
 }
 
 /** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) @throws {never} */

@@ -88,6 +88,12 @@ pnpm exec vitest run --project integration apps/marketing/test/marketing.integra
 
 By default, all Tier 3 and Tier 4 paid adapters run in **safe dry-run mode** (`billingArmed = false`, `MARKETING_LIVE_BILLING=0`, `MARKETING_LIVE_SEND=0`, `MARKETING_LIVE_DEVICE=0`, `MARKETING_SLOP_CASH_ENABLED=0`). No external email, paid API call, print order, phone action, or payout executes until credentials are set and billing is explicitly armed.
 
+In Field & Trust, select the task and enter the evidence for the current worker. A completed shift or verified signup is required. The console sends `authorizePayout: false` on proof submission. Use Pay on a verified task to request a payment. A rejection ends review of that submission. Submit corrected evidence as a new proof. A later review cannot supply a missing shift. Older submissions without recorded shift completion or verified signups need new evidence before a new payment.
+
+The authenticated API also supports automatic payment on proof submission. Set `authorizePayout: false` for review only. Both payment paths enforce the same worker, evidence, anti-fraud, spend and settlement requirements. Use the task payment action for tasks. The manual budget endpoint cannot post a task payment.
+
+The operator may reject open bonus claims. Rechecking a vesting claim uses the original creation time and terms. Rechecking a hold caused only by a missing W-9 requires recorded worker verification. The W-9 endpoint requires an explicit boolean `verified` field. A previous rejection, other quarantine, missing verification or active hold prevents approval.
+
 Live proof payouts also require a trusted, versioned worker destination and a transport that verifies settlement against the task's stored terms. The production entry point has neither binding. The authenticated proof route can approve evidence while leaving the payout blocked. Tests supply synthetic bindings and a transport with no external requests.
 
 The dashboard and CLI report proof payouts as blocked when provider credentials are configured and live billing is on. Provider configuration fields report credentials only.

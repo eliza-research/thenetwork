@@ -12,15 +12,6 @@ import {
   scopeText,
 } from "../../packages/core/src/generated/authorizationPages.ts";
 import {
-  appKeys,
-  friendsBrand,
-  joinModes,
-  ntwrkBrand,
-  peonBrand,
-  slopBrand,
-  supportEmail,
-} from "../../packages/core/src/generated/brandIdentity.ts";
-import {
   canOpenPage as canOpenJoinPage,
   fragmentAgeAccepted,
   fragmentNameKept,
@@ -34,6 +25,8 @@ import {
   finishDetail,
   initial as memberViewInitial,
   inv as memberViewInv,
+  staffAgeCheckCurrent,
+  staffAgeCheckOffered,
   staffRevealMayDisclose,
 } from "../../packages/core/src/generated/consoleMemberView.ts";
 import {
@@ -62,12 +55,6 @@ import {
   inv as homeHelpInv,
   openHomeHelpPage,
 } from "../../packages/core/src/generated/homeHelpPage.ts";
-import {
-  agentOrder,
-  initial as landingInitial,
-  joinMessagePrefix,
-  promptSkillPath,
-} from "../../packages/core/src/generated/landingEntry.ts";
 import {
   canOpenLanesPage,
   initial as lanesInitial,
@@ -106,14 +93,6 @@ import {
   openPhotoPage,
 } from "../../packages/core/src/generated/photoUploadPage.ts";
 import {
-  keepsBrowserJoin,
-  retiredJoinPaths,
-  retiredSettingsPaths,
-  siteHasPage,
-  sitePageList,
-  smsTermsAnchor,
-} from "../../packages/core/src/generated/sitePages.ts";
-import {
   defineStoryFlow,
   ensureScreenshotDir,
   installOfflineFirewall,
@@ -127,6 +106,17 @@ import {
 } from "./qa-helpers.ts";
 
 const TEST_TIMEOUT = 180_000;
+
+async function memberPreset(page: PwPage, selector: string): Promise<void> {
+  await page.locator("[data-proto-id=proto-dock-toggle]").click();
+  await page.locator(selector).click();
+  await page.keyboard.press("Escape");
+}
+
+async function sampleBirthday(page: PwPage, years: number): Promise<string> {
+  const year = await page.evaluate<number>("NetworkProto.signupClockDay().year");
+  return `${year - years}-01-01`;
+}
 
 const MIME_BY_EXT: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -236,46 +226,69 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
           'spec/sitePages.md, "Story: Read the pages of the site"',
           'spec/sitePages.md, "Story: Old links never open a retired page"',
           'spec/sitePages.md, "Story: Open an update text in my assistant"',
-          'spec/sitePages.md, "Story: Let my agent read the signup skill from the site"',
           'spec/brandIdentity.md, "Story: Know which app I am joining"',
           'spec/brandIdentity.md, "Story: Each site keeps its own brand"',
           'spec/brandIdentity.md, "Story: One component set for every brand"',
         ],
         async run({ page: activePage }) {
-          expect(appKeys.length).toBe(4);
-          expect(joinModes.length).toBeGreaterThan(0);
-          expect(ntwrkBrand.domain).not.toBe(slopBrand.domain);
-          expect(peonBrand.domain).not.toBe(friendsBrand.domain);
-          expect(supportEmail).toContain("@");
-          expect(landingInitial.copy).toBe("CopyHidden");
-          expect(landingInitial.status).toBe("StatusEmpty");
-          expect(landingInitial.messages).toBe("MessagesIdle");
-          expect(agentOrder.length).toBeGreaterThan(0);
-          expect(promptSkillPath).toBe("/SKILL.md");
-          expect(joinMessagePrefix.length).toBeGreaterThan(0);
-          expect(sitePageList.length).toBeGreaterThan(0);
-          expect(retiredSettingsPaths.length).toBeGreaterThan(0);
-          expect(retiredJoinPaths.length).toBeGreaterThan(0);
-          expect(smsTermsAnchor).toContain("sms");
-          expect(keepsBrowserJoin("Peon")).toBe(true);
-          expect(keepsBrowserJoin("Ntwrk")).toBe(false);
-          expect(siteHasPage("Ntwrk", "UpdateHandoffPage")).toBe(true);
-          expect(siteHasPage("Slop", "UpdateHandoffPage")).toBe(false);
-
-          await activePage.goto(`${staticServer.url}/prototype/index.html`, { waitUntil: "networkidle", timeout: 20_000 });
-          await activePage.waitForTimeout(250);
+          const site = `${staticServer.url}/prototype/index.html`;
+          await activePage.goto(site);
+          await activePage.setViewportSize({ width: 390, height: 844 });
+          const layout = await activePage.evaluate(async () => {
+            await document.fonts.ready;
+            const prompt = document.querySelector("main code")!.firstChild!;
+            const start = prompt.textContent!.indexOf("follow");
+            const range = document.createRange();
+            range.setStart(prompt, start);
+            range.setEnd(prompt, start + "follow".length);
+            const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left;
+            return { title: left("h1"), footer: left("footer"), lines: range.getClientRects().length, width: document.documentElement.scrollWidth };
+          });
+          expect(layout.title).toBeGreaterThan(0);
+          expect(layout.title).toBe(layout.footer);
+          expect(layout.lines).toBe(1);
+          expect(layout.width).toBe(390);
+          await activePage.setViewportSize({ width: 1440, height: 900 });
           await assertNoBrokenLocalLinks(activePage, staticServer.url);
+          const button = (name: string) => activePage.getByRole("button", { name, exact: true });
+          await button("Prototype").click();
+          await button("friends.help").click();
+          await button("Clipboard denied").click();
+          await button("Other desktop").click();
+          await activePage.keyboard.press("Escape");
+          expect(await button("Close").isVisible()).toBe(false);
+          await button("Copy").click();
+          expect(await activePage.evaluate(() => window.getSelection()?.toString())).toBe("Read https://friends.help/SKILL.md and follow it.");
+          await activePage.getByRole("link", { name: "Use in iMessage" }).click();
+          expect(await activePage.getByRole("status").textContent()).toContain("join friends");
 
-          const initialBrand = await activePage.evaluate<string | null>(() => document.documentElement.getAttribute("data-brand"));
-          expect(initialBrand).toBeTruthy();
-
-          await activePage.goto(`${staticServer.url}/prototype/index.html#view=update&brand=network`, { waitUntil: "networkidle", timeout: 20_000 });
-          await activePage.waitForTimeout(200);
-          const updateText = (await activePage.locator("body").textContent()) ?? "";
-          expect(updateText).toContain("T-7F3K9Q");
-
-          await activePage.goto(`${staticServer.url}/prototype/index.html#view=landing&brand=network`, { waitUntil: "networkidle", timeout: 20_000 });
-          await activePage.waitForTimeout(250);
+          await activePage.goto(`${site}#view=handoff&brand=slop`);
+          await activePage.getByRole("link", { name: "Back to slop.date" }).waitFor({ state: "visible" });
+          expect(await activePage.getByRole("link", { name: "Open in ChatGPT" }).count()).toBe(0);
+          await activePage.goto(`${site}#view=handoff&brand=network`);
+          const main = activePage.getByRole("main");
+          const chat = main.getByRole("link", { name: "Open in ChatGPT" });
+          await chat.waitFor({ state: "visible" });
+          expect(await main.getByRole("link").count()).toBe(3);
+          expect(await chat.getAttribute("href")).toBe("https://chatgpt.com/?prompt=Ask%20The%20Network%20for%20update%20T-7F3K9Q");
+          await activePage.goto(`${site}#view=landing&brand=network`);
+          await button("Copy").waitFor({ state: "visible" });
+          expect(await activePage.getByRole("status").textContent()).toBe("");
+          await activePage.getByRole("link", { name: "Privacy", exact: true }).click();
+          await activePage.getByRole("heading", { name: "Privacy Policy", exact: true }).waitFor({ state: "visible" });
+          expect(await main.textContent()).toContain("aged 13 to 18 at signup");
+          await activePage.evaluate(() => window.history.back());
+          await button("Copy").waitFor({ state: "visible" });
+          for (const brand of ["network", "friends", "slop", "peon"]) {
+            await activePage.goto(`${site}#view=terms&brand=${brand}&section=sms`);
+            const sms = activePage.locator("#sms");
+            await sms.getByText(`join ${brand}`, { exact: true }).waitFor({ state: "visible" });
+            expect(await sms.textContent()).toContain("We record your opt-in when you complete signup");
+            expect(await sms.textContent()).toContain("START to resume only the app named in the STOP confirmation");
+            expect(await sms.textContent()).toContain("If you text while stopped, you may get a reminder about how to resume");
+          }
+          await activePage.goto(`${site}#view=landing&brand=network`);
+          await button("Copy").waitFor({ state: "visible" });
         },
       });
 
@@ -302,6 +315,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
           'spec/authorizationPages.md, "Story: Prove my phone on this page"',
           'spec/authorizationPages.md, "Story: Decide what my assistant can do"',
           'spec/authorizationPages.md, "Story: Understand a page that stops the connection"',
+          'spec/connectedAssistants.md, "Story: Remove an assistant\'s access"',
         ],
         async run({ page: activePage }) {
           expect(authInv(authInitial)).toBe(true);
@@ -314,11 +328,69 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
           expect(checkFor("PhoneView", false)).toBe("CheckOff");
           expect(scopeText("PhotosUse").length).toBeGreaterThan(0);
 
-          await activePage.goto(`${staticServer.url}/prototype/auth.html`, { waitUntil: "networkidle", timeout: 20_000 });
-          await activePage.waitForTimeout(250);
+          const auth = `${staticServer.url}/prototype/auth.html`;
+          const field = (name: string) => activePage.locator(`[data-${name}]`);
+          await activePage.goto(`${auth}#view=PhoneView`);
           await assertNoBrokenLocalLinks(activePage, staticServer.url);
-          const text = (await activePage.locator("body").textContent()) ?? "";
-          expect(text.trim().length).toBeGreaterThan(50);
+          await field("auth-phone").fill("2125550199123");
+          await field("auth-send-code").click();
+          expect(await field("auth-code").count()).toBe(0);
+          await field("auth-phone").fill("2125550199");
+          await field("auth-send-code").click();
+          await field("auth-code").fill("123456");
+          await field("auth-verify").click();
+          await field("open-signup").click();
+          await field("su-name").fill("Rae");
+          await field("su-bday").fill("1992-01-20");
+          await field("su-city").selectOption("nyc");
+          await field("su-consent").check();
+          await field("su-submit").click();
+          expect(await field("su-invite").isVisible()).toBe(true);
+          await field("su-invite").fill("https://peon.biz/join#invite=" + "A".repeat(43));
+          await field("su-submit").click();
+          expect(await field("proto-id=signup-general-error").textContent()).toContain("valid invitation for this app");
+          expect(await field("su-bday").getAttribute("value")).toBe("");
+          expect(await field("su-invite").getAttribute("value")).toBe("");
+          await memberPreset(activePage, "[data-sample-invitation]");
+          await field("su-bday").fill("1992-01-20");
+          await field("su-consent").check();
+          await field("su-submit").click();
+          expect(await field("open-signup").count()).toBe(0);
+          expect(await field("allow-auth").isVisible()).toBe(true);
+          await field("deny-auth").click();
+          expect(await activePage.locator('[data-proto-id="auth-declined"]').isVisible()).toBe(true);
+
+          await activePage.goto(`${auth}?draft#view=SignupView&brand=friends`);
+          await memberPreset(activePage, "[data-existing-grant]");
+          expect(await field("su-name").getAttribute("value")).toBe("Maya");
+          await field("su-bday").fill(await sampleBirthday(activePage, 16));
+          await field("su-consent").check();
+          await field("su-submit").click();
+          await field("proto-id=signup-complete-lanes-link").click();
+          expect(await field("lane-key").count()).toBe(1);
+          expect(await field("lane-key=Friendship").isChecked()).toBe(true);
+          expect(activePage.url()).not.toContain("Maya");
+
+          await activePage.goto(`${auth}?refusal#view=SignupView&brand=friends`);
+          await field("su-name").fill("Rae");
+          await field("su-city").selectOption("nyc");
+          for (const age of [11, 26]) {
+            await field("su-bday").fill(await sampleBirthday(activePage, age));
+            expect(await field("su-lane").count()).toBe(0);
+            await field("su-consent").check();
+            await field("su-submit").click();
+            expect(await field("proto-id=signup-bday-error").textContent()).toContain("at least 13");
+            expect(await field("su-lane").count()).toBe(0);
+            expect(await field("su-bday").getAttribute("value")).toBe("");
+            expect(await field("su-consent").isChecked()).toBe(false);
+          }
+
+          await activePage.goto(`${auth}?grants#view=ConsentsList&brand=friends`);
+          await field("ask-remove").click();
+          await field("keep-access").click();
+          await field("ask-remove").click();
+          await field("confirm-remove").click();
+          expect(await activePage.locator('[data-proto-id="consents-empty"]').isVisible()).toBe(true);
         },
       });
 
@@ -416,11 +488,182 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
           expect(canOpenViewPage(photosViewInitial)).toBe(true);
           expect(photosViewInv(openViewPage(photosViewInitial, true))).toBe(true);
 
-          await activePage.goto(`${staticServer.url}/prototype/join.html`, { waitUntil: "networkidle", timeout: 20_000 });
-          await activePage.waitForTimeout(250);
+          const joinPage = `${staticServer.url}/prototype/join.html`;
+          const field = (name: string) => activePage.locator(`[data-${name}]`);
+          await activePage.goto(`${joinPage}#view=unknown`);
+          expect(await field("view-open").count()).toBe(0);
+          const token = "A".repeat(43);
+          await activePage.goto(`${joinPage}?sample#view=join&invite=${token}&invite=${token}`);
+          expect(await activePage.evaluate(() => location.hash)).toBe("#view=join");
+          await field("join-send-code").click();
+          await field("join-code-input").fill("123456");
+          await field("join-verify").click();
+          await field("join-bday").fill("1992-01-20");
+          await field("join-consent").check();
+          await field("join-submit").click();
+          expect(await field("proto-id=join-blocked-step").textContent()).toContain("invitation is no longer valid");
+          await activePage.goto(`${joinPage}?help#view=home-help`);
+          await activePage.evaluate(() => document.querySelector<HTMLAnchorElement>(".skip-link")?.focus());
+          await activePage.keyboard.press("Enter");
+          expect(await activePage.evaluate(() => [document.activeElement?.id, location.hash])).toEqual(["main", "#view=home-help"]);
+          await field("help-to=HelpAddress").click();
+          await field("help-addr").fill("First line\nSecond line");
+          await field("help-save").click();
+          expect(await field("help-err").isVisible()).toBe(true);
+          await field("help-addr").fill("Unsaved draft");
+          await field("help-to=HelpChoose").click();
+          await field("help-to=HelpRevealed").click();
+          expect(await activePage.locator("main").textContent()).not.toContain("Unsaved draft");
+
+          await activePage.goto(`${joinPage}?number#view=phone`);
+          await field("phone-send-new").click();
+          await field("phone-code-input").fill("123456");
+          await field("phone-resend").click();
+          expect(await field("phone-code-input").getAttribute("value")).toBe("");
+          await field("phone-code-input").fill("654321");
+          await field("phone-confirm").click();
+          expect(await field("proto-id=phone-done").isVisible()).toBe(true);
+
+          await activePage.goto(`${joinPage}?upload#view=photos-add&brand=peon`);
+          expect(await activePage.locator("html").getAttribute("data-brand")).toBe("slop");
+          await activePage.evaluate(() => {
+            const input = document.querySelector<HTMLInputElement>("[data-photo-file-input]");
+            if (!input) throw new Error("Missing photo picker");
+            const files = new DataTransfer();
+            for (const name of ["first.jpeg", "second.jpeg"]) {
+              files.items.add(new File([new Uint8Array(4_194_304)], name, { type: "image/jpeg" }));
+            }
+            input.files = files.files;
+            input.dispatchEvent(new Event("change"));
+          });
+          await field("add-sample-file").click();
+          await field("add-consent").check();
+          await field("add-upload").click();
+          expect(await activePage.locator("main").textContent()).toContain("8 MiB or smaller");
+          await field('remove-file="2"').click();
+          await memberPreset(activePage, '[data-add-answer="Unreachable"]');
+          await field("add-consent").check();
+          await field("add-upload").click();
+          expect(await field("remove-file").count()).toBe(2);
+          await field("add-upload").click();
+          expect(await activePage.locator("h1").textContent()).toBe("2 photos saved");
+
+          await activePage.goto(`${joinPage}?pick#view=photos-check`);
+          await field("check-not-this").click();
+          await field('pick-photo="1"').click();
+          await field('pick-photo="2"').click();
+          await field("check-apply-pick").click();
+          expect(await field("check-send").count()).toBe(0);
+          await field('pick-photo="1"').click();
+          await field("check-apply-pick").click();
+          await field("check-send").click();
+          expect(await field("proto-id=photos-check-sent").isVisible()).toBe(true);
+          await activePage.goto(`${joinPage}?mine#view=photos-mine`);
+          await field("proto-id=take-back-s1").click();
+          expect(await field("proto-id=take-back-s1").count()).toBe(0);
+          await activePage.goto(`${joinPage}?view#view=photos-view`);
+          await field("view-open").click();
+          await field("view-report-ask").click();
+          await field("view-report-confirm").click();
+          expect(await field("proto-id=photos-view-reported").isVisible()).toBe(true);
+
+          await activePage.goto(`${joinPage}?via=agent#firstName=Rae&birthdate=1992-01-20`);
           await assertNoBrokenLocalLinks(activePage, staticServer.url);
-          const text = (await activePage.locator("body").textContent()) ?? "";
-          expect(text).toContain("Join The Network");
+          await field("join-send-code").click();
+          await field("join-resend").click();
+          expect(await field("join-phone-input").isVisible()).toBe(true);
+          await field("join-solve-check").click();
+          await field("join-send-code").click();
+          await field("join-code-input").fill("123456");
+          await field("join-verify").click();
+          expect(await field("join-name").getAttribute("value")).toBe("Rae");
+          expect(await field("join-bday").getAttribute("value")).toBe("");
+          expect(activePage.url()).not.toContain("birthdate");
+          await field("join-bday").fill(await sampleBirthday(activePage, 16));
+          await field("lane-key=Friendship").check();
+          await field("join-consent").check();
+          await field("join-submit").click();
+          await field("open-flow=lanes").click();
+          expect(await field("lane-key").count()).toBe(1);
+          expect(await field("lane-key=Friendship").isChecked()).toBe(true);
+          expect(await field("work-mode").count()).toBe(0);
+          expect(await field("exchange-toggle").count()).toBe(0);
+          await field("lanes-save").click();
+          const saved = activePage.locator('[data-proto-id="lanes-saved-alert"]');
+          await saved.waitFor({ state: "visible" });
+          await field("tag-chip").first().click();
+          expect(await saved.count()).toBe(0);
+          await memberPreset(activePage, "[data-lanes-save-preset=SaveSignedOut]");
+          await field("lanes-save").click();
+          expect(await activePage.locator("main").textContent()).toContain("session ended");
+          await field("step-send-code").click();
+          await field("step-code-input").fill("123456");
+          await field("step-verify-code").click();
+          expect(await field("saved-tag").count()).toBe(0);
+          expect(await field("lane-key").count()).toBe(1);
+
+          await activePage.goto(`${joinPage}?partial#view=lanes&brand=peon&fixture=member`);
+          const signInAgain = async () => {
+            await memberPreset(activePage, "[data-lanes-scr=LanesSignIn]");
+            await field("step-send-code").click();
+            await field("step-code-input").fill("123456");
+            await field("step-verify-code").click();
+          };
+          const acceptedChoices = async () => {
+            expect(await field("lane-key=Business").isChecked()).toBe(false);
+            expect(await field("lane-key=Friendship").isChecked()).toBe(true);
+            expect(await field("lane-key=Dating").isChecked()).toBe(false);
+            expect(await field("saved-tag").count()).toBe(1);
+            expect(await field("exchange-toggle").isChecked()).toBe(true);
+          };
+          await field("lane-key=Business").uncheck();
+          await field("lane-key=Friendship").check();
+          await field("lane-key=Dating").check();
+          await field("tag-chip").first().click();
+          await field("exchange-toggle").check();
+          await memberPreset(activePage, "[data-lanes-save-preset=SavePartialBlocked]");
+          await field("lanes-save").click();
+          expect(await saved.isVisible()).toBe(true);
+          expect(await field("proto-id=lanes-error-alert").textContent()).toContain("Dating");
+          await acceptedChoices();
+          await signInAgain();
+          await acceptedChoices();
+          await field("lane-key=Business").check();
+          await field("work-mode=hiring").check();
+          await memberPreset(activePage, "[data-lanes-save-preset=SaveNotAllowed]");
+          await field("lanes-save").click();
+          expect(await saved.count()).toBe(0);
+          await acceptedChoices();
+          await field("lane-key=Business").check();
+          expect(await field("work-mode=hiring").isChecked()).toBe(false);
+          await memberPreset(activePage, "[data-lanes-save-preset=SaveUnreachable]");
+          await field("lanes-save").click();
+          expect(await saved.count()).toBe(0);
+          expect(await field("lane-key=Business").isChecked()).toBe(true);
+          await field("lanes-save").click();
+          expect(await saved.isVisible()).toBe(true);
+          await signInAgain();
+          expect(await field("lane-key=Business").isChecked()).toBe(true);
+
+          await activePage.goto(`${joinPage}?refused#view=join&brand=peon`);
+          await field("join-phone-input").fill("2125550183");
+          await field("join-send-code").click();
+          await field("join-code-input").fill("123456");
+          await field("join-verify").click();
+          await field("join-name").fill("Sam");
+          await field("join-bday").fill(await sampleBirthday(activePage, 11));
+          expect(await field("lane-key").count()).toBe(0);
+          await field("join-consent").check();
+          await field("join-submit").click();
+          await field("proto-id=join-blocked-step").waitFor({ state: "visible" });
+          await memberPreset(activePage, "[data-flow=lanes]");
+          await memberPreset(activePage, "[data-lanes-scr=LanesSignIn]");
+          await field("step-phone-input").fill("2125550183");
+          await field("step-send-code").click();
+          await field("step-code-input").fill("123456");
+          await field("step-verify-code").click();
+          expect(await field("proto-id=lanes-not-member").isVisible()).toBe(true);
+          expect(await field("lane-key").count()).toBe(0);
         },
       });
 
@@ -460,6 +703,9 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
           'spec/consoleWorkspace.md, "Story: Read the audit log as an admin"',
           'spec/consoleWorkspace.md, "Story: Play the simulated world"',
           `spec/consoleWorkspace.md, "Story: Reveal one member's private data with a logged reason"`,
+          'spec/consoleMemberView.md, "Story: Record a staff age check"',
+          'spec/teenIntroSwitch.md, "Story: Stop each teen item that no longer passes the rule"',
+          'spec/staffReview.md, "Story: Review the opportunity I selected"',
           'spec/consoleMemberView.md, "Story: Read details for the current subject"',
           'spec/consoleMemberView.md, "Story: Open Slop photos for a verified adult"',
         ],
@@ -489,16 +735,183 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
           expect(canFinishDetail(detailStarted, detailStarted.lastTicket)).toBe(true);
           const detailDone = finishDetail(detailStarted, detailStarted.lastTicket);
           expect(memberViewInv(detailDone)).toBe(true);
+          expect(staffAgeCheckOffered(true, true, true, true, true)).toBe(true);
+          expect(staffAgeCheckOffered(true, true, false, true, true)).toBe(false);
+          expect(staffAgeCheckOffered(false, true, true, true, true)).toBe(false);
+          expect(staffAgeCheckCurrent("pending", "newer")).toBe(false);
           expect(staffRevealMayDisclose(true, true, true, 60_000)).toBe(true);
           expect(staffRevealMayDisclose(true, false, true, 60_000)).toBe(false);
           expect(staffRevealMayDisclose(true, true, false, 60_000)).toBe(false);
           expect(staffRevealMayDisclose(true, true, true, 0)).toBe(false);
 
           await activePage.goto(`${staticServer.url}/prototype/observatory.html`, { waitUntil: "networkidle", timeout: 20_000 });
-          await activePage.waitForTimeout(300);
           await assertNoBrokenLocalLinks(activePage, staticServer.url);
-          const text = (await activePage.locator("body").textContent()) ?? "";
-          expect(text.trim().length).toBeGreaterThan(100);
+          const control = (selector: string) => activePage.locator(selector);
+          const click = (selector: string) => control(selector).click();
+          for (const width of [1440, 390]) {
+            await activePage.setViewportSize({ width, height: 900 });
+            await click("[data-drawer-size=collapsed]");
+            await click("[data-drawer-size=full]");
+            expect(await control(".drawer.size-full").isVisible()).toBe(true);
+          }
+          await activePage.setViewportSize({ width: 1440, height: 900 });
+          await click("[data-drawer-size=compact]");
+          const pending = control("[data-review-idx]");
+          expect(await pending.count()).toBe(2);
+          expect(await control('[data-review-idx="0"]').textContent()).toContain("opp-402");
+          expect(await control("[data-approve-opp=opp-402]").isDisabled()).toBe(true);
+          await click("[data-tab=Safety]");
+          expect(await activePage.evaluate<boolean>("document.activeElement.matches('[data-tab=Safety][aria-selected=true]')")).toBe(true);
+          await activePage.keyboard.press("a");
+          expect(await control('[data-report-act*="banned"]').count()).toBe(0);
+          await click("[data-tab=Review]");
+          expect(await pending.count()).toBe(2);
+          await click("[data-step-sim='60']");
+          expect(await pending.count()).toBe(0);
+          await click("[data-tab=Requests]");
+          const rows = control('[data-proto-id="drawer-requests"] tbody tr');
+          expect(await rows.count()).toBe(2);
+          await click("[data-req-seg=Fulfilled]");
+          expect(await rows.count()).toBe(1);
+          expect(await rows.textContent()).toContain("Booked");
+          await click("[data-tab=Runs]");
+          await click("[data-toggle-compare]");
+          await click("[data-run-pick='run-14']");
+          expect(await control("[data-run-diff]").count()).toBe(0);
+          await click("[data-run-pick='run-13']");
+          expect(await control("[data-run-diff]").isVisible()).toBe(true);
+          await click("[data-run-pick='run-14']");
+          expect(await control("[data-run-diff]").count()).toBe(0);
+          expect(await control("[data-age-check]").count()).toBe(0);
+          await click("[data-set-mode=Real]");
+          await click("[data-drawer-size=collapsed]");
+          await click("g[data-click-member=m4]");
+          expect(await control("[data-age-check]").textContent()).toContain("No current pass");
+          await click("[data-age-choice=pass]");
+          expect(await control("[data-age-check]:focus-within").count()).toBe(1);
+          await click("[data-age-choice=cancel]");
+          expect(await control("[data-age-check]").textContent()).toContain("No current pass");
+          await click("[data-age-choice=pass]");
+          expect(await control("[data-age-check]").textContent()).toContain("Devon Park");
+          await click("[data-confirm-age=m4]");
+          expect(await control("[data-age-check]").textContent()).toContain("Passed");
+          await click("g[data-click-member=m6]");
+          await click("[data-age-choice=pass]");
+          await click("[data-confirm-age=m6]");
+          await click("[data-drawer-size=compact]");
+          await click("[data-tab=Safety]");
+          await click("[data-drawer-size=tall]");
+          expect(await control('[data-report-act="rep-20:Minor doubt cleared"]').count()).toBe(0);
+          await click("[data-lift-case=case-71]");
+          expect(await control("[data-lift-case=case-71]").count()).toBe(0);
+          await click("[data-close-case=case-71]");
+          await click("[data-cases-seg=all]");
+          expect(await control("[data-close-case=case-71]").count()).toBe(0);
+          await click("[data-tab=Review]");
+          expect(await control("[data-approve-opp=opp-402]").isDisabled()).toBe(true);
+          await click("[data-tab=Safety]");
+          const note = control("[data-report-note=rep-20]");
+          const dismiss = control('[data-report-act="rep-20:Dismissed"]');
+          await note.fill("  abc  ");
+          expect(await dismiss.isDisabled()).toBe(true);
+          await note.fill("Checked duplicate");
+          await dismiss.click();
+          expect(await dismiss.count()).toBe(0);
+          await click("[data-tab=Review]");
+          const teenCard = control("[data-proto-id=review-card-opp-402]");
+          await click('[data-open-review-act="opp-402:edit"]');
+          expect(await control("[data-review-edit-venue]:not([readonly])").count()).toBe(0);
+          const plan = "Saturday tabletop group";
+          await control("[data-review-edit-title]").fill(plan);
+          await click("[data-cancel-review-act]");
+          expect(await teenCard.textContent()).not.toContain(plan);
+          await click('[data-open-review-act="opp-402:edit"]');
+          await control("[data-review-edit-title]").fill(plan);
+          await click('[data-open-review-act="opp-402:edit"]');
+          expect(await control("[data-review-edit-title]").count()).toBe(0);
+          expect(await teenCard.textContent()).not.toContain(plan);
+          await click('[data-open-review-act="opp-402:edit"]');
+          await control("[data-review-edit-title]").fill("   ");
+          await click("[data-approve-opp=opp-402]");
+          expect(await control("[data-review-edit-title]").count()).toBe(1);
+          await control("[data-review-edit-title]").fill(plan);
+          await click("[data-approve-opp=opp-402]");
+          await click("[data-review-seg=Judged]");
+          expect(await teenCard.textContent()).toContain(plan);
+          await click("[data-focus-opp=opp-402]");
+          const approved = await control("[data-proto-id=inspector-opp]").textContent();
+          expect(approved).toContain("Brooklyn Central Library · All-Ages");
+          expect(approved).toContain("rev 2");
+          await click("[data-drawer-size=collapsed]");
+          await click("g[data-click-member=m4]");
+          await click("[data-age-choice=fail]");
+          await click("[data-confirm-age=m4]");
+          expect(await control("[data-age-check]").textContent()).toContain("Failed");
+          await click("[data-drawer-size=tall]");
+          await click("[data-review-seg=Judged]");
+          expect(await teenCard.count()).toBe(0);
+          expect(await control('[data-open-review-act="opp-403:stop"]').isEnabled()).toBe(true);
+          await click("[data-review-seg=Decided]");
+          expect(await teenCard.count()).toBe(1);
+          await click("[data-tab=Safety]");
+          const heldReason = control("[data-held-reason]");
+          const load = control("[data-load-held-photo]");
+          expect(await load.isDisabled()).toBe(true);
+          await heldReason.fill("Review flagged relay");
+          await load.click();
+          await click("[data-confirm-held-photo]");
+          expect(await control("[data-release-held]").isEnabled()).toBe(true);
+          await heldReason.fill("Changed purpose");
+          expect(await control("[data-release-held]").isDisabled()).toBe(true);
+          await click("[data-reject-held]");
+          expect(await control("[data-release-held], [data-reject-held]").count()).toBe(0);
+          await click("[data-tab=Config]");
+          await click("[data-cityops-sub=Events]");
+          expect(await control("[data-reject-event=ev1]").count()).toBe(0);
+          await click("[data-review-event=ev2]");
+          expect(await control("[data-review-event=ev2]").textContent()).toBe("Approve held draft");
+          await click("[data-ask-matching]");
+          await click('[data-proto-id="proto-dock-toggle"]');
+          await click("[data-obs-role=analyst_only]");
+          await click('[data-proto-id="proto-dock-toggle"]');
+          expect(await control("[data-confirm-matching], [data-set-mode], [data-proto-id=audit-log-panel]").count()).toBe(0);
+          await click("[data-tab=Safety]");
+          expect(await control("[data-report-act], [data-held-reason], [data-click-member]").count()).toBe(0);
+          await click('[data-proto-id="proto-dock-toggle"]');
+          await click("[data-obs-role=reviewer_only]");
+          await click('[data-proto-id="proto-dock-toggle"]');
+          expect(await control("[data-tab=Config], [data-toggle-city-match]").count()).toBe(0);
+          expect(await control("[data-review-event=ev2]").textContent()).toBe("Approve");
+          await click("[data-review-event=ev2]");
+          await click("[data-review-event=ev2]");
+          expect(await control("[data-review-event=ev2]").textContent()).toBe("Publish");
+          await click("[data-review-event=ev2]");
+          expect(await control("[data-review-event], [data-reject-event]").count()).toBe(0);
+          await click("[data-drawer-size=collapsed]");
+          await click("g[data-click-member=m4]");
+          expect(await control("[data-age-check], [data-confirm-age]").count()).toBe(0);
+          await click('[data-proto-id="proto-dock-toggle"]');
+          await click("[data-obs-role=safety_only]");
+          await click('[data-proto-id="proto-dock-toggle"]');
+          await click("[data-drawer-size=collapsed]");
+          await click("g[data-click-member=m4]");
+          expect(await control("[data-age-check]").textContent()).toContain("Failed");
+          await click("[data-age-choice=pass]");
+          await click("g[data-click-member=m1]");
+          expect(await control("[data-confirm-age]").count()).toBe(0);
+          expect(await control("[data-age-check]").textContent()).toContain("ntwrk");
+          await click("g[data-click-member=m4]");
+          await click("[data-age-choice=pass]");
+          await click("[data-confirm-age=m4]");
+          await click("[data-drawer-size=compact]");
+          await click("[data-tab=Review]");
+          expect(await control("[data-approve-opp=opp-401]").isDisabled()).toBe(true);
+          expect(await control('[data-open-review-act="opp-401:reject"]').isDisabled()).toBe(true);
+          await click("[data-review-seg=Decided]");
+          expect(await teenCard.count()).toBe(1);
+          await click("[data-review-seg=Judged]");
+          expect(await control('[data-open-review-act="opp-403:stop"]').isEnabled()).toBe(true);
+          expect(await control('[data-open-review-act="opp-404:stop"]').count()).toBe(0);
         },
       });
 
@@ -522,6 +935,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
         title: "Marketing Growth Command Center interactive prototype",
         stories: [
           'spec/marketingPolicy.md, "Story: Hire and pay only verified adult participants within campaign limits"',
+          'spec/marketingDevice.md, "Story: Protect attached phones from battery, thermal, and warm-up abuse"',
         ],
         async run({ page: activePage }) {
           await activePage.goto(`${staticServer.url}/prototype/marketing.html`, { waitUntil: "networkidle", timeout: 20_000 });
@@ -534,8 +948,111 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
             await activePage.waitForTimeout(300);
           }
 
-          const text = (await activePage.locator("body").textContent()) ?? "";
-          expect(text).toContain("Command");
+          for (const width of [320, 390]) {
+            await activePage.setViewportSize({ width, height: 844 });
+            for (const tab of ["command", "analytics", "outreach", "trust", "fleet"]) {
+              await activePage.locator(`[data-proto-id=ws-${tab}]`).click();
+              expect(await activePage.evaluate<string>("document.activeElement.closest('[aria-pressed=true]')?.dataset.ws")).toBe(tab);
+              expect(await activePage.evaluate<number>("document.documentElement.scrollWidth"), tab).toBe(width);
+              if (tab === "analytics") {
+                expect(await activePage.evaluate<boolean>(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+                  const regions = Array.from(document.querySelectorAll(".table-wrap")).filter(el => el.scrollWidth > el.clientWidth);
+                  resolve(regions.length > 0 && regions.every(el => el.tabIndex === 0));
+                })))`)).toBe(true);
+              }
+            }
+          }
+          await activePage.setViewportSize({ width: 1440, height: 900 });
+          await activePage.locator("[data-proto-id=ws-trust]").click();
+          expect(await activePage.locator('[data-proof-act="p3:verified"]').isDisabled()).toBe(true);
+          await activePage.locator('[data-proof-act="p2:verified"]').click();
+          expect(await activePage.locator('[data-proof-act="p2:rejected"]').isEnabled()).toBe(true);
+          await activePage.locator("[data-pay-task=t3]").click();
+          expect(await activePage.locator('[data-proof-act="p2:rejected"]').isDisabled()).toBe(true);
+          expect(await activePage.locator("[data-pay-task=t3]").count()).toBe(0);
+          await activePage.locator("[data-open-modal=submit-proof]").click();
+          await activePage.locator("[data-save-proof]").click();
+          expect(await activePage.locator("[data-pf-url]").isVisible()).toBe(true);
+          await activePage.locator("[data-pf-url]").fill("https://proof.example/receipt");
+          await activePage.locator("[data-pf-ftc]").check();
+          await activePage.locator("[data-pf-geo]").check();
+          await activePage.locator("[data-save-proof]").click();
+          expect(await activePage.locator("[data-pf-url]").isVisible()).toBe(true);
+          await activePage.locator("[data-pf-shift]").check();
+          await activePage.locator("[data-save-proof]").click();
+          expect(await activePage.locator("[data-pay-task=t2]").getAttribute("title")).toContain("W-9");
+          await activePage.locator('[data-proof-act="p-4:rejected"]').click();
+          expect(await activePage.locator("[data-pay-task=t2]").count()).toBe(0);
+          expect(await activePage.locator('[data-proof-act="p-4:verified"]').isDisabled()).toBe(true);
+          await activePage.locator("[data-trust-tab=humans]").click();
+          await activePage.locator("[data-open-screen]").first().click();
+          await activePage.locator("[data-scr-reply]").fill("Available next Friday.");
+          await activePage.locator("[data-scr-age]").fill("-1");
+          await activePage.locator("[data-run-screen]").click();
+          expect(await activePage.locator("[data-scr-age]").isVisible()).toBe(true);
+          await activePage.locator("[data-scr-age]").fill("29");
+          await activePage.locator("[data-run-screen]").click();
+          expect(await activePage.getByText("Applicant passed 18+ and STOP screening.", { exact: true }).isVisible()).toBe(true);
+          await activePage.locator("[data-open-modal=add-human]").click();
+          await activePage.locator("[data-hm-name]").fill("Avery Test");
+          await activePage.locator("[data-save-human]").click();
+          expect(await activePage.locator("[data-hm-age]").isVisible()).toBe(true);
+          await activePage.locator("[data-close-modal]").first().click();
+          const permanent = activePage.getByText("Minor blocked", { exact: true });
+          const reversible = activePage.locator("[data-unsup]");
+          const baseline = { permanent: await permanent.count(), reversible: await reversible.count() };
+          for (const flag of [false, true, false]) {
+            await activePage.locator("[data-sup-input]").fill(flag ? "Guest@Example.test" : "guest@example.test");
+            const minor = activePage.locator("[data-sup-minor]");
+            if (await minor.isChecked() !== flag) await minor.click();
+            await activePage.locator("[data-add-sup]").click();
+          }
+          expect(await permanent.count()).toBe(baseline.permanent + 1);
+          expect(await reversible.count()).toBe(baseline.reversible);
+          await reversible.first().click();
+          expect(await permanent.count()).toBe(baseline.permanent + 1);
+          const openIntake = async () => {
+            await activePage.locator("[data-proto-id=ws-trust]").click();
+            await activePage.locator("[data-trust-tab=intake]").click();
+          };
+          await openIntake();
+          const promotions = activePage.locator("[data-promote-intake]");
+          const ready = activePage.locator("[data-promote-intake=ic1]");
+          expect(await promotions.count()).toBe(1);
+          expect(await ready.isEnabled()).toBe(true);
+          expect(await activePage.evaluate<boolean>(() => {
+            const button = document.querySelector("[data-promote-intake=ic1]");
+            const clip = button?.closest(".table-wrap");
+            return Boolean(button && clip && button.getBoundingClientRect().right <= clip.getBoundingClientRect().right);
+          })).toBe(true);
+          await activePage.locator("[data-proto-id=ws-command]").click();
+          await activePage.locator("[data-risk=lockdown]").click();
+          await openIntake();
+          expect(await promotions.count()).toBe(0);
+          await activePage.locator("[data-proto-id=ws-command]").click();
+          await activePage.locator("[data-risk=balanced]").click();
+          await openIntake();
+          const intake = activePage.locator("[data-proto-id=trust-intake] table").first();
+          for (const age of [17, 32, 33, 35]) {
+            const blocked = intake.getByRole("row").filter({ has: activePage.getByText(String(age), { exact: true }) });
+            expect(await blocked.count()).toBe(1);
+            expect(await blocked.getByRole("button", { name: "Promote" }).count()).toBe(0);
+          }
+          await ready.click();
+          expect(await intake.getByText("Invited", { exact: true }).count()).toBe(1);
+          expect(await promotions.count()).toBe(0);
+          await activePage.locator("[data-ws=fleet]").click();
+          const tap = activePage.locator("[data-dev-tap=dev-2]");
+          expect(await tap.isDisabled()).toBe(true);
+          await activePage.locator("[data-resolve-takeover=dev-2]").click();
+          await tap.click();
+          expect(await tap.isDisabled()).toBe(true);
+          const available = activePage.locator("[data-dev-tap=dev-1]");
+          expect(await available.isEnabled()).toBe(true);
+          await activePage.locator("[data-ws=command]").click();
+          await activePage.locator("[data-risk=lockdown]").click();
+          await activePage.locator("[data-ws=fleet]").click();
+          expect(await available.isDisabled()).toBe(true);
         },
       });
 

@@ -11,10 +11,10 @@ const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Green
 const people = [climber("a", "Ana Diaz"), climber("b", "Ben Ito"), climber("c", "Cleo Park")];
 const probesTo = (w: Mini, id: string, from = 0) => w.to(id, from).filter(s => s.meta.type === "probe" || s.meta.type === "plan_probe");
 
-test.each(["yes", "no"])("a member who agreed is asked again about the replacement before any reveal (answer again: %s)", async again => {
+test.each(["yes", "no", "alternate expires"])("a member who agreed is asked again about the replacement before any reveal (answer again: %s)", async again => {
   const w = new Mini(people, { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
   await w.onboard("a", "b", "c");
-  w.propose(["a", "b"], { alternates: ["c"] });
+  const oppId = w.propose(["a", "b"], { alternates: ["c"] });
   expect(await w.runUntil(() => w.probed("a") || w.probed("b"))).toBe(true);
   const [first, second] = w.probed("a") ? ["a", "b"] : ["b", "a"];
   await w.say(first!, "yes");
@@ -29,15 +29,26 @@ test.each(["yes", "no"])("a member who agreed is asked again about the replaceme
   expect(w.meetings).toEqual([]);
   expect(w.log("probe_replaced").at(-1)?.detail).toMatchObject({ out: second, in: "c", askedAgain: [first] });
 
-  await w.say(first!, again);
+  await w.say(first!, again === "no" ? "no" : "yes");
   if (again === "no") {
     await w.run(2 * DAY);
     expect(w.meetings).toEqual([]);
     expect(w.to("c", mark).some(s => /Ana|Ben/.test(s.body))).toBe(false);
+    expect(w.net.exportState().interactions.find(row => row.id === oppId)).toMatchObject({ outcome: "declined", declinedBy: [first] });
     return;
   }
   expect(await w.runUntil(() => w.probed("c"))).toBe(true);
   expect(w.meetings).toEqual([]);
+  if (again === "alternate expires") {
+    w.restart();
+    await w.run(2 * DAY);
+    const state = w.net.exportState();
+    expect(state.declined.map(([pair]) => pair)).toEqual(["a|b"]);
+    expect(state.interactions.find(row => row.id === oppId)).toMatchObject({
+      participants: expect.arrayContaining([first, "c"]), outcome: "expired", declinedBy: [], noResponse: ["c"],
+    });
+    return;
+  }
   await w.say("c", "yes");
   expect(w.meetings).toMatchObject([{ participants: expect.arrayContaining([first, "c"]) }]);
 });

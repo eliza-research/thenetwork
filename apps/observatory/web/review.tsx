@@ -3,6 +3,8 @@
 // spec/staffReview.md, "A mode change applies only to a bound card"
 // spec/staffReview.md, "An old response cannot clear or move a newer selection"
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { canStopApproved } from "../../../packages/core/src/generated/automatedReview.ts";
+import { reviewLate } from "../../../packages/core/src/generated/reviewDeadline.ts";
 import { initial as initialReview, ownsReviewResponse, planPreviewMatchesCard, selectedReviewCard, step as stepReview, type ReviewCtl as ReviewState, type ReviewMode } from "../../../packages/core/src/generated/staffReview.ts";
 import { teenFriendMaxAge, teenFriendMinAge, teenRosterSizeAllowed } from "../../../packages/core/src/generated/friendIntroAge.ts";
 import { teenFriendApp, teenFriendCategory } from "../../../packages/core/src/generated/matchLane.ts";
@@ -88,7 +90,7 @@ interface ReviewDraft {
   error: ReviewError | null; setError(v: ReviewError | null): void;
   response(): { current(): boolean; settle(): void };
 }
-const reviewKey = (o: Opp | undefined) => o ? JSON.stringify([store.app, store.mode, store.authEpoch, o.id, o.review?.deadline, o.review?.rerolls, o.participants]) : "";
+const reviewKey = (o: Opp | undefined) => o ? JSON.stringify([store.app, store.mode, store.authEpoch, o.sourceApp, o.id, o.review?.deadline, o.review?.rerolls, o.participants]) : "";
 
 type PlanPreview = StaffPlanPreview | "loading" | "unavailable" | undefined;
 
@@ -99,7 +101,7 @@ function realPlanUnderReview(o: Opp | undefined): o is Opp {
 function usePlanPreview(o: Opp | undefined): PlanPreview {
   const open = realPlanUnderReview(o) && (store.can("reviewer") || store.can("safety"));
   const key = open ? reviewKey(o) : "";
-  const app = store.app, id = o?.id, revision = o?.review?.rerolls ?? 0, deadline = o?.review?.deadline;
+  const app = o?.sourceApp ?? store.app, id = o?.id, revision = o?.review?.rerolls ?? 0, deadline = o?.review?.deadline;
   const [result, setResult] = useState<{ key: string; preview?: StaffPlanPreview }>();
   useEffect(() => {
     setResult(undefined);
@@ -213,7 +215,8 @@ export function approveBlock(o: Opp, preview?: PlanPreview): string | undefined 
   if (!store.canAct()) return "Read-only source";
   if (!store.canReview()) return "Reviewer role required";
   if (!o.review?.exceptionReason) return "Waiting for the judge";
-  if (realPlanUnderReview(o) && (typeof preview !== "object" || !o.review || !planPreviewMatchesCard(store.app, preview.app,
+  if (reviewLate(store.now(), o.review.deadline)) return "Review deadline has passed";
+  if (realPlanUnderReview(o) && (typeof preview !== "object" || !planPreviewMatchesCard(o.sourceApp ?? store.app, preview.app,
     o.id, preview.opportunityId, o.review.rerolls ?? 0, preview.revision, o.review.deadline, preview.deadline))) return "Open the current plan preview before approving";
   const teenBlock = teenIntroBlock(o);
   if (teenBlock) return teenBlock;
@@ -233,6 +236,12 @@ function editsOf(o: Opp, drafts: Record<string, string>): Pick<DecideOpts, "expl
 
 /** Sends a decision with the draft note and edits. Errors stay on the card; a second press while the first is on its way sends nothing and shows nothing. */
 async function act(o: Opp, c: ReviewDraft, decision: "approve" | "reject" | "reroll", extra: DecideOpts = {}): Promise<boolean> {
+  const current = store.opps.get(o.id);
+  if (!store.canReview() || current?.state !== "IN_REVIEW" || !current.review || current.review.decision ||
+    c.state.cardKey !== reviewKey(current) || reviewLate(store.now(), current.review.deadline)) {
+    c.setError({ text: "This review changed or expired. Refresh before deciding.", oppId: o.id });
+    return false;
+  }
   const response = c.response();
   const edits = decision === "approve" && c.mode === "EditReview" ? editsOf(o, c.drafts) : undefined;
   const r = await store.decide(o, edits ? "edit" : decision, { ...extra, ...edits, note: c.note }, true);
@@ -293,7 +302,8 @@ export function ReviewActions({ o, ctl, onDone, planPreview }: { o: Opp; ctl?: R
  */
 export function ReviewQueue() {
   const s = useStore();
-  const view = s.ui.reviewView;
+  const canJudged = s.canReadJudged();
+  const view = s.ui.reviewView === "judged" && !canJudged ? "pending" : s.ui.reviewView;
   const pending = s.reviewPending();
   const decided = view === "decided" ? s.reviewDecided() : [];
   const f = s.ui.focus;
@@ -317,10 +327,10 @@ export function ReviewQueue() {
   useLayoutEffect(() => { live.current = { pending, sel, ctl, view, select, next, afterDecision, preview }; });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.repeat && e.key !== "j" && e.key !== "k") return;
       const target = e.target as Element | null;
-      if (target?.closest?.("input, textarea, select")) return;
+      if (target?.closest?.("input, textarea, select, [contenteditable], [role=combobox], [role=listbox], [role=dialog], [role=menu]")) return;
       const { pending, sel, ctl, view, select, afterDecision, preview } = live.current;
       if (view !== "pending") return;
       const handled = () => { e.preventDefault(); e.stopImmediatePropagation(); };
@@ -361,7 +371,6 @@ export function ReviewQueue() {
   }, []);
 
   const empty = <p className="py-2 text-sm text-muted-foreground">{s.nothing()}</p>;
-  const canJudged = s.mode === "real" && (s.can("reviewer") || s.can("safety"));
   const viewOptions = [
     { value: "pending", label: "Pending" },
     { value: "decided", label: "Decided" },
@@ -376,13 +385,13 @@ export function ReviewQueue() {
         <Segments
           className="ml-auto"
           aria-label="Review view"
-          value={view === "judged" && !canJudged ? "pending" : view}
+          value={view}
           onValueChange={v => store.setUI({ reviewView: v as "pending" | "decided" | "judged" })}
           options={viewOptions}
         />
       </div>
-      {view === "judged" && canJudged ? (
-        <JudgedReviewsList />
+      {view === "judged" ? (
+        <JudgedReviewsList key={JSON.stringify([s.app, s.mode, s.authEpoch])} />
       ) : view === "pending" ? (
         pending.length ? (
           <div className="flex flex-col gap-2">
@@ -415,24 +424,30 @@ function JudgedReviewsList() {
   const [stopId, setStopId] = useState<string | null>(null);
   const [stopReason, setStopReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = () => {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    let current = true;
     void store.judgedReviews().then(r => {
+      if (!current) return;
       if (r.data) { setRows(r.data.items ?? r.data.reviews ?? []); setError(""); }
       else setError(r.error ?? "Could not load judged reviews");
     });
-  };
-  useEffect(() => { load(); }, [s.app, s.mode]);
+    return () => { current = false; mounted.current = false; };
+  }, []);
   const stop = async (id: string, revision: number) => {
     const trimmed = stopReason.trim();
-    if (!id || trimmed.length < 5 || busy) return;
+    if (!id || trimmed.length < 5 || busy || !s.canAct() || !(s.can("reviewer") || s.can("safety"))) return;
     setBusy(true);
     const r = await store.stopApprovedReview(id, revision, trimmed);
+    if (!mounted.current) return;
     setBusy(false);
-    if (r.data?.ok !== false && r.status === 200) {
+    if (r.data?.ok && r.status === 200) {
       store.toast("Stopped approved introduction before reveal", "good");
       setStopId(null);
       setStopReason("");
-      load();
+      setRows(rows => rows?.map(row => (row.oppId ?? row.opportunityId) === id && row.revision === revision
+        ? { ...row, stopped: true, stage: "SKIPPED" } : row) ?? null);
     } else {
       store.toast(r.error ?? r.data?.error ?? "Could not stop introduction", "bad");
     }
@@ -446,9 +461,13 @@ function JudgedReviewsList() {
         const oppId = item.oppId ?? item.opportunityId ?? "";
         const opp = oppId ? s.opps.get(oppId) : undefined;
         const stage = item.stage ?? item.state ?? undefined;
-        const stopped = item.stopped === true || stage === "CLOSED" || stage === "ABANDONED" || stage === "closed";
+        const stopped = item.stopped === true;
         const reasonText = item.exceptionReason ?? (item.reason && item.reason !== "none" ? item.reason : undefined);
-        const canStop = s.canAct() && !!oppId && !stopped && item.verdict === "approve";
+        const canStop = s.canAct() && !!oppId && !stopped && item.decision === "approve" &&
+          (!opp || (opp.state === "PROPOSED" && (opp.review?.rerolls ?? 0) === item.revision)) &&
+          canStopApproved({ phase: "ReviewApproved", revision: item.revision,
+            approver: item.approver === "judge" ? "JudgeApprover" : item.approver === "staff" ? "StaffApprover" : "NoApprover",
+          }, stage !== "PROPOSED");
         const tone: StatusTone = stopped ? "destructive" : item.verdict === "approve" ? "ok" : "warn";
         const rowKey = `${oppId}:${item.revision}`;
         return (
@@ -469,11 +488,11 @@ function JudgedReviewsList() {
                 <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); void stop(oppId, item.revision); }}>
                   <Input className="min-w-48 flex-1" aria-label="Reason to stop before reveal" placeholder="Reason (5+ chars, audited)…" value={stopReason} onChange={e => setStopReason(e.target.value)} />
                   <Button variant="destructive" size="sm" type="submit" disabled={stopReason.trim().length < 5 || busy}>Confirm stop</Button>
-                  <Button variant="ghost" size="sm" type="button" onClick={() => { setStopId(null); setStopReason(""); }}>Cancel</Button>
+                  <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { setStopId(null); setStopReason(""); }}>Cancel</Button>
                 </form>
               ) : (
                 <div>
-                  <Button variant="outline" size="sm" onClick={() => setStopId(rowKey)}>Stop before reveal</Button>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => { setStopId(rowKey); setStopReason(""); }}>Stop before reveal</Button>
                 </div>
               )
             )}
@@ -516,15 +535,12 @@ function ProbePreviewDisclosure({ o }: { o: Opp }) {
   const [error, setError] = useState("");
   const revision = o.review?.rerolls ?? 0;
   useEffect(() => {
-    setPreview(null);
-    setError("");
-  }, [o.id, revision]);
-  useEffect(() => {
     if (!open || preview || error) return;
     let live = true;
     void store.reviewProbes(o.id, revision).then(r => {
       if (!live) return;
-      if (r.data?.preview) setPreview(r.data.preview);
+      const p = r.data?.preview;
+      if (p && o.review && planPreviewMatchesCard(o.sourceApp ?? store.app, p.app, o.id, p.opportunityId, revision, p.revision, o.review.deadline, p.deadline)) setPreview(p);
       else setError(r.error ?? "Copy preview unavailable");
     });
     return () => { live = false; };
@@ -601,7 +617,7 @@ function QueueCard({ o, selected, onSelect, ctl, scoreOpen, setScoreOpen, onDone
         ]} />
       )}
       <PlanPreviewFacts preview={planPreview} />
-      {selected && <ProbePreviewDisclosure o={o} />}
+      {selected && <ProbePreviewDisclosure key={reviewKey(o)} o={o} />}
       <FactLine parts={[
         <span>History: {hist.length ? hist.slice(0, 3).map((h, i) => <span key={h.id}>{i > 0 && ", "}<OppLink o={h}>{humanize(h.state)} {stamp(h.createdAt)}</OppLink></span>) : "none"}</span>,
         !planPreview && o.alternates.length > 0 && <span>Alternates: {o.alternates.map((a, i) => <span key={a}>{i > 0 && ", "}<MemberLink id={a} /></span>)}</span>,

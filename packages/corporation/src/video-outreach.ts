@@ -596,7 +596,16 @@ export class VideoOutreachEngine {
 
   addToSuppressionList(identifier: string): void {
     const key = normalizeSuppressionKey(identifier);
-    if (key) this.suppressionKeys.add(key);
+    if (!key) return;
+    this.suppressionKeys.add(key);
+    for (const call of this.calls.values()) {
+      if (!canHaltCallOnOptOut(call.state)) continue;
+      const matches = [call.counterpartyId, call.counterpartyName, call.counterpartyContact]
+        .some((value) => value && normalizeSuppressionKey(value) === key);
+      if (!matches) continue;
+      call.state = stepVideoOutreach(call.state, { type: "haltCallOnOptOut" });
+      call.updatedAtMs = this.clock.now();
+    }
   }
 
   isSuppressed(identifier?: string): boolean {

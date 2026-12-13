@@ -405,7 +405,7 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     expect(availabilityTags("Mon-Fri evenings don't work", START, CITY_TZ.sf)).toEqual([]);
   });
 
-  test("1-round asymmetric counter-proposal relays partner slot once and never loops", async () => {
+  test.each(["immediate", "after quiet hours", "expired"])("an asymmetric counter-proposal respects its send and reply windows (%s)", async timing => {
     const w = new Mini([
       { id: "ana", name: "Ana", age: 30, area: "Williamsburg", interests: ["coffee", "hiking"] },
       { id: "ben", name: "Ben", age: 31, area: "Williamsburg", interests: ["coffee", "hiking"] },
@@ -424,12 +424,35 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     expect(await w.runUntil(() => w.probed(second))).toBe(true);
 
     const secondMark = w.mark();
+    if (timing !== "immediate") w.clock.set(START + 10 * HOUR);
     await w.say(second, "Yes, I'm interested. Neither of those works. How about Sunday 2pm?");
     expect(w.log("counter_proposal_relayed").length).toBe(1);
     const relayedOpp = w.net.exportState().opps.find(o => o.id === oppId)!;
     expect(relayedOpp.counterProposed).toBe(true);
+    if (timing === "expired") {
+      w.clock.advance(60 * HOUR);
+      await w.net.tick(w.clock.now());
+      expect(w.to(first, secondMark).filter(s => s.meta.type === "scheduling")).toEqual([]);
+      expect(w.probed(first)).toBe(false);
+      return;
+    }
+    if (timing === "after quiet hours") {
+      expect(w.probed(first)).toBe(false);
+      expect(await w.runUntil(() => w.probed(first), 12 * HOUR)).toBe(true);
+    }
+    const sent = w.to(first, secondMark).filter(s => s.meta.type === "scheduling");
+    expect(sent.map(s => s.meta.proposalId)).toEqual([oppId]);
     expect(w.probed(first)).toBe(true);
-    expect(w.to(first, secondMark).length).toBeGreaterThan(0);
+    if (timing === "after quiet hours") {
+      const deadline = sent[0]!.t + DAY;
+      w.clock.set(deadline - 1);
+      await w.net.tick(w.clock.now());
+      expect(w.probed(first)).toBe(true);
+      w.clock.set(deadline);
+      await w.net.tick(w.clock.now());
+      expect(w.probed(first)).toBe(false);
+      return;
+    }
 
     await w.say(first, "Yes, I'm interested. Neither works. How about Monday 7pm?");
     expect(w.log("counter_proposal_relayed").length).toBe(1);

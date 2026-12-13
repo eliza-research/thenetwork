@@ -466,9 +466,19 @@ export class PgPhotoStore implements PhotoStore {
       if (!person) return false;
       await tx`select set_config('app.app_id', ${row.app}, true), set_config('app.age_as_of', ${new Date(at).toISOString()}, true)`;
       if (await admit(tx)) return false;
-      return (await tx`update platform.photos set stored_at = ${new Date(at)}
+      const confirmed = await tx`with claim as (
+        select outcome from platform.photo_upload_links where batch_id = ${row.batchId} for update
+      ), stored as (
+        update platform.photos set stored_at = ${new Date(at)}
         where id = ${row.id} and person_id = ${row.personId}::uuid and app_id = ${row.app}
-          and stored_at is null and deleted_at is null returning id`).length === 1;
+          and not exists(select 1 from claim where outcome is distinct from 'processing')
+          and stored_at is null and deleted_at is null returning person_id, app_id, batch_id
+      ), credited as (
+        update platform.photo_upload_links link set stored_count = stored_count + 1
+        from stored where link.batch_id = stored.batch_id and link.person_id = stored.person_id
+          and link.app_id = stored.app_id and link.outcome = 'processing'
+      ) select 1 from stored`;
+      return confirmed.length === 1;
     });
   }
   async get(id: string) {

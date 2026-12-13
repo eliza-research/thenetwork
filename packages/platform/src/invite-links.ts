@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { memberInviteWindowMs } from "../../core/src/generated/memberInvitation.ts";
+import { publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
 import type { AppId } from "./apps.ts";
 import { keyedHash } from "./phone.ts";
 
@@ -13,8 +14,17 @@ export class InvitationUnavailable extends Error {
   constructor() { super("Invitation is unavailable"); }
 }
 
+export function invitationLinkPrefix(app: { id: AppId; domain: string }): string {
+  const path = publicSignupUsesBrowser(app.id) ? "/join" : "/SKILL.md";
+  return `https://${app.domain}${path}#invite=`;
+}
+
+export function validInvitationToken(token: string): boolean {
+  return /^[A-Za-z0-9_-]{43}$/.test(token) && Buffer.from(token, "base64url").toString("base64url") === token;
+}
+
 export function memberInvitationHash(key: string, app: AppId, token: string): string | undefined {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) return;
+  if (!validInvitationToken(token)) return;
   return keyedHash(key, `member_invitation:${app}:${token}`);
 }
 

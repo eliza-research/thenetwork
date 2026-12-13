@@ -68,6 +68,58 @@ describe.skipIf(!pgAvailable)("QA Suite 1: Public brand sites (real Chromium + b
     await st?.close();
   }, TIMEOUT_MS);
 
+  test('spec/landingEntry.md, "Story: Start in Messages instead" follows one link while the clipboard is pending', async () => {
+    const origin = st.sites.ntwrk.origin;
+    const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, userAgent: "Mozilla/5.0 (iPhone)" });
+    try {
+      await context.route("**/*", (route) =>
+        new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      const page = await context.newPage();
+      await page.goto(`${origin}/?utm_source=campus`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "Copy", exact: true }).waitFor({ state: "visible" });
+      const result = await page.evaluate?.(async () => {
+        const link = document.querySelector('a[href^="sms:"]');
+        if (!(link instanceof HTMLAnchorElement)) throw new Error("Missing Messages link");
+        const writes: string[] = [];
+        const beacons: Blob[] = [];
+        Object.defineProperty(navigator, "sendBeacon", { value: (url: string, data: Blob) => {
+          if (url !== "/_t") throw new Error("Unexpected telemetry destination");
+          beacons.push(data);
+          return true;
+        } });
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText(text: string) { writes.push(text); return new Promise<void>(resolve => setTimeout(resolve, 450)); } },
+        });
+        let followed = 0;
+        window.addEventListener("click", (event) => {
+          if (!event.composedPath().includes(link)) return;
+          if (!event.defaultPrevented) followed++;
+          event.preventDefault();
+        });
+        link.click();
+        link.click();
+        window.dispatchEvent(new Event("pagehide"));
+        await new Promise((resolve) => setTimeout(resolve, 1800));
+        const status = document.querySelector('[role="status"]')?.textContent;
+        const copy = Array.from(document.querySelectorAll("button")).find(button => button.textContent?.trim() === "Copy");
+        if (!copy) throw new Error("Missing copy button");
+        copy.click();
+        const pending = beacons.length;
+        await new Promise(resolve => setTimeout(resolve, 600));
+        const sent = await Promise.all(beacons.map(async data => JSON.parse(await data.text())));
+        return { followed, writes, status, pending, sent };
+      });
+      expect(result).toMatchObject({ followed: 1, writes: ["join network", expect.any(String)], status: "", pending: 1,
+        sent: [
+          { event: "cta_triggered", cta: "messages", utmSource: "campus" },
+          { event: "cta_triggered", cta: "prompt_copied", utmSource: "campus" },
+        ],
+      });
+    } finally {
+      await context.close();
+    }
+  }, TIMEOUT_MS);
+
   test("all 4 brand sites render landing, privacy, terms#sms, /lanes, /phone with brand isolation, 0 errors, and 0 horizontal overflow across desktop & mobile & light/dark", async () => {
     for (const { app, key } of BRAND_APPS) {
       const origin = st.sites[app].origin;
@@ -123,6 +175,10 @@ describe.skipIf(!pgAvailable)("QA Suite 1: Public brand sites (real Chromium + b
               if (route === "/" || route === "/privacy" || route === "/terms#sms") {
                 const bodyText = await page.locator("body").textContent();
                 expect(bodyText ?? "").toContain(brand.name);
+                if (route === "/privacy") expect(bodyText).toContain("aged 13 to 18 at signup");
+                if (route !== "/" && (app === "friends" || app === "ntwrk")) {
+                  expect(bodyText).toContain("if it is held, from a staff member");
+                }
                 const privacyLink = page.getByRole("link", { name: /privacy/i }).first();
                 const termsLink = page.getByRole("link", { name: /terms/i }).first();
                 expect(await privacyLink.isVisible()).toBe(true);

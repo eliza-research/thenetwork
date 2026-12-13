@@ -5,6 +5,7 @@
 
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { gmailDraftEligible, gmailOpeningRecoveryMinutes } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import { officialRoleAllowed, officialRoleLimit } from "../../../packages/core/src/generated/postingPolicy.ts";
 import {
   GmailComposeNotStarted,
   type GmailLocalAdapter,
@@ -81,7 +82,7 @@ import {
   minAgeReading,
   PolicyViolationError,
 } from "./policy.ts";
-import type { MarketingStore } from "./store.ts";
+import type { MarkTaskPaidOptions, MarketingStore } from "./store.ts";
 import { HttpValidationError } from "./validation.ts";
 import type {
   BudgetEntry,
@@ -227,6 +228,7 @@ export interface DispatchOutreachResult {
 }
 
 export interface SubmitProofInput {
+  expectedHumanId?: string | null;
   taskId: string;
   proofKind: ProofKind;
   evidenceUrl?: string | null;
@@ -267,6 +269,12 @@ export interface SubmitProofResult {
   budgetEntry?: BudgetEntry;
   campaign?: Campaign;
 }
+
+type ProofOperationResult = SubmitProofResult | {
+  dispatchFiat: true;
+  proof: ProofSubmission;
+  task: MarketingTask;
+};
 
 export interface CrowdsourcingEngineOptions {
   store: MarketingStore;
@@ -1673,20 +1681,45 @@ export class CrowdsourcingEngine {
     }
   }
 
-  async submitAndEvaluateProof(input: SubmitProofInput): Promise<SubmitProofResult> {
-    const task = await this.store.getTask(input.taskId);
-    if (!task) throw new Error(`Task not found: ${input.taskId}`);
-    const lockKey = task.assigneeHumanId ?? task.id;
-    const deferredFiat: { current: { proof: ProofSubmission; task: MarketingTask } | null } = {
-      current: null,
-    };
-    const result = await this.withProofLock(lockKey, () =>
-      this.submitAndEvaluateProofLocked(input, (proof, deferredTask) => {
-        deferredFiat.current = { proof, task: deferredTask };
-      }),
-    );
-    if (!deferredFiat.current) return result;
-    const { proof, task: evaluatedTask } = deferredFiat.current;
+  private async payVerifiedTaskLocked(taskId: string, options: MarkTaskPaidOptions): Promise<ProofOperationResult> {
+    const task = await this.store.getTask(taskId);
+    if (!task) throw new HttpValidationError(404, "NOT_FOUND", "Task not found.");
+    if (!task.proofVerified || task.status !== "proof_verified" || task.payoutRail === "none" || task.amountCents <= 0) {
+      throw new PolicyViolationError("TASK_NOT_PAYABLE", "inv_proof_required_before_payout", "Only a verified task with an outstanding payment can be paid.");
+    }
+    const campaign = await this.store.getCampaign(task.campaignId);
+    if (!campaign) throw new HttpValidationError(404, "NOT_FOUND", "Campaign not found.");
+    const human = task.assigneeHumanId ? await this.store.getHuman(task.assigneeHumanId) : null;
+    const proofs = await this.store.listProofs({ taskId, verdict: "verified" });
+    const proof = proofs.find(p => evaluateProofPolicy({
+      task, proof: p,
+      workerAge: minAgeReading(task.assigneeAgeYears, human?.lowestAge),
+      workerBanned: Boolean(human?.banned),
+    }).approved);
+    if (!proof) {
+      throw new PolicyViolationError("PROOF_NOT_VERIFIED", "inv_proof_required_before_payout", "A verified proof for the assigned worker is required.");
+    }
+    return this.payApprovedProof({ task, proof }, campaign, human, {
+      payoutAdapterId: options.adapterId,
+      payoutIdempotencyKey: options.idempotencyKey,
+      slopCashEnvEnabled: options.slopCashEnvEnabled,
+    }, options);
+  }
+
+  payVerifiedTask(taskId: string, options: MarkTaskPaidOptions): Promise<SubmitProofResult> {
+    return this.runProofOperation(taskId, () => this.payVerifiedTaskLocked(taskId, options));
+  }
+
+  submitAndEvaluateProof(input: SubmitProofInput): Promise<SubmitProofResult> {
+    return this.runProofOperation(input.taskId, () => this.submitAndEvaluateProofLocked(input));
+  }
+
+  private async runProofOperation(taskId: string, run: () => Promise<ProofOperationResult>): Promise<SubmitProofResult> {
+    const task = await this.store.getTask(taskId);
+    if (!task) throw new HttpValidationError(404, "NOT_FOUND", "Task not found.");
+    const result = await this.withProofLock(task.assigneeHumanId ?? task.id, run);
+    if (!("dispatchFiat" in result)) return result;
+    const { proof, task: evaluatedTask } = result;
     try {
       const payout = await this.advanceFiatPayout(evaluatedTask.id, proof.id);
       if (payout.kind === "blocked") {
@@ -1724,10 +1757,7 @@ export class CrowdsourcingEngine {
     }
   }
 
-  private async submitAndEvaluateProofLocked(
-    input: SubmitProofInput,
-    deferFiatDispatch: (proof: ProofSubmission, task: MarketingTask) => void,
-  ): Promise<SubmitProofResult> {
+  private async submitAndEvaluateProofLocked(input: SubmitProofInput): Promise<ProofOperationResult> {
     const task = await this.store.getTask(input.taskId);
     if (!task) throw new Error(`Task not found: ${input.taskId}`);
     const campaign = await this.store.getCampaign(task.campaignId);
@@ -1750,14 +1780,9 @@ export class CrowdsourcingEngine {
       }
     }
 
-    const verifiedSignupsOrShiftDone = Boolean(
-      input.shiftDone ||
-        (input.verifiedSignupsCount ?? 0) > 0 ||
-        (input.qrScansCount ?? 0) > 0 ||
-        mediaHashes.length >= 2,
-    );
-
     const proof = await this.store.createProof({
+      expectedHumanId: input.expectedHumanId === undefined ? task.assigneeHumanId : input.expectedHumanId,
+      shiftDone: input.shiftDone === true,
       taskId: task.id,
       proofKind: input.proofKind,
       evidenceUrl: hasEvidenceUrl ? evidenceUrl : null,
@@ -1782,48 +1807,19 @@ export class CrowdsourcingEngine {
       }
     }
 
-    if (duplicateMediaHash) {
-      const rejectedEval = await this.store.evaluateProof(proof.id, {
-        workerAge: -1,
-        workerBanned: true,
-        shiftDone: false,
-        verifierNotes: `duplicate_media_hash:${duplicateMediaHash}`,
-      });
-      return {
-        proof: rejectedEval.proof,
-        task: rejectedEval.task,
-        approved: false,
-        rejectionReason: "duplicate_media_hash",
-        payoutAuthorized: false,
-      };
-    }
-
-    const preApproveDecision = evaluateProofPolicy({
-      proof,
-      workerAge,
-      workerBanned,
-      shiftDone: verifiedSignupsOrShiftDone,
-      requireHttpEvidenceUrl: true,
-    });
-
     const evaluation = await this.store.evaluateProof(proof.id, {
       workerAge,
       workerBanned,
-      shiftDone: preApproveDecision.approved ? verifiedSignupsOrShiftDone : false,
-      verifierNotes: preApproveDecision.approved
-        ? (input.verifierNotes ?? undefined)
-        : input.verifierNotes
-          ? `${input.verifierNotes} (${preApproveDecision.reason ?? "proof_rejected"})`
-          : `Rejected: ${preApproveDecision.reason ?? "proof_rejected"}`,
+      decision: duplicateMediaHash ? "duplicate" : undefined,
+      verifierNotes: duplicateMediaHash ? `duplicate_media_hash:${duplicateMediaHash}` : proof.verifierNotes,
     });
 
-    const approved = preApproveDecision.approved && evaluation.approved;
-    if (!approved) {
+    if (!evaluation.approved) {
       return {
         proof: evaluation.proof,
         task: evaluation.task,
         approved: false,
-        rejectionReason: preApproveDecision.reason ?? evaluation.reason ?? "proof_rejected",
+        rejectionReason: duplicateMediaHash ? "duplicate_media_hash" : evaluation.reason ?? "proof_rejected",
         payoutAuthorized: false,
       };
     }
@@ -1837,6 +1833,22 @@ export class CrowdsourcingEngine {
       };
     }
 
+    return this.payApprovedProof(evaluation, campaign, human, input);
+  }
+
+  private async payApprovedProof(
+    evaluation: Pick<SubmitProofResult, "task" | "proof">,
+    campaign: Campaign,
+    human: HumanPartner | null,
+    input: Partial<SubmitProofInput>,
+    manual?: MarkTaskPaidOptions,
+  ): Promise<ProofOperationResult> {
+    const { checkinMediaHashes: mediaHashes, evidenceUrl } = evaluation.proof;
+    for (const hash of mediaHashes) {
+      if (await this.store.hasMediaHash(hash, evaluation.task.id)) {
+        return { ...evaluation, approved: true, payoutAuthorized: false, payoutError: "DUPLICATE_MEDIA_HASH" };
+      }
+    }
     const workerClaims = human
       ? await this.store.listAntiFraudClaims({ workerId: human.id, limit: 500 })
       : [];
@@ -1904,7 +1916,7 @@ export class CrowdsourcingEngine {
       priorLifetimeCents,
       annualWorkerCents,
       hasW9: effectiveHasW9,
-      mediaDuplicate: duplicateMediaHash !== null,
+      mediaDuplicate: false,
       clusterQuarantined,
     });
     if (!antiFraudDecision.allowed) {
@@ -1931,10 +1943,9 @@ export class CrowdsourcingEngine {
       trustedOperator: input.trustedOperator,
       organicAnchorVerified: input.organicAnchorVerified,
       mediaHash: mediaHashes[0] ?? null,
-      knownMediaHashes: duplicateMediaHash ? new Set([duplicateMediaHash]) : undefined,
       clusterQuarantined,
-      videoUrl: input.proofKind === "creator_video" ? evidenceUrl : undefined,
-      requireVideoUrl: input.proofKind === "creator_video" && Boolean(evidenceUrl),
+      videoUrl: evaluation.proof.proofKind === "creator_video" ? evidenceUrl : undefined,
+      requireVideoUrl: evaluation.proof.proofKind === "creator_video" && Boolean(evidenceUrl),
       createdAtIso: new Date(this.clock.now()).toISOString(),
     });
     if (!antiFraudEval.allowed) {
@@ -1955,12 +1966,7 @@ export class CrowdsourcingEngine {
       this.env.MARKETING_LIVE_BILLING === "1" ||
       (resolveMockBaseUrl(this.env) !== null && this.fiatPayoutTransport !== undefined);
     if (!useSlopCash && fiatPayoutActive) {
-      deferFiatDispatch(evaluation.proof, evaluation.task);
-      return {
-        proof: evaluation.proof, task: evaluation.task, approved: true,
-        payoutAuthorized: false, payoutPending: true, settled: false,
-        settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
-      };
+      return { dispatchFiat: true, task: evaluation.task, proof: evaluation.proof };
     }
 
     const spendDecision = evaluateSpendAuth({
@@ -2027,6 +2033,8 @@ export class CrowdsourcingEngine {
 
     try {
       const paid = await this.store.markTaskPaid(evaluation.task.id, {
+        externalRef: manual?.externalRef,
+        fromReserve: manual?.fromReserve,
         adapterId,
         idempotencyKey,
         slopCashEnvEnabled,
@@ -2154,6 +2162,8 @@ export interface PeonInternalOpsPostingResult {
   readonly disclosure: string;
   readonly title: string;
   readonly brief: string;
+  readonly hourlyRateCents: number;
+  readonly shiftHours: number;
   readonly totalBudgetCents: number;
   readonly minAge: 18;
 }
@@ -2162,7 +2172,7 @@ export function buildPeonInternalOpsPosting(
   input: PeonInternalOpsPostingInput,
 ): PeonInternalOpsPostingResult {
   const cityCfg = getCityConfig(input.city);
-  const cap = Math.max(1, Math.min(3, Math.floor(input.maxActivePerCity ?? 3)));
+  const cap = Math.max(1, Math.min(officialRoleLimit, Math.floor(input.maxActivePerCity ?? officialRoleLimit)));
   const existing = Math.max(0, Math.floor(input.existingActiveOpsTasksInCity ?? 0));
   const hood = input.neighborhood?.trim() || cityCfg.corridors[0]?.neighborhood || cityCfg.label;
   const requiresW2Agency =
@@ -2170,37 +2180,24 @@ export function buildPeonInternalOpsPosting(
     cityCfg.legal.w2RequiredForStreetTeams;
   const safeHours = Math.max(1, Math.min(8, Number(input.shiftHours) || 2));
   const safeRateUsd = Math.max(20, Math.min(120, Number(input.hourlyRateUsd) || 30));
-  const totalBudgetCents = Math.round(safeHours * safeRateUsd * 100);
+  const hourlyRateCents = Math.round(safeRateUsd * 100);
+  const totalBudgetCents = Math.round(safeHours * hourlyRateCents);
   const disclosure = "Posted by The Network (official) — transparent paid local operations sprint.";
   const roleLabel = input.role.replace(/_/g, " ");
   const title = `The Network (official) — ${cityCfg.label} ${roleLabel} (${hood})`;
   const brief = [
     disclosure,
-    `Role: ${roleLabel} in ${hood}, ${cityCfg.label} (${safeHours}h at ${currencySymbolFor(cityCfg.currency)}${safeRateUsd}/hr, fiat payout only).`,
+    `Role: ${roleLabel} in ${hood}, ${cityCfg.label} (${safeHours}h at ${currencySymbolFor(cityCfg.currency)}${hourlyRateCents / 100}/hr, fiat payout only).`,
     requiresW2Agency
       ? `Compliance: ${cityCfg.legal.laborClassification} (${cityCfg.legal.freelanceStatute}) Must book via vetted W-2 staffing agency.`
       : "Compliance: 18+ verified adults only; public venues only; standard W-9/1099 threshold applies.",
     cityCfg.legal.antiPostingRule,
   ].join(" ");
 
-  if (existing >= cap) {
-    return {
-      allowed: false,
-      reason: `ops_city_cap_reached:${existing}/${cap}`,
-      appId: "peon",
-      desireLane: "peon_gigs",
-      city: cityCfg.code,
-      requiresW2Agency,
-      disclosure,
-      title,
-      brief,
-      totalBudgetCents,
-      minAge: 18,
-    };
-  }
-
+  const allowed = officialRoleAllowed(existing) && existing < cap;
   return {
-    allowed: true,
+    allowed,
+    ...(!allowed ? { reason: `ops_city_cap_reached:${existing}/${cap}` } : {}),
     appId: "peon",
     desireLane: "peon_gigs",
     city: cityCfg.code,
@@ -2208,6 +2205,8 @@ export function buildPeonInternalOpsPosting(
     disclosure,
     title,
     brief,
+    hourlyRateCents,
+    shiftHours: safeHours,
     totalBudgetCents,
     minAge: 18,
   };

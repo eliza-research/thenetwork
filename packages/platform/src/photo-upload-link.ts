@@ -10,7 +10,7 @@ import { readCapped } from "./body.ts";
 import { PgPeopleStore } from "./pg-store.ts";
 import { keyedHash } from "./phone.ts";
 import { privateJson } from "./photo-pages.ts";
-import { LIVE_MEMBERSHIP, newPhotoBatchId, PHOTO_APPS, PHOTO_CONSENT, PHOTO_MAX_BYTES, RATER_MAX_PHOTOS, type PhotoRefusal, type PhotoService } from "./photos.ts";
+import { LIVE_MEMBERSHIP, newPhotoBatchId, PHOTO_APPS, PHOTO_CONSENT, PHOTO_MAX_BYTES, PHOTO_PENDING_MS, RATER_MAX_PHOTOS, type PhotoRefusal, type PhotoService } from "./photos.ts";
 
 export const PHOTO_UPLOAD_PATH = "/api/photos/upload";
 const PHOTO_UPLOAD_LINK_HEADER = "x-photo-upload-link";
@@ -104,6 +104,11 @@ export class PhotoUploadLinks {
     return privateJson(200, { ok: true, consentRequired: !open.consented, consent: { version: PHOTO_CONSENT.version, text: PHOTO_CONSENT.text } });
   }
 
+  async finishInterrupted(): Promise<void> {
+    await this.o.sql`update platform.photo_upload_links set outcome = case when stored_count > 0 then 'uploaded' else 'refused' end
+      where outcome = 'processing' and used_at <= ${new Date(this.o.now() - PHOTO_PENDING_MS)}`;
+  }
+
   async redeem(req: Request, app: AppId): Promise<Response> {
     const token = req.headers.get(PHOTO_UPLOAD_LINK_HEADER) ?? "";
     if (!TOKEN.test(token)) return privateJson(404, { ok: false, error: "link_unavailable" });
@@ -125,33 +130,47 @@ export class PhotoUploadLinks {
       return photos.length >= 1 && photos.length <= RATER_MAX_PHOTOS ? privateJson(413, { ok: false, error: "too_large" }) : privateJson(400, { ok: false, error: "photo_count" });
     const consentGiven = req.headers.get("x-photo-consent") === PHOTO_CONSENT.version;
     const at = this.o.now();
+    const batchId = newPhotoBatchId();
     const outcome = await this.o.sql.begin(async tx => {
       const [row] = await tx`select person_id, app_id, issued_at, expires_at, used_at from platform.photo_upload_links where id = ${this.id(token)} for update`;
       if (!row) return { refused: "link_unavailable" as const };
+      const before = linkOf(row);
+      if (before.phase !== "UploadLinkOpen") return { refused: "link_unavailable" as const };
       const personId = row.person_id as string;
       await tx`select id from platform.people where id = ${personId}::uuid for update`;
       const { holder, consented } = await this.holder(tx, personId, row.app_id as AppId);
-      const before = linkOf(row);
-      if (before.phase !== "UploadLinkOpen") return { refused: "link_unavailable" as const };
       if (uploadLinkUsable(before, holder, row.app_id === app, at) && !consented && !consentGiven) return { refused: "consent_required" as const };
       const after = stepLink(before, { type: "redeemUploadLink", holder, sameApp: row.app_id === app, at });
       const spent = after.phase === "UploadLinkSpent" && (consented || await writePhotoConsent(tx, personId, app, at, "link"));
-      await tx`update platform.photo_upload_links set used_at = ${new Date(at)}, outcome = ${spent ? "uploaded" : "refused"} where id = ${this.id(token)}`;
+      await tx`update platform.photo_upload_links set used_at = ${new Date(at)}, outcome = ${spent ? "processing" : "refused"},
+        batch_id = ${spent ? batchId : null}, requested_count = ${photos.length}, stored_count = 0
+        where id = ${this.id(token)}`;
       if (!spent) return { refused: "link_unavailable" as const };
       return { personId, linkApp: row.app_id as AppId };
     });
     if ("refused" in outcome) return outcome.refused === "consent_required" ? privateJson(400, { ok: false, error: "consent_required" }) : privateJson(410, { ok: false, error: "link_unavailable" });
-    const stored: string[] = [], refused: PhotoRefusal[] = [];
+    const refused: PhotoRefusal[] = [];
     const holderRefused = () => this.o.sql.begin(async tx => {
       const { holder } = await this.holder(tx, outcome.personId, outcome.linkApp);
       return holder.held || !holder.liveMember;
     });
-    const batchId = newPhotoBatchId();
-    for (const bytes of photos) {
-      const r = await this.o.photos.upload(outcome.personId, app, bytes, PHOTO_CONSENT.version, holderRefused, batchId);
-      if (r.ok) stored.push(r.value.id); else refused.push(r.reason);
+    let interrupted = false;
+    try {
+      for (const bytes of photos) {
+        const r = await this.o.photos.upload(outcome.personId, app, bytes, PHOTO_CONSENT.version, holderRefused, batchId);
+        if (!r.ok) refused.push(r.reason);
+      }
+    } catch {
+      interrupted = true;
     }
-    this.o.log?.(`[photos] upload link used: ${stored.length} stored, ${refused.length} refused`);
-    return privateJson(stored.length ? 200 : 422, { ok: stored.length > 0, stored: stored.length, refused });
+    const [receipt] = await this.o.sql<{ stored_count: number }[]>`
+      update platform.photo_upload_links set outcome = case when stored_count > 0 then 'uploaded' else 'refused' end
+      where id = ${this.id(token)} and batch_id = ${batchId} and outcome = 'processing'
+      returning stored_count`;
+    if (!receipt) return privateJson(410, { ok: false, error: "link_unavailable" });
+    const stored = receipt.stored_count;
+    this.o.log?.(`[photos] upload link used: ${stored} stored, ${refused.length} refused, interrupted=${interrupted}`);
+    if (interrupted) return privateJson(503, { ok: false, stored, refused, error: "storage_unavailable" });
+    return privateJson(stored ? 200 : 422, { ok: stored > 0, stored, refused });
   }
 }

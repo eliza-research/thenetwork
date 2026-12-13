@@ -326,6 +326,14 @@ export class AgeAuthority {
   }
 
   resolve(evidence: AgeEvidence): AgeResolution {
+    return this.evaluate(evidence, true);
+  }
+
+  currentAdult(personId: string): boolean {
+    return this.evaluate({ personId }, false).isAdultVerified;
+  }
+
+  private evaluate(evidence: AgeEvidence, record: boolean): AgeResolution {
     const nowMs = this.clock.now();
     const personId = normalizePersonId(evidence.personId);
     const stored = personId ? this.records.get(personId) : undefined;
@@ -400,7 +408,7 @@ export class AgeAuthority {
     }
 
     // Persist monotonic age authority history when a personId is present.
-    if (personId) {
+    if (personId && record) {
       const mergedReadings = Array.from(new Set(readings)).sort((a, b) => a - b);
       this.records.set(personId, {
         personId,

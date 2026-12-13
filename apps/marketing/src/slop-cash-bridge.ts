@@ -321,7 +321,7 @@ export class SlopCashBridge {
             proof,
             workerAge,
             workerBanned: Boolean(input.workerBanned),
-            shiftDone: true,
+            task: input.task,
           })
         : { approved: false, reason: "proof_missing_or_unverified" };
 

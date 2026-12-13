@@ -4,15 +4,15 @@ import { consoleBookingReceiptCurrent, consoleDeliveryEvidenceAllowed, consoleDe
 import { confirmationWindowHours } from "../../../../packages/core/src/generated/meetingSettlement.ts";
 import {
   ALL_SEED_VENUES, BufferedTrajectoryWriter, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
-  MemoryHotCache, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
+  MemoryHotCache, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
   trajectoryBlobStoreFromEnv, validAge,
   type AgeSide, type AnalyticsFilter, type City, type Clock, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
   type OutreachTelemetryRecord, type SliceQuery, type SliceResult, type TrajectoryQuery, type VenuePriceTier, type VenueRecord, type VenueStatus,
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
 import {
-  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
-  type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
+  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, trajectorySummaries, validateReadOnlyAnalyticsSql,
+  type MemberActivity, type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
 import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
 import { groupAgeAllowed, teenAgeCheckClear, teenReady, teenRosterSizeAllowed } from "../../../../packages/core/src/generated/friendIntroAge.ts";
@@ -20,8 +20,8 @@ import { teenFriendApp, teenFriendCategory, teenGenerator } from "../../../../pa
 import { JUDGE_VERDICTS } from "@thenetwork/engine/src/reviewJudge.ts";
 import { safetyHoldKillTripped } from "@thenetwork/core/src/generated/automatedReview.ts";
 import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
-import { copy, OUTREACH, teenMeetingEndOf } from "@thenetwork/network";
-import { CONNECTION, pendingAgeNotice } from "@thenetwork/network";
+import { copy, OUTREACH, pendingAgeNotice, teenMeetingEndOf } from "@thenetwork/network";
+import { CONNECTION } from "@thenetwork/network";
 import { facetOf, intentOf, loadSnapshot, presenceOf } from "@thenetwork/network/service/snapshot";
 import { confirmedProactiveDeliveryStatuses } from "../../../../packages/core/src/generated/consolePanels.ts";
 import { runEngineSummarized, storedRunSummary, type StoredRunSummary } from "../engineCapture.ts";
@@ -296,7 +296,7 @@ export class RealSource implements DataSource {
   private readonly clock: Clock;
   private readonly hotCache: MemoryHotCache;
   private trajectoryWriter?: BufferedTrajectoryWriter;
-  private trajectoryManifest?: PgTrajectoryManifestStore | MemoryTrajectoryManifestStore;
+  private trajectoryManifest?: PgTrajectoryManifestStore;
   private trajectoryKeyRing?: PgTrajectoryKeyRing;
 
   private async cached<T>(key: string, compute: () => Promise<T>, ttlMs = 5_000): Promise<T> {
@@ -388,7 +388,7 @@ export class RealSource implements DataSource {
     try {
       blobStore = trajectoryBlobStoreFromEnv(process.env);
     } catch {
-      blobStore = new MemoryTrajectoryBlobStore();
+      return;
     }
     const manifest = new PgTrajectoryManifestStore(sql);
     const masterKey = process.env.TRAJECTORY_MASTER_KEY;
@@ -960,10 +960,11 @@ export class RealSource implements DataSource {
   private feedSeen = new Set<string>();
   private loadFeed(events: any[]) {
     const nm = (id?: string | null) => (id ? this.store.member(id)?.name.split(" ")[0] ?? id : "someone");
+    const previous = this.feedSeen;
+    this.feedSeen = new Set(events.map(e => String(e.id)));
     for (const e of [...events].reverse()) {
       const key = String(e.id);
-      if (this.feedSeen.has(key)) continue;
-      this.feedSeen.add(key);
+      if (previous.has(key)) continue;
       const p = e.payload ?? {};
       const ids: string[] = p.participants ?? (e.actor_id ? [e.actor_id] : []);
       const map: Record<string, [FeedKind, string, ObsFeedItem["severity"]?]> = {
@@ -1171,7 +1172,8 @@ export class RealSource implements DataSource {
     }
     const trust = this.netState?.trust ?? new Map(cases.map(c => [c.memberId, c.level]));
     const fromService = this.service ? await this.service.reports() : undefined;
-    const reports = fromService && !("error" in fromService) ? fromService.filter(r => this.store.members.has(r.subjectId)) : reportsFromCases(cases, opps);
+    if (fromService && "error" in fromService) throw new Error("Safety reports unavailable");
+    const reports = fromService ? fromService.filter(r => this.store.members.has(r.subjectId)) : reportsFromCases(cases, opps);
     return safetyInfo({
       now, cases, members, opps, canAct: !!this.service, canBan: !!this.service, reports,
       watch: [...trust].filter(([, l]) => l === "watch").map(([id]) => id), hold: [...trust].filter(([, l]) => l === "hold").map(([id]) => id),
@@ -1471,19 +1473,25 @@ export class RealSource implements DataSource {
     );
   }
 
-  private async analyticsBundle() {
-    return this.cached(`${this.app}:analytics-bundle`, async () => {
+  private async analyticsBundle(filter: AnalyticsFilter = {}) {
+    const { fromMs, toMs, campaignId } = filter;
+    return this.cached(JSON.stringify([this.app, "analytics-bundle", fromMs, toMs, campaignId]), async () => {
       const sql = this.sql;
       const extraFunnel: FunnelEvent[] = [];
       const extraOutreach: OutreachTelemetryRecord[] = [];
+      const memberActivity = new Map<string, MemberActivity>();
       if (sql) {
-        const [siteRows, outreachRows] = await Promise.all([
+        const [siteRows, outreachRows, activity] = await Promise.all([
           sql<{
             id: string; occurred_at: Date | string; city_bucket: string | null; event_type: string;
             visit_bucket_hash: string | null; utm_source: string | null; utm_campaign: string | null;
             desire_lane: string | null; qr_code: string | null;
           }[]>`select id, occurred_at, city_bucket, event_type, visit_bucket_hash, utm_source, utm_campaign, desire_lane, qr_code
-            from analytics.site_events where app_id = ${this.app} order by occurred_at desc limit 20000`.catch(() => []),
+            from analytics.site_events where app_id = ${this.app}
+              and (${campaignId ?? null}::text is null or utm_campaign = ${campaignId ?? null})
+              and (${fromMs === undefined ? null : new Date(fromMs)}::timestamptz is null or occurred_at >= ${fromMs === undefined ? null : new Date(fromMs)})
+              and (${toMs === undefined ? null : new Date(toMs)}::timestamptz is null or occurred_at <= ${toMs === undefined ? null : new Date(toMs)})
+            order by occurred_at desc limit 20001`,
           sql<{
             day: Date | string; city: string; channel: string; campaign_id: string | null;
             persona_id: string | null; template_id: string | null; desire_lane: string | null;
@@ -1491,8 +1499,41 @@ export class RealSource implements DataSource {
             replied: number; converted: number; stopped: number; bounced: number; rate_limited_429: number;
           }[]>`select day, city, channel, campaign_id, persona_id, template_id, desire_lane,
               local_dow, local_hour, sent, delivered, clicked, replied, converted, stopped, bounced, rate_limited_429
-            from analytics.outreach_hourly where app_id in (${this.app}, 'all') order by day desc, local_hour desc limit 20000`.catch(() => []),
+            from analytics.outreach_hourly where app_id in (${this.app}, 'all')
+              and (${campaignId ?? null}::text is null or campaign_id = ${campaignId ?? null})
+              and (${fromMs === undefined ? null : new Date(fromMs)}::date is null or day >= ${fromMs === undefined ? null : new Date(fromMs)}::date)
+              and (${toMs === undefined ? null : new Date(toMs)}::date is null or day <= ${toMs === undefined ? null : new Date(toMs)}::date)
+            order by day desc, local_hour desc limit 20001`,
+          sql<{ member_id: string; days: number[] | null; first_proposal: Date | null; day30_reply: Date | null }[]>`
+            select m.member_id,
+              array_agg(distinct floor(extract(epoch from m.ts - p.joined_at) / 86400)::int)
+                filter (where m.direction = 'inbound') as days,
+              min(m.ts) filter (where m.direction = 'inbound'
+                and floor(extract(epoch from m.ts - p.joined_at) / 86400) = 30) as day30_reply,
+              min(m.ts) filter (where m.direction = 'outbound') as first_proposal
+            from network.messages m
+            join network.members p on p.app_id = m.app_id and p.id = m.member_id
+            where m.app_id = ${this.app} and not m.system and m.ts >= p.joined_at and m.ts <= ${new Date(this.store.clock.now)}
+              and (m.direction = 'inbound' or (m.direction = 'outbound' and m.proactive and m.type in ('probe', 'plan_probe')
+                and exists (
+                  select 1 from network.participations pt
+                  join network.review_items rv on rv.app_id=pt.app_id and rv.opportunity_id=pt.opportunity_id
+                  left join network.${sql(`outbound_evidence_${this.app}`)} e on e.app_id=m.app_id and e.member_id=m.member_id and e.message_id=m.id
+                  where pt.app_id=m.app_id and pt.opportunity_id=m.opportunity_id and pt.member_id=m.member_id and pt.role='participant'
+                    and rv.decision='approve' and rv.approver in ('judge','staff') and rv.decided_at <= m.ts and rv.invalidated is null
+                    and (e.reason='accepted_by_provider' or e.status in ('delivered','read')
+                      or (e.message_id is null and m.status in ${sql(confirmedProactiveDeliveryStatuses)}))
+                )))
+            group by m.member_id`,
         ]);
+        if (siteRows.length > 20_000 || outreachRows.length > 20_000) {
+          throw new Error("Too many analytics rows. Select a shorter date range or a campaign.");
+        }
+        for (const row of activity) {
+          memberActivity.set(row.member_id, {
+            days: new Set(row.days ?? []), firstProposalAt: ms(row.first_proposal), day30ReplyAt: ms(row.day30_reply),
+          });
+        }
         for (const r of siteRows) {
           if (r.event_type === "join_underage_declined") continue;
           const stage = r.event_type === "cta_copy_prompt" || r.event_type === "cta_open_sms" || r.event_type === "cta_open_join" || r.event_type === "oauth_start"
@@ -1538,6 +1579,7 @@ export class RealSource implements DataSource {
       }
       const state = this.state();
       return buildAnalyticsEngineFromState(state, this.app, {
+        memberActivity,
         funnelEvents: extraFunnel,
         outreach: extraOutreach,
         nowMs: state.clock.now,
@@ -1546,34 +1588,34 @@ export class RealSource implements DataSource {
   }
 
   async analyticsFunnel(filter: AnalyticsFilter): Promise<FunnelResult> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     return bundle.engine.computeFunnel({ ...filter, appId: this.app });
   }
 
   async analyticsCohorts(filter: AnalyticsFilter): Promise<CohortMatrix> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     return bundle.engine.computeCohortMatrix({ ...filter, appId: this.app });
   }
 
   async analyticsTimeSeries(granularity: "hour" | "day" | "week", filter: AnalyticsFilter): Promise<ObservatoryTimeSeriesResponse> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     return computeTimeSeries(bundle.engine, this.state(), granularity, { ...filter, appId: this.app });
   }
 
   async analyticsHeatmap(filter: AnalyticsFilter): Promise<OutreachHeatmap> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     return bundle.engine.computeOutreachHeatmap({ ...filter, appId: this.app });
   }
 
   async analyticsAnomalies(filter: AnalyticsFilter = {}): Promise<ObservatoryAnomaliesResponse> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     const state = this.state();
     const ts = computeTimeSeries(bundle.engine, state, "day", { ...filter, appId: this.app });
     return computeAnomalies(ts, bundle.safety, bundle.intentDemand, state.clock.now);
   }
 
   async analyticsSlice(query: SliceQuery): Promise<SliceResult> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(query.filter);
     return bundle.engine.slice({ ...query, filter: { ...query.filter, appId: this.app } });
   }
 
@@ -1644,9 +1686,8 @@ export class RealSource implements DataSource {
 
   async trajectories(query: TrajectoryQuery, opts: { allowPayload?: boolean } = {}): Promise<ObservatoryTrajectoriesResponse> {
     const scoped: TrajectoryQuery = { ...query, appId: this.app, limit: Math.min(200, Math.max(1, query.limit ?? 50)) };
-    const traces = this.trajectoryManifest
-      ? await this.trajectoryManifest.query(scoped).catch(() => [])
-      : [];
+    if (!this.trajectoryManifest) throw new Error("Trajectory storage unavailable");
+    const traces = await this.trajectoryManifest.query({ ...scoped, includeSegments: true });
     const hotTail = this.trajectoryWriter
       ? redactHotTailForRole(
         this.trajectoryWriter.tailHot({
@@ -1661,39 +1702,21 @@ export class RealSource implements DataSource {
       )
       : [];
     const driver = traces[0]?.storageDriver ?? "memory";
-    return { traces, hotTail, driver };
+    return { traces: trajectorySummaries(traces), hotTail, driver };
   }
 
-  async trajectoryDetail(traceId: string, opts: { decrypt?: boolean; allowPayload?: boolean } = {}): Promise<ObservatoryTraceDetailResponse> {
-    const manifest = this.trajectoryManifest
-      ? await this.trajectoryManifest.getByTraceId(this.app, traceId).catch(() => undefined)
-      : undefined;
-    const allowPayload = Boolean(opts.allowPayload);
-    const decrypt = Boolean(opts.decrypt && allowPayload);
-    let spans = this.trajectoryWriter
-      ? await this.trajectoryWriter.readTrace(this.app, traceId, {
-        decrypt,
-        ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
-      }).catch(() => (decrypt
-        ? this.trajectoryWriter!.readTrace(this.app, traceId, {
-          decrypt: false,
-          ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
-        }).catch(() => [])
-        : []))
-      : [];
-    if (spans.length === 0 && this.trajectoryWriter) {
-      const tail = this.trajectoryWriter.tailHot({ app: this.app, traceId, limit: 200 });
-      spans = tail.map(s => {
-        const { payload, personId: _p, isMinor, ...rest } = s;
-        const canShow = allowPayload && !isMinor && payload !== undefined;
-        return { ...rest, ...(canShow ? { payload } : {}), payloadState: canShow ? "plain" as const : "redacted" as const };
-      });
-    }
-    return {
-      traceId,
-      manifest: manifest ?? null,
-      spans: redactTraceDetailForRole(spans, allowPayload),
-    };
+  async trajectoryDetail(traceId: string, opts: { decrypt?: boolean; allowPayload?: boolean; memberId?: string } = {}): Promise<ObservatoryTraceDetailResponse> {
+    if (!this.trajectoryManifest || !this.trajectoryWriter) throw new Error("Trajectory storage unavailable");
+    const segments = await this.trajectoryManifest.query({ appId: this.app, traceId, includeSegments: true });
+    const [manifest] = trajectorySummaries(segments);
+    if (!manifest) return { traceId, manifest: null, spans: [] };
+    const member = opts.memberId ? this.store.member(opts.memberId) : undefined;
+    const decrypt = Boolean(opts.decrypt && opts.allowPayload && member && !member.minor && !member.ageUnknown &&
+      canBeMatched(member.age) && manifest.entityType === "member" && manifest.entityId === member.id);
+    const spans = await this.trajectoryWriter.readTrace(this.app, traceId, { decrypt, segments });
+    if (!spans.length && manifest.spanCount > 0) throw new Error("Trajectory data unavailable");
+    const sameMember = decrypt && spans.every(span => span.entityType === "member" && span.entityId === opts.memberId);
+    return { traceId, manifest, spans: redactTraceDetailForRole(spans, sameMember) };
   }
 
   private async shadowRun(city?: City): Promise<ControlResult> {
@@ -1708,7 +1731,7 @@ export class RealSource implements DataSource {
       const cities: City[] = city ? [city] : present.length ? present : [...CITY_IDS];
       let total = 0;
       for (const c of cities) {
-        const { proposals, summary } = await runEngineSummarized(snap, { seed: 1, city: c, shadow: true });
+        const { proposals, summary } = await runEngineSummarized(snap, { app: this.app, seed: 1, city: c, shadow: true });
         this.shadowRuns.push(summary);
         this.store.addRun(summary);
         for (const p of proposals) {

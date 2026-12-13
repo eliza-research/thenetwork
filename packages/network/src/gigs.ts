@@ -27,6 +27,7 @@ export interface GigPosting {
   mode: BusinessMode;
   area?: string;
   city?: City;
+  officialRole?: true;
   skills: string[];
   slots: number;
   windowStart?: number;
@@ -453,6 +454,7 @@ export function gigFacts(p: GigPosting): { intent: Intent; facets: Facet[] } {
   const facets: Facet[] = [
     f("revision", "fact", "Gig revision", [
       `${T.postingUpdatedAt}${p.updatedAt}`,
+      ...(p.officialRole ? [`${T.officialRoleCity}${market}`] : []),
       ...(p.status === "closed" && p.closedReason ? [`${T.postingClosedReason}${p.closedReason}`] : []),
     ], "agent_private"),
     f("cat", "fact", `${p.title} gig`, [`${T.gigCategory}${p.category}`]),
@@ -506,6 +508,7 @@ export function gigFromFacts(intent: Intent, facets: readonly Facet[]): GigPosti
   return {
     id: intent.id,
     ownerId: intent.memberId,
+    ...(one(T.officialRoleCity) ? { officialRole: true } : {}),
     title: intent.objective.replace(/^Gig:\s*/i, ""),
     category,
     rateUnit,

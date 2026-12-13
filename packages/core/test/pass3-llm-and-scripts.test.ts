@@ -47,6 +47,16 @@ import { clefRelayClassifierFromEnv, estimateRelayClefTokens } from "../../engin
 import type { Candidate, EngineInput } from "../../engine/src/types.ts";
 
 describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
+  test("missing and invalid provider usage remain an unknown cost", () => {
+    for (const model of ["gpt-6-luna", "unpriced"]) {
+      for (const usage of [undefined, {}, { completion_tokens: 0 }, { prompt_tokens: 1, completion_tokens: -1 }, { cost: NaN }]) {
+        expect(usageOf({ model, usage }).costKnown).toBe(false);
+      }
+      expect(usageOf({ model, usage: { cost: 0 } }).costKnown).toBe(true);
+      expect(usageOf({ model, usage: { prompt_tokens: 0, completion_tokens: 0 } }).costKnown).toBe(true);
+    }
+  });
+
   test("a single-request model call rejects an HTTP redirect without reposting", async () => {
     const calls: string[] = [];
     const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => {
@@ -720,26 +730,32 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(booksQ).not.toContain("_");
     expect(gamesQ).toContain("play or chat about");
 
-    const postEvent = buildPostEventExternalInviteMessage(
-      {
-        eventCompleted: true,
-        networkFeedbackPositive: true,
-        safetyFlag: false,
-        attendeeAge: 29,
-        optedOut: false,
-        banned: false,
-        alreadyMember: false,
-        invitesSent: 0,
-        safeFollowupWindow: true,
-      },
-      {
-        attendeeFirstName: "Elena",
-        anchorFirstName: "Nora",
-        eventTitle: "Saturday Board Games",
-        venueName: "Dice Dojo",
-        inviteUrl: "https://friends.help/join",
-      }
-    );
+    const completed = {
+      eventCompleted: true,
+      networkFeedbackPositive: true,
+      safetyFlag: false,
+      attendeeAge: 29,
+      optedOut: false,
+      banned: false,
+      alreadyMember: false,
+      invitesSent: 0,
+      safeFollowupWindow: true,
+    };
+    const copy = {
+      attendeeFirstName: "Elena",
+      anchorFirstName: "Nora",
+      eventTitle: "Saturday Board Games",
+      venueName: "Dice Dojo",
+      inviteUrl: "https://friends.help/join",
+    };
+    for (const denied of [
+      { networkFeedbackPositive: false }, { safetyFlag: true }, { attendeeAge: 17 },
+      { invitesSent: 1 }, { optedOut: true }, { safeFollowupWindow: false }, { alreadyMember: true },
+    ]) {
+      expect(buildPostEventExternalInviteMessage({ ...completed, ...denied }, copy))
+        .toEqual({ ok: false, reason: "quality_gate_failed" });
+    }
+    const postEvent = buildPostEventExternalInviteMessage(completed, copy);
     expect(postEvent.ok).toBe(true);
     if (postEvent.ok) {
       expect(postEvent.text).toContain("Reply STOP anytime.");

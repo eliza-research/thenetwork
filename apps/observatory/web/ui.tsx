@@ -1,5 +1,4 @@
 // spec/consoleNavigation.md, "The viewer answer selects a page that the roles cover"
-// spec/staffSignIn.md, "The server answer decides the sign-in phase"
 import { useEffect, type ReactNode, type RefObject } from "react";
 import type { City, ScoreComponents } from "@thenetwork/core";
 import { getCity } from "../../../packages/core/src/cities.ts";
@@ -10,7 +9,6 @@ import {
 } from "@thenetwork/ui";
 import { canJumpToTab, type ConsoleNav, type FilterKey as NavFilterKey, jumpToTab } from "../../../packages/core/src/generated/consoleNavigation.ts";
 import { initial as initialWorkspace, receiveViewer as receiveWorkViewer, type StaffView, type WorkMode } from "../../../packages/core/src/generated/consoleWorkspace.ts";
-import { type IdentityAnswer, methodForAnswer, phaseForAnswer, type StaffSignIn } from "../../../packages/core/src/generated/staffSignIn.ts";
 import type { ObsOpportunity, SystemEvent } from "../src/types.ts";
 import { navTab, store, STORE_TAB, type DrawerTab, type FilterKey } from "./store.ts";
 
@@ -150,20 +148,4 @@ export function pickMember(id: string, s = store): void {
 export function staffView(s = store): StaffView {
   const mode: WorkMode = s.mode !== "real" ? "SimulatedWorld" : s.canAct() ? "RealWithService" : "RealWithoutService";
   return receiveWorkViewer(initialWorkspace, mode, s.can("safety"), !!s.me && s.isAdmin(), s.can("analyst"), s.canSim(), !!s.env?.piiRevealed).staff;
-}
-
-/** The sign-in state of the store, for the generated staffSignIn decisions. The store does not know the second factor: the server checks it. */
-export function staffSignIn(s = store): StaffSignIn {
-  const viaAccess = s.me?.via === "sso";
-  const grants = s.me ? (s.me.grants?.length ?? s.me.roles.length) : 0;
-  const answer: IdentityAnswer | null = s.authNeeded ? "SignInNeeded" : s.me ? "IdentityAccepted" : s.loading ? null : "ServerUnreachable";
-  if (!answer) return { phase: "Checking", method: "NoCredential", tokenInAddress: false, secondFactor: false, roleCount: 0 };
-  const accepted = answer === "IdentityAccepted";
-  return {
-    phase: phaseForAnswer(answer, viaAccess, true, grants),
-    method: methodForAnswer(answer, viaAccess, "NoCredential"),
-    tokenInAddress: false,
-    secondFactor: accepted && viaAccess,
-    roleCount: accepted ? grants : 0,
-  };
 }

@@ -1,6 +1,6 @@
 // spec/brandIdentity.md, "An app site never names The Network or another app"
 import type { LegalText } from "./types.ts";
-import { SupportEmail } from "./parts.tsx";
+import { AgePrivacy, SupportEmail } from "./parts.tsx";
 
 /** The privacy policy of peon.biz. */
 export const peonPrivacy: LegalText = {
@@ -14,7 +14,7 @@ export const peonPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong>, to check that it is yours and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check teen readiness, update your age on your birthday, and apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Profiles, review packets and other members never see your birth date.</li>
+            <AgePrivacy />
             <li><strong>Your short profile</strong>: first name, area (neighbourhood or ZIP code), interests and one line about you.</li>
             <li><strong>What you tell the peon.biz agent</strong> by text.</li>
             <li><strong>Work details</strong> you tell the agent: the work you want or the role you are filling, skills, schedule, area and pay range.</li>

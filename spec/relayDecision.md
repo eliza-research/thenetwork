@@ -66,14 +66,17 @@ pure def lawDirectRefusalWithdrawsPendingSwap(namesOwnContact: bool, withholdsCo
 
 ### A phone exchange must still have consent at dispatch
 
-A withdrawal also marks the prepared shares involving that member. An outbound share must still have a passed record and no rejection or withdrawal. A swap question goes only while the matching request is pending within its consent window. A swap request waits only when its question went to the other member at once. When the send path refuses the question or would hold it (quiet hours, the conversation streak cap, or the same question to that member less than 10 minutes before), no swap waits and the asker hears "I can't swap numbers right now."; a new request 10 minutes or more after the earlier question can wait again. Changed (verification 2026-11-23, SD-138): a swap waited and the asker heard that the other member was asked when the question was refused or held -> only a question that went out makes a swap wait, because the asker was told something that was not true.
+A withdrawal also marks the prepared shares involving that member. At dispatch each relay item and each side of a contact exchange must have a pass and no withdrawal. A legacy review must be absent or released. An expired, rejected or unknown review prevents delivery even if the item once passed. A swap question goes only while the matching request is pending within its consent window. A swap request waits only when its question went to the other member at once. When the send path refuses the question or would hold it (quiet hours, the conversation streak cap, or the same question to that member less than 10 minutes before), no swap waits and the asker hears "I can't swap numbers right now."; a new request 10 minutes or more after the earlier question can wait again. Changed (verification 2026-11-23, SD-138): a swap waited and the asker heard that the other member was asked when the question was refused or held -> only a question that went out makes a swap wait, because the asker was told something that was not true.
 
 ```quint
-pure def relayRecordMayDispatch(passed: bool, rejected: bool, withdrawn: bool): bool =
-  passed and not(rejected) and not(withdrawn)
+pure def relayRecordMayDispatch(passed: bool, review: str, withdrawn: bool): bool =
+  passed and (review == "" or review == "released") and not(withdrawn)
 
-pure def lawWithdrawnRelayRecordsCannotDispatch(passed: bool, rejected: bool): bool =
-  not(relayRecordMayDispatch(passed, rejected, true))
+pure def lawLegacyReviewCannotReopen(review: str): bool =
+  relayRecordMayDispatch(true, review, false) implies (review == "" or review == "released")
+
+pure def lawWithdrawnRelayRecordsCannotDispatch(passed: bool, review: str): bool =
+  not(relayRecordMayDispatch(passed, review, true))
 ```
 
 ## Story: Keep unsafe items from reaching a match

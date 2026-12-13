@@ -89,9 +89,9 @@ function parseNaturalDates(tail: string, city: City, now?: number): TravelComman
   const resolveForYear = (startYear: number) => {
     const endYear = explicitEndYear ?? (wrapsYear ? startYear + 1 : startYear);
     const fromIso = isoDate(startYear, startMonth, startDay);
-    const inclusiveEndIso = isoDate(endYear, endMonth, endDay);
-    if (!fromIso || !inclusiveEndIso) return;
-    const toIso = nextIsoDay(inclusiveEndIso);
+    const endIso = isoDate(endYear, endMonth, endDay);
+    if (!fromIso || !endIso) return;
+    const toIso = /until/i.test(tail) ? endIso : nextIsoDay(endIso);
     if (!toIso) return;
     const start = localMidnight(fromIso, city);
     const end = localMidnight(toIso, city);

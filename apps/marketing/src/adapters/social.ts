@@ -5,6 +5,7 @@ import {
   MarketingComplianceRuntime,
   resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
+import { validatePublicHttpsUrl } from "../validation.ts";
 import { marketingLeakAllowlist } from "../constants.ts";
 import {
   canonicalHandleValues,
@@ -38,6 +39,8 @@ export interface SocialPostInput {
   readonly recipientHandle?: string;
   readonly recipientId?: string;
   readonly subreddit?: string;
+  readonly resumePublishId?: string;
+  readonly rememberPublishId?: (publishId: string) => Promise<void>;
   readonly mediaUrl?: string;
   readonly isDm?: boolean;
   readonly isConnectionRequest?: boolean;
@@ -373,11 +376,13 @@ export class SocialAdapterRegistry {
       case "instagram":
         return input.isDm
           ? { recipient: { id: input.recipientId ?? input.recipientHandle ?? "user" }, message: { text: input.text } }
-          : { caption: input.text, image_url: input.mediaUrl ?? "https://ntwrk.party/card.png" };
+          : /\.(mp4|mov)(?:[?#]|$)/i.test(input.mediaUrl ?? "")
+            ? { caption: input.text, media_type: "REELS", video_url: input.mediaUrl }
+            : { caption: input.text, image_url: input.mediaUrl };
       case "tiktok":
         return {
           post_info: { title: input.title ?? input.text.slice(0, 120), privacy_level: "PUBLIC_TO_EVERYONE" },
-          source_info: { source: "PULL_FROM_URL", video_url: input.mediaUrl ?? "https://ntwrk.party/clip.mp4" },
+          source_info: { source: "PULL_FROM_URL", video_url: input.mediaUrl },
         };
       case "reddit":
         return input.isDm
@@ -453,7 +458,7 @@ export class SocialAdapterRegistry {
             privacyStatus: "public",
             selfDeclaredMadeForKids: false,
           },
-          mediaUrl: input.mediaUrl ?? "https://ntwrk.party/clip.mp4",
+          mediaUrl: input.mediaUrl,
         };
       case "hinge":
       case "bumble":
@@ -503,6 +508,15 @@ export class SocialAdapterRegistry {
   async dispatch(input: SocialPostInput): Promise<SocialDispatchReceipt> {
     const executedAt = new Date(this.clock.now()).toISOString();
     const isDmRequest = Boolean(input.isDm || input.action === "dm") && input.action !== "connect";
+    if (!isDmRequest && ["instagram", "tiktok", "youtube_shorts"].includes(input.platform)) {
+      try {
+        const source = new URL(validatePublicHttpsUrl(input.mediaUrl, "mediaUrl"));
+        if (input.platform !== "instagram" && !/\.(mp4|mov)$/i.test(source.pathname)) throw new Error();
+      } catch {
+        return { ok: false, platform: input.platform, mode: "blocked_policy", status: 400,
+          externalRef: null, reason: "Provide the approved media URL.", data: null, executedAt };
+      }
+    }
     const gate = this.compliance.evaluateGate("official_api_opt_in", {
       hasRecordedConsent: isDmRequest ? input.hasRecordedConsent !== false : true,
       officialApiApproved: input.officialApiApproved !== false,
@@ -885,7 +899,9 @@ export class SocialAdapterRegistry {
           json = { creation_id: creationId, ...pubJson };
         }
       } else if (isTikTokPublish) {
-        const initRes = await this.fetchFn(resolved.url, {
+        const initRes = input.resumePublishId
+          ? null
+          : await this.fetchFn(resolved.url, {
           method: "POST",
           headers: {
             "content-type": "application/json; charset=UTF-8",
@@ -896,9 +912,11 @@ export class SocialAdapterRegistry {
           redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
-        const initJson = await parseJsonBody(initRes);
-        const initTikTokErr = initRes.ok ? isTikTokApiError(initJson) : null;
-        if (!initRes.ok || initTikTokErr) {
+        const initJson: Record<string, unknown> = initRes
+          ? await parseJsonBody(initRes)
+          : { publish_id: input.resumePublishId };
+        const initTikTokErr = initRes?.ok ? isTikTokApiError(initJson) : null;
+        if (initRes && (!initRes.ok || initTikTokErr)) {
           res = initRes;
           json = initJson;
         } else {
@@ -913,9 +931,10 @@ export class SocialAdapterRegistry {
                 ? initJson.publish_id.trim()
                 : "";
           if (!publishId) {
-            res = initRes;
-            json = initJson;
+            return { ok: false, platform: input.platform, mode: resolved.mockMode ? "mock_http" : "live",
+              status: 502, externalRef: null, reason: "TikTok did not return a publication ID.", data: initJson, executedAt };
           } else {
+            if (!input.resumePublishId) await input.rememberPublishId?.(publishId);
             const statusUrl = resolved.url.replace(
               /\/v2\/post\/publish\/video\/init\/?$/,
               resolved.mockMode ? "/v2/post/publish/status/fetch" : "/v2/post/publish/status/fetch/",
@@ -932,6 +951,13 @@ export class SocialAdapterRegistry {
               signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
             });
             const statusJson = await parseJsonBody(statusRes);
+            const publication = (statusJson?.data as { status?: string } | undefined)?.status;
+            if (statusRes.ok && !isTikTokApiError(statusJson) && publication !== "PUBLISH_COMPLETE") {
+              const processing = publication === "PROCESSING_UPLOAD" || publication === "PROCESSING_DOWNLOAD" || publication === "SEND_TO_USER_INBOX";
+              return { ok: false, platform: input.platform, mode: resolved.mockMode ? "mock_http" : "live",
+                status: processing ? 202 : 502, externalRef: publishId, reason: "TikTok has not confirmed publication.",
+                data: statusJson, executedAt };
+            }
             res = statusRes;
             json = statusRes.ok
               ? { ...initJson, publish_id: publishId, status_fetch: statusJson }
@@ -1023,7 +1049,34 @@ export class SocialAdapterRegistry {
           },
         };
         const boundary = `ntwrk_yt_${input.idempotencyKey.replace(/[^A-Za-z0-9]/g, "").slice(0, 24) || "upload"}`;
-        const multipartBody = buildYoutubeMultipartBody(metadata, Buffer.alloc(0), boundary);
+        const source = new URL(validatePublicHttpsUrl(input.mediaUrl, "mediaUrl"));
+        const origin = this.env.MARKETING_PUBLIC_BASE_URL;
+        if (!origin || source.origin !== new URL(origin).origin || !/\.mp4$/i.test(source.pathname)) {
+          throw new Error("YouTube requires an approved MP4 on the configured marketing origin.");
+        }
+        const media = await this.fetchFn(source, { redirect: "error", signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS) });
+        const maxBytes = 64 * 1024 * 1024;
+        if (!media.ok || !media.body || media.headers.get("content-type")?.split(";")[0] !== "video/mp4" ||
+            Number(media.headers.get("content-length")) > maxBytes) {
+          await media.body?.cancel();
+          throw new Error("The approved MP4 is unavailable or exceeds the upload limit.");
+        }
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        const reader = media.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.byteLength;
+          if (bytes > maxBytes) {
+            await reader.cancel();
+            throw new Error("The approved MP4 exceeds the upload limit.");
+          }
+          chunks.push(Buffer.from(value));
+        }
+        const video = Buffer.concat(chunks);
+        if (video.toString("ascii", 4, 8) !== "ftyp") throw new Error("A valid MP4 is required.");
+        const multipartBody = buildYoutubeMultipartBody(metadata, video, boundary);
         res = await this.fetchFn(resolved.url, {
           method: "POST",
           headers: {
@@ -1163,6 +1216,11 @@ export class SocialAdapterRegistry {
           : json.data && typeof json.data === "object"
             ? (json.data as Record<string, unknown>)
             : json;
+      if ((isInstagramTwoStepPost || input.platform === "youtube_shorts") &&
+        (typeof dataObj.id !== "string" || !dataObj.id.trim())) {
+        return { ok: false, platform: input.platform, mode: resolved.mockMode ? "mock_http" : "live",
+          status: 502, externalRef: null, reason: "No publication receipt.", data: json, executedAt };
+      }
       const shadowbanned =
         json.shadowbanned === true ||
         dataObj.shadowbanned === true ||

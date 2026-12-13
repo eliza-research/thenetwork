@@ -1,6 +1,6 @@
-import { cityTimezone, DAY, fromLocal, localParts, quietEndAfterText, quietStartAfterText, readClockBoundedRefusal, type Category } from "@thenetwork/core";
+import { cityTimezone, DAY, fromLocal, localParts, quietEndAfterText, quietStartAfterText, readClockBoundedRefusal, type Category, type Preferences } from "@thenetwork/core";
 import {
-  changeParticipationCategory, controlRomanceOptIn, pauseUntilWeekdayDaysAhead,
+  adultParticipationCategory, changeParticipationCategory, controlRomanceOptIn, pauseDurationAllowed, pauseUntilWeekdayDaysAhead,
   participationCategoryAllowed, participationControlAllowed, participationControlState,
   quietHoursCommandComplete, quietHoursEmpty, quietHoursOffHour,
 } from "../../core/src/generated/participationControls.ts";
@@ -10,6 +10,7 @@ import { canMatchInApp } from "../../platform/src/age.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 
 type ParticipationCommand = { kind: "mode"; pause: boolean; durationDays?: number; untilWeekday?: number; untilTomorrow?: boolean }
+  | { kind: "askDuration" }
   | { kind: "quiet"; hours?: [number, number]; start?: number; end?: number; ask?: "scoped" | "whole" }
   | { kind: "category"; category: Category; enable: boolean };
 
@@ -25,6 +26,22 @@ const CATEGORY_NAMES = new Map<string, Category>([
 const CATEGORY_LABELS: Record<Category, string> = {
   social: "Friendship", professional: "Work", romance: "Dating", hobby: "Hobby", help: "Help", events: "Event", growth: "Growth",
 };
+
+export function withoutAdultParticipation(prefs: Preferences): Preferences {
+  return {
+    ...prefs,
+    categoriesOptIn: (prefs.categoriesOptIn ?? []).filter(category => !adultParticipationCategory(category)),
+    romanceOptIn: false,
+  };
+}
+
+export async function clearAdultParticipation(tx: SQL, app: string, memberId: string): Promise<void> {
+  const [row] = await tx<{ prefs: Preferences }[]>`select prefs from network.members
+    where app_id=${app} and id=${memberId} for update`;
+  if (!row?.prefs || !(row.prefs.romanceOptIn || row.prefs.categoriesOptIn?.some(adultParticipationCategory))) return;
+  const prefs = withoutAdultParticipation(row.prefs);
+  await tx`update network.members set prefs=${prefs}::jsonb where app_id=${app} and id=${memberId}`;
+}
 
 function hourOf(text: string): number | undefined {
   if (/^(?:12 )?midnight$/.test(text)) return 0;
@@ -44,9 +61,10 @@ function durationDaysOf(text: string | undefined): number | undefined {
   if (!m) return undefined;
   const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
   const n = words[m[1]!] ?? Number(m[1]);
-  if (!Number.isSafeInteger(n) || n < 1) return undefined;
+  if (!Number.isSafeInteger(n)) return undefined;
   const unit = m[2]!;
-  return unit.startsWith("week") ? n * 7 : unit.startsWith("month") ? n * 30 : n;
+  const days = unit.startsWith("week") ? n * 7 : unit.startsWith("month") ? n * 30 : n;
+  return pauseDurationAllowed(n, days) ? days : undefined;
 }
 
 export function participationCommand(text: string): ParticipationCommand | undefined {
@@ -56,13 +74,13 @@ export function participationCommand(text: string): ParticipationCommand | undef
     .replace(/(?: ?[.!]|,)? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
   const mode = /^(pause|resume) (?:my )?(?:matching|introductions|matches)$/.exec(line);
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
-  const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
-  if (naturalPause) {
-    const durationText = naturalPause[1] ?? naturalPause[4];
-    const durationDays = durationDaysOf(durationText);
-    // A stated duration that does not parse is not an indefinite pause.
-    if (durationText && durationDays === undefined) return undefined;
-    const untilWord = naturalPause[2] ?? naturalPause[3] ?? naturalPause[5];
+  const naturalPause = /^(?:pause(?: me| (?:my )?(?:matching|matches|introductions))?|put me on pause|(?:i need to |let me )?take a break)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|-?\d+(?:\.\d+)?) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?$/.exec(line);
+  const textsUntil = /^pause (?:my )?(?:texts|messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)$/.exec(line);
+  if (naturalPause || textsUntil) {
+    const duration = naturalPause?.[1];
+    const durationDays = durationDaysOf(duration);
+    if (duration && durationDays === undefined) return { kind: "askDuration" };
+    const untilWord = naturalPause?.[2] ?? textsUntil?.[1];
     return { kind: "mode", pause: true,
       ...(durationDays !== undefined ? { durationDays } : {}),
       ...(untilWord === "tomorrow" ? { untilTomorrow: true } : untilWord ? { untilWeekday: WEEKDAYS[untilWord] } : {}) };
@@ -98,6 +116,7 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
   const member = binding?.member;
   if (!participationControlAllowed(true, !!member) || !binding || !member) return;
   const { app, memberId, e164 } = owner;
+  if (command.kind === "askDuration") return "How long should matching pause? Try ‘pause for 2 weeks’. Your settings have not changed.";
   if (command.kind === "mode") {
     let until = command.pause && command.durationDays ? new Date(now + command.durationDays * DAY).toISOString() : null;
     if (command.pause && (command.untilWeekday !== undefined || command.untilTomorrow)) {
@@ -130,7 +149,7 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
   let patch: { quietHours: [number, number] } | { categoriesOptIn: string[]; romanceOptIn?: boolean };
   let reply: string;
   if (command.kind === "quiet") {
-    if (command.ask === "scoped") return "Quiet hours apply every night. Send whole local hours, like ‘quiet hours 10 pm to 8 am’, to set them.";
+    if (command.ask === "scoped") return "Quiet hours apply every night. Send whole local hours or half hours, like ‘quiet hours 10:30 pm to 8 am’, to set them.";
     const saved = Array.isArray(prefs.quietHours) && prefs.quietHours.length === 2
       && prefs.quietHours.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
       ? prefs.quietHours as [number, number] : [21, 9] as [number, number];
@@ -138,18 +157,19 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
       ? [quietStartAfterText(saved[0], command.start ?? saved[0], command.start !== undefined),
         quietEndAfterText(saved[1], command.end ?? saved[1], command.end !== undefined)] as [number, number]
       : undefined);
-    if (!hours) return "Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’.";
+    if (!hours) return "Use whole local hours or half hours, like ‘quiet hours 10:30 pm to 8 am’ or ‘quiet hours 22:30 to 08:00’.";
     if ((command.start !== undefined || command.end !== undefined) && quietHoursEmpty(...hours)) {
-      return "That would turn quiet hours off. Send both whole local hours, like ‘quiet hours 10 pm to 8 am’.";
+      return "That would turn quiet hours off. Send both times, like ‘quiet hours 10:30 pm to 8 am’.";
     }
     patch = { quietHours: hours };
     reply = quietHoursEmpty(...hours) ? "Quiet hours are off for this app." : `Quiet hours are ${displayHour(hours[0])} to ${displayHour(hours[1])} local time for this app.`;
   } else {
     const { category, enable } = command;
-    const minorSignal = category === "romance" && enable && binding.person
+    const needsAdult = enable && adultParticipationCategory(category);
+    const minorSignal = needsAdult
       ? await accounts.store.minorSignalOpen(binding.person.id)
       : false;
-    const age = category === "romance" && enable ? await accounts.lowestAge(e164, binding.person) : undefined;
+    const age = needsAdult && !minorSignal ? await accounts.lowestAge(e164, binding.person) : undefined;
     if (!participationCategoryAllowed(category, enable, appCategories.includes(category), !minorSignal && canMatchInApp(age, app))) {
       return `${CATEGORY_LABELS[category]} suggestions are unavailable for this membership.`;
     }

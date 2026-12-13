@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import type { AutonomousDayReport } from "./index.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { utcDayKey, utcIsoString } from "./age-authority.ts";
 
@@ -180,7 +182,20 @@ export interface CostPerMauDailyRow {
   updatedAtMs: number;
 }
 
+interface DayReceipt {
+  inputHash: string;
+  report: AutonomousDayReport;
+}
+
+type RunDay = (repository: CorpRepository, openingCash?: number) => Promise<AutonomousDayReport>;
+
+function replayDay(receipt: DayReceipt, inputHash: string): AutonomousDayReport {
+  if (receipt.inputHash !== inputHash) throw new Error("Day ID already has different input");
+  return { ...receipt.report };
+}
+
 export interface CorpRepositorySnapshot {
+  dayReceipts?: DayReceipt[];
   version: 1;
   treasuryLedger: TreasuryLedgerRow[];
   ownershipUnits: OwnershipUnitRow[];
@@ -196,6 +211,7 @@ export interface CorpRepositorySnapshot {
 }
 
 export interface CorpRepository {
+  settleDay(dayId: string, inputHash: string, run: RunDay): Promise<AutonomousDayReport>;
   insertTreasuryLedger(row: TreasuryLedgerRow): Promise<void>;
   listTreasuryLedger(city?: string): Promise<TreasuryLedgerRow[]>;
 
@@ -256,6 +272,23 @@ function costPerMauKey(r: Pick<CostPerMauDailyRow, "day" | "appId" | "city" | "c
 }
 
 export class MemoryCorpRepository implements CorpRepository {
+  private receipts = new Map<string, DayReceipt>();
+  private dayTail = Promise.resolve();
+  private cash?: number;
+
+  settleDay(dayId: string, inputHash: string, run: RunDay): Promise<AutonomousDayReport> {
+    const result = this.dayTail.then(async () => {
+      const existing = this.receipts.get(dayId);
+      if (existing) return replayDay(existing, inputHash);
+      const report = await run(this, this.cash);
+      this.receipts.set(dayId, { inputHash, report: { ...report } });
+      this.cash = report.treasuryCashCents;
+      return report;
+    });
+    this.dayTail = result.then(() => {}, () => {});
+    return result;
+  }
+
   private treasuryLedger = new Map<string, TreasuryLedgerRow>();
   private treasuryIdempotency = new Set<string>();
   private ownershipUnits = new Map<string, OwnershipUnitRow>();
@@ -445,6 +478,7 @@ export class MemoryCorpRepository implements CorpRepository {
   async snapshot(): Promise<CorpRepositorySnapshot> {
     return {
       version: 1,
+      dayReceipts: structuredClone([...this.receipts.values()]),
       treasuryLedger: await this.listTreasuryLedger(),
       ownershipUnits: await this.listOwnershipUnits(),
       memberAssemblyVotes: await this.listAssemblyVotes(),
@@ -472,6 +506,13 @@ export class MemoryCorpRepository implements CorpRepository {
     for (const r of snap.evolutionProposals) await staged.upsertEvolutionProposal(r);
     for (const r of snap.flywheelExports) await staged.insertFlywheelExport(r);
     for (const r of snap.costPerMauDaily) await staged.upsertCostPerMauDaily(r);
+    for (const { inputHash, report } of snap.dayReceipts ?? []) {
+      assertCheck(!staged.receipts.has(report.dayId), "duplicate day receipt");
+      staged.receipts.set(report.dayId, { inputHash, report: { ...report } });
+      staged.cash = report.treasuryCashCents;
+    }
+    this.receipts = staged.receipts;
+    this.cash = staged.cash;
 
     this.treasuryLedger = staged.treasuryLedger;
     this.treasuryIdempotency = staged.treasuryIdempotency;
@@ -514,7 +555,25 @@ function formatDayValue(value: unknown): string {
  * across all 11 `corp.*` tables (8 domain ledgers + ownership + assembly + `cost_per_mau_daily`).
  */
 export function createPgCorpRepository(sql: SQL): CorpRepository {
+  return postgresRepository(sql, false);
+}
+
+function postgresRepository(sql: SQL, inTransaction: boolean): CorpRepository {
   const repo: CorpRepository = {
+    async settleDay(dayId, inputHash, run) {
+      return sql.begin(async tx => {
+        await tx`lock table corp.day_receipts in share row exclusive mode`;
+        const [existing] = await tx<DayReceipt[]>`select input_hash as "inputHash", report
+          from corp.day_receipts where day_id = ${dayId}`;
+        if (existing) return replayDay(existing, inputHash);
+        const [last] = await tx<{ revision: string; report: AutonomousDayReport }[]>`
+          select revision, report from corp.day_receipts order by revision desc limit 1`;
+        const report = await run(postgresRepository(tx, true), last?.report.treasuryCashCents);
+        await tx`insert into corp.day_receipts (day_id, revision, input_hash, report)
+          values (${dayId}, ${Number(last?.revision ?? 0) + 1}, ${inputHash}, ${report}::jsonb)`;
+        return report;
+      });
+    },
     async insertTreasuryLedger(row) {
       assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
       assertCheck(isFiniteTruncAtLeast(row.balanceAfterCents, 0), "treasury_ledger.balance_after_cents must be >= 0");
@@ -952,6 +1011,12 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
     },
 
     async snapshot() {
+      if (!inTransaction) return sql.begin(async tx => {
+        await tx`set transaction isolation level repeatable read, read only`;
+        return postgresRepository(tx, true).snapshot();
+      });
+      const receipts = await sql<DayReceipt[]>`
+        select input_hash as "inputHash", report from corp.day_receipts order by revision`;
       const [
         treasuryLedger,
         ownershipUnits,
@@ -979,6 +1044,7 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       ]);
       return {
         version: 1,
+        dayReceipts: [...receipts],
         treasuryLedger,
         ownershipUnits,
         memberAssemblyVotes,
@@ -994,6 +1060,22 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
     },
 
     async restore(snap) {
+      if (!inTransaction) return sql.begin(async tx => {
+        await tx`set transaction isolation level serializable`;
+        await tx`lock table corp.day_receipts in share row exclusive mode`;
+        const target = postgresRepository(tx, true);
+        const current = await target.snapshot();
+        if (Object.values(current).some(value => Array.isArray(value) && value.length > 0)) {
+          if (isDeepStrictEqual(current, snap)) return;
+          throw new Error("Restore requires an empty corporation or its current snapshot");
+        }
+        await target.restore(snap);
+      });
+      if (snap.version !== 1) throw new Error("Unsupported corporation snapshot");
+      for (const [index, entry] of (snap.dayReceipts ?? []).entries()) {
+        await sql`insert into corp.day_receipts (day_id, revision, input_hash, report)
+          values (${entry.report.dayId}, ${index + 1}, ${entry.inputHash}, ${entry.report}::jsonb)`;
+      }
       for (const r of snap.treasuryLedger) await repo.insertTreasuryLedger(r);
       for (const r of snap.ownershipUnits) await repo.upsertOwnershipUnit(r);
       for (const r of snap.memberAssemblyVotes) await repo.insertAssemblyVote(r);

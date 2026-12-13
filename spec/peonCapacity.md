@@ -8,7 +8,7 @@ The [matching engine model](models/matching_engine.md) follows job postings and 
 
 ### Only live or successful introductions occupy an opening
 
-The engine includes pending, accepted, and completed interactions and current open opportunities. Declined, expired, cancelled, and no-show interactions do not add occupancy. A candidate with several records on one posting occupies one opening there. Each posting has its own ledger. The service uses the accepted and completed records from the same projection to decide whether another introduction can stay in review. A meeting that has not closed adds a synthetic acceptance until it has recorded feedback. A recorded no-show without a completion frees the opening for a replacement that still needs staff review.
+The engine includes pending, accepted, and completed interactions and current open opportunities. Declined, expired, cancelled, and no-show interactions do not add occupancy. A candidate with several records on one posting occupies one opening there. Each posting has its own ledger. The service uses the accepted and completed records from the same projection to decide whether another introduction can stay in review. A committed booking adds a synthetic acceptance until it closes or has recorded feedback. The two answers reserve a seat even when the members connect through relay or email. A follow-up deadline supplies no evidence of a meeting. A recorded no-show without a completion frees the opening for a replacement. The replacement needs its own approval under [automated review](automatedReview.md).
 
 ```quint
 type LedgerPhase = Collecting | Published
@@ -22,13 +22,22 @@ pure def bookedRecordOccupies(disposition: str): bool =
 pure def interactionOccupies(disposition: str): bool =
   disposition == "pending" or bookedRecordOccupies(disposition)
 
-pure def bookedOccupies(hasMeeting: bool, closed: bool): bool = hasMeeting and not(closed)
+pure def peonBookingPresent(stage: str, hasMeeting: bool, acceptedAt: int, now: int): bool =
+  (stage == "scheduled" or stage == "done") and (hasMeeting or (acceptedAt >= 0 and acceptedAt <= now))
 
-pure def bookedNeedsSyntheticAcceptance(hasMeeting: bool, closed: bool, hasFeedback: bool): bool =
-  bookedOccupies(hasMeeting, closed) and not(hasFeedback)
+pure def lawAcceptedSeatNeedsNoMeeting(acceptedAt: int, now: int): bool =
+  (acceptedAt >= 0 and acceptedAt <= now) implies peonBookingPresent("scheduled", false, acceptedAt, now)
 
-pure def lawFeedbackReplacesSyntheticAcceptance(hasMeeting: bool, closed: bool): bool =
-  not(bookedNeedsSyntheticAcceptance(hasMeeting, closed, true))
+pure def lawNoBookingFromPendingReview(hasMeeting: bool, acceptedAt: int, now: int): bool =
+  not(peonBookingPresent("review", hasMeeting, acceptedAt, now))
+
+pure def bookedOccupies(hasBooking: bool, closed: bool): bool = hasBooking and not(closed)
+
+pure def bookedNeedsSyntheticAcceptance(hasBooking: bool, closed: bool, hasFeedback: bool): bool =
+  bookedOccupies(hasBooking, closed) and not(hasFeedback)
+
+pure def lawFeedbackReplacesSyntheticAcceptance(hasBooking: bool, closed: bool): bool =
+  not(bookedNeedsSyntheticAcceptance(hasBooking, closed, true))
 
 pure def seatRecordOccupies(openOpportunity: bool, disposition: str): bool =
   openOpportunity or interactionOccupies(disposition)
@@ -120,7 +129,7 @@ pure def lawSlateRespectsRemaining(planned: int, remaining: int): bool =
 A normal hiring manager's synthetic job seat uses the open budget. The manager's
 member record and each candidate keep their own participation state. Quiet,
 receiving, and paused seats keep their manager's state. The open budget also
-leaves the posting's opening limit and required staff review in force.
+leaves the posting's opening limit and required approval in force.
 
 Before the company has answered an application, count sent proposals in the
 seven-day budget window across its job seats. Count seats already reserved in

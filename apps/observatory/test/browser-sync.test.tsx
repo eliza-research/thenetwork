@@ -223,7 +223,19 @@ test("real plan approval waits for the visible revision on click and keyboard", 
       "A. Nov 20, 12:00 PM – Nov 20, 1:00 PM ET", "B. Nov 22, 12:00 PM – Nov 22, 1:00 PM ET",
     ]);
     expect(button().disabled).toBe(false);
+    const picker = window.document.createElement("div");
+    picker.setAttribute("role", "combobox");
+    window.document.body.append(picker);
+    await act(async () => { picker.dispatchEvent(new window.KeyboardEvent("keydown", { key: "a", bubbles: true })); });
+    expect(decisions).toEqual([]);
     await act(async () => { key(); });
+    expect(decisions).toEqual([1]);
+    store.clock = clock(opportunity(1).review!.deadline);
+    await act(async () => { button().click(); key(); });
+    expect(decisions).toEqual([1]);
+    store.clock = clock(now);
+    store.opps.set(id, opportunity(2));
+    await act(async () => { button().click(); key(); });
     expect(decisions).toEqual([1]);
   } finally {
     await act(async () => { root.unmount(); });

@@ -1,3 +1,4 @@
+import type { trajectorySummary } from "../src/analytics.ts";
 import { initial as initialWorkspace, type RequestSegment } from "../../../packages/core/src/generated/consoleWorkspace.ts";
 import { useSyncExternalStore } from "react";
 import { acceptsFeedItem, deltaAction, initial as initialSync, ownsLoad, step as stepSync } from "../../../packages/core/src/generated/observatorySync.ts";
@@ -11,6 +12,7 @@ import {
 import { staffAgeCheckOffered } from "../../../packages/core/src/generated/consoleMemberView.ts";
 import { teenFriendApp } from "../../../packages/core/src/generated/matchLane.ts";
 import { allowedByRole, scopedGrants, staffStepAdmitted } from "../../../packages/core/src/generated/staffPermissions.ts";
+import { answerIdentity, canEndSession, endSession, initial as initialSignIn, openConsole, type StaffSignIn } from "../../../packages/core/src/generated/staffSignIn.ts";
 import { ALL_SEED_VENUES, CITIES, CITY_IDS, findNeighborhood, getCity, listCities } from "../../../packages/core/src/cities.ts";
 import { CITY_TZ, fromLocal, localParts } from "../../../packages/core/src/time.ts";
 import { APP_IDS, DOMAIN_IDS, DOMAIN_LABELS, isCity, isDomainId, type City, type DomainId } from "../../../packages/core/src/types.ts";
@@ -22,7 +24,7 @@ import type {
   AnomalyAlert, CohortMatrix, FunnelResult, OutreachHeatmap, SafetyInvariantCounters, SliceQuery, SliceResult, TimeSeriesPoint,
 } from "../../../packages/core/src/analytics/types.ts";
 import type {
-  DecryptedTrajectorySpan, TrajectoryManifestRow, TrajectorySpan, TrajectoryStorageDriver,
+  DecryptedTrajectorySpan, TrajectorySpan, TrajectoryStorageDriver,
 } from "../../../packages/core/src/trajectory/types.ts";
 import type {
   AppHealth, AppProfile360, AuditEntry, BiasReportView, HeldQueue, HeldText, ClockInfo, ConfigInfo, ControlCommand, ControlResult, EngineRunSummary, EnvInfo, GameState, LabRequest, LabRun, MemberDetail, MemberTimeline,
@@ -100,14 +102,14 @@ export interface SqlSliceResponse {
 }
 
 export interface TrajectoriesListResponse {
-  traces: TrajectoryManifestRow[];
+  traces: ReturnType<typeof trajectorySummary>[];
   hotTail: TrajectorySpan[];
   driver: TrajectoryStorageDriver;
 }
 
 export interface TrajectoryDetailResponse {
   traceId: string;
-  manifest: TrajectoryManifestRow | null;
+  manifest: ReturnType<typeof trajectorySummary> | null;
   spans: DecryptedTrajectorySpan[];
 }
 
@@ -301,10 +303,18 @@ export interface ExternalEventRow {
   startsAt?: number;
   status: string;
   reviewApproved?: boolean;
+  description?: string;
+  platform?: string;
+  updatedAt?: number;
   allAges?: boolean;
   isPublic?: boolean;
   source?: string;
 }
+
+type EventReviewResult =
+  | { state: "held"; packet: string }
+  | { state: "failed"; reason: string }
+  | { state: "approved" | "rejected" | "published" };
 
 /** Default switcher order; the server's list in /api/me replaces it. Core's type module is browser-safe. */
 export const APP_ORDER: readonly string[] = APP_IDS;
@@ -655,11 +665,11 @@ class ObsStore {
   get version(): number { return this.sync.version; }
   connected = false;
   loading = true;
-  /** The API answered 401: the UI shows the token prompt. */
-  authNeeded = false;
   /** Nonsecret invalidation for private previews across actual credential/session changes. */
   authEpoch = 0;
   private token = initialToken();
+  signIn = openConsole(initialSignIn, !!this.token);
+  get authNeeded() { return this.signIn.phase === "AskingAccess" || this.signIn.phase === "AskingToken"; }
   private filtersMode: Mode | null = null;
   /**
    * Deltas that arrive while a full state is loading. A delta generated after the state was read must
@@ -779,7 +789,7 @@ class ObsStore {
     headers.set("x-observatory-mode", this.mode);
     const r = await fetch(this.withApp(path), { ...init, headers });
     if (r.status === 401) {
-      if (epoch === this.authEpoch && !this.authNeeded) { this.authEpoch++; this.authNeeded = true; this.notify(); }
+      if (epoch === this.authEpoch && !this.authNeeded) this.endSession(false, r.headers.get("x-observatory-auth") === "sso");
       throw new AuthError("token required");
     }
     return r;
@@ -807,10 +817,10 @@ class ObsStore {
   }
 
   setToken(t: string) {
-    if(t.trim()!==this.token)this.authEpoch++;
+    if (this.authNeeded || t.trim() !== this.token) this.clearIdentity();
     this.token = t.trim();
     try { sessionStorage.setItem(TOKEN_KEY, this.token); } catch {}
-    this.authNeeded = false;
+    this.signIn = openConsole(initialSignIn, !!this.token);
     this.notify();
     void this.load({ connect: true });
   }
@@ -821,16 +831,47 @@ class ObsStore {
     return this.sync.generation;
   }
 
+  private async checkIdentity(): Promise<{ signIn: StaffSignIn; viewer?: Me }> {
+    const checking = openConsole(initialSignIn, !!this.token);
+    const response = await this.api("/api/me");
+    if (response.status === 403) {
+      const viaAccess = response.headers.get("x-observatory-auth") === "sso";
+      return { signIn: answerIdentity(checking, viaAccess ? "IdentityWithoutRole" : "SiteNotAllowed", viaAccess, false, 0) };
+    }
+    if (!response.ok) throw new Error("The staff identity could not be verified.");
+    const viewer = await response.json() as Me;
+    if (!viewer || typeof viewer.id !== "string" || !viewer.id || !Array.isArray(viewer.roles) || (viewer.via !== "sso" && viewer.via !== "token")) {
+      throw new Error("The staff identity could not be verified.");
+    }
+    const grants = viewer.grants?.length ?? viewer.roles.length;
+    const signIn = answerIdentity(checking, "IdentityAccepted", viewer.via === "sso", viewer.secondFactor === true, grants);
+    return { signIn, viewer };
+  }
+
   async load(opts: { connect?: boolean } = {}) {
+    if (this.authNeeded) return;
     let generation = this.beginLoad();
+    let identityRead = false;
+    if (this.signIn.phase === "CheckFailed") this.signIn = openConsole(initialSignIn, !!this.token);
     this.loading = true; this.notify();
     try {
-      const [mode, me] = await Promise.all([this.getJSON<{ mode: Mode }>("/api/mode"), this.fetch<Me>("/api/me")]);
+      const [modeAnswer, { viewer, signIn }] = await Promise.all([this.fetch<{ mode: Mode }>("/api/mode"), this.checkIdentity()]);
       if (!ownsLoad(this.sync, generation)) return;
-      if (!me.data && me.status !== 404) throw me.status === 401 ? new AuthError(me.error) : new Error(me.error);
-      const viewer: Me = me.data ?? { id: "token", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token" };
-      if (JSON.stringify([this.me?.id, this.me?.grants, this.me?.roles]) !== JSON.stringify([viewer.id, viewer.grants, viewer.roles])) this.authEpoch++;
+      if (!viewer || signIn.phase !== "SignedIn") {
+        this.clearIdentity();
+        this.signIn = signIn;
+        this.sync = stepSync(this.sync, { type: "failLoad", generation });
+        return;
+      }
+      const mode = modeAnswer.data;
+      if (!mode || (mode.mode !== "real" && mode.mode !== "game")) throw new Error(modeAnswer.error ?? "Invalid console mode");
+      identityRead = true;
+      if (JSON.stringify([this.me?.id, this.me?.grants, this.me?.roles]) !== JSON.stringify([viewer.id, viewer.grants, viewer.roles])) {
+        if (this.me) this.clearIdentity();
+        else this.authEpoch++;
+      }
       this.me = viewer;
+      this.signIn = signIn;
       const apps = this.me.apps ?? APP_ORDER;
       const selectedApp = this.app;
       const app = apps.includes(selectedApp) ? selectedApp : apps[0];
@@ -862,6 +903,10 @@ class ObsStore {
       }
     } catch (e) {
       if (!ownsLoad(this.sync, generation)) return;
+      if (!identityRead && !this.authNeeded) {
+        this.clearIdentity();
+        this.signIn = answerIdentity(this.signIn, "ServerUnreachable", false, false, 0);
+      }
       this.sync = stepSync(this.sync, { type: "failLoad", generation });
       if (!(e instanceof AuthError)) this.toast(`Could not load: ${(e as Error).message}`, "bad");
     } finally {
@@ -891,12 +936,37 @@ class ObsStore {
     const next = stepSync(this.sync, { type: "changeView", appName, viewMode });
     if (next === this.sync) return false;
     this.sync = next;
+    this.clearSnapshot();
+    return true;
+  }
+
+  private endSession(roleRemoved: boolean, viaAccess = false) {
+    const previous = this.signIn;
+    this.sync = stepSync(this.sync, { type: "failLoad", generation: this.sync.generation });
+    this.clearIdentity();
+    this.signIn = canEndSession(previous)
+      ? endSession(previous, roleRemoved)
+      : answerIdentity(this.signIn, "SignInNeeded", viaAccess || previous.method === "AccessCredential", false, 0);
+    this.loading = false;
+    if (roleRemoved) void this.load({ connect: true });
+    else this.notify();
+  }
+
+  private clearIdentity() {
+    this.authEpoch++;
+    this.me = undefined;
+    this.signIn = openConsole(initialSignIn, !!this.token);
+    this.disconnect();
+    this.clearSnapshot();
+  }
+
+  private clearSnapshot() {
     this.buffered = [];
+    this.venuesList = [];
     this.members = new Map(); this.edges = new Map(); this.opps = new Map(); this.feed = []; this.pulses = [];
     this.env = undefined; this.clock = undefined; this.stats = undefined; this.runs = []; this.game = undefined;
     this.truth = undefined; this.network = undefined; this.requests = []; this.reveals = []; this.revealEpoch++; this.teenIntrosStopped = false;
     this.graphTick++;
-    return true;
   }
 
   /**
@@ -1022,7 +1092,11 @@ class ObsStore {
     ws.onclose = ev => {
       if (gen !== this.wsGen) return;
       this.connected = false; this.notify();
-      if (ev.code === 4401 || ev.code === 4403) { this.toast(ev.code === 4401 ? "Signed out: sign in again" : `No role for ${this.app} any more`, "bad"); this.load(); return; }
+      if (ev.code === 4401 || ev.code === 4403) {
+        this.endSession(ev.code === 4403);
+        this.toast(ev.code === 4401 ? "Signed out: sign in again" : `No role for ${this.app} any more`, "bad");
+        return;
+      }
       this.reconnectTimer = setTimeout(() => {
         this.reconnectTimer = undefined;
         if (gen === this.wsGen && !this.authNeeded) void this.load({ connect: true });
@@ -1141,8 +1215,32 @@ class ObsStore {
     if (status && status !== "all") p.set("status", status);
     return this.fetch<{ ok?: boolean; events?: ExternalEventRow[]; error?: string }>(`/api/staff/external-events${p.size ? `?${p}` : ""}`);
   }
-  reviewExternalEvent(id: string, decision: string, reason?: string) {
-    return this.fetch<ControlResult>(`/api/staff/external-events/${encodeURIComponent(id)}/review`, { decision, ...(reason ? { reason } : {}) });
+  async reviewExternalEvent(event: ExternalEventRow, action: "approve" | "reject" | "publish", approveHeldPacket?: string): Promise<EventReviewResult> {
+    try {
+      const r = await this.api(`/api/staff/external-events/${encodeURIComponent(event.id)}/review`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          decision: action === "reject" ? "reject" : "approve", publish: action === "publish",
+          expectedUpdatedAt: event.updatedAt, approveHeldPacket, reason: `Console event ${action}`,
+        }),
+      });
+      const reply = await r.json() as {
+        ok?: boolean; reason?: string; error?: string; heldPacket?: string; publishError?: string; event?: ExternalEventRow;
+      };
+      if (r.status === 403 && reply.reason === "review_held" && action !== "reject" && typeof reply.heldPacket === "string" && reply.heldPacket) {
+        return { state: "held", packet: reply.heldPacket };
+      }
+      if (r.ok && reply.ok && !reply.publishError && reply.event?.id === event.id) {
+        if (action === "reject" && reply.event.status === "cancelled") return { state: "rejected" };
+        if (reply.event.reviewApproved) {
+          if (reply.event.status === "published" || reply.event.status === "active") return { state: "published" };
+          if (action === "approve") return { state: "approved" };
+        }
+      }
+      return { state: "failed", reason: reply.publishError ?? reply.reason ?? reply.error ?? "Event change unconfirmed" };
+    } catch {
+      return { state: "failed", reason: "Event change unconfirmed" };
+    }
   }
   analyticsFunnel(params: { city?: string; desireLane?: string; channel?: string; fromMs?: number; toMs?: number } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
@@ -1192,7 +1290,10 @@ class ObsStore {
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
     return this.fetch<TrajectoriesListResponse>(`/api/trajectories${p.size ? `?${p}` : ""}`, undefined, signal);
   }
-  trajectoryDetail(traceId: string, signal?: AbortSignal) { return this.fetch<TrajectoryDetailResponse>(`/api/trajectories/${encodeURIComponent(traceId)}?decrypt=1`, undefined, signal); }
+  trajectoryDetail(traceId: string, signal: AbortSignal, grant?: RevealGrant) {
+    const query = grant ? `?decrypt=1&memberId=${encodeURIComponent(grant.memberId)}` : this.mode === "game" ? "?decrypt=1" : "";
+    return this.fetch<TrajectoryDetailResponse>(`/api/trajectories/${encodeURIComponent(traceId)}${query}`, undefined, signal);
+  }
   mockManifest(signal?: AbortSignal) { return this.fetch<EmulatorManifestResponse>("/api/mocks/manifest", undefined, signal); }
   mockTraffic(params: { service?: string; status?: string; limit?: number } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
@@ -1327,7 +1428,7 @@ class ObsStore {
   venues(city?: City) { return this.fetch<{ city: string; venues: ObsVenue[] }>(city ? `/api/venues?city=${encodeURIComponent(city)}` : "/api/venues"); }
   private async loadVenues(generation: number) {
     const v = await this.venues();
-    if (generation !== this.sync.generation) return;
+    if (this.authNeeded || generation !== this.sync.generation) return;
     if (v.data?.venues) { this.venuesList = v.data.venues; this.notify(); }
   }
   setCity(city: City | "all") {
@@ -1459,7 +1560,7 @@ class ObsStore {
     const { generation } = this.sync;
     const r = await this.fetch<RevealGrant & { ok: boolean }>(`/api/reveal${this.memberAppParam(memberId)}`, { memberId, reason, minutes });
     if (!r.data) { this.toast(r.error, "bad"); return false; }
-    if (generation !== this.sync.generation) return false;
+    if (this.authNeeded || generation !== this.sync.generation) return false;
     this.revealEpoch++;
     this.reveals = [...this.reveals.filter(g => g.memberId !== memberId), r.data];
     this.toast(`Revealed for ${minutes} min · logged`, "info");
@@ -1474,7 +1575,7 @@ class ObsStore {
     const mode = navMode(this.mode);
     const page: ConsolePage = this.page.kind === "all" ? "AllAppsPage" : this.page.kind === "person" ? "PersonPage" : "AppPage";
     const subject = subjectOf(this.ui.focus);
-    let reviewItems = false;
+    let reviewItems = this.canReadJudged();
     for (const o of this.opps.values()) if (o.state === "IN_REVIEW" && o.review?.exceptionReason) { reviewItems = true; break; }
     const base: ConsoleNav = {
       page: me ? pageForViewer(page, appsHeld, crossApp, mode) : page,
@@ -1877,6 +1978,7 @@ class ObsStore {
   /** Review, safety and matching actions work here: game mode, or real mode through the Network service. */
   canAct() { return !!this.env && (this.env.capabilities.staffActions ?? !this.env.capabilities.readOnly); }
   /** This viewer may decide review items here (actions possible and the reviewer role). */
+  canReadJudged() { return this.mode === "real" && this.canAct() && this.can("reviewer", "safety"); }
   canReview() { return this.canAct() && this.can("reviewer"); }
   judge(): JudgeStats | undefined { return this.stats?.judge; }
   /** A review card was opened: the time to the decision is sent with it (a training label). */

@@ -13,7 +13,7 @@
 import { DAY, HOUR } from "../../core/src/clock.ts";
 import {
   acceptsCapitalAttendanceProof, capitalAttendanceMayResolve, capitalHelpMayResolve, capitalHelpSourceMayStart,
-  capitalAttendanceEvidence, capitalEntryUsesPeriodCap, capitalFraudReverses, capitalHelpWasUseful,
+  capitalAdmissionTime, capitalAttendanceEvidence, capitalEntryUsesPeriodCap, capitalFraudReverses, capitalHelpWasUseful,
   capitalPeriodRoom, initial as capitalEventInitial, isCapitalFraudCandidate, mayEarnCapital,
   mayReverseCapitalEntry, needCapitalSourceOpen, organizingCapitalQuorum, organizingCapitalSourceOpen,
   step as stepCapitalEvent, vouchCreditMayEarn, vouchStakeMayDefer, vouchStakeMayTake, vouchValueCounts,
@@ -131,16 +131,43 @@ export class CapitalLedger {
 
   // ---------------------------------------------------------------------------------------------- writes
 
+  private admission(ev: CapitalEvent, lastT: number, batch?: ReadonlySet<string>) {
+    const bad = validateCapitalEvent(ev);
+    const validated = stepCapitalEvent(capitalEventInitial, { type: "validateLedgerEvent", valid: !bad });
+    if (validated.phase === "InvalidCapitalEvent") this.reject(ev, bad!);
+    const admitted = stepCapitalEvent(validated, { type: "checkLedgerSource", duplicate: this.seen.has(ev.id) || batch?.has(ev.id) === true, inOrder: ev.t >= lastT });
+    if (admitted.phase === "OutOfOrderCapitalEvent") this.reject(ev, `events must be recorded in time order (t ${ev.t} < ${lastT})`);
+    return admitted;
+  }
+
+  prepare(events: readonly CapitalEvent[], refused: (error: CapitalEventRejected) => void): CapitalEvent[] {
+    const accepted: CapitalEvent[] = [];
+    const batch = new Set<string>();
+    let lastT = this.lastT;
+    for (const event of events) {
+      try {
+        const t = event.type === "age_updated" && Number.isSafeInteger(event.t) && Number.isSafeInteger(lastT)
+          ? capitalAdmissionTime(isMinor(event.age), event.t, lastT)
+          : event.t;
+        const ev = t === event.t ? event : { ...event, t };
+        if (this.admission(ev, lastT, batch).phase !== "AppendingCapitalEvent") continue;
+        accepted.push(ev);
+        batch.add(ev.id);
+        lastT = ev.t;
+      } catch (error) {
+        if (!(error instanceof CapitalEventRejected)) throw error;
+        refused(error);
+      }
+    }
+    return accepted;
+  }
+
   /**
    * Record one Network event. Returns the entries it wrote (often none). A malformed or out-of-order
    * event throws `CapitalEventRejected` and changes nothing (it is listed in `rejected()`).
    */
   record(ev: CapitalEvent): LedgerEntry[] {
-    const bad = validateCapitalEvent(ev);
-    const validated = stepCapitalEvent(capitalEventInitial, { type: "validateLedgerEvent", valid: !bad });
-    if (validated.phase === "InvalidCapitalEvent") this.reject(ev, bad!);
-    const admitted = stepCapitalEvent(validated, { type: "checkLedgerSource", duplicate: this.seen.has(ev.id), inOrder: ev.t >= this.lastT });
-    if (admitted.phase === "OutOfOrderCapitalEvent") this.reject(ev, `events must be recorded in time order (t ${ev.t} < ${this.lastT})`);
+    const admitted = this.admission(ev, this.lastT);
     if (admitted.phase !== "AppendingCapitalEvent") return [];
     this.store?.appendEvent(ev);
     if (stepCapitalEvent(admitted, { type: "recordLedgerAppend" }).phase !== "ApplyingCapitalEvent") return [];

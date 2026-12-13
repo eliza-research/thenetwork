@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { DAY, HOUR } from "@thenetwork/core";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
-import { slaHours, toNetworkReason } from "../src/apps.ts";
+import { APPS, slaHours, toNetworkReason } from "../src/apps.ts";
 import { healthAlerts } from "../src/health.ts";
 import { labArgs } from "../src/lab.ts";
 import { PeopleView } from "../src/people.ts";
@@ -99,6 +99,23 @@ describe("roles per app", () => {
     }
   });
 });
+
+test.each(["slop", "peon", "friends", "ntwrk"] as const)("the selected app sends the welcome before and after a reset on %s", async app => {
+  const game = new GameSource({ app, seed: 1, personas: 24, days: 8, engine: "off", pushMs: HOUR, tickMs: HOUR });
+  try {
+    await game.init();
+    for (const network of ["consent", "stub"] as const) {
+      if (network === "stub") expect(await game.control({ type: "reset", network })).toEqual({ ok: true });
+      expect(await game.control({ type: "step", ms: DAY })).toEqual({ ok: true });
+      expect(game.state().env.app).toBe(app);
+      const welcomes = game.world.channel.all().filter(m => m.direction === "outbound" && m.body.includes("(an AI)"));
+      expect(welcomes.length).toBeGreaterThan(0);
+      expect(welcomes.every(m => m.body.includes(APPS[app].brand.agentName))).toBe(true);
+    }
+  } finally {
+    await game.dispose();
+  }
+}, T);
 
 describe("the console for four apps (game mode)", () => {
   let dir: string;

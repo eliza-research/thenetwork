@@ -9,7 +9,7 @@ import { GameSource } from "../../apps/observatory/src/sources/game.ts";
 import type { ControlCommand } from "../../apps/observatory/src/types.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
 import { createBackend, jsonLogger, loadConfig } from "./backend.ts";
-import { catalogMetrics, createOps, PgAlertStore, runtimeProbe, type OpsMetrics } from "./ops.ts";
+import { AlertDispatcher, catalogMetrics, createOps, PgAlertStore, runtimeProbe, type OpsMetrics } from "./ops.ts";
 
 test.skipIf(!pgAvailable)("ops metrics publishes completed alerts into the current HTTP cache, including a refresh during dispatch", async () => {
   const g = new GameSource({ seed: 1, scenario: "spam_wave", judge: "hold-every-item", pushMs: HOUR, tickMs: HOUR });
@@ -104,6 +104,7 @@ test.skipIf(!pgAvailable)("an unaccepted alert POST retries on the next round an
   const clock = new SimClock(Date.UTC(2026, 10, 26, 12));
   const requests: string[] = [];
   const batches: unknown[] = [];
+  const keys: (string | null)[] = [];
   let acceptAlert = false;
   let sql: SQL | undefined;
   const receiver = await serveHttp({
@@ -114,6 +115,7 @@ test.skipIf(!pgAvailable)("an unaccepted alert POST retries on the next round an
       if (request.method === "POST" && path === "/alerts") {
         const body: unknown = await request.json();
         batches.push(body);
+        keys.push(request.headers.get("idempotency-key"));
         if (!acceptAlert) return new Response(null, { status: 302, headers: { location: "/landing" } });
       }
       return new Response(null, { status: 204 });
@@ -150,6 +152,8 @@ test.skipIf(!pgAvailable)("an unaccepted alert POST retries on the next round an
     expect(await episode()).toEqual([{ open: true, confirmed: true }]);
     expect(batches[0]).toMatchObject({ alerts: [{ key: "catalog_stale", state: "firing" }] });
     expect(batches[1]).toEqual(batches[0]);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
 
     clock.advance(MINUTE);
     expect(await ops.tick()).toMatchObject({ posted: false });
@@ -162,3 +166,57 @@ test.skipIf(!pgAvailable)("an unaccepted alert POST retries on the next round an
     await dropTestDb();
   }
 }, 120_000);
+
+test.skipIf(!pgAvailable)("an accepted notice survives a failed episode save and a dispatcher restart", async () => {
+  const clock = new SimClock(Date.UTC(2026, 11, 1, 12));
+  const db = new SQL({ url: await testDb(), max: 1 });
+  const received: unknown[] = [];
+  const dispatcher = () => new AlertDispatcher({
+    store: new PgAlertStore(db), now: () => clock.now(), repeatMs: HOUR, maxPostsPerHour: 4,
+    format: "json", env: "test", build: "test",
+    post: async body => { received.push(body); return true; },
+  });
+  const current = [{ key: "probe", level: "bad" as const, count: 1, text: "Check the probe" }];
+  try {
+    await db`alter table network.ops_alerts add constraint break_save check (key <> 'probe')`;
+    await expect(dispatcher().dispatch(current)).rejects.toThrow();
+    await db`alter table network.ops_alerts drop constraint break_save`;
+    clock.advance(MINUTE);
+    await dispatcher().dispatch(current);
+    expect(received).toHaveLength(1);
+    expect(await db`select open, last_sent_at is not null as sent from network.ops_alerts where key='probe'`).toEqual([{ open: true, sent: true }]);
+    await dispatcher().dispatch([]);
+    expect(received).toHaveLength(2);
+    expect(received[1]).toMatchObject({ alerts: [{ key: "probe", state: "resolved" }] });
+  } finally {
+    await db.close();
+    await dropTestDb();
+  }
+}, 120_000);
+
+test.skipIf(!pgAvailable)("a quiet close ends the retry identity even when the next alert is identical", async () => {
+  const clock = new SimClock(Date.UTC(2026, 11, 1, 12));
+  const db = new SQL({ url: await testDb(), max: 1 });
+  const keys: string[] = [];
+  const dispatch = (active: boolean) => new AlertDispatcher({
+    store: new PgAlertStore(db), now: () => clock.now(), repeatMs: HOUR, maxPostsPerHour: 4,
+    format: "json", env: "test", build: "test",
+    post: async (_, key) => { keys.push(key); throw new Error("Response lost"); },
+  }).dispatch(active ? [{ key: "probe", level: "bad", count: 1, text: "Check the probe" }] : []);
+  try {
+    await dispatch(true);
+    clock.advance(MINUTE);
+    await dispatch(true);
+    expect(keys[1]).toBe(keys[0]);
+    clock.advance(MINUTE);
+    await dispatch(false);
+    expect(keys).toHaveLength(2);
+    clock.advance(MINUTE);
+    await dispatch(true);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).not.toBe(keys[0]);
+  } finally {
+    await db.close();
+    await dropTestDb();
+  }
+});

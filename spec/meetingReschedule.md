@@ -62,6 +62,21 @@ pure def lawExpiredRescheduleCannotCommit(ownAnswer: bool, exactRecipientOffer: 
   rescheduleVote(ownAnswer, false, exactRecipientOffer, repeated, accepted, yesAfter, rosterSize) != CommitNewTime
 ```
 
+For a video meeting, ask the provider to move the room only after both people
+agree. Keep the original appointment until the provider confirms the new
+time and returns a valid room link. A refusal keeps the original booking.
+An uncertain result stays pending. Bind a retry to the same booking and
+slot. Recheck the roster, approval, consent and original revision before
+applying the response. Give each participant the revised time, current
+room link and their own updated calendar link when available. A delayed
+notice must still match the current revision.
+
+If the provider has not confirmed by the offer deadline, stop retrying.
+Keep the recorded time and the outcome deadline. Withhold the room link
+because its validity is unknown. Tell both participants that the change
+was not confirmed. A fresh offer with both answers can establish a new
+time and room. A late response to the expired offer cannot do so.
+
 ### The original booking notice belongs to the original confirmed seat
 
 A queued or replayed original booking notice needs a future scheduled booking and the recipient's confirmed seat. A revised time has its own notice. A confirmation first created for a participant at the current revision, such as a late joiner after a venue change, belongs to that revision and needs the booking to stay at it. At or after the start, a held original notice cannot send and a signed replay cannot return its details, even while the booking is still scheduled for attendance.

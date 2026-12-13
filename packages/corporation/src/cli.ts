@@ -446,6 +446,7 @@ export async function runCorpDemoSimulation(
       const simPct = rng.int(72, 92);
       const actualPct = Math.max(0, Math.min(100, simPct + rng.int(-4, 4)));
       demandOffers.push({
+        appId: "ntwrk",
         merchantId: merchant.id,
         merchantName: merchant.name,
         memberId: `adult_mem_${(d * 7 + j) % 400}`,

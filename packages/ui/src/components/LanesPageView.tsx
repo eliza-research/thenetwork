@@ -210,6 +210,8 @@ export function LanesPageView({
                 app={app}
                 legend="Choose what The Network introduces you for"
                 selected={selectedDomains}
+                availableLanes={isMinor ? ["friendship"] : undefined}
+                minorOnly={isMinor}
                 disabledLanes={disabledDomains}
                 loading={loading}
                 onChange={onSelectedDomainsChange}

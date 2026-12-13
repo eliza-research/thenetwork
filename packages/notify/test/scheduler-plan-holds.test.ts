@@ -91,3 +91,23 @@ describe("Notifier.plan hold invariants", () => {
     expect(holds).toEqual([{ personId: bad.personId, reason: "error" }]);
   });
 });
+
+test("dispatch reaches later recipients without waiting to prepare the whole backlog", async () => {
+  const store = new MemoryNotifyStore();
+  const ids = Array.from({ length: 257 }, (_, index) => `member-${String(index).padStart(3, "0")}`);
+  const seen = new Set<string>();
+  const notifier = new Notifier(store, { get: personId => {
+    seen.add(personId);
+    return makeRecipient({ personId, proactiveAllowed: personId !== ids[1] });
+  } });
+  for (const personId of ids) {
+    await notifier.add({ personId, app: "friends", eventType: "plan", subjectId: "coffee",
+      urgency: "normal", summary: "Coffee tomorrow?" }, NOW - 5 * 3600_000);
+  }
+  const reached: number[] = [];
+  const result = await notifier.dispatch(NOW, { enqueue() { reached.push(seen.size); } });
+  expect(reached[0]).toBeLessThan(ids.length);
+  expect(result.holds).toEqual([{ personId: ids[1], reason: "proactive_off" }]);
+  expect(result.sent.map(row => row.personId)).toEqual(ids.filter(id => id !== ids[1]));
+  expect((await notifier.dispatch(NOW, { enqueue() { throw new Error("Duplicate digest"); } })).sent).toEqual([]);
+});

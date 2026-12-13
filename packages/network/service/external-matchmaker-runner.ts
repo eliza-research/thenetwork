@@ -21,7 +21,7 @@ import {
   LeakGuard,
   parseExternalProspectReply,
   personaStatusToCoreCode,
-  prospectConsentSingleOnly,
+  prospectConsentNone,
   RealClock,
   recruitingChannelToProspectPlatform,
   resolvePublicHttpsUrl,
@@ -41,6 +41,9 @@ import {
   type MemberGender,
   type MemberId,
 } from "@thenetwork/core";
+import { contactApproved, initial as initialReview, recordJudgment, simulatedJudgeVerdict, type AutomatedReview } from "../../core/src/generated/automatedReview.ts";
+import { craigslistOutboundAllowed } from "../../core/src/generated/marketingPolicy.ts";
+import { reviewTicket } from "../../engine/src/reviewJudge.ts";
 import { isProduction, platformEnv } from "../../platform/src/env.ts";
 import type { PgMeetupStore, SuppressionReason } from "./meetup-store.ts";
 
@@ -141,6 +144,7 @@ export interface ExternalPlatformOutreachResult {
   readonly externalThreadId?: string;
   readonly externalMessageId?: string;
   readonly matched?: boolean;
+  readonly unmatched?: boolean;
   readonly replyText?: string;
   readonly status?: number;
   readonly error?: string;
@@ -222,6 +226,7 @@ export interface RunnerSourcingTicketRecord {
 
 export type ExternalMatchmakerBlockReason =
   | "runner_disabled"
+  | "review_required"
   | "minor_member_blocked"
   | "minor_prospect_blocked"
   | "minor_cue_in_bio"
@@ -326,7 +331,14 @@ export interface ExternalMatchmakerTickOptions {
   readonly onAttribution?: (record: ExternalMatchmakerAttributionRecord) => Promise<void> | void;
 }
 
+interface SimulatedSourcingReview {
+  readonly ticketId: string;
+  readonly phase: "brief_review" | "pair_review_desk" | "quality_gate";
+  readonly decision: AutomatedReview;
+}
+
 export interface ExternalMatchmakerTickResult {
+  readonly simulatedReviews: readonly SimulatedSourcingReview[];
   readonly enabled: boolean;
   readonly ticketsProcessed: number;
   readonly channelsScouted: readonly ExternalRecruitingChannel[];
@@ -498,7 +510,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
       body: JSON.stringify({
         direction: "like",
         ...(promptId ? { promptId } : {}),
-        comment: message,
+        ...(candidate.mutualLike ? {} : { comment: message }),
       }),
     });
     if (!likeRes.ok) {
@@ -541,6 +553,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
       };
     }
     const msgBody = (await msgRes.json()) as {
+      match?: { unmatched?: boolean };
       message?: { id: string };
       reply?: { id: string; text: string } | null;
     };
@@ -550,6 +563,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
       externalThreadId: likeBody.match.id,
       externalMessageId: msgBody.message?.id ?? likeBody.like?.id,
       matched: true,
+      unmatched: msgBody.match?.unmatched === true,
       replyText: msgBody.reply?.text,
       status: msgRes.status,
     };
@@ -936,28 +950,8 @@ export class ExchangeTwinAdapter implements ExternalPlatformAdapter {
     if (!base) {
       return { ok: false, channel: this.channel, error: "exchange_base_url_unconfigured" };
     }
-    if (this.channel === "craigslist") {
-      const res = await ctx.fetchImpl(`${base}/craigslist/reply/${encodeURIComponent(candidate.platformCandidateId)}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({
-          name: `${ctx.persona.firstName} (AI Matchmaker)`,
-          email: `${ctx.persona.id}@matchmaker.local`,
-          message,
-        }),
-      });
-      if (!res.ok) {
-        return { ok: false, channel: this.channel, status: res.status, error: `craigslist_reply_http_${res.status}` };
-      }
-      const body = (await res.json()) as { reply?: { id: string }; relayEmailId?: string };
-      return {
-        ok: true,
-        channel: this.channel,
-        externalThreadId: body.reply?.id,
-        externalMessageId: body.relayEmailId ?? body.reply?.id,
-        matched: true,
-        status: res.status,
-      };
+    if (!craigslistOutboundAllowed(this.channel === "craigslist" || candidate.channel === "craigslist", true)) {
+      return { ok: false, channel: this.channel, error: "discovery_only" };
     }
 
     const res = await ctx.fetchImpl(`${base}/fb-marketplace/v1/messages`, {
@@ -1491,13 +1485,13 @@ export class ExternalMatchmakerRunner {
       warmInviteGate?: InviteExternalProspectInput;
       nowMs: number;
     },
-  ): Promise<void> {
-    if (!this.meetup) return;
+  ): Promise<boolean> {
+    if (!this.meetup) return true;
     // Formal Dafny law `lawPeonCannotReadExternalProspects`: Peon NEVER writes to external_sourcing_tickets.
-    if (appId === "peon") return;
+    if (appId === "peon") return true;
     // In PG schema, warm_invite requires `canReadExternalProspectInApp` (slop only).
-    if (ticket.state === "warm_invite" && appId !== "slop") return;
-    await this.meetup.upsertSourcingTicket(appId, {
+    if (ticket.state === "warm_invite" && appId !== "slop") return true;
+    const saved = await this.meetup.upsertSourcingTicket(appId, {
       id: ticket.id,
       city: ticket.city,
       appId,
@@ -1511,7 +1505,8 @@ export class ExternalMatchmakerRunner {
       closedReason: ticket.closedReason ?? null,
       ...(opts.warmInviteGate ? { warmInviteGate: opts.warmInviteGate } : {}),
       nowMs: opts.nowMs,
-    }).catch(() => {});
+    }).catch(() => undefined);
+    return saved?.ok === true;
   }
 
   /**
@@ -1531,6 +1526,7 @@ export class ExternalMatchmakerRunner {
     if (!enabled) {
       return {
         enabled: false,
+        simulatedReviews: [],
         ticketsProcessed: 0,
         channelsScouted: [],
         prospectsScouted: 0,
@@ -1551,6 +1547,7 @@ export class ExternalMatchmakerRunner {
 
     const channelsScouted = new Set<ExternalRecruitingChannel>();
     const blocked: ExternalMatchmakerBlockedEvent[] = [];
+    const simulatedReviews: SimulatedSourcingReview[] = [];
     const processedTickets: RunnerSourcingTicketRecord[] = [];
     const tickAttributions: ExternalMatchmakerAttributionRecord[] = [];
 
@@ -1567,7 +1564,7 @@ export class ExternalMatchmakerRunner {
       const ticketId = req.ticketId ?? `sourcing:${req.appId}:${req.city}:${req.memberId}:${idx + 1}`;
 
       // Hard Fence 1: Adult 18+ member only (NEVER externally recruit for minors/teens).
-      if (!Number.isFinite(req.memberAge) || !canBeMatched(req.memberAge) || isMinor(req.memberAge)) {
+      if (!Number.isInteger(req.memberAge) || !canBeMatched(req.memberAge) || isMinor(req.memberAge)) {
         blocked.push({
           reason: "minor_member_blocked",
           memberId: req.memberId,
@@ -1607,20 +1604,41 @@ export class ExternalMatchmakerRunner {
         if (coreTicket.state === nextState) return true;
         const step = transitionSourcingTicket(coreTicket, nextState, this.clock.now(), extra);
         if (!step.ok) return false;
-        coreTicket = step.ticket;
-        stateHistory.push(nextState);
-        await this.persistTicketStep(coreTicket, req.appId, {
+        if (!await this.persistTicketStep(step.ticket, req.appId, {
           prospectId: storedProspectId,
           warmInviteGate: extra.inviteGateInput,
           nowMs: this.clock.now(),
-        });
+        })) return false;
+        coreTicket = step.ticket;
+        stateHistory.push(nextState);
         return true;
       };
 
-      // Persist initial ticket if in PG
-      await this.persistTicketStep(coreTicket, req.appId, { nowMs: now });
-      if (coreTicket.state === "member_sparse") await advance("brief_review");
-      if (coreTicket.state === "brief_review") await advance("scouting");
+      if (!await this.persistTicketStep(coreTicket, req.appId, { nowMs: now })
+        || (coreTicket.state === "member_sparse" && !await advance("brief_review"))) {
+        blocked.push({ reason: "contact_policy_refused", memberId: req.memberId, ticketId, timestampMs: now });
+        continue;
+      }
+      const review = (phase: SimulatedSourcingReview["phase"]): AutomatedReview => {
+        if (!isSyntheticProspectSimulationAllowed(this.env)) return initialReview;
+        const verdict = simulatedJudgeVerdict(reviewTicket(`${ticketId}:${phase}`, initialReview.revision), false);
+        const decision = recordJudgment(initialReview, initialReview.revision, verdict, true, coreTicket.state === phase, false);
+        simulatedReviews.push({ ticketId, phase, decision });
+        return decision;
+      };
+      const brief = review("brief_review");
+      if (!contactApproved(brief)) {
+        blocked.push({ reason: "review_required", memberId: req.memberId, ticketId, timestampMs: now });
+        const waiting: RunnerSourcingTicketRecord = {
+          ticketId, appId: req.appId, city: req.city, memberId: req.memberId, personaId: persona.id,
+          state: coreTicket.state, stateHistory: [...stateHistory], offAppSmsOptedIn: false, converted: false,
+          createdAtMs: coreTicket.createdAtMs, updatedAtMs: coreTicket.updatedAtMs,
+        };
+        this.ticketStore.set(ticketId, waiting);
+        processedTickets.push(waiting);
+        continue;
+      }
+      if (!await advance("scouting")) continue;
 
       // Scout across configured channels for this app/vertical
       const candidatePool: ScoutedExternalCandidate[] = [];
@@ -1632,7 +1650,7 @@ export class ExternalMatchmakerRunner {
       };
       for (const ch of channels) {
         const adapter = this.adapters.get(ch);
-        if (!adapter) continue;
+        if (!adapter?.supportedApps.includes(req.appId)) continue;
         channelsScouted.add(ch);
         const found = await adapter.scout(req, adapterCtx).catch((err) => {
           blocked.push({
@@ -1655,6 +1673,10 @@ export class ExternalMatchmakerRunner {
       const reqInterestSet = new Set((req.interests ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean));
 
       for (const candidate of candidatePool) {
+        if (candidate.statedAge === null && (req.appId === "slop" || candidate.channel === "bumble-bff")) {
+          blocked.push({ reason: "contact_policy_refused", channel: candidate.channel, ticketId, timestampMs: this.clock.now() });
+          continue;
+        }
         const dedupeHash = await this.computeDedupeHash(candidate.channel, candidate.externalHandle);
         if (await this.isHashSuppressed(dedupeHash, undefined, this.clock.now())) {
           blocked.push({
@@ -1707,6 +1729,7 @@ export class ExternalMatchmakerRunner {
           continue;
         }
 
+        if (!craigslistOutboundAllowed(candidate.channel === "craigslist", true)) continue;
         const interestHits = candidate.interests.reduce(
           (acc, tag) => acc + (reqInterestSet.has(tag.trim().toLowerCase()) ? 1 : 0),
           0,
@@ -1854,8 +1877,8 @@ export class ExternalMatchmakerRunner {
 
       this.syncPersonaDailyOutboundWindow(persona, this.clock.now());
       const contactAllowed = evaluateContactExternalProspect({
-        statedAge: selectedCandidate.statedAge ?? 25,
-        reviewApproved: true,
+        statedAge: selectedCandidate.statedAge ?? ADULT_AGE,
+        reviewApproved: contactApproved(brief),
         personaDisclosed: true,
         passedLeakAndClefGuard: true,
         optedOut: false,
@@ -1872,7 +1895,7 @@ export class ExternalMatchmakerRunner {
         memberBanned: false,
         prospectBanned: false,
         personaMatchesLock: true,
-        consentState: prospectConsentSingleOnly,
+        consentState: prospectConsentNone,
         cacheAgeDays: 0,
         draftText: draft,
       });
@@ -1914,10 +1937,25 @@ export class ExternalMatchmakerRunner {
       this.contactedDedupeHashes.add(selectedDedupeHash);
       outreachSent += 1;
 
+      if (sendRes.unmatched) {
+        await this.writeSuppressionTombstone(selectedDedupeHash, undefined, req.city, "declined", this.clock.now());
+        tombstonesCreated += 1;
+        await advance("closed", { closedReason: "declined" });
+        const declined: RunnerSourcingTicketRecord = {
+          ticketId, appId: req.appId, city: req.city, memberId: req.memberId, personaId: persona.id,
+          channel: selectedCandidate.channel, state: coreTicket.state, stateHistory: [...stateHistory],
+          closedReason: "declined", offAppSmsOptedIn: false, converted: false,
+          createdAtMs: coreTicket.createdAtMs, updatedAtMs: coreTicket.updatedAtMs,
+        };
+        this.ticketStore.set(ticketId, declined);
+        processedTickets.push(declined);
+        continue;
+      }
+
       // Fail closed when no qualification hook is supplied (unless explicit simulation-mode opt-in):
       // stop cleanly in `scouting` awaiting a real prospect reply — NEVER fabricate a consenting
       // reply, age confirmation, member approval, or synthetic conversion.
-      if (!opts.onQualifyProspect && !syntheticSim) {
+      if (sendRes.matched === false || (!opts.onQualifyProspect && !syntheticSim)) {
         coreTicket = {
           ...coreTicket,
           prospectDedupeHash: selectedDedupeHash,
@@ -2295,7 +2333,7 @@ export class ExternalMatchmakerRunner {
         continue;
       }
 
-      await advance("member_probed");
+      if (!contactApproved(review("pair_review_desk")) || !(await advance("member_probed"))) continue;
       memberProbedCount += 1;
 
       const probedRecord: RunnerSourcingTicketRecord = {
@@ -2424,7 +2462,7 @@ export class ExternalMatchmakerRunner {
         continue;
       }
 
-      const movedToWarmInvite = await advance("warm_invite", { inviteGateInput: inviteGate });
+      const movedToWarmInvite = contactApproved(review("quality_gate")) && await advance("warm_invite", { inviteGateInput: inviteGate });
       if (!movedToWarmInvite) {
         blocked.push({
           reason: "quality_gate_failed",
@@ -2437,9 +2475,19 @@ export class ExternalMatchmakerRunner {
         continue;
       }
 
-      // Dispatch follow-up / platform completion action where supported
-      if (sendRes.externalThreadId && adapter.sendFollowup) {
-        await adapter.sendFollowup(sendRes.externalThreadId, selectedCandidate, warmInvite.text, adapterCtx).catch(() => {});
+      const followup = sendRes.externalThreadId && adapter.sendFollowup
+        ? await adapter.sendFollowup(sendRes.externalThreadId, selectedCandidate, warmInvite.text, adapterCtx).catch(() => undefined)
+        : undefined;
+      if (!followup?.ok) {
+        blocked.push({ reason: "platform_error", channel: selectedCandidate.channel, ticketId, timestampMs: this.clock.now() });
+        await advance("closed", { closedReason: "warm_invite_failed" });
+        const failed: RunnerSourcingTicketRecord = {
+          ...probedRecord, state: coreTicket.state, stateHistory: [...stateHistory],
+          updatedAtMs: coreTicket.updatedAtMs, closedReason: coreTicket.closedReason,
+        };
+        this.ticketStore.set(ticketId, failed);
+        processedTickets.push(failed);
+        continue;
       }
       warmInvitesSent += 1;
       const inviteSentAtMs = this.clock.now();
@@ -2551,6 +2599,7 @@ export class ExternalMatchmakerRunner {
 
     return {
       enabled: true,
+      simulatedReviews,
       ticketsProcessed: processedTickets.length,
       channelsScouted: [...channelsScouted],
       prospectsScouted,

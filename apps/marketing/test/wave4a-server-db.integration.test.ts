@@ -525,6 +525,7 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
       body: JSON.stringify({
         campaignId,
         title: "NYC Small Table Hook",
+        videoUrl: "https://cdn.example/reel.mp4",
         platform: "tiktok",
         hook: "Why small local tables beat giant mixers #Ad",
         script: "Real adults in NYC are skipping giant mixers for quiet 6-person coffee tables via ntwrk.party #Ad",
@@ -541,7 +542,7 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
     });
     expect(renderRes.status).toBe(200);
     expect(await renderRes.json()).toMatchObject({
-      asset: { stage: "voice_render" },
+      asset: { stage: "voice_render", videoUrl: "https://cdn.example/reel.mp4" },
       mediaReceipt: { ok: true, mode: "live" },
     });
     const qaRes = await fetch(`${server.url}/api/videos/${asset.id}/stage`, {
@@ -623,6 +624,13 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
       device: { id: device.id, status: "online", leaseHolder: null },
     });
 
+    await store.acquireDeviceLease(device.id, "second-worker", 60_000);
+    const replay = await fetch(`${server.url}/api/devices/${device.id}/resolve-takeover`, {
+      method: "POST", headers: authHeaders, body: JSON.stringify({ resolution: "completed" }),
+    });
+    expect(await replay.json()).toMatchObject({ device: { status: "leased", leaseHolder: "second-worker" } });
+    await store.releaseDeviceLease(device.id, "second-worker");
+
     // Bandit arm enrichment + lockdown flag
     await store.upsertBanditArm({
       campaignId,
@@ -635,6 +643,17 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
       totalContacts: 20,
     });
     await store.setRiskDial(campaignId, "lockdown", false);
+
+    const blocked = await fetch(`${server.url}/api/devices/${device.id}/action`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ action: { kind: "tap", x: 1, y: 1 }, dryRun: true, lockdown: false }),
+    });
+    expect(blocked.status).toBe(403);
+    expect(await blocked.json()).toMatchObject({ executed: false, reason: "lockdown" });
+    expect((await store.getDevice(device.id))?.dailyActionsUsed).toBe(0);
+    const actions = await store.listOperatorAudit();
+    expect(actions.filter(row => row.action === "device_takeover_resolved" && row.targetId === device.id)).toHaveLength(1);
 
     // Trigger underage safety violation
     const underageRes = await fetch(`${server.url}/api/humans`, {

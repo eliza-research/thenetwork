@@ -20,6 +20,7 @@ import {
   minShadowSoakHours,
   modelArtifactReleaseAllowed,
   selfHostingUnlocked,
+  minStoredFlywheelMembers,
   selfHostMauCrossover,
   step as stepFlywheel,
   trainingSourceAllowed,
@@ -34,6 +35,7 @@ import {
   type ShadowSoakPhase,
   type TrainingSourceKind,
 } from "../../core/src/generated/corpModelFlywheel.ts";
+import { APP_IDS } from "../../core/src/types.ts";
 import { Rng } from "../../core/src/rng.ts";
 import {
   decryptTrajectoryPayload,
@@ -60,6 +62,7 @@ export {
   minShadowSoakHours,
   modelArtifactReleaseAllowed,
   selfHostingUnlocked,
+  minStoredFlywheelMembers,
   selfHostMauCrossover,
   trainingSourceAllowed,
   type ArtifactFormat,
@@ -283,7 +286,7 @@ export class ModelFlywheelEngine {
   }
 
   getState(): FlywheelState {
-    return { ...this.state };
+    return { ...this.state, activeAdultRecords: this.activeRecords().length };
   }
 
   verifyInvariants(): boolean {
@@ -310,12 +313,27 @@ export class ModelFlywheelEngine {
     return result;
   }
 
+  private recordCurrent(record: CleanRoomTrajectoryRecord): boolean {
+    const key = this.keys.get(record.keyId);
+    return key?.status === "KeyActive" && key.memberId === record.memberId
+      && dataDomainExportAllowed(record.domainKind) && trainingSourceAllowed(record.sourceKind)
+      && this.ageAuthority.currentAdult(record.memberId);
+  }
+
+  private activeRecords(selection?: ReadonlySet<string>): CleanRoomTrajectoryRecord[] {
+    return this.records.filter(record => (!selection || selection.has(record.keyId)) && this.recordCurrent(record));
+  }
+
   listRecords(): readonly CleanRoomTrajectoryRecord[] {
-    return this.records;
+    return this.activeRecords().map(record => ({ ...record }));
+  }
+
+  activeContributorCount(): number {
+    return new Set(this.activeRecords().map(record => record.memberId)).size;
   }
 
   listExports(): readonly DpSyntheticExport[] {
-    return this.exports;
+    return structuredClone(this.exports);
   }
 
   listManifests(): CaAb2013DatasetManifest[] {
@@ -351,6 +369,8 @@ export class ModelFlywheelEngine {
     keyId?: string,
     ageEvidence?: AgeEvidence,
   ): Promise<ModelFlywheelResult<{ key: FlywheelKeyRecord }>> {
+    memberId = memberId.trim();
+    if (!memberId) return { ok: false, code: "MEMBER_REQUIRED", reason: "A member must own the key.", state: this.getState() };
     const ageCheck = this.ageAuthority.assertAdultSubject(
       { personId: memberId, statedAge: memberAge },
       ageEvidence,
@@ -381,6 +401,9 @@ export class ModelFlywheelEngine {
       };
     }
 
+    if (!this.ageAuthority.currentAdult(memberId)) {
+      return { ok: false, code: "AGE_UNVERIFIED", reason: "The key owner is no longer eligible.", state: this.getState() };
+    }
     let id = keyId;
     if (id === undefined) {
       do {
@@ -420,12 +443,12 @@ export class ModelFlywheelEngine {
     domainKind?: DataDomainKind;
     keyId?: string;
   }): Promise<ModelFlywheelResult<{ record: CleanRoomTrajectoryRecord }>> {
-    const memberId = input.span.personId ?? "adult_member";
+    const memberId = input.span.personId?.trim();
 
     // 1. Hard isMinor / AgeAuthority -> REDACTED wall.
     if (input.span.isMinor === true) {
-      if (input.span.personId) {
-        this.ageAuthority.flagMinorSignal(input.span.personId, this.clock.now());
+      if (memberId) {
+        this.ageAuthority.flagMinorSignal(memberId, this.clock.now());
       }
       return {
         ok: false,
@@ -453,6 +476,9 @@ export class ModelFlywheelEngine {
       };
     }
 
+    if (!memberId) {
+      return { ok: false, code: "MEMBER_REQUIRED", reason: "A member must own the opt-in record.", state: this.getState() };
+    }
     // 2. Forbid FriendsPrivateDm / SlopPrivateDm data domains.
     const domainKind = classifySpanDataDomain(input.span, input.domainKind);
     if (!dataDomainExportAllowed(domainKind)) {
@@ -484,26 +510,6 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const existingKey =
-      (input.keyId ? this.keys.get(input.keyId) : undefined) ??
-      (this.memberToKeyId.has(memberId) ? this.keys.get(this.memberToKeyId.get(memberId)!) : undefined);
-    if (existingKey && existingKey.memberId !== memberId) {
-      return {
-        ok: false,
-        code: "KEY_MEMBER_MISMATCH",
-        reason: `Trajectory key '${existingKey.keyId}' belongs to member '${existingKey.memberId}', not '${memberId}'.`,
-        state: this.getState(),
-      };
-    }
-    if (existingKey?.status === "KeyErasureShredded") {
-      return {
-        ok: false,
-        code: "KEY_ERASURE_SHREDDED",
-        reason: `Trajectory key '${existingKey.keyId}' was permanently erased via Key-Erasure Shredding.`,
-        state: this.getState(),
-      };
-    }
-
     // Resolve real AES-256-GCM DEK from TrajectoryKeyRing (also enforces durable tombstones).
     const dekRes = await this.keyRing.getOrCreateDek({
       personId: memberId,
@@ -529,6 +535,7 @@ export class ModelFlywheelEngine {
     };
 
     if (
+      !this.ageAuthority.currentAdult(memberId) ||
       !canIngestAdultOptInRecord(this.state, ageCheck.age, input.explicitOptIn, false, input.sourceKind, domainKind) ||
       !flywheelEnabled(this.state, ev)
     ) {
@@ -540,9 +547,15 @@ export class ModelFlywheelEngine {
       };
     }
 
-    let keyId = existingKey?.keyId;
-    if (!keyId) {
-      keyId = input.keyId ?? this.nextId("fw_key");
+    const keyId = input.keyId ?? this.memberToKeyId.get(memberId) ?? this.nextId("fw_key");
+    const existingKey = this.keys.get(keyId);
+    if (existingKey && existingKey.memberId !== memberId) {
+      return { ok: false, code: "KEY_MEMBER_MISMATCH", reason: "This key does not belong to this member.", state: this.getState() };
+    }
+    if (existingKey?.status === "KeyErasureShredded") {
+      return { ok: false, code: "KEY_ERASURE_SHREDDED", reason: "The member key was erased.", state: this.getState() };
+    }
+    if (!existingKey) {
       const createdKey: FlywheelKeyRecord = {
         keyId,
         memberId,
@@ -587,15 +600,15 @@ export class ModelFlywheelEngine {
       ingestedAtMs: this.clock.now(),
     };
     this.records.push(record);
-    return { ok: true, state: this.getState(), record };
+    return { ok: true, state: this.getState(), record: { ...record } };
   }
 
   /** Attempt to decrypt a clean-room trajectory record via `TrajectoryKeyRing`; returns undefined once shredded. */
   async decryptRecord(recordId: string): Promise<Record<string, unknown> | undefined> {
     const rec = this.records.find((r) => r.recordId === recordId);
-    if (!rec) return undefined;
+    if (!rec || !this.recordCurrent(rec)) return undefined;
     const key = await this.keyRing.resolveDek(rec.dekRef);
-    if (!key) return undefined;
+    if (!key || !this.recordCurrent(rec)) return undefined;
     return decryptTrajectoryPayload(rec.encryptedPayload, key, rec.dekRef);
   }
 
@@ -738,10 +751,13 @@ export class ModelFlywheelEngine {
       };
     }
 
+    const selection = input.keyIds && new Set(input.keyIds);
     let excludedShreddedCount = 0;
-    if (input.keyIds && input.keyIds.length > 0) {
-      for (const kId of input.keyIds) {
-        if (this.keys.get(kId)?.status === "KeyErasureShredded") {
+    if (selection) {
+      for (const kId of selection) {
+        const key = this.keys.get(kId);
+        if (!key) return { ok: false, code: "KEY_UNAVAILABLE", reason: "Unknown export key.", state: this.getState() };
+        if (key.status === "KeyErasureShredded") {
           excludedShreddedCount += 1;
         }
       }
@@ -761,9 +777,11 @@ export class ModelFlywheelEngine {
       sourceKind: input.sourceKind,
       domainKind,
     };
+    const eligibleRecords = this.activeRecords(selection);
+    const batch = { ...this.state, activeAdultRecords: eligibleRecords.length };
     if (
-      !canReleaseDpSyntheticBatch(this.state, epsilonScaled, input.sourceKind, domainKind) ||
-      !flywheelEnabled(this.state, ev)
+      !canReleaseDpSyntheticBatch(batch, epsilonScaled, input.sourceKind, domainKind) ||
+      !flywheelEnabled(batch, ev)
     ) {
       return {
         ok: false,
@@ -773,34 +791,25 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const eligibleRecords = this.records.filter(
-      (r) => r.domainKind === "ApprovedAdultCoordinationOutcome" && this.keys.get(r.keyId)?.status === "KeyActive",
-    );
-
     this.state = stepFlywheel(this.state, ev);
     const epsilon = epsilonScaled / 100;
-    // Calibrated Laplace mechanism with sensitivity = 1 for counting queries and bounded duration clipping [0, 5000ms].
     const sensitivity = 1;
-    const laplaceScale = sensitivity / epsilon;
-    const rawCount = eligibleRecords.length;
-    const noisyRecordCount = Math.max(0, Math.round((rawCount + sampleLaplace(this.rng, laplaceScale)) * 100) / 100);
-
+    const laplaceScale = sensitivity / (epsilon / 2);
+    const recordsByPerson = new Map(eligibleRecords.map(record => [record.memberId, record]));
     const clippedDurationBound = 5_000;
-    const avgDuration =
-      rawCount > 0
-        ? eligibleRecords.reduce((acc, r) => acc + Math.min(clippedDurationBound, r.durationMs), 0) / rawCount
-        : 0;
-    const durationScale = clippedDurationBound / Math.max(1, rawCount) / epsilon;
-    const noisyAvgDurationMs = Math.max(0, Math.round((avgDuration + sampleLaplace(this.rng, durationScale)) * 100) / 100);
-
-    const byAppCounts: Record<string, number> = {};
-    for (const r of eligibleRecords) {
-      byAppCounts[r.app] = (byAppCounts[r.app] ?? 0) + 1;
+    let durationSum = 0;
+    const byAppCounts = Object.fromEntries([...APP_IDS, "marketing", "shared"].map(id => [id, 0]));
+    for (const record of recordsByPerson.values()) {
+      durationSum += Math.min(clippedDurationBound, record.durationMs);
+      byAppCounts[record.app] = (byAppCounts[record.app] ?? 0) + 1;
     }
-    const noisyByApp: Record<string, number> = {};
-    for (const [appName, cnt] of Object.entries(byAppCounts)) {
-      noisyByApp[appName] = Math.max(0, Math.round((cnt + sampleLaplace(this.rng, laplaceScale)) * 100) / 100);
-    }
+    const noisyByApp = Object.fromEntries(Object.entries(byAppCounts).map(([appName, count]) => [
+      appName, Math.max(0, Math.round((count + sampleLaplace(this.rng, laplaceScale)) * 100) / 100),
+    ]));
+    const noisyRecordCount = Math.round(Object.values(noisyByApp).reduce((sum, count) => sum + count, 0) * 100) / 100;
+    const noisySum = durationSum + sampleLaplace(this.rng, clippedDurationBound * laplaceScale);
+    const noisyAvgDurationMs = Math.min(clippedDurationBound,
+      Math.max(0, Math.round(noisySum * 100 / Math.max(1, noisyRecordCount)) / 100));
 
     const exportId = this.nextId("fw_exp");
     const exportRecord: DpSyntheticExport = {
@@ -809,7 +818,7 @@ export class ModelFlywheelEngine {
       epsilonScaled,
       cumulativeEpsilon: this.state.dpEpsilonSpentScaled / 100,
       domainKind,
-      includedRecordCount: rawCount,
+      includedRecordCount: eligibleRecords.length,
       excludedShreddedCount,
       minorRecordCount: 0,
       privateDmRecordCount: 0,
@@ -822,7 +831,7 @@ export class ModelFlywheelEngine {
       },
       createdAtMs: this.clock.now(),
     };
-    this.exports.push(exportRecord);
+    this.exports.push(structuredClone(exportRecord));
     return { ok: true, state: this.getState(), exportRecord };
   }
 
@@ -850,12 +859,7 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const eligibleRecords = this.records.filter(
-      (r) =>
-        r.domainKind === "ApprovedAdultCoordinationOutcome" &&
-        trainingSourceAllowed(r.sourceKind) &&
-        this.keys.get(r.keyId)?.status === "KeyActive",
-    );
+    const eligibleRecords = this.activeRecords().filter(r => r.domainKind === "ApprovedAdultCoordinationOutcome");
     if (eligibleRecords.length === 0) {
       return {
         ok: false,

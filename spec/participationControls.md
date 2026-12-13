@@ -17,7 +17,7 @@ pure def participationControlAllowed(signedDirect: bool, ownActiveMembership: bo
 
 ### Quiet hours use the member's local clock
 
-Save two explicitly specified whole hours. Ask for clarification when a quiet hours command does not determine both endpoints. Accept overnight windows. A window with the same start and end hour is empty. Explicitly turning quiet hours off sets both endpoints to midnight. A signup or an update to a different setting keeps the saved hours.
+Save two explicit local times on the hour or half hour. Ask for clarification when a quiet hours command does not determine both endpoints. Accept overnight windows. A window with the same start and end time is empty. Explicitly turning quiet hours off sets both endpoints to midnight. A signup or an update to a different setting keeps the saved hours. As in [quiet hours](quietHours.md), the generated comparisons apply to fractional hours. The shell accepts minutes 00 and 30.
 
 A direct refusal bounded by a clock time, such as "don't text me after 10 pm" or "don't text me before 7 am", sets the named endpoint and keeps the saved value of the other endpoint. The reply confirms the saved window. The [quiet hours rules](quietHours.md) define the endpoint update.
 
@@ -41,11 +41,18 @@ pure def lawQuietHoursOffIsEmpty(startHour: int): bool =
 
 ### A category changes only on an explicit request
 
-An enable command can add a category the app offers. Enabling dating also requires known adult eligibility. A disable command removes the category even if the app no longer offers it. Choosing another category leaves dating permission as it was.
+An enable command can add a category the app offers. Dating and work require known adult eligibility at signup and on each enable request. An open minor signal prevents either opt-in. A disable command removes the category even if the app no longer offers it. Choosing another category leaves dating permission as it was.
 
 ```quint
+pure def adultParticipationCategory(category: str): bool =
+  category == "romance" or category == "professional"
+
 pure def participationCategoryAllowed(category: str, enable: bool, appOffers: bool, adult: bool): bool =
-  not(enable) or (appOffers and (category != "romance" or adult))
+  not(enable) or (appOffers and (not(adultParticipationCategory(category)) or adult))
+
+pure def lawAdultCategoriesNeedEligibility(appOffers: bool): bool =
+  not(participationCategoryAllowed("professional", true, appOffers, false)) and
+  not(participationCategoryAllowed("romance", true, appOffers, false))
 
 pure def changeParticipationCategory(categories: List[str], category: str, enable: bool): List[str] =
   if (enable) {
@@ -63,8 +70,16 @@ pure def lawNonDatingCategoryLeavesDatingPermission(priorOptIn: bool, category: 
 
 Set paused participation until the member changes it, or resume normal participation. Either explicit change replaces a temporary participation window. A pause that names a weekday ends at the start of the next such weekday in the member's local time, counting the same weekday as seven days ahead. A member who opted out of carrier messages must use the separate START path. An idempotent repeat confirms the setting without creating another setting-change event.
 
+For a pause with a duration, accept a positive whole number of days, weeks or months. The shell counts seven days per week and thirty days per month. Accept at most 90 units and at most 180 days in total. Ask for the duration again if it is out of range. Keep any existing window unchanged.
+
 ```quint
 pure def participationControlState(pause: bool): str = if (pause) "paused" else "normal"
+
+pure def pauseDurationAllowed(units: int, days: int): bool =
+  units > 0 and units <= 90 and days >= units and days <= 180
+
+pure def lawPauseHasFiniteDuration(units: int, days: int): bool =
+  pauseDurationAllowed(units, days) implies (days > 0 and days <= 180)
 
 pure def pauseUntilWeekdayDaysAhead(todayWeekday: int, namedWeekday: int): int =
   if ((namedWeekday - todayWeekday + 7) % 7 == 0) 7 else (namedWeekday - todayWeekday + 7) % 7

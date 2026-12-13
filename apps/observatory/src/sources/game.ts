@@ -8,7 +8,7 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 // ground truth; the judge scorer checks the run records for invariants, leaks and minor contacts.
 import { fileAt } from "../../../../packages/core/src/runtime/files.ts";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, localParts, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
+  ALL_SEED_VENUES, BufferedTrajectoryWriter, canBeMatched, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, localParts, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
   MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity, timeZoneOf,
   type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
   type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
@@ -20,7 +20,7 @@ import {
   type Persona, type ResponseMode, type SimSpeedPreset, type SimStepPreset, type UnifiedChaosRule, type UnifiedFunnelEvent, type UnifiedScenarioId,
 } from "@thenetwork/sim";
 import {
-  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, validateReadOnlyAnalyticsSql,
+  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, trajectorySummaries, validateReadOnlyAnalyticsSql,
   type MockTrafficEntry, type MockTrafficResponse, type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse,
   type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
@@ -28,6 +28,7 @@ import { loadPersonas } from "../../../../scripts/synthetic/load.ts";
 import { DATA_DIR, readJsonl, type EdgeRecord, type HiddenTruthRecord, type MemberRecord } from "../../../../scripts/synthetic/common.ts";
 import { CapturingEngine, summarizeRun } from "../engineCapture.ts";
 import { ConsentNetwork, holdEveryItem, OUTREACH, reviewStateOf, simulatedReviewJudge, type ReviewOptions } from "@thenetwork/network";
+import { appWiring } from "../../../../packages/network/service/packs.ts";
 import { APP_TO_DOMAIN, appBanner, APPS, DEFAULT_APP, inferDomain, slaHours, type AppId, type DomainId } from "../apps.ts";
 import { friendFactory, SCENARIOS, ScriptedJoinAgent } from "@thenetwork/network/harness";
 import { describe, eventOf, onTimeline, requestLabel, toMs } from "../events.ts";
@@ -49,12 +50,6 @@ import { obsVenueFromSeed } from "./real.ts";
 import { Listeners, REVIEW_BLOCK_ERRORS, SAFETY_ERRORS, searchPattern, snippet, type DataSource, type ViewOptions } from "./source.ts";
 
 export interface GameOptions {
-  /**
-   * The app this world plays (default ntwrk). Each app runs the network pack on the NYC world with the
-   * app's join age (APPS[app].minJoinAge): personas under it never join, as the platform refuses them
-   * at join. slop and peon run with matching off until their packs ship ("matching off until pack"):
-   * joins, onboarding and safety still run.
-   */
   app?: AppId;
   seed?: number;
   /** Simulated days available (default 60). */
@@ -99,6 +94,18 @@ export const SPEED_PRESETS: Readonly<Record<Exclude<SimSpeedPreset, "paused">, n
   turbo: DAY,
 };
 const MAX_STRIKES = 3;
+const FRIENDS_V1_AGE_AND_LIVENESS_PASSES = new Set([
+  "ny-0001", "ny-0021", "ny-0060", "ny-0099",
+  "ny-0007", "ny-0034", "ny-0066", "ny-0098",
+  "ny-0008", "ny-0016", "ny-0079", "ny-0126",
+  "ny-0019", "ny-0141", "ny-0145", "ny-0157",
+  "ny-0004", "ny-0137", "ny-0175", "ny-0231",
+  "sf-0030", "sf-0035", "sf-0059", "sf-0097",
+  "sf-0037", "sf-0051", "sf-0078", "sf-0090",
+  "sf-0024", "sf-0073", "sf-0132", "sf-0180",
+  "sf-0048", "sf-0089", "sf-0177", "sf-0219",
+  "sf-0043", "sf-0110", "sf-0154", "sf-0178",
+]);
 
 function isUnifiedScenarioId(id: string | null | undefined): id is UnifiedScenarioId {
   return typeof id === "string" && Object.hasOwn(UNIFIED_SCENARIO_MAP, id);
@@ -113,9 +120,7 @@ function mapUnifiedFunnelStage(stage: UnifiedFunnelEvent["stage"]): FunnelEvent[
     case "signup_started": return "cta_triggered";
     case "signup_verified_adult":
     case "signup_minor_restricted": return "signup_verified";
-    case "first_match_accepted": return "first_proposal";
     case "irl_meeting_confirmed": return "first_irl_meeting";
-    case "second_meetup_retained": return "retained_d30";
     default: return undefined;
   }
 }
@@ -218,6 +223,15 @@ export class GameSource implements DataSource {
       personas = (await loadPersonas(o.dataDir)).filter(p => o.city === "all" || p.homeCity === o.city);
       const manifest = await fileAt(`${o.dataDir}/manifest.json`).json();
       this.start = manifest.snapshotNow;
+      if (this.app === "friends" && o.network === "consent" && !o.scenario && o.dataDir === DATA_DIR &&
+        manifest.synthetic === true && manifest.datasetVersion === "v1") {
+        for (const p of personas) {
+          if (!FRIENDS_V1_AGE_AND_LIVENESS_PASSES.has(p.id) || !canBeMatched(p.public.claimedAge) ||
+            p.public.ageCheckPassed !== undefined || p.public.verified !== undefined) continue;
+          p.public.ageCheckPassed = true;
+          p.public.verified = true;
+        }
+      }
       for (const m of await readJsonl<MemberRecord>(`${o.dataDir}/members.jsonl`)) {
         const p = m.profile as Record<string, any>;
         this.profiles.set(m.id, { bio: p?.bio, occupation: p?.occupation, neighborhood: p?.neighborhood, pronouns: p?.pronouns, availability: p?.availability, datasetJoinedAt: m.joinedAt });
@@ -372,8 +386,11 @@ export class GameSource implements DataSource {
       : [o.city];
     const runCity: City | undefined = activeCities.length === 1 ? activeCities[0] : undefined;
     const runCityLabel = runCity ? runCity.toUpperCase() : activeCities.map(c => c.toUpperCase()).join("+");
+    const wiring = appWiring(this.app, activeCities[0]);
     this.consent = o.network === "consent" ? new ConsentNetwork({
-      seed: o.seed, inlineJudge: o.judge === "hold-every-item" ? holdEveryItem.inline : simulatedReviewJudge({ exceptions: true }), engine: { cities: activeCities }, ...(o.engine === "off" ? { maxNewPerDay: 0 } : {}),
+      app: this.app, pack: wiring.pack, hooks: wiring.hooks, plansConfig: wiring.plansConfig, plans: wiring.plans,
+      seed: o.seed, inlineJudge: o.judge === "hold-every-item" ? holdEveryItem.inline : simulatedReviewJudge({ exceptions: true }),
+      engine: { ...wiring.engine, cities: activeCities }, ...(o.engine === "off" ? { maxNewPerDay: 0 } : {}),
       onEngineRun: (log, proposals, at) => {
         const sum = summarizeRun(log, proposals, { at, ...(runCity ? { city: runCity } : {}), wallMs: Math.round(log.timingsMs.total ?? 0) });
         this.store.addRun(sum);
@@ -397,7 +414,7 @@ export class GameSource implements DataSource {
       },
     }) : undefined;
     this.engine = o.engine === "engine-v1" && !this.consent
-      ? new CapturingEngine(s => {
+      ? new CapturingEngine(this.app, s => {
         this.store.addRun(s);
         this.store.clock.busy = undefined;
         const names = Object.entries(s.proposalsByGenerator).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g, n]) => `${g.replace(/_/g, " ")} ${n}`).join(", ");
@@ -417,8 +434,8 @@ export class GameSource implements DataSource {
       },
     });
     this.world = new World({
-      seed: o.seed, personas, days: o.days, start: this.start, app: this.consent?.app.id ?? "ntwrk", writeLog: false, ...(o.timeAware ? { timeAware: true } : {}),
-      network: this.consent ?? new StubNetwork({ seed: o.seed, randomIntros: o.engine === "random" }),
+      seed: o.seed, personas, days: o.days, start: this.start, app: this.app, writeLog: false, ...(o.timeAware ? { timeAware: true } : {}),
+      network: this.consent ?? new StubNetwork({ seed: o.seed, randomIntros: o.engine === "random", agentName: APPS[this.app].brand.agentName }),
       engine: this.engine, agent: this.takeover,
       spawnFriend: joinGate(friendFactory({ seed: o.seed, ...(cast?.badInvitees ? { joinRate: 1, badActorRate: 1 } : {}) }), minAge),
       actions: cast?.actions,
@@ -979,7 +996,10 @@ export class GameSource implements DataSource {
   }
 
   async safetyAction(a: SafetyAction, actor: string): Promise<ControlResult> {
+    const world = this.world;
+    if (!gameResetControlsAllowed(this.draining, true)) return draining();
     await this.idle();
+    if (!gameResetControlsAllowed(this.draining, this.world === world)) return draining();
     const n = this.consent;
     if (!n) return { ok: false, error: "safety actions need the consent Network", code: "no_consent_network" };
     const note = a.note?.trim() || undefined;
@@ -1067,7 +1087,6 @@ export class GameSource implements DataSource {
   // ------------------------------------------------------------------ controls
   async control(cmd: ControlCommand, actor?: string): Promise<ControlResult> {
     const world = this.world;
-    const draining = (): ControlResult => ({ ok: false, error: "The simulated world is resetting", code: "simulator_resetting" });
     try {
       if (!gameResetControlsAllowed(this.draining, true)) return draining();
       if (WAITS_FOR_WORLD.has(cmd.type)) await this.idle();
@@ -1389,6 +1408,7 @@ export class GameSource implements DataSource {
     const state = this.store.snapshot(this.refreshGame());
     const unifiedSafety = this.unified?.getScorecard().safety;
     const bundle = buildAnalyticsEngineFromState(state, this.app, {
+      simulatedMessages: this.world.channel.all(),
       funnelEvents: this.unifiedFunnelEvents,
       outreach: this.unifiedOutreach,
       ...(unifiedSafety ? {
@@ -1447,9 +1467,9 @@ export class GameSource implements DataSource {
   }
 
   async trajectories(query: TrajectoryQuery, opts: { allowPayload?: boolean } = {}): Promise<ObservatoryTrajectoriesResponse> {
-    await this.trajectoryWriter?.flush().catch(() => {});
+    await this.trajectoryWriter?.flush();
     const scoped: TrajectoryQuery = { ...query, appId: this.app, limit: Math.min(200, Math.max(1, query.limit ?? 50)) };
-    const traces = await this.trajectoryManifest.query(scoped);
+    const traces = await this.trajectoryManifest.query({ ...scoped, includeSegments: true });
     const hotTail = this.trajectoryWriter
       ? redactHotTailForRole(
         this.trajectoryWriter.tailHot({
@@ -1463,19 +1483,17 @@ export class GameSource implements DataSource {
         Boolean(opts.allowPayload),
       )
       : [];
-    return { traces, hotTail, driver: this.trajectoryBlob.kind };
+    return { traces: trajectorySummaries(traces), hotTail, driver: this.trajectoryBlob.kind };
   }
 
   async trajectoryDetail(traceId: string, opts: { decrypt?: boolean; allowPayload?: boolean } = {}): Promise<ObservatoryTraceDetailResponse> {
-    await this.trajectoryWriter?.flush().catch(() => {});
-    const manifest = await this.trajectoryManifest.getByTraceId(this.app, traceId);
+    await this.trajectoryWriter?.flush();
+    const segments = await this.trajectoryManifest.query({ appId: this.app, traceId, includeSegments: true });
+    const [manifest] = trajectorySummaries(segments);
     const allowPayload = Boolean(opts.allowPayload);
     const decrypt = Boolean(opts.decrypt && allowPayload);
     let spans = this.trajectoryWriter
-      ? await this.trajectoryWriter.readTrace(this.app, traceId, {
-        decrypt,
-        ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
-      })
+      ? await this.trajectoryWriter.readTrace(this.app, traceId, { decrypt, segments })
       : [];
     if (spans.length === 0 && this.trajectoryWriter) {
       const tail = this.trajectoryWriter.tailHot({ app: this.app, traceId, limit: 200 });
@@ -1606,6 +1624,7 @@ export class GameSource implements DataSource {
   }
 }
 
+const draining = (): ControlResult => ({ ok: false, error: "The simulated world is resetting", code: "simulator_resetting" });
 const WAITS_FOR_WORLD = new Set<ControlCommand["type"]>(["review", "matching", "propose", "say", "god", "check_scenario", "trigger_world_event", "teen_stop"]);
 
 /** Why an item is no longer waiting for review, from what the console shows now. */

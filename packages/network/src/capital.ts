@@ -7,7 +7,7 @@
 // so that no workspace dependency or lockfile change is added.
 import type { MemberId } from "@thenetwork/core";
 import { contributionEventReplayPriority } from "../../core/src/generated/contributionHistory.ts";
-import { CapitalLedger, detectGaming, effortOverlay, organizingReach, resolveCapital, vouchCapacity, type CapitalConfigInput, type CapitalEvent, type CapitalEventInput, type GamingFlag, type NetworkEffort, type OrganizingReach } from "../../capital/src/index.ts";
+import { CapitalEventRejected, CapitalLedger, detectGaming, effortOverlay, organizingReach, resolveCapital, vouchCapacity, type CapitalConfigInput, type CapitalEvent, type CapitalEventInput, type GamingFlag, type NetworkEffort, type OrganizingReach } from "../../capital/src/index.ts";
 
 export type { CapitalEvent, CapitalEventInput, GamingFlag, NetworkEffort, OrganizingReach };
 export { CapitalLedger };
@@ -32,14 +32,15 @@ export interface CapitalReader {
 }
 
 /** A reader over a CapitalLedger (the levers are pure functions of the member's own entries). */
-export function ledgerReader(ledger: CapitalLedger, cfg?: CapitalConfigInput): CapitalReader {
+export function ledgerReader(source: CapitalLedger | (() => CapitalLedger), cfg?: CapitalConfigInput): CapitalReader {
+  const current = typeof source === "function" ? source : () => source;
   // The ledger's own config unless one is passed: thresholds must agree with what the ledger credits (capital-m1).
-  const conf = cfg ? resolveCapital(cfg) : ledger.cfg;
+  const conf = cfg ? resolveCapital(cfg) : current().cfg;
   return {
-    vouchCapacity: (m, now) => vouchCapacity(ledger.internalEntries(m), now, conf),
-    organizingReach: (m, now) => organizingReach(ledger.internalEntries(m), now, conf),
-    effort: (m, now) => effortOverlay(ledger.internalEntries(m), now, conf).network,
-    flags: now => detectGaming(ledger.all(), now, conf),
+    vouchCapacity: (m, now) => vouchCapacity(current().internalEntries(m), now, conf),
+    organizingReach: (m, now) => organizingReach(current().internalEntries(m), now, conf),
+    effort: (m, now) => effortOverlay(current().internalEntries(m), now, conf).network,
+    flags: now => detectGaming(current().all(), now, conf),
   };
 }
 
@@ -50,14 +51,33 @@ export function ledgerReader(ledger: CapitalLedger, cfg?: CapitalConfigInput): C
  */
 export function capitalWiring(ledger = new CapitalLedger(), o: { reader?: boolean } = {}) {
   const counts: Record<string, number> = {};
-  let rejected = 0;
   const rejects: { id: string; reason: string }[] = [];
   const onLedger = (e: CapitalEvent): boolean => {
     counts[e.type] = (counts[e.type] ?? 0) + 1;
     // A rejected event is kept with its id and reason (capital-3): the harness fails on any.
-    try { ledger.record(e); return true; } catch (err) { rejected++; rejects.push({ id: e.id, reason: err instanceof Error ? err.message.slice(0, 120) : "rejected" }); return false; }
+    try { ledger.record(e); return true; } catch (err) { rejects.push({ id: e.id, reason: err instanceof Error ? err.message.slice(0, 120) : "rejected" }); return false; }
   };
-  return { ledger, onLedger, counts, rejected: () => rejected, rejects: () => [...rejects], ...(o.reader === false ? {} : { capital: ledgerReader(ledger) }) };
+  const prepare = (events: readonly CapitalEvent[]) =>
+    ledger.prepare(events, error => rejects.push({ id: error.eventId, reason: error.message.slice(0, 120) }));
+  const replay = (rows: readonly { id: string; event: CapitalEvent | string }[], reset: boolean) => {
+    const next = reset ? new CapitalLedger(ledger.cfg) : ledger;
+    for (const { id, event } of rows) {
+      try {
+        const decoded: CapitalEvent = typeof event === "string" ? JSON.parse(event) : event;
+        if (decoded?.id !== id) throw new CapitalEventRejected(id, "event ID differs from the stored ID");
+        next.record(decoded);
+      } catch (error) {
+        if (!(error instanceof CapitalEventRejected || error instanceof SyntaxError)) throw error;
+        rejects.push({ id, reason: error instanceof CapitalEventRejected ? error.reason : "invalid event JSON" });
+      }
+    }
+    ledger = next;
+  };
+  return {
+    get ledger() { return ledger; }, onLedger, prepare, replay, counts,
+    rejected: () => rejects.length, rejects: () => [...rejects],
+    ...(o.reader === false ? {} : { capital: ledgerReader(() => ledger) }),
+  };
 }
 
 /** The committed log in replay order: event time, then the kind priority of spec/contributionHistory.md. */

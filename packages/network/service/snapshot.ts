@@ -5,7 +5,7 @@
 // network.channel_identities (phones and emails).
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import {
-  ADULT_AGE, DAY, isAppId, isBusinessDomain, isCity, temporaryPresenceWindow,
+  ADULT_AGE, canBeMatched, DAY, isAppId, isBusinessDomain, isCity, maxActiveTagsPerMember, TAG_BY_ID, temporaryPresenceWindow,
   type City, type Edge, type EdgeType, type ExchangeCategory, type ExchangeItem, type ExchangeItemStatus, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory, type Facet, type Intent, type Member, type MemberId, type MemberWorkModes, type ParticipationState,
   type Presence, type Proposal, type QualitySignals, type ReliabilityEvidence, type StructuredTagRecord, type TagFacetSlug, type TagFilterMode, type TagPolarity, type TagPrivacyScope, type TagProvenance, type VampireTelemetry, type WorldSnapshot,
 } from "@thenetwork/core";
@@ -16,11 +16,15 @@ import { presenceWindowCurrentOrFuture } from "../../core/src/generated/travelPr
 import { durableStaffHoldSnapshotStatus, staffBanSnapshotStatus } from "../../core/src/generated/staffSafetyService.ts";
 import type { SetStateRequest } from "../../core/src/svc/contract.ts";
 import { businessSeats } from "@thenetwork/engine";
+import { hasBusinessTagPrefix, isBusinessTagExact } from "../../engine/src/packs/business/schema.ts";
 import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
 import { birthDateExact, effectiveAge, effectiveBirthKey, readingsConflict, type BirthReadings } from "../../core/src/generated/memberAge.ts";
 import { mergeAgeReadings } from "../../core/src/generated/siteEnrollment.ts";
+import { lanesHost, publicLaneTags } from "./lanes-preferences.ts";
+import { exchangeOptIn } from "./exchange-store.ts";
 import { readPublicEvents } from "./public-events.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
+import { withoutAdultParticipation } from "./participation-controls.ts";
 
 /** Static SQL-only purpose fence for automated inputs; never interpolate a caller-provided identifier. */
 export function automatedFacetPredicate(sql: SQL, memberJoin = false) {
@@ -121,8 +125,12 @@ const ms = (d: Date | string | null | undefined) => (d ? new Date(d).getTime() :
 
 /** Durable source-suggestion IDs identify accepted profile-learning purpose without changing privacy scope. */
 export function facetOf(r: any): Facet & { learningPurpose?: "network_profile_learning_v1" } {
+  const tags: string[] = r.tags ?? [];
+  const employerVerified = r.source === "staff" && r.provenance === "vouched" && r.status === "confirmed";
+  const allowedTags = r.app_id !== "peon" || employerVerified ? tags
+    : tags.filter(tag => !isBusinessTagExact(tag, "verified") && !hasBusinessTagPrefix(tag, "company"));
   return {
-    id: r.id, memberId: r.member_id, kind: r.kind, value: r.value, tags: r.tags ?? [], scope: r.privacy_scope, provenance: r.provenance,
+    id: r.id, memberId: r.member_id, kind: r.kind, value: r.value, tags: allowedTags, scope: r.privacy_scope, provenance: r.provenance,
     confidence: r.confidence, validFrom: ms(r.valid_from), validTo: ms(r.valid_to), ...(r.source ? { source: r.source } : {}),
     ...(r.sensitive ? { sensitive: r.sensitive } : {}), ...(r.provenance === "inferred" ? { inferred: true } : {}),
     ...(isAppId(r.app_id) ? { app: r.app_id } : {}),
@@ -226,7 +234,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       )`;
   const [
     members, facets, intents, presence, edges, recent, parts, personBlocks, events, accepted, teenAvoid,
-    quarantinedRows, boundaryRows, reliabilityRows, lineTypeRows, entityTagRows, workModeRows, exchangeRows,
+    quarantinedRows, boundaryRows, reliabilityRows, preferenceRows, entityTagRows, workModeRows, exchangeRows,
   ] = await Promise.all([
     scoped
       ? sql<SnapshotMemberRow[]>`${scopedCte()}
@@ -363,21 +371,16 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed')
             and (r.strikes > 0 or r.provisional_no_show = true)
           order by m.id`),
-    scope.console ? [] : optionalQuery(() => scoped
-      ? sql<{ member_id: string; line_type: string | null }[]>`${scopedCte()}
-          select m.id as member_id, ms.profile->>'phoneLineType' as line_type
-          from network.members m
-          join scoped_members sm on sm.id = m.id
-          join platform.memberships ms on ms.person_id = m.person_id and ms.app_id = m.app_id and ms.member_id = m.id
-          where m.app_id = ${app} and ms.profile ? 'phoneLineType'
-          order by m.id`
-      : sql<{ member_id: string; line_type: string | null }[]>`
-          select m.id as member_id, ms.profile->>'phoneLineType' as line_type
-          from network.members m
-          join platform.memberships ms on ms.person_id = m.person_id and ms.app_id = m.app_id and ms.member_id = m.id
-          where m.app_id = ${app} and m.account_status not in ('invited', 'removed')
-            and ms.profile ? 'phoneLineType'
-          order by m.id`),
+    scope.console ? [] : optionalQuery(() => sql<{ member_id: string; line_type: string | null; public_tags: unknown }[]>`
+      ${scoped ? scopedCte() : sql``}
+      select m.id as member_id, ms.profile->>'phoneLineType' as line_type, host.preferences->'publicTags' as public_tags
+      from network.members m
+      ${scoped ? sql`join scoped_members sm on sm.id = m.id` : sql``}
+      join platform.memberships ms on ms.person_id = m.person_id and ms.app_id = m.app_id and ms.member_id = m.id
+      left join lateral (${lanesHost(sql)}) host on true
+      where m.app_id = ${app} and m.account_status not in ('invited', 'removed')
+        and (ms.profile ? 'phoneLineType' or jsonb_typeof(host.preferences->'publicTags') = 'array')
+      order by m.id`),
     scope.console ? [] : optionalQuery(() => scoped
       ? sql<{
           member_id: string; tag_id: string; facet: string; polarity: string; filter_mode: string;
@@ -417,11 +420,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           join platform.member_work_modes w on w.person_id = m.person_id
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed') order by m.id`),
     scope.console || app !== "ntwrk" ? [] : optionalQuery(() => {
-      const exchangeOn = sql`and not exists (select 1 from network.members m cross join lateral (
-          select ms.profile->'lanesPreferences'->'exchangeEnabled' as enabled from platform.memberships ms
-          where ms.person_id = m.person_id and ms.state not in ('removed', 'invited') and jsonb_typeof(ms.profile->'lanesPreferences') = 'object'
-          order by ms.app_id limit 1) host
-        where m.app_id = 'ntwrk' and m.id = network.exchange_items.member_id and host.enabled = 'false'::jsonb)`;
+      const exchangeOn = sql`and ${exchangeOptIn(sql)}`;
       return scope.city
       ? sql<Record<string, any>[]>`
           select id::text as id, ref, app_id, member_id, side, category, sub_category, mode, title, summary,
@@ -504,7 +503,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
     };
   }
   const qualityByMember: Record<MemberId, QualitySignals> = {};
-  for (const lr of lineTypeRows) {
+  for (const lr of preferenceRows) {
     if (!keep(lr.member_id) || !isVoipLineType(lr.line_type)) continue;
     qualityByMember[lr.member_id] = {
       provenanceScore: 5,
@@ -535,8 +534,10 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
   }
   const entityTags: Record<MemberId, StructuredTagRecord[]> = {};
   for (const row of entityTagRows) {
-    if (!keep(row.member_id)) continue;
-    (entityTags[row.member_id] ??= []).push({
+    if (!keep(row.member_id) || !TAG_BY_ID.has(row.tag_id)) continue;
+    const active = entityTags[row.member_id] ??= [];
+    if (active.length >= maxActiveTagsPerMember) continue;
+    active.push({
       tagId: row.tag_id,
       facet: row.facet as TagFacetSlug,
       polarity: row.polarity as TagPolarity,
@@ -546,6 +547,18 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       confidencePm: Number(row.confidence_pm),
       confirmedByMember: Boolean(row.confirmed_by_member),
     });
+  }
+  const publicTags = new Map(preferenceRows.filter(row => Array.isArray(row.public_tags) && row.public_tags.length)
+    .map(row => [row.member_id, row.public_tags]));
+  for (const member of members) {
+    const saved = publicTags.get(member.id);
+    if (!keep(member.id) || !Array.isArray(saved)) continue;
+    const minor = !canBeMatched(effectiveAgeOf(member, now)) || Boolean(member.person_minor_signal_at);
+    for (const tag of publicLaneTags(saved, app, minor)) {
+      const tags = entityTags[member.id] ??= [];
+      if (tags.length >= maxActiveTagsPerMember) break;
+      if (!tags.some(current => current.tagId === tag.tagId && current.polarity === tag.polarity)) tags.push(tag);
+    }
   }
   const workModesByMember: Record<MemberId, MemberWorkModes> = {};
   for (const row of workModeRows) {
@@ -595,19 +608,21 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
     ...(exchangeItems.length ? { exchangeItems } : {}),
     // The account status rides along (the Network reads it): a paused or restricted account is never matched and gets no
     // proactive message; replies to its own messages, compliance texts and safety notices still go (founder, 2026-10-11).
-    members: members.filter(r => keep(r.id)).map((r): Member & { accountStatus: string; minorSignalAt?: number } => ({
-      id: r.id, name: r.name, homeCity: r.home_city, state: effectiveParticipation(r,now).state, prefs: r.prefs,
-      accountStatus: durableStaffHoldSnapshotStatus(staffBanSnapshotStatus(r.account_status, r.canonical_banned === true), r.safety_held === true || quarantinedMembers.has(r.id)),
-      ...(isAppId(app) ? { apps: [app] } : {}),
-      ...(r.person_minor_signal_at ? { minorSignalAt: ms(r.person_minor_signal_at)! } : {}),
-      ...(r.age_check_failed ? { ageCheckFailed: true } : {}),
-      ...(r.age_check_passed ? { ageCheckPassed: true } : {}),
-      ...(r.matured_signup === true ? { maturedSignup: true } : {}),
-      // A missing age stays missing (undefined), never 0: 0 is a valid age under 13, and the Network
-      // would decline the member and delete their data. Missing means unknown: treated as a minor and asked (network.md 6.3).
-      ...(r.invited_by ? { invitedBy: r.invited_by } : {}), joinedAt: ms(r.joined_at) ?? 0, unansweredProactive: r.unanswered_proactive,
-      ...birthFieldsOf(r, now), age: effectiveAgeOf(r, now) as number,
-    })),
+    members: members.filter(r => keep(r.id)).map((r): Member & { accountStatus: string; minorSignalAt?: number } => {
+      const age = effectiveAgeOf(r, now);
+      const prefs = canBeMatched(age) && !r.person_minor_signal_at ? r.prefs : withoutAdultParticipation(r.prefs);
+      return {
+        id: r.id, name: r.name, homeCity: r.home_city, state: effectiveParticipation(r,now).state, prefs,
+        accountStatus: durableStaffHoldSnapshotStatus(staffBanSnapshotStatus(r.account_status, r.canonical_banned === true), r.safety_held === true || quarantinedMembers.has(r.id)),
+        ...(isAppId(app) ? { apps: [app] } : {}),
+        ...(r.person_minor_signal_at ? { minorSignalAt: ms(r.person_minor_signal_at)! } : {}),
+        ...(r.age_check_failed ? { ageCheckFailed: true } : {}),
+        ...(r.age_check_passed ? { ageCheckPassed: true } : {}),
+        ...(r.matured_signup === true ? { maturedSignup: true } : {}),
+        ...(r.invited_by ? { invitedBy: r.invited_by } : {}), joinedAt: ms(r.joined_at) ?? 0, unansweredProactive: r.unanswered_proactive,
+        ...birthFieldsOf(r, now), age: age as number,
+      };
+    }),
     facets: (facets as any[]).filter(r => keep(r.member_id)).map(facetOf), intents: (intents as any[]).filter(r => keep(r.member_id)).map(intentOf),
     presence: matchingPresence.filter(p => keep(p.memberId)),
     edges: [

@@ -29,7 +29,10 @@ Fixed in `apps/observatory/web` (the `*Code` actions remain in the model as regr
 - SD-070 (`pressHoldCode`, `holdScopeTextTest`): `reportAction` in `admin.tsx` reads `res.data.reach` (`"app"` vs `"all"`) to toast `"Person held on this app"` / `"Person held on every app"` and `"Minor signal cleared on this app"` / `"Minor signal cleared on every app"`.
 - SD-470 (`clientAnswerCode`, `late401Test`): `Store.api` in `store.ts` captures `this.authEpoch` before `fetch` and sets `authNeeded` on 401 only when `epoch === this.authEpoch`.
 
-SD-282 (`inv_declinedMeansDeclined`, `openConsoleDecisions`) is not in `safety`: it needs a privacy and data-retention decision, and no intended action is settled.
+SD-282. A removed record without a name does not say why the person left.
+The real roster excludes these records on refresh. It retains no new data.
+A recorded anonymous refusal remains an event. The simulator can still show an explicit refusal.
+`inv_declinedMeansDeclined` and `inv_forgetClosure` both apply to `forgetTest`.
 
 Fixed in the code, one intended action each: SD-288 (`timeoutAfterCommitTest`), SD-083 (`loginCheckRetryServesTest`), SD-082 (`ageReadErrorTest`), SD-285 (`modeSwitchFailKeepsModeTest`), SD-286 (`controlStale`, `modeHeaderRaceTest`), SD-287 (`previewSkewTest`), SD-279 (`closedBookedPlanCancelledTest`), SD-281 (`forgetTest`), SD-084 (`revealFor`, `revealCurrent`), SD-071 (`SlopPanel`, `staffPhotoAllowed`), SD-135 (`auditedRun`), SD-505 (`deltaAction` of [observatory sync](../observatorySync.md)), SD-088 (`inv_tickRunImpliesRegistry`) and PER63.
 
@@ -55,8 +58,8 @@ Fixed in the code, one intended action each: SD-288 (`timeoutAfterCommitTest`), 
 // code. The actions in `step` are the intended design, and `safety` holds for them. Where the code of
 // vibestack-matching differs (compared 2026-11-21), a `*Code` action outside `step` follows the code and a run
 // test shows the rule fail: SD-247, SD-068, SD-246, SD-466, SD-070, SD-470. SD-288, SD-083, SD-082, SD-285,
-// SD-286, SD-287, SD-281 and SD-279 were fixed on 2026-11-22, and their actions are now one action each. SD-282 (`openConsoleDecisions`) needs a privacy and data-retention decision;
-// real.ts still reads every removed row with a null name as an under-13 decline. SD-088 is closed: since the owner decision of
+// SD-286, SD-287, SD-281 and SD-279 were fixed on 2026-11-22, and their actions are now one action each.
+// SD-088 is closed: since the owner decision of
 // 2026-11-22 the registry row alone decides matching (spec/runtimeUnit.md), and inv_tickRunImpliesRegistry is in `safety`.
 // Code locations name functions and routes of vibestack-matching.
 module staff_console {
@@ -111,7 +114,7 @@ module staff_console {
     // opp-projection, game mode (projector.ts TERMINAL and Projector.apply).
     pj: { stage: str, proj: str, term: str },
     // real-source store retention for member z (real.ts RealSource.load; network runtime.ts unit commit, the forget path).
-    fg: { dbEdge: bool, consoleEdge: bool, edgeAtPoll: bool, left: bool, dbRemovedNoName: bool, consoleDeclined: bool },
+    fg: { dbEdge: bool, consoleEdge: bool, edgeAtPoll: bool, left: bool, dbRemovedNoName: bool, removedAtPoll: bool, consoleMember: bool, consoleDeclined: bool },
     // client-sync: snapshot and buffered deltas (web/store.ts load and applyDelta).
     dv: { server: int, feed: int, version: int, loading: bool, buffered: Set[int] },
   }
@@ -176,7 +179,7 @@ module staff_console {
       cl: { epoch: 0, inflight: Set(), authNeeded: false, valid: Set(0) },
       pv: { skew: skew, tokenUntil: 0, state: "none", refusedAt: 0, loadedBy: "", releasedBy: "" },
       pj: { stage: "none", proj: "none", term: "none" },
-      fg: { dbEdge: true, consoleEdge: false, edgeAtPoll: false, left: false, dbRemovedNoName: false, consoleDeclined: false },
+      fg: { dbEdge: true, consoleEdge: false, edgeAtPoll: false, left: false, dbRemovedNoName: false, removedAtPoll: false, consoleMember: false, consoleDeclined: false },
       dv: { server: 0, feed: 0, version: 0, loading: false, buffered: Set() },
     },
   }
@@ -636,11 +639,9 @@ module staff_console {
     not(s.fg.left),
     s' = { ...s, fg: { ...s.fg, dbEdge: false, left: true, dbRemovedNoName: true } },
   }
-  // A poll (real.ts load, store.ts setEdges): load() sets exactly the database's edges, and a removed edge makes the
-  // next delta a reset. SD-281 fixed 2026-11-22. Removed + null name still reads as an under-13 decline (real.ts load,
-  // `declined`; SD-282, a privacy and data-retention decision).
   action forgetPoll: bool =
-    s' = { ...s, fg: { ...s.fg, consoleEdge: s.fg.dbEdge, edgeAtPoll: s.fg.dbEdge, consoleDeclined: s.fg.dbRemovedNoName } }
+    s' = { ...s, fg: { ...s.fg, consoleEdge: s.fg.dbEdge, edgeAtPoll: s.fg.dbEdge,
+      removedAtPoll: s.fg.dbRemovedNoName, consoleMember: not(s.fg.dbRemovedNoName), consoleDeclined: false } }
 
   // ------------------------------------------------------------------ client-sync
   action dvEmit: bool = all {
@@ -879,12 +880,10 @@ module staff_console {
   // Register: SD-281 (fixed 2026-11-22).
   val inv_forgetClosure = s.fg.consoleEdge implies s.fg.edgeAtPoll
 
-  // NOT IN `safety`. declinedMeansDeclined. real.ts RealSource.load comment "A member declined at join (under 13)": the
-  // console marks as an under-13 decline only a person who was declined at join. Code: real.ts RealSource.load (`declined`);
-  // network runtime.ts unit commit, the forget path. Register: SD-282, skipped: the forget path stores a member who left and an
-  // under-13 decline the same way (id only, name null, 'removed'), so a fix must keep a new fact after a
-  // forget, and that needs a privacy and data-retention decision (docs/network.md 6.3). `forgetTest` shows it.
-  val inv_declinedMeansDeclined = s.fg.consoleDeclined implies not(s.fg.left)
+  val inv_declinedMeansDeclined = all {
+    s.fg.consoleDeclined implies not(s.fg.left),
+    s.fg.removedAtPoll implies not(s.fg.consoleMember),
+  }
 
   // feedExact. web/store.ts load comment: the snapshot and the deltas after it give each feed line once.
   // Code: web/store.ts load. Register: SD-505 (fixed).
@@ -917,12 +916,8 @@ module staff_console {
     inv_previewRefusalTrue,
     inv_projectionRefines,
     inv_forgetClosure,
+    inv_declinedMeansDeclined,
   }
-
-  // Not in `safety`: SD-282 needs a privacy and data-retention decision. The forget path stores a member who left
-  // and an under-13 decline the same way, so the intended design is not settled and `forgetPoll` fails this rule
-  // (forgetTest).
-  val openConsoleDecisions = inv_declinedMeansDeclined
 
   // ------------------------------------------------------------------ witnesses (each must be reachable)
   val witness_reviewThroughConsole = not(s.svcEffects.exists(e => e.kind == "review") and s.rel.consoleResult == "ok")
@@ -1341,14 +1336,13 @@ module staff_console {
       .then(worldOutcome(true))
       .expect(s.pj.proj == "CANCELLED" and inv_projectionRefines and inv_terminalAbsorbing)
 
-  // SD-281 (fixed 2026-11-22): z leaves; the next poll drops the deleted edge from console memory. SD-282 (skipped,
-  // not in `safety`): z still shows as an under-13 decline.
   run forgetTest =
     init0
       .then(forgetPoll)
+      .expect(s.fg.consoleMember and s.fg.consoleEdge)
       .then(forgetMember)
       .then(forgetPoll)
-      .expect(not(s.fg.consoleEdge) and inv_forgetClosure and not(inv_declinedMeansDeclined))
+      .expect(not(s.fg.consoleEdge) and not(s.fg.consoleMember) and not(s.fg.consoleDeclined) and inv_forgetClosure and inv_declinedMeansDeclined)
 
   // SD-505 (fixed, 5afecd3): a delta at the snapshot version is not applied again.
   run deltaOnceTest =

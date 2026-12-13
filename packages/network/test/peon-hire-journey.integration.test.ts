@@ -154,6 +154,7 @@ test.skipIf(!pgAvailable)("a posting confirmed on the line reaches an introducti
   expect(employerProbe).toMatchObject({ type: "probe", status: "sent" });
   expect(employerProbe!.body).not.toContain("Rae");
 
+  const acceptedAt = clock.now();
   const intro = await turn(employerPhone, "Yes");
   expect(intro.body.replies[0]).toContain("Rae");
   await runtime().deliver();
@@ -164,6 +165,12 @@ test.skipIf(!pgAvailable)("a posting confirmed on the line reaches an introducti
     expect.objectContaining({ to: employer, body: expect.stringContaining("Rae") }),
   ]));
   expect(await stateOf(item.oppId)).toBe("SCHEDULED");
+  const booked = runtime().net.opps.get(item.oppId)!;
+  expect(booked.workIntro?.channel).toBe("RelayShare");
+  expect(booked.meetingAt).toBeUndefined();
+  const seat = booked.seat!.id;
+  const history = runtime().net.packInput(clock.now()).interactions?.filter(record => record.id === `${item.oppId}:seat`);
+  expect(history).toMatchObject([{ at: acceptedAt, outcome: "accepted", acceptedBy: expect.arrayContaining([candidate, seat]) }]);
 }, 300_000);
 
 test.skipIf(!pgAvailable)("an unverified employer, a ban, a posting closed during review and STOP from either side stop the introduction", async () => {

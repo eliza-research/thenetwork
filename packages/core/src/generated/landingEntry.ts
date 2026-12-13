@@ -30,7 +30,8 @@ export type Event =
   | { type: "mount"; device: DeviceKind }
   | { type: "pressCopy"; copied: boolean }
   | { type: "chooseAgent"; agent: AgentId; copied: boolean }
-  | { type: "chooseMessages"; copied: boolean }
+  | { type: "chooseMessages" }
+  | { type: "confirmMessageCopy"; currentPress: boolean }
   | { type: "settleMessages"; pageLeft: boolean };
 
 /** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) */
@@ -73,7 +74,7 @@ export const neverOnLanding: LandingItem[] = (["SignInItem", "SettingsItem", "Da
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: Landing): boolean {
-  return alwaysCopyButtonNeedsScript(current) && alwaysDeviceKnownOnlyWithScript(current) && alwaysFollowedAgentHasLink(current) && alwaysNoDesktopAgentOnPhone(current) && alwaysAgentStatusNamesPressedAgent(current) && alwaysWaitOnlyWhereMessagesOpens(current) && alwaysLinkFollowedOnlyWithoutScript(current) && alwaysFallbackNeedsScript(current) && alwaysStatusNeedsScript(current);
+  return alwaysCopyButtonNeedsScript(current) && alwaysDeviceKnownOnlyWithScript(current) && alwaysFollowedAgentHasLink(current) && alwaysNoDesktopAgentOnPhone(current) && alwaysAgentStatusNamesPressedAgent(current) && alwaysWaitClearsPreviousStatus(current) && alwaysCopiedStatusHasEvidence(current) && alwaysWaitOnlyWhereMessagesOpens(current) && alwaysLinkFollowedOnlyWithoutScript(current) && alwaysFallbackNeedsScript(current) && alwaysStatusNeedsScript(current);
 }
 
 /** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) @throws {never} */
@@ -129,11 +130,14 @@ export function mount(s: Landing, device: DeviceKind): Landing {
   //@ ensures (inv(s) && canMount(s, device)) ==> alwaysFollowedAgentHasLink(\result)
   //@ ensures (inv(s) && canMount(s, device)) ==> alwaysNoDesktopAgentOnPhone(\result)
   //@ ensures (inv(s) && canMount(s, device)) ==> alwaysAgentStatusNamesPressedAgent(\result)
+  //@ ensures (inv(s) && canMount(s, device)) ==> alwaysWaitClearsPreviousStatus(\result)
+  //@ ensures (inv(s) && canMount(s, device)) ==> alwaysCopiedStatusHasEvidence(\result)
   //@ ensures (inv(s) && canMount(s, device)) ==> alwaysWaitOnlyWhereMessagesOpens(\result)
   //@ ensures (inv(s) && canMount(s, device)) ==> alwaysLinkFollowedOnlyWithoutScript(\result)
   //@ ensures (inv(s) && canMount(s, device)) ==> alwaysFallbackNeedsScript(\result)
   //@ ensures (inv(s) && canMount(s, device)) ==> alwaysStatusNeedsScript(\result)
   //@ ensures (inv(s) && canMount(s, device)) ==> stepCopyLabelChangesOnlyByCopy(s, "mount", \result)
+  //@ ensures (inv(s) && canMount(s, device)) ==> stepOnlyClipboardConfirmationRecordsSuccess(s, "mount", \result)
   //@ ensures (inv(s) && canMount(s, device)) ==> stepMessagesFallbackShowsNumber(s, "mount", \result)
   return { ...s, mounted: true, device: device, copy: "CopyReady" };
 }
@@ -184,13 +188,16 @@ export function pressCopy(s: Landing, copied: boolean): Landing {
   //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysFollowedAgentHasLink(\result)
   //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysNoDesktopAgentOnPhone(\result)
   //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysAgentStatusNamesPressedAgent(\result)
+  //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysWaitClearsPreviousStatus(\result)
+  //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysCopiedStatusHasEvidence(\result)
   //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysWaitOnlyWhereMessagesOpens(\result)
   //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysLinkFollowedOnlyWithoutScript(\result)
   //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysFallbackNeedsScript(\result)
   //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysStatusNeedsScript(\result)
   //@ ensures (inv(s) && canPressCopy(s)) ==> stepCopyLabelChangesOnlyByCopy(s, "pressCopy", \result)
+  //@ ensures (inv(s) && canPressCopy(s)) ==> stepOnlyClipboardConfirmationRecordsSuccess(s, "pressCopy", \result)
   //@ ensures (inv(s) && canPressCopy(s)) ==> stepMessagesFallbackShowsNumber(s, "pressCopy", \result)
-  return { ...s, copy: copied ? "CopyCopied" : "CopySelected" };
+  return { ...s, copy: copied ? "CopyCopied" : "CopySelected", status: "StatusEmpty", messages: "MessagesIdle", messageCopied: false };
 }
 
 /** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) @throws {never} */
@@ -339,14 +346,17 @@ export function chooseAgent(s: Landing, agent: AgentId, copied: boolean): Landin
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysFollowedAgentHasLink(\result)
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysNoDesktopAgentOnPhone(\result)
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysAgentStatusNamesPressedAgent(\result)
+  //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysWaitClearsPreviousStatus(\result)
+  //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysCopiedStatusHasEvidence(\result)
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysWaitOnlyWhereMessagesOpens(\result)
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysLinkFollowedOnlyWithoutScript(\result)
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysFallbackNeedsScript(\result)
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysStatusNeedsScript(\result)
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> stepCopyLabelChangesOnlyByCopy(s, "chooseAgent", \result)
+  //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> stepOnlyClipboardConfirmationRecordsSuccess(s, "chooseAgent", \result)
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> stepMessagesFallbackShowsNumber(s, "chooseAgent", \result)
   const local_1 = tileKindFor(agent) !== "CopyOnly";
-  return { ...s, agentFollowed: s.agentFollowed || local_1, lastAgent: local_1 ? agent : s.lastAgent, statusAgent: s.mounted ? agent : s.statusAgent, status: !s.mounted ? s.status : (copied ? toastFor(agent) : "CopyByHand") };
+  return { ...s, agentFollowed: s.agentFollowed || local_1, messageCopied: false, messages: s.mounted ? "MessagesIdle" : s.messages, lastAgent: local_1 ? agent : s.lastAgent, statusAgent: s.mounted ? agent : s.statusAgent, status: !s.mounted ? s.status : (copied ? toastFor(agent) : "CopyByHand") };
 }
 
 /** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
@@ -429,19 +439,34 @@ export function canChooseMessages(s: Landing): boolean {
 
 /** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
-export function chooseMessages(s: Landing, copied: boolean): Landing {
+export function chooseMessages(s: Landing): Landing {
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysCopyButtonNeedsScript(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysDeviceKnownOnlyWithScript(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysFollowedAgentHasLink(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysNoDesktopAgentOnPhone(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysAgentStatusNamesPressedAgent(\result)
+  //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysWaitClearsPreviousStatus(\result)
+  //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysCopiedStatusHasEvidence(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysWaitOnlyWhereMessagesOpens(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysLinkFollowedOnlyWithoutScript(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysFallbackNeedsScript(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysStatusNeedsScript(\result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> stepCopyLabelChangesOnlyByCopy(s, "chooseMessages", \result)
+  //@ ensures (inv(s) && canChooseMessages(s)) ==> stepOnlyClipboardConfirmationRecordsSuccess(s, "chooseMessages", \result)
   //@ ensures (inv(s) && canChooseMessages(s)) ==> stepMessagesFallbackShowsNumber(s, "chooseMessages", \result)
-  return !s.mounted ? ({ ...s, messages: "MessagesLinkFollowed" } as Landing) : (!messagesOpensHere(s.device) ? ({ ...s, messages: "MessagesFallback", messageCopied: copied, status: messagesFallbackStatus(copied) } as Landing) : ({ ...s, messages: "MessagesWaiting", messageCopied: copied } as Landing));
+  return !s.mounted ? ({ ...s, messages: "MessagesLinkFollowed" } as Landing) : (!messagesOpensHere(s.device) ? ({ ...s, messages: "MessagesFallback", messageCopied: false, status: "TextTheNumber" } as Landing) : ({ ...s, messages: "MessagesWaiting", messageCopied: false, status: "StatusEmpty" } as Landing));
+}
+
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
+//@ pure
+export function alwaysWaitClearsPreviousStatus(s: Landing): boolean {
+  return !(s.messages === "MessagesWaiting") || s.status === "StatusEmpty";
+}
+
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
+//@ pure
+export function alwaysCopiedStatusHasEvidence(s: Landing): boolean {
+  return !(s.status === "MessageCopied") || (s.messages === "MessagesFallback" && s.messageCopied);
 }
 
 /** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
@@ -462,6 +487,44 @@ export function alwaysFallbackNeedsScript(s: Landing): boolean {
   return !(s.messages === "MessagesFallback") || s.mounted;
 }
 
+/** Story: Start in Messages instead / A clipboard confirmation belongs to the current press (spec/landingEntry.md) @throws {never} */
+//@ pure
+export function canConfirmMessageCopy(s: Landing, currentPress: boolean): boolean {
+  return currentPress && !s.messageCopied && (s.messages === "MessagesWaiting" || (s.messages === "MessagesFallback" && s.status === "TextTheNumber"));
+}
+
+/** Story: Start in Messages instead / A clipboard confirmation belongs to the current press (spec/landingEntry.md) @throws {never} */
+//@ pure
+export function confirmMessageCopy(s: Landing, currentPress: boolean): Landing {
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysCopyButtonNeedsScript(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysDeviceKnownOnlyWithScript(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysFollowedAgentHasLink(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysNoDesktopAgentOnPhone(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysAgentStatusNamesPressedAgent(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysWaitClearsPreviousStatus(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysCopiedStatusHasEvidence(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysWaitOnlyWhereMessagesOpens(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysLinkFollowedOnlyWithoutScript(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysFallbackNeedsScript(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> alwaysStatusNeedsScript(\result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> stepCopyLabelChangesOnlyByCopy(s, "confirmMessageCopy", \result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> stepOnlyClipboardConfirmationRecordsSuccess(s, "confirmMessageCopy", \result)
+  //@ ensures (inv(s) && canConfirmMessageCopy(s, currentPress)) ==> stepMessagesFallbackShowsNumber(s, "confirmMessageCopy", \result)
+  return { ...s, messageCopied: true, status: s.messages === "MessagesFallback" ? "MessageCopied" : s.status };
+}
+
+/** Story: Start in Messages instead / A clipboard confirmation belongs to the current press (spec/landingEntry.md) @throws {never} */
+//@ pure
+export function stepOnlyClipboardConfirmationRecordsSuccess(before: Landing, via: string, after: Landing): boolean {
+  return !(!before.messageCopied && after.messageCopied) || via === "confirmMessageCopy";
+}
+
+/** Story: Start in Messages instead / A clipboard confirmation belongs to the current press (spec/landingEntry.md) @throws {never} */
+//@ pure
+export function sometimesClipboardBeforeTimeout(s: Landing): boolean {
+  return s.messages === "MessagesWaiting" && s.messageCopied;
+}
+
 /** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function canSettleMessages(s: Landing): boolean {
@@ -476,11 +539,14 @@ export function settleMessages(s: Landing, pageLeft: boolean): Landing {
   //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysFollowedAgentHasLink(\result)
   //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysNoDesktopAgentOnPhone(\result)
   //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysAgentStatusNamesPressedAgent(\result)
+  //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysWaitClearsPreviousStatus(\result)
+  //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysCopiedStatusHasEvidence(\result)
   //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysWaitOnlyWhereMessagesOpens(\result)
   //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysLinkFollowedOnlyWithoutScript(\result)
   //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysFallbackNeedsScript(\result)
   //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysStatusNeedsScript(\result)
   //@ ensures (inv(s) && canSettleMessages(s)) ==> stepCopyLabelChangesOnlyByCopy(s, "settleMessages", \result)
+  //@ ensures (inv(s) && canSettleMessages(s)) ==> stepOnlyClipboardConfirmationRecordsSuccess(s, "settleMessages", \result)
   //@ ensures (inv(s) && canSettleMessages(s)) ==> stepMessagesFallbackShowsNumber(s, "settleMessages", \result)
   return pageLeft ? ({ ...s, messages: "MessagesOpened" } as Landing) : ({ ...s, messages: "MessagesFallback", status: messagesFallbackStatus(s.messageCopied) } as Landing);
 }
@@ -579,6 +645,7 @@ export function enabled(current: Landing, event: Event): boolean {
   if (event.type === "pressCopy") return canPressCopy(current);
   if (event.type === "chooseAgent") return canChooseAgent(current, event.agent);
   if (event.type === "chooseMessages") return canChooseMessages(current);
+  if (event.type === "confirmMessageCopy") return canConfirmMessageCopy(current, event.currentPress);
   if (event.type === "settleMessages") return canSettleMessages(current);
   return false;
 }
@@ -591,7 +658,8 @@ export function step(current: Landing, event: Event): Landing {
   if (event.type === "mount") return canMount(current, event.device) ? mount(current, event.device) : current;
   if (event.type === "pressCopy") return canPressCopy(current) ? pressCopy(current, event.copied) : current;
   if (event.type === "chooseAgent") return canChooseAgent(current, event.agent) ? chooseAgent(current, event.agent, event.copied) : current;
-  if (event.type === "chooseMessages") return canChooseMessages(current) ? chooseMessages(current, event.copied) : current;
+  if (event.type === "chooseMessages") return canChooseMessages(current) ? chooseMessages(current) : current;
+  if (event.type === "confirmMessageCopy") return canConfirmMessageCopy(current, event.currentPress) ? confirmMessageCopy(current, event.currentPress) : current;
   if (event.type === "settleMessages") return canSettleMessages(current) ? settleMessages(current, event.pageLeft) : current;
   return current;
 }
@@ -610,7 +678,8 @@ export function parseEvent(x: unknown): Event | undefined {
     if (type === "mount") { const r0 = Object.hasOwn(raw, "device") ? raw["device"] : undefined; const p0 = (r0 === "NotDetected" || r0 === "Phone" || r0 === "MacDesktop" || r0 === "OtherDesktop") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "mount", device: p0 }; }
     if (type === "pressCopy") { const r0 = Object.hasOwn(raw, "copied") ? raw["copied"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "pressCopy", copied: p0 }; }
     if (type === "chooseAgent") { const r0 = Object.hasOwn(raw, "agent") ? raw["agent"] : undefined; const p0 = (r0 === "ChatGpt" || r0 === "Claude" || r0 === "Grok" || r0 === "Muse" || r0 === "Gemini" || r0 === "Perplexity" || r0 === "Cursor" || r0 === "OpenClaw" || r0 === "Hermes") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "copied") ? raw["copied"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "chooseAgent", agent: p0, copied: p1 }; }
-    if (type === "chooseMessages") { const r0 = Object.hasOwn(raw, "copied") ? raw["copied"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "chooseMessages", copied: p0 }; }
+    if (type === "chooseMessages") return { type: "chooseMessages" };
+    if (type === "confirmMessageCopy") { const r0 = Object.hasOwn(raw, "currentPress") ? raw["currentPress"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "confirmMessageCopy", currentPress: p0 }; }
     if (type === "settleMessages") { const r0 = Object.hasOwn(raw, "pageLeft") ? raw["pageLeft"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "settleMessages", pageLeft: p0 }; }
     return undefined;
   } catch {

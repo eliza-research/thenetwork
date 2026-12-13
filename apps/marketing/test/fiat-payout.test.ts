@@ -54,6 +54,8 @@ const tremendousOrder = {
   rewards: [
     {
       id: "RWD_LIVE_999",
+      order_id: "ORD_LIVE_999",
+      delivery: { method: "EMAIL", status: "SUCCEEDED" },
       value: { denomination: 30, currency_code: "USD" },
       recipient: { email: tremendousClaim.destinationRef, name: tremendousClaim.workerId },
     },
@@ -112,16 +114,9 @@ describe("createLiveFiatPayoutTransport", () => {
       const body = typeof init?.body === "string" ? init.body : null;
       calls.push({ url, method, headers, body });
 
-      if (method === "POST" && url === "https://api.tremendous.com/api/v2/orders") {
-        return Promise.resolve(new Response(JSON.stringify({ order: tremendousOrder }), { status: 200 }));
-      }
-      if (method === "GET" && url.startsWith("https://api.tremendous.com/api/v2/orders?external_id=")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({ orders: [tremendousOrder] }),
-            { status: 200 },
-          ),
-        );
+      if ((method === "POST" && url === "https://api.tremendous.com/api/v2/orders") ||
+        (method === "GET" && url === `https://api.tremendous.com/api/v2/orders/${encodeURIComponent(tremendousClaim.correlation)}`)) {
+        return Promise.resolve(Response.json({ order: tremendousOrder }));
       }
       return Promise.resolve(new Response("not found", { status: 404 }));
     };
@@ -160,6 +155,12 @@ describe("createLiveFiatPayoutTransport", () => {
       const dispatched = await Promise.all([stripeClaim, tremendousClaim].map((claim) => live.dispatch(claim)));
       expect(dispatched.map((outcome) => outcome.kind)).toEqual(["settled", "settled"]);
 
+      for (const claim of [stripeClaim, tremendousClaim]) {
+        const stale = { ...claim, amountCents: claim.amountCents + 1 };
+        expect((await live.lookup(stale)).kind).toBe("unknown");
+        expect((await live.dispatch(stale)).kind).toBe("unknown");
+        expect((await createLiveFiatPayoutTransport({ env }).lookup(stale)).kind).toBe("unknown");
+      }
       const cold = createLiveFiatPayoutTransport({ env });
       expect(await Promise.all([stripeClaim, tremendousClaim].map((claim) => cold.lookup(claim)))).toEqual(dispatched);
     } finally {
@@ -210,6 +211,11 @@ describe("createLiveFiatPayoutTransport", () => {
   });
 
   test.each([
+    { name: "missing settlement details", order: { id: tremendousOrder.id } },
+    { name: "pending approval", order: { ...tremendousOrder, status: "PENDING APPROVAL" } },
+    { name: "wrong reward order", order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], order_id: "other" }] } },
+    { name: "failed delivery", order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], delivery: { method: "EMAIL", status: "FAILED" } }] } },
+    { name: "fractional cent", order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], value: { denomination: 30.001, currency_code: "USD" } }] } },
     { name: "mismatched external_id", order: { ...tremendousOrder, external_id: "fiat-task:other:proof" } },
     {
       name: "mismatched amount",

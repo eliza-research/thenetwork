@@ -44,7 +44,7 @@ Use a short, resumable conversation. Explain consent and where facts came from. 
 
 The site entry stays in the person's current agent where direct signup is supported. Use the separate [agent signup rules](policies.md#age-identity-and-enrollment). A person can also choose the shared text line as their entry.
 
-Models: [browser join](../browserJoin.md), [profile learning](../models/profile_learning.md), [Peon job search](../peonCandidateSearch.md), [agent loop](../models/chatjson_loop.md), [authorization](../models/auth_edge.md).
+Models: [browser join](../browserJoin.md), [profile learning](../models/profile_learning.md), [Peon job search](../peonCandidateSearch.md), [agent loop](../models/chatjson_loop.md), [authorization](../models/auth_edge.md), [shared-line routing](../lineRouting.md).
 
 ## Story F5 — Review and correct my profile
 
@@ -58,7 +58,7 @@ In the signed text conversation, `SHOW MY FACTS` shows saved facts for the curre
 
 In an authorized assistant, `read_profile` shows safe fields saved in the requesting member's current app. The person grants profile read access separately in their browser. Reading a profile makes no profile edits and starts no new onboarding.
 
-Models: [generated saved-profile read](../savedProfileRead.md), [connector tools](../connectorTools.md#read-saved-profile-fields-only-for-this-apps-active-member), [profile fact review and edits](../profileFactEdit.md), [profile isolation and app leave](../savedProfileJourney.md), [profile read flow](../models/profile_read.md), [profile learning](../models/profile_learning.md).
+Models: [generated saved-profile read](../savedProfileRead.md), [connector tools](../connectorTools.md#read-saved-profile-fields-only-for-this-apps-active-member), [profile fact review and edits](../profileFactEdit.md), [profile isolation and app leave](../savedProfileJourney.md), [profile read flow](../models/profile_read.md), [profile learning](../models/profile_learning.md), [skills from profile text](../profileSkillLearning.md).
 
 ## Story F6 — Answer a useful follow-up
 
@@ -88,7 +88,7 @@ Models: [calendar free/busy](../calendarFreeBusy.md), [OAuth and MCP](../models/
 
 Classify the request into an answer, a recommendation, a standing intent, or a draft member opportunity. Use available knowledge before spending a person's attention. Explain what will happen and give a likely time when creating a draft. Avoid promising a match. A draft that would contact a person passes review and consent.
 
-Models: [agent loop](../models/chatjson_loop.md), [member request admission](../memberRequest.md), [request and review journey](../memberRequestJourney.md), [opportunity](../models/opportunity.md), [review desk](../models/review_desk.md).
+Models: [agent loop](../models/chatjson_loop.md), [member request admission](../memberRequest.md), [request and review journey](../memberRequestJourney.md), [opportunity](../models/opportunity.md), [review desk](../models/review_desk.md), [intent lanes](../networkIntentLane.md).
 
 ## Story F9 — Keep a standing intent
 
@@ -110,7 +110,7 @@ Return 1–3 options with a useful reason based on interests, location, availabi
 
 The signed conversation answers a direct request such as “Anything fun this weekend?” from current NYC Parks listings. An event must carry an explicit all-ages label for a minor to receive it. A separate process publishes fresh data. With no eligible listing, the reply says it found none. A recommendation does not create a match or booking.
 
-Models: [solo event recommendations](../soloConcierge.md), [signed solo concierge journey](../soloConciergeJourney.md), [public event supply](../publicEventCatalog.md), [matching engine](../models/matching_engine.md).
+Models: [solo event recommendations](../soloConcierge.md), [signed solo concierge journey](../soloConciergeJourney.md), [public event supply](../publicEventCatalog.md), [matching engine](../models/matching_engine.md), [location for recommendations](../plansLocation.md).
 
 ## Story F11 — Consider a one-to-one introduction
 
@@ -118,9 +118,9 @@ Models: [solo event recommendations](../soloConcierge.md), [signed solo concierg
 
 ### Review, anonymous probe and independent consent precede reveal
 
-Approve a proposal before any contact. Check budget and eligibility again at dispatch. The first person gets an anonymous text-only probe with a shareable reason, time or effort and an easy decline. Ask the second person only after the first says yes. Both must opt in independently before first names or a relay are revealed. A decline stays private. Expire generic probes after the configured window, normally 48 hours. Slop probes and scheduling each use a 24-hour window.
+Approve a proposal before any contact. Check budget and eligibility again at dispatch. The first person gets an anonymous text-only probe with a shareable reason, time or effort and an easy decline. In a requester-led pair, ask the second person only after the first says yes. For a symmetric pair, follow the app’s consent policy. A parallel policy opens both private probes independently. Both must opt in independently before first names or a relay are revealed. A decline stays private. Expire generic probes after the configured window, normally 48 hours. Slop probes and scheduling each use a 24-hour window.
 
-Models: [opportunity lifecycle](../opportunityLifecycle.md), [opportunity](../models/opportunity.md), [matching engine](../models/matching_engine.md), [engine rules](../models/engine_rules.md), [review desk](../models/review_desk.md), [outbound queue](../models/outbound_queue.md).
+Models: [opportunity lifecycle](../opportunityLifecycle.md), [opportunity](../models/opportunity.md), [matching engine](../models/matching_engine.md), [engine rules](../models/engine_rules.md), [review desk](../models/review_desk.md), [outbound queue](../models/outbound_queue.md), [member quality and compatibility](../qualityAndLeague.md), [current pair restrictions](../currentPairRestrictions.md).
 
 ### A proposed pair is a good exchange in both directions
 
@@ -160,7 +160,7 @@ Models: [friend introductions with a minor](../friendIntroAge.md), [member age r
 
 Anchor a group of 3–6 to a public activity, place or event and add a host when needed. Probe anonymously under review. Enforce the approved deadline and quorum, typically three for a plan. Use eligible alternates under review and release members without revealing declines if quorum fails. Book and relay only for consenting participants.
 
-Models: [reviewed group journey](../reviewedGroupJourney.md), [plan run](../models/plan_run.md), [opportunity](../models/opportunity.md), [plan crew](../models/plan_crew.md).
+Models: [reviewed group journey](../reviewedGroupJourney.md), [plan run](../models/plan_run.md), [opportunity](../models/opportunity.md), [plan crew](../models/plan_crew.md), [Friends plan seats](../friendsPlanningSeats.md), [eligible hosts](../groupHost.md).
 
 ### Every pair in a circle fits
 
@@ -212,7 +212,7 @@ Models: [opportunity](../models/opportunity.md), [review desk](../models/review_
 
 Open the thread after the required match consent. Identify the sender and share only approved content. Optional number exchange requires both sides to agree. A withdrawal stops the pending request and any share that has yet to pass final dispatch admission. Forward a photo only when a member selects it and per-item policy allows it. After the receiver accepts it, an automatic image check clears it or staff approve a photo that the check flags or cannot check; the receiver's private link opens only on the receiver's first browser and stays open until the sender takes the photo back or the access ends (owner decision D14 of 2026-11-22). Apply moderation and leak checks, block a relayed text that the rules or the classifier do not pass (no relayed text waits for staff, owner decision D18 of 2026-11-22), and close affected access on STOP, leave, block, hold or match closure. A thread with a minor carries text only: no number and no photo from or to a minor. Teen-pair text that does not pass cleanly, or that asks for secrecy, age, gifts, pictures, a meeting alone, a location or contact details, is blocked and the sender is told at once (owner decision 2026-11-22). A minor signal from a teen's own words about age opens only for an age younger than the record. Announce delivery only when the sender system confirms it.
 
-Models: [relay](../models/relay.md), [photo relay item](../models/photo_relay_item.md), [outbound queue](../models/outbound_queue.md), [safety and trust](../models/safety_trust.md).
+Models: [relay](../models/relay.md), [photo relay item](../models/photo_relay_item.md), [outbound queue](../models/outbound_queue.md), [safety and trust](../models/safety_trust.md), [relay recipient](../relayRequestAddress.md).
 
 ## Story F17 — Schedule a meeting
 
@@ -222,7 +222,7 @@ Models: [relay](../models/relay.md), [photo relay item](../models/photo_relay_it
 
 Use stated availability or authorized calendar free/busy, travel constraints and a public venue. Offer 2–3 viable times when a slot is unsettled. If consenting probe answers select a shared slot, the reveal can carry the booked plan. A changed time requires renewed consent. A cancellation notifies participants with minimal detail. The agent suggests booking links and gives requested calendar invites. It holds no money.
 
-Models: [calendar free/busy](../calendarFreeBusy.md), [activity formation and check-in availability](../planFormation.md), [plan dispatch](../planDispatch.md), [Friends partner time choices](../friendsPlanTimeChoice.md), [meeting rescheduling](../meetingReschedule.md), [requested calendar invite](../calendarInvite.md), [venue booking link](../venueBookingLink.md), [opportunity](../models/opportunity.md), [plan run](../models/plan_run.md).
+Models: [calendar free/busy](../calendarFreeBusy.md), [activity formation and check-in availability](../planFormation.md), [plan dispatch](../planDispatch.md), [Friends partner time choices](../friendsPlanTimeChoice.md), [meeting rescheduling](../meetingReschedule.md), [requested calendar invite](../calendarInvite.md), [venue booking link](../venueBookingLink.md), [opportunity](../models/opportunity.md), [plan run](../models/plan_run.md), [eligible date plans](../slopDatePlan.md).
 
 ## Story F18 — Keep a meeting on track
 
@@ -232,7 +232,7 @@ Models: [calendar free/busy](../calendarFreeBusy.md), [activity formation and ch
 
 Send permitted reminders and a day-of check-in. Relay a late arrival. Offer a reviewed, eligible replacement or reschedule when someone drops, or cancel gracefully if minimum participation fails. A booked group cannot continue with fewer than three people. Record attendance and apply the contextual no-show rule. STOP, bans, blocks and quiet hours still apply.
 
-Models: [meeting settlement](../meetingSettlement.md), [booked group replacement](../bookedGroupReplacement.md), [late arrival in a booked meeting](../groupLateArrival.md), [reviewed group journey](../reviewedGroupJourney.md), [plan run](../models/plan_run.md), [outbound queue](../models/outbound_queue.md).
+Models: [meeting settlement](../meetingSettlement.md), [booked group replacement](../bookedGroupReplacement.md), [late arrival in a booked meeting](../groupLateArrival.md), [reviewed group journey](../reviewedGroupJourney.md), [plan run](../models/plan_run.md), [outbound queue](../models/outbound_queue.md), [withdrawal replies](../replyDuplication.md).
 
 ## Story F19 — Give feedback and meet again
 
@@ -242,7 +242,7 @@ Models: [meeting settlement](../meetingSettlement.md), [booked group replacement
 
 Ask factual questions first, then whether it was worthwhile and whether the person wants to meet again. Update contextual reliability, intent and edges. Offer a second encounter when mutual evidence and current policy support it. Keep negative feedback private. Sample whether an interruption was worthwhile under the one-open-question rule.
 
-Models: [interruption feedback](../interruptionFeedback.md), [repeat encounters](../repeatEncounter.md), [opportunity](../models/opportunity.md), [profile learning](../models/profile_learning.md), [notification and capital](../models/notify_capital.md).
+Models: [interruption feedback](../interruptionFeedback.md), [repeat encounters](../repeatEncounter.md), [opportunity](../models/opportunity.md), [profile learning](../models/profile_learning.md), [notification and capital](../models/notify_capital.md), [matching history](../matchingHistory.md).
 
 ## Story F20 — Set my participation
 
@@ -254,7 +254,7 @@ Interpret plain-language categories, quiet hours, pause and resume. Confirm the 
 
 Commands such as “pause matching”, “quiet hours 10 pm to 8 am”, and “turn off hobby suggestions” apply to the app that receives the signed text.
 
-Models: [participation controls](../participationControls.md), [shared-line consent journey](../sharedLineConsentJourney.md), [turn consent](../models/turn_consent.md), [outbound queue](../models/outbound_queue.md), [safety and trust](../models/safety_trust.md).
+Models: [participation controls](../participationControls.md), [shared-line consent journey](../sharedLineConsentJourney.md), [turn consent](../models/turn_consent.md), [outbound queue](../models/outbound_queue.md), [safety and trust](../models/safety_trust.md), [consent to new matches](../newMatchParticipation.md), [time limits](../participationWindow.md).
 
 ## Story F21 — Hear when nothing fits
 
@@ -310,7 +310,7 @@ Models: [account privacy and export](../accountPrivacy.md), [identity lifecycle]
 
 Verify the new number and confirm from the old number or use steward recovery. Update authorized identity mappings and grants. End stale sessions. Preserve the person ID and membership history. Reusing a released number must not expose the former person's account.
 
-Models: [phone change](../phoneChange.md), [phone identity](../models/phone_identity.md), [identity lifecycle](../models/identity_sagas.md), [OAuth and MCP](../models/oauth_mcp.md).
+Models: [phone change](../phoneChange.md), [phone identity](../models/phone_identity.md), [identity lifecycle](../models/identity_sagas.md), [OAuth and MCP](../models/oauth_mcp.md), [number change page](../phonePage.md).
 
 ## Story F26 — Set travel and presence
 
@@ -322,7 +322,7 @@ Store confirmed city and time windows. Use travel tolerance and any visitor opt-
 
 Temporary presence needs a start and an end. Matching uses a valid trip only during that window. When the window ends, future matching uses other eligible presence, such as the member's home city.
 
-On the signed conversation, a member can state the city and two exact dates to record a trip for the current app. The end date is the first day away from that city. The member sees the saving app in the reply. If a date lacks its month or year, the Network asks for the dates before saving anything.
+In a signed conversation, a member can state the city and a date range to record a trip for the current app. The saved end date is the first day away from that city. The reply gives the app and both resolved dates. Short ranges with a named month follow the [travel date rules](../travelPresence.md). If the dates cannot be resolved, the Network asks for both dates before saving anything.
 
 Models: [live travel windows](../travelPresence.md), [signed travel journey](../travelPresenceJourney.md), [matching engine](../models/matching_engine.md), [candidate pool](../models/candidate_pool.md).
 
@@ -344,7 +344,7 @@ Models: [staff review and plan preview](../staffReview.md), [review desk](../mod
 
 Count an invitation when it expires or reaches 72 hours unanswered. After two in succession, accept only requested opportunities and permitted notices or logistics. An eligible later inbound turn may offer to resume. A tightly limited high-value re-engagement follows carrier rules and the [delivery policy](policies.md#interruption-and-delivery).
 
-Models: [unanswered outreach and re-engagement](../outreachPolicy.md#pause-new-offers-after-two-unanswered-invitations), [outbound queue](../models/outbound_queue.md), [turn consent](../models/turn_consent.md).
+Models: [unanswered outreach and re-engagement](../outreachPolicy.md#count-a-sent-invitation-at-terminal-expiry-or-after-72-hours), [outbound queue](../models/outbound_queue.md), [turn consent](../models/turn_consent.md), [recipient eligibility](../recipientEligibility.md).
 
 ## Story F29 — Close an expired or underfilled opportunity
 
@@ -364,7 +364,7 @@ Models: [opportunity](../models/opportunity.md), [plan run](../models/plan_run.m
 
 A named app or domain selects that app. A no-keyword text join starts at The Network and asks what the person seeks. Keep the invite boundary on app-bound Network signup. Check consent version and approved profile before submitting, then read back the app and the profile. Join mode, matching activation and send approval are separate states. A different app cannot see that the person already has another membership.
 
-Models: [generated site enrollment](../siteEnrollment.md), [agent-assisted signup draft](../mcpSignupDraft.md), [Cloud authentication](../models/cloud_auth.md), [OAuth and MCP](../models/oauth_mcp.md), [turn consent](../models/turn_consent.md), [profile read](../models/profile_read.md).
+Models: [generated site enrollment](../siteEnrollment.md), [agent-assisted signup draft](../mcpSignupDraft.md), [Cloud authentication](../models/cloud_auth.md), [OAuth and MCP](../models/oauth_mcp.md), [turn consent](../models/turn_consent.md), [profile read](../models/profile_read.md), [reuse of approved basics](../baseProfileShare.md).
 
 ## Story F31 — Add my adult dating photos privately
 
@@ -374,7 +374,7 @@ Models: [generated site enrollment](../siteEnrollment.md), [agent-assisted signu
 
 Confirm adult age, consent, app and ban status before fetching or processing a photo. Store it privately, remove unneeded metadata, and never include a photo in a probe. Clef ratings can affect matching as soft inputs. Scores stay private and are removed when the member, age or photo is no longer eligible. A member can choose an item to share only through F16.
 
-Models: [photos and rating](../models/photos_rating.md), [photo relay item](../models/photo_relay_item.md), [member age rules](../memberAge.md).
+Models: [photos and rating](../models/photos_rating.md), [photo relay item](../models/photo_relay_item.md), [member age rules](../memberAge.md), [private upload link](../photoUploadLink.md), [upload page](../photoUploadPage.md), [review a photo](../photosCheckPage.md), [withdraw access](../photosMinePage.md), [view an approved photo](../photosViewPage.md).
 
 ## Story F32 — Keep meeting a public activity group
 
@@ -394,7 +394,7 @@ Models: [Friends weekly repeats](../friendsWeek.md#a-friends-repeat-uses-its-own
 
 Only verified employers with pay ranges can reach a candidate. Exclude protected traits and proxies from automated matching. Respect current-employer blocks and qualification filters. Ask candidates first and send unranked slates with must-have checks after consent. The review judge approves each introduction, and staff decide only the items that it holds. Changed (owner decisions D15 to D17 of 2026-11-22): staff no longer review every introduction. Hiring teams make the decisions.
 
-Models: [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [matching engine](../models/matching_engine.md), [candidate pool](../models/candidate_pool.md), [review desk](../models/review_desk.md).
+Models: [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [matching engine](../models/matching_engine.md), [candidate pool](../models/candidate_pool.md), [review desk](../models/review_desk.md), [job posting policy](../postingPolicy.md).
 
 ### Role level and candidate level fit both ways
 
@@ -420,7 +420,7 @@ Models: [private contribution history](../contributionHistory.md), [notification
 
 Provide app-scoped member history, review, proposal and match evidence, safety, demand, costs, growth, fairness, event, health and simulation views. Show messages, prior decisions, send or suppress reasons and leak results within two clicks from a member. Keep real and simulated environments explicit. Scrub data by default, write the access audit before a sensitive read and use the admin API for actions. Require a reason for a limited reveal.
 
-Models: [staff console](../models/staff_console.md), [console views](../models/console_views.md), [console privacy](../models/console_privacy.md), [Observatory synchronization](../models/observatory_sync.md), [opportunity rosters](../observatoryRoster.md), [member consent view](../observatoryMemberConsent.md).
+Models: [staff console](../models/staff_console.md), [console views](../models/console_views.md), [console privacy](../models/console_privacy.md), [Observatory synchronization](../models/observatory_sync.md), [opportunity rosters](../observatoryRoster.md), [member consent view](../observatoryMemberConsent.md), [request outcomes](../requestResultView.md), [latest history](../staffHistory.md), [staff search](../staffSearch.md).
 
 ## Story F36 — Recover service without duplicate sends or lost data
 
@@ -430,7 +430,7 @@ Models: [staff console](../models/staff_console.md), [console views](../models/c
 
 Persist jobs, message IDs, provider outcomes, consent, app scope and erasure evidence. Claim work with ownership and expiry, recheck eligibility at dispatch and reconcile unknown provider outcomes. Restore in isolation and replay erasures before activation. Keep only one live owner of inbound turns and delivery. Inspect build identity, logs, budget, heartbeat, queue age, failures and safety alerts.
 
-Models: [runtime operations](../models/runtime_ops.md), [backup and restore](../models/backup_restore.md), [boot configuration](../models/boot_config.md), [outbound queue](../models/outbound_queue.md).
+Models: [runtime operations](../models/runtime_ops.md), [backup and restore](../models/backup_restore.md), [boot configuration](../models/boot_config.md), [outbound queue](../models/outbound_queue.md), [Cloud delivery receipts](../cloudDeliveryReceipt.md).
 
 ## Story F37 — Know which app I am joining
 
@@ -444,7 +444,7 @@ Acceptance:
 
 - No two sites share a name, a domain, a join keyword, an accent, a logo or a skill.
 - Only ntwrk.party asks for an invitation. slop.date, peon.biz and friends.help are open to each person at or above the join age.
-- slop.date, peon.biz and friends.help never name The Network or another app on a page, in their skill or in their skill catalog. The support address help@ntwrk.party is the one exception.
+- slop.date, peon.biz and friends.help never name a sibling app. Only unified signup and lanes pages can name The Network and the shared lanes. Each site can give the support address help@ntwrk.party. Each skill can link to its own connector endpoint and the access page on ntwrk.party.
 - The ntwrk.party landing page, not-found page and own skill name no app. Only its legal pages and its skill catalog list the apps.
 - Each accent has one value for light mode and one for dark mode. The ink on the accent is a different color from the accent.
 
@@ -495,6 +495,7 @@ Spec: [landing entry](../landingEntry.md), "Story: Start in Messages instead".
 Acceptance:
 
 - Each site has a landing page, a privacy page, terms and a not-found page. Only peon.biz has a join page.
+- The [one-step pages](../oneStepPage.md) include phone change and lane selection on all four sites. Only ntwrk.party has the home-help address step. Only slop.date has the four private photo steps.
 - The footer of each page has two links: Privacy, then Terms. Both pages exist on each site.
 - The terms page has a text messaging section at `#sms`. It describes the program, the opt-in, the message frequency, STOP for every app on the number, `leave` for one app, START, HELP, the costs, and that no number is shared for marketing.
 - On peon.biz, the terms name the join page and a text as the ways to opt in. On the other sites, the terms name the agent skill and a text, and never name or link a join page.
@@ -599,7 +600,7 @@ Acceptance:
 - The site's signup flow checks the enrollment fields, home region and current consent. The person confirms those details match the approved draft and separately authorizes the connector. After the app-bound grant becomes active, the agent submits the approved profile once through MCP.
 - The agent reports "saved" only after the service confirms the approved profile submission and the same connector confirms an eligible membership. It reports a difference as a difference. It reports a prepared text as waiting for the person to send it. It never reports a save as a match.
 
-See the [browser phone confirmation and connector handoff](../agentPhoneHandoff.md) and [signup conversation](../agentSignup.md).
+See the [browser phone confirmation and connector handoff](../agentPhoneHandoff.md) and [signup conversation](../agentSignup.md). Use the [profile submission rule](../mcpProfileSubmission.md) when a response is lost.
 
 ## Story F46 — Use my app's connector from my agent
 
@@ -611,12 +612,12 @@ Acceptance:
 
 - ntwrk.party serves the connector of every app: `https://ntwrk.party/mcp` for The Network and `https://ntwrk.party/mcp/<app>` for each other app. ChatGPT and Codex use the OpenAI surface, with `/openai` added. Each surface serves the endpoint of each app, slop.date included (`https://ntwrk.party/mcp/slop/openai`; owner decision 2026-11-23). On the OpenAI surface, only the slop.date endpoint names slop.date: the endpoint of another app, which the OpenAI plugin uses, never lists slop.date or dating. The slop.date site keeps no OpenAI surface of its own. A ChatGPT connector that a person adds at the dedicated full slop endpoint (`https://slop.date/mcp`) is open to everyone, with the checks of the full surface, adult eligibility included; no allowlist applies (owner decision 2026-11-22).
 - A grant covers only the app of its endpoint path. A token for one app is refused at the endpoint of another app.
-- `app_info` and `start_signup` need no sign-in and return public facts only. `check_status` and `get_updates` need the membership read scope. `submit_profile` and `prepare_signup` need the profile write scope. A call without the right grant tells the person to sign in on the app's page and allow access.
+- `app_info` and `start_signup` need no sign-in and return public facts only. `check_status`, `get_context` and `get_updates` need the membership read scope. `submit_profile`, `prepare_signup`, `manage_domains`, `set_availability` and `set_red_lines` need the profile write scope. A call without the right grant tells the person to sign in on the app's page and allow access.
 - `read_profile` needs explicit profile read permission and a current active membership for the same app. It returns only safe saved fields and makes no profile change.
 - `check_status` shows one of six statuses (not joined, invited, onboarding, active, stopped, on hold) for the host app only, with one next step.
 - `submit_profile` sends an approved profile once, and only for an onboarding or active member. For another status it sends nothing and gives the next step. A grant can make at most five profile or draft calls in one day, and a refused call counts.
-- `prepare_signup` shows only on friends.help and ntwrk.party. It saves only an approved first name and an optional home city, at most once per grant. It creates no person, membership or text consent. The reply asks the person to connect again, choose Finish signup on the connection page and enter the approved details there ([signup drafts](../mcpSignupDraft.md)).
-- A person who allowed access without joining sees `not_joined` with a next step that works from the agent: connect the app again and choose Finish signup on the connection page (peon.biz: open its join page), or text the app keyword where the app has one.
+- On all four apps, `prepare_signup` can save one [signup draft](../mcpSignupDraft.md) per grant for an eligible person with status `not_joined` or `invited`. The draft holds an approved first name, an optional home city and optional lanes available on that surface. It creates no person, membership or text consent.
+- When offered, the short-lived `finish_signup_url` opens Finish signup for that app and grant. The person verifies the same number in the browser. The page reads the draft once. The person checks the details, types their birthday and gives text consent. Success links the membership to the live grant. If the link is unavailable, the person can connect again and choose Finish signup, use the Peon join page on peon.biz or text the app keyword where available.
 - `get_updates` shows the person's unseen updates for the host app and marks them seen. An update reference of another person, or an unknown or expired one, shows nothing and marks nothing.
 - When the phone's owner changed, the next member tool call ends the grant and asks the person to sign in again.
 
@@ -678,7 +679,7 @@ Spec: [console navigation](../consoleNavigation.md).
 
 ### Each panel follows the role, the mode and the server answer
 
-The [safety case spec](../safetyCase.md) owns what a decision does. The server writes an audit row before each staff read and action.
+The [safety case spec](../safetyCase.md) owns what a decision does. The server writes an audit row before each staff read and action. In the simulation, [reset](../gameReset.md) retires the previous world. [Matching](../simulationMatching.md) requires an enabled app. The [welcome mission](../simulatedWelcomeMission.md) uses attendance.
 
 Acceptance:
 
@@ -719,7 +720,7 @@ Spec: [brand identity](../brandIdentity.md), "Story: One component set for every
 
 ### Each analysis panel follows the mode, the role and the data
 
-The [workspace spec](../consoleWorkspace.md) owns the loading, refused and failed rows. The [navigation spec](../consoleNavigation.md) owns which tab shows.
+The [workspace spec](../consoleWorkspace.md) owns the loading, refused and failed rows. The [navigation spec](../consoleNavigation.md) owns which tab shows. The graph reads [stored relationships](../edgeProjection.md). The lab checks [queue capacity](../labQueue.md). A dating simulation uses only [feedback received by its decision time](../slopSimulationFeedback.md).
 
 Acceptance:
 
@@ -912,7 +913,7 @@ Acceptance:
 - Assistant-prepared listings remain draft-only until the member explicitly confirms publication.
 - Opting out of `Local Exchange` pauses all open exchange drafts immediately.
 
-Models: [local exchange](../localExchange.md), [automated review](../automatedReview.md), [authorization pages](../authorizationPages.md).
+Models: [local exchange](../localExchange.md), [automated review](../automatedReview.md), [authorization pages](../authorizationPages.md), [address handoff](../homeHelpPage.md).
 
 ## Story F64 — Deliver out-of-network single-player fallback recommendations with clean attribution
 

@@ -10,6 +10,11 @@ Check sanctioned ingestion (rejecting scraped sources), confirmed adult anchor p
 
 The [external event bridge spec](../externalEventBridge.md) generates pure source allow-list, publish gate, overbooking cap, T-24h quorum, RSVP approval, and post-event invite decisions. The [public event catalog spec](../publicEventCatalog.md) governs public municipal event ingestion; this model covers syndicated impromptu hosted events and their anchor/RSVP/invite lifecycle.
 
+At the service boundary the review input includes the named operator's
+decision for the current app and packet. The publish action represents a
+confirmed listing. The service retains a pending draft until the provider
+acknowledges creation or the operator supplies a reviewed manual link.
+
 See [model index](README.md) for scope and commands.
 
 ```quint

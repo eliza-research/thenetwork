@@ -40,6 +40,9 @@ async function siteServer() {
           "x-frame-options": "DENY",
         }).end("<html></html>");
         break;
+      case "/.well-known/network-release.json":
+        json(res, { app, assetHash: "current", commitSha: "a".repeat(40), homeSha256: createHash("sha256").update("<html></html>").digest("hex") });
+        break;
       case "/SKILL.md":
       case `/.well-known/agent-skills/${skill}/SKILL.md`:
         res.writeHead(200, { "content-type": "text/markdown" }).end(text);
@@ -169,6 +172,21 @@ test("LT-SITE-01 fails a fourth site's bad digest and requires fresh four-site d
     fetchSpy.mockRestore();
     await server.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("release verification rejects healthy old artifacts and a different public host", async () => {
+  const server = await siteServer();
+  try {
+    const origin = "https://slop-date.pages.dev";
+    const release = { host: "slop-date.pages.dev", assetHash: "current", commitSha: "a".repeat(40) };
+    const check = (expected: typeof release) => smoke(origin, "slop", { fetchFn: server.fetchFn, release: expected });
+    expect((await check(release)).every(row => row.ok)).toBe(true);
+    for (const stale of [{ host: "slop.date" }, { assetHash: "different" }, { commitSha: "b".repeat(40) }]) {
+      expect.soft((await check({ ...release, ...stale })).some(row => !row.ok)).toBe(true);
+    }
+  } finally {
+    await server.close();
   }
 });
 

@@ -27,6 +27,16 @@ describe("External Citizens E2E — Marketing & Recruiting Emulation + Edge Case
   });
 
   test("inbound classifier enforces strict precedence across all edge cases", () => {
+    for (const text of ["Please do not text me after 7 pm.", "Stop emailing me before 7 am."]) {
+      expect(classifyInboundMessage({ channel: "email", text }).kind).toBe("neutral");
+      expect(classifyInboundMessage({ channel: "email", text, eventType: "unsubscribe" }).kind).toBe("hard_stop");
+    }
+    expect(classifyInboundMessage({ channel: "email", text: "Thanks. STOP please. Have a nice day." }).kind).toBe("hard_stop");
+    for (const eventType of ["unsubscribe", undefined]) {
+      for (const text of ["STOP. My mailbox is full.", "Please unsubscribe me. I get a mailbox full warning every day."]) {
+        expect(classifyInboundMessage({ channel: "email", eventType, text }).kind).toBe("hard_stop");
+      }
+    }
     const underageAndStop = classifyInboundMessage({
       channel: "email",
       subject: "Re: Invite",

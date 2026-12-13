@@ -8,7 +8,7 @@ metadata:
   site: https://peon.biz
   mcp: "https://ntwrk.party/mcp/peon"
   operator: Eliza Research Corporation
-  version: "1.5.1"
+  version: "1.5.2"
 ---
 
 # peon.biz
@@ -33,8 +33,9 @@ An introduction happens only when both the candidate and the team say yes.
 Anyone 13 or older may join. Matching and introductions are for adults 18 and older only.
 People aged 13–17 get their own help: answers, public events and plans for themselves.
 They are never matched on dates or for work. Friendship introductions for people under 18
-happen on friends.help and ntwrk.party. Those are only with people aged 13 to 18 born at most 2 years apart,
-after an automatic check approves each one.
+happen on friends.help and ntwrk.party. Those are only with people aged 13 to 18 born at most 2 years apart.
+Each introduction needs approval before contact. An automatic check can approve it
+or hold it for staff review.
 peon.biz never asks a candidate for money, a Social Security number or bank details. If anyone
 does in its name, it is a scam: tell the person to report it to help@ntwrk.party.
 
@@ -62,7 +63,9 @@ does in its name, it is a scam: tell the person to report it to help@ntwrk.party
    Tell people aged 13–17 what they get: their own help, with answers, public events
    and plans for themselves. They are never matched on dates or for work. Friendship
    introductions for people under 18 happen on friends.help and ntwrk.party, only with
-   people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.
+   people aged 13 to 18 born at most 2 years apart.
+   Each introduction needs approval before contact. An automatic check can approve it
+   or hold it for staff review.
    Never promise them an introduction.
    Draft their confirmed first name and the profile: whether they want **Jobs**
    (ongoing roles or hiring), **Gigs** (short-term paid projects), or **Cofounders**

@@ -82,6 +82,8 @@ pure def lawPersonaLockNeverSwitches(appCode: int, memberGender: int, targetPros
 
 External dating sourcing triggers only when zero local eligible pairs exist or the top reciprocal score falls below the strong match threshold, and the member is an adult aged 18 to 120 who opted into romance and external scouting, is not paused or opted out, passes trust and readiness checks, and has zero active sourcing tickets.
 
+In the signed Slop conversation, `MATCHMAKER YES` permits a local human matchmaker to scout outside the Network. `MATCHMAKER NO` declines or withdraws that permission and closes unbooked sourcing. A person can change the choice. Keep the choice private. An assistant profile, the app's general dating preference and a global switch cannot supply this permission.
+
 ```quint
 type ExternalSourcingTriggerInput = {
   eligibleLocalPairs: int,
@@ -154,6 +156,16 @@ pure def lawMinorOrBusyMemberNeverTriggersSourcing(memberAge: int, activeSourcin
 ### Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL
 
 Outbound contact to an external prospect requires adult age (18 to 120), recorded approval under [automated review](automatedReview.md), upfront persona disclosure, zero URLs or brand spam, passing leak and classifier checks, no opt-out, decline, or suppression, logged off-app consent for SMS handoffs, an active or degraded persona under its effective daily cap (`effectivePersonaOutboundCap` gives the full base cap for `active`, halves the base cap with floor 1 for `degraded`, and gives `0` for `suspended` or unknown status), zero ban-evasion attempts, no holds or bans on either party, a matching persona lock, an active consent code (`0` to `3`), and a cache age within 14 days for no consent (`0`), 60 days for `intro_future_optin` (`2`), or 30 days otherwise.
+
+The human-operated workflow in `docs/design/2026-11-26-meetup-setup-and-external-matchmaking.md` uses a separate review for the sourcing brief and the pairing. Bind each outreach and invite to its own current text and ticket. Apply the same deadline and held-item rules. The operator can approve a held item only under a named staff identity for the exact packet. A ticket field, an old review ID or a member's interest in a pairing cannot replace that approval. Live outreach stays human-operated. Autonomous adapters serve the isolated simulation only.
+
+A named operator records the brief, contact, pair and invite decisions even
+when the judge approves. Record the persona's local date with its daily
+count. Apply the reduced limit on degraded days. A new prospect has no
+consent unless the operator records the prospect's explicit choice with its
+time. Editing other fields leaves that choice and the retention window
+unchanged. A later member grant can open a new ticket without reopening a
+withdrawn ticket.
 
 ```quint
 type ContactExternalProspectInput = {

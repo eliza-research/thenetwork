@@ -34,11 +34,16 @@ test.skipIf(!pgAvailable)("a restart replays the stored capital events into the 
     expect(rt.capital.rejects().map(r => r.id)).toContain("member_joined:cap_late");
     expect(await sql`select id from network.capital_events where app_id = 'friends' and id = 'member_joined:cap_late'`).toEqual([]);
 
+    const legacy = joined("cap_late", t0);
+    await sql`insert into network.capital_events(app_id,id,type,member_id,t,event)
+      values ('friends',${legacy.id},${legacy.type},'cap_late',${new Date(t0)},${legacy}),
+             ('friends','broken','member_joined','broken',${new Date(t1)},'{}')`;
     restarted = replica();
     await restarted.start();
     const replayed = restarted.runtimes.get("friends:nyc")!.capital;
     expect(replayed.ledger.all().map(e => [e.member, e.category, e.amount])).toEqual(live);
-    expect(replayed.rejects()).toEqual([]);
+    expect(replayed.rejects().map(item => item.id)).toEqual(["member_joined:cap_late", "broken"]);
+    expect(replayed.ledger.isEligible("cap_late")).toBe(false);
 
     // Live capital reader is wired into ConsentNetwork and reflects recorded capital across restarts.
     const liveRt = restarted.runtimes.get("friends:nyc")!;
@@ -62,6 +67,77 @@ test.skipIf(!pgAvailable)("a restart replays the stored capital events into the 
   } finally {
     await first.close();
     await restarted?.close();
+    await sql.close();
+    await dropDb(url);
+  }
+}, 120_000);
+
+test.skipIf(!pgAvailable)("capital eligibility follows committed events through a failed join, a retry, clock rollback and erasure", async () => {
+  const url = await migratedDb("capital_commit_visibility");
+  const sql = new SQL(url);
+  const clock = new SimClock(Date.UTC(2026, 10, 16, 16));
+  const replica = () => new NetworkService({
+    url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
+    env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
+  });
+  const first = replica(), second = replica();
+  const joined = (member: string, age: number): CapitalEvent =>
+    ({ id: `member_joined:${member}`, t: clock.now(), type: "member_joined", member, age });
+  try {
+    await first.start();
+    await second.start();
+    const primary = first.runtimes.get("friends:nyc")!;
+    const peer = second.runtimes.get("friends:nyc")!;
+    const commit = (event: CapitalEvent) => primary.unitOfWork(() => { primary.unit.capital.push(event); });
+    await sql`alter table network.capital_events add constraint fail_adult_join check (member_id <> 'retry' or event->>'age' <> '30')`;
+    await expect(commit(joined("retry", 30))).rejects.toThrow(/fail_adult_join/);
+    expect.soft(primary.capital.ledger.isEligible("retry")).toBe(false);
+    await commit(joined("retry", 16));
+    expect.soft(primary.capital.ledger.isEligible("retry")).toBe(false);
+    await commit(joined("lowered", 30));
+    await peer.unitOfWork(() => {});
+    expect.soft(peer.capital.ledger.isEligible("lowered")).toBe(true);
+    await commit({ id: "underage", t: clock.now() - 1, type: "age_updated", member: "lowered", age: 16 });
+    expect.soft(primary.capital.ledger.isEligible("lowered")).toBe(false);
+    clock.advance(10);
+    await commit(joined("corrected", 28));
+    clock.advance(10);
+    await commit({ id: "agree", type: "plan_accepted", member: "corrected", planId: "hike", kind: "intro",
+      startsAt: clock.now() + 10, t: clock.now() });
+    clock.advance(20);
+    await commit({ id: "arrive", type: "plan_attended", member: "corrected", planId: "hike", counterparts: [],
+      origin: "engine", verifiedBy: ["checkin"], publicVenue: true, t: clock.now() });
+    expect(primary.capital.ledger.balance("corrected")).toBeGreaterThan(0);
+    await commit({ id: "correction", type: "age_updated", member: "corrected", age: 16, t: clock.now() - 1 });
+    clock.advance(10);
+    await commit({ id: "restored", type: "age_updated", member: "corrected", age: 28, t: clock.now() });
+    await peer.unitOfWork(() => {});
+    for (const runtime of [primary, peer]) {
+      expect.soft(runtime.capital.ledger.isEligible("corrected")).toBe(true);
+      expect.soft(runtime.capital.ledger.balance("corrected")).toBe(0);
+    }
+    await commit(joined("erased", 30));
+    await commit({ id: "member_joined:survivor", t: clock.now(), type: "member_joined", member: "survivor", age: 30, vouchedBy: "erased" });
+    await peer.unitOfWork(() => {});
+    expect.soft(peer.capital.ledger.isEligible("erased")).toBe(true);
+    await sql`insert into network.matching_runs(id,app_id,at,engine_version,proposals,summary)
+      values('private-search','friends',${new Date(clock.now())},'test',0,
+        '{"searchOutcomes":[{"memberId":"erased","outcome":"empty"},{"memberId":"survivor","outcome":"budgeted"}]}')`;
+    await primary.unitOfWork(() => { primary.unit.forget.add("erased"); });
+    const [run] = await sql`select summary from network.matching_runs where id='private-search'`;
+    expect(run?.summary.searchOutcomes).toEqual([{ memberId: "survivor", outcome: "budgeted" }]);
+    const survivors = await sql`select event->>'vouchedBy' as voucher from network.capital_events where member_id='survivor'`;
+    expect(survivors).toEqual([{ voucher: null }]);
+    await peer.unitOfWork(() => {});
+    for (const runtime of [primary, peer]) {
+      expect.soft(runtime.capital.ledger.balance("corrected")).toBe(0);
+      expect.soft(runtime.capital.ledger.isEligible("erased")).toBe(false);
+      expect.soft(runtime.capital.ledger.isEligible("survivor")).toBe(true);
+      expect.soft(runtime.capital.ledger.isEligible("lowered")).toBe(false);
+    }
+  } finally {
+    await first.close();
+    await second.close();
     await sql.close();
     await dropDb(url);
   }

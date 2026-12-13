@@ -1,5 +1,6 @@
 // PeopleStore on Postgres (the platform schema, migration 0003). The login needs the
 // platform_service role (or the owner). Run the migrations first (pnpm run db:migrate).
+import { tombstoneTrajectoryKeys } from "../../core/src/trajectory/keyring.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { ADULT_AGE, validAge } from "../../core/src/policy.ts";
 import { discardPendingPlatformStop, lockPlatformSuppression } from "../../core/src/runtime/platform-suppression.ts";
@@ -7,12 +8,12 @@ import { type BirthReadings, confirmedUnderage, minMemberAge, textUseAllowedAtAg
 import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
 import { lockedPhoneMoveAllowed, pendingWindowOpen } from "../../core/src/generated/phoneChange.ts";
 import { rateCounterCutoff } from "../../core/src/generated/platformRetention.ts";
-import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
+import { phoneConsentBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
 import { erasureKeepsStaffHold, includeLockedBanPhone, staffBanEnrollmentAllowed } from "../../core/src/generated/staffSafetyService.ts";
 import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
 import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src/generated/webSession.ts";
 import { APP_TO_DOMAIN, DOMAIN_IDS, type AppId, type DomainId } from "./apps.ts";
-import { resolveConsent, type ConsentEvent, type ConsentLast } from "./consent.ts";
+import { resolveConsent, startApp, type ConsentEvent, type ConsentLast } from "./consent.ts";
 import { DEFAULT_MEMBER_WORK_MODES } from "../../core/src/types.ts";
 import { LONG_RATE_WINDOWS } from "./store.ts";
 import type { AgeFloorRecord, AppLeaveAdmission, AppLeaveInput, Ban, BirthRecord, CarrierStopEvidence, HitResult, HitRule, MemberDomainRecord, MemberWorkModesRecord, Membership, OtpChallenge, PendingKind, PendingText, PeopleStore, Person, PhoneChange, PhoneHold, PhoneIdentity, PhoneMethod, PhoneMove, PhoneMoveResult, RateBucket, RateBucketRead, RecordedMemberAge, Session, SetMemberDomainInput, SetWorkModesInput, ShareGrant, SignupAge, SignupBirth, StaffBanProjection, TeenAgeFactsRow } from "./store.ts";
@@ -602,6 +603,38 @@ export class PgPeopleStore implements PeopleStore {
     return r.length > 0;
   }
 
+  static async recordWorkEmailStop(tx: SQL, target: {
+    app: AppId; memberId: string; address: string; underage: boolean; ref?: string; at: number;
+  }): Promise<{ personId: string | null } | undefined> {
+    const { app, memberId } = target;
+    const [owner] = await tx<{ person_id: string | null }[]>`
+      select person_id from network.members where app_id=${app} and id=${memberId}`;
+    if (!owner) return;
+    const personId = owner.person_id;
+    if (personId) await lockPersonPhone(tx, personId);
+    const [live] = await tx`
+      select 1 from network.members m
+      join network.channel_identities ci on ci.app_id=m.app_id and ci.member_id=m.id and ci.channel='email'
+      where m.app_id=${app} and m.id=${memberId} and m.person_id is not distinct from ${personId}::uuid
+        and m.account_status not in ('invited','removed') and lower(trim(ci.address))=${target.address}
+      for share of m, ci`;
+    if (!live) return;
+    if (!personId) return { personId };
+    const [phone] = await tx<{ e164: string }[]>`
+      select ph.e164 from platform.phone_identities ph join platform.people p on p.id=ph.person_id
+      where ph.person_id=${personId}::uuid and ph.hold is null and p.deleted_at is null
+      order by ph.verified_at desc, ph.e164 limit 1 for share of ph`;
+    if (phone?.e164) {
+      const store = new PgPeopleStore(tx);
+      const inserted = await store.insertConsent({
+        app: target.underage ? null : app, e164: phone.e164, state: "opted_out",
+        source: "work_email_webhook", at: target.at, ref: target.ref,
+      });
+      if (!inserted && resolveConsent(await store.lastConsent(phone.e164, app)) === "opted_in") return;
+    }
+    return { personId };
+  }
+
   private async insertConsentForPerson(tx: SQL, e: ConsentEvent, currentOwner: string | undefined, personId?: string) {
     const inserted = await this.insertConsent(e, tx);
     if (personId && personId !== currentOwner) {
@@ -664,19 +697,20 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   /** The age and the owner that authorize START must still hold when its consent event commits. */
-  async recordCarrierStart(e: ConsentEvent & { app: AppId }, phoneHash: string): Promise<"recorded" | "under_age" | "held" | "superseded"> {
+  async recordCarrierStart(e: ConsentEvent & { app: AppId }, phoneHash: string, sharedLine: boolean): Promise<"recorded" | "under_age" | "held" | "superseded"> {
     return this.sql.begin(async tx => {
       const store = new PgPeopleStore(tx);
       const before = await store.findPhone(e.e164);
       if (before?.personId) await lockPersonPhone(tx, before.personId);
       else await lockPhoneBinding(tx, e.e164);
       const phone = await store.findPhone(e.e164);
-      if (before?.personId !== phone?.personId || phone?.hold != null) return "held";
+      if (!phoneConsentBindingCurrent(before?.personId ?? "", phone?.personId ?? "", phone?.hold != null, phone?.verifiedAt ?? 0, e.at)) return "held";
       const person = phone && await store.getPerson(phone.personId);
       if (phone && (!person || person.deletedAt !== null)) return "held";
       if (await store.isBanned(phoneHash, person?.id)) return "held";
       const age = effectiveAgeAt(await store.ageStanding(person?.id ?? null, phoneHash), e.at);
       if (!textUseAllowedAtAge(age ?? -1, false)) return "under_age";
+      if (sharedLine && startApp(e.app, sharedLine, await store.lastConsent(e.e164, e.app)) !== e.app) return "held";
       await store.addConsent(e);
       if (resolveConsent(await store.lastConsent(e.e164, e.app)) !== "opted_in") return "superseded";
       // START restores consent; it does not re-enable a domain the member turned off.
@@ -700,7 +734,7 @@ export class PgPeopleStore implements PeopleStore {
       } else await lockPhoneBinding(tx, e164);
       const [phone] = await tx<{ person_id: string; hold: PhoneHold | null; verified_at: Date }[]>`select person_id, hold, verified_at
         from platform.phone_identities where e164=${e164}`;
-      if (!appLeaveBindingCurrent(personId ?? "", phone?.person_id ?? "", phone?.hold != null, phone?.verified_at.getTime() ?? 0, at)) return { ok: false };
+      if (!phoneConsentBindingCurrent(personId ?? "", phone?.person_id ?? "", phone?.hold != null, phone?.verified_at.getTime() ?? 0, at)) return { ok: false };
       const [row] = personId ? await tx`select * from platform.memberships where person_id=${personId}::uuid and app_id=${app}` : [];
       const current = row && membership(row);
       if (!appLeaveMemberCurrent(expectedMemberId ?? "", current?.memberId ?? "", current?.joinedAt ?? 0, at)) return { ok: false };
@@ -1201,7 +1235,6 @@ export class PgPeopleStore implements PeopleStore {
         await tx`delete from platform.memberships where person_id = ${personId}`;
         await tx`delete from platform.signup_eligibility where person_id = ${personId}::uuid`;
         if (!erasureKeepsStaffHold(releaseHeldPhone)) await tx`delete from platform.staff_safety_holds where person_id = ${personId}::uuid`;
-        await tx`delete from platform.age_check_carryovers where person_id = ${personId}::uuid`;
         await tx`delete from platform.report_safety_carryovers where person_id = ${personId}::uuid`;
         await tx`delete from platform.share_grants where person_id = ${personId}`;
         // Blocks stay (a safety fact): the tombstone keeps them, and a new join by this phone revives it.
@@ -1209,8 +1242,10 @@ export class PgPeopleStore implements PeopleStore {
         await tx`update platform.people set lowest_age = null, age_verified_at = null, deleted_at = ${ts(at)},
           birth_date = null, birth_lower = null, birth_upper = null, birth_youngest = null, birth_first_exact = null,
           phone_hash = case when ${releaseHeldPhone} then null else phone_hash end where id = ${personId}`;
+        await tx`delete from platform.age_check_carryovers where person_id = ${personId}::uuid`;
         await tx`select notify.forget_data(${personId}, null)`;
         await tx`delete from platform.phone_changes where person_id = ${personId}::uuid`;
+        if (extraTables?.has_deks) await tombstoneTrajectoryKeys(tx, [personId], new Date(at));
         if (extraTables?.has_deks) await tx`delete from analytics.trajectory_deks where person_id = ${personId}::uuid`;
         if (extraTables?.has_manifests) await tx`update analytics.trajectory_manifests set person_id = null where person_id = ${personId}::uuid`;
         if (extraTables?.has_attribution) await tx`update platform.signup_attribution set person_id = null where person_id = ${personId}::uuid`;

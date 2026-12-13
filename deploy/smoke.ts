@@ -12,12 +12,15 @@ const SKILL: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", 
 
 export interface Check { name: string; ok: boolean; detail: string }
 
-export async function smoke(base: string, app: string, opts: { api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
+export async function smoke(base: string, app: string, opts: { release?: { host: string; assetHash: string; commitSha: string }; api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
   const f = opts.fetchFn ?? fetch;
   const origin = base.replace(/\/+$/, "");
   if (!isAppId(app)) throw new Error(`unknown app ${app}`);
   if (opts.cloudAuth && origin !== NETWORK_FRESH_PERSON_SITES[app]) {
     return [{ name: "Cloud auth smoke uses this app's fresh-person Pages origin", ok: false, detail: `expected ${NETWORK_FRESH_PERSON_SITES[app]}` }];
+  }
+  if (opts.release && origin !== `https://${opts.release.host}`) {
+    return [{ name: "Release host matches this site", ok: false, detail: origin }];
   }
   const skill = SKILL[app];
   const production = DEFAULT_HOST_MAP[new URL(origin).hostname] === app;
@@ -35,6 +38,20 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
 
   const home = await get("/");
   add("GET / is 200 HTML", home.res?.status === 200 && /text\/html/.test(home.res.headers.get("content-type") ?? ""), String(home.res?.status));
+  if (opts.release) {
+    const published = await get("/.well-known/network-release.json");
+    let matches = false;
+    try {
+      const doc: unknown = JSON.parse(published.body);
+      matches = published.res?.status === 200 && !!doc && typeof doc === "object" &&
+        "app" in doc && doc.app === app && "commitSha" in doc && doc.commitSha === opts.release.commitSha &&
+        "assetHash" in doc && doc.assetHash === opts.release.assetHash && "homeSha256" in doc &&
+        !!home.bytes && doc.homeSha256 === createHash("sha256").update(home.bytes).digest("hex");
+    } catch {
+      matches = false;
+    }
+    add("Published release matches app, commit, assets and home page", matches, String(published.res?.status));
+  }
   const csp = home.res?.headers.get("content-security-policy");
   const frameAncestors = csp?.split(/[;,]/)
     .map(directive => directive.trim()).filter(directive => /^frame-ancestors(?:\s|$)/i.test(directive));

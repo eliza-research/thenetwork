@@ -6,7 +6,7 @@ import { type BirthReadings, confirmedUnderage, keepLaterEligibilityDate, lowerA
 import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
 import { phoneChangePastRetention, rateCounterCutoff, rowBeforeCutoff, sessionPastRetention, stopHintWindowMs } from "../../core/src/generated/platformRetention.ts";
 import { lockedPhoneMoveAllowed, pendingWindowOpen } from "../../core/src/generated/phoneChange.ts";
-import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
+import { phoneConsentBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
 import { includeLockedBanPhone, staffBanEnrollmentAllowed } from "../../core/src/generated/staffSafetyService.ts";
 import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src/generated/webSession.ts";
 import { APP_TO_DOMAIN, DOMAIN_IDS, DOMAIN_TO_APP, type AppId, type DomainId } from "./apps.ts";
@@ -542,7 +542,7 @@ export class MemoryPeopleStore implements PeopleStore {
   async beginAppLeave(input: AppLeaveInput): Promise<AppLeaveAdmission> {
     const { app, e164, personId, expectedMemberId, at, line, ref } = input;
     const phone = this.phones.get(e164);
-    if (!appLeaveBindingCurrent(personId ?? "", phone?.personId ?? "", phone?.hold != null, phone?.verifiedAt ?? 0, at)) return { ok: false };
+    if (!phoneConsentBindingCurrent(personId ?? "", phone?.personId ?? "", phone?.hold != null, phone?.verifiedAt ?? 0, at)) return { ok: false };
     if (personId && this.people.get(personId)?.deletedAt !== null) return { ok: false };
     const m = personId ? this.members.get(`${app}:${personId}`) : undefined;
     if (!appLeaveMemberCurrent(expectedMemberId ?? "", m?.memberId ?? "", m?.joinedAt ?? 0, at)) return { ok: false };

@@ -199,3 +199,21 @@ test("pack bounds, acceptance masks and the pair memo keep every search equal to
   }
   expect(tallies[1].checks).toBeLessThan(tallies[0].checks);
 });
+
+test("an empty result can be found for every member beyond the first 500", () => {
+  const input = emptyInput();
+  for (let i = 0; i < 501; i++) input.members.push(baseMember(`solo-${i}`));
+  const vectors: PackVectors = {
+    memberships: (_w, id) => [{ id, lane: "Friend", side: "Peer", market: "sf", capacity: 3 }],
+    segment: (_w, entity) => ({ own: entity.memberId, partners: [entity.memberId] }),
+    tags: () => ({ interests: [], seeks: [], offers: [] }),
+    standing: () => ({ standing: 50, uncertainty: 0 }),
+    traits: { costs: [10], of: () => [0] },
+    packValue: () => 1000,
+  };
+  const world = new World(input, resolveConfig({}), localEmbed, { ...networkPack, vectors });
+  for (const member of input.members) world.match.candidates(world.match.profileIn(member.id, "Friend")!);
+  const details = world.match.searchOutcomes();
+  expect(world.match.tally().empty).toBe(501);
+  expect(new Set(details.map(row => row.memberId))).toEqual(new Set(input.members.map(member => member.id)));
+});

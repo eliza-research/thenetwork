@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -29,6 +30,7 @@ import TheNetworkStack from "../alchemy.run.ts";
 
 const SITE_DIST = path.resolve(import.meta.dirname, "../sites/ntwrk.party/dist");
 const WORKER_MAIN = path.join(SITE_DIST, "_worker.js");
+const TEST_BEACON_SECRET = "loopback-only-beacon";
 const TEST_PROXY_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
 
 interface CapturedRequest {
@@ -52,6 +54,14 @@ async function startMockBackend(): Promise<string> {
     for (const [key, value] of Object.entries(req.headers)) {
       if (typeof value === "string") headers.set(key, value);
       else if (Array.isArray(value)) headers.set(key, value.join(", "));
+    }
+    if (reqPath === "/api/webhooks/beacon" && method === "POST") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const signature = createHmac("sha256", TEST_BEACON_SECRET).update(body).digest("hex");
+      res.writeHead(signature === headers.get("x-beacon-signature") && JSON.parse(body).appId === "ntwrk" ? 204 : 403);
+      res.end();
+      return;
     }
     const verified = await verifyProxyHeaders(
       new Request(`http://127.0.0.1${reqPath}`, { method, headers }),
@@ -89,21 +99,17 @@ const EdgeRouterStack = Alchemy.Stack(
     state: Alchemy.inMemoryState(),
   },
   Effect.gen(function* () {
-    const unconfigured = yield* Cloudflare.Worker("EdgeRouterUnconfigured", {
-      main: WORKER_MAIN,
-      bundle: false,
-      workersDev: true,
-      assets: {
-        directory: assets.directory,
-        hash: assets.hash,
-        runWorkerFirst: [...RUN_WORKER_FIRST],
-      },
-      env: {
-        APP_ID: "ntwrk",
-        SITE_HOST: "ntwrk.party",
-        BACKEND_ORIGIN: mockOrigin,
-      },
-    });
+    const sites = yield* Effect.forEach(PAGES_SITES, site => Effect.gen(function* () {
+      const dist = hashAssetDirectory(path.resolve(import.meta.dirname, "../sites", site.domain, "dist"));
+      const worker = yield* Cloudflare.Worker(`EdgeRouter_${site.app}`, {
+        main: path.join(dist.directory, "_worker.js"),
+        bundle: false,
+        workersDev: true,
+        assets: { directory: dist.directory, hash: dist.hash, runWorkerFirst: [...RUN_WORKER_FIRST] },
+        env: { APP_ID: site.app, SITE_HOST: site.domain, BACKEND_ORIGIN: mockOrigin },
+      });
+      return { app: site.app, project: site.project, url: worker.url.as<string>() };
+    }));
     const signed = yield* Cloudflare.Worker("EdgeRouterSigned", {
       main: WORKER_MAIN,
       bundle: false,
@@ -118,10 +124,12 @@ const EdgeRouterStack = Alchemy.Stack(
         SITE_HOST: "ntwrk.party",
         BACKEND_ORIGIN: mockOrigin,
         PLATFORM_PROXY_SECRET: TEST_PROXY_SECRET,
+        TELEMETRY_SINK_URL: mockOrigin + "/api/webhooks/beacon",
+        MARKETING_BEACON_SECRET: TEST_BEACON_SECRET,
       },
     });
     return {
-      unconfiguredUrl: unconfigured.url.as<string>(),
+      sites,
       signedUrl: signed.url.as<string>(),
     };
   }),
@@ -158,27 +166,31 @@ afterAll(
 test(
   "serves built static assets, skill files, retired paths, and fails closed without proxy secret in workerd",
   Effect.gen(function* () {
-    const { unconfiguredUrl } = yield* stack;
-    const base = unconfiguredUrl.replace(/\/$/, "");
+    const { sites } = yield* stack;
+    expect(sites).toHaveLength(4);
+    for (const { app, project, url } of sites) {
+      const root = url.replace(/\/$/, "");
+      const read = (route: string) => Effect.promise(() => fetch(root + route, { redirect: "manual" }));
+      const skill = yield* read("/SKILL.md");
+      expect(skill.status).toBe(200);
+      expect(yield* Effect.promise(() => skill.text())).toContain(`name: ${project}`);
+      const join = yield* read("/join");
+      expect(join.status).toBe(app === "peon" ? 200 : 302);
+      if (app !== "peon") expect(join.headers.get("location")).toBe("/");
+      expect((yield* read("/settings")).status).toBe(404);
+      expect((yield* read("/t/T-7F3K9Q")).status).toBe(app === "ntwrk" ? 200 : 404);
+      expect((yield* read("/photos/add")).status).toBe(app === "slop" ? 200 : 404);
+      expect((yield* read("/api/app")).status).toBe(503);
+    }
+    const base = sites.find(site => site.app === "ntwrk")!.url.replace(/\/$/, "");
 
     const home = yield* HttpClient.get(`${base}/`);
     expect(home.status).toBe(200);
     expect(home.headers["content-type"]).toContain("text/html");
 
-    const skill = yield* HttpClient.get(`${base}/SKILL.md`);
-    expect(skill.status).toBe(200);
-    expect(yield* skill.text).toContain("name: ntwrk-party");
-
     const index = yield* HttpClient.get(`${base}/.well-known/agent-skills/index.json`);
     expect(index.status).toBe(200);
     expect(yield* index.text).toContain("ntwrk-party");
-
-    const joinRes = yield* Effect.promise(() => fetch(`${base}/join`, { redirect: "manual" }));
-    expect(joinRes.status).toBe(302);
-    expect(joinRes.headers.get("location")).toBe("/");
-
-    const retiredSettings = yield* HttpClient.get(`${base}/settings`);
-    expect(retiredSettings.status).toBe(404);
 
     const apiUnconfigured = yield* HttpClient.get(`${base}/api/app`);
     expect(apiUnconfigured.status).toBe(503);
@@ -348,7 +360,7 @@ test(
     for (const site of PAGES_SITES) {
       const verifyAction = compiled.actions[`Verify_${site.app}`];
       expect(verifyAction?.LogicalId).toBe(`Verify_${site.app}`);
-      expect(verifyAction?.Input).toMatchObject({ app: site.app });
+      expect(verifyAction?.Input).toMatchObject({ app: site.app, publicHost: site.domain });
       expect("commitSha" in (verifyAction?.Input as Record<string, unknown>)).toBe(true);
     }
   }),

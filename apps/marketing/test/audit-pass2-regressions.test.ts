@@ -694,6 +694,161 @@ describe("audit pass2 marketing regressions", () => {
     expect(promoted.allowed).toBe(false);
   });
 
+  test("replied outreach never adds a link click to the campaign funnel", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const campaign = await store.createCampaign({ slug: "reply-only", name: "Reply only", appId: "ntwrk" });
+    const analytics = new MarketingAnalyticsRuntime({ store, clock });
+    try {
+      await store.recordAttributionEvent({ campaignId: campaign.id, appId: "ntwrk", eventKind: "outreach_replied" });
+      const clicks = async () => (await analytics.getFunnel()).steps.find(step => step.stage === "link_click")?.count;
+      expect(await clicks()).toBe(0);
+      await store.recordAttributionEvent({ campaignId: campaign.id, appId: "ntwrk", eventKind: "link_click" });
+      analytics.invalidateCache();
+      expect(await clicks()).toBe(1);
+    } finally {
+      await analytics.shutdown();
+    }
+  });
+
+  test("manual Gmail recovers a sent receipt without repeating the browser action", async () => {
+    const clock = new SimClock(START_MS);
+    let failClaim = true;
+    let failFinish = true;
+    const store = new class extends MemoryMarketingStore {
+      override async createOutreachMessage(...args: Parameters<MemoryMarketingStore["createOutreachMessage"]>) {
+        if (failClaim) { failClaim = false; throw new Error("unavailable before dispatch"); }
+        return super.createOutreachMessage(...args);
+      }
+      override async finishGmailDraft(...args: Parameters<MemoryMarketingStore["finishGmailDraft"]>) {
+        if (failFinish) { failFinish = false; throw new Error("unavailable after dispatch"); }
+        return super.finishGmailDraft(...args);
+      }
+    }({ clock, hashKey: MARKETING_HASH_KEY });
+    const campaign = await store.createCampaign({ slug: "manual", name: "Gmail", appId: "ntwrk" });
+    const agent = await store.upsertAgent({ personaId: "operator", displayName: "Test", appId: "ntwrk",
+      provider: "surplus", authMode: "api", sessionRef: "test", dailyTurnCap: 5, turnsUsedToday: 0, status: "idle" });
+    const env = { NODE_ENV: "test", PLATFORM_HASH_KEY: MARKETING_HASH_KEY, MARKETING_GMAIL_ACCOUNT: "operator@thenetwork.test",
+      MARKETING_GMAIL_SEND_ENABLED: "1", MARKETING_LIVE_SEND: "1", MARKETING_GMAIL_DRIVER: "playwright_cdp" };
+    let calls = 0;
+    const start = () => createMarketingServer({
+      store, clock, port: 0, hostname: "127.0.0.1", env, token: "local-only-test-send-token-2026",
+      gmailAdapter: new GmailLocalAdapter({ env, clock, store, driver: {
+        kind: "playwright_cdp", detectDebugEndpoint: async () => "http://127.0.0.1:9222",
+        run: async () => { calls++; return { status: "sent", cdpConnected: true,
+          activeAccount: env.MARKETING_GMAIL_ACCOUNT, threadId: "local-accepted" }; },
+      } }),
+    });
+    let server = await start();
+    const send = () => fetch(`${server.url}/api/gmail/send`, {
+      method: "POST", headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ campaignId: campaign.id, agentId: agent.id, to: "alice@partner.nyc",
+        subject: "Hello Alice", text: "Wanted to share our SoHo event schedule for Thursday.", isCommercial: false }),
+    });
+    try {
+      expect((await send()).ok).toBe(false);
+      expect(calls).toBe(0);
+      expect((await send()).ok).toBe(false);
+      expect(calls).toBe(1);
+      await server.stop();
+      server = await start();
+      expect((await send()).status).toBe(200);
+      expect((await send()).status).toBe(200);
+      expect(calls).toBe(1);
+      const rows = await store.listOutreachMessages({ campaignId: campaign.id });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ status: "sent", externalRef: "gmail:thread:local-accepted" });
+      const contact = await store.getHuman(rows[0]!.humanId);
+      expect(contact?.dailySendsToday).toBe(1);
+      expect(await store.getContactTouchpointStats(contact!.handleOrEmailHmac, clock.now())).toMatchObject({ opTouchesToday: 1 });
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("incomplete TikTok publication stays in QA and resumes the original receipt", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const campaign = await store.createCampaign({ slug: "clips", name: "Clips", appId: "ntwrk" });
+    const asset = await store.createVideoAsset({ campaignId: campaign.id, title: "NYC Coffee Tables", platform: "tiktok",
+      hook: "Small local tables #Ad", script: "Meet adults over coffee in SoHo via ntwrk.party #Ad", ftcDisclosed: true, stage: "qa" });
+    const env = { NODE_ENV: "test", PLATFORM_HASH_KEY: MARKETING_HASH_KEY, TIKTOK_ACCESS_TOKEN: "local-only", MARKETING_LIVE_SEND: "1" };
+    const calls: unknown[] = [];
+    const socialAdapters = new SocialAdapterRegistry({ clock, env, fetchFn: async (input, init) => {
+      calls.push(JSON.parse(String(init?.body)));
+      return Response.json({ data: String(input).includes("/init")
+        ? { publish_id: "matching-post" }
+        : { status: calls.length < 3 ? "PROCESSING_DOWNLOAD" : "PUBLISH_COMPLETE" }, error: { code: "ok" } });
+    } });
+    const server = await createMarketingServer({ store, clock, env, socialAdapters, port: 0, token: "local-tiktok-receipt-2026" });
+    try {
+      const publish = () => fetch(`${server.url}/api/videos/${asset.id}/stage`, {
+        method: "POST", headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ stage: "published", qaApproved: true, personaId: "operator" }),
+      });
+      expect((await publish()).status).toBe(400);
+      expect(calls).toHaveLength(0);
+      const videoUrl = "https://cdn.example/table.mp4";
+      await store.updateVideoAsset(asset.id, { videoUrl });
+      expect((await publish()).status).toBe(202);
+      expect((await store.getVideoAsset(asset.id))?.stage).toBe("qa");
+      expect((await publish()).status).toBe(200);
+      expect((await store.getVideoAsset(asset.id))?.stage).toBe("published");
+      expect(calls).toMatchObject([{ source_info: { video_url: videoUrl } }, { publish_id: "matching-post" }, { publish_id: "matching-post" }]);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("marketing archive keeps unrelated network traces out of an operator listing", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const analytics = new MarketingAnalyticsRuntime({ store, clock, env: { NODE_ENV: "test" } });
+    try {
+      for (const app of ["slop", "marketing"] as const) {
+        analytics.trajectoryWriter!.record({ schemaVersion: 1, traceId: app, spanId: app, app, name: "fixture", kind: "llm",
+          startedAt: clock.now(), durationMs: 1, status: "ok" });
+      }
+      expect((await analytics.listTrajectories({ appId: "slop" })).traces.map(t => t.appId)).toEqual(["marketing"]);
+      expect(await analytics.readTrace("slop", true)).toMatchObject({ manifest: null, spans: [] });
+    } finally {
+      await analytics.shutdown();
+    }
+  });
+
+  test("funnel requires a proposal receipt and a verified signup 30 days before retained activity", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const campaign = await store.createCampaign({ slug: "lifecycle", name: "Lifecycle", appId: "all" });
+    const analytics = new MarketingAnalyticsRuntime({ store, clock });
+    const event = (eventKind: Parameters<typeof store.recordAttributionEvent>[0]["eventKind"], appId: "ntwrk" | "friends" = "ntwrk") =>
+      store.recordAttributionEvent({ campaignId: campaign.id, appId, eventKind, metadata: { actorKey: "shared" } });
+    const counts = async () => {
+      analytics.invalidateCache();
+      return Object.fromEntries((await analytics.getFunnel()).steps.map(step => [step.stage, step.count]));
+    };
+    try {
+      await event("signup_verified_adult");
+      clock.advance(7 * 86_400_000);
+      for (const kind of ["first_match_accepted", "t3_match_verified", "intro_or_hire_unlocked", "second_meetup_retained", "video_view"] as const) {
+        await event(kind);
+      }
+      expect(await counts()).toMatchObject({ first_proposal: 0, retained_d30: 0, site_visit: 0 });
+      await event("first_proposal_received");
+      clock.advance(23 * 86_400_000);
+      await event("second_meetup_retained", "friends");
+      expect(await counts()).toMatchObject({ first_proposal: 1, retained_d30: 0 });
+      await event("second_meetup_retained");
+      clock.advance(60_000);
+      for (let i = 0; i < 1_001; i++) {
+        await store.recordAttributionEvent({ campaignId: campaign.id, appId: "friends", eventKind: "video_view" });
+      }
+      expect(await counts()).toMatchObject({ first_proposal: 1, retained_d30: 1 });
+    } finally {
+      await analytics.shutdown();
+    }
+  });
+
   test("#5: supply/demand k-anonymity excludes minors via supplyDemandCellReportable and returns kFloor", async () => {
     const clock = new SimClock(START_MS);
     const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });

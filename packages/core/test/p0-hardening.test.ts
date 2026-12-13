@@ -768,7 +768,6 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
 
   it("3. work-email underage/stop webhook persists minor_signal_at, suppresses member opt-out, and cancels open peon opportunities", async () => {
     const clock = new SimClock(Date.UTC(2026, 11, 2, 15, 0, 0));
-    const insertedMinorSignals: string[] = [];
     const stoppedCalls: Array<{ appId: string; personId: string; scope: string }> = [];
     const inboundCalls: Array<{ memberId: string; keyword?: string }> = [];
     const bounceCalls: string[] = [];
@@ -783,6 +782,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       stage: "review",
       participants: [memberId, "m_mgr_1" as MemberId],
       workIntro: {
+        introId: "opp-peon-1",
+        app: "peon",
         channel: "WarmEmail",
         candidateId: memberId,
         managerId: "m_mgr_1" as MemberId,
@@ -812,24 +813,15 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       id: "peon:nyc",
       app: { id: "peon" },
       unit: { minorSignals: unitMinorSignals, optOut: optedOutSet },
+      identities: async () => {},
       emailOf: (id: string) => (id === memberId ? "teen@school.edu" : "mgr@company.com"),
       readState: async <T>(fn: (n: typeof fakeNet) => T) => fn(fakeNet),
       unitOfWork: async <T>(fn: (n: typeof fakeNet) => T | Promise<T>) => fn(fakeNet),
       scoped: async <T>(fn: (tx: SQL) => Promise<T>) =>
         fn((async () => [{ person_id: personId }]) as unknown as SQL),
     };
-    const fakeSql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const q = strings.join(" ").toLowerCase();
-      if (q.includes("insert into platform.person_minor_signals")) {
-        insertedMinorSignals.push(String(values[0]));
-      }
-      return [];
-    }) as unknown as SQL;
-
     const fakeService = {
       clock,
-      sql: fakeSql,
-      apps: { peon: { id: "peon" } },
       runtimes: new Map([["peon:nyc", fakeRt]]),
       stopped: async (app: { id: string }, pid: string, scope: string) => {
         stoppedCalls.push({ appId: app.id, personId: pid, scope });
@@ -847,12 +839,11 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(res.minorSignalPersisted).toBe(true);
     expect(res.suppressedMembers).toBe(1);
     expect(res.cancelledOpps).toBe(1);
-    expect(insertedMinorSignals).toEqual([personId]);
     expect(stoppedCalls).toEqual([{ appId: "peon", personId, scope: "global" }]);
     expect(inboundCalls).toEqual([{ memberId, keyword: "STOP" }]);
     expect(optedOutSet.get(memberId)).toBe(true);
-    expect(unitMinorSignals).toHaveLength(1);
-    expect(bounceCalls).toEqual(["opp-peon-1"]);
+    expect(unitMinorSignals).toEqual([{ memberId, at: clock.now() }]);
+    expect(bounceCalls).toEqual([]);
     expect(decideCalls).toEqual([{ oppId: "opp-peon-1", decision: "reject" }]);
   });
 

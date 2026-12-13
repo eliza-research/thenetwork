@@ -1,8 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   LeakGuard,
-  optOutPhrase,
-  parseOptOut,
+  clauseRefusalStops,
+  isGlobalOptOutText,
+  singleEmailMailbox,
+  stripQuotedInboundText,
   resolveDevLoopbackUrl,
   resolvePublicHttpsUrl,
   type AppId,
@@ -10,7 +12,7 @@ import {
   type DevLoopbackEnv,
   type MemberId,
 } from "@thenetwork/core";
-import { isValidWorkVideoLink } from "../src/network.ts";
+import { isValidWorkVideoLink, type VideoMeetingUpdateRequest } from "../src/network.ts";
 
 export interface WorkEmailDispatchRequest {
   readonly oppId: string;
@@ -28,6 +30,7 @@ export interface WorkEmailDispatchResult {
   readonly ok: boolean;
   readonly id?: string;
   readonly sentAt?: number;
+  readonly uncertain?: boolean;
   readonly error?: string;
 }
 
@@ -41,16 +44,11 @@ export interface VideoMeetingDispatchRequest {
   readonly title: string;
 }
 
-export interface VideoMeetingUpdateRequest {
-  readonly oppId: string;
-  readonly meetingId?: string;
-  readonly startAt: number;
-  readonly durationMinutes?: number;
-  readonly title: string;
-}
+export type { VideoMeetingUpdateRequest };
 
 export interface VideoMeetingDispatchResult {
   readonly ok: boolean;
+  readonly uncertain?: boolean;
   readonly id?: string;
   readonly url?: string;
   readonly error?: string;
@@ -66,6 +64,8 @@ export interface VideoMeetingTransport {
 }
 
 export interface WorkEmailBounceEvent {
+  readonly app?: string;
+  readonly emailId?: string;
   readonly oppId?: string;
   readonly email?: string;
   readonly messageId?: string;
@@ -236,7 +236,10 @@ export function workEmailTransportFromEnv(
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        if (!res.ok) return { ok: false, error: `http_${res.status}` };
+        if (!res.ok) return {
+          ok: false, error: `http_${res.status}`,
+          ...(res.status >= 500 || [408, 409, 429].includes(res.status) ? { uncertain: true } : {}),
+        };
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };
@@ -246,12 +249,13 @@ export function workEmailTransportFromEnv(
           : typeof data.messageId === "string"
             ? data.messageId
             : undefined;
+        if (!id?.trim() && data.ok !== true) return { ok: false, uncertain: true, error: "missing_receipt" };
         const sentAt = typeof data.sentAt === "number" && Number.isFinite(data.sentAt)
           ? data.sentAt
           : clock.now();
         return { ok: true, ...(id ? { id } : {}), sentAt };
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : "network_error" };
+        return { ok: false, uncertain: true, error: err instanceof Error ? err.message : "network_error" };
       }
     },
   };
@@ -424,7 +428,7 @@ export function videoMeetingTransportFromEnv(
         ? `${meetingsUrl}/${encodeURIComponent(req.meetingId)}`
         : meetingsUrl;
       const method = req.meetingId ? (dailyMode ? "POST" : "PATCH") : "POST";
-      const idempotencyKey = `work-video-update:${req.oppId}:${req.startAt}`;
+      const idempotencyKey = `work-video-update:${req.oppId}:${req.startAt}${req.changeRef ? `:${req.changeRef}` : ""}`;
       const startSec = Math.floor(req.startAt / 1000);
       const nbf = Math.max(0, startSec - 600);
       const exp = startSec + durationMinutes * 60 + 1800;
@@ -454,7 +458,10 @@ export function videoMeetingTransportFromEnv(
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        if (!res.ok) return { ok: false, error: `http_${res.status}` };
+        if (!res.ok) return {
+          ok: false, error: `http_${res.status}`,
+          ...(res.status >= 500 || [408, 409, 429].includes(res.status) ? { uncertain: true } : {}),
+        };
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };
@@ -466,7 +473,7 @@ export function videoMeetingTransportFromEnv(
             : typeof data.join_url === "string"
               ? data.join_url.trim()
               : "";
-        if (!url || !isValidWorkVideoLink(url)) return { ok: false, error: "invalid_video_url" };
+        if (!url || !isValidWorkVideoLink(url)) return { ok: false, uncertain: true, error: "invalid_video_url" };
         const id = dailyMode && typeof data.name === "string"
           ? data.name
           : typeof data.id === "string"
@@ -477,93 +484,9 @@ export function videoMeetingTransportFromEnv(
         const joinUrl = dailyMode ? await withDailyMeetingToken(id ?? dailyRoomName(req.oppId), url, nbf, exp) : url;
         return { ok: true, ...(id ? { id } : {}), url: joinUrl };
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : "network_error" };
+        return { ok: false, uncertain: true, error: err instanceof Error ? err.message : "network_error" };
       }
     },
-  };
-}
-
-export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEvent | undefined {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
-  const obj = payload as Record<string, unknown>;
-  const rawType = typeof obj.type === "string"
-    ? obj.type.trim().toLowerCase()
-    : typeof obj.event === "string"
-      ? obj.event.trim().toLowerCase()
-      : "";
-  const isBounce = rawType === "email.bounced"
-    || rawType === "email.complained"
-    || rawType === "bounce"
-    || rawType === "bounced"
-    || obj.bounced === true;
-  if (!isBounce) return undefined;
-  const data = obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)
-    ? (obj.data as Record<string, unknown>)
-    : obj;
-  const rawTags = data.tags;
-  const tagsObj = rawTags && typeof rawTags === "object" && !Array.isArray(rawTags)
-    ? (rawTags as Record<string, unknown>)
-    : undefined;
-  const tagFromArray = (names: readonly string[]): string | undefined => {
-    if (!Array.isArray(rawTags)) return undefined;
-    for (const entry of rawTags) {
-      if (!entry || typeof entry !== "object") continue;
-      const rec = entry as Record<string, unknown>;
-      if (typeof rec.name === "string" && names.includes(rec.name) && typeof rec.value === "string" && rec.value.trim()) {
-        return rec.value.trim();
-      }
-    }
-    return undefined;
-  };
-  const oppId = [
-    data.opportunityId,
-    data.opportunity_id,
-    data.oppId,
-    obj.opportunityId,
-    obj.opportunity_id,
-    obj.oppId,
-    tagsObj?.opportunity_id,
-    tagsObj?.opportunityId,
-    tagsObj?.oppId,
-    tagFromArray(["opportunity_id", "opportunityId", "oppId"]),
-  ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
-  const toList = Array.isArray(data.to) ? data.to : Array.isArray(obj.to) ? obj.to : [];
-  const firstTo = toList.find((v): v is string => typeof v === "string" && v.includes("@"));
-  const email = [
-    data.email,
-    data.recipient,
-    obj.email,
-    obj.recipient,
-    firstTo,
-  ].find((v): v is string => typeof v === "string" && v.includes("@"))?.trim().toLowerCase();
-  const messageId = [
-    data.email_id,
-    data.messageId,
-    data.id,
-    obj.messageId,
-  ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
-  const bounceObj = data.bounce && typeof data.bounce === "object" && !Array.isArray(data.bounce)
-    ? (data.bounce as Record<string, unknown>)
-    : undefined;
-  const bounceMessage = typeof bounceObj?.message === "string" ? bounceObj.message.trim() : undefined;
-  const bounceSubType = typeof bounceObj?.subType === "string"
-    ? bounceObj.subType.trim()
-    : typeof bounceObj?.sub_type === "string"
-      ? bounceObj.sub_type.trim()
-      : undefined;
-  const reason = [
-    data.reason,
-    bounceMessage,
-    bounceSubType,
-    obj.reason,
-    rawType || undefined,
-  ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
-  if (!oppId && !email && !messageId) return undefined;
-  return {
-    ...(oppId ? { oppId } : {}),
-    ...(email ? { email } : {}),
-    ...(messageId ? { messageId } : {}),
-    ...(reason ? { reason } : {}),
   };
 }
 
@@ -584,10 +507,8 @@ const WORK_OOO_RE =
   /\b(?:out\s+of\s+(?:the\s+)?office|automatic\s+reply|auto[\s-]*reply|on\s+(?:pto|vacation|leave)|away\s+from\s+(?:the\s+)?office)\b/i;
 const WORK_MINOR_RE =
   /\b(?:i(?:'m|\s+am)\s+(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s+old)|in\s+high\s+school|high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18)\b/i;
-const workEmailSentences = (text: string) =>
-  text.split(/\r?\n/).filter(line => !/^\s*>/.test(line)).flatMap(line => line.split(/(?<=[.!?])\s+/));
-const workEmailOptsOut = (text: string) =>
-  parseOptOut(text).match !== "none" || workEmailSentences(text).some(sentence => optOutPhrase(sentence));
+const WORK_STOP_RE =
+  /\b(?:do\s+not\s+(?:contact|email)|remove\s+me|leave\s+me\s+alone)\b/i;
 const WORK_SOFT_BOUNCE_RE =
   /\b(?:soft[\s_-]*bounce|transient|temporary|deferred|delivery\s+incomplete|mailbox\s+full|4\.\d+\.\d+)\b/i;
 
@@ -611,8 +532,9 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
       ? headers["Auto-Submitted"].trim().toLowerCase()
       : "";
   const subject = typeof data.subject === "string" ? data.subject : typeof obj.subject === "string" ? obj.subject : "";
-  const text = [data.text, data.body, data.snippet, obj.text, obj.body]
+  const rawText = [data.text, data.body, data.snippet, obj.text, obj.body]
     .find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
+  const text = rawText && stripQuotedInboundText(rawText);
   const bounceObj = data.bounce && typeof data.bounce === "object" && !Array.isArray(data.bounce)
     ? (data.bounce as Record<string, unknown>)
     : undefined;
@@ -638,38 +560,30 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
       : "";
   const combined = `${subject}\n${text ?? ""}`.trim();
 
-  const rawTags = data.tags;
-  const tagsObj = rawTags && typeof rawTags === "object" && !Array.isArray(rawTags)
-    ? (rawTags as Record<string, unknown>)
-    : undefined;
-  const tagFromArray = (names: readonly string[]): string | undefined => {
-    if (!Array.isArray(rawTags)) return undefined;
-    for (const entry of rawTags) {
-      if (!entry || typeof entry !== "object") continue;
-      const rec = entry as Record<string, unknown>;
-      if (typeof rec.name === "string" && names.includes(rec.name) && typeof rec.value === "string" && rec.value.trim()) {
-        return rec.value.trim();
-      }
-    }
-    return undefined;
+  const tagValues = (names: readonly string[]): unknown[] => {
+    const tags = data.tags;
+    if (Array.isArray(tags)) return tags.filter(entry => entry && names.includes(entry.name)).map(entry => entry.value);
+    return tags && typeof tags === "object" ? names.map(name => (tags as Record<string, unknown>)[name]) : [];
   };
-  const oppId = [
-    data.opportunityId,
-    data.opportunity_id,
-    data.oppId,
-    obj.opportunityId,
-    obj.opportunity_id,
-    obj.oppId,
-    tagsObj?.opportunity_id,
-    tagsObj?.opportunityId,
-    tagsObj?.oppId,
-    tagFromArray(["opportunity_id", "opportunityId", "oppId"]),
-  ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
-  const toList = Array.isArray(data.to) ? data.to : Array.isArray(obj.to) ? obj.to : [];
-  const firstTo = toList.find((v): v is string => typeof v === "string" && v.includes("@"));
-  // On outbound delivery/bounce/complaint/unsubscribe webhooks (e.g. Resend email.bounced,
-  // email.delivery_delayed, email.complained), `data.from` is our own sender address
-  // ("intros@peon.biz") and the affected recipient is in `data.to[0]`. Never pick `from`.
+  const identifier = (values: unknown[]): string | false | undefined => {
+    let result: string | undefined;
+    for (const value of values) {
+      if (value === undefined) continue;
+      if (typeof value !== "string" || !value.trim() || (result && result !== value.trim())) return false;
+      result = value.trim();
+    }
+    return result;
+  };
+  const app = identifier([data.app, obj.app, ...tagValues(["app"])]);
+  const emailId = identifier([
+    data.emailId, obj.emailId, data.original_email_id, obj.original_email_id,
+    ...(rawType === "email.received" ? [] : [data.email_id, obj.email_id]),
+  ]);
+  const exactId = identifier([data.opportunityId, data.opportunity_id, data.oppId, obj.opportunityId, obj.opportunity_id, obj.oppId]);
+  const tagId = identifier(tagValues(["opportunity_id", "opportunityId", "oppId"]));
+  if (app === false || emailId === false || exactId === false || tagId === false) return undefined;
+  if (exactId && tagId && tagId !== exactId && tagId !== workEmailTagValue(exactId)) return undefined;
+  const oppId = exactId ?? tagId;
   const isDeliveryOrFeedbackEvent =
     rawType === "email.bounced" ||
     rawType === "email.soft_bounced" ||
@@ -683,18 +597,22 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     rawType.includes("delivery_delayed") ||
     obj.bounced === true ||
     Boolean(bounceObj);
-  const emailCandidates = isDeliveryOrFeedbackEvent
-    ? [data.email, data.recipient, obj.email, obj.recipient, firstTo]
-    : [data.email, data.from, data.recipient, obj.email, obj.from, obj.recipient, firstTo];
-  const email = emailCandidates
-    .find((v): v is string => typeof v === "string" && v.includes("@"))
-    ?.trim()
-    .toLowerCase();
+  const inbound = ["email.replied", "email.received", "reply", "email.ooo", "ooo", "stop"].includes(rawType)
+    || (!rawType && !!text);
+  if (!isDeliveryOrFeedbackEvent && !inbound) return undefined;
+  const recipients = [data.to ?? obj.to, data.cc ?? obj.cc].flat().filter(value => value !== undefined);
+  const address = isDeliveryOrFeedbackEvent
+    ? data.email ?? data.recipient ?? obj.email ?? obj.recipient ?? (recipients.length === 1 ? recipients[0] : undefined)
+    : data.from ?? obj.from ?? data.email ?? obj.email;
+  const email = singleEmailMailbox(address);
+  if (address !== undefined && !email) return undefined;
   const messageId = [
-    data.email_id,
     data.messageId,
+    data.message_id,
     data.id,
     obj.messageId,
+    obj.message_id,
+    rawType === "email.received" ? data.email_id : undefined,
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
   const reason = [
     data.reason,
@@ -705,6 +623,8 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
 
   const meta = {
+    ...(app ? { app } : {}),
+    ...(emailId ? { emailId } : {}),
     ...(oppId ? { oppId } : {}),
     ...(email ? { email } : {}),
     ...(messageId ? { messageId } : {}),
@@ -735,7 +655,7 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     rawType === "bounced" ||
     obj.bounced === true;
   if (isHardBounce) {
-    if (!oppId && !email && !messageId) return undefined;
+    if (!oppId && !email && !emailId) return undefined;
     return { kind: "hard_bounce", ...meta };
   }
   if (
@@ -750,11 +670,11 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     rawType === "email.complained" ||
     rawType === "email.unsubscribed" ||
     rawType === "stop" ||
-    (text !== undefined && workEmailOptsOut(text))
+    (text && (isGlobalOptOutText(text) || clauseRefusalStops(text, value => WORK_STOP_RE.test(value))))
   ) {
     return { kind: "stop", ...meta };
   }
-  if (rawType === "email.replied" || rawType === "reply" || Boolean(text)) {
+  if (inbound) {
     return { kind: "reply", ...meta };
   }
   return undefined;

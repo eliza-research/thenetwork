@@ -13,7 +13,8 @@ import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import type { ReviewItem } from "../src/network.ts";
 import { Mini } from "./mini.ts";
-import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
+import { DEFAULT_MODEL, judgeLLM, LLMBudget, reviewJudgeRoute } from "../../core/src/llm.ts";
+import { holdEveryItem, modelReviewJudge } from "../../engine/src/reviewJudge.ts";
 
 test("a booked group that continues after a withdrawal records only its active participants", async () => {
   const planned = ["ana", "ben", "cy", "dee"];
@@ -71,6 +72,7 @@ test("a booked group that continues after a withdrawal records only its active p
   expect(rows()).toEqual([]);
 });
 
+const liveBudget = new LLMBudget({ maxCostMicro: 5000, maxRequests: 4 });
 const scenes = ["fresh consent", "expired delivery", "withdrawn identity", "deferred booking roster", "changed queued availability", "expired generic invite",
   "single offered slot", "group to pair opt-in", "open table seat cap", "open named venue", "quarantined named venue",
   "named venue closes after hydration"] as const;
@@ -79,6 +81,13 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
   // spec/bookedGroupReplacement.md, "An accepted withdrawal can start recovery after the old booking closes"
   // spec/bookedGroupReplacement.md, "A replacement uses a current reviewed alternate and a viable slot"
   // spec/bookedGroupReplacement.md, "The next plan needs fresh review and all three separate acceptances"
+  const live = process.env.NETWORK_LIVE_SIGNED_FRIENDS === "1"
+    && (scene === "single offered slot" || scene === "group to pair opt-in" || scene === "open table seat cap");
+  const route = reviewJudgeRoute(process.env, "adult");
+  if (live) expect(route).toMatchObject({ model: DEFAULT_MODEL, provider: "surplus", available: true });
+  const judge = live ? modelReviewJudge(judgeLLM({ budget: liveBudget, fallback: false,
+    onResponse: info => console.log(JSON.stringify({ scene, costMicro: info.costMicro, fallback: info.fallback })),
+  }), route.model, route.provider) : holdEveryItem.judge;
   const url = await migratedDb(`booked_group_${scene.replaceAll(/[^a-z]+/g, "_")}`);
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
@@ -103,7 +112,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     } });
     return { adapter, service: new NetworkService({
       url, clock, log: () => {}, photoStorage: null, adapter: () => adapter,
-      env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
+      env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: judge,
       networks: [{ id: networkId }], devMatching: [networkId],
       network: { plans: false, growth: false, maxNewPerDay: 0, plansConfig: { probeWindowHours: 6,
         ...(openTable ? { size: { min: 3, target: 3, max: 3 } } : {}) } },
@@ -125,6 +134,26 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
   const approve = (review: ReviewItem, revision = review.revision) => request(`${reviewPath}/${encodeURIComponent(review.oppId)}`, {
     method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision }),
   });
+  const pendingReview = async () => {
+    if (live) {
+      const pending = (await runtime().pg.load())?.opps.filter(item => item.stage === "review") ?? [];
+      expect(pending).toHaveLength(1);
+      const [item] = pending;
+      if (!item) throw new Error("Expected one pending review");
+      return { oppId: item.id, proposal: { participants: item.participants }, release: async () => {
+        const before = liveBudget.requests;
+        await service.reviewJudgeTick();
+        expect(liveBudget.requests).toBe(before + 1);
+        expect(liveBudget.unpricedResponses).toBe(0);
+        expect(await awaitingReview()).toEqual([]);
+        await runtime().deliver();
+      } };
+    }
+    await service.reviewJudgeTick();
+    const [item] = await awaitingReview();
+    if (!item) throw new Error("Expected a staff review");
+    return { ...item, release: async () => { expect((await approve(item)).status).toBe(200); } };
+  };
   const verify = async (memberId: string, check: "age" | "liveness", result: "pass" | "fail") => {
     const response = await request(`/apps/friends/members/${encodeURIComponent(memberId)}/verify`, {
       method: "POST", headers: { authorization: "Bearer group-safety", "content-type": "application/json" },
@@ -225,13 +254,11 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
         net["submitPlan"](table, now);
       } else net["submitPlan"](plan, now);
     });
-    await service.reviewJudgeTick();
-    const [original] = await awaitingReview();
-    if (!original) throw new Error("The original plan did not reach staff review");
+    const original = await pendingReview();
     if (!openTable) expect(original.proposal.participants).toEqual(invited);
     expect(await delivered(original.oppId, "plan_probe")).toEqual([]);
     if (scene === "changed queued availability" || scene === "expired generic invite") await adapter.queue.setLineSafety("review");
-    expect((await approve(original)).status).toBe(200);
+    await original.release();
     if (openTable) {
       // spec/friendsWeek.md, "A standby has no initial invitation and holds one bench place"
       const probes = await delivered(original.oppId, "plan_probe");
@@ -477,9 +504,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     }
     if (pivotCase) {
       // spec/planDecision.md, "A group plan never books two members directly"
-      await service.reviewJudgeTick();
-      const [pivot] = await awaitingReview();
-      if (!pivot) throw new Error("The new pair did not reach review");
+      const pivot = await pendingReview();
       expect(pivot.proposal.participants).toEqual([ari, blair]);
       expect(await booking(pivot.oppId)).toMatchObject({ stage: "review", pivotFromGroup: original.oppId });
       expect(await delivered(pivot.oppId, "probe")).toEqual([]);
@@ -487,7 +512,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
         const ack = turn(`pivot-cancellation-ack-${index}`, person.e164, "Thanks for the update.");
         expect((await post(TURN_PATH, ack.messageId, ack)).status).toBe(200);
       }
-      expect((await approve(pivot)).status).toBe(200);
+      await pivot.release();
       await runtime().deliver();
       const probes = await delivered(pivot.oppId, "probe");
       expect(probes.map(call => call.to).sort()).toEqual(people.slice(0, 2).map(person => person.e164));

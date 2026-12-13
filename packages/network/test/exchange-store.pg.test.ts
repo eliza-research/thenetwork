@@ -125,6 +125,17 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       expect(restoreClosed?.status).toBe(409);
       expect(await restoreClosed?.json()).toEqual({ ok: false, error: "not_removed_safety" });
 
+      const unpublished = await sql.begin(tx => createExchangeItem(tx as unknown as SQL, {
+        memberId: "mem_ex_a", memberAge: 28, qualityBand: "Q2Standard", draft: BASE_DRAFT, now, status: "draft",
+      }));
+      if (!unpublished.ok) throw new Error(unpublished.reason);
+      for (const [item, status] of [[unpublished.item, "draft"], [createdA.item, "closed"]] as const) {
+        expect((await postMod(item.id, "remove", "Safety hold"))?.status).toBe(200);
+        expect((await postMod(item.id, "remove", "Retry safety hold"))?.status).toBe(200);
+        const restored = await postMod(item.id, "restore", "Cleared after review");
+        expect(await restored?.json()).toMatchObject({ ok: true, item: { id: item.id, status } });
+      }
+
       // 4. Safety-remove item B, then restore while unexpired -> succeeds (200)
       const removeB = await postMod(createdB.item.id, "remove", "Safety review hold");
       expect(removeB?.status).toBe(200);

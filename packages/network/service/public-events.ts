@@ -15,7 +15,7 @@ interface ExternalCatalogRow {
 export async function lockPublicEventCatalog(tx: SQL): Promise<void> {
   await tx`select pg_advisory_xact_lock_shared(hashtext('thenetwork-public-events-nyc-parks'))`;
 }
-type PublicEvent = NetworkEvent & { soloAllAges?: boolean; soloMinimumAge?: number };
+type PublicEvent = NetworkEvent & { soloAllAges?: boolean };
 
 export async function readPublicEvents(sql: SQL, now: number, city?: string, eventId?: string, projection?: "solo"): Promise<PublicEvent[]> {
   const targetCity = city?.trim().toLowerCase() ?? "nyc";
@@ -36,8 +36,8 @@ export async function readPublicEvents(sql: SQL, now: number, city?: string, eve
         id: `${row.source}:${row.source_id}`, title: row.title, city: row.city, area: row.area, start, end, tags: row.tags,
         category: row.category,
         ...(projection === "solo" && typeof row.solo_all_ages === "boolean" ? { soloAllAges: row.solo_all_ages } : {}),
-        ...(projection === "solo" && typeof row.solo_minimum_age === "number" ? { soloMinimumAge: row.solo_minimum_age } : {}),
-        listing: { lat: row.latitude, lng: row.longitude, venue: row.venue, url: row.source_url },
+        listing: { lat: row.latitude, lng: row.longitude, venue: row.venue, url: row.source_url,
+          ...(row.solo_minimum_age ? { minimumAge: row.solo_minimum_age } : {}) },
       });
     }
   }

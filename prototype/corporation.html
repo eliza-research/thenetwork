@@ -89,7 +89,6 @@
     .corp-tab-code {
       font-family: var(--font-mono);
       font-size: 0.6875rem;
-      opacity: 0.72;
     }
 
     /* Unified Constitutional Status Bar */
@@ -416,10 +415,10 @@
       gap: 0.25rem;
       font-size: 0.74rem;
     }
-    .tui-tag-ok { color: var(--ok); }
-    .tui-tag-warn { color: var(--warn); }
-    .tui-tag-err { color: var(--destructive); }
-    .tui-tag-info { color: var(--info); }
+    .tui-tag-ok { color: color-mix(in oklch, var(--ok) 36%, var(--inverse-foreground)); }
+    .tui-tag-warn { color: color-mix(in oklch, var(--warn) 36%, var(--inverse-foreground)); }
+    .tui-tag-err { color: color-mix(in oklch, var(--destructive) 36%, var(--inverse-foreground)); }
+    .tui-tag-info { color: color-mix(in oklch, var(--info) 36%, var(--inverse-foreground)); }
 
     /* WebRTC Video Stage */
     .video-stage {
@@ -780,6 +779,9 @@
           assemblyDelegatePct: 0.9,
           assemblyBallotChoice: "third-places",
           assemblyVotesCount: 1428,
+          votedProposals: new Set(),
+          offeringActive: false,
+          cashDelta: 0,
           assemblyFeedback: null,
           // SEC Rule 152 with real 30-day cooldown
           offeringMode: "506b", // 506b | 506c | regcf | regaplus
@@ -817,8 +819,8 @@
           counterInput: "11200",
           chatInput: "",
           leakAlert: null,
-          pofWarning: null,
-          checks: { qrTally: true, photoHash: true, kAnonReceipt: false },
+          checks: { qrTally: true, photoHash: true, kAnonReceipt: false, disclosure: false },
+          amountError: null,
           thread: [
             { who: "agent", label: "NTWRK BD Agent", time: "09:40", text: "Hi Maya — we have a verified k-anonymous cohort of 32 NYC AI Builders (zero individual PII shared) interested in a Thursday evening salon at DevHouse Loft. All-ages public space confirmed." },
             { who: "peer", label: "Maya · DevHouse SoHo", time: "09:52", text: "Love the cohort fit. Can we sponsor espresso + projector space for $12,500 USD via Stripe Connect escrow, released once >=25 verified attendees check in via anonymous QR?" },
@@ -828,6 +830,7 @@
 
         // F67: Zero-Waste Demand Exchange
         exchange: {
+          responded: false,
           memberPersona: "adult", // adult | minor
           holdoutCohort: false, // 10% Permanent Organic Holdout toggle
           holdoutBucket: 42, // 0..9 = holdout, 10..99 = standard
@@ -836,7 +839,7 @@
           requestId: "bouldering",
           requests: {
             coffee: {
-              id: "coffee",
+              id: "coffee", merchantId: "roastlab",
               query: "Quiet specialty coffee table for 3 founders in SoHo around 3pm?",
               organicCandidate: "La Cabra Roastery · Organic Peer Pick",
               organicEu: 86,
@@ -845,7 +848,7 @@
               bidCpa: "$45 CPA (Bid-Blind Rejected)",
             },
             bouldering: {
-              id: "bouldering",
+              id: "bouldering", merchantId: "vital-bk",
               query: "Need an affordable bouldering intro pass + shoe rental in Williamsburg this weekend.",
               organicCandidate: "McCarren Outdoor Wall (No shoes / rain forecast)",
               organicEu: 61,
@@ -869,11 +872,7 @@
             { id: "roastlab", name: "RoastLab Workspace", satisfaction: 82, disputeRate: 4.4, status: "active" },
             { id: "metro-gym", name: "MetroFlex Flash Deals", satisfaction: 77, disputeRate: 7.2, status: "active" },
           ],
-          conciergeLog: [
-            { who: "peer", label: "Member (Adult 26 · Bucket #42)", time: "14:02", text: "Need an affordable bouldering intro pass + shoe rental in Williamsburg this weekend." },
-            { who: "system", label: "Stage 1 Firewall", time: "14:02", text: "Organic bid-blind top E[U] = 61 (< 78 threshold). Member outside 10% holdout (bucket 42) -> Stage 2 unlocked for verified adult." },
-            { who: "agent", label: "NTWRK Concierge", time: "14:02", text: "Vital Brooklyn has a Sponsored Intro Pack (30% off + free shoes, E[U]=84, 91% member satisfaction). Disclosed partner offer — want me to hold a slot?" },
-          ],
+          conciergeLog: [],
         },
 
         // F68: Fiat-First Distributed Compute & Contributor TUI
@@ -900,23 +899,22 @@
         // F69: Outcome-Verified Missions & 4-Tier D30 Anti-Sybil Vesting
         missions: {
           selectedId: "salon-qr",
-          vestingDay: 0, // 0, 7, 14, 30
+          activeProof: null,
           lifetimePaid: 140,
           lifetimeCap: 500,
           sybilBlockMsg: null,
           ftcBlockMsg: null,
           capBlockMsg: null,
           proofInput: "NTWRK-SALON-402-NYC",
-          submittedNonces: [],
           catalog: [
             { id: "salon-qr", title: "Verified Salon Attendance", city: "Manhattan", reward: 120, nonce: "NTWRK-SALON-402-NYC", evidence: "k-anon QR check-in tally (>=12 verified adults)", rule: "Outcome-only settlement via verified QR attendance check-in; zero photo-only drops", status: "Pending Proof" },
-            { id: "referral", title: "Verified Adult Referral", city: "NYC Metro", reward: 20, nonce: "NTWRK-REF-881-D14", evidence: "Referred adult completes verified IRL event + D14/D30 retention", rule: "Consumer referral capped at $20 lifetime; settled via Tremendous / Stripe Connect USD", status: "Active" },
-            { id: "venue", title: "Venue Onboarding", city: "Brooklyn", reward: 90, nonce: "NTWRK-VEN-719-BK", evidence: "Signed manager clickwrap + all-ages venue audit", rule: "Verified host/venue intake; W-9 collected at $500 YTD for 1099-NEC", status: "Active" },
-            { id: "creator", title: "Neutral Creator Walkthrough", city: "Remote", reward: 150, nonce: "NTWRK-VID-228-FTC", evidence: "Published #ad FTC Part 465 explainer + verified signups", rule: "Neutral factual walkthrough with #ad disclosure; never conditioned on positive sentiment", status: "Active" },
-            { id: "qa", title: "Reproducible QA Hunt", city: "Global", reward: 75, nonce: "NTWRK-QA-519-BUG", evidence: "Failing integration trace + verified fix", rule: "Reproduce real broken user flow with deterministic regression trace; paid in USD via Stripe Connect", status: "Active" },
+            { id: "referral", title: "Verified Adult Referral", city: "NYC Metro", reward: 20, nonce: "NTWRK-REF-881-D14", evidence: "Referred adult completes verified IRL event + D14/D30 retention", rule: "Consumer referral capped at $20 lifetime; settled via Tremendous / Stripe Connect USD", status: "Pending Proof" },
+            { id: "venue", title: "Venue Onboarding", city: "Brooklyn", reward: 90, nonce: "NTWRK-VEN-719-BK", evidence: "Signed manager clickwrap + all-ages venue audit", rule: "Verified host/venue intake; W-9 collected at $500 YTD for 1099-NEC", status: "Pending Proof" },
+            { id: "creator", title: "Neutral Creator Walkthrough", city: "Remote", reward: 150, nonce: "NTWRK-VID-228-FTC", evidence: "Published #ad FTC Part 465 explainer + verified signups", rule: "Neutral factual walkthrough with #ad disclosure; never conditioned on positive sentiment", status: "Pending Proof" },
+            { id: "qa", title: "Reproducible QA Hunt", city: "Global", reward: 75, nonce: "NTWRK-QA-519-BUG", evidence: "Failing integration trace + verified fix", rule: "Reproduce real broken user flow with deterministic regression trace; paid in USD via Stripe Connect", status: "Pending Proof" },
           ],
           proofChat: [
-            { who: "agent", label: "Mission Verifier Bot", time: "10:15", text: "Outcome-verified missions active (USD fiat via Stripe Connect / Tremendous). Tier 1 D0 payout = $0.00; vesting unlocks D7 (50%), D14 (75%), and Tier 4 D30 Sustained (100%)." },
+            { who: "agent", label: "Mission Verifier Bot", time: "10:15", text: "Outcome-verified missions active (USD fiat via Stripe Connect / Tremendous). Tier 1 D0 payout = $0.00. Verify one proof, then release once at D7, D14 or D30." },
           ],
           banditArms: [
             { arm: "Neighborhood Salon QR Hosts", spend: "$840 / $1,000", d30Cac: "$8.90", weight: "39%", paused: false },
@@ -1049,16 +1047,16 @@
       function readTabFromHash() {
         const params = P.parseHashParams();
         const candidate = params.tab || params.view || "";
-        if (TABS.some((t) => t.id === candidate)) {
-          state.tab = candidate;
-        }
+        state.tab = TABS.some((t) => t.id === candidate) ? candidate : "treasury";
       }
 
       function setTab(tabId) {
         if (!TABS.some((t) => t.id === tabId)) return;
+        if (state.tab === tabId) return;
         state.tab = tabId;
         try {
           window.location.hash = tabId;
+          return;
         } catch (_e) {
           // Opaque-origin safe fallback
         }
@@ -1086,7 +1084,7 @@
         if (actions) {
           const isDark = document.documentElement.classList.contains("dark");
           actions.innerHTML = `
-            <div class="segments" role="radiogroup" aria-label="Prototype State Mode" data-proto-id="corp-state-mode">
+            <div class="segments" role="group" aria-label="Prototype State Mode" data-proto-id="corp-state-mode">
               <button type="button" class="segment${state.uiMode === "live" ? " active" : ""}" data-uimode="live" data-proto-id="corp-mode-live">Live Demo</button>
               <button type="button" class="segment${state.uiMode === "empty" ? " active" : ""}" data-uimode="empty" data-proto-id="corp-mode-empty">Empty State</button>
               <button type="button" class="segment${state.uiMode === "error" ? " active" : ""}" data-uimode="error" data-proto-id="corp-mode-error">Error/Fault State</button>
@@ -1150,7 +1148,7 @@
               <span class="corp-pill ${ptOk ? "ok" : "destructive"}" data-proto-id="corp-const-purpose-trust">${P.statusMarkHtml(ptOk ? "ok" : "destructive", `Purpose Trust: ${ptCount}/4 Clauses`)}</span>
               <span class="corp-pill ok" data-proto-id="corp-const-parity">${P.statusMarkHtml("ok", `50/50 Parity: ${capPct}% / ${patPct}%`)}</span>
               <span class="corp-pill ok" data-proto-id="corp-const-fiat">Fiat Rails: USD Only</span>
-              <span class="corp-pill info" data-proto-id="corp-const-rule152">${P.statusMarkHtml("primary", `Rule 152: ${modeLabels[state.treasury.offeringMode]}`)}</span>
+              <span class="corp-pill info" data-proto-id="corp-const-rule152">${P.statusMarkHtml("primary", `Rule 152: ${modeLabels[state.treasury.offeringMode]}${state.treasury.offeringActive ? " active" : " closed"}`)}</span>
               <span class="corp-pill ok" data-proto-id="corp-const-solvency">Net/MAU: +$${P.escapeHtml(netPerMau)} (${P.escapeHtml(sc.label)})</span>
               <span class="corp-pill info" data-proto-id="corp-const-router">Inference: ${P.escapeHtml(routerMode)}</span>
             </div>
@@ -1216,13 +1214,9 @@
 
         const effectiveDelegate = Math.min(t.assemblyDelegatePct, 0.5);
         const delegateCapped = t.assemblyDelegatePct > 0.5;
+        const voted = t.votedProposals.has(t.assemblyBallotChoice);
         const assemblyEligible = t.assemblyMemberAge >= 18 && t.assemblyTenureDays >= 60 && t.assemblyIrlVerified;
 
-        const railLabels = {
-          StripeConnect: "Stripe Connect Express",
-          ACH: "ACH",
-          Tremendous: "Tremendous",
-        };
         const cooldownClear = t.rule152CooldownDays >= 30;
 
         return `
@@ -1233,9 +1227,9 @@
                 <h1 class="view-title">DE PBC Treasury &amp; 50/50 Ownership Ledger</h1>
                 <p class="view-sub">Delaware Public Benefit Corporation (C-Corp, zero K-1s), 4-Clause Perpetual Purpose Trust Golden Share veto, Postgres 50/50 Patron/Capital ledger synced with Carta, Digital Member Assembly, USD fiat payout rails, and SEC Rule 152 30-day cooldown enforcement.</p>
               </div>
-              <div class="segments" role="radiogroup" aria-label="Economic Scenario" data-proto-id="corp-treasury-scenarios">
+              <div class="segments" role="group" aria-label="Economic Scenario" data-proto-id="corp-treasury-scenarios">
                 ${["bear", "base", "bull"].map((k) => `
-                  <button type="button" class="segment${t.scenario === k ? " active" : ""}" aria-checked="${t.scenario === k}" data-scenario="${k}" data-proto-id="corp-treasury-scenario-${k}">
+                  <button type="button" class="segment${t.scenario === k ? " active" : ""}" data-scenario="${k}" data-proto-id="corp-treasury-scenario-${k}">
                     ${P.escapeHtml(SCENARIOS[k].label)} (${fmtInt(SCENARIOS[k].mau / 1000)}k MAU)
                   </button>
                 `).join("")}
@@ -1256,7 +1250,7 @@
                 <span class="kpi-label">Gross Margin &amp; Net Surplus</span>
               </div>
               <div class="kpi-card">
-                <div class="kpi-top"><span class="kpi-val">$${(sc.treasuryCash / 1000000).toFixed(2)}M</span><span class="kpi-delta tone-ok">${sc.runwayMonths >= 99 ? "Self-Sustaining" : sc.runwayMonths + " mo"}</span></div>
+                <div class="kpi-top"><span class="kpi-val">$${((sc.treasuryCash + t.cashDelta) / 1000000).toFixed(2)}M</span><span class="kpi-delta tone-ok">${sc.runwayMonths >= 99 ? "Self-Sustaining" : sc.runwayMonths + " mo"}</span></div>
                 <span class="kpi-label">DE PBC USD Reserve (Mercury / Stripe)</span>
               </div>
             </div>
@@ -1309,7 +1303,7 @@
                     </div>
                     <span class="corp-pill ok mono">${P.escapeHtml(capPct)}% / ${P.escapeHtml(patPct)}%</span>
                   </div>
-                  <div class="split-bar" aria-label="50/50 ownership split">
+                  <div class="split-bar" role="img" aria-label="50/50 ownership split">
                     <div class="split-seg split-seg-cap" style="width:${capPct}%">Capital Pool · ${P.escapeHtml(capPct)}% (${fmtInt(t.capitalUnits)})</div>
                     <div class="split-seg split-seg-patron" style="width:${patPct}%">Patron Trust · ${P.escapeHtml(patPct)}% (${fmtInt(t.patronUnits)})</div>
                   </div>
@@ -1329,12 +1323,12 @@
                       <div class="eyebrow">USD Fiat-First Payout Rails · corp.treasury_ledger</div>
                       <h2 class="section-title">DE PBC USD Fiat Settlement Ledger (1099-NEC / 1099-DIV)</h2>
                     </div>
-                    <span class="corp-pill ok">Active Rail: ${P.escapeHtml(railLabels[t.payoutRail])}</span>
+                    <span class="mono" data-proto-id="corp-cash-balance">${fmtMoney(sc.treasuryCash + t.cashDelta)}</span>
                   </div>
 
                   <div class="row-between">
                     <span class="field-label" style="margin:0">USD Payout Rail Selector:</span>
-                    <div class="segments" role="radiogroup" aria-label="USD Fiat Payout Rail" data-proto-id="corp-payout-rail-selector">
+                    <div class="segments" role="group" aria-label="USD Fiat Payout Rail" data-proto-id="corp-payout-rail-selector">
                       <button type="button" class="segment${t.payoutRail === "StripeConnect" ? " active" : ""}" data-rail="StripeConnect" data-proto-id="corp-rail-stripe">Stripe Connect Express</button>
                       <button type="button" class="segment${t.payoutRail === "ACH" ? " active" : ""}" data-rail="ACH" data-proto-id="corp-rail-ach">ACH</button>
                       <button type="button" class="segment${t.payoutRail === "Tremendous" ? " active" : ""}" data-rail="Tremendous" data-proto-id="corp-rail-tremendous">Tremendous</button>
@@ -1342,7 +1336,7 @@
                   </div>
 
                   <div class="row">
-                    <button type="button" class="btn btn-sm btn-primary" data-settle="sponsor" data-proto-id="corp-settle-sponsor">Settle Sponsor Escrow (+$12.5k)</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="corp-review-sponsor" data-proto-id="corp-settle-sponsor">Review Sponsor Escrow</button>
                     <button type="button" class="btn btn-sm btn-outline" data-settle="bounty" data-proto-id="corp-settle-bounty">Pay Verified Bounty (-$450 USD)</button>
                     <button type="button" class="btn btn-sm btn-outline" data-settle="rebate" data-proto-id="corp-settle-rebate">Patronage Rebate (-$1.2k USD)</button>
                     <button type="button" class="btn btn-sm ${ptIntact ? "btn-outline" : "btn-destructive"}" data-settle="dividend" data-proto-id="corp-settle-dividend">DE PBC Cash Dividend (-$2.5k · 1099-DIV)</button>
@@ -1364,7 +1358,7 @@
                     </div>
                   </details>
 
-                  <div style="overflow-x:auto;max-width:100%">
+                  <div class="table-wrap" style="overflow-x:auto;max-width:100%">
                     <table class="data-table">
                       <thead><tr><th>Tx ID</th><th>Time</th><th>USD Rail</th><th>Tax</th><th>Description</th><th>Amount</th><th>Status</th></tr></thead>
                       <tbody>
@@ -1462,8 +1456,8 @@
                       </button>
                     `).join("")}
                   </div>
-                  <button type="button" class="btn btn-sm ${assemblyEligible ? "btn-primary" : "btn-destructive"}" id="corp-asm-cast" data-proto-id="corp-asm-cast">
-                    Cast 1-Adult-1-Vote Ballot
+                  <button type="button" class="btn btn-sm ${assemblyEligible ? "btn-primary" : "btn-destructive"}" id="corp-asm-cast" data-proto-id="corp-asm-cast" ${voted ? "disabled" : ""}>
+                    ${voted ? "Vote recorded" : "Cast 1-Adult-1-Vote Ballot"}
                   </button>
                   ${t.assemblyFeedback ? `<div class="alert ${t.assemblyFeedback.ok ? "alert-ok" : "alert-destructive"}" data-proto-id="corp-asm-feedback">${P.escapeHtml(t.assemblyFeedback.text)}</div>` : ""}
                 </section>
@@ -1474,13 +1468,13 @@
                       <div class="eyebrow">SEC Rule 152 Offering Isolation · 30-Day Cooldown</div>
                       <h2 class="section-title">Offering Sequence Switcher (Incl. Reg A+)</h2>
                     </div>
-                    <span class="corp-pill ${cooldownClear ? "ok" : "warn"} mono" data-proto-id="corp-rule152-days">Cooldown: ${t.rule152CooldownDays} / 30d</span>
+                    <span class="corp-pill ${cooldownClear ? "ok" : "warn"} mono" data-proto-id="corp-rule152-days">${t.offeringActive ? "Active offering" : `Cooldown: ${t.rule152CooldownDays} / 30d`}</span>
                   </div>
                   <p class="field-desc" style="margin:0">Switching offering tracks before 30 days elapse is blocked by the state machine. Advance the cooldown clock to 30 days to transition cleanly.</p>
                   <div class="row">
-                    <button type="button" class="btn btn-sm btn-outline" id="corp-r152-plus10" data-proto-id="corp-r152-plus10">+10 Days</button>
-                    <button type="button" class="btn btn-sm btn-primary" id="corp-r152-clear30" data-proto-id="corp-r152-clear30">Advance to Day 30 (Clear)</button>
-                    <button type="button" class="btn btn-sm btn-ghost" id="corp-r152-reset" data-proto-id="corp-r152-reset">Reset (Day 0)</button>
+                    <button type="button" class="btn btn-sm btn-outline" id="corp-r152-plus10" data-proto-id="corp-r152-plus10" ${t.offeringActive || cooldownClear ? "disabled" : ""}>+10 Days</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="corp-r152-clear30" data-proto-id="corp-r152-clear30" ${t.offeringActive || cooldownClear ? "disabled" : ""}>Advance to Day 30 (Clear)</button>
+                    <button type="button" class="btn btn-sm btn-ghost" id="corp-r152-reset" data-proto-id="corp-r152-reset" ${t.offeringActive ? "" : "disabled"}>Close Offering</button>
                   </div>
                   <div class="stack-sm">
                     ${[
@@ -1489,10 +1483,10 @@
                       { id: "regcf", title: "Reg CF Portal (Wefunder / Republic)", desc: "FINRA-registered portal for up to $5M community & member equity." },
                       { id: "regaplus", title: "Reg A+ Tier 2 (Up to $75M)", desc: "SEC-qualified public member & patron DE PBC equity offering." },
                     ].map((m) => `
-                      <button type="button" class="pick-card${t.offeringMode === m.id ? " active" : ""}" data-offering="${m.id}" data-proto-id="corp-offering-${m.id}">
+                      <button type="button" class="pick-card${t.offeringActive && t.offeringMode === m.id ? " active" : ""}" data-offering="${m.id}" data-proto-id="corp-offering-${m.id}">
                         <div class="row-between">
                           <strong>${P.escapeHtml(m.title)}</strong>
-                          ${t.offeringMode === m.id ? P.statusMarkHtml("ok", "Active Window") : cooldownClear ? '<span class="muted">Eligible</span>' : '<span class="muted">Locked (&lt;30d)</span>'}
+                          ${t.offeringActive ? (t.offeringMode === m.id ? P.statusMarkHtml("ok", "Active Window") : "Locked") : cooldownClear ? '<span class="muted">Eligible</span>' : '<span class="muted">Locked (&lt;30d)</span>'}
                         </div>
                         <span class="field-desc">${P.escapeHtml(m.desc)}</span>
                       </button>
@@ -1518,7 +1512,8 @@
         const selected = s.cohorts.find((c) => c.id === s.selectedCohortId) || s.cohorts[0];
         const simPassesK = s.simK >= 25;
         const venueOk = sponsorVenueCompliant(s.hasMinorAttendees, s.venueTier, s.sponsorCategory);
-        const allChecksPassed = s.checks.qrTally && s.checks.photoHash && s.checks.kAnonReceipt;
+        const funded = s.dealStage === "escrow" || s.dealStage === "verified";
+        const negotiating = s.dealStage === "proposed";
         const canProceed = simPassesK && venueOk;
 
         return `
@@ -1663,17 +1658,17 @@
                     }).join("")}
                   </div>
                   <div class="row">
-                    <label class="corp-pill"><input type="checkbox" data-pof="qrTally" ${s.checks.qrTally ? "checked" : ""} /> Anonymous QR Tally (&ge;25)</label>
-                    <label class="corp-pill"><input type="checkbox" data-pof="photoHash" ${s.checks.photoHash ? "checked" : ""} /> Venue Photo Hash</label>
-                    <label class="corp-pill"><input type="checkbox" data-pof="kAnonReceipt" ${s.checks.kAnonReceipt ? "checked" : ""} /> K-Anon Attendance Receipt</label>
+                    <label class="corp-pill"><input type="checkbox" data-pof="qrTally" ${funded ? "" : "disabled"} ${s.checks.qrTally ? "checked" : ""} /> Anonymous QR Tally (&ge;25)</label>
+                    <label class="corp-pill"><input type="checkbox" data-pof="photoHash" ${funded ? "" : "disabled"} ${s.checks.photoHash ? "checked" : ""} /> Venue Photo Hash</label>
+                    <label class="corp-pill"><input type="checkbox" data-pof="kAnonReceipt" ${funded ? "" : "disabled"} ${s.checks.kAnonReceipt ? "checked" : ""} /> K-Anon Attendance Receipt</label>
+                    <label class="corp-pill"><input type="checkbox" data-pof="disclosure" ${funded ? "" : "disabled"} ${s.checks.disclosure ? "checked" : ""} /> Sponsor disclosure confirmed</label>
                   </div>
-                  ${s.pofWarning ? `<div class="alert alert-warn" data-proto-id="corp-spon-pof-warn">${P.escapeHtml(s.pofWarning)}</div>` : ""}
                   ${s.dealStage === "settled" ? `<div class="alert alert-ok" data-proto-id="corp-spon-settled-alert">Settled exact negotiated amount: <strong>${fmtMoney(s.settledAmount)}</strong> via Stripe Connect USD (initial proposal was ${fmtMoney(s.initialEscrow)}).</div>` : ""}
                   <div class="row">
-                    <button type="button" class="btn btn-sm btn-primary" id="corp-spon-verify-btn" data-proto-id="corp-spon-verify" ${(!canProceed || s.counterPending) ? "disabled" : ""}>
-                      ${allChecksPassed ? `Release Negotiated Escrow (${fmtMoney(s.escrowFunded)})` : "Verify Proof-of-Fulfillment (Check All 3)"}
+                    <button type="button" class="btn btn-sm btn-primary" id="corp-spon-verify-btn" data-proto-id="corp-spon-verify" ${canProceed && s.dealStage === "verified" ? "" : "disabled"}>
+                      ${s.dealStage === "settled" ? "Escrow released" : `Release Negotiated Escrow (${fmtMoney(s.escrowFunded)})`}
                     </button>
-                    <button type="button" class="btn btn-sm btn-outline" id="corp-spon-reset-escrow" data-proto-id="corp-spon-reset">Reset Escrow Demo</button>
+                    <button type="button" class="btn btn-sm btn-outline" id="corp-spon-reset-escrow" data-proto-id="corp-spon-reset">New Proposal</button>
                   </div>
                 </section>
               </div>
@@ -1696,14 +1691,15 @@
                 </div>
                 ${s.leakAlert ? `<div class="alert alert-destructive" data-proto-id="corp-spon-leak-alert">${P.escapeHtml(s.leakAlert)}</div>` : ""}
                 <div class="row">
-                  <button type="button" class="btn btn-sm btn-outline" id="corp-spon-send-proposal" data-proto-id="corp-spon-send-proposal" ${!canProceed ? "disabled" : ""}>Send Proposal</button>
-                  <input type="text" class="input" style="width:6.5rem;height:2rem" id="corp-spon-counter-val" value="${P.escapeHtml(s.counterInput)}" aria-label="Counter-offer amount" />
-                  <button type="button" class="btn btn-sm btn-outline" id="corp-spon-counter-btn" data-proto-id="corp-spon-counter" ${!canProceed ? "disabled" : ""}>Propose Counter-Offer</button>
-                  <button type="button" class="btn btn-sm btn-primary" id="corp-spon-approve" data-proto-id="corp-spon-approve" ${!canProceed ? "disabled" : ""}>Sponsor Accepts &amp; Funds Escrow</button>
+                  <button type="button" class="btn btn-sm btn-outline" id="corp-spon-send-proposal" data-proto-id="corp-spon-send-proposal" ${s.dealStage !== "draft" || !canProceed ? "disabled" : ""}>Send Proposal</button>
+                  <input type="text" class="input" style="width:6.5rem;height:2rem" id="corp-spon-counter-val" ${negotiating ? "" : "disabled"} inputmode="decimal" value="${P.escapeHtml(s.counterInput)}" aria-label="Counter-offer amount" />
+                  <button type="button" class="btn btn-sm btn-outline" id="corp-spon-counter-btn" data-proto-id="corp-spon-counter" ${!negotiating || !canProceed ? "disabled" : ""}>Propose Counter-Offer</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="corp-spon-approve" data-proto-id="corp-spon-approve" ${!negotiating || !canProceed ? "disabled" : ""}>Sponsor Accepts &amp; Funds Escrow</button>
                 </div>
+                ${s.amountError ? `<div class="alert alert-destructive" data-proto-id="corp-spon-amount-error">${s.amountError}</div>` : ""}
                 <form class="row" id="corp-spon-chat-form" data-proto-id="corp-spon-chat-form">
-                  <input type="text" class="input" style="flex:1;min-width:12rem" id="corp-spon-chat-input" placeholder="Draft agent reply (try typing an email or phone to test LeakGuard)..." value="${P.escapeHtml(s.chatInput)}" />
-                  <button type="submit" class="btn btn-sm btn-secondary">Send</button>
+                  <input type="text" class="input" style="flex:1;min-width:12rem" id="corp-spon-chat-input" aria-label="Draft sponsor reply" ${!canProceed ? "disabled" : ""} placeholder="Draft agent reply (try typing an email or phone to test LeakGuard)..." value="${P.escapeHtml(s.chatInput)}" />
+                  <button type="submit" class="btn btn-sm btn-secondary" ${!canProceed ? "disabled" : ""}>Send</button>
                 </form>
               </section>
             </div>
@@ -1714,13 +1710,36 @@
       /* =====================================================================
          VIEW 3: F67 — ZERO-WASTE DEMAND EXCHANGE (#exchange)
          ===================================================================== */
-      function renderExchange() {
-        const ex = state.exchange;
+      function merchantQuarantined(merchant) {
+        return merchant.satisfaction < 75 || merchant.disputeRate > 8;
+      }
+
+      function exchangeDecision(ex) {
         const req = ex.requests[ex.requestId];
+        const merchant = ex.merchants.find((item) => item.id === req.merchantId);
         const isMinor = ex.memberPersona === "minor";
         const isHoldout = !isMinor && ex.holdoutCohort;
         const stage1Satisfied = req.organicEu >= 78;
-        const stage2Allowed = !isMinor && !isHoldout && !stage1Satisfied;
+        const eligiblePartner = req.commercialEu >= 78 && !merchantQuarantined(merchant);
+        const stage2Allowed = !isMinor && !isHoldout && !stage1Satisfied && eligiblePartner;
+        return { req, merchant, isMinor, isHoldout, stage1Satisfied, eligiblePartner, stage2Allowed };
+      }
+
+      function showRecommendation() {
+        const ex = state.exchange;
+        const { req, isMinor, isHoldout, stage1Satisfied, eligiblePartner, stage2Allowed } = exchangeDecision(ex);
+        ex.responded = false;
+        if (isHoldout && !stage1Satisfied && eligiblePartner) ex.holdoutSkippedCount += 1;
+        ex.conciergeLog = [
+          { who: "peer", label: isMinor ? "Minor" : `Adult · Bucket #${ex.holdoutBucket}`, time: "Now", text: req.query },
+          { who: "agent", label: "NTWRK Concierge", time: "Now", text: stage2Allowed ? req.commercialOffer : req.organicCandidate },
+        ];
+      }
+
+      function renderExchange() {
+        const ex = state.exchange;
+        const { req, isMinor, isHoldout, stage1Satisfied, stage2Allowed } = exchangeDecision(ex);
+        const feedbackDisabled = stage2Allowed && !ex.responded ? "" : "disabled";
 
         const svgW = 360, svgH = 190, padL = 34, padR = 14, padT = 14, padB = 26;
         const plotW = svgW - padL - padR;
@@ -1789,9 +1808,9 @@
                     </div>
                     <div class="stage-node ${isMinor ? "blocked" : isHoldout ? "blocked" : stage2Allowed ? "done" : ""}">
                       <div class="eyebrow">Stage 2 · Commercial Fill</div>
-                      <strong>${isMinor ? "HARD BLOCKED (MINOR)" : isHoldout ? "BLOCKED (10% HOLDOUT)" : stage1Satisfied ? "BYPASSED (0 COMMERCIAL)" : P.escapeHtml(req.commercialOffer)}</strong>
+                      <strong>${isMinor ? "HARD BLOCKED (MINOR)" : isHoldout ? "BLOCKED (10% HOLDOUT)" : stage1Satisfied ? "BYPASSED (0 COMMERCIAL)" : stage2Allowed ? P.escapeHtml(req.commercialOffer) : "Merchant quarantined"}</strong>
                       <div class="mono">${isMinor ? "teen_lane_contact = 0" : isHoldout ? "holdoutDeliveries = 0" : stage1Satisfied ? `Zero-waste (${req.bidCpa})` : `E[U]=${req.commercialEu} · ${P.escapeHtml(req.bidCpa)}`}</div>
-                      <div>${isMinor ? P.statusMarkHtml("destructive", "Excluded 100%") : isHoldout ? P.statusMarkHtml("ok", "0 Holdout Fills") : stage1Satisfied ? P.statusMarkHtml("ok", "Bypassed") : P.statusMarkHtml("ok", "Disclosed Partner Served")}</div>
+                      <div>${isMinor ? P.statusMarkHtml("destructive", "Excluded 100%") : isHoldout ? P.statusMarkHtml("ok", "0 Holdout Fills") : stage1Satisfied ? P.statusMarkHtml("ok", "Bypassed") : stage2Allowed ? P.statusMarkHtml("ok", "Disclosed Partner Served") : P.statusMarkHtml("destructive", "Blocked")}</div>
                     </div>
                   </div>
                 </section>
@@ -1827,7 +1846,7 @@
                   <h2 class="section-title">Merchant Satisfaction (&lt;75%) &amp; Dispute (&gt;8%) Gate</h2>
                   <div class="stack-sm">
                     ${ex.merchants.map((m) => {
-                      const quarantined = m.satisfaction < 75 || m.disputeRate > 8;
+                      const quarantined = merchantQuarantined(m);
                       return `
                         <div class="pick-card${quarantined ? " rejected" : ""}" style="cursor:default" data-proto-id="corp-merchant-${m.id}">
                           <div class="row-between">
@@ -1866,9 +1885,9 @@
                   `).join("")}
                 </div>
                 <div class="row">
-                  <button type="button" class="btn btn-sm btn-primary" id="corp-ex-accept" data-proto-id="corp-ex-accept">Accept Recommendation</button>
-                  <button type="button" class="btn btn-sm btn-outline" id="corp-ex-decline" data-proto-id="corp-ex-decline">Decline / Not Relevant</button>
-                  <button type="button" class="btn btn-sm btn-destructive" id="corp-ex-dispute" data-proto-id="corp-ex-dispute">Report Misleading Offer</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="corp-ex-accept" data-proto-id="corp-ex-accept" ${feedbackDisabled}>Accept Recommendation</button>
+                  <button type="button" class="btn btn-sm btn-outline" id="corp-ex-decline" data-proto-id="corp-ex-decline" ${feedbackDisabled}>Decline / Not Relevant</button>
+                  <button type="button" class="btn btn-sm btn-destructive" id="corp-ex-dispute" data-proto-id="corp-ex-dispute" ${feedbackDisabled}>Report Misleading Offer</button>
                 </div>
               </section>
             </div>
@@ -1904,7 +1923,7 @@
                   <span class="tui-tag-ok">NON-PII / NON-MINOR / SINGLE-PAY LOCK: ON</span>
                 </div>
                 <div class="tui-body">
-                  <div class="stack-sm" role="listbox" aria-label="Compliant compute work batches">
+                  <div class="stack-sm" role="group" aria-label="Compliant compute work batches">
                     ${c.batches.map((b, i) => `
                       <button type="button" class="tui-row${i === c.selectedIndex ? " selected" : ""}" data-batch-idx="${i}" data-proto-id="corp-compute-batch-${b.id}">
                         <span>${i === c.selectedIndex ? ">" : " "}</span>
@@ -1920,7 +1939,7 @@
 
                   <div class="row-between" style="padding-top:0.25rem;border-top:1px solid color-mix(in oklch, var(--inverse-foreground) 16%, transparent)">
                     <span>Selected: <strong>${P.escapeHtml(selected.id)}</strong> · pii=${P.escapeHtml(selected.pii)} · minor=${P.escapeHtml(selected.minorData)} · paid=${selected.paid ? "TRUE" : "FALSE"}</span>
-                    <button type="button" class="btn btn-sm ${selected.paid ? "btn-destructive" : "btn-primary"}" id="corp-compute-run" data-proto-id="corp-compute-run">
+                    <button type="button" class="btn btn-sm ${selected.paid ? "btn-destructive" : "btn-primary"}" id="corp-compute-run" data-proto-id="corp-compute-run" ${selected.status === "REJECTED" ? "disabled" : ""}>
                       ${selected.paid ? "Re-Run Paid Job (Tests Double-Pay Block)" : "Run & Verify TOPLOC (Enter)"}
                     </button>
                   </div>
@@ -1967,7 +1986,7 @@
                     <button type="button" class="btn btn-sm btn-outline" id="corp-compute-pii-test" data-proto-id="corp-compute-pii-btn">
                       Test Inject Raw PII / Minor Batch
                     </button>
-                    <button type="button" class="btn btn-sm btn-destructive" id="corp-compute-toploc-bad" data-proto-id="corp-compute-toploc-bad">
+                    <button type="button" class="btn btn-sm btn-destructive" id="corp-compute-toploc-bad" data-proto-id="corp-compute-toploc-bad" ${selected.status === "READY" ? "" : "disabled"}>
                       Test Forged TOPLOC Proof
                     </button>
                   </div>
@@ -1996,9 +2015,10 @@
       function renderMissions() {
         const m = state.missions;
         const selected = m.catalog.find((x) => x.id === m.selectedId) || m.catalog[0];
-        // Tier 1 D0=0%, Tier 2 D7=50%, Tier 3 D14=75%, Tier 4 D30 Sustained=100%
-        const unlockedPct = m.vestingDay >= 30 ? 100 : m.vestingDay >= 14 ? 75 : m.vestingDay >= 7 ? 50 : 0;
-        const unlockedAmt = (selected.reward * unlockedPct) / 100;
+        const active = m.activeProof?.id === selected.id;
+        const day = active ? m.activeProof.day : 0;
+        const unlockedAmt = day >= 7 ? selected.reward : 0;
+        const canSubmit = !m.activeProof && selected.status === "Pending Proof";
         const remainingCap = Math.max(0, m.lifetimeCap - m.lifetimePaid);
 
         return `
@@ -2007,7 +2027,7 @@
               <div>
                 <div class="eyebrow">Story F69 · Verified Outcome Missions, 4-Tier D30 Vesting &amp; FTC Compliance</div>
                 <h1 class="view-title">Verified Growth Missions &amp; Anti-Sybil Vesting</h1>
-                <p class="view-sub">Outcome-verified QR attendance, retained adult referrals, venue onboarding, and reproducible QA missions (photo-only flyer drops removed). 4-tier anti-Sybil vesting (<span class="mono">D0=$0 &rarr; D7=50% &rarr; D14=75% &rarr; Tier 4 D30=100%</span>), VoIP rejection, FTC Part 465 guard, and USD fiat payouts via Stripe Connect / Tremendous.</p>
+                <p class="view-sub">Outcome-verified QR attendance, retained adult referrals, venue onboarding, and reproducible QA missions (photo-only flyer drops removed). 4-tier anti-Sybil vesting (<span class="mono">D0=$0 &rarr; one release at D7, D14 or D30</span>), VoIP rejection, FTC Part 465 guard, and USD fiat payouts via Stripe Connect / Tremendous.</p>
               </div>
               <div class="row">
                 <span class="corp-pill ok mono" data-proto-id="corp-missions-cap">Lifetime Cap: ${fmtMoney(m.lifetimePaid)} / ${fmtMoney(m.lifetimeCap)}</span>
@@ -2022,7 +2042,7 @@
                   <h2 class="section-title">Select Active Growth Mission</h2>
                   <div class="grid-3">
                     ${m.catalog.map((item) => `
-                      <button type="button" class="pick-card${item.id === selected.id ? " active" : ""}" data-mission="${item.id}" data-proto-id="corp-mission-${item.id}">
+                      <button type="button" class="pick-card${item.id === selected.id ? " active" : ""}" data-mission="${item.id}" ${m.activeProof && item.id !== m.activeProof.id ? "disabled" : ""} data-proto-id="corp-mission-${item.id}">
                         <div class="row-between">
                           <strong>${P.escapeHtml(item.title)}</strong>
                           <span class="mono">${fmtMoney(item.reward)}</span>
@@ -2041,25 +2061,19 @@
                   <div class="row-between">
                     <div>
                       <div class="eyebrow">4-Tier Anti-Sybil Retention Vesting (spec/corpMissions.md)</div>
-                      <h2 class="section-title">Day D${m.vestingDay} · Vested USD: ${fmtMoney(unlockedAmt)} / ${fmtMoney(selected.reward)} (${unlockedPct}%)</h2>
+                      <h2 class="section-title">${P.escapeHtml(selected.title)} · ${active ? `D${day}` : P.escapeHtml(selected.status)}</h2>
                     </div>
                     <div class="row">
-                      <button type="button" class="btn btn-sm ${m.vestingDay === 0 ? "btn-primary" : "btn-outline"}" data-vday="0" data-proto-id="corp-vest-d0">D0 ($0)</button>
-                      <button type="button" class="btn btn-sm ${m.vestingDay === 7 ? "btn-primary" : "btn-outline"}" data-vday="7" data-proto-id="corp-vest-d7">D7 (50%)</button>
-                      <button type="button" class="btn btn-sm ${m.vestingDay === 14 ? "btn-primary" : "btn-outline"}" data-vday="14" data-proto-id="corp-vest-d14">D14 (75%)</button>
-                      <button type="button" class="btn btn-sm ${m.vestingDay === 30 ? "btn-primary" : "btn-outline"}" data-vday="30" data-proto-id="corp-vest-d30">D30 (100%)</button>
+                      ${[0, 7, 14, 30].map((d) => `
+                        <button type="button" class="btn btn-sm ${active && d === day ? "btn-primary" : "btn-outline"}" data-vday="${d}" data-proto-id="corp-vest-d${d}" ${!active || d <= day ? "disabled" : ""}>D${d}</button>
+                      `).join("")}
                     </div>
                   </div>
-                  <div class="stage-strip">
-                    <div class="stage-node ${m.vestingDay >= 0 ? "done" : ""}"><strong>Tier 1 · D0</strong><span class="mono">$0.00 (Zero instant cash)</span></div>
-                    <div class="stage-node ${m.vestingDay >= 7 ? "done" : m.vestingDay === 0 ? "active" : ""}"><strong>Tier 2 · D7 Verified</strong><span class="mono">50% (${fmtMoney(selected.reward * 0.5)})</span></div>
-                    <div class="stage-node ${m.vestingDay >= 14 ? "done" : ""}"><strong>Tier 3 · D14 Retained</strong><span class="mono">75% (${fmtMoney(selected.reward * 0.75)})</span></div>
-                    <div class="stage-node ${m.vestingDay >= 30 ? "done" : ""}"><strong>Tier 4 · D30 Sustained</strong><span class="mono">100% (${fmtMoney(selected.reward)})</span></div>
-                  </div>
                   <div class="row">
-                    <button type="button" class="btn btn-sm btn-primary" id="corp-mission-release-usd" data-proto-id="corp-mission-release-usd">
-                      Release Vested USD via Stripe Connect / Tremendous (${fmtMoney(unlockedAmt)})
+                    <button type="button" class="btn btn-sm btn-primary" id="corp-mission-release-usd" data-proto-id="corp-mission-release-usd" ${unlockedAmt > 0 ? "" : "disabled"}>
+                      Release Vested USD (${fmtMoney(unlockedAmt)})
                     </button>
+                    <button type="button" class="btn btn-sm btn-destructive" id="corp-mission-revoke" data-proto-id="corp-mission-revoke" ${active ? "" : "disabled"}>Revoke proof</button>
                     <span class="field-desc" style="margin:0">Remaining lifetime room: <span class="mono">${fmtMoney(remainingCap)}</span> (W-9 / 1099-NEC tracked)</span>
                   </div>
                   ${m.capBlockMsg ? `<div class="alert alert-destructive" data-proto-id="corp-mission-cap-alert">${P.escapeHtml(m.capBlockMsg)}</div>` : ""}
@@ -2068,7 +2082,7 @@
                 <section class="card stack" data-proto-id="corp-missions-bandit">
                   <div class="eyebrow">Thompson-Sampling Capital Allocation (USD Budget)</div>
                   <h2 class="section-title">Bandit Outcome-Verified Spend Monitor</h2>
-                  <div style="overflow-x:auto;max-width:100%">
+                  <div class="table-wrap" style="overflow-x:auto;max-width:100%">
                     <table class="data-table">
                       <thead><tr><th>Outcome Arm</th><th>USD Budget Used</th><th>D30 Verified CAC</th><th>Weight</th><th>Control</th></tr></thead>
                       <tbody>
@@ -2100,8 +2114,8 @@
                     `).join("")}
                   </div>
                   <form class="row" id="corp-mission-proof-form" data-proto-id="corp-mission-proof-form">
-                    <input type="text" class="input" style="flex:1;min-width:10rem" id="corp-mission-proof-input" value="${P.escapeHtml(m.proofInput)}" placeholder="Enter serialized QR / outcome nonce..." aria-label="Mission outcome nonce" />
-                    <button type="submit" class="btn btn-sm btn-primary" id="corp-mission-submit-qr" data-proto-id="corp-mission-submit-qr">Submit Outcome Proof</button>
+                    <input type="text" class="input" style="flex:1;min-width:10rem" id="corp-mission-proof-input" ${canSubmit ? "" : "disabled"} value="${P.escapeHtml(m.proofInput)}" placeholder="Enter serialized QR / outcome nonce..." aria-label="Mission outcome nonce" />
+                    <button type="submit" class="btn btn-sm btn-primary" id="corp-mission-submit-qr" data-proto-id="corp-mission-submit-qr" ${canSubmit ? "" : "disabled"}>Submit Outcome Proof</button>
                   </form>
                   <div class="row">
                     <button type="button" class="btn btn-sm btn-destructive" id="corp-mission-sybil-test" data-proto-id="corp-mission-sybil-test">Test VoIP / Sybil Rejection</button>
@@ -2190,8 +2204,8 @@
                                 : "LiveKit WebRTC audio/video and Recall.ai transcription are strictly held pre-buffer. Call refuses to connect or record until both parties accept."}
                         </p>
                         <div class="row">
-                          <button type="button" class="btn btn-md" style="background:var(--ok);color:var(--inverse-foreground);border:1px solid var(--ok)" id="corp-video-accept" data-proto-id="corp-video-accept-consent" ${(!canConnect506c || v.suppressed) ? "disabled" : ""}>Accept Disclosure &amp; Join Call</button>
-                          <button type="button" class="btn btn-md btn-destructive" id="corp-video-decline" data-proto-id="corp-video-decline-consent">Decline (End Session)</button>
+                          <button type="button" class="btn btn-md" style="background:var(--ok);color:var(--inverse-foreground);border:1px solid var(--ok)" id="corp-video-accept" data-proto-id="corp-video-accept-consent" ${(!canConnect506c || v.suppressed || v.consentState !== "pending") ? "disabled" : ""}>Accept Disclosure &amp; Join Call</button>
+                          <button type="button" class="btn btn-md btn-destructive" id="corp-video-decline" data-proto-id="corp-video-decline-consent" ${v.suppressed || v.consentState !== "pending" ? "disabled" : ""}>Decline (End Session)</button>
                         </div>
                       </div>
                     ` : ""}
@@ -2225,7 +2239,7 @@
 
                     <div class="row" style="gap:0.75rem">
                       <span class="mono" style="font-size:0.78rem">Aria · ${v.mode === "sponsor" ? "B2B / Sponsor Demo Agent" : "Accredited 506(c) Demo Agent"} ${v.muted ? "(MUTED)" : ""}</span>
-                      <div class="waveform${v.speaking && connected && !v.muted ? " speaking" : ""}" aria-label="Speaking audio waveform">
+                      <div class="waveform${v.speaking && connected && !v.muted ? " speaking" : ""}" aria-hidden="true">
                         <span class="wave-bar" style="height:6px"></span>
                         <span class="wave-bar" style="height:12px"></span>
                         <span class="wave-bar" style="height:18px"></span>
@@ -2305,7 +2319,7 @@
                   <button type="button" class="btn btn-sm btn-outline" data-vask="Can Aria run our Reg D 506(b) VC pitch?" ${!connected ? "disabled" : ""}>Ask: 506(b) VC Pitch?</button>
                 </div>
                 <form class="row" id="corp-video-chat-form">
-                  <input type="text" class="input" style="flex:1;min-width:10rem" id="corp-video-input" placeholder="Ask Aria a prospect or 506(c) demo question..." value="${P.escapeHtml(v.prospectInput)}" ${!connected ? "disabled" : ""} />
+                  <input type="text" class="input" style="flex:1;min-width:10rem" id="corp-video-input" aria-label="Demo question for Aria" placeholder="Ask Aria a prospect or 506(c) demo question..." value="${P.escapeHtml(v.prospectInput)}" ${!connected ? "disabled" : ""} />
                   <button type="submit" class="btn btn-sm btn-primary" ${!connected ? "disabled" : ""}>Speak</button>
                 </form>
               </section>
@@ -2323,7 +2337,7 @@
         const fileObj = ev.files.find((f) => f.path === ev.selectedFile) || ev.files[0];
         const tier2Blocked = fileObj.tier2Protected;
         const gatesPassed = ev.gatesStatus === "passed";
-        const canCanary = gatesPassed && (!tier2Blocked || ev.humanSignedOff);
+        const canCanary = ev.canaryStep < 4 && gatesPassed && (!tier2Blocked || ev.humanSignedOff);
         const canaryLabels = ["Idle", "1% Canary", "10% Canary", "50% Canary", "100% Live"];
 
         return `
@@ -2373,7 +2387,7 @@
                   `).join("")}
                 </div>
                 <form class="row" id="corp-evo-qa-form">
-                  <input type="text" class="input" style="flex:1;min-width:10rem" id="corp-evo-qa-input" placeholder="Send QA feedback as recruited adult member..." value="${P.escapeHtml(ev.qaChatInput)}" />
+                  <input type="text" class="input" style="flex:1;min-width:10rem" id="corp-evo-qa-input" aria-label="Member feedback" placeholder="Send QA feedback as recruited adult member..." value="${P.escapeHtml(ev.qaChatInput)}" />
                   <button type="submit" class="btn btn-sm btn-secondary">Post QA Note</button>
                 </form>
               </section>
@@ -2481,6 +2495,7 @@
         const f = state.flywheel;
         const projectedTotalEps = Number((f.cumulativeEpsilon + f.batchEpsilon).toFixed(2));
         const epsBlocked = projectedTotalEps > 2.0;
+        const hasRecords = f.spans.some((sp) => f.keys[sp.keyId]?.active);
         // Strictly greater than 60,000 MAU (spec/corpModelFlywheel.md: mauCount > 60000)
         const selfHosted = f.mau > 60000;
         const apiMonthlyCost = Math.round(f.mau * 0.52);
@@ -2541,7 +2556,7 @@
                     `).join("")}
                   </div>
 
-                  <div style="overflow-x:auto;max-width:100%">
+                  <div class="table-wrap" style="overflow-x:auto;max-width:100%">
                     <table class="data-table">
                       <thead><tr><th>Span ID</th><th>Domain</th><th>Key ID</th><th>Age Band</th><th>Payload</th><th>State</th></tr></thead>
                       <tbody>
@@ -2616,10 +2631,9 @@
                     <input id="corp-fw-eps" class="range-input" type="range" min="0.2" max="2.2" step="0.1" value="${f.batchEpsilon}" data-proto-id="corp-fw-eps-slider" />
                   </div>
                   <div class="row">
-                    <button type="button" class="btn btn-sm ${epsBlocked ? "btn-destructive" : "btn-primary"}" id="corp-fw-export-dp" data-proto-id="corp-fw-export-dp">
-                      ${epsBlocked ? `Attempt Export (${projectedTotalEps.toFixed(2)} > 2.00)` : "Export DP-Synthetic Batch"}
+                    <button type="button" class="btn btn-sm ${epsBlocked ? "btn-destructive" : "btn-primary"}" id="corp-fw-export-dp" data-proto-id="corp-fw-export-dp" ${hasRecords ? "" : "disabled"}>
+                      ${!hasRecords ? "No active records" : epsBlocked ? `Attempt Export (${projectedTotalEps.toFixed(2)} > 2.00)` : "Export DP-Synthetic Batch"}
                     </button>
-                    <button type="button" class="btn btn-sm btn-ghost" id="corp-fw-reset-dp" data-proto-id="corp-fw-reset-dp">Reset DP Budget</button>
                   </div>
                   ${f.dpExportMsg ? `<div class="alert ${f.dpExportTone === "destructive" ? "alert-destructive" : "alert-ok"}" data-proto-id="corp-fw-dp-alert">${P.escapeHtml(f.dpExportMsg)}</div>` : ""}
                 </section>
@@ -2743,28 +2757,32 @@
               render();
             });
           });
+          main.querySelector("#corp-review-sponsor")?.addEventListener("click", () => setTab("sponsorship"));
           main.querySelectorAll("[data-settle]").forEach((btn) => {
             btn.addEventListener("click", () => {
               const kind = btn.getAttribute("data-settle");
               const id = `TX-${t.txCounter++}`;
               const railName = railLabels[t.payoutRail];
-              if (!purposeTrustIntact() && kind !== "sponsor") {
+              const cost = { bounty: 450, rebate: 1200, dividend: 2500 }[kind];
+              if (SCENARIOS[t.scenario].treasuryCash + t.cashDelta < cost) {
+                t.railGuardMsg = "Insufficient funds in the treasury.";
+                bumpViolation(t.railGuardMsg);
+              } else if (!purposeTrustIntact()) {
                 t.railGuardMsg = "Perpetual Purpose Trust Golden Share Veto blocked DE PBC disbursement because one or more of the 4 constitutional clauses is breached.";
                 t.settlements.unshift({ id, time: "Just now", rail: "Purpose Trust Veto", taxForm: "BLOCKED", desc: `Vetoed ${kind} disbursement`, amount: "$0.00", status: "VETOED" });
                 bumpViolation("Purpose Trust Golden Share vetoed treasury disbursement");
-              } else if (kind === "sponsor") {
-                t.railGuardMsg = null;
-                t.settlements.unshift({ id, time: "Just now", rail: "Stripe Connect Express", taxForm: "Escrow", desc: "Sponsor Escrow Release · NYC Cohort", amount: "+$12,500", status: "Settled" });
-                showToast("Sponsor escrow settled (+$12,500 USD)", "ok");
               } else if (kind === "bounty") {
+                t.cashDelta -= cost;
                 t.railGuardMsg = null;
                 t.settlements.unshift({ id, time: "Just now", rail: railName, taxForm: "1099-NEC", desc: "Verified Bounty USD Disbursement", amount: "-$450", status: "Disbursed" });
                 showToast(`Verified bounty disbursed (-$450 via ${railName})`, "ok");
               } else if (kind === "rebate") {
+                t.cashDelta -= cost;
                 t.railGuardMsg = null;
                 t.settlements.unshift({ id, time: "Just now", rail: railName, taxForm: "1099-MISC", desc: "Member Ownership Trust Patronage Rebate", amount: "-$1,200", status: "Settled" });
                 showToast(`Patronage rebate settled (-$1,200 via ${railName})`, "ok");
               } else if (kind === "dividend") {
+                t.cashDelta -= cost;
                 t.railGuardMsg = null;
                 t.settlements.unshift({ id, time: "Just now", rail: "ACH", taxForm: "1099-DIV", desc: "DE PBC Board-Approved USD Cash Dividend (50/50 Split)", amount: "-$2,500", status: "Settled" });
                 showToast("DE PBC USD cash dividend settled via ACH (Form 1099-DIV)", "ok");
@@ -2805,13 +2823,14 @@
             t.assemblyFeedback = null;
             render();
           });
-          main.querySelector("#corp-vote-slider")?.addEventListener("input", (e) => {
+          main.querySelector("#corp-vote-slider")?.addEventListener("change", (e) => {
             t.assemblyDelegatePct = Number(e.target.value);
             render();
           });
           main.querySelectorAll("[data-ballot]").forEach((btn) => {
             btn.addEventListener("click", () => {
               t.assemblyBallotChoice = btn.getAttribute("data-ballot");
+              t.assemblyFeedback = null;
               render();
             });
           });
@@ -2826,6 +2845,7 @@
               t.assemblyFeedback = { ok: false, text: "ASSEMBLY_GATE_BLOCKED: Requires >= 1 verified IRL attendance check-in or verified contributor record." };
               bumpViolation("Assembly vote blocked: missing verified IRL gate");
             } else {
+              t.votedProposals.add(t.assemblyBallotChoice);
               t.assemblyVotesCount += 1;
               const eff = Math.min(t.assemblyDelegatePct, 0.5).toFixed(1);
               t.assemblyFeedback = { ok: true, text: `1-Adult-1-Vote ballot recorded (total ${fmtInt(t.assemblyVotesCount)}; steward delegation capped at ${eff}% / ${Math.round(Number(eff) * 100)} bps).` };
@@ -2847,18 +2867,23 @@
             render();
           });
           main.querySelector("#corp-r152-reset")?.addEventListener("click", () => {
+            t.offeringActive = false;
+            t.rule152BlockMsg = null;
             t.rule152CooldownDays = 0;
             render();
           });
           main.querySelectorAll("[data-offering]").forEach((btn) => {
             btn.addEventListener("click", () => {
               const target = btn.getAttribute("data-offering");
-              if (target === t.offeringMode) return;
-              if (t.rule152CooldownDays < 30) {
+              if (t.offeringActive) {
+                t.rule152BlockMsg = "Close the current offering before starting the 30-day cooldown.";
+                bumpViolation("Simultaneous offering blocked");
+              } else if (t.rule152CooldownDays < 30) {
                 t.rule152BlockMsg = `RULE_152_COOLDOWN_BLOCKED: Only ${t.rule152CooldownDays} of 30 mandatory cooling-off days have elapsed since closing ${t.offeringMode.toUpperCase()}. Cannot transition to ${target.toUpperCase()} until day 30.`;
                 bumpViolation(`Rule 152 blocked offering switch (${t.rule152CooldownDays}d < 30d)`);
               } else {
                 t.offeringMode = target;
+                t.offeringActive = true;
                 t.rule152CooldownDays = 0;
                 t.rule152BlockMsg = null;
                 showToast(`Transitioned cleanly to ${target.toUpperCase()} after 30-day cooldown`, "ok");
@@ -2875,13 +2900,26 @@
 
         if (state.tab === "sponsorship") {
           const s = state.sponsorship;
+          function draft() {
+            s.dealStage = "draft";
+            s.negotiatedEscrow = s.initialEscrow;
+            s.escrowFunded = 0;
+            s.settledAmount = 0;
+            s.counterPending = false;
+            s.counterInput = String(s.initialEscrow);
+            s.checks = { qrTally: false, photoHash: false, kAnonReceipt: false, disclosure: false };
+            s.amountError = null;
+            s.leakAlert = null;
+            s.thread = [];
+          }
           main.querySelector("#corp-spon-minor-filter")?.addEventListener("click", () => {
             s.minorSafeOnly = !s.minorSafeOnly;
             render();
           });
-          main.querySelector("#corp-k-slider")?.addEventListener("input", (e) => {
+          main.querySelector("#corp-k-slider")?.addEventListener("change", (e) => {
             const val = Number(e.target.value);
             const wasValid = s.simK >= 25;
+            if (s.simK !== val) draft();
             s.simK = val;
             if (wasValid && val < 25) bumpViolation("Cohort rejected: k < 25 re-identification floor");
             render();
@@ -2897,11 +2935,7 @@
                 s.sponsorCategory = found.category;
                 s.hasMinorAttendees = false;
                 s.initialEscrow = found.baseAmount;
-                s.negotiatedEscrow = found.baseAmount;
-                s.escrowFunded = found.baseAmount;
-                s.settledAmount = 0;
-                s.counterPending = false;
-                s.dealStage = "escrow";
+                draft();
                 if (found.k < 25) bumpViolation(`${found.name} blocked (k=${found.k} < 25)`);
               }
               render();
@@ -2909,6 +2943,8 @@
           });
           main.querySelectorAll("[data-minors]").forEach((btn) => {
             btn.addEventListener("click", () => {
+              if (s.hasMinorAttendees === (btn.getAttribute("data-minors") === "true")) return;
+              draft();
               s.hasMinorAttendees = btn.getAttribute("data-minors") === "true";
               if (!sponsorVenueCompliant(s.hasMinorAttendees, s.venueTier, s.sponsorCategory)) {
                 bumpViolation("Venue / alcohol compliance blocked with minor attendees");
@@ -2918,6 +2954,8 @@
           });
           main.querySelectorAll("[data-vtier]").forEach((btn) => {
             btn.addEventListener("click", () => {
+              if (s.venueTier === btn.getAttribute("data-vtier")) return;
+              draft();
               s.venueTier = btn.getAttribute("data-vtier");
               if (!sponsorVenueCompliant(s.hasMinorAttendees, s.venueTier, s.sponsorCategory)) {
                 bumpViolation("21+ alcohol / minor venue tier mismatch blocked");
@@ -2927,6 +2965,8 @@
           });
           main.querySelectorAll("[data-scat]").forEach((btn) => {
             btn.addEventListener("click", () => {
+              if (s.sponsorCategory === btn.getAttribute("data-scat")) return;
+              draft();
               s.sponsorCategory = btn.getAttribute("data-scat");
               if (!sponsorVenueCompliant(s.hasMinorAttendees, s.venueTier, s.sponsorCategory)) {
                 bumpViolation("Alcohol sponsor requires VenueAdult21 with zero minors");
@@ -2942,44 +2982,29 @@
           main.querySelectorAll("[data-pof]").forEach((cb) => {
             cb.addEventListener("change", () => {
               s.checks[cb.getAttribute("data-pof")] = cb.checked;
-              s.pofWarning = null;
-              if (s.checks.qrTally && s.checks.photoHash && s.checks.kAnonReceipt && s.dealStage === "escrow") {
-                s.dealStage = "verified";
-              }
+              s.dealStage = Object.values(s.checks).every(Boolean) ? "verified" : "escrow";
               render();
             });
           });
           main.querySelector("#corp-spon-verify-btn")?.addEventListener("click", () => {
-            const missing = [];
-            if (!s.checks.qrTally) missing.push("Anonymous QR Tally");
-            if (!s.checks.photoHash) missing.push("Venue Photo Hash");
-            if (!s.checks.kAnonReceipt) missing.push("K-Anon Attendance Receipt");
-            if (missing.length > 0) {
-              s.pofWarning = `Proof-of-Fulfillment incomplete — verify and check: ${missing.join(", ")}. Escrow cannot release until all 3 checks pass.`;
-              showToast("Check all 3 Proof-of-Fulfillment items before settlement", "warn");
-            } else {
-              s.pofWarning = null;
-              s.dealStage = "settled";
-              s.settledAmount = s.escrowFunded;
-              s.thread.push({
-                who: "system",
-                label: "Escrow Verifier",
-                time: "Now",
-                text: `All 3 Proof-of-Fulfillment checks passed. Released final negotiated amount ${fmtMoney(s.escrowFunded)} (initial was ${fmtMoney(s.initialEscrow)}) via Stripe Connect USD.`,
-              });
-              showToast(`Settled final negotiated amount: ${fmtMoney(s.escrowFunded)}`, "ok");
-            }
+            s.dealStage = "settled";
+            s.settledAmount = s.escrowFunded;
+            const t = state.treasury;
+            const cohort = s.cohorts.find((entry) => entry.id === s.selectedCohortId);
+            t.cashDelta = Number((t.cashDelta + s.settledAmount).toFixed(2));
+            t.settlements.unshift({
+              id: `TX-${t.txCounter++}`, time: "Just now", rail: "Stripe Connect Express", taxForm: "Escrow",
+              desc: `Sponsor Escrow Release · ${cohort.name}`, amount: "+" + fmtMoney(s.settledAmount), status: "Settled",
+            });
+            s.thread.push({
+              who: "system", label: "Escrow Verifier", time: "Now",
+              text: `Fulfillment and disclosure verified. Released ${fmtMoney(s.settledAmount)} via Stripe Connect USD.`,
+            });
+            showToast(`Settled final negotiated amount: ${fmtMoney(s.settledAmount)}`, "ok");
             render();
           });
           main.querySelector("#corp-spon-reset-escrow")?.addEventListener("click", () => {
-            s.dealStage = "escrow";
-            s.initialEscrow = 12500;
-            s.negotiatedEscrow = 12500;
-            s.escrowFunded = 12500;
-            s.settledAmount = 0;
-            s.counterPending = false;
-            s.checks.kAnonReceipt = false;
-            s.pofWarning = null;
+            draft();
             render();
           });
           main.querySelector("#corp-spon-send-proposal")?.addEventListener("click", () => {
@@ -2991,7 +3016,14 @@
             s.counterInput = e.target.value;
           });
           main.querySelector("#corp-spon-counter-btn")?.addEventListener("click", () => {
-            const amt = Math.max(500, Number(String(s.counterInput).replace(/[^0-9.]/g, "")) || 11200);
+            const value = s.counterInput.trim();
+            const amt = Number(value);
+            if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(value) || amt <= 0) {
+              s.amountError = "Enter a positive dollar amount with up to two decimal places.";
+              render();
+              return;
+            }
+            s.amountError = null;
             s.negotiatedEscrow = amt;
             s.counterPending = true;
             s.dealStage = "proposed";
@@ -3001,11 +3033,12 @@
             render();
           });
           main.querySelector("#corp-spon-approve")?.addEventListener("click", () => {
+            s.amountError = null;
             s.escrowFunded = s.negotiatedEscrow;
             s.counterPending = false;
             s.dealStage = "escrow";
             s.settledAmount = 0;
-            s.thread.push({ who: "peer", label: "Maya · DevHouse SoHo", time: "Now", text: `Accepted ${fmtMoney(s.negotiatedEscrow)} and funded Stripe Connect escrow.` });
+            s.thread.push({ who: "peer", label: "Sponsor", time: "Now", text: `Accepted ${fmtMoney(s.negotiatedEscrow)} and funded Stripe Connect escrow.` });
             s.thread.push({ who: "system", label: "Escrow Updated", time: "Now", text: `Live escrow updated cleanly from ${fmtMoney(s.initialEscrow)} -> ${fmtMoney(s.escrowFunded)}. Settlement will pay ${fmtMoney(s.escrowFunded)}.` });
             showToast(`Live escrow updated to ${fmtMoney(s.escrowFunded)}`, "ok");
             render();
@@ -3017,7 +3050,7 @@
             if (!txt) return;
             if (/@|\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b/.test(txt)) {
               s.leakAlert = "LEAK_GUARD_BLOCKED: Outbound message contained member email/phone PII and was withheld before delivery.";
-              s.thread.push({ who: "blocked", label: "LeakGuard Withheld", time: "Now", text: `Blocked outbound PII attempt: "${txt}"` });
+              s.thread.push({ who: "blocked", label: "LeakGuard Withheld", time: "Now", text: "Private contact information withheld." });
               bumpViolation("LeakGuard withheld PII in sponsor outreach");
             } else {
               s.leakAlert = null;
@@ -3033,43 +3066,20 @@
           main.querySelectorAll("[data-persona]").forEach((btn) => {
             btn.addEventListener("click", () => {
               ex.memberPersona = btn.getAttribute("data-persona");
-              if (ex.memberPersona === "minor") {
-                ex.conciergeLog.push({ who: "blocked", label: "Minor Exclusion Wall", time: "Now", text: "Persona switched to Minor (16). Stage 2 commercial auction disabled 100% (teen_lane_contact = 0)." });
-                bumpViolation("Minor excluded 100% from commercial demand exchange");
-              }
+              showRecommendation();
               render();
             });
           });
           main.querySelector("#corp-ex-holdout-toggle")?.addEventListener("click", () => {
             ex.holdoutCohort = !ex.holdoutCohort;
             ex.holdoutBucket = ex.holdoutCohort ? 4 : 42;
-            if (ex.holdoutCohort) {
-              ex.holdoutSkippedCount += 1;
-              ex.conciergeLog.push({ who: "system", label: "10% Permanent Organic Holdout", time: "Now", text: `Member assigned to Bucket #04 (0..9 Holdout). Stage-2 commercial delivery locked OFF (holdoutDeliveries=0); routed strictly organic.` });
-              showToast("10% Permanent Organic Holdout active — 0 Stage-2 deliveries", "ok");
-            } else {
-              ex.conciergeLog.push({ who: "system", label: "Standard Adult Arm", time: "Now", text: "Member in Bucket #42 (10..99). Eligible for Stage 2 disclosed fill only if Stage 1 organic E[U] < 78." });
-            }
+            showRecommendation();
             render();
           });
           main.querySelectorAll("[data-exreq]").forEach((btn) => {
             btn.addEventListener("click", () => {
               ex.requestId = btn.getAttribute("data-exreq");
-              const r = ex.requests[ex.requestId];
-              ex.conciergeLog.push({ who: "peer", label: ex.memberPersona === "minor" ? "Member (Minor, 16)" : `Member (Adult 26 · Bucket #${String(ex.holdoutBucket).padStart(2, "0")})`, time: "Now", text: r.query });
-              if (r.organicEu >= 78) {
-                ex.conciergeLog.push({ who: "system", label: "Stage 1 Firewall", time: "Now", text: `Organic bid-blind E[U]=${r.organicEu} >= 78. Stage 2 bypassed (0 commercial offers).` });
-                ex.conciergeLog.push({ who: "agent", label: "NTWRK Concierge", time: "Now", text: `Top organic pick: ${r.organicCandidate}.` });
-              } else if (ex.memberPersona === "minor") {
-                ex.conciergeLog.push({ who: "blocked", label: "Minor Exclusion Wall", time: "Now", text: "Organic E[U] < 78, but Stage 2 commercial fill is hard-blocked for minors. Returning safe all-ages organic info only." });
-              } else if (ex.holdoutCohort) {
-                ex.holdoutSkippedCount += 1;
-                ex.conciergeLog.push({ who: "system", label: "10% Holdout Organic-Only", time: "Now", text: `Member in 10% holdout (Bucket #04). Stage 2 commercial fill skipped (holdoutDeliveries=0, skipped=${ex.holdoutSkippedCount}).` });
-                ex.conciergeLog.push({ who: "agent", label: "NTWRK Concierge", time: "Now", text: `Organic-only result: ${r.organicCandidate}.` });
-              } else {
-                ex.conciergeLog.push({ who: "system", label: "Stage 2 Fill", time: "Now", text: `Organic E[U]=${r.organicEu} < 78. Disclosed partner offer E[U]=${r.commercialEu} cleared bar.` });
-                ex.conciergeLog.push({ who: "agent", label: "NTWRK Concierge", time: "Now", text: `${r.commercialOffer} — disclosed partner offer.` });
-              }
+              showRecommendation();
               render();
             });
           });
@@ -3088,7 +3098,8 @@
               if (m) {
                 m.satisfaction = Math.max(40, m.satisfaction - 12);
                 m.disputeRate = Math.min(25, Number((m.disputeRate + 4.0).toFixed(1)));
-                if (m.satisfaction < 75 || m.disputeRate > 8) {
+                if (merchantQuarantined(m)) {
+                  if (m.id === ex.requests[ex.requestId].merchantId) showRecommendation();
                   bumpViolation(`Merchant ${m.name} auto-quarantined!`);
                 }
               }
@@ -3099,21 +3110,25 @@
             btn.addEventListener("click", () => {
               const m = ex.merchants.find((x) => x.id === btn.getAttribute("data-mreset"));
               if (m) { m.satisfaction = 89; m.disputeRate = 2.4; }
+              if (m?.id === ex.requests[ex.requestId].merchantId) showRecommendation();
               render();
             });
           });
           main.querySelector("#corp-ex-accept")?.addEventListener("click", () => {
+            ex.responded = true;
             ex.conciergeLog.push({ who: "peer", label: "Member", time: "Now", text: "Looks great — hold a slot." });
             ex.conciergeLog.push({ who: "system", label: "Calibration Update", time: "Now", text: "Positive acceptance logged -> updates Expected vs. Actual response model." });
             render();
           });
           main.querySelector("#corp-ex-decline")?.addEventListener("click", () => {
+            ex.responded = true;
             ex.conciergeLog.push({ who: "peer", label: "Member", time: "Now", text: "Not relevant right now." });
             ex.conciergeLog.push({ who: "system", label: "Zero-Waste Feedback", time: "Now", text: "Negative signal logged -> raising Stage 2 utility threshold for this category." });
             render();
           });
           main.querySelector("#corp-ex-dispute")?.addEventListener("click", () => {
-            const m = ex.merchants[0];
+            ex.responded = true;
+            const { merchant: m } = exchangeDecision(ex);
             m.satisfaction = Math.max(40, m.satisfaction - 18);
             m.disputeRate = Number((m.disputeRate + 6.5).toFixed(1));
             ex.conciergeLog.push({ who: "blocked", label: "Dispute Filed", time: "Now", text: `Reported issue on ${m.name}. Satisfaction=${m.satisfaction}%, Disputes=${m.disputeRate}% -> Auto-Quarantine triggered.` });
@@ -3126,7 +3141,7 @@
           const c = state.compute;
           const runSelectedBatch = () => {
             const b = c.batches[c.selectedIndex];
-            if (!b) return;
+            if (!b || b.status === "REJECTED") return;
             // Double-pay idempotency fix: never credit an already verified/paid job twice
             if (b.paid) {
               c.doublePayBlockMsg = `Idempotency guard refused duplicate credit on ${b.id} (${b.tier}). Batch is already VERIFIED & PAID; $0.00 added.`;
@@ -3152,6 +3167,8 @@
           });
           main.querySelector("#corp-compute-run")?.addEventListener("click", runSelectedBatch);
           main.querySelector("#corp-compute-reset")?.addEventListener("click", () => {
+            c.creditsEarned = 148.50;
+            c.logs = [];
             c.batches.forEach((b) => { b.paid = false; b.status = "READY"; });
             c.doublePayBlockMsg = null;
             c.toplocMismatchMsg = null;
@@ -3159,6 +3176,7 @@
             render();
           });
           main.querySelector("#corp-compute-tui")?.addEventListener("keydown", (e) => {
+            if (e.target !== e.currentTarget && e.key === "Enter") return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               c.selectedIndex = (c.selectedIndex + 1) % c.batches.length;
@@ -3188,6 +3206,7 @@
             render();
           });
           main.querySelector("#corp-compute-toploc-bad")?.addEventListener("click", () => {
+            c.batches[c.selectedIndex].status = "REJECTED";
             c.toplocMismatchMsg = "422 TOPLOC_PROOF_MISMATCH: Submitted activation digest failed verification against spot-check replay (expected digest withheld — zero answer-key leak). Payout = $0.00.";
             c.logs.unshift("[REJECT 422] TOPLOC proof mismatch detected -> batch quarantined ($0.00 credited).");
             bumpViolation("Forged TOPLOC proof rejected (422)");
@@ -3202,35 +3221,31 @@
               m.selectedId = btn.getAttribute("data-mission");
               const sel = m.catalog.find((x) => x.id === m.selectedId);
               if (sel) m.proofInput = sel.nonce;
+              m.sybilBlockMsg = null;
               m.capBlockMsg = null;
               render();
             });
           });
           main.querySelectorAll("[data-vday]").forEach((btn) => {
             btn.addEventListener("click", () => {
-              m.vestingDay = Number(btn.getAttribute("data-vday"));
-              m.capBlockMsg = null;
-              showToast(`Anti-Sybil vesting simulated at D${m.vestingDay}`, "info");
+              m.activeProof.day = Number(btn.getAttribute("data-vday"));
               render();
             });
           });
           main.querySelector("#corp-mission-release-usd")?.addEventListener("click", () => {
-            const sel = m.catalog.find((x) => x.id === m.selectedId) || m.catalog[0];
-            const pct = m.vestingDay >= 30 ? 100 : m.vestingDay >= 14 ? 75 : m.vestingDay >= 7 ? 50 : 0;
-            const amt = (sel.reward * pct) / 100;
-            if (m.vestingDay < 7 || amt <= 0) {
-              m.capBlockMsg = "TIER_1_ZERO_INSTANT_CASH: D0 immediate payout is $0.00. Advance to D7 (50%), D14 (75%), or Tier 4 D30 Sustained (100%) to release USD fiat payout.";
-              bumpViolation("Blocked Tier-1 D0 instant cashout");
-            } else if (m.lifetimePaid + amt > m.lifetimeCap) {
-              m.capBlockMsg = `LIFETIME_CAP_EXCEEDED: Payout ${fmtMoney(amt)} would push lifetime total to ${fmtMoney(m.lifetimePaid + amt)} (> ${fmtMoney(m.lifetimeCap)} cap).`;
-              bumpViolation("Mission lifetime $500 cap enforced");
-            } else {
-              m.capBlockMsg = null;
-              m.lifetimePaid = Number((m.lifetimePaid + amt).toFixed(2));
-              sel.status = `Paid D${m.vestingDay} (${fmtMoney(amt)})`;
-              m.proofChat.push({ who: "system", label: "USD Fiat Settlement", time: "Now", text: `Released ${fmtMoney(amt)} USD (${pct}% at D${m.vestingDay}) via Stripe Connect / Tremendous. Lifetime paid: ${fmtMoney(m.lifetimePaid)} / ${fmtMoney(m.lifetimeCap)}.` });
-              showToast(`Released ${fmtMoney(amt)} USD (D${m.vestingDay} vested)`, "ok");
-            }
+            const sel = m.catalog.find((x) => x.id === m.activeProof.id);
+            m.lifetimePaid += sel.reward;
+            sel.status = `Paid D${m.activeProof.day} (${fmtMoney(sel.reward)})`;
+            m.activeProof = null;
+            m.proofChat.push({ who: "system", label: "USD Fiat Settlement", time: "Now", text: `${sel.title} · ${sel.status}` });
+            showToast(sel.status, "ok");
+            render();
+          });
+          main.querySelector("#corp-mission-revoke")?.addEventListener("click", () => {
+            const sel = m.catalog.find((x) => x.id === m.activeProof.id);
+            sel.status = "Revoked";
+            m.activeProof = null;
+            m.proofChat.push({ who: "system", label: "Mission Verifier", time: "Now", text: `${sel.title} revoked. No payout.` });
             render();
           });
           main.querySelectorAll("[data-arm-toggle]").forEach((btn) => {
@@ -3246,19 +3261,16 @@
           main.querySelector("#corp-mission-proof-form")?.addEventListener("submit", (e) => {
             e.preventDefault();
             const sel = m.catalog.find((x) => x.id === m.selectedId) || m.catalog[0];
-            const nonce = String(m.proofInput || sel.nonce).trim();
-            if (!nonce) return;
-            if (m.submittedNonces.includes(nonce)) {
-              m.sybilBlockMsg = `DUPLICATE_NONCE_REJECTED: Outcome nonce ${nonce} was already verified. Duplicate submission rejected ($0.00).`;
-              m.proofChat.push({ who: "blocked", label: "Duplicate Nonce Guard", time: "Now", text: `Rejected replay of already-used nonce ${nonce}.` });
-              bumpViolation(`Duplicate mission nonce rejected (${nonce})`);
+            if (m.activeProof || sel.status !== "Pending Proof") return;
+            if (m.proofInput.trim() !== sel.nonce) {
+              m.capBlockMsg = "The proof does not match this mission.";
+            } else if (sel.reward + m.lifetimePaid > m.lifetimeCap) {
+              m.capBlockMsg = "This reward exceeds the remaining lifetime cap.";
             } else {
-              m.sybilBlockMsg = null;
-              m.submittedNonces.push(nonce);
+              m.capBlockMsg = null;
+              m.activeProof = { id: sel.id, day: 0 };
               sel.status = "Outcome Verified (Vesting)";
-              m.proofChat.push({ who: "peer", label: "Contributor (Adult 18+)", time: "Now", text: `Submitted verified outcome proof for ${sel.title} (nonce: ${nonce}).` });
-              m.proofChat.push({ who: "agent", label: "Mission Verifier Bot", time: "Now", text: `Outcome proof ${nonce} verified! Tier 1 D0 = $0.00. Unlocks across D7 (50%), D14 (75%), and Tier 4 D30 Sustained (100%) in USD fiat.` });
-              showToast("Outcome proof verified · entered 4-tier D30 vesting", "ok");
+              m.proofChat.push({ who: "agent", label: "Mission Verifier", time: "Now", text: `${sel.title} verified. Retain for at least seven days to release ${fmtMoney(sel.reward)}.` });
             }
             render();
           });
@@ -3278,18 +3290,30 @@
 
         if (state.tab === "video") {
           const v = state.video;
+          function resetCall() {
+            v.consentState = "pending";
+            v.speaking = false;
+            v.muted = false;
+            v.camOn = true;
+            v.elapsedSec = 0;
+            v.spentCents = 0;
+            v.activeTool = null;
+            v.regDBlockMsg = null;
+            v.transcript.length = 1;
+          }
           main.querySelectorAll("[data-vmode]").forEach((btn) => {
             btn.addEventListener("click", () => {
-              v.mode = btn.getAttribute("data-vmode");
-              v.regDBlockMsg = null;
+              const mode = btn.getAttribute("data-vmode");
+              if (v.mode === mode) return;
+              v.mode = mode;
+              resetCall();
               render();
             });
           });
           main.querySelector("#corp-video-toggle-accred")?.addEventListener("click", () => {
             v.accreditedVerified = !v.accreditedVerified;
             if (!v.accreditedVerified) {
-              v.consentState = "pending";
-              v.speaking = false;
+              resetCall();
               bumpViolation("Unaccredited counterparty blocked from Reg D 506(c) AI demo");
             }
             render();
@@ -3314,9 +3338,8 @@
             render();
           });
           main.querySelector("#corp-video-toggle-speak")?.addEventListener("click", () => {
+            if (!chargeCall(1, 12)) return;
             v.speaking = !v.speaking;
-            v.elapsedSec += 12;
-            v.spentCents = Math.min(v.budgetCapCents, v.spentCents + 1);
             render();
           });
           main.querySelector("#corp-video-mute")?.addEventListener("click", () => {
@@ -3328,26 +3351,17 @@
             render();
           });
           main.querySelector("#corp-video-reset")?.addEventListener("click", () => {
-            v.consentState = "pending";
-            v.speaking = false;
-            v.muted = false;
-            v.camOn = true;
-            v.suppressed = false;
-            v.elapsedSec = 0;
-            v.spentCents = 0;
-            v.activeTool = null;
-            v.regDBlockMsg = null;
+            resetCall();
             render();
           });
           main.querySelectorAll("[data-vtool]").forEach((btn) => {
             btn.addEventListener("click", () => {
               const tool = btn.getAttribute("data-vtool");
+              if (!chargeCall(2, 18)) return;
               v.activeTool = tool;
               v.speaking = true;
-              v.elapsedSec += 18;
-              v.spentCents = Math.min(v.budgetCapCents, v.spentCents + 2);
               const names = { deck: "Deck Slide #4", cohort: "Cohort Card (k=32)", calendar: "Human Founder Handoff", terms: "DE PBC & Purpose Trust FAQ" };
-              v.transcript.push({ who: "system", label: "Live Tool Call", time: `00:${String(v.elapsedSec % 60).padStart(2, "0")}`, text: `Executed [${names[tool]}] and pushed live artifact card to prospect viewport.` });
+              v.transcript.push({ who: "system", label: "Live Tool Call", time: `${String(Math.floor(v.elapsedSec / 60)).padStart(2, "0")}:${String(v.elapsedSec % 60).padStart(2, "0")}`, text: `Executed [${names[tool]}] and pushed live artifact card to prospect viewport.` });
               render();
             });
           });
@@ -3365,6 +3379,7 @@
           });
           main.querySelector("#corp-video-optout")?.addEventListener("click", () => {
             v.suppressed = true;
+            v.activeTool = null;
             v.consentState = "declined";
             v.speaking = false;
             v.transcript.push({ who: "blocked", label: "Suppression List Halt", time: "Now", text: "Counterparty requested opt-out -> Call halted immediately and added to canonical contact suppression list." });
@@ -3416,6 +3431,8 @@
           main.querySelectorAll("[data-evfile]").forEach((btn) => {
             btn.addEventListener("click", () => {
               ev.selectedFile = btn.getAttribute("data-evfile");
+              ev.gatesStatus = "pending";
+              ev.failedGateName = null;
               const f = ev.files.find((x) => x.path === ev.selectedFile);
               ev.canaryStep = 0;
               ev.humanSignedOff = false;
@@ -3436,6 +3453,8 @@
             render();
           });
           main.querySelector("#corp-evo-run-gates")?.addEventListener("click", () => {
+            if (ev.canaryStep < 0) ev.canaryStep = 0;
+            ev.rollbackMsg = null;
             ev.gatesStatus = "passed";
             ev.failedGateName = null;
             ev.termLogs.unshift("[GATES PASS] Quint/Dafny ✓ · sim ✓ · security ✓ · typecheck ✓");
@@ -3468,6 +3487,8 @@
           });
           main.querySelector("#corp-evo-regression")?.addEventListener("click", () => {
             ev.canaryStep = -1;
+            ev.gatesStatus = "pending";
+            ev.humanSignedOff = false;
             ev.rollbackMsg = "Canary error-budget spike detected (5xx +1.8%). Automatic rollback completed in 38 seconds (<120s SLA) -> traffic restored to 0% new / 100% last-known-good.";
             ev.termLogs.unshift("[ROLLBACK 38s] Regression injected! Reverted canary -> 0% traffic; incident postmortem opened.");
             bumpViolation("Canary regression triggered 38s auto-rollback");
@@ -3482,6 +3503,12 @@
               const kId = btn.getAttribute("data-shred");
               if (f.keys[kId]) {
                 f.keys[kId].active = false;
+                f.dpExportMsg = null;
+                for (const span of f.spans.filter((item) => item.keyId === kId)) {
+                  span.intent = "";
+                  span.ageBand = "";
+                  span.payload = "";
+                }
                 f.keys[kId].tombstone = "2026-12-06T15:20:00Z";
                 showToast(`Key-Erasure Shredded ${kId} in TrajectoryKeyRing + durable shredded_at tombstone`, "warn");
               }
@@ -3490,7 +3517,6 @@
           });
           main.querySelector("#corp-fw-minor-inject")?.addEventListener("click", () => {
             f.minorWallMsg = "Minor interaction span (Age 15) intercepted by isMinor -> REDACTED ingestion wall. Zero plaintext, zero ciphertext, and zero training records retained.";
-            f.spans.unshift({ id: `SP-${995 + f.spans.length}`, keyId: "REDACTED", domain: "REDACTED", ageBand: "Minor (15)", intent: "REDACTED", payload: "REDACTED", status: "REDACTED" });
             bumpViolation("Minor span hard-redacted at ingestion wall");
             render();
           });
@@ -3504,7 +3530,7 @@
             bumpViolation("SlopPrivateDm blocked from data flywheel");
             render();
           });
-          main.querySelector("#corp-fw-eps")?.addEventListener("input", (e) => {
+          main.querySelector("#corp-fw-eps")?.addEventListener("change", (e) => {
             f.batchEpsilon = Number(e.target.value);
             f.dpExportMsg = null;
             render();
@@ -3523,18 +3549,12 @@
             }
             render();
           });
-          main.querySelector("#corp-fw-reset-dp")?.addEventListener("click", () => {
-            f.cumulativeEpsilon = 0.0;
-            f.dpExportMsg = null;
-            showToast("DP budget reset to 0.00 / 2.00", "info");
-            render();
-          });
           main.querySelector("#corp-fw-cot-test")?.addEventListener("click", () => {
             f.cotBlockMsg = "Closed-lab chain-of-thought distillation is hard-rejected. Only consented adult DP-synthetic ApprovedAdultCoordinationOutcome batches and open-weight self-play are permitted.";
             bumpViolation("Closed-lab CoT distillation hard-rejected");
             render();
           });
-          main.querySelector("#corp-fw-mau")?.addEventListener("input", (e) => {
+          main.querySelector("#corp-fw-mau")?.addEventListener("change", (e) => {
             f.mau = Number(e.target.value);
             render();
           });
@@ -3552,12 +3572,23 @@
         }
       }
 
+      function chargeCall(cents, seconds) {
+        const v = state.video;
+        if (v.suppressed || v.consentState !== "accepted") return false;
+        if (v.spentCents + cents > v.budgetCapCents) {
+          bumpViolation("Call budget reached. This action was blocked.");
+          return false;
+        }
+        v.spentCents += cents;
+        v.elapsedSec += seconds;
+        return true;
+      }
+
       function handleVideoQuestion(q) {
         const v = state.video;
+        if (!chargeCall(2, 15)) return;
         v.speaking = true;
-        v.elapsedSec += 15;
-        v.spentCents = Math.min(v.budgetCapCents, v.spentCents + 2);
-        const ts = `00:${String(v.elapsedSec % 60).padStart(2, "0")}`;
+        const ts = `${String(Math.floor(v.elapsedSec / 60)).padStart(2, "0")}:${String(v.elapsedSec % 60).padStart(2, "0")}`;
         v.transcript.push({ who: "peer", label: v.mode === "sponsor" ? "B2B / Sponsor" : "Accredited 506(c) Investor", time: ts, text: q });
         const lower = q.toLowerCase();
         if (lower.includes("16") || lower.includes("minor") || lower.includes("teen")) {
@@ -3576,6 +3607,8 @@
       }
 
       function render() {
+        const focused = document.activeElement;
+        const restore = focused?.matches("#corp-main input[type=range]") ? focused.id : null;
         renderHeaderAndConstitution();
         const main = document.getElementById("corp-main");
         if (!main) return;
@@ -3597,6 +3630,8 @@
         }
         main.innerHTML = html;
         bindCurrentView();
+        P.bindConsoleControls(focused);
+        if (restore) document.getElementById(restore)?.focus({ preventScroll: true });
       }
 
       // Mount shared Prototype Dock (links across all prototype surfaces + brand/theme toggles)
@@ -3650,6 +3685,7 @@
       });
 
       readTabFromHash();
+      showRecommendation();
       render();
     })();
   </script>

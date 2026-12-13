@@ -162,7 +162,8 @@ export class PgStaffRoles implements StaffRoleSource {
   private failed = false;
   private skipped = new Set<string>();
   private static readonly defaultClock: Clock = new RealClock();
-  constructor(private sql: SQL, private everyMs = 60_000, private staleMs = 5 * 60_000, private now: () => number = () => PgStaffRoles.defaultClock.now()) {}
+  constructor(private sql: SQL, private everyMs = 60_000, private staleMs = 5 * 60_000, private now: () => number = () => PgStaffRoles.defaultClock.now(), private onRoleLoss?: (email: string) => void) {}
+  get current() { return !this.failed; }
   async start() {
     await this.load();
     this.timer = setInterval(() => { void this.load(); }, this.everyMs);
@@ -178,6 +179,10 @@ export class PgStaffRoles implements StaffRoleSource {
           if (!this.skipped.has(key)) { this.skipped.add(key); console.warn(`Observatory: platform.staff_roles row skipped (email ${r.email}, role ${r.role}, app ${r.app_id ?? "*"}): ${(e as Error).message}`); }
         }
       }
+      for (const [email, previous] of this.byEmail) {
+        const grants = next.get(email);
+        if (previous.some(old => !grants?.some(g => g.app === old.app && g.role === old.role))) this.onRoleLoss?.(email);
+      }
       this.byEmail = next;
       this.loadedAt = this.now();
       this.failed = false;
@@ -187,6 +192,7 @@ export class PgStaffRoles implements StaffRoleSource {
       const missingTable = code === "42P01";
       const age = this.now() - this.loadedAt;
       const stale = missingTable || this.loadedAt === -Infinity || age > this.staleMs;
+      if (!this.failed) for (const email of this.byEmail.keys()) this.onRoleLoss?.(email);
       this.failed = true;
       if (stale) this.byEmail.clear();
       if (!this.warned) {

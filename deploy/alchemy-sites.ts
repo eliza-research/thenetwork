@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
@@ -301,12 +303,13 @@ export const DeployPagesSite = Alchemy.Action(
         throw new Error(`Missing _worker.js or _routes.json in ${input.dir}; run pnpm run sites:build first`);
       }
       await ensureWranglerReady(process.env);
+      const snapshot = mkdtempSync(path.join(tmpdir(), "pages-release-"));
       const args = [
         "dlx",
         `wrangler@${WRANGLER_VERSION}`,
         "pages",
         "deploy",
-        input.dir,
+        snapshot,
         "--project-name",
         input.projectName,
         "--branch",
@@ -316,7 +319,17 @@ export const DeployPagesSite = Alchemy.Action(
       if (/^[a-f0-9]{40}$/.test(input.commitSha) && input.commitSha !== "0".repeat(40)) {
         args.push("--commit-hash", input.commitSha);
       }
-      await runCommand("pnpm", args, process.env);
+      try {
+        cpSync(input.dir, snapshot, { recursive: true });
+        if (hashAssetDirectory(snapshot).hash !== input.assetHash) throw new Error("Site assets changed after planning");
+        const homeSha256 = createHash("sha256").update(readFileSync(path.join(snapshot, "index.html"))).digest("hex");
+        writeFileSync(path.join(snapshot, ".well-known", "network-release.json"), JSON.stringify({
+          app: input.app, assetHash: input.assetHash, commitSha: input.commitSha, homeSha256,
+        }));
+        await runCommand("pnpm", args, process.env);
+      } finally {
+        rmSync(snapshot, { recursive: true, force: true });
+      }
       return {
         deployed: true,
         projectName: input.projectName,
@@ -331,6 +344,7 @@ export const VerifyPagesSite = Alchemy.Action(
   "VerifyPagesSite",
   (input: {
     readonly subdomain: string;
+    readonly publicHost: string;
     readonly app: string;
     readonly assetHash: string;
     readonly commitSha: string;
@@ -341,10 +355,13 @@ export const VerifyPagesSite = Alchemy.Action(
       if (!input.deployed) {
         throw new Error(`Deployment did not complete for ${input.app}`);
       }
-      const siteUrl = input.subdomain.startsWith("http")
-        ? input.subdomain
-        : `https://${input.subdomain}`;
-      const checks = await smoke(siteUrl, input.app, { api: input.backendLive });
+      const host = input.publicHost || new URL(input.subdomain.startsWith("http") ? input.subdomain : `https://${input.subdomain}`).host;
+      const siteUrl = `https://${host}`;
+      const checks = await smoke(siteUrl, input.app, {
+        api: input.backendLive,
+        expectedAppDomain: input.publicHost || undefined,
+        release: { host, assetHash: input.assetHash, commitSha: input.commitSha },
+      });
       const failed = checks.filter((check) => !check.ok);
       if (failed.length > 0) {
         const details = failed.map((check) => `${check.name} (${check.detail})`).join("; ");
@@ -475,6 +492,7 @@ export function provisionPagesSites(options: {
 
       const verification = yield* VerifyPagesSite(`Verify_${site.app}`, {
         subdomain: project.subdomain,
+        publicHost: isProduction ? site.domain : "",
         app: site.app,
         assetHash: deployment.assetHash,
         commitSha: deployment.commitSha,

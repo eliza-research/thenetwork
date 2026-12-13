@@ -31,6 +31,7 @@ import {
   MemoryTrajectoryBlobStore,
   MemoryTrajectoryManifestStore,
   PgTrajectoryManifestStore,
+  archiveConfigured,
   trajectoryBlobStoreFromEnv,
 } from "../../../packages/core/src/trajectory/blob-store.ts";
 import {
@@ -67,16 +68,13 @@ export interface SupplyDemandCell {
 const SAFETY_ROLLUP_KEY = "safety:counters";
 import { outreachTelemetryTime, type AttributionEvent, type BrandAppId, type OutreachMessage } from "./types.ts";
 
-function mapAttributionToFunnelStage(kind: AttributionEvent["eventKind"]): FunnelStage | null {
+export function mapAttributionToFunnelStage(kind: AttributionEvent["eventKind"] | UnifiedFunnelEvent["stage"]): FunnelStage | null {
   switch (kind) {
     case "outreach_sent":
       return "outreach_sent";
-    case "outreach_replied":
     case "link_click":
       return "link_click";
     case "site_visit":
-    case "qr_scan":
-    case "video_view":
       return "site_visit";
     case "cta_triggered":
     case "signup_started":
@@ -86,9 +84,6 @@ function mapAttributionToFunnelStage(kind: AttributionEvent["eventKind"]): Funne
     case "onboarding_completed":
       return "onboarding_completed";
     case "first_proposal_received":
-    case "first_match_accepted":
-    case "t3_match_verified":
-    case "intro_or_hire_unlocked":
       return "first_proposal";
     case "irl_meeting_confirmed":
       return "first_irl_meeting";
@@ -99,81 +94,13 @@ function mapAttributionToFunnelStage(kind: AttributionEvent["eventKind"]): Funne
   }
 }
 
-function mapSimStageToFunnelStage(stage: UnifiedFunnelEvent["stage"]): FunnelStage | null {
-  switch (stage) {
-    case "outreach_sent":
-      return "outreach_sent";
-    case "prospect_reply":
-    case "link_click":
-      return "link_click";
-    case "site_visit":
-    case "qr_scan":
-      return "site_visit";
-    case "signup_started":
-      return "cta_triggered";
-    case "signup_verified_adult":
-      return "signup_verified";
-    case "first_match_accepted":
-      return "first_proposal";
-    case "irl_meeting_confirmed":
-      return "first_irl_meeting";
-    case "second_meetup_retained":
-      return "retained_d30";
-    default:
-      return null;
-  }
-}
-
-function isPgSchemaMissingError(err: unknown): boolean {
-  const code = (err as { code?: string; errno?: string } | null)?.code;
-  if (code === "42P01" || code === "3F000" || code === "42883") return true;
-  const msg = err instanceof Error ? err.message : String(err);
-  return msg.includes("does not exist");
-}
-
-class ResilientTrajectoryManifestStore implements TrajectoryManifestStore {
-  private readonly pg: PgTrajectoryManifestStore | null;
-  private readonly mem = new MemoryTrajectoryManifestStore();
-  private pgAvailable: boolean;
-
-  constructor(pg: PgTrajectoryManifestStore | null) {
-    this.pg = pg;
-    this.pgAvailable = pg !== null;
-  }
-
-  async insertBatch(rows: readonly TrajectoryManifestRow[]): Promise<void> {
-    await this.mem.insertBatch(rows);
-    if (this.pg && this.pgAvailable) {
-      try {
-        await this.pg.insertBatch(rows);
-      } catch (err) {
-        if (isPgSchemaMissingError(err)) this.pgAvailable = false;
-      }
-    }
-  }
-
-  async query(filter: TrajectoryQuery): Promise<TrajectoryManifestRow[]> {
-    if (this.pg && this.pgAvailable) {
-      try {
-        const pgRows = await this.pg.query(filter);
-        if (pgRows.length > 0) return pgRows;
-      } catch (err) {
-        if (isPgSchemaMissingError(err)) this.pgAvailable = false;
-      }
-    }
-    return this.mem.query(filter);
-  }
-
-  async getByTraceId(appId: TrajectoryApp, traceId: string): Promise<TrajectoryManifestRow | undefined> {
-    if (this.pg && this.pgAvailable) {
-      try {
-        const row = await this.pg.getByTraceId(appId, traceId);
-        if (row) return row;
-      } catch (err) {
-        if (isPgSchemaMissingError(err)) this.pgAvailable = false;
-      }
-    }
-    return this.mem.getByTraceId(appId, traceId);
+async function analyticsRows<T>(read: (page: { offset: number; limit: number }) => Promise<T[]>): Promise<T[]> {
+  const rows: T[] = [];
+  const limit = 1_000;
+  for (;;) {
+    const page = await read({ offset: rows.length, limit });
+    rows.push(...page);
+    if (page.length < limit) return rows;
   }
 }
 
@@ -200,15 +127,14 @@ export function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: num
 export class MarketingAnalyticsRuntime {
   readonly clock: Clock;
   readonly cache: MemoryHotCache;
-  readonly trajectoryWriter: BufferedTrajectoryWriter;
+  readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly manifestStore: TrajectoryManifestStore;
-  readonly driver: TrajectoryStorageDriver;
+  readonly driver?: TrajectoryStorageDriver;
 
   private readonly store: MarketingStore;
   private readonly liveEvents: FunnelEvent[] = [];
   private readonly liveEventIds = new Set<string>();
   private readonly liveOutreach: Array<OutreachTelemetryRecord & { _messageId?: string }> = [];
-  private readonly liveMembers = new Map<string, MemberLifecycleRecord>();
   private safetyHydrated = false;
   private readonly safetyCounters: SafetyInvariantCounters = {
     canaryLeaks: 0,
@@ -239,25 +165,9 @@ export class MarketingAnalyticsRuntime {
     this.clock = opts.clock ?? opts.store.clock ?? new RealClock();
     this.cache = new MemoryHotCache({ clock: this.clock, maxEntries: 128 });
     const sql = opts.store.getSql();
-    this.manifestStore = new ResilientTrajectoryManifestStore(
-      sql ? new PgTrajectoryManifestStore(sql) : null,
-    );
-
+    this.manifestStore = sql ? new PgTrajectoryManifestStore(sql) : new MemoryTrajectoryManifestStore();
     const env = opts.env ?? process.env;
     const deployedEnv = isDeployedEnvironment(env);
-    let blobStore: TrajectoryBlobStore;
-    try {
-      if (env.TRAJECTORY_STORAGE) {
-        blobStore = trajectoryBlobStoreFromEnv(env);
-      } else if (sql) {
-        blobStore = new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR ?? "runs/trajectories");
-      } else {
-        blobStore = new MemoryTrajectoryBlobStore();
-      }
-    } catch {
-      blobStore = new MemoryTrajectoryBlobStore();
-    }
-    this.driver = blobStore.kind;
     const configuredMasterKey =
       env.TRAJECTORY_MASTER_KEY?.trim() ||
       (env.PLATFORM_HASH_KEY?.trim()
@@ -277,6 +187,14 @@ export class MarketingAnalyticsRuntime {
           `marketing-trajectory-dev:${env.MARKETING_TOKEN?.trim() || "local-dev"}`,
         )
         .digest("hex");
+    if (deployedEnv && !archiveConfigured(env)) return;
+    if (deployedEnv && !sql) throw new Error("Trajectory manifest store unavailable");
+    const blobStore: TrajectoryBlobStore = deployedEnv
+      ? trajectoryBlobStoreFromEnv({ ...env, PLATFORM_ENV: "production" })
+      : env.TRAJECTORY_STORAGE ? trajectoryBlobStoreFromEnv(env)
+      : sql ? new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR ?? "runs/trajectories")
+      : new MemoryTrajectoryBlobStore();
+    this.driver = blobStore.kind;
     const keyRing: TrajectoryKeyRing = sql
       ? new PgTrajectoryKeyRing({ sql, masterKey, clock: this.clock })
       : new MemoryTrajectoryKeyRing(masterKey);
@@ -461,19 +379,12 @@ export class MarketingAnalyticsRuntime {
       const removed = this.liveEvents.splice(0, this.liveEvents.length - 10_000);
       for (const r of removed) this.liveEventIds.delete(r.eventId);
     }
-    this.updateMemberLifecycle(this.liveMembers, ev);
-    while (this.liveMembers.size > 10_000) {
-      const oldest = this.liveMembers.keys().next().value;
-      if (oldest === undefined) break;
-      this.liveMembers.delete(oldest);
-    }
     this.invalidateCache();
   }
 
   private updateMemberLifecycle(
     target: Map<string, MemberLifecycleRecord>,
     ev: FunnelEvent,
-    extra?: { invitedByFriend?: boolean },
   ): void {
     if (
       ev.stage !== "signup_verified" &&
@@ -486,13 +397,14 @@ export class MarketingAnalyticsRuntime {
     }
     const channelLower = (ev.channel ?? "").trim().toLowerCase();
     const referralHit =
-      extra?.invitedByFriend === true ||
+      ev.metadata?.invitedByFriend === true ||
       channelLower === "referral" ||
       channelLower === "friend_invite" ||
       channelLower === "bring_a_friend" ||
       channelLower === "vouch";
     let existing = target.get(ev.actorKey);
     if (!existing) {
+      if (ev.stage !== "signup_verified" || ev.isAdultVerified !== true) return;
       existing = {
         memberKey: ev.actorKey,
         appId: ev.appId,
@@ -508,14 +420,9 @@ export class MarketingAnalyticsRuntime {
       target.set(ev.actorKey, existing);
     } else {
       if (referralHit) existing.invitedByFriend = true;
-      if (ev.occurredAt < existing.joinedAt) {
-        const shiftDays = Math.floor((existing.joinedAt - ev.occurredAt) / 86_400_000);
-        existing.joinedAt = ev.occurredAt;
-        existing.activeDays = [...new Set([0, ...existing.activeDays.map((d) => d + shiftDays)])];
-      }
     }
     const dayOffset = Math.max(0, Math.floor((ev.occurredAt - existing.joinedAt) / 86_400_000));
-    if (!existing.activeDays.includes(dayOffset)) {
+    if (ev.stage !== "first_proposal" && !existing.activeDays.includes(dayOffset)) {
       existing.activeDays.push(dayOffset);
     }
     if (ev.stage === "onboarding_completed") {
@@ -533,17 +440,12 @@ export class MarketingAnalyticsRuntime {
       if (typeof ev.enjoyment === "number" && Number.isFinite(ev.enjoyment)) {
         existing.firstMeetingEnjoyment = ev.enjoyment;
       }
-    } else if (ev.stage === "retained_d30") {
-      if (!existing.activeDays.includes(Math.max(30, dayOffset))) {
-        existing.activeDays.push(Math.max(30, dayOffset));
-      }
     }
   }
 
   ingestSimFunnelEvent(ev: UnifiedFunnelEvent): void {
-    const stage = mapSimStageToFunnelStage(ev.stage);
-    if (!stage) return;
-    this.ingestFunnelEvent({
+    const stage = mapAttributionToFunnelStage(ev.stage);
+    if (stage) this.ingestFunnelEvent({
       eventId: `sim-${ev.seq}`,
       actorKey: ev.memberId ?? ev.actorId ?? `sim-actor-${ev.seq}`,
       stage,
@@ -619,11 +521,11 @@ export class MarketingAnalyticsRuntime {
   }> {
     const engine = new AnalyticsEngine({ clock: this.clock });
     const [attrEvents, outreachMsgs, budgetEntries, campaigns, agents] = await Promise.all([
-      this.store.listAttributionEvents({ limit: 1_000 }),
-      this.store.listOutreachMessages({ limit: 1_000, forAnalytics: true }),
-      this.store.listBudgetEntries({ limit: 1_000 }),
-      this.store.listCampaigns({ limit: 200 }),
-      this.store.listAgents({ limit: 100 }),
+      analyticsRows(page => this.store.listAttributionEvents(page)),
+      analyticsRows(page => this.store.listOutreachMessages({ ...page, forAnalytics: true })),
+      analyticsRows(page => this.store.listBudgetEntries(page)),
+      analyticsRows(page => this.store.listCampaigns(page)),
+      analyticsRows(page => this.store.listAgents(page)),
     ]);
     const campaignById = new Map(campaigns.map((c) => [c.id, c]));
     const agentById = new Map(agents.map((a) => [a.id, a]));
@@ -632,16 +534,8 @@ export class MarketingAnalyticsRuntime {
     const seenEventIds = new Set<string>();
     const funnelEvents: FunnelEvent[] = [];
     const members = new Map<string, MemberLifecycleRecord>();
-    for (const [k, m] of this.liveMembers.entries()) {
-      members.set(k, { ...m, activeDays: [...m.activeDays] });
-    }
-
     for (const ev of this.liveEvents) {
-      const baseId = ev.eventId.startsWith("attr:")
-        ? ev.eventId.slice(5)
-        : ev.eventId.startsWith("wh-")
-          ? ev.eventId
-          : ev.eventId;
+      const baseId = ev.eventId.startsWith("attr:") ? ev.eventId.slice(5) : ev.eventId;
       if (persistedAttrIds.has(baseId) || persistedAttrIds.has(ev.eventId)) continue;
       if (seenEventIds.has(ev.eventId)) continue;
       seenEventIds.add(ev.eventId);
@@ -651,7 +545,9 @@ export class MarketingAnalyticsRuntime {
     for (const ev of attrEvents) {
       const stage = mapAttributionToFunnelStage(ev.eventKind);
       if (!stage) continue;
-      const occurredAt = Date.parse(ev.createdAt) || this.clock.now();
+      const occurredAt = ev.metadata.source === "network_attribution_webhook" && typeof ev.metadata.occurredAt === "number"
+        ? ev.metadata.occurredAt : Date.parse(ev.createdAt);
+      if (!Number.isFinite(occurredAt)) continue;
       const count = Math.max(1, Math.min(20, ev.count));
       const baseActor =
         typeof ev.metadata.actorKey === "string" && ev.metadata.actorKey.trim()
@@ -695,9 +591,9 @@ export class MarketingAnalyticsRuntime {
           campaignId: ev.campaignId,
           isAdultVerified: ev.eventKind === "signup_verified_adult" ? true : undefined,
           enjoyment,
+          metadata: { invitedByFriend },
         };
         funnelEvents.push(fe);
-        this.updateMemberLifecycle(members, fe, { invitedByFriend });
       }
     }
 
@@ -758,26 +654,19 @@ export class MarketingAnalyticsRuntime {
           });
         }
       }
-      if (msg.status === "replied" && !attrOutreachIds.has(`outreach_replied:${msg.id}`)) {
-        const repliedEventId = `outreach-replied:${msg.id}`;
-        if (!seenEventIds.has(repliedEventId)) {
-          seenEventIds.add(repliedEventId);
-          funnelEvents.push({
-            eventId: repliedEventId,
-            actorKey: msg.humanId,
-            stage: "link_click",
-            occurredAt: ts,
-            appId: resolvedAppId,
-            city: resolvedCity,
-            desireLane: campaign?.desireLane ?? undefined,
-            channel: msg.channel,
-            campaignId: msg.campaignId,
-          });
-        }
-      }
     }
 
-    engine.ingestEvents(funnelEvents);
+    const scopedEvents = funnelEvents.map(ev => ({ ...ev, actorKey: JSON.stringify([ev.appId, ev.actorKey]) }));
+    scopedEvents.sort((a, b) => a.occurredAt - b.occurredAt || Number(b.stage === "signup_verified") - Number(a.stage === "signup_verified"));
+    const observed = scopedEvents.filter(ev => {
+      if (ev.stage === "retained_d30") {
+        const member = members.get(ev.actorKey);
+        if (!member || Math.floor((ev.occurredAt - member.joinedAt) / 86_400_000) !== 30) return false;
+      }
+      this.updateMemberLifecycle(members, ev);
+      return true;
+    });
+    engine.ingestEvents(observed);
     engine.ingestOutreach(outreachRecords);
     engine.ingestMembers([...members.values()]);
     return { engine, commitEntries };
@@ -1207,7 +1096,10 @@ export class MarketingAnalyticsRuntime {
     hotTail: TrajectorySpan[];
     driver: TrajectoryStorageDriver;
   }> {
-    await this.trajectoryWriter.flush().catch(() => undefined);
+    const driver = this.driver;
+    if (!this.trajectoryWriter || !driver) throw new Error("Trajectory archive disabled");
+    await this.trajectoryWriter.flush();
+    filter = { ...filter, appId: "marketing" };
     const [rawTraces, persisted] = await Promise.all([
       this.manifestStore.query(filter),
       typeof this.store.listTrajectoryManifests === "function"
@@ -1278,7 +1170,7 @@ export class MarketingAnalyticsRuntime {
         costMicros: raw.costMicros ?? 0,
         durationMs: raw.durationMs ?? (p.endedAt != null ? Math.max(0, p.endedAt - p.startedAt) : 0),
         flags: p.flags,
-        storageDriver: raw.storageDriver ?? this.driver,
+        storageDriver: raw.storageDriver ?? driver,
         objectKey: raw.objectKey ?? "",
         byteOffset: raw.byteOffset ?? 0,
         byteLength: raw.byteLength ?? 0,
@@ -1289,7 +1181,7 @@ export class MarketingAnalyticsRuntime {
     const byTrace = new Map<string, TrajectoryManifestRow>();
     for (const row of rawTraces) byTrace.set(row.traceId, row);
     for (const p of persisted) {
-      if (!byTrace.has(p.traceId)) {
+      if (p.appId === "marketing" && !byTrace.has(p.traceId)) {
         byTrace.set(p.traceId, hydrateManifest(p));
       }
     }
@@ -1305,7 +1197,7 @@ export class MarketingAnalyticsRuntime {
       status: filter.status,
       limit: filter.limit ?? 50,
     });
-    return { traces, hotTail, driver: this.driver };
+    return { traces, hotTail, driver };
   }
 
   async readTrace(traceId: string, decrypt: boolean): Promise<{
@@ -1313,11 +1205,12 @@ export class MarketingAnalyticsRuntime {
     manifest: TrajectoryManifestRow | null;
     spans: DecryptedTrajectorySpan[];
   }> {
-    await this.trajectoryWriter.flush().catch(() => undefined);
+    if (!this.trajectoryWriter || !this.driver) throw new Error("Trajectory archive disabled");
+    await this.trajectoryWriter.flush();
     let manifest = (await this.manifestStore.getByTraceId("marketing", traceId)) ?? null;
     if (!manifest && typeof this.store.getTrajectoryManifest === "function") {
       const persisted = await this.store.getTrajectoryManifest(traceId).catch(() => null);
-      if (persisted) {
+      if (persisted?.appId === "marketing") {
         const raw = persisted.manifest as Partial<TrajectoryManifestRow>;
         manifest = {
           traceId: persisted.traceId,
@@ -1350,6 +1243,6 @@ export class MarketingAnalyticsRuntime {
   }
 
   async shutdown(): Promise<void> {
-    await this.trajectoryWriter.shutdown().catch(() => undefined);
+    await this.trajectoryWriter?.shutdown();
   }
 }
