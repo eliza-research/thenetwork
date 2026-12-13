@@ -649,6 +649,35 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(chiRes2.cacheHit).toBe(true);
     expect(chiRes2.externalSearchCalls).toBe(0);
     expect(simProvider.searchCalls).toBe(1);
+
+    // Regression: a live (non-simulated) provider's discovery must also be stored
+    // and ranked. Production wires only Google/Yelp, so filtering discoveries to
+    // the simulated provider discarded every live result after caching its id.
+    const liveVenue: VenueRecord = {
+      ...discoveredChi[0]!,
+      id: "yelp-chi-live-1",
+      name: "Live Loop Coffee",
+      externalPlaceId: "yelp-live-chi-1",
+      yelpId: "yelp-live-chi-1",
+      source: "listing",
+      geoExpiresAt: WED_14_CHI + DAY,
+    };
+    const liveProvider = {
+      name: "yelp_fusion",
+      isConfigured: () => true,
+      searchVenues: async () => [liveVenue],
+      canVerifyVenue: () => false,
+      verifyVenueOpen: async () => ({ status: "unknown" as const, checkedAt: WED_14_CHI }),
+    };
+    const liveComposite = new CompositeVenueProvider({ pool: sql, providers: [liveProvider], now: () => WED_14_CHI });
+    const liveRes = await liveComposite.findAndRankVenues(
+      { ...chiRequest, memberAreas: ["The Loop"] },
+      WED_14_CHI,
+    );
+    expect(liveRes.fetchedExternal).toBe(true);
+    expect(liveRes.discoveredCount).toBe(1);
+    expect((await getVenue(sql, "yelp-chi-live-1"))?.name).toBe("Live Loop Coffee");
+    expect(liveRes.candidates.some(candidate => candidate.venue.id === "yelp-chi-live-1")).toBe(true);
   }, T);
 
   test("pre-recommendation open verification: stale closed venue is quarantined immediately and falls back to next open venue", async () => {
