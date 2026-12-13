@@ -21,17 +21,18 @@ export function cityTzLabel(city?: string | null): string {
 }
 
 export function timeZoneLabel(tz?: string): string {
-  if (tz === "UTC") return "UTC";
-  if (tz === "America/Los_Angeles") return "Pacific time";
-  if (tz === "America/Chicago") return "Central time";
-  if (tz === "America/Denver" || tz === "America/Edmonton") return "Mountain time";
-  if (tz === "America/Phoenix") return "Arizona time";
-  if (tz === "America/Anchorage") return "Alaska time";
-  if (tz === "Pacific/Honolulu") return "Hawaii time";
-  if (tz === "America/New_York" || tz === "America/Detroit" || tz === "America/Toronto") return "Eastern time";
-  if (tz === "America/Vancouver") return "Pacific time";
-  if (tz === "America/Winnipeg") return "Central time";
-  return tz ? `${tz} time` : "local time";
+  const raw = tz?.trim();
+  if (!raw) return "local time";
+  const zone = raw.toLowerCase();
+  if (zone === "utc") return "UTC";
+  if (zone === "america/los_angeles" || zone === "america/vancouver") return "Pacific time";
+  if (zone === "america/chicago" || zone === "america/winnipeg") return "Central time";
+  if (zone === "america/denver" || zone === "america/edmonton") return "Mountain time";
+  if (zone === "america/phoenix") return "Arizona time";
+  if (zone === "america/anchorage") return "Alaska time";
+  if (zone === "pacific/honolulu") return "Hawaii time";
+  if (zone === "america/new_york" || zone === "america/detroit" || zone === "america/toronto") return "Eastern time";
+  return `${raw} time`;
 }
 
 export function cleanPhrase(text: string): string {
