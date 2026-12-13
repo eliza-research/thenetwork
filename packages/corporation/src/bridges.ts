@@ -215,6 +215,11 @@ export function createPlatformErasureBridge(
       };
     }
 
+    const prior = receipts.find((r) => r.personId === normalizedId);
+    if (erased.has(normalizedId) && prior) {
+      return { ...prior, shreddedKeyIds: [...prior.shreddedKeyIds] };
+    }
+
     const shreddedKeyIdSet = new Set<string>();
     let purgedRecords = 0;
 
