@@ -574,6 +574,13 @@ export function screenExternalRecommendation(
     }
   }
 
+  const timeFields = [raw.startsAt, raw.startsBefore, raw.endsAt].filter((v): v is number => v !== undefined);
+  if (timeFields.some(v => !Number.isFinite(v) || v < 0)
+    || (raw.startsAt !== undefined && raw.endsAt !== undefined && raw.endsAt < raw.startsAt)
+    || (raw.startsAt !== undefined && raw.startsBefore !== undefined && raw.startsBefore < raw.startsAt)) {
+    return { ok: false, stage: 4, reason: "invalid_time_window" };
+  }
+
   // Stage 5: Age/audience ceiling & SimHash64 near-duplicate filter
   const tags = [...new Set((raw.tags ?? []).filter(t => t.trim().length > 0))].sort();
   const minAge = listedEventMinimumAge({ title, description: summary, venue: raw.venue, tags });
