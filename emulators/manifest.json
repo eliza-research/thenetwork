@@ -579,7 +579,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "c3d5d6d1e6293f368e1c436e737b49bfb5bbfcd8191821e65a45706a75de2fa2",
+      "contractHash": "145a24a05c6fcf4f76f3dcc7eba16496b13c6ce96f7e271500f01309648439e4",
       "verifiedAt": "2026-12-12T06:50:21.194Z",
       "verifiedEndpoints": [
         "GET /web/eventbrite",
@@ -954,7 +954,7 @@
         "test/twins/services/luma.ts"
       ],
       "status": "verified",
-      "contractHash": "b8f784574065ccd0058e09ecb5ee87a2d665cbded4cffc04a2780bf58982c0d1",
+      "contractHash": "af724782ba9e1b3df7c8fb0d2f5d02886ee4145cb7c2acb604f631c9248d7b88",
       "verifiedAt": "2026-12-12T06:50:21.391Z",
       "verifiedEndpoints": [
         "GET /web/luma",
@@ -983,7 +983,7 @@
         "test/twins/services/meetup.ts"
       ],
       "status": "unverified",
-      "contractHash": "40224f0c1312666dd7987b18eead2f686cfefb4f6684c7649a8c72507a77348d"
+      "contractHash": "883f1a7f3927c7995a993ced84482c4d26442a5a00147c54c655d4482bddfb6f"
     },
     {
       "service": "meta-ads",
@@ -1099,7 +1099,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "c3d5d6d1e6293f368e1c436e737b49bfb5bbfcd8191821e65a45706a75de2fa2",
+      "contractHash": "145a24a05c6fcf4f76f3dcc7eba16496b13c6ce96f7e271500f01309648439e4",
       "verifiedAt": "2026-12-12T06:50:21.612Z",
       "verifiedEndpoints": [
         "GET /web/partiful",
@@ -1174,7 +1174,7 @@
         "test/twins/services/public-events.ts"
       ],
       "status": "verified",
-      "contractHash": "a6104982a2679e24044e71f1b30e4947c8a237990c5b2340dd31177fed69e77b",
+      "contractHash": "8b3ea990f0204c8f318af3f7c118b2fd23a5263e4f19da2cd6094953a4ca313c",
       "verifiedAt": "2026-12-12T06:50:21.769Z",
       "verifiedEndpoints": [
         "GET /discovery/opendata/nyc"
