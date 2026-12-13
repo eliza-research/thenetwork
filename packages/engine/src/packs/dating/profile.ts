@@ -104,6 +104,24 @@ export function datingProfiles(input: EngineInput, canonical?: MemberIdResolver)
 }
 export const slopProfiles = datingProfiles;
 
+/** A numeric tag value, or undefined when blank/non-finite. */
+const tagNumber = (v: string | undefined): number | undefined => {
+  if (v === undefined || v.trim() === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+};
+const parseAgeRange = (age: string | undefined): [number, number] | undefined => {
+  if (!age) return undefined;
+  const parts = age.split("-");
+  if (parts.length !== 2) return undefined;
+  const lo = tagNumber(parts[0]), hi = tagNumber(parts[1]);
+  return lo !== undefined && hi !== undefined && lo > 0 && hi >= lo ? [lo, hi] : undefined;
+};
+const traitVector = (tags: readonly string[]): number[] | undefined => {
+  const values = tags.map(t => (t.includes("=") ? tagNumber(t.slice(t.indexOf("=") + 1)) : undefined));
+  return values.every((v): v is number => v !== undefined) ? values : undefined;
+};
+
 function indexTagsByPrefix(tags: readonly string[]): (prefix: string) => readonly string[] {
   const byPrefix = new Map<string, string[]>();
   const add = (prefix: string, rest: string) => {
@@ -231,7 +249,6 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       : sc.startsWith("multi:") ? { mode: "multi", markets: sc.slice(6).split(",").filter(Boolean) as City[] } : undefined;
     const mm = oneDomain("max_miles:");
     const ri = oneDomain("religion_importance:");
-    const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
     const wants = hasDomain("wants:"), self = hasDomain("self:");
     const freeSet = new Set(hasDomain("free:"));
     const interestFacets = fs.filter(f => f.kind === "interest" && f.tags[0] && f.tags[0].trim().length > 0 && !NEVER_USED.test(f.tags[0]));
@@ -265,7 +282,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       id: m.id, age: m.age, adult: canBeMatched(m.age), optedIn: m.prefs.romanceOptIn && m.prefs.categoriesOptIn.includes("romance"), paused: m.state === "paused",
       zip: zip && isKnownZip(zip) ? normalizeZip(zip) : zip, homeMarket: m.homeCity, cell, zipUnknown: !!zip && !cell,
       ...datingFacts,
-      ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
+      ageRange: parseAgeRange(age),
       scope, maxMiles: mm !== undefined ? Number(mm) : undefined,
       goal: oneDomain("goal:") as Goal | undefined,
       values: {
@@ -275,7 +292,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
         wantsKids: oneDomain("wants_kids:"),
         kidsTimeline: oneDomain("kids_timeline:"),
         religion: oneDomain("religion:"),
-        religionImportance: ri !== undefined ? Number(ri) : undefined,
+        religionImportance: (() => { const n = tagNumber(ri); return n !== undefined && n >= 0 ? n : undefined; })(),
         politics: oneDomain("politics:"),
         relationshipStyle: oneDomain("relationship_style:") ?? oneDomain("monogamy:"),
         cannabis: oneDomain("cannabis:") ?? oneDomain("420:") ?? oneDomain("drugs:"),
@@ -292,9 +309,9 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       shareableInterests: [...new Set(interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!))].sort(),
       activities: [...new Set(hasDomain("activity:"))].sort(),
       free: SLOTS.filter(s => freeSet.has(s)),
-      wants: wants.length === 5 ? wants.map(num) : undefined,
+      wants: wants.length === 5 ? traitVector(wants) : undefined,
       wantsBody: [...new Set(hasDomain("wants_body:"))].sort(),
-      self: self.length === 5 ? self.map(num) : undefined,
+      self: self.length === 5 ? traitVector(self) : undefined,
       identity: oneDomain("identity:"), orientation: oneDomain("orientation:"),
       safety: [...new Set(has("safety:"))].sort(),
       verification: [...new Set(has("verify:"))].sort(),
