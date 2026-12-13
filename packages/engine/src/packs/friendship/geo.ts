@@ -143,7 +143,23 @@ export const withinTransitTolerance = (minutes: number, tolerance: number, other
 // Venues (public places only; MVP: never a home, no money through the Network)
 
 /** Activities friends.help plans (network ACTIVITIES minus work-flavoured ones: friendship forms in leisure, Hall 2018). */
-export const FRIENDSHIP_EXCLUDED_ACTIVITIES: ReadonlySet<string> = new Set(["tech_meetup"]);
+class ImmutableFriendshipExcludedActivities extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("FRIENDSHIP_EXCLUDED_ACTIVITIES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("FRIENDSHIP_EXCLUDED_ACTIVITIES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("FRIENDSHIP_EXCLUDED_ACTIVITIES is immutable");
+  }
+}
+
+export const FRIENDSHIP_EXCLUDED_ACTIVITIES: ReadonlySet<string> = new ImmutableFriendshipExcludedActivities(["tech_meetup"]);
 export const FRIENDS_EXCLUDED_ACTIVITIES = FRIENDSHIP_EXCLUDED_ACTIVITIES;
 
 const FAMILY_DENSITY: Record<string, number> = { food: 0.7, ideas: 0.6, play: 0.55, active: 0.45, wellness: 0.4, music: 0.3, arts: 0.35, civic: 0.45, tech: 0 };
