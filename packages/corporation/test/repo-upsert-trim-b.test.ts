@@ -1,0 +1,31 @@
+import { describe, expect, test } from "vitest";
+import { MemoryCorpRepository } from "../src/repository.ts";
+describe("MemoryCorpRepository upsert trimming (mission/video/evolution/flywheel/cost)", () => {
+  test("padded re-upserts update the same row", async () => {
+    const repo = new MemoryCorpRepository();
+    const mission = { id: "mis1", title: "T", city: "nyc", status: "active", tier1PayoutCents: 0, d7VestPayoutCents: 10, d14VestPayoutCents: 10, dailyBoostCapCents: 5, ftcDisclosureRequired: true, minorExcluded: true, createdAtMs: 1000, updatedAtMs: 1000 };
+    await repo.upsertMission(mission as never);
+    await repo.upsertMission({ ...mission, id: " mis1 ", city: " nyc " } as never);
+    expect(await repo.listMissions()).toHaveLength(1);
+    const video = { id: "vid1", provider: "daily", city: "nyc", appId: "ntwrk", status: "created", durationSeconds: 60, costCents: 10, aiDisclosureShown: true, minorExcluded: true, createdAtMs: 1000 };
+    await repo.upsertVideoSession(video as never);
+    await repo.upsertVideoSession({ ...video, id: " vid1 ", city: " nyc " } as never);
+    expect(await repo.listVideoSessions()).toHaveLength(1);
+    const evo = { id: "evo1", title: "T", proposerId: "p1", proposalKind: "policy", status: "draft", invariantCheckPassed: true, touchesMinorSafety: false, minorExcluded: true, createdAtMs: 1000, updatedAtMs: 1000 };
+    await repo.upsertEvolutionProposal(evo as never);
+    await repo.upsertEvolutionProposal({ ...evo, id: " evo1 ", proposerId: " p1 " } as never);
+    expect(await repo.listEvolutionProposals()).toHaveLength(1);
+    const fly = { id: "fly1", city: "nyc", appId: "ntwrk", datasetKind: "sft", kSize: 25, epsilonScaled: 10, rowCount: 3, piiScrubbed: true, minorExcluded: true, objectKey: "k", createdAtMs: 1000 };
+    await repo.insertFlywheelExport(fly as never);
+    await repo.insertFlywheelExport({ ...fly, id: " fly1 ", city: " nyc ", rowCount: 99 } as never);
+    const flies = await repo.listFlywheelExports();
+    expect(flies).toHaveLength(1);
+    expect(flies[0]?.rowCount).toBe(3);
+    const cost = { day: "2026-12-13", appId: "ntwrk", city: "nyc", costCategory: "llm", activeMau: 10, totalCostMicros: 100, costPerMauMicros: 10, throttleMode: "normal", updatedAtMs: 1000 };
+    await repo.upsertCostPerMauDaily(cost as never);
+    await repo.upsertCostPerMauDaily({ ...cost, day: " 2026-12-13 ", city: " nyc ", totalCostMicros: 200 } as never);
+    const costs = await repo.listCostPerMauDaily();
+    expect(costs).toHaveLength(1);
+    expect(costs[0]?.totalCostMicros).toBe(200);
+  });
+});

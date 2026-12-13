@@ -369,7 +369,8 @@ export class MemoryCorpRepository implements CorpRepository {
     );
   }
 
-  async upsertMission(row: MissionRow): Promise<void> {
+  async upsertMission(rawRow: MissionRow): Promise<void> {
+    const row: MissionRow = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
     assertCheck(row.tier1PayoutCents === 0, "missions.tier1_payout_cents must be 0");
     assertCheck(
       isFiniteTruncAtLeast(row.d7VestPayoutCents, 0) && isFiniteTruncAtLeast(row.d14VestPayoutCents, 0),
@@ -389,7 +390,8 @@ export class MemoryCorpRepository implements CorpRepository {
     return city ? all.filter((r) => r.city === city) : all;
   }
 
-  async upsertVideoSession(row: VideoSessionRow): Promise<void> {
+  async upsertVideoSession(rawRow: VideoSessionRow): Promise<void> {
+    const row: VideoSessionRow = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
     assertCheck(
       isFiniteTruncAtLeast(row.durationSeconds, 0) && isFiniteTruncAtLeast(row.costCents, 0),
       "video_sessions duration/cost must be >= 0",
@@ -404,7 +406,8 @@ export class MemoryCorpRepository implements CorpRepository {
     return (city ? all.filter((r) => r.city === city) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
-  async upsertEvolutionProposal(row: EvolutionProposalRow): Promise<void> {
+  async upsertEvolutionProposal(rawRow: EvolutionProposalRow): Promise<void> {
+    const row: EvolutionProposalRow = { ...rawRow, id: rawRow.id.trim(), proposerId: rawRow.proposerId.trim() };
     assertCheck(row.touchesMinorSafety === false, "evolution_proposals.touches_minor_safety must be false");
     assertCheck(row.minorExcluded === true, "evolution_proposals.minor_excluded must be true");
     this.evolutionProposals.set(row.id, { ...row });
@@ -414,7 +417,8 @@ export class MemoryCorpRepository implements CorpRepository {
     return [...this.evolutionProposals.values()].map((r) => ({ ...r })).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
-  async insertFlywheelExport(row: FlywheelExportRow): Promise<void> {
+  async insertFlywheelExport(rawRow: FlywheelExportRow): Promise<void> {
+    const row: FlywheelExportRow = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
     assertCheck(isFiniteTruncAtLeast(row.kSize, 25), "flywheel_exports.k_size must be >= 25");
     assertCheck(isFiniteEpsilonScaled(row.epsilonScaled), "flywheel_exports.epsilon_scaled must be in (0, 200]");
     assertCheck(isFiniteTruncAtLeast(row.rowCount, 0), "flywheel_exports.row_count must be >= 0");
@@ -428,7 +432,8 @@ export class MemoryCorpRepository implements CorpRepository {
     return [...this.flywheelExports.values()].map((r) => ({ ...r })).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
-  async upsertCostPerMauDaily(row: CostPerMauDailyRow): Promise<void> {
+  async upsertCostPerMauDaily(rawRow: CostPerMauDailyRow): Promise<void> {
+    const row: CostPerMauDailyRow = { ...rawRow, day: rawRow.day.trim(), city: rawRow.city.trim() };
     assertCheck(isFiniteTruncAtLeast(row.activeMau, 1), "cost_per_mau_daily.active_mau must be >= 1");
     assertCheck(
       isFiniteTruncAtLeast(row.totalCostMicros, 0) && isFiniteTruncAtLeast(row.costPerMauMicros, 0),
