@@ -142,8 +142,17 @@ export class BountiedAdultQaLoop {
         reason: "Both receiptId and browserAgentTraceDigest are required.",
       };
     }
+    const receiptId = receipt.receiptId.trim();
+    if ((this.receiptsByProposal.get(proposalId) ?? []).some((r) => r.receiptId === receiptId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_QA_RECEIPT_ID",
+        reason: `QA receipt '${receiptId}' is already recorded for proposal '${proposalId}'.`,
+      };
+    }
     const stored: SpecQaReceipt = {
       ...receipt,
+      receiptId,
       defects: receipt.defects.map((d) => ({ ...d })),
       completedAtMs: this.clock.now(),
     };
