@@ -300,6 +300,7 @@ const wordShiftNumber = (token: string | undefined): number | undefined => {
 const RELATIVE_SHIFT_RX = new RegExp(String.raw`\b(?:((?:a\s+)?quarter|three[ -]quarters?)(?:\s+of\s+an?)?[ -](?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))?|(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier|up)\b`, "i");
 const RELATIVE_SHIFT_PREFIX_RX = new RegExp(String.raw`\b(?:(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?|(?:delay|postpone)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(?:by\s+)?)(?:((?:a\s+)?quarter|three[ -]quarters?)(?:\s+of\s+an?)?[ -](?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))?|(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))`, "i");
 const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump|delay|postpone)\b[^.!?,]*$/i;
+const NEGATED_RESCHEDULE_CUE_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:reschedule|re-schedule|push|move|shift|bump|delay|postpone|change)\b/i;
 const HALF_TAIL_RX = /\band\s+a\s*$/i;
 const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const DAYPART_HOUR: [RegExp, number][] = [
@@ -398,6 +399,8 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
       && parseNaturalRescheduleRequest(text, { now: opts.nowMs, tz, bookings: [{ meetingAt: opts.originalAt }] }) !== undefined);
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
+  const negatedCue = NEGATED_RESCHEDULE_CUE_RX.exec(text);
+  if (negatedCue && !NATURAL_RESCHEDULE_CUE.test(text.slice(negatedCue.index + negatedCue[0].length))) return undefined;
 
   const toTarget = TARGET_AFTER_TO_RX.exec(text);
   const targetText = toTarget && targetFollowsTo(text.slice(0, toTarget.index), opts.originalAt, opts.nowMs, tz) ? toTarget[0] : text;
