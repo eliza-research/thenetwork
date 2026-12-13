@@ -745,7 +745,7 @@ export function normalizeLumaWebhookEvent(
       source: "official_api",
       eventExternalId,
       guestExternalId,
-      firstName: extractFirstName(data.user_first_name ?? data.user_name ?? data.name),
+      firstName: extractFirstName([data.user_first_name, data.user_name, data.name].find(v => typeof v === "string" && v.trim())),
       status: mapLumaApprovalStatus(data.approval_status),
       confirmedAdult18Plus: !injectionDetected && confirmedAdult18Plus,
       answeredScreeningQuestion: !injectionDetected && confirmedAdult18Plus && interestAnswer.length >= 2,
