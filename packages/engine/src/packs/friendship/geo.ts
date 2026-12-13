@@ -91,6 +91,8 @@ export const NEIGHBORHOODS: readonly Neighborhood[] = [
   N("New Dorp", "Staten Island", 40.573, -74.117, "staten_island", 1, 18), N("Great Kills", "Staten Island", 40.554, -74.151, "staten_island", 1, 20),
   N("Tottenville", "Staten Island", 40.509, -74.239, "staten_island", 0.5, 22),
 ];
+for (const hood of NEIGHBORHOODS) Object.freeze(hood);
+Object.freeze(NEIGHBORHOODS);
 export const NEIGHBORHOOD: ReadonlyMap<string, Neighborhood> = new Map(NEIGHBORHOODS.map(n => [n.id, n]));
 export const NEIGHBORHOOD_BY_NAME: ReadonlyMap<string, Neighborhood> = new Map(NEIGHBORHOODS.map(n => [n.name.toLowerCase(), n]));
 
