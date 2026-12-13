@@ -413,6 +413,8 @@ export const TAG_DELTA_CAP_BY_LANE: Readonly<Record<TagLaneContext, number>> = {
   Housing: 1000,
 };
 
+Object.freeze(TAG_DELTA_CAP_BY_LANE);
+
 export function boundedTagDeltaPm(affinity: DirectedTagAffinity, lane: TagLaneContext): number {
   if (!affinity.hasStructured) return 0;
   const cap = TAG_DELTA_CAP_BY_LANE[lane];
