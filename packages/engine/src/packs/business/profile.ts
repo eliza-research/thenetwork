@@ -62,6 +62,8 @@ export type PeonProfile = BusinessProfile;
 
 /** A fact from a connected source or a member's vouch: reviewed (spec/memberStanding.md), not only stated. */
 const trustedSource = (f: Facet): boolean => f.provenance === "connected_source" || f.provenance === "vouched";
+/** Tag values are lower-case ids (schema.ts): one canonical key per skill/family. */
+const tagKey = (v: string | undefined): string | undefined => { const k = v?.trim().toLowerCase(); return k ? k : undefined; };
 
 /** Pipeline state per member, from the Network's own interaction log. */
 export interface BusinessHistory {
@@ -136,7 +138,7 @@ function build(w: World): Cache {
       const demonstrated = new Map<string, { level: number; facetId: string }>();
       for (const f of fs) for (const t of tags(f)) {
         let v: string | undefined;
-        if ((v = stripBusinessTag(t, "family")) !== undefined) { if (!p.families.includes(v)) p.families.push(v); }
+        if ((v = stripBusinessTag(t, "family")) !== undefined) { const fam = tagKey(v); if (fam && !p.families.includes(fam)) p.families.push(fam); }
         else if ((v = stripBusinessTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobTypes.add(v); }
         else if ((v = stripBusinessTag(t, "timezone")) !== undefined) { if (v) p.timezones.add(v); }
         else if ((v = stripBusinessTag(t, "seniority")) !== undefined) {
@@ -145,14 +147,16 @@ function build(w: World): Cache {
           p.seniorityReviewedIn = trustedSource(f) ? f.id : undefined;
         }
         else if ((v = stripBusinessTag(t, "skill")) !== undefined) {
-          const [skill, lvl] = v.split(":");
+          const [rawSkill, lvl] = v.split(":");
+          const skill = tagKey(rawSkill);
           const evidence: Evidence = trustedSource(f) ? "demonstrated" : "claimed";
-          const cur = p.skills.get(skill!);
-          if (!cur || (evidence === "demonstrated" && cur.evidence === "claimed")) p.skills.set(skill!, { level: Number(lvl), evidence, facetId: f.id, shareable: f.scope === "shareable", reviewedIn: evidence === "demonstrated" ? f.id : undefined });
+          const cur = skill ? p.skills.get(skill) : undefined;
+          if (skill && (!cur || (evidence === "demonstrated" && cur.evidence === "claimed"))) p.skills.set(skill, { level: Number(lvl), evidence, facetId: f.id, shareable: f.scope === "shareable", reviewedIn: evidence === "demonstrated" ? f.id : undefined });
         } else if ((v = stripBusinessTag(t, "demonstrated")) !== undefined) {
-          const [skill, lvl] = v.split(":");
-          const cur = demonstrated.get(skill!);
-          if (!cur || f.id > cur.facetId) demonstrated.set(skill!, { level: Number(lvl), facetId: f.id });
+          const [rawSkill, lvl] = v.split(":");
+          const skill = tagKey(rawSkill);
+          const cur = skill ? demonstrated.get(skill) : undefined;
+          if (skill && (!cur || f.id > cur.facetId)) demonstrated.set(skill, { level: Number(lvl), facetId: f.id });
         } else if ((v = stripBusinessTag(t, "floor")) !== undefined) p.floor = Number(v);
         else if ((v = stripBusinessTag(t, "mode")) !== undefined) p.modes.add(v === "in_person" ? "onsite" : v as BusinessMode);
         else if ((v = stripBusinessTag(t, "area")) !== undefined) p.areas.add(v);
@@ -183,7 +187,7 @@ function build(w: World): Cache {
           let v: string | undefined;
           if ((v = stripBusinessTag(t, "company")) !== undefined) { p.company = v; p.companyName = f.value.replace(/^Company:\s*/i, ""); }
           else if (isBusinessTagExact(t, "verified")) p.verified = true;
-          else if ((v = stripBusinessTag(t, "family")) !== undefined) p.family = v;
+          else if ((v = stripBusinessTag(t, "family")) !== undefined) { const fam = tagKey(v); if (fam) p.family = fam; }
           else if ((v = stripBusinessTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobType = v; }
           else if ((v = stripBusinessTag(t, "timezone")) !== undefined) { if (v) p.timezone = v; }
           else if ((v = stripBusinessTag(t, "seniority")) !== undefined) {
@@ -197,8 +201,8 @@ function build(w: World): Cache {
           else if ((v = stripBusinessTag(t, "mode")) !== undefined) p.mode = v === "in_person" ? "onsite" : v as BusinessMode;
           else if ((v = stripBusinessTag(t, "market")) !== undefined) p.market = v as City;
           else if ((v = stripBusinessTag(t, "area")) !== undefined) p.area = v;
-          else if ((v = stripBusinessTag(t, "must")) !== undefined) { const [skill, min] = v.split(":"); if (!p.must.some(m => m.skill === skill)) p.must.push({ skill: skill!, min: Number(min) }); }
-          else if ((v = stripBusinessTag(t, "nice")) !== undefined) { if (!p.nice.includes(v)) p.nice.push(v); }
+          else if ((v = stripBusinessTag(t, "must")) !== undefined) { const [rawSkill, min] = v.split(":"); const skill = tagKey(rawSkill); if (skill && !p.must.some(m => m.skill === skill)) p.must.push({ skill, min: Number(min) }); }
+          else if ((v = stripBusinessTag(t, "nice")) !== undefined) { const skill = tagKey(v); if (skill && !p.nice.includes(skill)) p.nice.push(skill); }
           else if ((v = stripBusinessTag(t, "openings")) !== undefined) p.openings = Number(v);
           else if ((v = stripBusinessTag(t, "seatCap")) !== undefined) p.seatCap = Number(v);
           else if ((v = stripBusinessTag(t, "urgency")) !== undefined) p.urgency = Number(v);
