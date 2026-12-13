@@ -104,7 +104,7 @@ export class Trust {
     const r = this.get(from);
     r.blockedStrangers ??= new Set();
     if (o.target !== undefined) { if (r.blockedStrangers.has(o.target)) return; r.blockedStrangers.add(o.target); }
-    r.blocksMade = [...r.blocksMade.filter(t => now - t < 14 * DAY), now];
+    r.blocksMade = [...r.blocksMade.filter(t => t <= now && now - t < 14 * DAY), now];
     if (r.blocksMade.length === 3) this.add(from, now, "block_abuse", 2);
   }
 
@@ -116,7 +116,7 @@ export class Trust {
   report(target: MemberId, by: MemberId, now: number, o: { met?: boolean } = {}): number {
     const r = this.get(target);
     const reporter = this.get(by);
-    const reporterCredible = reporter.level === "ok" && reporter.blocksMade.filter(t => now - t < 14 * DAY).length < 3;
+    const reporterCredible = reporter.level === "ok" && reporter.blocksMade.filter(t => t <= now && now - t < 14 * DAY).length < 3;
     if (!reporterCredible || !o.met) return 0; // a serial reporter's or a stranger's reports don't count toward corroboration
     if (r.reportsFrom.has(by)) return 0; // one weight per reporter
     r.reportsFrom.add(by);
