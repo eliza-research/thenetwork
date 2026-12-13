@@ -408,12 +408,15 @@ export function normalizeContactValue(
   }
   if (kind === "email") {
     const lower = trimmed.toLowerCase().replace(/\.$/, "");
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower)) return null;
+    const [local, domain] = lower.split("@") as [string, string];
+    const dotted = (part: string) => part.startsWith(".") || part.endsWith(".") || part.includes("..");
+    return dotted(local) || dotted(domain) ? null : lower;
   }
   const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();
   if (!cleanHandle) return null;
   const cleanPlatform = platform?.trim().toLowerCase();
-  return cleanPlatform ? `${cleanPlatform}:${cleanHandle}` : cleanHandle;
+  return cleanPlatform ? JSON.stringify([cleanPlatform, cleanHandle]) : cleanHandle;
 }
 
 export function versionedContactHmac(
