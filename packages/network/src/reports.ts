@@ -357,7 +357,7 @@ export function checkInSafetyChoice(text: string): { report: boolean; block: boo
   }
   const wantsReport = askedReport && !refusedReport, wantsBlock = askedBlock && !refusedBlock;
   return {
-    report: wantsReport && !refusedBlock,
+    report: wantsReport,
     block: wantsBlock,
     declines: refusal || ((refusedReport || refusedBlock) && !wantsReport && !wantsBlock),
     namesChoice,
