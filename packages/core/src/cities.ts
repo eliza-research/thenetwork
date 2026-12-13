@@ -1345,7 +1345,7 @@ const MIAMI_SPEC: CitySpec = {
 // ---- Registry & Pre-Indexed Lookup Tables ----
 
 function normText(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9\s/-]+/g, " ").replace(/\s+/g, " ").trim();
+  return text.toLowerCase().replace(/['\u2019\u02bc]/g, "").replace(/[^a-z0-9\s/-]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
 interface NeighborhoodSubstringEntry {
