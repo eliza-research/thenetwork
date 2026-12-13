@@ -277,6 +277,13 @@ async function processEmailOutcome(
   return { webhookIds, chaosRuleId: storm?.rule.id };
 }
 
+function addrList(value: unknown): string[] {
+  if (typeof value === "string") return value.split(",").map((s) => s.trim()).filter(Boolean);
+  if (Array.isArray(value)) return value.flatMap((item) => addrList(item));
+  if (value && typeof value === "object") return addrList((value as { email?: unknown }).email);
+  return [];
+}
+
 export async function handleEmailRequest(
   ctx: ServiceContext,
   req: Request,
@@ -371,9 +378,9 @@ export async function handleEmailRequest(
               id: msg.id,
               from: msg.from,
               to: msg.to,
-              bcc: [],
-              cc: [],
-              reply_to: [],
+              bcc: msg.bcc ?? [],
+        cc: msg.cc ?? [],
+        reply_to: msg.replyTo ?? [],
               subject: msg.subject,
               text: msg.text,
               html: msg.html ?? null,
@@ -468,6 +475,9 @@ export async function handleEmailRequest(
             inbox_id: m.inboxId ?? inboxId,
             from: m.from,
             to: m.to,
+          ...(m.cc ? { cc: m.cc } : {}),
+          ...(m.bcc ? { bcc: m.bcc } : {}),
+          ...(m.replyTo ? { reply_to: m.replyTo, replyTo: m.replyTo } : {}),
             subject: m.subject,
             text: m.text,
             status: m.status,
@@ -491,6 +501,9 @@ export async function handleEmailRequest(
           messageId: m.id,
           from: m.from,
           to: m.to,
+          ...(m.cc ? { cc: m.cc } : {}),
+          ...(m.bcc ? { bcc: m.bcc } : {}),
+          ...(m.replyTo ? { reply_to: m.replyTo, replyTo: m.replyTo } : {}),
           subject: m.subject,
           text: m.text,
           status: m.status,
@@ -587,6 +600,9 @@ export async function handleEmailRequest(
 
   let from = "ops@ntwrk.party";
   let to: string[] = [];
+  let cc: string[] = [];
+  let bcc: string[] = [];
+  let replyTo: string[] = [];
   let subject = "";
   let text = "";
   let html: string | undefined;
@@ -595,7 +611,10 @@ export async function handleEmailRequest(
 
   if (provider === "resend" && subPath === "/emails") {
     from = strField(body, "from", "ops@ntwrk.party");
-    to = Array.isArray(body.to) ? body.to.map(String) : typeof body.to === "string" ? [body.to] : [];
+    to = addrList(body.to);
+    cc = addrList(body.cc);
+    bcc = addrList(body.bcc);
+    replyTo = addrList(body.reply_to ?? body.replyTo);
     subject = strField(body, "subject");
     text = strField(body, "text");
     html = strField(body, "html") || undefined;
@@ -609,7 +628,10 @@ export async function handleEmailRequest(
           if (typeof r.email === "string") to.push(r.email);
         }
       }
+      cc.push(...addrList(p.cc));
+      bcc.push(...addrList(p.bcc));
     }
+    replyTo = addrList(body.reply_to ?? body.replyTo);
     subject = strField(body, "subject");
     const contents = Array.isArray(body.content) ? (body.content as Array<Record<string, unknown>>) : [];
     text = strField(contents.find((c) => c.type === "text/plain") ?? contents[0] ?? {}, "value");
@@ -617,7 +639,10 @@ export async function handleEmailRequest(
   } else if (provider === "postmark" && subPath === "/email") {
     from = strField(body, "From", "ops@ntwrk.party");
     const toRaw = strField(body, "To");
-    to = toRaw ? toRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
+    to = addrList(toRaw);
+    cc = addrList(strField(body, "Cc"));
+    bcc = addrList(strField(body, "Bcc"));
+    replyTo = addrList(strField(body, "ReplyTo"));
     subject = strField(body, "Subject");
     text = strField(body, "TextBody");
     html = strField(body, "HtmlBody") || undefined;
@@ -641,17 +666,18 @@ export async function handleEmailRequest(
       const parent = ctx.state.emailMessages.get(parentId);
       inReplyTo = parent?.inReplyTo ?? parentId;
       const toRaw = body.to;
-      to = Array.isArray(toRaw)
-        ? toRaw.map(String)
-        : typeof toRaw === "string"
-          ? [toRaw]
-          : parent
-            ? [parent.from]
-            : [];
+      to = addrList(toRaw);
+    cc = addrList(body.cc);
+    bcc = addrList(body.bcc);
+    replyTo = addrList(body.reply_to ?? body.replyTo);
+        if (to.length === 0 && parent) to = [parent.from];
       subject = strField(body, "subject") || (parent ? `Re: ${parent.subject}` : "Re:");
     } else {
       const toRaw = body.to;
-      to = Array.isArray(toRaw) ? toRaw.map(String) : typeof toRaw === "string" ? [toRaw] : [];
+      to = addrList(toRaw);
+    cc = addrList(body.cc);
+    bcc = addrList(body.bcc);
+    replyTo = addrList(body.reply_to ?? body.replyTo);
       subject = strField(body, "subject");
     }
     text = strField(body, "text");
@@ -659,7 +685,10 @@ export async function handleEmailRequest(
   } else if (provider === "smtp" && (subPath === "/send" || subPath === "/")) {
     from = strField(body, "from", "ops@ntwrk.party");
     const toRaw = body.to;
-    to = Array.isArray(toRaw) ? toRaw.map(String) : typeof toRaw === "string" ? [toRaw] : [];
+    to = addrList(toRaw);
+    cc = addrList(body.cc);
+    bcc = addrList(body.bcc);
+    replyTo = addrList(body.reply_to ?? body.replyTo);
     subject = strField(body, "subject");
     text = strField(body, "text");
     html = strField(body, "html") || undefined;
@@ -678,6 +707,9 @@ export async function handleEmailRequest(
     provider,
     from,
     to,
+    ...(cc.length ? { cc } : {}),
+    ...(bcc.length ? { bcc } : {}),
+    ...(replyTo.length ? { replyTo } : {}),
     subject,
     text,
     html,
@@ -694,7 +726,7 @@ export async function handleEmailRequest(
   let livingWorldMatched = false;
   if (ctx.state.livingWorld.isEnabled()) {
     const campaignId = strField(body, "campaignId") || undefined;
-    for (const recipient of to) {
+    for (const recipient of [...to, ...cc, ...bcc]) {
       const stim = ctx.state.livingWorld.onEmailSent({
         provider,
         to: recipient,
