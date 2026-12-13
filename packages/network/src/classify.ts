@@ -3243,7 +3243,13 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
       if (negatedAt(t, m.index!, m[0].length)) recordNegatedDay(todayIdx, m.index! + m[0].length);
       else toks.push({ at: m.index!, days: [todayIdx] });
     }
+    const dayAfterIdx = (todayIdx + 2) % 7;
+    for (const m of t.matchAll(/\bday after tomorrow\b/g)) {
+      if (negatedAt(t, m.index!, m[0].length)) recordNegatedDay(dayAfterIdx, m.index! + m[0].length);
+      else toks.push({ at: m.index!, days: [dayAfterIdx] });
+    }
     for (const m of t.matchAll(/\b(?:tomorrow|tmrw|tmr)\b/g)) {
+      if (/\bday after $/.test(t.slice(0, m.index!))) continue;
       if (negatedAt(t, m.index!, m[0].length)) recordNegatedDay(tomorrowIdx, m.index! + m[0].length);
       else toks.push({ at: m.index!, days: [tomorrowIdx] });
     }
