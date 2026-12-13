@@ -126,8 +126,9 @@ export function formatTopOneVenueSuggestion(
   const v = cleanPhrase(venue);
   const a = cleanPhrase(area);
   const w = cleanPhrase(when);
-  const partner = opts.partner ? cleanPhrase(opts.partner) : undefined;
-  const why = opts.why ? ` (${cleanPhrase(opts.why)})` : "";
+  const partner = opts.partner ? cleanPhrase(opts.partner) || undefined : undefined;
+  const whyText = opts.why ? cleanPhrase(opts.why) : "";
+  const why = whyText ? ` (${whyText})` : "";
   const pivot = opts.pivot ?? 0;
   const maxPivots = opts.maxPivots ?? 3;
   const mode = opts.mode;
@@ -155,7 +156,7 @@ export function formatCrowdExpectation(
   mode: "network_curated" | "external_open",
   opts: { interest?: string; platforms?: string; sparseAnchor?: boolean; cityName?: string; brandName?: string } = {}
 ): string {
-  const brand = cleanPhrase(opts.brandName || "the Network");
+  const brand = cleanPhrase(opts.brandName || "") || "the Network";
   if (mode === "network_curated") {
     return clampSms(
       `This is a small ${brand} meetup — everyone coming is a confirmed member of the group.`,
