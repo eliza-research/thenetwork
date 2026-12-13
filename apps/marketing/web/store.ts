@@ -64,12 +64,17 @@ export function buildAnalyticsParams(
   campaignId: string,
   filters: AnalyticsFilterState,
 ): AnalyticsQueryParams {
-  const fromMs = filters.fromDate ? Date.parse(`${filters.fromDate}T00:00:00.000Z`) : undefined;
-  const toMs = filters.toDate ? Date.parse(`${filters.toDate}T23:59:59.999Z`) : undefined;
+  const campaign = campaignId.trim();
+  const city = filters.city.trim();
+  const appId = filters.appId.trim();
+  const fromDate = filters.fromDate.trim();
+  const toDate = filters.toDate.trim();
+  const fromMs = fromDate ? Date.parse(`${fromDate}T00:00:00.000Z`) : undefined;
+  const toMs = toDate ? Date.parse(`${toDate}T23:59:59.999Z`) : undefined;
   return {
-    campaignId: campaignId || undefined,
-    city: filters.city && filters.city !== "all" ? filters.city : undefined,
-    appId: filters.appId && filters.appId !== "all" ? filters.appId : undefined,
+    campaignId: campaign || undefined,
+    city: city && city !== "all" ? city : undefined,
+    appId: appId && appId !== "all" ? appId : undefined,
     fromMs: fromMs !== undefined && Number.isFinite(fromMs) ? fromMs : undefined,
     toMs: toMs !== undefined && Number.isFinite(toMs) ? toMs : undefined,
   };
