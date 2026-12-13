@@ -457,14 +457,15 @@ export class MissionsEngine {
     }
 
     // Re-creating a campaign would zero its boostSpentCents and lift the Bandit micro-boost cap.
-    if (input.campaignId !== undefined && this.campaigns.has(input.campaignId)) {
+    const explicitCampaignId = input.campaignId?.trim() || undefined;
+    if (explicitCampaignId !== undefined && this.campaigns.has(explicitCampaignId)) {
       return {
         ok: false,
         code: "DUPLICATE_CAMPAIGN_ID",
-        reason: `Mission campaign '${input.campaignId}' already exists.`,
+        reason: `Mission campaign '${explicitCampaignId}' already exists.`,
       };
     }
-    const campaignId = input.campaignId ?? this.nextFreeId("msn_cmp", (id) => this.campaigns.has(id));
+    const campaignId = explicitCampaignId ?? this.nextFreeId("msn_cmp", (id) => this.campaigns.has(id));
     const campaign: MissionCampaign = {
       campaignId,
       title: input.title,
@@ -509,6 +510,7 @@ export class MissionsEngine {
     missionRewardCents?: number;
     tier1PayoutCents?: number;
   }): MissionsResult<{ proof: MissionProofSubmission }> {
+    input = { ...input, promoterId: input.promoterId.trim() };
     const ageCheck = this.ageAuthority.assertAdultSubject(
       { personId: input.promoterId, statedAge: input.promoterAge },
       input.ageEvidence,
