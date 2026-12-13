@@ -168,12 +168,12 @@ function scoreBandForCents(amountCents: number): SlopCashScoreBand {
   return { band: "Exceptional", points: 750 };
 }
 
-/** A proof only counts for the task it was submitted against. */
-export function boundProof(
+function boundProof(
   task: MarketingTask,
   proof: ProofSubmission | null | undefined,
 ): ProofSubmission | null {
-  return proof && proof.taskId === task.id ? proof : null;
+  return proof && proof.taskId === task.id && task.assigneeHumanId && proof.humanId === task.assigneeHumanId
+    ? proof : null;
 }
 
 export class SlopCashBridge {

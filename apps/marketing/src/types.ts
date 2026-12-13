@@ -369,6 +369,7 @@ export interface MarketingTask {
 
 export interface ProofSubmission {
   id: string;
+  humanId: string | null;
   taskId: string;
   proofKind: ProofKind;
   evidenceUrl: string | null;
