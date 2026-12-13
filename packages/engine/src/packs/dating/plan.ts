@@ -3,7 +3,7 @@
 // Activity from the date ideas both stated, 2-3 time options from the slots both said they are
 // usually free (then either, then the rest), a PUBLIC venue type only, short by default.
 import {
-  canBeMatched, pickPrimaryAndBackupVenue, seedVenuesForCity,
+  canBeMatched, extractMemberRedLines, pickPrimaryAndBackupVenue, seedVenuesForCity,
   type City, type LaunchCity, type MemberId, type MemberVenuePrefs, type VenueRecord,
 } from "@thenetwork/core";
 import { slopDatePairAllowed, slopDateProfilesAllowed } from "../../../../core/src/generated/slopDatePlan.ts";
@@ -57,7 +57,7 @@ function freeScore(p: SlopProfile, s: number): number {
 function buildVenuePrefs(
   p: SlopProfile,
   override: Partial<MemberVenuePrefs> | undefined,
-  redLines: { strictSober: boolean; nonDrinker: boolean; lowWalking: boolean; daytimeOnly: boolean }
+  redLines: { strictSober: boolean; nonDrinker: boolean; lowWalking: boolean; lowNoise: boolean; daytimeOnly: boolean }
 ): MemberVenuePrefs {
   return {
     memberId: p.id,
@@ -73,7 +73,7 @@ function buildVenuePrefs(
     wheelchairNeeded: override?.wheelchairNeeded ?? false,
     lowWalking: override?.lowWalking === true || redLines.lowWalking,
     smokeFree: override?.smokeFree,
-    lowNoiseRequired: override?.lowNoiseRequired,
+    lowNoiseRequired: override?.lowNoiseRequired === true || redLines.lowNoise,
     daytimeOnly: override?.daytimeOnly === true || redLines.daytimeOnly,
     maxBudgetTier: override?.maxBudgetTier ?? 2,
     maxTravelMinutes: override?.maxTravelMinutes,
@@ -130,16 +130,25 @@ export function planFirstDate(
       const rlA = slopRedLinesOf(first, first);
       const rlB = slopRedLinesOf(partner, partner);
       const memberA = buildVenuePrefs(first, prefA, {
-        strictSober: rlA.anyStrictSober, nonDrinker: rlA.anyNonDrinker, lowWalking: rlA.anyLowWalking, daytimeOnly: rlA.anyDaytimeOnly,
+        strictSober: rlA.anyStrictSober,
+        nonDrinker: rlA.anyNonDrinker,
+        lowWalking: rlA.anyLowWalking,
+        lowNoise: Boolean(rlA.anyLowNoise),
+        daytimeOnly: rlA.anyDaytimeOnly,
       });
       const memberB = buildVenuePrefs(partner, prefB, {
-        strictSober: rlB.anyStrictSober, nonDrinker: rlB.anyNonDrinker, lowWalking: rlB.anyLowWalking, daytimeOnly: rlB.anyDaytimeOnly,
+        strictSober: rlB.anyStrictSober,
+        nonDrinker: rlB.anyNonDrinker,
+        lowWalking: rlB.anyLowWalking,
+        lowNoise: Boolean(rlB.anyLowNoise),
+        daytimeOnly: rlB.anyDaytimeOnly,
       });
       const areas: string[] = [];
       for (const a of venueCtx.memberAreas ?? []) if (typeof a === "string" && a.trim().length > 0) areas.push(a);
       const sharedHobbies = first.interests.filter(t => partner.interests.includes(t));
       const nowMs = venueCtx.nowMs ?? venueCtx.startMs ?? Date.UTC(2026, 9, 15, 19, 0);
       const startMs = venueCtx.startMs ?? nowMs;
+      const badWeatherOrAfterDark = venueCtx.badWeatherOrAfterDark ?? (venueCtx.isAfterDark === true ? true : undefined);
       const pick = pickPrimaryAndBackupVenue(
         pool,
         {
@@ -150,7 +159,7 @@ export function planFirstDate(
           mode: "date",
           app: "slop",
           isFirstMeet: true,
-          ...(venueCtx.badWeatherOrAfterDark !== undefined ? { badWeatherOrAfterDark: venueCtx.badWeatherOrAfterDark } : {}),
+          ...(badWeatherOrAfterDark !== undefined ? { badWeatherOrAfterDark } : {}),
           ...(venueCtx.concurrentHeadcountByVenue ? { concurrentHeadcountByVenue: venueCtx.concurrentHeadcountByVenue } : {}),
           ...(venueCtx.targetHobbies?.length || sharedHobbies.length ? { targetHobbies: venueCtx.targetHobbies ?? sharedHobbies } : {}),
         },
@@ -169,6 +178,36 @@ export function planFirstDate(
     options, slots: options.map(s => SLOTS[s]!), distance: distanceBand(mm[0]!.miles),
     ...(venueRecord ? { venueRecord } : {}),
     ...(backupVenue ? { backupVenue } : {}),
+  };
+}
+
+function mergeFacetVenuePrefs(
+  input: EngineInput,
+  canonical: (id: MemberId) => MemberId,
+  memberId: MemberId,
+  override: Partial<MemberVenuePrefs> | undefined,
+): Partial<MemberVenuePrefs> {
+  const activeFacets = input.facets.filter(
+    f => canonical(f.memberId) === memberId
+      && (f.validTo === undefined || f.validTo >= input.now)
+      && (f.validFrom === undefined || f.validFrom <= input.now),
+  );
+  const rl = extractMemberRedLines(activeFacets);
+  return {
+    ...override,
+    ...(rl.strictSober ? { strictSober: true } : {}),
+    ...(rl.nonDrinker ? { drinksAlcohol: false } : {}),
+    ...(rl.vegetarian ? { vegetarian: true } : {}),
+    ...(rl.vegan ? { vegan: true } : {}),
+    ...(rl.halal ? { halal: true } : {}),
+    ...(rl.kosher ? { kosher: true } : {}),
+    ...(rl.glutenFree ? { glutenFree: true } : {}),
+    ...(rl.severeAllergen ? { severeAllergen: true } : {}),
+    ...(rl.wheelchairNeeded ? { wheelchairNeeded: true } : {}),
+    ...(rl.lowWalking ? { lowWalking: true } : {}),
+    ...(rl.smokeFree ? { smokeFree: true } : {}),
+    ...(rl.lowNoiseRequired ? { lowNoiseRequired: true } : {}),
+    ...(rl.daytimeOnly ? { daytimeOnly: true } : {}),
   };
 }
 
@@ -195,7 +234,17 @@ export function planFromInput(
   if (!slopDatePairAllowed(blocked, held)) return null;
   const profiles = slopProfiles(input);
   const a = profiles.get(aId), b = profiles.get(bId);
-  return a && b ? planFirstDate(a, b, markets, o, venueCtx) : null;
+  if (!a || !b) return null;
+  const effectiveVenueCtx: PlanVenueContext | undefined = venueCtx
+    ? {
+        ...venueCtx,
+        memberPrefs: [
+          mergeFacetVenuePrefs(input, canonical, aId, venueCtx.memberPrefs?.[0]),
+          mergeFacetVenuePrefs(input, canonical, bId, venueCtx.memberPrefs?.[1]),
+        ],
+      }
+    : undefined;
+  return planFirstDate(a, b, markets, o, effectiveVenueCtx);
 }
 
 // ------------------------------------------------------------------------------- photo in the probe
