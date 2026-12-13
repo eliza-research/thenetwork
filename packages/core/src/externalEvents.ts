@@ -951,7 +951,7 @@ export function normalizeMeetupRsvpPoll(
       source: "official_api",
       eventExternalId,
       guestExternalId: String(member.id ?? node.id ?? ""),
-      firstName: extractFirstName(member.name),
+      firstName: extractFirstName(typeof member.name === "string" && member.name.trim() ? member.name : node.name),
       status: mapMeetupRsvpStatus(node.status),
       confirmedAdult18Plus,
       answeredScreeningQuestion: !injectionDetected && confirmedAdult18Plus && hasHobbyDetail,
