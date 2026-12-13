@@ -341,7 +341,7 @@ export class DemandExchangeEngine {
       ...r,
       state: { ...r.state },
       activeOfferIds: [...r.activeOfferIds],
-      calibrationSamples: [...r.calibrationSamples],
+      calibrationSamples: r.calibrationSamples.map((s) => ({ ...s })),
     };
   }
 

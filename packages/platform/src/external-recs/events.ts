@@ -9,6 +9,7 @@ import {
   localParts,
   LUMA_API_BASE,
   MEETUP_GRAPHQL_ENDPOINT,
+  normalizeVerifiedPartifulUrl,
   resolveDevLoopbackUrl,
   timeZoneOf,
   type City,
@@ -27,16 +28,10 @@ import {
   type ExternalRecProviderResult,
 } from "./types.ts";
 
-const PARTIFUL_MEMBER_URL_RE = /^https:\/\/(?:www\.)?partiful\.com\/e\/([A-Za-z0-9_-]{4,64})\/?$/;
+export { normalizeVerifiedPartifulUrl };
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
   return devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
-}
-
-export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
-  const trimmed = rawUrl.trim();
-  const match = PARTIFUL_MEMBER_URL_RE.exec(trimmed);
-  return match ? `https://partiful.com/e/${match[1]}` : null;
 }
 
 export function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {

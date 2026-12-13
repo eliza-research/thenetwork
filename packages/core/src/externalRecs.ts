@@ -575,7 +575,7 @@ export function screenExternalRecommendation(
   }
 
   // Stage 5: Age/audience ceiling & SimHash64 near-duplicate filter
-  const tags = [...new Set((raw.tags ?? []).filter(t => t.trim().length > 0))].sort();
+  const tags = [...new Set((raw.tags ?? []).map(t => t.trim().toLowerCase()).filter(t => t.length > 0))].sort();
   const minAge = listedEventMinimumAge({ title, description: summary, venue: raw.venue, tags });
   const vettedAllAges = raw.kind === "ExtPublicMunicipalEvent" && raw.vettedAllAges === true && minAge === 0;
   const audienceCeiling: AudienceCeiling =
@@ -604,7 +604,7 @@ export function screenExternalRecommendation(
       title,
       summary,
       url: urlCheck.url,
-      ...(raw.venue ? { venue: raw.venue.trim() } : {}),
+      ...(raw.venue?.trim() ? { venue: raw.venue.trim() } : {}),
       ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
       ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
       ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),

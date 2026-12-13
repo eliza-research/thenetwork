@@ -48,20 +48,33 @@ export function repeatTables(w: World, profileIn: (memberId: MemberId) => MatchP
     .filter(ids => ids.length >= 2);
 }
 
+const distinctProfiles = (group: readonly MatchProfile[]): MatchProfile[] => {
+  const seen = new Set<string>();
+  return group.filter(p => !seen.has(p.id) && seen.add(p.id));
+};
+const finiteOr0 = (n: number): number => (Number.isFinite(n) ? n : 0);
+
 export function circleEvidence(group: readonly MatchProfile[], valueOf: (a: MatchProfile, b: MatchProfile) => number | undefined): CircleEvidence {
+  // A duplicated profile counted as an extra member and a self-pair; a NaN/Infinity pair
+  // value poisoned lowest/total; an empty group threw in the standing reduce.
+  const members = distinctProfiles(group);
+  if (members.length === 0) {
+    return { size: 0, lowestPairValue: 0, pairValueTotal: 0, pairCount: 0, standingLow: 0, standingHigh: 0, uncertaintyTotal: 0 };
+  }
   let lowestPairValue = Number.MAX_SAFE_INTEGER, pairValueTotal = 0, pairCount = 0;
-  for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
-    const value = valueOf(group[i]!, group[j]!);
-    if (value === undefined) continue;
+  for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
+    const value = valueOf(members[i]!, members[j]!);
+    if (value === undefined || !Number.isFinite(value)) continue;
     lowestPairValue = Math.min(lowestPairValue, value);
     pairValueTotal += value;
     pairCount++;
   }
-  const low = lowestStanding(group);
-  const high = highestStanding(group);
+  const low = lowestStanding(members);
+  const high = highestStanding(members);
   return {
-    size: group.length, lowestPairValue: pairCount > 0 ? lowestPairValue : 0, pairValueTotal, pairCount,
-    standingLow: low.standing, standingHigh: high.standing, uncertaintyTotal: low.uncertainty + high.uncertainty,
+    size: members.length, lowestPairValue: pairCount > 0 ? lowestPairValue : 0, pairValueTotal, pairCount,
+    standingLow: finiteOr0(low.standing), standingHigh: finiteOr0(high.standing),
+    uncertaintyTotal: finiteOr0(low.uncertainty) + finiteOr0(high.uncertainty),
   };
 }
 
@@ -69,7 +82,8 @@ export function mfhgCoalitionNsw(
   group: readonly MatchProfile[],
   valueOf: (a: MatchProfile, b: MatchProfile) => number | undefined,
 ): number {
-  const m = group.length;
+  const members = distinctProfiles(group);
+  const m = members.length;
   if (m < 2) return 0;
   const denom = m - 1;
   let logSum = 0;
@@ -77,7 +91,8 @@ export function mfhgCoalitionNsw(
     let sumOther = 0;
     for (let j = 0; j < m; j++) {
       if (i === j) continue;
-      sumOther += Math.max(0, valueOf(group[i]!, group[j]!) ?? 0);
+      const v = valueOf(members[i]!, members[j]!);
+      sumOther += v !== undefined && Number.isFinite(v) ? Math.max(0, v) : 0;
     }
     const u = sumOther / denom;
     logSum += Math.log(Math.max(1, u));

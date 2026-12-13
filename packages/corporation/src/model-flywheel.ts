@@ -285,6 +285,17 @@ export class ModelFlywheelEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * an id a caller already took (for example an explicit `fw_key_1`). Advance until the id is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   getState(): FlywheelState {
     return { ...this.state, activeAdultRecords: this.activeRecords().length };
   }
@@ -406,9 +417,7 @@ export class ModelFlywheelEngine {
     }
     let id = keyId;
     if (id === undefined) {
-      do {
-        id = this.nextId("fw_key");
-      } while (this.keys.has(id));
+      id = this.nextFreeId("fw_key", (candidate) => this.keys.has(candidate));
     } else if (this.keys.has(id)) {
       return {
         ok: false,
@@ -547,7 +556,7 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const keyId = input.keyId ?? this.memberToKeyId.get(memberId) ?? this.nextId("fw_key");
+    const keyId = input.keyId ?? this.memberToKeyId.get(memberId) ?? this.nextFreeId("fw_key", candidate => this.keys.has(candidate));
     const existingKey = this.keys.get(keyId);
     if (existingKey && existingKey.memberId !== memberId) {
       return { ok: false, code: "KEY_MEMBER_MISMATCH", reason: "This key does not belong to this member.", state: this.getState() };
@@ -882,7 +891,16 @@ export class ModelFlywheelEngine {
       .filter((s) => s.length > 0)
       .sort();
 
-    const manifestId = input.manifestId?.trim() || this.nextId("ab2013");
+    const explicitManifestId = input.manifestId?.trim();
+    if (explicitManifestId && this.manifests.has(explicitManifestId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_MANIFEST_ID",
+        reason: `CA AB 2013 manifest '${explicitManifestId}' already exists.`,
+        state: this.getState(),
+      };
+    }
+    const manifestId = explicitManifestId || this.nextFreeId("ab2013", (candidate) => this.manifests.has(candidate));
     const baseManifest = {
       schemaVersion: "ca-ab-2013-v1" as const,
       manifestId,
@@ -1039,7 +1057,7 @@ export class ModelFlywheelEngine {
         state: this.getState(),
       };
     }
-    const checkpointId = explicitId || this.nextId("fw_ckpt");
+    const checkpointId = explicitId || this.nextFreeId("fw_ckpt", (candidate) => this.checkpoints.has(candidate));
     const checkpoint: VerifiedModelCheckpoint = {
       checkpointId,
       modelName,
@@ -1130,7 +1148,7 @@ export class ModelFlywheelEngine {
         state: this.getState(),
       };
     }
-    const soakId = explicitId || this.nextId("fw_soak");
+    const soakId = explicitId || this.nextFreeId("fw_soak", (candidate) => this.shadowSoaks.has(candidate));
     this.state = stepFlywheel(this.state, ev);
     const soak: ShadowSoakRun = {
       soakId,

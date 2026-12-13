@@ -289,27 +289,26 @@ export class SponsorshipEngine {
     return c ? { ...c, tags: [...c.tags] } : undefined;
   }
 
-  getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
-    const d = this.deals.get(dealId);
-    return d
-      ? {
-          ...d,
-          state: { ...d.state },
-          ...(d.coi ? { coi: { ...d.coi } } : {}),
-          ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
-          messages: [...d.messages],
-        }
-      : undefined;
-  }
-
-  listDeals(): ManagedSponsorshipDeal[] {
-    return [...this.deals.values()].map((d) => ({
+  private cloneDeal(d: ManagedSponsorshipDeal): ManagedSponsorshipDeal {
+    return {
       ...d,
       state: { ...d.state },
       ...(d.coi ? { coi: { ...d.coi } } : {}),
       ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
-      messages: [...d.messages],
-    }));
+      // Message and proof objects were shared: editing a returned message amount or the
+      // proof attendance/hashes rewrote the stored deal settlement reads from.
+      messages: d.messages.map((m) => ({ ...m })),
+      ...(d.proof ? { proof: { ...d.proof, mediaHashes: [...d.proof.mediaHashes] } } : {}),
+    };
+  }
+
+  getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
+    const d = this.deals.get(dealId);
+    return d ? this.cloneDeal(d) : undefined;
+  }
+
+  listDeals(): ManagedSponsorshipDeal[] {
+    return [...this.deals.values()].map((d) => this.cloneDeal(d));
   }
 
   createCohortCard(input: CreateCohortCardInput): SponsorshipResult<{ cohort: SponsorCohortCard }> {
@@ -405,7 +404,7 @@ export class SponsorshipEngine {
       };
     }
 
-    if (k < minSponsorCohortK) {
+    if (!Number.isFinite(k) || k < minSponsorCohortK) {
       return {
         ok: false,
         code: "K_ANONYMITY_VIOLATION",
@@ -712,7 +711,7 @@ export class SponsorshipEngine {
       };
     }
     const deposit = Math.trunc(opts.escrowDepositedCents ?? deal.state.escrowCents);
-    if (deposit < deal.state.escrowCents) {
+    if (!Number.isFinite(deposit) || deposit < deal.state.escrowCents) {
       return {
         ok: false,
         code: "INSUFFICIENT_ESCROW",
@@ -891,7 +890,8 @@ export class SponsorshipEngine {
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
     }
-    const attendanceConfirmed = proof.attendanceCount > 0 && proof.mediaHashes.length > 0;
+    const attendanceConfirmed = Number.isSafeInteger(proof.attendanceCount) && proof.attendanceCount > 0
+      && proof.mediaHashes.length > 0 && proof.mediaHashes.every((h) => typeof h === "string" && h.trim().length > 0);
     const ev: SponsorshipEvent = {
       type: "verifyFulfillment",
       attendanceConfirmed,

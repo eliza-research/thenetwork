@@ -139,9 +139,12 @@ function memberSlotMask(w: World, id: MemberId): number {
 }
 
 export function slotOverlapScore(w: World, ids: readonly MemberId[]): number | undefined {
-  if (ids.length < 2 || isBusinessDomain(w.pack.id)) return undefined;
+  // A duplicated id scored a perfect self-overlap pair and double-weighted that member:
+  // [a, a] returned 1 and [a, a, b] averaged a self-pair into the group score.
+  const distinct = [...new Set(ids)];
+  if (distinct.length < 2 || isBusinessDomain(w.pack.id)) return undefined;
   const masks: number[] = [];
-  for (const id of ids) {
+  for (const id of distinct) {
     const m = memberSlotMask(w, id);
     if (m === 0) return undefined;
     masks.push(m);
@@ -388,14 +391,16 @@ export function computeComponents(w: World, c: Candidate, verdict?: JudgeVerdict
 
 export function netValue(w: World, k: ScoreComponents): number {
   const W = w.cfg.weights;
-  const pos = W.fit * k.fit + W.mutualBenefit * k.mutualBenefit + W.warmPath * k.warmPath + W.novelty * k.novelty + W.timingFit * k.timingFit;
-  const neg = W.activationCost * k.activationCost + W.interruptionCost * k.interruptionCost + W.load * k.load + W.repetition * k.repetition + W.socialRisk * k.socialRisk;
-  const norm = W.fit + W.mutualBenefit + W.warmPath + W.novelty + W.timingFit;
-  return ((pos - neg) / norm) * k.confidence;
+  const fin = (x: number) => (Number.isFinite(x) ? x : 0);
+  const pos = fin(W.fit) * fin(k.fit) + fin(W.mutualBenefit) * fin(k.mutualBenefit) + fin(W.warmPath) * fin(k.warmPath) + fin(W.novelty) * fin(k.novelty) + fin(W.timingFit) * fin(k.timingFit);
+  const neg = fin(W.activationCost) * fin(k.activationCost) + fin(W.interruptionCost) * fin(k.interruptionCost) + fin(W.load) * fin(k.load) + fin(W.repetition) * fin(k.repetition) + fin(W.socialRisk) * fin(k.socialRisk);
+  const norm = fin(W.fit) + fin(W.mutualBenefit) + fin(W.warmPath) + fin(W.novelty) + fin(W.timingFit);
+  return norm > 0 ? ((pos - neg) / norm) * fin(k.confidence) : 0;
 }
 
 export function floorViolation(w: World, k: ScoreComponents, verdict?: JudgeVerdict | null): string | undefined {
   const f = w.cfg.floors;
+  if (![k.fit, k.mutualBenefit, k.warmPath, k.novelty, k.timingFit, k.activationCost, k.interruptionCost, k.load, k.repetition, k.socialRisk, k.confidence].every(Number.isFinite)) return "non_finite_component";
   if (verdict?.dealbreaker) return "dealbreaker";
   if (verdict?.verdict === "no" && w.cfg.judge.verdictGates) return "judge_reject";
   if (k.fit < f.fit) return "fit_floor";

@@ -256,11 +256,13 @@ function assertCheck(cond: boolean, message: string): void {
 }
 
 function isFiniteTruncAtLeast(value: number, min: number): boolean {
-  return Number.isFinite(value) && value >= min && Math.trunc(value) >= min;
+  // Cents, units and counts are whole: a fractional 10.5c stored in memory while the PG
+  // adapter truncates it to 10 made the two repositories disagree on the same row.
+  return Number.isSafeInteger(value) && value >= min;
 }
 
 function isFiniteEpsilonScaled(value: number): boolean {
-  return isFiniteTruncAtLeast(value, 1) && value <= 200 && Math.trunc(value) <= 200;
+  return isFiniteTruncAtLeast(value, 1) && value <= 200;
 }
 
 function assemblyVoteKey(proposalId: string, voterId: string): string {
@@ -304,7 +306,7 @@ export class MemoryCorpRepository implements CorpRepository {
   private costPerMauDaily = new Map<string, CostPerMauDailyRow>();
 
   async insertTreasuryLedger(row: TreasuryLedgerRow): Promise<void> {
-    assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
+    assertCheck(Number.isSafeInteger(row.amountCents), "treasury_ledger.amount_cents must be a whole number of cents");
     assertCheck(
       isFiniteTruncAtLeast(row.balanceAfterCents, 0),
       "treasury_ledger.balance_after_cents must be >= 0",
@@ -575,7 +577,7 @@ function postgresRepository(sql: SQL, inTransaction: boolean): CorpRepository {
       });
     },
     async insertTreasuryLedger(row) {
-      assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
+      assertCheck(Number.isSafeInteger(row.amountCents), "treasury_ledger.amount_cents must be a whole number of cents");
       assertCheck(isFiniteTruncAtLeast(row.balanceAfterCents, 0), "treasury_ledger.balance_after_cents must be >= 0");
       await sql`
         insert into corp.treasury_ledger (
