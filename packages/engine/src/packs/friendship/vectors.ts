@@ -12,7 +12,23 @@ import { ACTIVITIES } from "../network/activities.ts";
 import { cityNeighborhoods, FRIENDS_CITY, FRIENDS_EXCLUDED_ACTIVITIES, transitMinutesInCity, withinTransitTolerance, type Neighborhood } from "./geo.ts";
 import { friendsInfo } from "./info.ts";
 
-export const FRIENDSHIP_ACTIVITY_TAGS: ReadonlySet<string> = new Set(ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)).flatMap(a => a.tags));
+class ImmutableFriendshipActivityTags extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("FRIENDSHIP_ACTIVITY_TAGS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("FRIENDSHIP_ACTIVITY_TAGS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("FRIENDSHIP_ACTIVITY_TAGS is immutable");
+  }
+}
+
+export const FRIENDSHIP_ACTIVITY_TAGS: ReadonlySet<string> = new ImmutableFriendshipActivityTags(ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)).flatMap(a => a.tags));
 export const FRIENDS_ACTIVITY_TAGS = FRIENDSHIP_ACTIVITY_TAGS;
 
 const SEEK_KINDS = new Set(["desire", "goal"]);
