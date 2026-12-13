@@ -118,13 +118,14 @@ export class CapitalLedger {
   audit(): readonly StaffRead[] { return this.staffReads.map(r => ({ ...r })); }
 
   /** Sum of entry amounts up to and including `at`. Internal only: never shown to anyone. */
-  balance(member: MemberId, at = Infinity): number {
+  balance(rawMember: MemberId, at = Infinity): number {
+    const member = rawMember.trim() as MemberId;
     let s = 0;
     for (const e of this.byMember.get(member) ?? []) if (e.t <= at) s += e.amount;
     return s;
   }
 
-  isEligible(member: MemberId): boolean { return this.members.get(member)?.eligible ?? false; }
+  isEligible(member: MemberId): boolean { return this.members.get(member.trim() as MemberId)?.eligible ?? false; }
 
   /** Events this ledger refused, in order. The service should log each one and a harness should fail on any. */
   rejected(): readonly Rejection[] { return this.rejects.map(r => ({ ...r })); }
