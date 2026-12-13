@@ -334,6 +334,9 @@ export const emptySearchTally: SearchTally = {
   bounds: 0, checksAfterSettled: 0, boundViolations: 0, packBoundViolations: 0, classCapViolations: 0, touchClosed: 0, checkClosed: 0, memoHits: 0, refusals: {},
 };
 
+Object.freeze(emptySearchTally.refusals);
+Object.freeze(emptySearchTally);
+
 export function tallySearch(tally: SearchTally, result: SearchResult): SearchTally {
   const { counters } = result;
   const refusals = { ...tally.refusals };
