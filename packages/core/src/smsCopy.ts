@@ -35,7 +35,7 @@ export function timeZoneLabel(tz?: string): string {
 }
 
 export function cleanPhrase(text: string): string {
-  return text.replace(/_/g, " ").replace(/\?/g, "").replace(/\s+/g, " ").trim();
+  return text.replace(/_/g, " ").replace(/\?/g, "").replace(/\s+/g, " ").trim().replace(/[!.,;:]+$/, "").trim();
 }
 
 export function clampSms(text: string, fallback?: string, maxLen = SMS_MAX_CHARS): string {
