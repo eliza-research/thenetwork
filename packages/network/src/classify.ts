@@ -116,7 +116,7 @@ export function extractCofounderDetails(body: string): CofounderDetails {
   else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(affirmed)) commitment = "exploring";
 
   let stage: CofounderStage | undefined;
-  if (/\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(affirmed)) stage = "revenue";
+  if (/(?<!pre[-\s]?)\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(affirmed)) stage = "revenue";
   else if (/\b(?:launched|live\s+(?:product|users?|in\s+prod)|beta\s+users?|customers?)\b/i.test(affirmed)) stage = "launched";
   else if (/\b(?:prototype|mvp|demo|working\s+build|built\s+a\s+v1)\b/i.test(affirmed)) stage = "prototype";
   else if (/\b(?:idea\s+stage|just\s+an\s+idea|pre[\s-]?product|brainstorming|concept)\b/i.test(affirmed)) stage = "idea";
