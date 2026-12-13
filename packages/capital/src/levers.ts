@@ -76,8 +76,8 @@ export function vouchCapacity(entries: readonly LedgerEntry[], at: number, cfg: 
   if (recentPenalty(entries, at, v.abuseLockDays)) return 0;
   // spec/capitalLevers.md, "Vouch capacity counts only the vouches and stakes of its rolling period"
   const inPeriod = (e: LedgerEntry) => vouchInPeriod(e.t, at, v.periodDays * DAY);
-  const reversed = new Set(entries.filter(e => e.provenance.reverses && e.t <= at).map(e => e.provenance.reverses!));
-  const good = entries.filter(e => e.category === "vouch" && inPeriod(e) && !reversed.has(e.id)).length;
+  const reversed = new Set(entries.filter(e => e.provenance.reverses?.trim() && e.t <= at).map(e => e.provenance.reverses!.trim()));
+  const good = entries.filter(e => e.category === "vouch" && inPeriod(e) && !reversed.has(e.id.trim())).length;
   const lost = entries.filter(e => e.category === "vouch_stake" && inPeriod(e)).length;
   return vouchCapacityFromCounts(good, lost, v.base, v.perGood, v.perLost, v.maxBonus, v.max);
 }
@@ -97,7 +97,7 @@ export interface OrganizingReach {
 export function organizingReach(entries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): OrganizingReach {
   const r = cfg.levers.reach;
   if (recentPenalty(entries, at, r.abuseLockDays)) return { max: r.afterAbuse, reservedForLowExposure: 0 };
-  const reversed = new Set(entries.filter(e => e.provenance.reverses && e.t <= at).map(e => e.provenance.reverses!));
-  const sessions = entries.filter(e => e.category === "organizing" && e.t <= at && !reversed.has(e.id)).length;
+  const reversed = new Set(entries.filter(e => e.provenance.reverses?.trim() && e.t <= at).map(e => e.provenance.reverses!.trim()));
+  const sessions = entries.filter(e => e.category === "organizing" && e.t <= at && !reversed.has(e.id.trim())).length;
   return reachFromBands(Math.floor(sessions / r.perSessions), r.base, r.step, r.max);
 }
