@@ -74,6 +74,13 @@ export interface BreakerDispatchCheck {
   readonly probeGrant?: number;
 }
 
+const finiteOr = (value: number | undefined, fallback: number): number =>
+  typeof value === "number" && Number.isFinite(value) ? value : fallback;
+const countOr = (value: number | undefined, fallback: number): number =>
+  Math.max(0, Math.floor(finiteOr(value, fallback)));
+const timeOrNull = (value: number | null | undefined): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
 export class MultiSignalCircuitBreaker {
   private readonly clock: Clock;
   private readonly scopeKey: string;
@@ -124,34 +131,34 @@ export class MultiSignalCircuitBreaker {
   }) {
     this.clock = opts.clock;
     this.scopeKey = opts.scopeKey;
-    this.errorRateThreshold = opts.thresholds?.errorRateThreshold ?? 0.1;
-    this.minErrorSamples = Math.max(1, opts.thresholds?.minErrorSamples ?? 10);
-    this.consecutiveServerErrors = Math.max(1, opts.thresholds?.consecutiveServerErrors ?? 5);
-    this.hardBounceRateThreshold = opts.thresholds?.hardBounceRateThreshold ?? 0.02;
-    this.minBounceSamples = Math.max(1, opts.thresholds?.minBounceSamples ?? 50);
-    this.spamComplaintWarnRate = opts.thresholds?.spamComplaintWarnRate ?? 0.001;
-    this.spamComplaintOpenRate = opts.thresholds?.spamComplaintOpenRate ?? 0.003;
-    this.minComplaintSamples = Math.max(1, opts.thresholds?.minComplaintSamples ?? 100);
-    this.stopRateBpsThreshold = opts.thresholds?.stopRateBpsThreshold ?? 300;
-    this.minStopSamples = Math.max(1, opts.thresholds?.minStopSamples ?? 20);
-    this.baseCooldownMs = Math.max(1000, opts.thresholds?.baseCooldownMs ?? 60_000);
-    this.maxCooldownMs = Math.max(this.baseCooldownMs, opts.thresholds?.maxCooldownMs ?? 900_000);
-    this.halfOpenProbesRequired = Math.max(1, opts.thresholds?.halfOpenProbesRequired ?? 3);
-    this.halfOpenProbeTimeoutMs = Math.max(1000, opts.thresholds?.halfOpenProbeTimeoutMs ?? 60_000);
+    this.errorRateThreshold = finiteOr(opts.thresholds?.errorRateThreshold, 0.1);
+    this.minErrorSamples = Math.max(1, countOr(opts.thresholds?.minErrorSamples, 10));
+    this.consecutiveServerErrors = Math.max(1, countOr(opts.thresholds?.consecutiveServerErrors, 5));
+    this.hardBounceRateThreshold = finiteOr(opts.thresholds?.hardBounceRateThreshold, 0.02);
+    this.minBounceSamples = Math.max(1, countOr(opts.thresholds?.minBounceSamples, 50));
+    this.spamComplaintWarnRate = finiteOr(opts.thresholds?.spamComplaintWarnRate, 0.001);
+    this.spamComplaintOpenRate = finiteOr(opts.thresholds?.spamComplaintOpenRate, 0.003);
+    this.minComplaintSamples = Math.max(1, countOr(opts.thresholds?.minComplaintSamples, 100));
+    this.stopRateBpsThreshold = finiteOr(opts.thresholds?.stopRateBpsThreshold, 300);
+    this.minStopSamples = Math.max(1, countOr(opts.thresholds?.minStopSamples, 20));
+    this.baseCooldownMs = Math.max(1000, finiteOr(opts.thresholds?.baseCooldownMs, 60_000));
+    this.maxCooldownMs = Math.max(this.baseCooldownMs, finiteOr(opts.thresholds?.maxCooldownMs, 900_000));
+    this.halfOpenProbesRequired = Math.max(1, countOr(opts.thresholds?.halfOpenProbesRequired, 3));
+    this.halfOpenProbeTimeoutMs = Math.max(1000, finiteOr(opts.thresholds?.halfOpenProbeTimeoutMs, 60_000));
 
     const init = opts.initial;
     this.state = init?.state ?? "closed";
-    this.openedAtMs = init?.openedAtMs ?? null;
-    this.cooldownUntilMs = init?.cooldownUntilMs ?? null;
-    this.tripCount = init?.tripCount ?? 0;
+    this.openedAtMs = timeOrNull(init?.openedAtMs);
+    this.cooldownUntilMs = timeOrNull(init?.cooldownUntilMs);
+    this.tripCount = countOr(init?.tripCount, 0);
     this.tripReason = init?.tripReason ?? null;
     this.tripSignal = init?.tripSignal ?? null;
     this.requiresManualReset = init?.requiresManualReset ?? false;
     this.throttled = init?.throttled ?? false;
-    this.consecutive5xx = init?.consecutive5xx ?? 0;
-    this.halfOpenSuccesses = init?.halfOpenSuccesses ?? 0;
+    this.consecutive5xx = countOr(init?.consecutive5xx, 0);
+    this.halfOpenSuccesses = countOr(init?.halfOpenSuccesses, 0);
     const restoredProbeGrantedAtMs =
-      init?.halfOpenProbeInFlight === true ? (init?.halfOpenProbeGrantedAtMs ?? null) : null;
+      init?.halfOpenProbeInFlight === true ? timeOrNull(init?.halfOpenProbeGrantedAtMs) : null;
     this.halfOpenProbeInFlight = restoredProbeGrantedAtMs !== null;
     this.halfOpenProbeGrantedAtMs = restoredProbeGrantedAtMs;
     this.halfOpenProbeGrant =
@@ -159,12 +166,12 @@ export class MultiSignalCircuitBreaker {
     this.halfOpenProbeGrantSeq = this.halfOpenProbeGrant ?? 0;
     this.activeSafetySignals = new Set(init?.activeSafetySignals ?? []);
     this.window = {
-      attempts: init?.window.attempts ?? 0,
-      errors: init?.window.errors ?? 0,
-      delivered: init?.window.delivered ?? 0,
-      hardBounces: init?.window.hardBounces ?? 0,
-      spamComplaints: init?.window.spamComplaints ?? 0,
-      stops: init?.window.stops ?? 0,
+      attempts: countOr(init?.window.attempts, 0),
+      errors: countOr(init?.window.errors, 0),
+      delivered: countOr(init?.window.delivered, 0),
+      hardBounces: countOr(init?.window.hardBounces, 0),
+      spamComplaints: countOr(init?.window.spamComplaints, 0),
+      stops: countOr(init?.window.stops, 0),
     };
   }
 
