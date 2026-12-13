@@ -206,7 +206,15 @@ export function computeFourFifthsImpact(
   if (eligible.length === 0) {
     return { minImpactRatioBps: 0, groupRates: [] };
   }
-  const rawRates = eligible.map((s) => ({
+  const mergedByGroup = new Map<string, GroupSelectionSample>();
+  for (const s of eligible) {
+    const groupLabel = s.groupLabel.trim();
+    const prev = mergedByGroup.get(groupLabel);
+    mergedByGroup.set(groupLabel, prev
+      ? { groupLabel, assessedCount: prev.assessedCount + s.assessedCount, selectedCount: prev.selectedCount + s.selectedCount }
+      : { ...s, groupLabel });
+  }
+  const rawRates = [...mergedByGroup.values()].map((s) => ({
     ...s,
     rate: s.selectedCount / s.assessedCount,
     selectionRateBps: Math.round((s.selectedCount / s.assessedCount) * 10_000),
