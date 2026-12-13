@@ -490,7 +490,7 @@ export function detectSybilCluster(
     const c = claims[i];
     if (!c) continue;
     for (const targetKey of c.matchedPersonKeys ?? []) {
-      const peers = byPerson.get(targetKey);
+      const peers = byPerson.get(targetKey.trim());
       if (!peers) continue;
       for (const peerIdx of peers) {
         if (peerIdx !== i) {
@@ -537,18 +537,21 @@ export function detectSybilCluster(
 
     const mediaCounts = new Map<string, number>();
     for (const c of compClaims) {
-      if (c.mediaHash) {
-        mediaCounts.set(c.mediaHash, (mediaCounts.get(c.mediaHash) ?? 0) + 1);
+      const hash = c.mediaHash?.trim();
+      if (hash) {
+        mediaCounts.set(hash, (mediaCounts.get(hash) ?? 0) + 1);
       }
     }
     const mediaCollisions = Array.from(mediaCounts.values()).filter((n) => n >= 2).length;
 
     const payoutWorkers = new Map<string, Set<string>>();
     for (const c of compClaims) {
-      if (c.payoutAccountRef && c.workerId) {
-        const set = payoutWorkers.get(c.payoutAccountRef) ?? new Set<string>();
-        set.add(c.workerId);
-        payoutWorkers.set(c.payoutAccountRef, set);
+      const ref = c.payoutAccountRef?.trim();
+      const worker = c.workerId?.trim();
+      if (ref && worker) {
+        const set = payoutWorkers.get(ref) ?? new Set<string>();
+        set.add(worker);
+        payoutWorkers.set(ref, set);
       }
     }
     const sharedPayoutRefAcrossWorkers = Array.from(payoutWorkers.values()).some(
