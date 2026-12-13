@@ -641,6 +641,12 @@ describe("venue-provider malformed payloads", () => {
     // Out-of-range points and an empty open point are not usable hours (and not the 24/7 shape).
     expect(parseGoogleHours({ periods: [{ open: { day: 1, hour: 25, minute: 0 }, close: { day: 1, hour: 23, minute: 0 } }] })).toEqual([]);
     expect(parseGoogleHours({ periods: [{ open: {} as { day: number; hour: number; minute: number } }] })).toEqual([]);
+    // A non-array periods container or null entries are malformed payload, not a crash:
+    // they yield no hours, and a valid sibling period still parses.
+    expect(parseGoogleHours({ periods: {} } as never)).toEqual([]);
+    expect(parseGoogleHours({ periods: [null] } as never)).toEqual([]);
+    expect(parseGoogleHours({ periods: [null, { open: { day: 1, hour: 9, minute: 0 }, close: { day: 1, hour: 17, minute: 0 } }] } as never))
+      .toEqual([{ weekday: 0, openMin: 540, closeMin: 1020 }]);
   });
 });
 
