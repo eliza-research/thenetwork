@@ -82,7 +82,7 @@ export function venueStatusToDb(status: VenueStatus): string {
 }
 
 export function venueStatusFromDb(raw: unknown): VenueStatus {
-  const key = String(raw ?? "active");
+  const key = String(raw ?? "active").trim().toLowerCase();
   return STATUS_FROM_DB[key] ?? "active";
 }
 
@@ -91,7 +91,7 @@ export function noiseLevelToDb(noise: NoiseLevel): string {
 }
 
 export function noiseLevelFromDb(raw: unknown): NoiseLevel {
-  const key = String(raw ?? "conversational");
+  const key = String(raw ?? "conversational").trim().toLowerCase();
   return NOISE_FROM_DB[key] ?? "conversational";
 }
 
@@ -246,16 +246,18 @@ function computeDefaultGroupScore(v: VenueRecord): number {
 }
 
 export function venueProviderIds(venue: VenueRecord): Pick<VenueRecord, "googlePlaceId" | "yelpId"> {
-  const legacyId = venue.googlePlaceId || venue.yelpId ? undefined : venue.externalPlaceId;
+  const source = venue.source?.trim().toLowerCase();
+  const legacyId = venue.googlePlaceId?.trim() || venue.yelpId?.trim() ? undefined : venue.externalPlaceId?.trim() || undefined;
   return {
-    googlePlaceId: venue.googlePlaceId ?? (venue.source === "google_places" || venue.source === "places_api" ? legacyId : undefined),
-    yelpId: venue.yelpId ?? (venue.source === "listing" ? legacyId : undefined),
+    googlePlaceId: venue.googlePlaceId?.trim() || (source === "google_places" || source === "places_api" ? legacyId : undefined),
+    yelpId: venue.yelpId?.trim() || (source === "listing" ? legacyId : undefined),
   };
 }
 
 export function hasFirstPartyVenueMetadata(venue: VenueRecord): boolean {
-  return venue.source !== "google_places" && venue.source !== "places_api"
-    && !(venue.source === "listing" && venue.id.startsWith("yelp-"));
+  const source = venue.source?.trim().toLowerCase();
+  return source !== "google_places" && source !== "places_api"
+    && !(source === "listing" && venue.id.trim().startsWith("yelp-"));
 }
 
 export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: readonly VenueRecord[], nowMs: number): readonly VenueRecord[] {
@@ -737,6 +739,7 @@ export async function recordVenueVisit(pool: SQL, appId: AppId, visit: VenueVisi
 }
 
 export async function listVisitedVenueIds(pool: SQL, appId: AppId, memberIds: string[]): Promise<string[]> {
+  memberIds = [...new Set(memberIds.map(m => m.trim()).filter(Boolean))];
   if (memberIds.length === 0) return [];
   return withApp(pool, appId, async tx => {
     const rows = await tx`
@@ -761,6 +764,7 @@ export async function recordVenueRejection(pool: SQL, appId: AppId, rejection: V
 }
 
 export async function listRejectedVenueIds(pool: SQL, appId: AppId, memberIds: string[]): Promise<string[]> {
+  memberIds = [...new Set(memberIds.map(m => m.trim()).filter(Boolean))];
   if (memberIds.length === 0) return [];
   return withApp(pool, appId, async tx => {
     const rows = await tx`
@@ -780,6 +784,9 @@ export async function applyVenueFeedbackPg(
   feedback: VenueFeedbackReport,
   nowMs: number,
 ): Promise<VenueRecord | undefined> {
+  venueId = venueId.trim();
+  const outcome = typeof feedback.outcome === "string" ? feedback.outcome.trim().toLowerCase() : feedback.outcome;
+  feedback = { ...feedback, venueId, outcome: outcome as VenueFeedbackReport["outcome"] };
   return withTx(pool, async tx => {
     const [cur] = await tx`select * from platform.venues where id = ${venueId} for update`;
     if (!cur) return undefined;
@@ -819,7 +826,7 @@ type VenueProviderObservation = {
 
 export async function recordVenueProviderObservation(pool: SQL, observed: VenueRecord, observation: VenueProviderObservation, app: AppId, nowMs: number) {
   return withTx(pool, async tx => {
-    const [row] = await tx`select * from platform.venues where id = ${observed.id} for update`;
+    const [row] = await tx`select * from platform.venues where id = ${observed.id.trim()} for update`;
     if (!row) return;
     const current = rowToVenue(row);
     const expectedIds = venueProviderIds(observed);
@@ -848,14 +855,16 @@ export async function upsertMeetupArrival(
   appId: AppId,
   arrival: MeetupArrivalInput,
 ): Promise<MeetupArrivalRecord> {
-  const id = arrival.id ?? `${appId}:${arrival.opportunityId}:${arrival.memberId}`;
+  const opportunityId = arrival.opportunityId.trim();
+  const memberId = arrival.memberId.trim();
+  const id = arrival.id?.trim() || `${appId}:${opportunityId}:${memberId}`;
   return withApp(pool, appId, async tx => {
     const [r] = await tx`
       insert into network.meetup_arrivals (
         id, app_id, opportunity_id, member_id, state, eta_mins, safe_cue, backup_venue_id, updated_at
       ) values (
-        ${id}, ${appId}, ${arrival.opportunityId}, ${arrival.memberId}, ${arrival.state},
-        ${arrival.etaMins ?? null}, ${arrival.safeCue ?? ""}, ${arrival.backupVenueId ?? null},
+        ${id}, ${appId}, ${opportunityId}, ${memberId}, ${arrival.state.trim()},
+        ${arrival.etaMins !== undefined && arrival.etaMins !== null && Number.isFinite(arrival.etaMins) ? Math.max(0, Math.round(arrival.etaMins)) : null}, ${arrival.safeCue?.trim() ?? ""}, ${arrival.backupVenueId?.trim() || null},
         ${ts(arrival.updatedAt)}
       )
       on conflict (app_id, opportunity_id, member_id) do update set
@@ -878,7 +887,7 @@ export async function listMeetupArrivals(
   return withApp(pool, appId, async tx => {
     const rows = await tx`
       select * from network.meetup_arrivals
-      where app_id = ${appId} and opportunity_id = ${opportunityId}
+      where app_id = ${appId} and opportunity_id = ${opportunityId.trim()}
       order by updated_at asc, id asc
     `;
     return (rows as Row[]).map(rowToArrival);
@@ -897,9 +906,9 @@ export async function upsertWorkIntro(
         opportunity_id, app_id, channel, intro_sent_at, slot_confirmed_at,
         meet_url, followup_due_at, followup_sent_at, stage, updated_at
       ) values (
-        ${intro.opportunityId}, ${appId}, ${channel}, ${ts(intro.introSentAt)},
-        ${ts(intro.slotConfirmedAt)}, ${intro.meetUrl ?? null}, ${ts(intro.followupDueAt)},
-        ${ts(intro.followupSentAt)}, ${intro.stage ?? "introduced"}, ${ts(intro.updatedAt)}
+        ${intro.opportunityId.trim()}, ${appId}, ${channel}, ${ts(intro.introSentAt)},
+        ${ts(intro.slotConfirmedAt)}, ${intro.meetUrl?.trim() || null}, ${ts(intro.followupDueAt)},
+        ${ts(intro.followupSentAt)}, ${intro.stage?.trim() || "introduced"}, ${ts(intro.updatedAt)}
       )
       on conflict (opportunity_id) do update set
         channel = excluded.channel,
@@ -924,7 +933,7 @@ export async function getWorkIntro(
   return withApp(pool, appId, async tx => {
     const [r] = await tx`
       select * from network.work_intros
-      where app_id = ${appId} and opportunity_id = ${opportunityId}
+      where app_id = ${appId} and opportunity_id = ${opportunityId.trim()}
     `;
     return r ? rowToWorkIntro(r) : undefined;
   });
