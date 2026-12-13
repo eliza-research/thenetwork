@@ -99,13 +99,14 @@ function normalizeHeaderValue(value: string): string {
 }
 
 /** Decode AWS chunked payload framing used by `@aws-sdk/client-s3` streaming uploads. */
-export function decodeAwsChunkedIfNeeded(req: Request, raw: Uint8Array): Uint8Array {
+export function decodeAwsChunkedIfNeeded(req: Request, raw: Uint8Array): Uint8Array | null {
   const sha = req.headers.get("x-amz-content-sha256") ?? "";
   if (!sha.startsWith("STREAMING-") || !req.headers.has("x-amz-decoded-content-length")) {
     return raw;
   }
   const out: Uint8Array[] = [];
   let offset = 0;
+  let terminated = false;
   while (offset < raw.byteLength) {
     let crlf = -1;
     for (let i = offset; i < raw.byteLength - 1; i++) {
@@ -114,17 +115,24 @@ export function decodeAwsChunkedIfNeeded(req: Request, raw: Uint8Array): Uint8Ar
         break;
       }
     }
-    if (crlf < 0) return raw;
+    if (crlf < 0) return null;
     const headerLine = new TextDecoder().decode(raw.subarray(offset, crlf));
     const sizeHex = headerLine.split(";")[0]?.trim() ?? "";
+    if (!/^[0-9a-fA-F]+$/.test(sizeHex)) return null;
     const chunkLen = Number.parseInt(sizeHex, 16);
-    if (!Number.isFinite(chunkLen) || chunkLen < 0) return raw;
     offset = crlf + 2;
-    if (chunkLen === 0) break;
+    if (chunkLen === 0) {
+      terminated = true;
+      break;
+    }
+    if (offset + chunkLen + 2 > raw.byteLength) return null;
+    if (raw[offset + chunkLen] !== 0x0d || raw[offset + chunkLen + 1] !== 0x0a) return null;
     out.push(raw.subarray(offset, offset + chunkLen));
     offset += chunkLen + 2;
   }
+  if (!terminated) return null;
   const total = out.reduce((n, b) => n + b.byteLength, 0);
+  if (total !== Number(req.headers.get("x-amz-decoded-content-length"))) return null;
   const merged = new Uint8Array(total);
   let pos = 0;
   for (const part of out) {
