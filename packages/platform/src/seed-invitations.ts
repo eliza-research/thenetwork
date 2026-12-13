@@ -82,7 +82,7 @@ export class SeedInvitations {
 
   async issue(tx: SQL, { app, issuerId, requestId, entries }: SeedInvitationBatchRequest): Promise<SeedInvitationBatch> {
     const issuedAt = this.now();
-    if (issuedAt < 0 || !REQUEST_ID.test(requestId) || !seedInvitationBatchSizeAllowed(entries.length)) return { kind: "unavailable" };
+    if (!Number.isFinite(issuedAt) || issuedAt < 0 || !REQUEST_ID.test(requestId) || !seedInvitationBatchSizeAllowed(entries.length)) return { kind: "unavailable" };
     const normalized = entries.map(entry => ({ ...entry, e164: normalizePhone(entry.e164), vouchNote: entry.vouchNote.trim() }));
     const vouchBytes = normalized.map(entry => Buffer.byteLength(entry.vouchNote));
     const facts = {
