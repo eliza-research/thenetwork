@@ -725,10 +725,11 @@ export class VideoOutreachEngine {
   }
 
   deliverDisclosure(
-    callId: string,
+    rawCallId: string,
     disclosureText = DEFAULT_AI_DISCLOSURE_TEXT,
     opts: DeliverDisclosureOptions = {},
   ): VideoOutreachResult<{ call: ManagedVideoCall }> {
+    const callId = rawCallId.trim();
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
@@ -808,10 +809,11 @@ export class VideoOutreachEngine {
   }
 
   connectCall(
-    callId: string,
+    rawCallId: string,
     initialCostCents = 0,
     costOpts: MeterVideoCostOptions = {},
   ): VideoOutreachResult<{ call: ManagedVideoCall }> {
+    const callId = rawCallId.trim();
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
@@ -862,9 +864,10 @@ export class VideoOutreachEngine {
   }
 
   startRecording(
-    callId: string,
+    rawCallId: string,
     consent: { hostConsented: boolean; recipientConsented: boolean },
   ): VideoOutreachResult<{ call: ManagedVideoCall }> {
+    const callId = rawCallId.trim();
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
@@ -903,10 +906,11 @@ export class VideoOutreachEngine {
   }
 
   appendTranscript(
-    callId: string,
+    rawCallId: string,
     speaker: "avatar" | "participant",
     text: string,
   ): VideoOutreachResult<{ entry: VideoTranscriptEntry }> {
+    const callId = rawCallId.trim();
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
@@ -939,11 +943,12 @@ export class VideoOutreachEngine {
   }
 
   executeToolCall(
-    callId: string,
+    rawCallId: string,
     toolName: string,
     args: Record<string, unknown>,
     handler?: (args: Record<string, unknown>) => Record<string, unknown>,
   ): VideoOutreachResult<{ toolCall: VideoToolCallEntry }> {
+    const callId = rawCallId.trim();
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
@@ -984,10 +989,11 @@ export class VideoOutreachEngine {
   }
 
   meterCost(
-    callId: string,
+    rawCallId: string,
     deltaCents: number,
     costOpts: MeterVideoCostOptions = {},
   ): VideoOutreachResult<{ call: ManagedVideoCall }> {
+    const callId = rawCallId.trim();
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
@@ -1007,7 +1013,8 @@ export class VideoOutreachEngine {
     return { ok: true, call: this.getCall(callId)! };
   }
 
-  endCall(callId: string): VideoOutreachResult<{ call: ManagedVideoCall }> {
+  endCall(rawCallId: string): VideoOutreachResult<{ call: ManagedVideoCall }> {
+    const callId = rawCallId.trim();
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
@@ -1021,7 +1028,8 @@ export class VideoOutreachEngine {
     return { ok: true, call: this.getCall(callId)! };
   }
 
-  haltOnOptOut(callId: string): VideoOutreachResult<{ call: ManagedVideoCall }> {
+  haltOnOptOut(rawCallId: string): VideoOutreachResult<{ call: ManagedVideoCall }> {
+    const callId = rawCallId.trim();
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
