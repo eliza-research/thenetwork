@@ -692,7 +692,7 @@ export function normalizeLumaWebhookEvent(
   payload: Record<string, unknown>,
   fallbackIso = ""
 ): NormalizedExternalEventWebhook {
-  const type = typeof payload.type === "string" ? payload.type : "";
+  const type = typeof payload.type === "string" ? payload.type.trim().toLowerCase() : "";
   const data = (payload.data && typeof payload.data === "object" ? payload.data : {}) as Record<string, unknown>;
   const occurredAtIso =
     typeof payload.created_at === "string"
@@ -701,7 +701,7 @@ export function normalizeLumaWebhookEvent(
         ? data.updated_at
         : fallbackIso;
 
-  if (type === "event.canceled" || type === "event.cancellation") {
+  if (type === "event.canceled" || type === "event.cancelled" || type === "event.cancellation") {
     const eventExternalId = String(data.id ?? data.event_api_id ?? data.api_id ?? "");
     return {
       kind: "cancellation",
