@@ -292,6 +292,14 @@ export async function handleCorpEvolutionRequest(
       };
     }
 
+    if (clusterId && !st.clusters.has(clusterId)) {
+      const errBody = { ok: false, code: "UNKNOWN_CLUSTER", error: `Unknown cluster ${clusterId}.` };
+      idem.save(400, errBody);
+      return {
+        service: "corp_evolution",
+        response: jsonResponse(errBody, 400),
+      };
+    }
     if (changedPaths.length === 0) {
       const errBody = { ok: false, code: "EMPTY_CHANGED_PATHS", error: "changedPaths must be non-empty." };
       idem.save(400, errBody);
