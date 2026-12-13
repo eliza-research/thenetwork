@@ -477,6 +477,11 @@ export async function handleCorpTreasuryRequest(
     }
 
     const rawChoice = strField(body, "choice", "yes").trim().toLowerCase();
+if (rawChoice !== "yes" && rawChoice !== "no" && rawChoice !== "abstain") {
+const errBody = { ok: false, code: "INVALID_CHOICE", error: "choice must be yes, no or abstain." };
+idem.save(400, errBody);
+return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
+}
     const choice: "yes" | "no" | "abstain" =
       rawChoice === "no" || rawChoice === "abstain" ? rawChoice : "yes";
 
