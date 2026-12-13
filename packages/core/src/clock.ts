@@ -2,7 +2,7 @@
 export interface Clock { now(): number }
 export class RealClock implements Clock { now() { return Date.now(); } }
 const finite = (v: number, what: string): number => {
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`SimClock ${what} must be a finite number, got ${v}`);
+  if (typeof v !== "number" || !Number.isSafeInteger(v)) throw new Error(`SimClock ${what} must be a whole number of milliseconds, got ${v}`);
   return v;
 };
 export class SimClock implements Clock {
