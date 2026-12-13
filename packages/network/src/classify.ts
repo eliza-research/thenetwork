@@ -1606,6 +1606,7 @@ const REFUSAL_RX: RegExp[] = [
   /(?<!not )\btoo (?:busy|swamped|slammed|far|tired)\b/,
   /\b(?:maybe|perhaps|some|next) (?:other |another )?time\b(?!s)|^\s*(?:another|other) time\s*$/,
   /\b(?:no gracias|para nada|de ninguna manera|ni loc[oa]|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\b/,
+  /\b(?:have|has|got) a (?:scheduling |calendar )?conflict\b|\bscheduling conflict\b/,
   /👎|🙅|❌/,
 ];
 /** "Can't", "won't" and "busy" refuse the offer unless a time follows (then they refuse that time). "Can't wait" is a yes. */
