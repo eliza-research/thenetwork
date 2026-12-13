@@ -60,6 +60,8 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
   }
   if (/^close(?: it| that)?[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
+  if (/^pause(?: it| that| this)?[.!]?$/i.test(body)) return { kind: "PauseIntent", target: { kind: "pending" } };
+  if (/^(?:resume|unpause)(?: it| that| this)?[.!]?$/i.test(body)) return { kind: "ResumeIntent", target: { kind: "pending" } };
   if (/^keep(?: it| looking)?[.!]?$/i.test(body)) return { kind: "KeepIntent", target: { kind: "pending" } };
   if (/^undo(?: it| that)?[.!]?$/i.test(body)) return { kind: "UndoIntent" };
 }
