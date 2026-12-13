@@ -84,7 +84,7 @@ export function knownAreaTerms(): string[] {
 }
 
 function foldAreaKey(value: string): string {
-  return value.trim().toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'").replace(/\s+/g, " ");
+  return value.trim().toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'").replace(/\./g, "").replace(/\s+/g, " ");
 }
 
 export function resolveKnownArea(area: string, city?: City): string | undefined {
