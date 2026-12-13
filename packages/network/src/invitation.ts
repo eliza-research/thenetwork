@@ -111,7 +111,7 @@ const individualDepths = [
 export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefined {
   const text = body.normalize("NFKC");
   const duration = inviteDuration.exec(text);
-  const depthText = text.replace(discourseFillerWell, "$1");
+  const depthText = text.replace(discourseFillerWell, "$1").replace(/\bsomewhat\s+over\b/gi, "over");
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
   const [whole, fraction] = duration[1]!.split(/\s+and\s+/i);
