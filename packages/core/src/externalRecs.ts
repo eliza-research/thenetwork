@@ -189,7 +189,7 @@ export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): San
       publicTags: publicTags.sort(),
       ...(category ? { category } : {}),
       audienceCeiling,
-      limit: Math.max(1, Math.min(20, Math.round(input.limit ?? 5))),
+      limit: Number.isNaN(input.limit) ? 5 : Math.max(1, Math.min(20, Math.round(input.limit ?? 5))),
     },
   };
 }
