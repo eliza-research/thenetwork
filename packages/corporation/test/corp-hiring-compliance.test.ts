@@ -286,6 +286,19 @@ describe("Issue #1691: Enterprise B2B Hiring Wedge (ntwrk.work, NY GBL Art. 11, 
     expect(corp.verifyAllInvariants()).toBe(true);
   });
 
+  it("checks the auditor name for off-platform contacts even when a work domain is expected", () => {
+    const engine = new HiringComplianceEngine({ clock: new SimClock(START_MS) });
+    const audit = engine.recordLl144AuditFromSamples({
+      auditorName: "outside.work",
+      samples: [
+        { groupLabel: "first", assessedCount: 100, selectedCount: 40 },
+        { groupLabel: "second", assessedCount: 100, selectedCount: 40 },
+      ],
+    });
+    expect(audit.ok).toBe(true);
+    expect(() => engine.exportLl144BiasAuditBundle()).toThrow("LL144_AUDIT_LEAK_BLOCKED");
+  });
+
   it("strips all billing fields via payment-blind DTO sanitizer, syncs sanctioned ATS boards only, and serves firewalled ntwrk.work portal routes", async () => {
     const clock = new SimClock(START_MS);
     const engine = new HiringComplianceEngine({ clock });

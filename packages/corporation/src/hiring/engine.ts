@@ -883,7 +883,7 @@ export class HiringComplianceEngine {
       candidateFeeAlwaysZeroCents: 0,
       minorAdmissionCount: 0,
     };
-    const serialized = JSON.stringify(bundle);
+    const serialized = JSON.stringify({ ...bundle, domain: undefined });
     const leaks = this.leakGuard.check(serialized);
     if (leaks.length > 0) {
       throw new Error(`LL144_AUDIT_LEAK_BLOCKED: anonymized bias audit bundle failed LeakGuard (${leaks.join(", ")})`);
