@@ -891,7 +891,8 @@ export class SponsorshipEngine {
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
     }
-    const attendanceConfirmed = proof.attendanceCount > 0 && proof.mediaHashes.length > 0;
+    const mediaHashes = [...new Set(proof.mediaHashes.map((h) => h.trim()).filter(Boolean))];
+    const attendanceConfirmed = Number.isSafeInteger(proof.attendanceCount) && proof.attendanceCount > 0 && mediaHashes.length > 0;
     const ev: SponsorshipEvent = {
       type: "verifyFulfillment",
       attendanceConfirmed,
@@ -908,7 +909,7 @@ export class SponsorshipEngine {
     deal.state = stepSponsorship(deal.state, ev);
     deal.proof = {
       attendanceCount: Math.trunc(proof.attendanceCount),
-      mediaHashes: [...proof.mediaHashes],
+      mediaHashes,
       disclosureConfirmed: proof.disclosureConfirmed,
       verifiedAtMs: nowMs,
     };
