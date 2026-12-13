@@ -171,6 +171,18 @@ export async function handleYcRequest(
         response: jsonResponse({ ok: false, error: "intro_not_found", introId }, 404),
       };
     }
+    // Accepted/declined are terminal: a second action must not flip the
+    // outcome or re-fire the webhook, like the LinkedIn invitation twin
+    // refuses a non-pending invitation with 409.
+    if (intro.status !== "requested") {
+      return {
+        service: "yc",
+        response: jsonResponse(
+          { ok: false, error: "intro_not_requested", introId, status: intro.status, intro },
+          409,
+        ),
+      };
+    }
     intro.status = verb === "accept" ? "accepted" : "declined";
     intro.updatedAtMs = nowMs;
     const eventType = verb === "accept" ? "intro.accepted" : "intro.declined";
