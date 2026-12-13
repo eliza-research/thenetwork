@@ -81,13 +81,21 @@ export function daypartOf(t: number, tz: string, att: AttentionConfig = DEFAULT_
  */
 export function planFreeProb(ev: PlanEvidence, slot: TimeSlot, now: number, pcfg: PlansConfig = DEFAULT_PLANS, att: AttentionConfig = DEFAULT_ATTENTION): { p: number; source: WindowSource } {
   let p = availabilityProb(ev, slot, now, att);
-  if (p === 0) return { p, source: "prior" };
+  if (!Number.isFinite(p) || p === 0) return { p: 0, source: "prior" };
   const st = ev.stated;
   if (st && st.until > slot.start && st.at <= now) {
-    const c = st.confidence ?? pcfg.stated.confidence;
-    if (st.windows.some(w => w.start <= slot.start && w.end >= slot.end)) return { p: p + c * (pcfg.stated.inside - p), source: "stated" };
-    p *= 1 - pcfg.stated.outsideFactor * c;
-    return { p, source: "stated" };
+    // Confidence/inside/outsideFactor are probabilities: an out-of-range or NaN value
+    // pushed P(free) above 1, below 0, or to NaN, corrupting every downstream product.
+    const unit = (v: number, fallback: number) =>
+      Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback;
+    const c = unit(st.confidence ?? pcfg.stated.confidence, DEFAULT_PLANS.stated.confidence);
+    const inside = unit(pcfg.stated.inside, DEFAULT_PLANS.stated.inside);
+    const outsideFactor = unit(pcfg.stated.outsideFactor, DEFAULT_PLANS.stated.outsideFactor);
+    if (st.windows.some(w => w.start <= slot.start && w.end >= slot.end)) {
+      return { p: unit(p + c * (inside - p), p), source: "stated" };
+    }
+    p *= 1 - outsideFactor * c;
+    return { p: unit(p, 0), source: "stated" };
   }
   const lp = localParts(slot.start, ev.tz);
   if ((ev.standing ?? []).some(w => standingWindowCoversSlot(w, slot, ev.tz, lp))) return { p, source: "standing" };
