@@ -67,6 +67,14 @@ const CLOSED_LAB_COT_AND_RAW_CHAT_KEYS: ReadonlySet<string> = new Set([
   "dm_body",
   "messagetext",
   "message_text",
+  "messagehistory",
+  "message_history",
+  "conversationhistory",
+  "conversation_history",
+  "rawtranscript",
+  "raw_transcript",
+  "dmlog",
+  "dm_log",
 ]);
 
 const ALLOWED_GROUND_TRUTH_OUTCOME_KEYS: ReadonlySet<string> = new Set([
