@@ -300,7 +300,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.replace(/,\s*(?:benefits\s*(?::|included\b|package\b)|equity\s*:|pto\s*:|bonus\s*:).*$/i, "").split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:benefits\s*(?::|included\b|package\b)|equity\s*:|pto\s*:|bonus\s*:)/.test(x));
+  const list = (s: string) => s.replace(/[,;]\s*(?:benefits\s*(?::[^,;]*|included\b|package\b|\s+(?!administration\b|management\b|coordination\b)[^,;]*)|equity\s*(?::|\s+(?=[\d$]))[^,;]*|pto\s*(?::|\s+(?:unlimited\b|\d))[^,;]*|(?:(?:signing|annual|performance|quarterly|retention|referral)\s+)?bonus\s*(?::|\s+(?=[\d$]))[^,;]*)(?:\s*(?:[,;]|\band\b)\s*(?:dental|vision|medical|health(?:\s+insurance)?|401k|life\s+insurance|disability(?:\s+insurance)?))*/i, "").split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:benefits\s*(?::|included\b|package\b|\s+(?!administration\b|management\b|coordination\b|specialist\b|analyst\b))|equity\s*(?::|\s+(?=[\d$]))|pto\s*(?::|\s+(?:unlimited\b|\d))|(?:(?:signing|annual|performance|quarterly|retention|referral)\s+)?bonus\s*(?::|\s+(?=[\d$])))/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
