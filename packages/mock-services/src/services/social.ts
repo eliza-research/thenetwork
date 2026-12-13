@@ -672,7 +672,7 @@ export async function handleSocialRequest(
     }
     const publishMatch = /^\/v\d+\.\d+\/([^/]+)\/media_publish$/.exec(subPath);
     if (req.method === "POST" && publishMatch) {
-      const creationId = strField(body, "creation_id");
+      const creationId = strField(body, "creation_id").trim();
       if (creationId.startsWith("missing_") || creationId.startsWith("invalid_")) {
         return {
           service: "instagram",
@@ -695,7 +695,7 @@ export async function handleSocialRequest(
     }
     const statusMatch = /^\/v\d+\.\d+\/([^/]+)$/.exec(subPath);
     if (req.method === "GET" && statusMatch) {
-      const cid = decodeURIComponent(statusMatch[1]!);
+      const cid = decodeURIComponent(statusMatch[1]!).trim();
       const container = ctx.state.socialMediaContainers.get(cid);
       if (!container) {
         return {
@@ -760,7 +760,7 @@ export async function handleSocialRequest(
     }
     const commentMatch = /^\/v\d+\.\d+\/([^/]+)\/comments$/.exec(subPath);
     if (req.method === "POST" && commentMatch) {
-      const mediaId = commentMatch[1]!;
+      const mediaId = decodeURIComponent(commentMatch[1]!).trim();
       const text = strField(body, "message") || strField(body, "text");
       const commentId = ctx.registry.nextId(ctx.state, "ig_cmt");
       const post = ctx.state.socialPosts.get(mediaId);
@@ -782,7 +782,7 @@ export async function handleSocialRequest(
     }
     const insightsMatch = /^\/v\d+\.\d+\/([^/]+)\/insights$/.exec(subPath);
     if (req.method === "GET" && insightsMatch) {
-      const post = ctx.state.socialPosts.get(insightsMatch[1]!);
+      const post = ctx.state.socialPosts.get(decodeURIComponent(insightsMatch[1]!).trim());
       const reach = post ? post.impressions : 0;
       const nonFollowerReach = post && !post.shadowbanned ? Math.round(post.impressions * 0.65) : 0;
       return {
@@ -825,7 +825,7 @@ export async function handleSocialRequest(
       };
     }
     if (req.method === "POST" && subPath === "/v2/post/publish/status/fetch") {
-      const publishId = strField(body, "publish_id");
+      const publishId = strField(body, "publish_id").trim();
       const post = ctx.state.socialPosts.get(publishId);
       const status = !post ? "FAILED" : post.status === "published" ? "PUBLISH_COMPLETE" : "PROCESSING_UPLOAD";
       return {
@@ -836,7 +836,7 @@ export async function handleSocialRequest(
     }
     if (req.method === "POST" && subPath === "/v2/video/query") {
       const filters = (body.filters as Record<string, unknown> | undefined) ?? {};
-      const ids = Array.isArray(filters.video_ids) ? filters.video_ids.map(String) : [];
+      const ids = Array.isArray(filters.video_ids) ? filters.video_ids.map((v) => String(v).trim()).filter(Boolean) : [];
       const videos = [...ctx.state.socialPosts.values()]
         .filter((p) => p.platform === "tiktok" && (ids.length === 0 || ids.includes(p.id)))
         .map((p) => ({
@@ -850,7 +850,7 @@ export async function handleSocialRequest(
       return { service: "tiktok", response: jsonResponse({ data: { videos }, error: { code: "ok", message: "" } }, 200, rateHeaders), rateLimit: rateMeta };
     }
     if (req.method === "POST" && subPath === "/v2/comment/reply") {
-      const videoId = strField(body, "video_id");
+      const videoId = strField(body, "video_id").trim();
       const text = strField(body, "text");
       const replyId = ctx.registry.nextId(ctx.state, "tt_cmt");
       const post = ctx.state.socialPosts.get(videoId);
@@ -933,7 +933,7 @@ export async function handleSocialRequest(
       };
     }
     if (req.method === "POST" && subPath === "/api/comment") {
-      const thingId = strField(body, "thing_id").replace(/^t3_/, "");
+      const thingId = strField(body, "thing_id").trim().replace(/^t3_/, "").trim();
       const text = strField(body, "text");
       const commentId = ctx.registry.nextId(ctx.state, "rd_cmt");
       const post = ctx.state.socialPosts.get(thingId);
