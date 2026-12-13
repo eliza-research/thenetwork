@@ -694,12 +694,8 @@ export function normalizeLumaWebhookEvent(
 ): NormalizedExternalEventWebhook {
   const type = typeof payload.type === "string" ? payload.type : "";
   const data = (payload.data && typeof payload.data === "object" ? payload.data : {}) as Record<string, unknown>;
-  const occurredAtIso =
-    typeof payload.created_at === "string"
-      ? payload.created_at
-      : typeof data.updated_at === "string"
-        ? data.updated_at
-        : fallbackIso;
+  const occurredAtIso = [payload.created_at, data.updated_at, fallbackIso]
+    .find((value): value is string => typeof value === "string" && value.trim().length > 0)?.trim() ?? "";
 
   if (type === "event.canceled" || type === "event.cancellation") {
     const eventExternalId = String(data.id ?? data.event_api_id ?? data.api_id ?? "");
