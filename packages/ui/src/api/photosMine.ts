@@ -31,6 +31,7 @@ export interface HoldingPhoto {
 const pagePath = "/api/photos/page/";
 const pageHeaders = { [photoPagePurposeHeader]: photoPagePurpose("StepPhotoMine") };
 const photoMax = 6;
+const imageTypes: readonly string[] = ["image/jpeg", "image/png", "image/webp"];
 
 const wireStates: Readonly<Record<string, GrantWire>> = {
   asked: "WireAsked",
@@ -132,16 +133,17 @@ export async function holdingImage(token: string, n: number): Promise<{ kind: Im
     response = await fetch(`${pagePath}image`, {
       method: "POST",
       credentials: "same-origin",
-      headers: { ...pageHeaders, "content-type": "application/json", accept: "image/*" },
+      headers: { ...pageHeaders, "content-type": "application/json", accept: imageTypes.join(", ") },
       body: JSON.stringify({ token, n }),
     });
   } catch {
     return { kind: "ImageMissing" };
   }
-  const type = response.headers.get("content-type") ?? "";
-  if (response.status === 200 && /^image\/(jpeg|png|webp)$/.test(type)) {
+  const type = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (response.status === 200 && imageTypes.includes(type)) {
     try {
-      return { kind: "ImageShown", url: URL.createObjectURL(await response.blob()) };
+      const bytes = await response.blob();
+      return bytes.size === 0 ? { kind: "ImageMissing" } : { kind: "ImageShown", url: URL.createObjectURL(new Blob([bytes], { type })) };
     } catch {
       return { kind: "ImageMissing" };
     }
