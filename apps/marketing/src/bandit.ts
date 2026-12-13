@@ -80,6 +80,7 @@ export const CANONICAL_TRACK_TO_DESIRE_LANE: Readonly<Record<BanditTrack, Desire
   paid_google: "money_work",
   cold_email: "money_work",
 };
+Object.freeze(CANONICAL_TRACK_TO_DESIRE_LANE);
 
 export const CANONICAL_GAME_BANDIT_ARMS: readonly string[] = [
   "creator_video",
@@ -97,6 +98,7 @@ export const CANONICAL_GAME_BANDIT_ARMS: readonly string[] = [
   "agency_reserve",
   "organic_play",
 ];
+Object.freeze(CANONICAL_GAME_BANDIT_ARMS);
 
 export type BanditArmState =
   | "active"
@@ -234,6 +236,7 @@ export const DEFAULT_BANDIT_POLICY: BanditPolicyParams = {
   day15AgencyNoShowThreshold: banditDay15NoShowThresholdBps / 10_000,
   agencyReserveCents: 100_000,
 };
+Object.freeze(DEFAULT_BANDIT_POLICY);
 
 export interface BanditRebalanceInput {
   readonly campaignId: string;
