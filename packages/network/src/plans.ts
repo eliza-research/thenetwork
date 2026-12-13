@@ -86,7 +86,10 @@ const DAYS3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function statedWindows(tags: readonly string[], now: number, tz = NY): plans.StatedWindows | undefined {
   const lp = localParts(now, tz);
   const until = now + weeklyCheckinEvidenceMs;
-  const pending = new Set(tags);
+  const pending = new Set(tags.map(tag => {
+    const [part, dd] = tag.trim().toLowerCase().split(":");
+    return dd ? `${part}:${dd.charAt(0).toUpperCase()}${dd.slice(1)}` : tag.trim().toLowerCase();
+  }));
   const windows: { start: number; end: number }[] = [];
   for (let k = 0; k <= 7 && pending.size > 0; k++) {
     const d = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + k));
@@ -114,7 +117,7 @@ export function statedWindows(tags: readonly string[], now: number, tz = NY): pl
 
 /** Activities a member named in a check-in ("into live music"): interest tags -> plan activity ids. */
 export function activityHints(interests: readonly string[]): string[] {
-  const ts = new Set(interests);
+  const ts = new Set(interests.map(tag => tag.trim().toLowerCase().replace(/[\s-]+/g, "_")));
   return plans.ACTIVITIES.filter(a => a.tags.some(t => ts.has(t))).map(a => a.id);
 }
 
