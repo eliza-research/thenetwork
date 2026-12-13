@@ -2757,6 +2757,7 @@ function pythonKindsModule(model: Model, instances: readonly EvaluatedKindInstan
       "",
     );
     const constNames: string[] = [];
+    const usedConstNames = new Set<string>(["ENDPOINTS", ...(others.length > 0 ? ["KIND_INSTANCES"] : [])]);
     for (const ep of endpoints) {
       const val = (ep.value && typeof ep.value === "object" ? ep.value : {}) as Record<string, unknown>;
       const method = String(val.method ?? "Get").toUpperCase();
@@ -2764,7 +2765,12 @@ function pythonKindsModule(model: Model, instances: readonly EvaluatedKindInstan
       const fastapiPath = pyFastApiPath(rawPath);
       const does = String(val.does ?? "");
       const asRole = String(val.as ?? "");
-      const constName = pyUpperConst(ep.name);
+      const baseConstName = pyUpperConst(ep.name);
+      let constName = baseConstName;
+      for (let suffix = 2; usedConstNames.has(constName); suffix += 1) {
+        constName = `${baseConstName}_${suffix}`;
+      }
+      usedConstNames.add(constName);
       constNames.push(constName);
       exports.push(constName);
       lines.push(
