@@ -5,6 +5,7 @@
 import { classifyYesNo, type MemberId } from "@thenetwork/core";
 import { ADULT_AGE, isMinor, quoteStillOpen, validAge } from "@thenetwork/core";
 import { acceptsMinorReportEvidence, acceptsReportEvidence } from "../../core/src/generated/safetyCase.ts";
+import { textVariants } from "../../core/src/guard.ts";
 
 export type ReportKind = "harassment" | "lying" | "no_show" | "unsafe" | "scam" | "minor" | "older_than_stated" | "self_promotion" | "other";
 export type ReportStatus = "open" | "held" | "banned" | "dismissed";
@@ -146,9 +147,20 @@ function dangerClauses(text: string): DangerClause[] {
   return clauses;
 }
 
+/**
+ * Clauses of every folded variant, so a look-alike spelling ("help he
+ * wоn't let me leave" with a Cyrillic о, "I feel unsаfe", leet, fullwidth)
+ * reads the same as the plain disclosure. Each variant keeps its own
+ * negation, quote, colon, and condition guards, so a folded benign control
+ * ("I do not feel unsаfe", a quoted or conditional disclosure) stays clean.
+ */
+function dangerVariantClauses(text: string): DangerClause[] {
+  return textVariants(text).flatMap((variant) => dangerClauses(variant));
+}
+
 /** A direct present-tense disclosure, without treating a report category as proof of danger now. */
 export function statesImmediateDanger(text: string): boolean {
-  for (const clause of dangerClauses(text)) {
+  for (const clause of dangerVariantClauses(text)) {
     for (const pattern of CURRENT_DANGER_PATTERNS) {
       const m = pattern.exec(clause.text);
       if (!m) continue;
@@ -164,7 +176,7 @@ export function statesImmediateDanger(text: string): boolean {
 
 /** Keep a first-person disclosure separate from an attributable reply about the meeting. */
 export function emergencyCheckInReportKind(text: string): ReportKind | undefined {
-  for (const clause of dangerClauses(text)) {
+  for (const clause of dangerVariantClauses(text)) {
     if (clause.question) continue;
     if (COUNTERPART_SUBJECT.test(clause.text)) {
       const kind = checkInReport(clause.text);
