@@ -74,7 +74,18 @@ export function handleTilesRequest(
     "accept-ranges": "bytes",
     etag,
   };
-  if (req.headers.get("if-none-match")?.trim() === etag) {
+  // If-None-Match uses the weak comparison (RFC 9110 section 13.1.2): the
+  // header may carry a comma-separated list, a weak validator (W/"..."), or
+  // "*" for any current representation. An exact-string match alone served
+  // the full tile to a client that had already told us it held this etag.
+  const ifNoneMatch = req.headers.get("if-none-match");
+  const etagMatches =
+    ifNoneMatch !== null &&
+    ifNoneMatch
+      .split(",")
+      .map((candidate) => candidate.trim().replace(/^W\//, ""))
+      .some((candidate) => candidate === "*" || candidate === etag);
+  if (etagMatches) {
     return {
       service: "tiles",
       response: new Response(null, { status: 304, headers: baseHeaders }),
