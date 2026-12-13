@@ -124,7 +124,7 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const before = text.slice(0, duration.index!);
   const rest = text.slice(duration.index! + duration[0].length);
   const bound = /(?:(\bno|\bnot|n['’]t)\s+)?\b(?:(?:less|fewer)\s+than|(?:just\s+)?under|below|(?:shy|short)\s+of)(?:\s+a)?\s*$/i.exec(before);
-  const lowered = bound ? !bound[1] : /\b(?:almost|nearly|not\s+(?:quite|even|yet))(?:\s+a)?\s*$/i.test(before)
+  const lowered = bound ? !bound[1] : /\b(?:almost|nearly|going\s+on|not\s+(?:quite|even|yet))(?:\s+a)?\s*$/i.test(before)
     || (/^\s+yet\b/i.test(rest) && /(?:\bnot\b|n['’]t\b)[^.!?;,]*$/i.test(before));
   const wholeMonths = (total: number) => lowered ? Math.max(0, Math.ceil(total) - 1) : Math.floor(total);
   const secondWithUnit = secondDurationWithUnit.exec(rest);
