@@ -358,7 +358,7 @@ export async function handleEmailRequest(
     if (provider === "resend") {
       const getMatch = /^\/emails\/([^/]+)$/.exec(subPath);
       if (getMatch) {
-        const id = decodeURIComponent(getMatch[1]!);
+        const id = decodeURIComponent(getMatch[1]!).trim();
         const msg = ctx.state.emailMessages.get(id);
         if (!msg || msg.provider !== "resend") {
           return { service: "resend", response: jsonResponse({ name: "not_found", message: `Email ${id} not found` }, 404, headers), rateLimit: rateMeta };
@@ -627,7 +627,7 @@ export async function handleEmailRequest(
     if (!amSendMatch && !amReplyMatch) {
       return { service: provider, response: jsonResponse({ error: `Unhandled ${provider} route ${subPath}` }, 404, headers), rateLimit: rateMeta };
     }
-    inboxId = decodeURIComponent((amSendMatch?.[1] ?? amReplyMatch?.[1])!);
+    inboxId = decodeURIComponent((amSendMatch?.[1] ?? amReplyMatch?.[1])!).trim();
     if (isInvalidAgentMailInboxId(inboxId)) {
       return {
         service: "agentmail",
@@ -637,7 +637,7 @@ export async function handleEmailRequest(
     }
     from = inboxId.includes("@") ? inboxId : `${inboxId}@agentmail.to`;
     if (amReplyMatch) {
-      const parentId = decodeURIComponent(amReplyMatch[2]!);
+      const parentId = decodeURIComponent(amReplyMatch[2]!).trim();
       const parent = ctx.state.emailMessages.get(parentId);
       inReplyTo = parent?.inReplyTo ?? parentId;
       const toRaw = body.to;
@@ -667,6 +667,8 @@ export async function handleEmailRequest(
     return { service: provider, response: jsonResponse({ error: `Unhandled ${provider} route ${subPath}` }, 404, headers), rateLimit: rateMeta };
   }
 
+  from = from.trim() || "ops@ntwrk.party";
+  to = [...new Map(to.map(r => r.trim()).filter(Boolean).map(r => [r.toLowerCase(), r] as const)).values()];
   if (to.length === 0) {
     return { service: provider, response: jsonResponse({ error: "recipient 'to' is required" }, 400, headers), rateLimit: rateMeta };
   }
@@ -693,7 +695,7 @@ export async function handleEmailRequest(
 
   let livingWorldMatched = false;
   if (ctx.state.livingWorld.isEnabled()) {
-    const campaignId = strField(body, "campaignId") || undefined;
+    const campaignId = strField(body, "campaignId").trim() || undefined;
     for (const recipient of to) {
       const stim = ctx.state.livingWorld.onEmailSent({
         provider,
