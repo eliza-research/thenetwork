@@ -27,43 +27,51 @@ export function countsOpp(o: ObsOpportunity): ObsOpportunity {
   return { ...rest, review: safeReview, explanations: {}, objective: "" };
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const countsFeedText: Record<ObsFeedItem["kind"], string> = {
+  join: "a member joined the Network", message: "Message activity", proposal: "Opportunity proposed",
+  invite: "Invitation sent", accept: "A member accepted", decline: "A member declined",
+  meeting: "Meeting scheduled", outcome: "Meeting outcome recorded", feedback: "a member gave feedback",
+  block: "Block recorded", opt_out: "A member opted out", engine: "Engine run",
+  adversarial: "Safety event recorded", invariant: "Invariant violation", error: "An error occurred",
+  scenario: "Scenario event", game: "Simulation event", skip: "Opportunity skipped",
+  probe: "Availability check", request: "Request updated", trust: "Member status updated",
+  growth: "Growth activity", review: "Review updated", guard: "Leak guard intervened", config: "Settings updated",
+};
 
-function namePattern(members: Iterable<ObsMember>): RegExp | undefined {
-  const names = new Set<string>();
-  for (const m of members) {
-    const n = m.name?.trim();
-    if (!n) continue;
-    names.add(n);
-    const first = n.split(/\s+/)[0];
-    if (first && first.length >= 2) names.add(first);
+function countsFeedLine(f: ObsFeedItem): string {
+  if (f.kind === "outcome" && /^Meeting happened \(\d+ showed\)$/.test(f.text)) return f.text;
+  if (f.kind === "game" && /^World ready: \d+ members, \d+ known connections\. Press play\.$/.test(f.text)) return f.text;
+  if (f.kind === "engine") {
+    const run = /^engine-v1 · [A-Z0-9_+ -]+: (\d+) (?:candidates proposed|proposals) from (\d+)\b/.exec(f.text);
+    if (run) return `Engine proposed ${run[1]} of ${run[2]} candidates`;
+    const shadow = /^Shadow run \(engine-v1, nothing sent\): (\d+) proposals\b/.exec(f.text);
+    if (shadow) return `Shadow run with ${shadow[1]} proposals, none sent`;
   }
-  if (!names.size) return undefined;
-  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(${[...names].sort((a, b) => b.length - a.length).map(escapeRe).join("|")})(?![\\p{L}\\p{M}\\p{N}_])`, "gu");
+  const count = f.members?.length ?? 0;
+  return count > 1 ? `${countsFeedText[f.kind]} (${count} members)` : countsFeedText[f.kind];
 }
 
-function countsFeed(items: ObsFeedItem[], names: RegExp | undefined): ObsFeedItem[] {
-  return items.map(f => ({ ...f, text: names ? f.text.replace(names, "a member") : f.text }));
+function countsFeed(items: ObsFeedItem[]): ObsFeedItem[] {
+  return items.map(f => ({ ...f, text: countsFeedLine(f) }));
 }
 
 export function shapeState(s: ObsState, cls: ViewClass, truth: boolean): ObsState {
   const out: ObsState = { ...s, opportunities: s.opportunities.map(o => stripOracle(o, truth)) };
   if (!truth) delete out.truth;
   if (cls === "full") return out;
-  const names = namePattern(s.members);
   delete out.truth;
   return {
     ...out, members: s.members.map(countsMember), opportunities: out.opportunities.map(countsOpp),
-    feed: countsFeed(s.feed, names), ...(s.game ? { game: { ...s.game, prompts: [] } } : {}),
+    feed: countsFeed(s.feed), ...(s.game ? { game: { ...s.game, prompts: [] } } : {}),
   };
 }
 
-export function shapeDelta(d: ObsDelta, cls: ViewClass, truth: boolean, allMembers: () => Iterable<ObsMember>): ObsDelta {
+export function shapeDelta(d: ObsDelta, cls: ViewClass, truth: boolean): ObsDelta {
   const out: ObsDelta = d.opportunities ? { ...d, opportunities: d.opportunities.map(o => stripOracle(o, truth)) } : { ...d };
   if (cls === "full") return out;
   if (out.members) out.members = out.members.map(countsMember);
   if (out.opportunities) out.opportunities = out.opportunities.map(countsOpp);
-  if (out.feed) out.feed = countsFeed(out.feed, namePattern(allMembers()));
+  if (out.feed) out.feed = countsFeed(out.feed);
   if (out.game) out.game = { ...out.game, prompts: [] };
   return out;
 }

@@ -162,6 +162,30 @@ describe("Canonicalization & 2-tier tag extraction", () => {
     expect(minor.tags.some(t => t.tagId === "lifestyle:420_friendly")).toBe(false);
     expect(minor.rejectedMinor).toContain("lifestyle:420_friendly");
   });
+
+  test("extractTagsDeterministic keeps the member's own tag before a third-party mention", () => {
+    const ids = (text: string) =>
+      extractTagsDeterministic(text, { lane: "Friend", isMinor: false }).tags.map(t => t.tagId);
+    expect(ids("bouldering with my friend")).toContain("interest:bouldering");
+    expect(ids("I go bouldering with my sister")).toContain("interest:bouldering");
+    expect(ids("I go bouldering and hiking with my sister")).toEqual(["interest:bouldering", "interest:hiking"]);
+    expect(ids("I speak Spanish with my friend")).toContain("language:spanish");
+    const mixed = ids("I love bouldering, my friend hates chess");
+    expect(mixed).toContain("interest:bouldering");
+    expect(mixed).not.toContain("interest:chess");
+    expect(ids("My sister loves jazz")).toEqual([]);
+    expect(ids("jazz is what my sister loves")).toEqual([]);
+    for (const report of [
+      "She goes bouldering with my sister",
+      "Alex hates dogs, my sister likes cats",
+      "My cousin speaks Spanish and my friend loves jazz",
+      "I heard Alex goes bouldering with my friend",
+      "I hate chess, she said",
+      "Only Spanish speakers, my friend said",
+      "Does Alex play chess with my friend?",
+      "Bouldering with my sister is what Alex likes",
+    ]) expect(ids(report)).toEqual([]);
+  });
 });
 
 describe("deterministic extraction dealbreaker dedupe", () => {

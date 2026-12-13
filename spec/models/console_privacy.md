@@ -10,7 +10,7 @@ Check field filtering, private sources, restricted holds, and reasons for access
 
 Imported from `quint/console_privacy.qnt` at `30d950e`. See [model index](README.md) for scope and commands.
 
-Production chooses its view class with [Observatory staff permissions](../staffPermissions.md). This standalone model covers the field-level effects.
+Production chooses its view class with [Observatory staff permissions](../staffPermissions.md). This standalone model covers the field-level effects. Feed text is outside the model. For a counts view, the server uses event labels and totals in both snapshots and updates. This keeps a past message private after a member leaves or changes their name.
 
 `countsMember` in `apps/observatory/src/shape.ts` drops `declined`, `weekly`, `calendar` and `community` with the age fields, and `memberFieldLevel` puts them in the full class, so a counts-class caller reads no age fact (`countsGetNoAgeFacts` in `safety`, `declinedLeaksTest`). `apps/observatory/test/staff.test.ts` ("an analyst's members carry no age band") is the boundary case.
 
@@ -50,7 +50,6 @@ Production chooses its view class with [Observatory staff permissions](../staffP
 //   Each witness_<name> must be VIOLATED (the state is reachable).
 //
 // OUTSIDE THE MODEL
-//   - The name pattern in feed lines (a regex: shape.ts namePattern). The feed is not modelled.
 //   - SQL, the read-only login, the audit row and the role check of /api/person (server.ts). The model
 //     takes the caller as one that may open the cross-app view.
 //   - The server's own reason check (server.ts PERSON_REASON_MIN on /api/person/:id/app). The model has the

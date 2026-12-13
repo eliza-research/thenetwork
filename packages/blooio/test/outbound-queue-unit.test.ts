@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { SimClock } from "../../core/src/clock.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { OutboundQueue, isAgentInitiated, recipientWindowHasher, type AppChecks, type MessageKind, type QueueOptions } from "../src/outbound-queue.ts";
+import { IdempotencyConflictError, OutboundQueue, isAgentInitiated, recipientWindowHasher, type AppChecks, type MessageKind, type QueueOptions } from "../src/outbound-queue.ts";
 import { DryRunAdapter } from "../src/adapters/blooio-adapter.ts";
 import { ChannelSendError, type ChannelAdapter, type SendRequest } from "../src/types.ts";
 
@@ -135,6 +135,10 @@ function makeMockSql(state: MockState): SQL {
           leak_released_by: null,
         });
         return [{ id: obj.id }];
+      }
+      if (text.startsWith("select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id =")) {
+        const r = state.rows.get(String(vals[0]));
+        return r ? [{ fingerprint: r.fingerprint, app_id: r.app_id, member_id: r.member_id, opportunity_id: r.opportunity_id, time_zone: r.time_zone }] : [];
       }
       if (text.startsWith("update platform.outbound set status =") && text.includes("lease_until <")) return [];
       if (text.startsWith("select * from platform.outbound where app_id =") && text.includes("status = 'held_awaiting_reply'")) return [];
@@ -316,6 +320,30 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
 
     await nyc.drain();
     expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:m-sf", "tn:m-nyc", "tn:m-null"]);
+  });
+
+  test("enqueue replay with a different member/opportunity/timezone/app is an idempotency conflict", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    const makeQ = (app: string) => new OutboundQueue({
+      sql, clock, provider, line: LINE, app,
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      checks: { live: () => true },
+    });
+    const q = makeQ("friends");
+    const item = { id: "fp-1", memberId: "m1", oppId: "opp-1", to: "+12125550101", kind: "transactional" as const, text: "Hello", timeZone: NY };
+    await q.enqueue(sql, [item]);
+    await q.enqueue(sql, [item]); // identical replay is a no-op
+    await expect(q.enqueue(sql, [{ ...item, memberId: "m2" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(q.enqueue(sql, [{ ...item, oppId: "opp-2" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(q.enqueue(sql, [{ ...item, timeZone: "America/Los_Angeles" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(makeQ("other").enqueue(sql, [item])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    expect(state.rows.get("fp-1")?.member_id).toBe("m1");
   });
 
   test("SD-475: safety kind bypasses quiet hours, invalid timezone, streak, line caps, and safety_held fence while keeping consent, hourly recipient cap, line safety, and leak guard", async () => {

@@ -1263,6 +1263,8 @@ export async function handleVenuesRequest(
       const radiusRaw = Number(url.searchParams.get("radius"));
       const radius = Number.isFinite(radiusRaw) && radiusRaw > 0 ? Math.min(40_000, radiusRaw) : 10_000;
       const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? 20) || 20));
+      const offsetRaw = Number(url.searchParams.get("offset") ?? 0);
+      const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0;
       const categoriesParam = url.searchParams.get("categories")?.trim();
       const categories = categoriesParam
         ? new Set(categoriesParam.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean))
@@ -1288,24 +1290,26 @@ export async function handleVenuesRequest(
             if (!hay.includes(term)) return false;
           }
           return true;
-        })
-        .slice(0, limit)
+        });
+      const total = matched.length;
+      const page = matched
+        .slice(offset, offset + limit)
         .map(({ venue, dist }) => formatYelpBusiness(venue, { includeHours: false, distanceMeters: dist }));
 
-      const centerLat = hasCoords ? lat : (matched[0]?.coordinates as { latitude: number } | undefined)?.latitude ?? 40.7284;
-      const centerLng = hasCoords ? lng : (matched[0]?.coordinates as { longitude: number } | undefined)?.longitude ?? -74.0001;
+      const centerLat = hasCoords ? lat : matched[0]?.venue.lat ?? 40.7284;
+      const centerLng = hasCoords ? lng : matched[0]?.venue.lng ?? -74.0001;
       return {
         service: "venues",
         response: jsonResponse(
           {
-            businesses: matched,
-            total: matched.length,
+            businesses: page,
+            total,
             region: { center: { latitude: centerLat, longitude: centerLng } },
           },
           200,
           headers,
         ),
-        responseSummary: { total: matched.length },
+        responseSummary: { total },
         rateLimit: rateMeta,
       };
     }

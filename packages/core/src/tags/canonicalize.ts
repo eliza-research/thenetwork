@@ -296,7 +296,7 @@ export function canonicalizeTagInput(
 ): AliasTarget | null {
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return null;
-  if (TAG_BY_ID.has(trimmed)) return { tagId: trimmed };
+  if (TAG_BY_ID.has(trimmed) && (!hintFacet || TAG_BY_ID.get(trimmed)?.facet === hintFacet)) return { tagId: trimmed };
   if (hintFacet) {
     const direct = `${hintFacet}:${trimmed.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "")}`;
     if (TAG_BY_ID.has(direct)) return { tagId: direct };

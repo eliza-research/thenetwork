@@ -169,7 +169,7 @@ export interface CopyLintResult {
   readonly violations: readonly string[];
 }
 
-const UNRENDERED_TOKEN_RE = /\{\{[A-Za-z0-9_.-]+\}\}/;
+const UNRENDERED_TOKEN_RE = /\{\{\s*[A-Za-z0-9_.-]+\s*\}\}/;
 const POSTAL_ADDRESS_RE =
   /\b\d{1,6}\s+[A-Za-z0-9.'-]+\s+(?:st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|suite|ste|floor|fl|broadway)\b|\bp\.?\s*o\.?\s*box\s+\d+\b/i;
 const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b|\/api\/unsubscribe/i;

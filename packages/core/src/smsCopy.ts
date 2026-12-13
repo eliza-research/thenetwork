@@ -17,11 +17,20 @@ function cutAtGrapheme(text: string, maxUnits: number): string {
 export function cityTzLabel(city?: string | null): string {
   const key = city?.trim().toLowerCase();
   if (!key || key === "nyc") return "New York time";
-  const tz = cityTimezone(key);
+  return timeZoneLabel(cityTimezone(key));
+}
+
+export function timeZoneLabel(tz?: string): string {
+  if (tz === "UTC") return "UTC";
   if (tz === "America/Los_Angeles") return "Pacific time";
   if (tz === "America/Chicago") return "Central time";
-  if (tz === "America/Denver") return "Mountain time";
-  if (tz === "America/New_York") return "Eastern time";
+  if (tz === "America/Denver" || tz === "America/Edmonton") return "Mountain time";
+  if (tz === "America/Phoenix") return "Arizona time";
+  if (tz === "America/Anchorage") return "Alaska time";
+  if (tz === "Pacific/Honolulu") return "Hawaii time";
+  if (tz === "America/New_York" || tz === "America/Detroit" || tz === "America/Toronto") return "Eastern time";
+  if (tz === "America/Vancouver") return "Pacific time";
+  if (tz === "America/Winnipeg") return "Central time";
   return tz ? `${tz} time` : "local time";
 }
 
@@ -61,7 +70,7 @@ export function styleViolations(text: string, opts: StyleViolationOptions = {}):
   if (text.length > SMS_MAX_CHARS) v.push("too_long");
   if ((text.match(/\?/g) ?? []).length > 1) v.push("more_than_one_question");
   const scrubbed = stripAllowedTokens(text, opts.contactAllow);
-  if (/\+?\d{3}[-.\s]\d{3}[-.\s]\d{4}|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
+  if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
   if (/!{2,}|you won't believe|act now|last chance/i.test(text)) v.push("pushy");
   if (opts.firstContact && !/STOP/.test(text)) v.push("missing_opt_out");
   if (/\b(?:reply|text|say|send|type)\s+["'“]?cancel\b/i.test(text)) v.push("asks_cancel");
