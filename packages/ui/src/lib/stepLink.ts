@@ -30,7 +30,7 @@ const cloudReturns: Readonly<Record<string, CloudReturn>> = {
 export function takeCloudReturn(): CloudReturn {
   const search = new URLSearchParams(window.location.search);
   if (!search.has("error")) return "CloudReturnNone";
-  const value = search.get("error") ?? "";
+  const value = (search.get("error") ?? "").trim();
   search.delete("error");
   const rest = search.toString();
   window.history.replaceState(window.history.state, "", window.location.pathname + (rest === "" ? "" : `?${rest}`) + window.location.hash);
@@ -42,9 +42,10 @@ export function takeCloudReturn(): CloudReturn {
  * @model spec/oneStepPage.md
  */
 export function keepLinkFragment(key: KeptLinkKey, fragment: string): void {
-  if (fragment === "") return;
+  const trimmed = fragment.trim();
+  if (trimmed === "") return;
   try {
-    window.sessionStorage.setItem(storageKey(key), fragment);
+    window.sessionStorage.setItem(storageKey(key), trimmed);
   } catch {
     return;
   }
@@ -56,7 +57,7 @@ export function keepLinkFragment(key: KeptLinkKey, fragment: string): void {
  */
 export function takeKeptFragment(key: KeptLinkKey): string {
   try {
-    const fragment = window.sessionStorage.getItem(storageKey(key)) ?? "";
+    const fragment = (window.sessionStorage.getItem(storageKey(key)) ?? "").trim();
     window.sessionStorage.removeItem(storageKey(key));
     return fragment;
   } catch {
