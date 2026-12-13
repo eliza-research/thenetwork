@@ -96,6 +96,9 @@ export const NYC_ACTIVATION_CORRIDORS: readonly NycActivationCorridor[] =
 
 export const NYC_LAUNCH_CAMPAIGN: SeedCampaignConfig = NYC_SEED_BASE.campaign;
 
+for (const table of [NYC_TIER2_DEVICES, NYC_MONTH1_BUDGET_TRACKS, NYC_MONTH1_WEEKLY_ROLLOUT, NYC_ACTIVATION_CORRIDORS]) { for (const entry of table) Object.freeze(entry); Object.freeze(table); }
+Object.freeze(NYC_LAUNCH_CAMPAIGN);
+
 export const NYC_STARTER_TASKS: readonly SeedStarterTask[] = NYC_SEED_BASE.starterTasks;
 
 export const NYC_STARTER_BANDIT_ARMS: readonly SeedBanditArm[] = NYC_SEED_BASE.banditArms;
