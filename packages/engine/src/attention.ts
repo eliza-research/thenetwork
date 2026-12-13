@@ -1080,8 +1080,9 @@ export interface TimeOptions { slots: { slot: TimeSlot; joint: number; each: Rec
  * targetAny is reached or an option adds less than minGain (always at least minOptions when
  * candidates exist above minJoint). A fixed-time opportunity (an event) gets its own time only.
  */
-export function chooseTimeOptions(members: readonly AvailabilityEvidence[], now: number, o: { tz: string; window?: TimeSlot; fixed?: boolean; candidates?: TimeSlot[] }, cfg: AttentionConfig = DEFAULT_ATTENTION): TimeOptions {
+export function chooseTimeOptions(membersIn: readonly AvailabilityEvidence[], now: number, o: { tz: string; window?: TimeSlot; fixed?: boolean; candidates?: TimeSlot[] }, cfg: AttentionConfig = DEFAULT_ATTENTION): TimeOptions {
   const A = cfg.availability;
+  const members = [...new Map(membersIn.map(m => [m.memberId, m])).values()];
   const score = (slot: TimeSlot) => {
     const each: Record<MemberId, number> = {};
     let joint = 1;
