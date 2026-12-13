@@ -939,7 +939,7 @@ export class DemandExchangeEngine {
       };
     }
 
-    const tags = (input.tags ?? []).map((t) => t.trim()).filter((t) => t.length > 0);
+    const tags = [...new Map((input.tags ?? []).map((t) => t.trim()).filter((t) => t.length > 0).map((t) => [t.toLowerCase(), t])).values()];
     const leakText = [name, summary, ...tags].join(" | ");
     const leakReasons = this.leakGuard.check(leakText);
     if (leakReasons.length > 0) {
