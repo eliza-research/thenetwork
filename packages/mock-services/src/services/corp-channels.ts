@@ -40,6 +40,15 @@ function normalizeRecipient(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
+function recipientField(body: Record<string, unknown>): string {
+  for (const key of ["to", "recipient"]) {
+    const value = body[key];
+    if (typeof value === "string" && value.trim()) return value;
+    if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
+  }
+  return "";
+}
+
 function parseChannel(raw: string): CorpMessagingChannel | null {
   const norm = raw.trim().toLowerCase();
   if (norm === "sms" || norm === "rcs" || norm === "whatsapp" || norm === "telegram") {
@@ -182,7 +191,7 @@ export async function handleCorpChannelsRequest(
     const idem = beginCorpIdempotency(ctx, "corp_channels", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const to = strField(body, "to", strField(body, "recipient")).trim();
+    const to = recipientField(body).trim();
     if (!to) {
       const errBody = { ok: false, code: "RECIPIENT_REQUIRED", error: "to is required." };
       idem.save(400, errBody);
@@ -217,7 +226,7 @@ export async function handleCorpChannelsRequest(
     const idem = beginCorpIdempotency(ctx, "corp_channels", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const to = strField(body, "to", strField(body, "recipient")).trim();
+    const to = recipientField(body).trim();
     if (!to) {
       const errBody = { ok: false, code: "RECIPIENT_REQUIRED", error: "to is required." };
       idem.save(400, errBody);
