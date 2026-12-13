@@ -305,12 +305,12 @@ export function parsePosting(body: string): PostingDraft {
   let roleText = t;
   for (const [i, label] of labels.entries()) {
     const start = label.index + label[0].length;
-    const section = t.slice(start, labels[i + 1]?.index).split(/[.;]/, 1)[0]!;
+    const section = t.slice(start, labels[i + 1]?.index).split(/;|\.(?=\s|$)/, 1)[0]!;
     const skills = list(section);
     if (!skills.length) continue;
     if (label[1]) {
       d.must = [...(d.must ?? []), ...skills.map(x => {
-        const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x);
+        const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])(?:\.\d+)*\)?)$/i.exec(x);
         return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
       }).filter(x => x.skill)];
     } else d.nice = [...(d.nice ?? []), ...skills.map(slug).filter(Boolean)];
