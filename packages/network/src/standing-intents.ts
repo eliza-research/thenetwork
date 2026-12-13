@@ -78,7 +78,10 @@ const standingDate = (ms: number, tz = "America/New_York") => {
   }
   return fmt.format(new Date(ms));
 };
-const quoted = (summaries: readonly string[]) => summaries.map(s => `“${s}”`).join(", ");
+const quoted = (summaries: readonly string[]) => {
+  const clean = summaries.map(s => s.trim()).filter(Boolean);
+  return (clean.length ? clean : ["your search"]).map(s => `“${s}”`).join(", ");
+};
 const LINE_STATUS: Record<StandingStatus, string> = { active: "active", paused: "paused", waiting_on_you: "waiting on you", open: "open" };
 
 export const STANDING_COPY = {
@@ -90,7 +93,7 @@ export const STANDING_COPY = {
   listEmpty: (app: string) => `Nothing is active for you in ${app} right now. Tell me what you'd like to find.`,
   listPages: (pages: number) => `${pages === 1 ? "There is 1 page." : `There are ${pages} pages.`} Say “what am I looking for” to start.`,
   closed: (summaries: readonly string[]) =>
-    `Closed: ${quoted(summaries)}. Reply UNDO within 24 hours to keep ${summaries.length > 1 ? "them" : "it"}.`,
+    `Closed: ${quoted(summaries)}. Reply UNDO within 24 hours to keep ${summaries.filter(s => s.trim()).length > 1 ? "them" : "it"}.`,
   closedWithIntro: (summaries: readonly string[], released: number) =>
     `Closed: ${quoted(summaries)} and the introduction in progress.${released > 0 ? " The other person gets a short note that doesn't name you." : ""} Reply UNDO within 24 hours to turn the search back on.`,
   bookedStays: " A meeting you already booked for this stays on.",
@@ -104,12 +107,12 @@ export const STANDING_COPY = {
   nothingToUndo: "There's nothing to undo right now. Say “what am I looking for” to see your list.",
   unknown: "I couldn't find that one. Say “what am I looking for” to see your current list.",
   staleNumber: "That list is out of date. Say “what am I looking for” to see the current one.",
-  already: (summary: string, state: "paused" | "on" | "closed") => `“${summary}” is already ${state}. No change made.`,
-  pausedStays: (summary: string) => `“${summary}” is paused, so I'm not looking for it now. Say “what am I looking for” to see your list and turn it back on.`,
-  postingNoPause: (title: string) => `Job posts can't be paused. Say “close my ${title} post” to close it.`,
+  already: (summary: string, state: "paused" | "on" | "closed") => `“${summary.trim() || "your search"}” is already ${state}. No change made.`,
+  pausedStays: (summary: string) => `“${summary.trim() || "your search"}” is paused, so I'm not looking for it now. Say “what am I looking for” to see your list and turn it back on.`,
+  postingNoPause: (title: string) => `Job posts can't be paused. Say “close my ${title.trim() || "job"} post” to close it.`,
   renewal: (summary: string, deadline: number, tz?: string) =>
     `Still looking for “${summary}”? Reply KEEP to keep looking for 60 more days. If not, it ends on ${standingDate(deadline, tz)}.`,
   agentPaused: (summary: string, app: string, inProgress: boolean) =>
-    `Your assistant paused “${summary}” in ${app}. No new searches for it. Reply UNDO to turn it back on.${inProgress ? " An introduction already in progress continues. Reply CLOSE to close that too." : ""}`,
-  agentResumed: (summary: string, app: string) => `Your assistant turned “${summary}” back on in ${app}. Reply UNDO to pause it again.`,
+    `Your assistant paused “${summary.trim() || "your search"}” in ${app.trim() || "this app"}. No new searches for it. Reply UNDO to turn it back on.${inProgress ? " An introduction already in progress continues. Reply CLOSE to close that too." : ""}`,
+  agentResumed: (summary: string, app: string) => `Your assistant turned “${summary.trim() || "your search"}” back on in ${app.trim() || "this app"}. Reply UNDO to pause it again.`,
 };
