@@ -565,7 +565,12 @@ export class SelfEvolutionEngine {
       };
     }
 
-    const minorSignalCount = Math.max(0, Math.trunc(input.minorSignalCount ?? 0));
+    const k = input.clusterSize;
+    const minorSignalCount = input.minorSignalCount ?? 0;
+    const reportedPii = input.piiFieldCount ?? 0;
+    if (![k, minorSignalCount, reportedPii].every(count => Number.isSafeInteger(count) && count >= 0)) {
+      return { ok: false, code: "INVALID_CLUSTER_COUNT", reason: "Demand counts must be nonnegative whole numbers." };
+    }
     if (minorSignalCount > 0) {
       return {
         ok: false,
@@ -575,7 +580,7 @@ export class SelfEvolutionEngine {
     }
 
     const detectedPii = countSignalPiiMatches([input.topic, input.summary, ...(input.samples ?? [])]);
-    const piiFieldCount = Math.max(0, Math.trunc(input.piiFieldCount ?? 0)) + detectedPii;
+    const piiFieldCount = reportedPii + detectedPii;
     if (piiFieldCount > 0) {
       return {
         ok: false,
@@ -584,7 +589,6 @@ export class SelfEvolutionEngine {
       };
     }
 
-    const k = Math.trunc(input.clusterSize);
     if (k < minClusterWantK) {
       return {
         ok: false,

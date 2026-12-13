@@ -261,12 +261,30 @@ export class ZeroTrustCiSpineRunner {
       };
     }
 
+    const bySpan = new Map<string, ScrubbedIncidentSpan>();
+    let clusterSize = 0;
+    for (const incident of input.incidents) {
+      const spanId = incident.spanId.trim();
+      const count = incident.uniqueAdultCount;
+      if (!spanId || !Number.isSafeInteger(count) || count < 0) {
+        return { ok: false, code: "INVALID_INCIDENT", reason: "Each span needs an ID and a nonnegative whole adult count." };
+      }
+      const previous = bySpan.get(spanId);
+      if (previous && (previous.uniqueAdultCount !== count || previous.errorClass !== incident.errorClass ||
+        previous.scrubbedMessage !== incident.scrubbedMessage || previous.affectedRoute !== incident.affectedRoute)) {
+        return { ok: false, code: "CONFLICTING_INCIDENT", reason: "Reports with the same span ID disagree." };
+      }
+      bySpan.set(spanId, { ...incident, spanId });
+      clusterSize = Math.max(clusterSize, count);
+    }
+    const incidents = [...bySpan.values()];
+
     // 1. Create isolated, env-scrubbed sandboxes for Author and Verifier.
     const authorSandbox = scrubSandboxEnv(this.hostEnv, "author");
     const verifierSandbox = scrubSandboxEnv(this.hostEnv, "verifier");
 
     // 2. Fence untrusted incident spans as defense-in-depth and screen for prompt injection.
-    const rawIncidentTexts = input.incidents.flatMap((inc) => [inc.errorClass, inc.scrubbedMessage, inc.affectedRoute]);
+    const rawIncidentTexts = incidents.flatMap((inc) => [inc.spanId, inc.errorClass, inc.scrubbedMessage, inc.affectedRoute]);
     const injectionHit = detectPromptInjection([
       ...rawIncidentTexts,
       input.author.topic,
@@ -281,11 +299,10 @@ export class ZeroTrustCiSpineRunner {
         reason: `Prompt-injection payload blocked at zero-trust CI spine fence (${injectionHit}).`,
       };
     }
-    const fencedIncidentPayload = input.incidents
+    const fencedIncidentPayload = incidents
       .map((inc) => fenceUntrusted(`incident_${inc.spanId}`, `${inc.errorClass} @ ${inc.affectedRoute}: ${inc.scrubbedMessage}`))
       .join("\n");
 
-    const clusterSize = input.incidents.reduce((sum, inc) => sum + Math.max(0, Math.trunc(inc.uniqueAdultCount)), 0);
     const runtimeConfigDiffs = input.author.runtimeConfigDiffs ?? [];
     const tierInfo = classifyChangeTier({
       changedPaths: input.author.changedPaths,
