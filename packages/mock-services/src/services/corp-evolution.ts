@@ -337,7 +337,7 @@ export async function handleCorpEvolutionRequest(
 
   const gatesMatch = /^\/proposals\/([^/]+)\/gates$/.exec(sub);
   if (gatesMatch && method === "POST") {
-    const id = decodeURIComponent(gatesMatch[1]!);
+    const id = decodeURIComponent(gatesMatch[1]!).trim();
     const proposal = st.proposals.get(id);
     if (!proposal) {
       return {
@@ -381,9 +381,7 @@ export async function handleCorpEvolutionRequest(
       receiptHash,
       recordedAtMs: nowMs,
     };
-    if (allPassed) {
-      proposal.status = "gated";
-    }
+    proposal.status = allPassed ? "gated" : "open";
     proposal.updatedAtMs = nowMs;
 
     const okBody = { ok: true, allPassed, receiptHash, proposal };
@@ -397,7 +395,7 @@ export async function handleCorpEvolutionRequest(
 
   const signoffMatch = /^\/proposals\/([^/]+)\/signoff$/.exec(sub);
   if (signoffMatch && method === "POST") {
-    const id = decodeURIComponent(signoffMatch[1]!);
+    const id = decodeURIComponent(signoffMatch[1]!).trim();
     const proposal = st.proposals.get(id);
     if (!proposal) {
       return {
@@ -439,7 +437,7 @@ export async function handleCorpEvolutionRequest(
 
   const mergeMatch = /^\/proposals\/([^/]+)\/merge$/.exec(sub);
   if (mergeMatch && method === "POST") {
-    const id = decodeURIComponent(mergeMatch[1]!);
+    const id = decodeURIComponent(mergeMatch[1]!).trim();
     const proposal = st.proposals.get(id);
     if (!proposal) {
       return {
@@ -548,7 +546,7 @@ export async function handleCorpEvolutionRequest(
 
   const canaryGet = /^\/canaries\/([^/]+)$/.exec(sub);
   if (canaryGet && method === "GET") {
-    const id = decodeURIComponent(canaryGet[1]!);
+    const id = decodeURIComponent(canaryGet[1]!).trim();
     const canary = st.canaries.get(id);
     if (!canary) {
       return {
@@ -564,7 +562,7 @@ export async function handleCorpEvolutionRequest(
 
   const canaryAdvance = /^\/canaries\/([^/]+)\/advance$/.exec(sub);
   if (canaryAdvance && method === "POST") {
-    const id = decodeURIComponent(canaryAdvance[1]!);
+    const id = decodeURIComponent(canaryAdvance[1]!).trim();
     const canary = st.canaries.get(id);
     if (!canary) {
       return {
@@ -635,7 +633,7 @@ export async function handleCorpEvolutionRequest(
 
   const canaryRollback = /^\/canaries\/([^/]+)\/rollback$/.exec(sub);
   if (canaryRollback && method === "POST") {
-    const id = decodeURIComponent(canaryRollback[1]!);
+    const id = decodeURIComponent(canaryRollback[1]!).trim();
     const canary = st.canaries.get(id);
     if (!canary) {
       return {
@@ -647,6 +645,11 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
+    if (canary.status === "promoted") {
+      const errBody = { ok: false, code: "CANARY_PROMOTED", error: "Canary is already promoted." };
+      idem.save(409, errBody);
+      return { service: "corp_evolution", response: jsonResponse(errBody, 409) };
+    }
     canary.trafficPct = 0;
     canary.status = "rolled_back";
     canary.rollbackReason = strField(body, "reason", "operator_instant_rollback");
@@ -714,7 +717,7 @@ export async function handleCorpEvolutionRequest(
 
   const shredMatch = /^\/flywheel\/keys\/([^/]+)\/shred$/.exec(sub);
   if (shredMatch && method === "POST") {
-    const keyId = decodeURIComponent(shredMatch[1]!);
+    const keyId = decodeURIComponent(shredMatch[1]!).trim();
     const key = st.flywheelKeys.get(keyId);
     if (!key) {
       return {
