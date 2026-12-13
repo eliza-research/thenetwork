@@ -38,7 +38,7 @@ export function isE164(s: string): boolean {
 /** Canonical key for any recipient address (phone, email, or chat:<id>). */
 export function normalizeAddress(raw: string): string {
   const s = raw.normalize("NFKC").trim();
-  if (/^chat:/i.test(s)) return `chat:${s.slice(5).trim()}`;
+  if (/^chat:/i.test(s)) { const id = s.slice(5).trim(); return id ? `chat:${id}` : ""; }
   if (s.includes("@")) return s.toLowerCase();
   const e164 = toE164(s);
   if (e164) return e164;
