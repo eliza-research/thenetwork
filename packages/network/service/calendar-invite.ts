@@ -198,6 +198,17 @@ export async function calendarReplyCurrent(tx: SQL, accounts: Accounts, owner: M
 
 const utc = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d{3}/g, "");
 
+export function calendarVideoUrl(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: AppInfo, token: string, clock: () => number): Promise<Response> {
   const value = await currentCalendarInvite(tx, accounts, app, token, clock);
   const headers = { "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
@@ -205,7 +216,7 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   const { current, issued, memberId } = value;
   const start = bookingStartMs(current);
   const isVideo = current.work_channel === "ScheduledVideo" && !!current.video_url?.trim();
-  const videoUrl = isVideo ? current.video_url!.trim() : undefined;
+  const videoUrl = isVideo ? calendarVideoUrl(current.video_url) : undefined;
   const location = videoUrl ?? [current.venue, current.venue_area].filter(Boolean).join(", ");
   if (checkMeetupIcsLeaks({ summary: "The Network meeting", location, ...(videoUrl ? { leakOptions: { contactAllow: [videoUrl] } } : {}) }).length) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
