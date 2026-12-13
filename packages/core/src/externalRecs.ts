@@ -516,7 +516,7 @@ export function screenExternalRecommendation(
   if (!raw.id.trim() || !title) {
     return { ok: false, stage: 1, reason: "empty_candidate" };
   }
-  if (opts.quarantinedIds?.has(raw.id)) {
+  if (opts.quarantinedIds?.has(raw.id) || opts.quarantinedIds?.has(raw.id.trim())) {
     return { ok: false, stage: 1, reason: "quarantined_id" };
   }
 
