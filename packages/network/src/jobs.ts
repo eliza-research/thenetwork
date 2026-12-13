@@ -300,7 +300,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:free\s+(?:breakfast|dinner)|(?:fully\s+)?stocked\s+(?:kitchen|pantry)|breakfast\s+provided|daily\s+(?:breakfast|lunch)\s+provided)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:free\s+(?:breakfast|lunch|dinner|meals?)|(?:breakfast|lunch|dinner|meals)\s+provided|daily\s+(?:breakfast|lunch|dinner|meals?)(?:\s+provided)?|(?:fully\s+)?stocked\s+(?:kitchen|pantry))$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
