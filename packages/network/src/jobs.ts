@@ -290,7 +290,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   } else {
-    const area = AREAS.find(a => lower.includes(` ${a} `));
+    const area = AREAS.find(a => lower.includes(` ${a} `) || lower.includes(` ${a}-based `));
     if (area) {
       d.area = slug(area);
       const resolved = resolveCity(area);
