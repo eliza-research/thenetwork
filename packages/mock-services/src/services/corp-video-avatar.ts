@@ -116,6 +116,13 @@ export async function handleCorpVideoAvatarRequest(
 
     const provider = parseProvider(strField(body, "provider", "simli"));
     const purpose = parsePurpose(strField(body, "purpose", "sales"));
+    const providerRaw = strField(body, "provider", "simli").trim().toLowerCase();
+    const purposeRaw = strField(body, "purpose", "sales").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (!["livekit", "simli", "tavus", "recall"].includes(providerRaw) || !["sales", "sponsor_pitch", "vc_pitch", "support", "investor_relations"].includes(purposeRaw)) {
+      const errBody = { ok: false, code: "UNKNOWN_PROVIDER_OR_PURPOSE", error: "provider and purpose must be recognised values." };
+      idem.save(400, errBody);
+      return { service: "corp_video_avatar", response: jsonResponse(errBody, 400) };
+    }
     const offeringMode = parseOfferingMode(strField(body, "offeringMode") || strField(body, "regDMode", "none"));
     const disclosed = body.disclosed === true;
     const disclosureText = strField(
@@ -132,7 +139,8 @@ export async function handleCorpVideoAvatarRequest(
     const counterpartyAge = body.counterpartyAge === undefined
       ? ADULT_AGE
       : numField(body, "counterpartyAge", Number.NaN);
-    if (body.isMinor === true || body.counterpartyIsMinor === true || counterpartyAge < ADULT_AGE) {
+    const minorFlag = (v: unknown) => v === true || (typeof v === "string" && v.trim().toLowerCase() === "true");
+    if (minorFlag(body.isMinor) || minorFlag(body.counterpartyIsMinor) || counterpartyAge < ADULT_AGE) {
       const reason = "Autonomous video avatar outreach strictly excludes minors.";
       st.rejectedAttempts.push({ code: "MINOR_OUTREACH_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_OUTREACH_PROHIBITED", error: reason };
