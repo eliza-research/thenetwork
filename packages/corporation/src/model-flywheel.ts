@@ -117,7 +117,8 @@ export function verifySigstoreProvenance(
   if (!bundle) return false;
   if (!isValidSha256Hex(expectedSha256)) return false;
   if (bundle.rekorLogId.trim().length < 8) return false;
-  if (!bundle.certificateIssuer.trim().startsWith("https://")) return false;
+  const issuer = bundle.certificateIssuer.trim();
+  if (!/^https:\/\/[^\s/]+/.test(issuer)) return false;
   if (bundle.signature.trim().length < 16) return false;
   return bundle.subjectDigestSha256.trim().toLowerCase() === expectedSha256.trim().toLowerCase();
 }
@@ -987,7 +988,8 @@ export class ModelFlywheelEngine {
       manifest.datasetName.trim().length > 0 &&
       manifest.intendedPurpose.trim().length > 0 &&
       manifest.sources.length > 0 &&
-      manifest.dataPointCount > 0 &&
+      manifest.sources.every((s) => typeof s === "string" && s.trim().length > 0) &&
+      Number.isSafeInteger(manifest.dataPointCount) && manifest.dataPointCount > 0 &&
       manifest.containsPersonalInformation === false &&
       manifest.containsMinorData === false &&
       manifest.containsPrivateDmData === false &&
@@ -1003,9 +1005,16 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const minorCount = Math.trunc(input.minorRecordsCount ?? 0);
-    const dmCount = Math.trunc(input.privateDmRecordsCount ?? 0);
-    const cotCount = Math.trunc(input.closedLabCotCount ?? 0);
+    const rawCounts = [input.minorRecordsCount ?? 0, input.privateDmRecordsCount ?? 0, input.closedLabCotCount ?? 0];
+    if (!rawCounts.every((n) => Number.isSafeInteger(n) && n >= 0)) {
+      return {
+        ok: false,
+        code: "ARTIFACT_PROVENANCE_REJECTED",
+        reason: "Checkpoint record counts must be whole numbers of zero or more.",
+        state: this.getState(),
+      };
+    }
+    const [minorCount, dmCount, cotCount] = rawCounts as [number, number, number];
     if (
       !modelArtifactReleaseAllowed(
         license,
