@@ -63,6 +63,7 @@ export const BD_PIPELINE_STAGES: readonly BdDealStage[] = [
   "audited",
   "closed_lost",
 ] as const;
+Object.freeze(BD_PIPELINE_STAGES);
 
 export const DEFAULT_MAX_VENUE_OFFER_CENTS = 25_000;
 export const CONTRACT_RETENTION_YEARS = 6;
