@@ -769,7 +769,7 @@ export function rankExternalRecs(
   for (const fb of memberCtx.feedbackHistory ?? []) {
     if (fb.action === "dismissed" || fb.action === "reported_scam" || fb.action === "went") {
       dedup.add(fb.recId);
-    } else if (fb.action === "shown" && nowMs - fb.createdAt < 14 * DAY) {
+    } else if (fb.action === "shown" && nowMs - fb.createdAt >= 0 && nowMs - fb.createdAt < 14 * DAY) {
       dedup.add(fb.recId);
     }
   }
