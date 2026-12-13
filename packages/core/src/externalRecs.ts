@@ -974,7 +974,7 @@ export function rankExternalRecs(
   const seenProviders = new Map<ExternalRecProviderId, number>();
   const maxOut = memberCtx.limit !== undefined ? Math.max(0, Math.floor(memberCtx.limit)) : remaining.length;
 
-  const diversityPenalty = memberCtx.providerDiversityPenalty ?? 40;
+  const diversityPenalty = Number.isFinite(memberCtx.providerDiversityPenalty) && memberCtx.providerDiversityPenalty! >= 0 ? memberCtx.providerDiversityPenalty! : 40;
   while (remaining.length > 0 && ordered.length < maxOut) {
     let bestIdx = 0;
     let bestEff = -Infinity;
