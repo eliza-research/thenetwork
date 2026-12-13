@@ -308,7 +308,13 @@ export class MemoryCorpRepository implements CorpRepository {
     return holderId ? all.filter((r) => r.holderId === holderId) : all;
   }
 
-  async insertAssemblyVote(row: MemberAssemblyVoteRow): Promise<void> {
+  async insertAssemblyVote(rawRow: MemberAssemblyVoteRow): Promise<void> {
+    const row: MemberAssemblyVoteRow = {
+      ...rawRow,
+      id: rawRow.id.trim(),
+      proposalId: rawRow.proposalId.trim(),
+      voterId: rawRow.voterId.trim(),
+    };
     assertCheck(isFiniteTruncAtLeast(row.weightUnits, 1), "member_assembly_votes.weight_units must be >= 1");
     assertCheck(row.minorExcluded === true, "member_assembly_votes.minor_excluded must be true");
     const uniqueKey = assemblyVoteKey(row.proposalId, row.voterId);
@@ -320,7 +326,8 @@ export class MemoryCorpRepository implements CorpRepository {
 
   async listAssemblyVotes(proposalId?: string): Promise<MemberAssemblyVoteRow[]> {
     const all = [...this.memberAssemblyVotes.values()].map((r) => ({ ...r }));
-    return (proposalId ? all.filter((r) => r.proposalId === proposalId) : all).sort((a, b) => b.castAtMs - a.castAtMs);
+    const wanted = proposalId?.trim();
+    return (wanted ? all.filter((r) => r.proposalId === wanted) : all).sort((a, b) => b.castAtMs - a.castAtMs);
   }
 
   async upsertSponsorshipDeal(row: SponsorshipDealRow): Promise<void> {
