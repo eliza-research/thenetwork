@@ -262,6 +262,8 @@ export async function handleWdaRequest(
     }
 
     if (req.method === "GET" && actionPath === "/wda/batteryInfo") {
+    const offline = wdaOfflineGate(ios, headers, rateMeta);
+    if (offline) return offline;
       recordAction(ctx, sessionId, "battery_info");
       const level = ios ? Number((ios.batteryPct / 100).toFixed(2)) : ctx.state.wda.batteryLevel;
       ctx.state.wda.batteryLevel = level;
@@ -399,6 +401,8 @@ export async function handleWdaRequest(
     }
 
     if (req.method === "GET" && actionPath === "/screenshot") {
+    const offline = wdaOfflineGate(ios, headers, rateMeta);
+    if (offline) return offline;
       recordAction(ctx, sessionId, "screenshot");
       return {
         service: "wda",
