@@ -266,9 +266,15 @@ export function extractCareerTags(
     for (const rec of extractTagsDeterministic(text, { lane, isMinor: false, maxTags: 8 }).tags) {
       if (rec.polarity !== "avoids") out.add(rec.tagId);
     }
+    const modeText = text.replace(/\b(?:(?:not|no|never)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:remote|hybrid)(?:\s+(?:or|nor)\s+(?:remote|hybrid))*\b|\b(?:remote|hybrid)(?:\s+work)?\s+(?:is\s+)?(?:not|isn't|no longer)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:remote|hybrid)\s*:\s*no\b/gi, " ");
     for (const [pattern, tagId] of CAREER_ROLE_PATTERNS) {
-      if (pattern.test(text)) out.add(tagId);
+      if (pattern.test(tagId.startsWith("work_mode:") ? modeText : text)) out.add(tagId);
     }
+    if (!/\bremote\b/i.test(modeText)) {
+      out.delete("work_mode:remote");
+      out.delete("work_mode:remote_only");
+    }
+    if (!/\bhybrid\b/i.test(modeText)) out.delete("work_mode:hybrid");
   }
   if (out.size > 0) return [...out];
   const cleanFallback = fallbackTag.trim().toLowerCase();
