@@ -93,10 +93,11 @@ export async function handleCorpComputePoolRequest(
   }
 
   if (sub === "/ledger" && method === "GET") {
-    const byContributor: Record<string, number> = {};
+    const totals = new Map<string, number>();
     for (const entry of st.payoutLedger) {
-      byContributor[entry.contributorId] = (byContributor[entry.contributorId] ?? 0) + entry.amountCents;
+      totals.set(entry.contributorId, (totals.get(entry.contributorId) ?? 0) + entry.amountCents);
     }
+    const byContributor: Record<string, number> = Object.fromEntries(totals);
     const page = paginateCorpList(st.payoutLedger, url);
     return {
       service: "corp_compute_pool",
