@@ -222,7 +222,7 @@ describe("spec/marketingPolicy.md — marketing CLI gmail-send compliance, loopb
     });
   }, 45_000);
 
-  test("gmail-* CLI commands reject non-loopback or credentialed --cdp-url endpoints fail-closed before dispatch", async () => {
+  test("gmail-* CLI commands reject non-loopback or credentialed --cdp-url and MARKETING_GMAIL_CDP_URL endpoints fail-closed before dispatch", async () => {
     const tmp = await mkdtemp(join(tmpdir(), "ntwrk-cli-cdp-"));
     onTestFinished(() => rm(tmp, { recursive: true, force: true }));
     const baseEnv = {
@@ -233,10 +233,13 @@ describe("spec/marketingPolicy.md — marketing CLI gmail-send compliance, loopb
     };
 
     for (const badCdpUrl of [
+      "",
       "https://evil.example.test:9222",
       "http://169.254.169.254:9222",
       "ws://evil.example.test:9222/devtools/browser/1",
       "http://user:secret@127.0.0.1:9222",
+      "http://127.0.0.1:9222?leak=1",
+      "http://127.0.0.1:9222#frag",
     ]) {
       const sendRes = await runMarketingCli(
         [
@@ -261,6 +264,81 @@ describe("spec/marketingPolicy.md — marketing CLI gmail-send compliance, loopb
       expect(sendRes.stderr).toContain("--cdp-url");
     }
 
+    for (const badEnvCdpUrl of [
+      "https://evil.example.test:9222",
+      "http://169.254.169.254:9222",
+      "ws://evil.example.test:9222/devtools/browser/1",
+      "http://user:secret@127.0.0.1:9222",
+      "http://127.0.0.1:9222?leak=1",
+    ]) {
+      const envSendRes = await runMarketingCli(
+        [
+          "gmail-send",
+          "--account",
+          "sender@example.test",
+          "--to",
+          "reader@example.test",
+          "--subject",
+          "Hello",
+          "--text",
+          "Checking in.",
+          "--expected-email",
+          "--dry-run",
+          "--json",
+        ],
+        { env: { ...baseEnv, MARKETING_GMAIL_CDP_URL: badEnvCdpUrl } },
+      );
+      expect(envSendRes.status).toBe(1);
+      expect(envSendRes.stderr).toContain("MARKETING_GMAIL_CDP_URL");
+
+      const envStatusRes = await runMarketingCli(
+        ["gmail-status", "--json"],
+        { env: { ...baseEnv, MARKETING_GMAIL_CDP_URL: badEnvCdpUrl } },
+      );
+      expect(envStatusRes.status).toBe(1);
+      expect(envStatusRes.stderr).toContain("MARKETING_GMAIL_CDP_URL");
+    }
+
+    const loopbackEnvDryRun = await runMarketingCli(
+      [
+        "gmail-send",
+        "--account",
+        "sender@example.test",
+        "--to",
+        "reader@example.test",
+        "--subject",
+        "Hello",
+        "--text",
+        "Checking in.",
+        "--expected-email",
+        "--dry-run",
+        "--json",
+      ],
+      { env: { ...baseEnv, MARKETING_GMAIL_CDP_URL: "http://127.0.0.1:9222" } },
+    );
+    expect(loopbackEnvDryRun.status).toBe(0);
+    expect(JSON.parse(loopbackEnvDryRun.stdout)).toMatchObject({ ok: true, mode: "dry_run" });
+
+    const blankEnvDryRun = await runMarketingCli(
+      [
+        "gmail-send",
+        "--account",
+        "sender@example.test",
+        "--to",
+        "reader@example.test",
+        "--subject",
+        "Hello",
+        "--text",
+        "Checking in.",
+        "--expected-email",
+        "--dry-run",
+        "--json",
+      ],
+      { env: { ...baseEnv, MARKETING_GMAIL_CDP_URL: "   " } },
+    );
+    expect(blankEnvDryRun.status).toBe(0);
+    expect(JSON.parse(blankEnvDryRun.stdout)).toMatchObject({ ok: true, mode: "dry_run" });
+
     const loopbackDryRun = await runMarketingCli(
       [
         "gmail-send",
@@ -282,7 +360,7 @@ describe("spec/marketingPolicy.md — marketing CLI gmail-send compliance, loopb
     );
     expect(loopbackDryRun.status).toBe(0);
     expect(JSON.parse(loopbackDryRun.stdout)).toMatchObject({ ok: true, mode: "dry_run" });
-  }, 30_000);
+  }, 45_000);
 
   test("unknown CLI commands never migrate Postgres and slop-cash-preview / tick never auto-seed an empty Postgres database", async () => {
     if (process.env.REQUIRE_PG === "1") {
@@ -336,7 +414,7 @@ describe("spec/marketingPolicy.md — marketing CLI gmail-send compliance, loopb
     expect(JSON.parse(memoryPreview.stdout)).toMatchObject({ mode: "memory" });
   }, 60_000);
 
-  test("CLI fails closed on invalid numeric, calendar-day, port, and hiring-role flags instead of passing NaN or negative values", async () => {
+  test("CLI fails closed on invalid numeric, calendar-day, port, and hiring-role flags while treating blank MARKETING_PORT env as unset", async () => {
     for (const badArgs of [
       ["llm-usage", "--limit", "abc", "--json"],
       ["llm-usage", "--limit", "0", "--json"],
@@ -350,11 +428,26 @@ describe("spec/marketingPolicy.md — marketing CLI gmail-send compliance, loopb
       ["apollo-search", "--limit", "0"],
       ["intake-audit", "--limit", "NaN"],
       ["gmail-poll", "--limit", "abc"],
+      ["serve", "--port", ""],
       ["serve", "--port", "70000"],
       ["serve", "--port", "-1"],
     ]) {
       const res = await runMarketingCli(badArgs);
       expect(res.status).toBe(1);
+    }
+
+    for (const badEnvPort of ["abc", "70000", "-1"]) {
+      const badPortRes = await runMarketingCli(["serve"], { env: { MARKETING_PORT: badEnvPort } });
+      expect(badPortRes.status).toBe(1);
+      expect(badPortRes.stderr).toContain("--port");
+    }
+
+    for (const blankEnvPort of ["", "   "]) {
+      const blankPortRes = await runMarketingCli(["serve", "--city", "__blank_port_probe__"], {
+        env: { MARKETING_PORT: blankEnvPort },
+      });
+      expect(blankPortRes.stderr).not.toContain("--port");
+      expect(blankPortRes.stderr).toContain("__blank_port_probe__");
     }
 
     const validHire = await runMarketingCli([

@@ -567,29 +567,41 @@ async function main(): Promise<void> {
     return;
   }
 
+  const validateLoopbackCdpEndpoint = (raw: string, sourceLabel: string): string => {
+    const trimmed = raw.trim();
+    const parsedCdp = trimmed ? URL.parse(trimmed) : null;
+    if (
+      !parsedCdp ||
+      !isLoopbackHttpUrl(parsedCdp.href) ||
+      parsedCdp.username ||
+      parsedCdp.password ||
+      parsedCdp.search ||
+      parsedCdp.hash
+    ) {
+      throw new Error(`${sourceLabel} must be a loopback HTTP URL without credentials, query, or fragment.`);
+    }
+    return trimmed;
+  };
+
   const gmailEnvForCli = (): Record<string, string | undefined> => {
     const driver = cli.driver?.trim().toLowerCase();
+    if (cli.driver !== undefined && !driver) {
+      throw new Error("--driver must be browser_use or playwright_cdp.");
+    }
     if (driver && driver !== "browser_use" && driver !== "playwright_cdp") {
       throw new Error("--driver must be browser_use or playwright_cdp.");
     }
-    const cdpUrl = cli.cdpUrl?.trim();
-    if (cli.cdpUrl !== undefined) {
-      const parsedCdp = cdpUrl ? URL.parse(cdpUrl) : null;
-      if (
-        !parsedCdp ||
-        !isLoopbackHttpUrl(parsedCdp.href) ||
-        parsedCdp.username ||
-        parsedCdp.password ||
-        parsedCdp.search ||
-        parsedCdp.hash
-      ) {
-        throw new Error("--cdp-url must be a loopback HTTP URL without credentials, query, or fragment.");
-      }
-    }
+    const envCdpRaw = process.env.MARKETING_GMAIL_CDP_URL?.trim();
+    const effectiveCdpUrl =
+      cli.cdpUrl !== undefined
+        ? validateLoopbackCdpEndpoint(cli.cdpUrl, "--cdp-url / MARKETING_GMAIL_CDP_URL")
+        : envCdpRaw
+          ? validateLoopbackCdpEndpoint(envCdpRaw, "--cdp-url / MARKETING_GMAIL_CDP_URL")
+          : undefined;
     return {
       ...process.env,
+      MARKETING_GMAIL_CDP_URL: effectiveCdpUrl,
       ...(driver ? { MARKETING_GMAIL_DRIVER: driver } : {}),
-      ...(cdpUrl ? { MARKETING_GMAIL_CDP_URL: cdpUrl } : {}),
     };
   };
 
@@ -610,7 +622,7 @@ async function main(): Promise<void> {
         runtimeState: opened?.store,
         bridge,
         account: cli.account,
-        cdpUrl: cli.cdpUrl,
+        cdpUrl: env["MARKETING_GMAIL_CDP_URL"],
       });
       await adapter.hydrateFromStore();
       const status = await adapter.getStatus({ probeBrowser: cli.probe });
@@ -660,7 +672,7 @@ async function main(): Promise<void> {
         runtimeState: opened?.store,
         bridge,
         account: draft.account,
-        cdpUrl: cli.cdpUrl?.trim(),
+        cdpUrl: env["MARKETING_GMAIL_CDP_URL"],
         attachmentRoot: env["MARKETING_GMAIL_ATTACHMENTS_ROOT"],
         requireAttachmentRoot: true,
         leakGuard,
@@ -672,7 +684,7 @@ async function main(): Promise<void> {
       }
       const useAdapterDirect =
         env["MARKETING_GMAIL_DRIVER"] === "playwright_cdp" ||
-        Boolean(cli.cdpUrl) ||
+        Boolean(env["MARKETING_GMAIL_CDP_URL"]) ||
         requestedMode === "send" ||
         cli.attachments.length > 0;
       if (useAdapterDirect) {
@@ -775,7 +787,7 @@ async function main(): Promise<void> {
         runtimeState: opened?.store,
         bridge,
         account: accountVal,
-        cdpUrl: cli.cdpUrl?.trim(),
+        cdpUrl: env["MARKETING_GMAIL_CDP_URL"],
         attachmentRoot: env["MARKETING_GMAIL_ATTACHMENTS_ROOT"],
         requireAttachmentRoot: true,
         leakGuard,
@@ -827,7 +839,7 @@ async function main(): Promise<void> {
         runtimeState: opened?.store,
         bridge,
         account: cli.account,
-        cdpUrl: cli.cdpUrl?.trim(),
+        cdpUrl: env["MARKETING_GMAIL_CDP_URL"],
       });
       await adapter.hydrateFromStore();
       const result = await adapter.pollInbox({ query: cli.query, limit });
@@ -877,9 +889,11 @@ async function main(): Promise<void> {
     cli.command === "intake-audit"
       ? (parsePositiveIntFlag(cli.limit, "--limit", { max: 500 }) ?? 50)
       : undefined;
+  const envMarketingPort = process.env.MARKETING_PORT?.trim();
+  const rawServePort = cli.port !== undefined ? cli.port : envMarketingPort || undefined;
   const servePort =
     cli.command === "serve"
-      ? parseIntFlag(cli.port ?? process.env.MARKETING_PORT, "--port", { min: 0, max: 65_535 })
+      ? parseIntFlag(rawServePort, "--port", { min: 0, max: 65_535 })
       : undefined;
 
   const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
