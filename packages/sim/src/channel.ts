@@ -61,7 +61,7 @@ export class SimChannel {
   send(to: MemberId, body: string, opts: { meta?: SimMeta; idempotencyKey?: string } = {}): SimMessage {
     if (opts.idempotencyKey) {
       const prev = this.sentKeys.get(opts.idempotencyKey);
-      if (prev) return { ...prev, status: "duplicate" };
+      if (prev && prev.to === to && prev.body === body) return { ...prev, status: "duplicate" };
     }
     let status: DeliveryStatus = "delivered";
     if (this.optedOut.has(to)) status = "suppressed_opted_out";
@@ -72,8 +72,8 @@ export class SimChannel {
     };
     this.record(m);
     if (opts.idempotencyKey) this.sentKeys.set(opts.idempotencyKey, m);
-    if (status === "delivered") for (const cb of this.memberListeners) cb(m);
-    return m;
+    if (status === "delivered") for (const cb of this.memberListeners) cb({ ...m });
+    return { ...m };
   }
 
   /**
@@ -111,6 +111,6 @@ export class SimChannel {
     for (const cb of this.memberListeners) cb(m);
   }
 
-  messagesFor(memberId: MemberId): SimMessage[] { return this.byMember.get(memberId)?.slice() ?? []; }
-  all(): SimMessage[] { return this.log.slice(); }
+  messagesFor(memberId: MemberId): SimMessage[] { return (this.byMember.get(memberId) ?? []).map(m => ({ ...m })); }
+  all(): SimMessage[] { return this.log.map(m => ({ ...m })); }
 }
