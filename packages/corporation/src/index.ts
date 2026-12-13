@@ -340,6 +340,7 @@ export class AutonomousCorporation {
   private cycleSeq = 0;
   private daySeq = 0;
   private persistenceSeq = 0;
+  private dayReports = new Map<string, AutonomousDayReport>();
 
   constructor(opts: AutonomousCorporationOptions = {}) {
     this.clock = opts.clock ?? new RealClock();
@@ -426,6 +427,8 @@ export class AutonomousCorporation {
     const atMs = this.clock.now();
     const dayKey = utcDayKey(atMs);
     const dayId = input.dayId ?? `day_${this.daySeq}`;
+    const priorReport = this.dayReports.get(dayId);
+    if (priorReport) return { ...priorReport };
     const appId: CorpAppId = input.appId ?? "shared";
 
     // 1. F66: Sponsorship deals
@@ -1095,7 +1098,7 @@ export class AutonomousCorporation {
       });
     }
 
-    return {
+    const report: AutonomousDayReport = {
       dayId,
       dayKey,
       atMs,
@@ -1119,6 +1122,8 @@ export class AutonomousCorporation {
       minorJudgeRoute: this.modelFlywheel.routeInference("MinorSafetyReviewJudge"),
       allInvariantsHold: this.verifyAllInvariants(),
     };
+    this.dayReports.set(dayId, report);
+    return report;
   }
 
   /**
