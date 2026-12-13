@@ -221,7 +221,7 @@ export async function handleWdaRequest(
 
   const sessionDeleteMatch = /^\/session\/([^/]+)$/.exec(subPath);
   if (req.method === "DELETE" && sessionDeleteMatch) {
-    const sessionId = decodeURIComponent(sessionDeleteMatch[1]!);
+    const sessionId = decodeURIComponent(sessionDeleteMatch[1]!).trim();
     if (!ctx.state.wda.sessions.has(sessionId)) {
       return {
         service: "wda",
@@ -246,7 +246,7 @@ export async function handleWdaRequest(
 
   const sessionActionMatch = /^\/session\/([^/]+)(\/.+)$/.exec(subPath);
   if (sessionActionMatch) {
-    const sessionId = decodeURIComponent(sessionActionMatch[1]!);
+    const sessionId = decodeURIComponent(sessionActionMatch[1]!).trim();
     const actionPath = sessionActionMatch[2]!;
     const session = ctx.state.wda.sessions.get(sessionId);
     if (!session) {
@@ -305,7 +305,7 @@ export async function handleWdaRequest(
       for (const seq of actions) {
         const steps = Array.isArray(seq?.actions) ? (seq.actions as Array<Record<string, unknown>>) : [];
         for (const step of steps) {
-          if (step?.type === "pointerMove") {
+          if (typeof step?.type === "string" && step.type.trim().toLowerCase() === "pointermove") {
             moves.push({
               x: Math.round(numField(step, "x", 0)),
               y: Math.round(numField(step, "y", 0)),
@@ -354,7 +354,7 @@ export async function handleWdaRequest(
       const blocked = wdaDeviceGate(ios, headers, rateMeta);
       if (blocked) return blocked;
       const body = await parseJsonBody(req);
-      const rawChars = Array.isArray(body.value) ? body.value.map(String) : [];
+      const rawChars = Array.isArray(body.value) ? body.value.map(String) : typeof body.value === "string" ? [...body.value] : [];
       const text = rawChars.join("");
       recordAction(ctx, sessionId, "keys", { value: rawChars, text });
       ios?.actionLog.push({ atMs: nowMs, kind: "keys", detail: { sessionId, textLen: text.length } });
@@ -371,7 +371,7 @@ export async function handleWdaRequest(
       const blocked = wdaDeviceGate(ios, headers, rateMeta);
       if (blocked) return blocked;
       const body = await parseJsonBody(req);
-      const bundleId = strField(body, "bundleId");
+      const bundleId = strField(body, "bundleId").trim();
       if (!bundleId) {
         return {
           service: "wda",
