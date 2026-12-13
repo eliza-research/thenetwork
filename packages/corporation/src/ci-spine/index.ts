@@ -310,6 +310,15 @@ export class ZeroTrustCiSpineRunner {
     });
 
     // 3. Drive SelfEvolutionEngine: cluster -> synthesize -> verify all formal & CI gates.
+    const scopeInput = input.scopeApproval;
+    if (!scopeInput || !scopeInput.lockJsonDigest?.trim() || scopeInput.priorHalfYearCount === undefined ||
+      !Number.isSafeInteger(scopeInput.priorHalfYearCount)) {
+      return {
+        ok: false,
+        code: "HUMAN_SCOPE_APPROVAL_REQUIRED",
+        reason: "Supply the reviewed scope, the ledger digest and the prior half-year count before requesting a draft.",
+      };
+    }
     const clustered = this.engine.clusterDemand({
       proposalId: input.author.proposalId,
       topic: input.author.topic,
@@ -322,20 +331,12 @@ export class ZeroTrustCiSpineRunner {
     if (!clustered.ok) return clustered;
 
     const proposalId = clustered.proposal.proposalId;
-    const scopeInput = input.scopeApproval ?? {
-      ceoCtoApprover: "ceo_cto_release_commander",
-      complianceApprover: "compliance_steward",
-      threatModelComplete: true,
-      alternativeDesigns: [`${input.author.topic}: minimal_patch`, `${input.author.topic}: isolated_guard`],
-      priorHalfYearCount: 0,
-      lockJsonDigest: "spec/lock.json",
-    };
     const scopeApproved = this.engine.approveHumanScope(proposalId, {
       threatModelComplete: scopeInput.threatModelComplete,
       alternativeDesigns: scopeInput.alternativeDesigns,
       ceoCtoApprover: scopeInput.ceoCtoApprover,
       complianceApprover: scopeInput.complianceApprover,
-      priorHalfYearCount: scopeInput.priorHalfYearCount ?? 0,
+      priorHalfYearCount: scopeInput.priorHalfYearCount,
       lockJsonDigest: scopeInput.lockJsonDigest,
     });
     if (!scopeApproved.ok) return scopeApproved;
