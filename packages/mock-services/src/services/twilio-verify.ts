@@ -26,6 +26,7 @@ function pending(request: VerifyRequest, to: string, sid?: string) {
       }
     }
   }
+  if (sid && to && record && record.to !== to) return;
   if (!record || record.accountSid !== accountSid || record.serviceSid !== serviceSid || record.status !== "pending") {
     return;
   }
@@ -79,8 +80,9 @@ export function twilioVerify(request: VerifyRequest) {
   const { state, accountSid, serviceSid, nowMs, form } = request;
   const to = form.get("To")?.trim() ?? "";
   if (request.endpoint === "Verifications") {
-    const channel = form.get("Channel")?.trim();
+    const channel = form.get("Channel")?.trim().toLowerCase();
     if (!to || !channel) return failure(400, 60200, "Invalid parameter: To and Channel are required");
+    if (!["sms", "call", "whatsapp", "email"].includes(channel)) return failure(400, 60200, "Invalid parameter: Channel is not supported");
     const customFriendlyName = form.get("CustomFriendlyName")?.trim();
     if (customFriendlyName && state.rejectCustomFriendlyName) {
       return failure(403, 60204, "Custom friendly name is not supported for this Verify Service");
