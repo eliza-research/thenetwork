@@ -187,8 +187,12 @@ export const circleKey = (members: readonly MemberId[]): string => [...members].
 
 interface Ranked { circle: GroupCircle; min: number; nsw: number; mean: number; city: City; hours: number; hasHost: boolean }
 
+export function dedupeForcedIds(forced: readonly MemberId[]): MemberId[] {
+  return [...new Set(forced.map(id => id.trim()).filter(Boolean))] as MemberId[];
+}
+
 export function composeGroup(w: World, opts: ComposeOptions): ComposedGroup | null {
-  const forced = opts.forced ?? [];
+  const forced = dedupeForcedIds(opts.forced ?? []);
   const lane = groupLane(opts.category);
   const searching = step(initial, { type: "startSearch", forcedEligible: forced.every(id => !isMinor(w, id)), hostRequired: opts.needHost });
   if (searching.phase !== "Forming" || !formsGroups(lane)) return null;
