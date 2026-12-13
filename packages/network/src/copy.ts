@@ -196,7 +196,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   forwardInvite: (url: string) => `You can forward this invite link:\n${url}`,
   inviteVouchQuestion: (first: string) => `How long and how well have you known ${first}? For example, “2 years, well” or “3 weeks, met once”.`,
   inviteVouchReadback: (first: string, relationship: string, durationMonths: number, depth: "met_once" | "somewhat" | "well") => {
-    const duration = durationMonths === 0 ? "less than a month" : durationMonths === 1 ? "1 month" : `${durationMonths} months`;
+    const months = Number.isSafeInteger(durationMonths) && durationMonths > 0 ? durationMonths : 0;
+    const duration = months === 0 ? "less than a month" : months === 1 ? "1 month" : `${months} months`;
     const level = { met_once: "met once", somewhat: "know somewhat", well: "know well" }[depth];
     return `Your vouch for ${first} is ${relationship}, ${duration}, ${level}. Reply CONFIRM INVITE to request a link you can forward.`;
   },
