@@ -118,7 +118,7 @@ export function parseAppearance(tags: readonly string[]): (Omit<AppearanceScore,
   let bodyType: BodyType | undefined;
   for (const t of tags) if (t.startsWith(APPEARANCE_PREFIX)) {
     const [k, x] = t.slice(APPEARANCE_PREFIX.length).split("=");
-    if (k === "bodyType") { if (isBodyType(x)) bodyType = x; } else v[k!] = Number(x);
+    if (k === "bodyType") { if (isBodyType(x)) bodyType = x; } else v[k!] = x !== undefined && x.trim() !== "" ? Number(x) : Number.NaN;
   }
   if (![v.face, v.body, v.overall, v.conf].every(x => Number.isFinite(x))) return undefined;
   return {
