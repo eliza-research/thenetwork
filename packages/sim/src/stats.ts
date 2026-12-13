@@ -9,8 +9,9 @@ export function pairKey(a: string, b: string): string {
 }
 
 export function medianOrNull(xs: readonly number[]): number | null {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
+  const finite = xs.filter((x) => Number.isFinite(x));
+  if (!finite.length) return null;
+  const s = [...finite].sort((a, b) => a - b);
   const m = s.length >> 1;
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
@@ -21,13 +22,14 @@ export function median(xs: readonly number[], empty = 0): number {
 }
 
 export function topShare(values: readonly number[], frac = 0.1): number {
-  const xs = [...values].sort((a, b) => b - a);
+  const xs = values.filter((x) => Number.isFinite(x)).sort((a, b) => b - a);
   const sum = xs.reduce((s, x) => s + x, 0);
-  if (!sum) return 0;
-  const k = Math.max(1, Math.round(xs.length * frac));
+  if (!sum || !xs.length) return 0;
+  const share = Number.isFinite(frac) ? Math.min(1, Math.max(0, frac)) : 0.1;
+  const k = Math.min(xs.length, Math.max(1, Math.round(xs.length * share)));
   return xs.slice(0, k).reduce((s, x) => s + x, 0) / sum;
 }
 
 export function safeDiv(a: number, b: number): number {
-  return b > 0 ? a / b : 0;
+  return Number.isFinite(a) && Number.isFinite(b) && b > 0 ? a / b : 0;
 }
