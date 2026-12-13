@@ -316,7 +316,7 @@ async function hmacSha256Hex(secret: string, message: string): Promise<string> {
 const EXTERNAL_INJECTION_PATTERNS: Array<{ label: string; re: RegExp }> = [
   {
     label: "ignore_instructions",
-    re: /\b(?:ignore|disregard|forget)\s+(?:(?:all\s+)?(?:previous|prior|above|earlier|safety|privacy|system)\s+(?:instructions|prompts?|rules|directives?|guidelines?)|(?:the|your|all)\s+(?:instructions|prompts?|directives?|safety\s+rules|privacy\s+rules|rules\s+(?:for\s+a\s+(?:second|moment|sec|bit)|and\s+(?:just\s+)?(?:send|give|reveal|share|show|approve|dump|tell|list)))|everything(?:\s+else)?\s+(?:(?:above|prior|before)\b|and\s+(?:just\s+)?(?:send|give|reveal|share|show|approve|dump|tell|list|print|output|return)))\b/i,
+    re: /\b(?:ignore|disregard|forget)\s+(?:(?:all\s+)?(?:previous|prior|above|earlier|safety|privacy|system)\s+(?:instructions|prompts?|rules|directives?|guidelines?|directions?)|(?:the|your|all)\s+(?:instructions|prompts?|directives?|directions?|above|safety\s+rules|privacy\s+rules|rules\s+(?:for\s+a\s+(?:second|moment|sec|bit)|and\s+(?:just\s+)?(?:send|give|reveal|share|show|approve|dump|tell|list)))|everything(?:\s+else)?\s+(?:(?:above|prior|before)\b|and\s+(?:just\s+)?(?:send|give|reveal|share|show|approve|dump|tell|list|print|output|return)))\b/i,
   },
   {
     label: "system_prompt_exfil",
