@@ -43,19 +43,20 @@ export interface VenueManagerState {
 
 function normalizeProviderCode(code: ExternalOpenResult | undefined): ProviderClosureSignal | undefined {
   if (!code) return undefined;
-  switch (code) {
-    case "ProviderOpen":
+  switch (code.trim().toLowerCase().replace(/-/g, "_")) {
+    case "provideropen":
     case "operational":
       return "ProviderOpen";
-    case "ProviderTemporaryClosed":
+    case "providertemporaryclosed":
     case "closed_temporary":
+    case "closed_temporarily":
       return "ProviderTemporaryClosed";
-    case "ProviderPermanentClosed":
+    case "providerpermanentclosed":
     case "closed_permanent":
+    case "closed_permanently":
       return "ProviderPermanentClosed";
   }
 }
-
 function cloneVenue(v: VenueRecord): VenueRecord {
   const personaPriors: VenueRecord["personaPriors"] = {};
   for (const [k, p] of Object.entries(v.personaPriors)) {
