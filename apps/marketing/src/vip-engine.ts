@@ -503,6 +503,15 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
 
 export const VIP_ARCHETYPE_KEYWORDS: ReadonlyArray<readonly [string, readonly string[]]> =
   VIP_ARCHETYPES.map((arch) => [arch.slug, arch.matchKeywords] as const);
+for (const arch of VIP_ARCHETYPES) {
+  Object.freeze(arch.primaryFreeSources);
+  Object.freeze(arch.apolloTitles);
+  Object.freeze(arch.matchKeywords);
+  Object.freeze(arch);
+}
+Object.freeze(VIP_ARCHETYPES);
+for (const pair of VIP_ARCHETYPE_KEYWORDS) Object.freeze(pair);
+Object.freeze(VIP_ARCHETYPE_KEYWORDS);
 
 export interface VipPrestigeSignals {
   readonly archetypeSlug?: string | null;
