@@ -216,9 +216,10 @@ export class DemandMiner {
           continue;
         }
         piiHitCount += countSignalPiiMatches([sig.topic, sig.anonymizedSummary]);
+        const firstForMember = !uniqueAdults.has(sig.memberId);
         uniqueAdults.add(sig.memberId);
         summaries.push(sig.anonymizedSummary);
-        totalMonthlyValueUsd += Math.max(0, sig.estimatedMonthlyValueUsd ?? 12);
+        if (firstForMember) totalMonthlyValueUsd += Math.max(0, sig.estimatedMonthlyValueUsd ?? 12);
       }
 
       if (minorSignalCount > 0) {
