@@ -732,6 +732,13 @@ function recTagLane(domain: ExternalRecDomain): TagLaneContext {
   return "Friend";
 }
 
+function venueMentionsNeighborhood(venue: string, neighborhood: string): boolean {
+  const words = venue.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const needle = neighborhood.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (needle.length === 0) return false;
+  return words.some((_, i) => needle.every((word, j) => words[i + j] === word));
+}
+
 function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string | undefined {
   if (rec.venue) {
     const direct = findNeighborhood(city, rec.venue);
@@ -908,7 +915,7 @@ export function rankExternalRecs(
         proximity = minutes <= 10
           ? 1000
           : Math.max(0, Math.min(1000, Math.round(1000 * (1 - minutes / (maxMin * 1.5)))));
-      } else if (rec.venue && rec.venue.toLowerCase().includes(memberCtx.neighborhood.trim().toLowerCase())) {
+      } else if (rec.venue && venueMentionsNeighborhood(rec.venue, memberCtx.neighborhood)) {
         proximity = 1000;
       }
     }
