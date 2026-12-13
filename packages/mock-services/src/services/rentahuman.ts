@@ -1,10 +1,47 @@
 import { createHmac } from "node:crypto";
-import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { resolveCity } from "@thenetwork/core";
+import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
 import type { MockSessionState, RentAHumanBountyRecord } from "../state.ts";
 import { getCitizensRegistry } from "./citizens.ts";
 
 export const RENTAHUMAN_BUYER_FEE_RATE = 0.18;
+
+type ListedBounty =
+  | Pick<RentAHumanBountyRecord, "city" | "title" | "brief" | "neighborhood">
+  | { city: string; title: string; summary: string; description: string; location: string };
+
+function bountyCity(value: string): string {
+  return resolveCity(value) ?? value.trim().toLowerCase();
+}
+
+export function rentAHumanListPage(rows: Iterable<ListedBounty>, query: Record<string, unknown>) {
+  const city = bountyCity(strField(query, "city") || strField(query, "location"));
+  const keywords = (strField(query, "keywords") || strField(query, "query") || strField(query, "q")).trim().toLowerCase();
+  const limit = Math.max(1, Math.min(100, Math.floor(numField(query, "limit", 50))));
+  const page = Math.max(1, Math.floor(numField(query, "page", 1)));
+  const filtered = [...rows].filter((row) => {
+    if (city && bountyCity(row.city) !== city) return false;
+    if (!keywords) return true;
+    const details = "brief" in row
+      ? `${row.brief} ${row.neighborhood}`
+      : `${row.summary} ${row.description} ${row.location}`;
+    return `${row.title} ${details} ${row.city}`.toLowerCase().includes(keywords);
+  });
+  return { bounties: filtered.slice((page - 1) * limit, page * limit), total: filtered.length, page };
+}
+
+export function rentAHumanRestList(req: Request, url: URL, rows: () => Iterable<ListedBounty>): ServiceResult {
+  const api = url.pathname.replace(/\/+$/, "") === "/ops/rentahuman/api/bounties";
+  if (api && !req.headers.get("x-api-key")?.trim() && !/^Bearer \S+$/i.test(req.headers.get("authorization") ?? "")) {
+    return {
+      service: "rentahuman",
+      response: jsonResponse({ success: false, error: "Authentication required to list bounties" }, 401),
+    };
+  }
+  const payload = rentAHumanListPage(rows(), Object.fromEntries(url.searchParams));
+  return { service: "rentahuman", response: jsonResponse(payload), responseSummary: { count: payload.bounties.length } };
+}
 
 export function ensureSeededRentAHumanBounties(state: MockSessionState, nowMs = state.startMs): void {
   if (state.rentahumanBounties.size > 0) return;
@@ -282,20 +319,10 @@ export async function handleRentAHumanRequest(
   }
 
   if ((path === "/ops/rentahuman/bounties" || path === "/ops/rentahuman/api/bounties") && req.method === "GET") {
-    ensureSeededRentAHumanBounties(ctx.state, ctx.registry.clock.now());
-    const cityFilter = (url.searchParams.get("city") ?? "").trim().toLowerCase();
-    const qFilter = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("keywords") ?? "").trim().toLowerCase();
-    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? "50") || 50));
-    const page = Math.max(1, Math.floor(Number(url.searchParams.get("page") ?? "1") || 1));
-    const filtered = [...ctx.state.rentahumanBounties.values()]
-      .filter((b) => !cityFilter || b.city.toLowerCase() === cityFilter)
-      .filter((b) => !qFilter || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(qFilter));
-    const bounties = filtered.slice((page - 1) * limit, page * limit);
-    return {
-      service: "rentahuman",
-      response: jsonResponse({ bounties, total: filtered.length, page }, 200),
-      responseSummary: { count: bounties.length },
-    };
+    return rentAHumanRestList(req, url, () => {
+      ensureSeededRentAHumanBounties(ctx.state, ctx.registry.clock.now());
+      return ctx.state.rentahumanBounties.values();
+    });
   }
 
   if ((path === "/ops/rentahuman/bounties" || path === "/ops/rentahuman/api/bounties") && req.method === "POST") {
