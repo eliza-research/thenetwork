@@ -38,6 +38,8 @@ export function jsonResponse(
 }
 
 export function stableJsonStringify(value: unknown): string {
+  if (value === undefined) return "undefined";
+  if (typeof value === "number" && !Number.isFinite(value)) return String(value);
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
@@ -83,13 +85,13 @@ export async function parseJsonBody(req: Request): Promise<Record<string, unknow
 export async function parseFormBody(req: Request): Promise<Record<string, string>> {
   const text = await req.text();
   if (!text.trim()) return {};
-  const ct = req.headers.get("content-type") ?? "";
+  const ct = (req.headers.get("content-type") ?? "").toLowerCase();
   if (ct.includes("application/json")) {
     try {
       const parsed = JSON.parse(text) as Record<string, unknown>;
       const out: Record<string, string> = {};
       for (const [k, v] of Object.entries(parsed)) {
-        out[k] = typeof v === "string" ? v : String(v ?? "");
+        out[k] = typeof v === "string" ? v : v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
       }
       return out;
     } catch {
