@@ -67,7 +67,7 @@ describe("Reddit discovery listing paging", () => {
     expect([...seen].sort()).toEqual(["disc_rd_42_1", "disc_rd_42_2", "disc_rd_42_3", "disc_rd_42_4"]);
   });
 
-  test("the last page reports no after cursor and the previous item as before", async () => {
+  test("the last page links back to the first one", async () => {
     const first = await getRedditNew(server, "reddit-after-last", "?limit=2");
     const second = await getRedditNew(
       server,
@@ -76,7 +76,18 @@ describe("Reddit discovery listing paging", () => {
     );
     expect(second.data.children.map((c) => c.data.id)).toEqual(["disc_rd_42_3", "disc_rd_42_4"]);
     expect(second.data.after).toBeNull();
-    expect(second.data.before).toBe("t3_disc_rd_42_2");
+    expect(second.data.before).toBe("t3_disc_rd_42_3");
+    const previous = await getRedditNew(server, "reddit-after-last", `?limit=2&before=${second.data.before}`);
+    expect(previous.data).toEqual(first.data);
+  });
+
+  test("a middle page can be retrieved in either direction", async () => {
+    const session = "reddit-roundtrip";
+    const first = await getRedditNew(server, session, "?limit=1");
+    const second = await getRedditNew(server, session, `?limit=1&after=${first.data.after}`);
+    const third = await getRedditNew(server, session, `?limit=1&after=${second.data.after}`);
+    const back = await getRedditNew(server, session, `?limit=1&before=${third.data.before}`);
+    expect(back.data).toEqual(second.data);
   });
 
   test("an unknown after cursor restarts from the first page", async () => {
