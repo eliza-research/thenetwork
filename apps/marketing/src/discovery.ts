@@ -1195,7 +1195,7 @@ export function parseHnStories(
     const combined = `${title} ${cleanText(hit.story_text, 200)}`;
     const isLocal =
       combined.toLowerCase().includes(cityToken) ||
-      combined.toLowerCase().includes(profile.code) ||
+      new RegExp(`(?<![a-z0-9])${profile.code}(?![a-z0-9])`, "i").test(combined) ||
       detectNeighborhood(combined, profile.code) !== undefined;
     const vertical = inferVerticalFromText(combined, "peon");
     const desires = resolveDesireTagging(combined, vertical, ["cofounder_venture", "money_work"]);
