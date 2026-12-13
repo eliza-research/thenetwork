@@ -91,8 +91,24 @@ export const NEIGHBORHOODS: readonly Neighborhood[] = [
   N("New Dorp", "Staten Island", 40.573, -74.117, "staten_island", 1, 18), N("Great Kills", "Staten Island", 40.554, -74.151, "staten_island", 1, 20),
   N("Tottenville", "Staten Island", 40.509, -74.239, "staten_island", 0.5, 22),
 ];
-export const NEIGHBORHOOD: ReadonlyMap<string, Neighborhood> = new Map(NEIGHBORHOODS.map(n => [n.id, n]));
-export const NEIGHBORHOOD_BY_NAME: ReadonlyMap<string, Neighborhood> = new Map(NEIGHBORHOODS.map(n => [n.name.toLowerCase(), n]));
+class ImmutableNeighborhoodMap extends Map<string, Neighborhood> {
+  constructor(values: Iterable<readonly [string, Neighborhood]>) {
+    super();
+    for (const [key, value] of values) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("neighborhood lookup maps are immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("neighborhood lookup maps are immutable");
+  }
+  clear(): void {
+    throw new TypeError("neighborhood lookup maps are immutable");
+  }
+}
+
+export const NEIGHBORHOOD: ReadonlyMap<string, Neighborhood> = new ImmutableNeighborhoodMap(NEIGHBORHOODS.map(n => [n.id, n] as const));
+export const NEIGHBORHOOD_BY_NAME: ReadonlyMap<string, Neighborhood> = new ImmutableNeighborhoodMap(NEIGHBORHOODS.map(n => [n.name.toLowerCase(), n] as const));
 
 /** Neighborhood by id or (case-insensitive) name. */
 export function hood(x: string | undefined): Neighborhood | undefined {
