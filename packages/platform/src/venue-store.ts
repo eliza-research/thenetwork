@@ -715,7 +715,14 @@ export async function purgeExpiredVenueCache(pool: SQL, nowMs: number): Promise<
   return rows.length;
 }
 
-export async function recordVenueVisit(pool: SQL, appId: AppId, visit: VenueVisitInput): Promise<VenueVisitRecord> {
+export async function recordVenueVisit(pool: SQL, appId: AppId, rawVisit: VenueVisitInput): Promise<VenueVisitRecord> {
+  const visit: VenueVisitInput = {
+    ...rawVisit,
+    ...(rawVisit.id ? { id: rawVisit.id.trim() } : {}),
+    memberId: rawVisit.memberId.trim(),
+    venueId: rawVisit.venueId.trim(),
+    ...(rawVisit.opportunityId ? { opportunityId: rawVisit.opportunityId.trim() } : {}),
+  };
   const id = visit.id ?? `visit_${randomUUID()}`;
   const issuesJson = JSON.stringify(visit.issues ?? []);
   return withApp(pool, appId, async tx => {
@@ -748,7 +755,12 @@ export async function listVisitedVenueIds(pool: SQL, appId: AppId, memberIds: st
   });
 }
 
-export async function recordVenueRejection(pool: SQL, appId: AppId, rejection: VenueRejectionInput): Promise<void> {
+export async function recordVenueRejection(pool: SQL, appId: AppId, rawRejection: VenueRejectionInput): Promise<void> {
+  const rejection: VenueRejectionInput = {
+    ...rawRejection,
+    memberId: rawRejection.memberId.trim(),
+    venueId: rawRejection.venueId.trim(),
+  };
   await withApp(pool, appId, async tx => {
     await tx`
       insert into network.venue_rejections (app_id, member_id, venue_id, reason, rejected_at)
