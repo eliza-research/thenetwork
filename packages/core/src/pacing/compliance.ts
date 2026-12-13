@@ -106,7 +106,8 @@ export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGa
       };
     }
     if (input.mode === "us_b2b_commercial_email") {
-      const country = input.recipientCountry?.trim().toUpperCase();
+      const rawCountry = input.recipientCountry?.trim().toUpperCase().replace(/\./g, "");
+      const country = rawCountry && /[-_]/.test(rawCountry) ? rawCountry.split(/[-_]/).at(-1) : rawCountry;
       if (country && OPT_IN_ONLY_EMAIL_COUNTRIES.has(country) && !input.hasRecordedConsent) {
         return {
           allowed: false,
