@@ -18,7 +18,8 @@ export function queuePolicy<R extends { id: string }>(
   next?: (row: R, agentInitiated: boolean) => RecipientCheck | Promise<RecipientCheck>,
 ) {
   return async (row: R, agentInitiated: boolean): Promise<RecipientCheck> => {
-    if (row.id.startsWith("ntf_") && !(await notifier.stillNeeded(row.id, clock.now()))) return { ok: false, reason: "notification_obsolete" };
+    const rowId = row.id.trim();
+    if (rowId.startsWith("ntf_") && !(await notifier.stillNeeded(rowId, clock.now()))) return { ok: false, reason: "notification_obsolete" };
     return next ? next(row, agentInitiated) : { ok: true };
   };
 }
@@ -86,7 +87,8 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
         unavailable,
         available,
         fallbackOrder: opts.fallbackOrder,
-      }) ?? x.channel;
+      });
+      if (resolvedChannel === null) throw new Error(`no usable channel for ${x.channel}`);
       const targetQueue = opts.channelQueues?.[resolvedChannel] ?? queue;
       return targetQueue.enqueue(targetQueue.sql, [
         {
