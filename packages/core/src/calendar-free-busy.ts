@@ -68,7 +68,7 @@ export function readCalendarFreeBusy(
 
     const source = record(current.observation, ["app", "memberId", "purpose", "provider", "connectionId", "observedAt", "coverage", "busy"]);
     if (!source || !timestamp(source.observedAt) || !Array.isArray(source.busy) || source.busy.length > calendarBusyIntervalLimit) return;
-    const exactScope = source.app === scope.app && source.memberId === scope.memberId && source.purpose === scope.purpose
+    const exactScope = source.app === scope.app && source.memberId === scope.memberId && source.purpose === scope.purpose && scope.purpose === grant.purpose
       && source.provider === grant.provider && source.connectionId === grant.connectionId;
     const coverage = interval(source.coverage);
     if (!coverage || !calendarCoverageAllowed(coverage.start, coverage.end, source.busy.length)) return;
@@ -79,7 +79,8 @@ export function readCalendarFreeBusy(
       busy.push(block);
     }
     if (!calendarObservationCurrent(exactScope, true, grant.grantedAt, source.observedAt, scope.now)) return;
-    return { observedAt: source.observedAt, expiresAt: grant.expiresAt, coverage, busy };
+    const uniqueBusy = [...new Map(busy.map(b => [`${b.start}:${b.end}`, b])).values()].sort((a, b) => a.start - b.start || a.end - b.end);
+    return { observedAt: source.observedAt, expiresAt: grant.expiresAt, coverage, busy: uniqueBusy };
   } catch {
     return;
   }
