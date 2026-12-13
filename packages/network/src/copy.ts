@@ -116,8 +116,12 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
    * the place, and is booked unless the member says they can't (silence for 48 hours = in).
    * `offer`: the one-time calendar and weekly check-in offer in a member's first plan.
    */
-  booked: (others: string[], why: string, venue: string, when: string, offer = false) =>
-    `${others.length === 1 ? `You're both in: meet ${others[0]}` : `You're all in: ${others.join(", ")}`}, ${when} at ${venue}. ${why}. Reply if your plans change.${offer ? ` ${OFFER}` : ""}`,
+  booked: (others: string[], why: string, venue: string, when: string, offer = false) => {
+    const names = others.map(name => name.trim()).filter(Boolean);
+    const reason = why.trim();
+    const head = names.length === 1 ? `You're both in: meet ${names[0]}` : names.length ? `You're all in: ${names.join(", ")}` : "You're in";
+    return `${head}, ${when.trim()} at ${venue.trim()}.${reason ? ` ${reason}.` : ""} Reply if your plans change.${offer ? ` ${OFFER}` : ""}`;
+  },
   bookedThanks: "Great, see you there.",
   bookingStartToCancel: `Which meeting should I cancel? Tell me the day and time, or use “Please cancel my meeting on YYYY-MM-DD at HH:MM” with its ${cancelDateLabel()} date and 24-hour time.`,
   bookingStartToCancelFor: (city?: CityId) =>
@@ -241,8 +245,11 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   stopWelcomeBack: "Welcome back. I'll only reach out when something looks worth it.",
   // Plans (plans v1.1). The probe itself is the engine's buildPlanProbe (no names, leak-checked).
   /** The booked plan, sent only once enough people said yes: names, time, public place, own way. Silence for 48 hours = in. */
-  planBooked: (activity: string, others: string[], venue: string, when: string, offer = false) =>
-    `You're in: ${activity}, ${when} at ${venue}, with ${others.join(", ").replace(/\.$/, "")}. Everyone pays their own way. Reply if your plans change.${offer ? ` ${OFFER}` : ""}`,
+  planBooked: (activity: string, others: string[], venue: string, when: string, offer = false) => {
+    const names = others.map(name => name.trim()).filter(Boolean);
+    const withNames = names.length ? `, with ${names.join(", ").replace(/\.$/, "")}` : "";
+    return `You're in: ${activity.trim() || "a plan"}, ${when.trim()} at ${venue.trim()}${withNames}. Everyone pays their own way. Reply if your plans change.${offer ? ` ${OFFER}` : ""}`;
+  },
   /** The post-plan question: how it went, and whether they would do it again with this group (crews, would_interact_again). */
   planFeedbackAsk: (activity: string) => `How was ${activity}, and would you do it again with this group?`,
   /** A plan that did not come together; folded into the member's next message. Never says who declined. */
