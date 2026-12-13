@@ -16,9 +16,35 @@ export interface StepRequest {
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-const wholeSeconds = (value: string | null): number | undefined => {
+const IMF_FIXDATE =
+  /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+const WEEKDAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+const MONTH_INDEX: Record<string, number> = {
+  Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
+  Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+};
+
+/** The `retry-after` wait in whole seconds: delay-seconds, or the HTTP-date form (RFC 9110 §10.2.3) an edge or proxy may send instead, read against now. A date that disagrees with its weekday or rolls over (31 Feb) is no wait at all, matching `parseRetryAfterHeader` in core pacing. */
+const retryAfterSeconds = (value: string | null): number | undefined => {
   const text = value?.trim() ?? "";
-  return /^\d{1,9}$/.test(text) ? Number(text) : undefined;
+  if (/^\d{1,9}$/.test(text)) return Number(text);
+  const match = IMF_FIXDATE.exec(text);
+  if (!match) return undefined;
+  const at = Date.parse(text);
+  if (!Number.isFinite(at)) return undefined;
+  const parsed = new Date(at);
+  const [, weekday, day, month, , hour, minute, second] = match;
+  if (
+    parsed.getUTCDay() !== WEEKDAY_INDEX[weekday!] ||
+    parsed.getUTCDate() !== Number(day) ||
+    parsed.getUTCMonth() !== MONTH_INDEX[month!] ||
+    parsed.getUTCHours() !== Number(hour) ||
+    parsed.getUTCMinutes() !== Number(minute) ||
+    parsed.getUTCSeconds() !== Number(second)
+  ) {
+    return undefined;
+  }
+  return Math.min(999_999_999, Math.max(0, Math.ceil((at - Date.now()) / 1000)));
 };
 
 /**
@@ -52,7 +78,7 @@ export async function stepCall(path: string, init: StepRequest): Promise<StepAns
     status: response.status,
     code: typeof data.error === "string" ? data.error : "",
     data,
-    retryAfterSeconds: wholeSeconds(response.headers.get("retry-after")),
+    retryAfterSeconds: retryAfterSeconds(response.headers.get("retry-after")),
   };
 }
 
