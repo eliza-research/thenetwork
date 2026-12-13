@@ -150,7 +150,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   venueSwapProposed: (venue: string, area?: string) =>
     `No problem — how about ${venue}${area ? ` in ${area}` : ""} instead? Still works for you?`,
   confirmBeforeCommit: (when: string, venue: string) =>
-    `Quick check before I lock this in: are you 100% able to make ${when} at ${venue}? Reply YES to confirm.`,
+    `Quick check before I lock this in: are you 100% able to make ${when.trim() || "it"} at ${venue.trim() || "the spot"}? Reply YES to confirm.`,
   /** A probe reply that was neither a clear yes nor a clear no (a condition, a maybe): asked once more. */
   probeClarify: "Just to check: is that a yes or a no? Either is fine.",
   probeTimeClarify: "Which of the offered times work for you? Reply with the letters or the times.",
@@ -180,8 +180,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   declinedQuiet: "That one didn't come together this time. No action needed; I'll keep an eye out.",
   probeEnded: "That invitation has closed, so I didn't share anything about you. I'll keep an eye out for another.",
   probeVoided: "That plan changed before you answered, so I didn't count your answer or share anything about you. If the new plan fits, I'll ask you about it.",
-  reminder: (when: string, venue: string) => `Reminder: ${when} at ${venue}. Have fun! If something comes up, just tell me.`,
-  dayOfCheckIn: (when: string, venue: string) => `Still good for ${when} at ${venue}? Tell me if you're running late or can't make it.`,
+  reminder: (when: string, venue: string) => `Reminder: ${when.trim() || "your meetup"} at ${venue.trim() || "the spot"}. Have fun! If something comes up, just tell me.`,
+  dayOfCheckIn: (when: string, venue: string) => `Still good for ${when.trim() || "your meetup"} at ${venue.trim() || "the spot"}? Tell me if you're running late or can't make it.`,
   arrivalUpdateQueued: "I’ll pass along a short update where I can.",
   /** Someone dropped out of a booked plan. Never says who: the plan's change is the news, not the person (judge decliner_exposed). */
   dropNotice: (_first: string, keep: boolean) => keep
