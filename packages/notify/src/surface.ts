@@ -40,8 +40,11 @@ export type Delivery =
 export const RECENT_MS = surfaceRecentMs;
 export const MAX_IGNORED_STREAK = maxIgnoredStreak;
 
+const recentUse = (lastUsedAt: number | undefined, now: number, windowMs: number): boolean =>
+  lastUsedAt !== undefined && Number.isFinite(lastUsedAt) && lastUsedAt <= now && now - lastUsedAt <= windowMs;
+
 export function score(s: SurfaceSignal, now: number): number {
-  return deliverySurfaceScore(s.acted, s.ignored, s.lastUsedAt !== undefined && now - s.lastUsedAt <= RECENT_MS, s.active);
+  return deliverySurfaceScore(s.acted, s.ignored, recentUse(s.lastUsedAt, now, RECENT_MS), s.active);
 }
 
 const usable = (s: SurfaceSignal) => surfaceIsUsable(s.active, s.ignoredStreak);
@@ -59,12 +62,12 @@ const UPDATE_CHANNEL = {
 export function hasActiveLocalAgent(signals: readonly SurfaceSignal[], now: number, recentWindowMs = RECENT_MS): boolean {
   const sig = signals.find(s => isLocalAgentSurface(s.surface));
   if (!sig || !usable(sig)) return false;
-  return sig.lastUsedAt !== undefined && now - sig.lastUsedAt <= recentWindowMs;
+  return recentUse(sig.lastUsedAt, now, recentWindowMs);
 }
 
 export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], now: number): Delivery {
   const bySurface = new Map(signals.map(s => [s.surface, s]));
-  const assistants = signals.filter(s => isAssistant(s.surface) && usable(s)).map(s => s.surface as Assistant);
+  const assistants = [...new Set(signals.filter(s => isAssistant(s.surface) && usable(s)).map(s => s.surface as Assistant))];
   const deliver = (reason: string, assistant?: Assistant): Delivery => {
     const mode = updateDeliveryFor(UPDATE_CHANNEL[prefs.channel], assistant !== undefined);
     if (mode === "InThread" || assistant === undefined) return { mode: "thread", reason };
