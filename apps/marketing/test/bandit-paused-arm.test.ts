@@ -11,7 +11,7 @@ const campaign = {
   monthlyBudgetCents: 100_000,
   spentCents: 0,
   reservedCents: 0,
-} as Campaign;
+} as unknown as Campaign;
 
 function arm(status: Arm["status"]): Arm {
   return {
@@ -21,7 +21,7 @@ function arm(status: Arm["status"]): Arm {
     weight: 0.5,
     status,
     targetCpaCents: 1_000,
-  } as Arm;
+  } as unknown as Arm;
 }
 
 describe("toAllocatorBanditArm paused arms", () => {
