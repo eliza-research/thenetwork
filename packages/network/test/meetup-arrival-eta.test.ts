@@ -18,7 +18,6 @@ describe("parseArrivalText reads an ETA text", () => {
     expect(parseArrivalText("omw, ETA an hour")).toEqual({ state: "en_route", etaMinutes: 60 });
   });
 
- 
   test("an ETA hedged with 'around' is an en-route report", () => {
     expect(parseArrivalText("in around 20 minutes")).toEqual({ state: "en_route", etaMinutes: 20 });
     expect(parseArrivalText("around 20 minutes")).toEqual({ state: "en_route", etaMinutes: 20 });
@@ -38,7 +37,6 @@ describe("parseArrivalText reads an ETA text", () => {
     expect(parseArrivalText("ETA around 20 min?")).toBeUndefined();
     expect(parseArrivalText("around 20")).toBeUndefined();
   });
-
   test("a question about the ETA or an ETA without a unit is not a report", () => {
     expect(parseArrivalText("what's your eta?")).toBeUndefined();
     expect(parseArrivalText("ETA 10 min?")).toBeUndefined();
