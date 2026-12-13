@@ -1037,7 +1037,7 @@ export async function handleSocialRequest(
     }
     const liPersonMatch = /^\/v2\/people\/([^/]+)$/.exec(subPath);
     if (req.method === "GET" && liPersonMatch) {
-      const lookup = decodeURIComponent(liPersonMatch[1]!);
+      const lookup = decodeURIComponent(liPersonMatch[1]!).trim();
       const c = resolveCitizen(ctx.state, { citizenId: lookup, linkedinHandle: lookup, linkedinUrl: lookup, apolloPersonId: lookup });
       if (!c) {
         return { service: "linkedin", response: jsonResponse({ error: "person_not_found", target: lookup }, 404, rateHeaders), rateLimit: rateMeta };
@@ -1212,7 +1212,7 @@ export async function handleSocialRequest(
     }
     const invDeleteMatch = /^\/v2\/invitations\/([^/]+)$/.exec(subPath);
     if (req.method === "DELETE" && invDeleteMatch) {
-      const invId = decodeURIComponent(invDeleteMatch[1]!);
+      const invId = decodeURIComponent(invDeleteMatch[1]!).trim();
       const inv = ctx.state.linkedinInvitations.get(invId);
       if (!inv) {
         return { service: "linkedin", response: jsonResponse({ error: "invitation_not_found", id: invId }, 404, rateHeaders), rateLimit: rateMeta };
@@ -1236,7 +1236,7 @@ export async function handleSocialRequest(
     }
     const invActionMatch = /^\/v2\/invitations\/([^/]+)\/(accept|decline|withdraw)$/.exec(subPath);
     if (req.method === "POST" && invActionMatch) {
-      const invId = decodeURIComponent(invActionMatch[1]!);
+      const invId = decodeURIComponent(invActionMatch[1]!).trim();
       const verb = invActionMatch[2] as "accept" | "decline" | "withdraw";
       const inv = ctx.state.linkedinInvitations.get(invId);
       if (!inv) {
@@ -1542,7 +1542,7 @@ export async function handleSocialRequest(
     }
     const chMsgMatch = /^\/api\/v10\/channels\/([^/]+)\/messages$/.exec(subPath);
     if (chMsgMatch) {
-      const channelId = chMsgMatch[1]!;
+      const channelId = decodeURIComponent(chMsgMatch[1]!).trim();
       if (req.method === "POST") {
         const content = strField(body, "content");
         const post = createPost(ctx, "discord", acc, content, accountGuard.shadowbanned, accountGuard.reachMultiplier, channelId);
@@ -1641,7 +1641,7 @@ export async function handleSocialRequest(
     const threadMatch = /^\/api\/v10\/channels\/([^/]+)\/threads$/.exec(subPath);
     if (req.method === "POST" && threadMatch) {
       const threadId = ctx.registry.nextId(ctx.state, "dc_thr");
-      return { service: "discord", response: jsonResponse({ id: threadId, parent_id: threadMatch[1], name: strField(body, "name", "thread") }, 201, rateHeaders), rateLimit: rateMeta };
+      return { service: "discord", response: jsonResponse({ id: threadId, parent_id: decodeURIComponent(threadMatch[1]!).trim(), name: strField(body, "name", "thread") }, 201, rateHeaders), rateLimit: rateMeta };
     }
   }
 
@@ -1650,7 +1650,7 @@ export async function handleSocialRequest(
       req.method === "PUT" &&
       (subPath.startsWith("/upload/youtube/v3/videos") || subPath.startsWith("/upload/"))
     ) {
-      const uploadId = url.searchParams.get("upload_id") || subPath.split("/").at(-1) || ctx.registry.nextId(ctx.state, "yt");
+      const uploadId = url.searchParams.get("upload_id")?.trim() || decodeURIComponent(subPath.split("/").at(-1) ?? "").trim() || ctx.registry.nextId(ctx.state, "yt");
       const existing = ctx.state.socialPosts.get(uploadId);
       const post =
         existing ??
