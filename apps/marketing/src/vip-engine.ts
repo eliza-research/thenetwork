@@ -21,17 +21,21 @@ export { extractVipSalutation, type VipSalutationResult };
 import type { DesireLaneId } from "./desire-lanes.ts";
 import {
   checkContactEmailFence,
+  checkLinkedHumanContactFence,
   type NetworkCoreBridge,
   type SupplyDeficitSignal,
 } from "./network-bridge.ts";
 import { evaluateReportRisk } from "./platform-playbooks.ts";
 import {
+  canonicalContactHashes,
   evaluateContactHygiene,
+  evaluateOutreachPolicy,
   isLocalQuietHours,
   keyedContactHash,
+  normalizeLinkedinSlug,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
-import type { Clock, VipProspect, VipProspectStatus } from "./types.ts";
+import type { Clock, ContactFenceVerdict, HumanPartner, VipProspect, VipProspectStatus } from "./types.ts";
 
 export interface VipArchetypeSpec {
   readonly num: number;
@@ -833,6 +837,7 @@ export interface VipSendGateInput {
   readonly prospect: VipProspect;
   readonly store: MarketingStore;
   readonly bridge?: NetworkCoreBridge;
+  readonly compliance?: MarketingComplianceRuntime;
   readonly clock?: Clock;
   readonly env?: Record<string, string | undefined>;
   readonly lockdown?: boolean;
@@ -846,49 +851,214 @@ export interface VipSendGateResult {
   readonly contactHash?: string;
 }
 
-function extractVipSourceHandleCandidates(
-  prospect: Pick<VipProspect, "sourceUrl" | "publicSource">,
-): string[] {
-  const out = new Set<string>();
+interface VipSourceHandleRef {
+  readonly bare: string;
+  readonly raw: string;
+  readonly platforms: readonly string[];
+}
+
+function platformsForSourceKey(key: string): readonly string[] {
+  const lower = key.trim().toLowerCase();
+  if (lower === "x" || lower === "twitter") return ["x", "twitter"];
+  return lower ? [lower] : [];
+}
+
+function extractVipSourceHandles(
+  prospect: Partial<Pick<VipProspect, "sourceUrl" | "publicSource">>,
+): { readonly handles: VipSourceHandleRef[]; readonly rawUrls: string[] } {
+  const byKey = new Map<string, { bare: string; raw: string; platforms: Set<string> }>();
+  const rawUrls = new Set<string>();
+
+  const addHandle = (bareInput: string, rawInput: string, platforms: readonly string[]): void => {
+    const bare = bareInput.trim().replace(/^@+/, "").toLowerCase();
+    if (!bare) return;
+    const existing = byKey.get(bare);
+    if (existing) {
+      for (const p of platforms) existing.platforms.add(p);
+      return;
+    }
+    byKey.set(bare, {
+      bare,
+      raw: rawInput.trim() || bare,
+      platforms: new Set(platforms),
+    });
+  };
+
   const rawSource = prospect.publicSource?.trim() ?? "";
-  const colonMatch = /^(?:github|x|twitter|instagram|tiktok|reddit|linkedin|substack):@?([A-Za-z0-9._-]{2,80})$/i.exec(
-    rawSource,
-  );
-  if (colonMatch?.[1]) {
-    out.add(colonMatch[1].toLowerCase());
-  }
-  const rawUrl = prospect.sourceUrl?.trim() ?? "";
-  if (rawUrl) {
-    out.add(rawUrl.replace(/\/+$/, "").toLowerCase());
-    try {
-      const parsed = new URL(rawUrl);
-      const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
-      const parts = parsed.pathname
-        .split("/")
-        .map((p) => p.trim())
-        .filter(Boolean);
-      if (
-        (host === "x.com" ||
-          host === "twitter.com" ||
-          host === "github.com" ||
-          host === "instagram.com" ||
-          host === "tiktok.com") &&
-        parts[0]
-      ) {
-        const clean = parts[0].replace(/^@+/, "").toLowerCase();
-        if (clean && !["home", "explore", "search", "intent", "i", "orgs", "topics"].includes(clean)) {
-          out.add(clean);
-        }
-      } else if ((host === "reddit.com" || host === "old.reddit.com") && (parts[0] === "u" || parts[0] === "user") && parts[1]) {
-        out.add(parts[1].replace(/^@+/, "").toLowerCase());
-      } else if (host === "linkedin.com" && parts[0] === "in" && parts[1]) {
-        out.add(parts[1].toLowerCase());
+  if (rawSource) {
+    const linkedinFromSource =
+      /^linkedin:/i.test(rawSource) || /linkedin\.com\/in\//i.test(rawSource) || /^urn:li:person:/i.test(rawSource)
+        ? normalizeLinkedinSlug(rawSource.replace(/^linkedin:/i, ""))
+        : null;
+    if (linkedinFromSource) {
+      addHandle(linkedinFromSource, rawSource, ["linkedin"]);
+    } else {
+      const colonMatch =
+        /^(github|x|twitter|instagram|tiktok|reddit|linkedin|substack|youtube):(?:u\/|user\/)?@?([A-Za-z0-9._-]{2,80})$/i.exec(
+          rawSource,
+        );
+      if (colonMatch?.[1] && colonMatch[2]) {
+        addHandle(colonMatch[2], colonMatch[2], platformsForSourceKey(colonMatch[1]));
       }
-    } catch {
-      void 0;
     }
   }
-  return [...out];
+
+  const rawUrl = prospect.sourceUrl?.trim() ?? "";
+  if (rawUrl) {
+    rawUrls.add(rawUrl.replace(/\/+$/, "").toLowerCase());
+    if (/^urn:li:person:/i.test(rawUrl)) {
+      const liSlug = normalizeLinkedinSlug(rawUrl);
+      if (liSlug) addHandle(liSlug, rawUrl, ["linkedin"]);
+    } else {
+      try {
+        const parsed = new URL(rawUrl);
+        const cleanPath = parsed.pathname.replace(/\/+$/, "");
+        rawUrls.add(`${parsed.origin.toLowerCase()}${cleanPath.toLowerCase()}`);
+        const host = parsed.hostname.replace(/^(?:www|mobile|m)\./i, "").toLowerCase();
+        const parts = parsed.pathname
+          .split("/")
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (host === "linkedin.com" || host.endsWith(".linkedin.com")) {
+          const liSlug = normalizeLinkedinSlug(`${parsed.origin}${parsed.pathname}`);
+          if (liSlug) addHandle(liSlug, `${parsed.origin}${cleanPath}`, ["linkedin"]);
+        } else if ((host === "x.com" || host === "twitter.com") && parts[0]) {
+          const clean = parts[0].replace(/^@+/, "").toLowerCase();
+          if (
+            clean &&
+            !["home", "explore", "search", "intent", "i", "orgs", "topics", "hashtag", "settings", "messages"].includes(
+              clean,
+            )
+          ) {
+            addHandle(clean, clean, ["x", "twitter"]);
+          }
+        } else if (host === "github.com" && parts[0]) {
+          const clean = parts[0].replace(/^@+/, "").toLowerCase();
+          if (
+            clean &&
+            ![
+              "orgs",
+              "topics",
+              "trending",
+              "explore",
+              "marketplace",
+              "settings",
+              "notifications",
+              "login",
+              "join",
+              "about",
+              "pricing",
+              "features",
+              "security",
+              "search",
+            ].includes(clean)
+          ) {
+            addHandle(clean, clean, ["github"]);
+          }
+        } else if ((host === "instagram.com" || host === "tiktok.com") && parts[0]) {
+          const clean = parts[0].replace(/^@+/, "").toLowerCase();
+          if (clean && !["p", "reel", "reels", "stories", "explore", "accounts", "direct", "tag"].includes(clean)) {
+            addHandle(clean, clean, [host === "instagram.com" ? "instagram" : "tiktok"]);
+          }
+        } else if (
+          (host === "reddit.com" || host.endsWith(".reddit.com")) &&
+          (parts[0] === "u" || parts[0] === "user") &&
+          parts[1]
+        ) {
+          addHandle(parts[1], parts[1], ["reddit"]);
+        } else if (host === "substack.com" && parts[0]?.startsWith("@")) {
+          addHandle(parts[0], parts[0], ["substack"]);
+        } else if (host.endsWith(".substack.com")) {
+          const sub = host.slice(0, -".substack.com".length);
+          if (sub && !["www", "api", "open", "support"].includes(sub)) {
+            addHandle(sub, sub, ["substack"]);
+          }
+        } else if (host === "youtube.com" && parts[0]?.startsWith("@")) {
+          addHandle(parts[0], parts[0], ["youtube"]);
+        }
+      } catch {
+        void 0;
+      }
+    }
+  }
+
+  return {
+    handles: [...byKey.values()].map((entry) => ({
+      bare: entry.bare,
+      raw: entry.raw,
+      platforms: [...entry.platforms],
+    })),
+    rawUrls: [...rawUrls],
+  };
+}
+
+function normalizeEmailForLookup(rawEmail: string | null | undefined): string {
+  return (rawEmail ?? "").trim().toLowerCase().replace(/\.$/, "");
+}
+
+function collectVipProspectContactHashes(
+  prospect: Pick<VipProspect, "city" | "name" | "contactEmail"> &
+    Partial<Pick<VipProspect, "sourceUrl" | "publicSource">>,
+  env: Record<string, string | undefined>,
+): {
+  readonly primaryHash: string | null;
+  readonly candidateHashes: string[];
+  readonly handles: VipSourceHandleRef[];
+} {
+  const email = prospect.contactEmail?.trim() ?? "";
+  const fallbackNameHash = keyedContactHash("handle", `${prospect.city}:${prospect.name}`, env);
+  const primaryHash = email ? keyedContactHash("email", email, env) : fallbackNameHash;
+  const seen = new Set<string>();
+  const addHash = (h: string | null | undefined): void => {
+    if (h) seen.add(h);
+  };
+  addHash(primaryHash);
+  addHash(fallbackNameHash);
+
+  const { handles, rawUrls } = extractVipSourceHandles(prospect);
+  for (const urlCandidate of rawUrls) {
+    addHash(keyedContactHash("handle", urlCandidate, env));
+  }
+  for (const ref of handles) {
+    for (const h of canonicalContactHashes("handle", ref.raw, env)) addHash(h);
+    for (const h of canonicalContactHashes("handle", ref.bare, env)) addHash(h);
+    for (const platform of ref.platforms) {
+      for (const h of canonicalContactHashes("handle", ref.raw, env, platform)) addHash(h);
+      for (const h of canonicalContactHashes("handle", ref.bare, env, platform)) addHash(h);
+    }
+  }
+
+  return {
+    primaryHash,
+    candidateHashes: [...seen],
+    handles,
+  };
+}
+
+async function findHumansMatchingEmail(
+  store: Partial<Pick<MarketingStore, "listHumans">>,
+  normalizedEmail: string,
+): Promise<HumanPartner[]> {
+  if (!normalizedEmail || typeof store.listHumans !== "function") return [];
+  const matches: HumanPartner[] = [];
+  const pageSize = 500;
+  let offset = 0;
+  for (;;) {
+    const page = await store.listHumans({ limit: pageSize, offset });
+    for (const human of page) {
+      if (normalizeEmailForLookup(human.contactEmail) === normalizedEmail) {
+        matches.push(human);
+      }
+    }
+    if (page.length < pageSize) break;
+    offset += page.length;
+  }
+  return matches;
+}
+
+function isOptOutSuppressionReason(reason: string | null | undefined): boolean {
+  if (!reason) return false;
+  return /(?:stop|unsubscrib|opt[\s_-]?out|revoke|do[\s_-]?not[\s_-]?contact)/i.test(reason);
 }
 
 const VIP_NON_OUTREACHABLE_STATUSES = new Set<VipProspectStatus>([
@@ -902,9 +1072,11 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
   const clock = input.clock ?? input.store.clock ?? new RealClock();
   const nowMs = clock.now();
   const email = input.prospect.contactEmail?.trim() ?? "";
-  const contactHash = email
-    ? keyedContactHash("email", email, env)
-    : keyedContactHash("handle", `${input.prospect.city}:${input.prospect.name}`, env);
+  const normalizedEmail = normalizeEmailForLookup(email);
+  const { primaryHash: contactHash, candidateHashes, handles } = collectVipProspectContactHashes(
+    input.prospect,
+    env,
+  );
   if (!contactHash) {
     return { allowed: false, reason: "missing_vip_contact_hash" };
   }
@@ -916,20 +1088,27 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
     };
   }
 
-  let suppression = await input.store.isContactSuppressed(contactHash);
-  const candidateHashes = [contactHash];
-  for (const handleCandidate of extractVipSourceHandleCandidates(input.prospect)) {
-    const hHash = keyedContactHash("handle", handleCandidate, env);
-    if (hHash && !candidateHashes.includes(hHash)) {
-      candidateHashes.push(hHash);
-    }
+  const campaign = input.prospect.campaignId
+    ? await input.store.getCampaign(input.prospect.campaignId).catch(() => null)
+    : null;
+  const effectiveLockdown = Boolean(input.lockdown || campaign?.riskDial === "lockdown");
+
+  const matchedHumans = new Map<string, HumanPartner>();
+  for (const hHash of candidateHashes) {
+    const human = await input.store.getHumanByHmac(hHash);
+    if (human) matchedHumans.set(human.id, human);
   }
-  if (!suppression) {
-    for (const hHash of candidateHashes.slice(1)) {
-      const alt = await input.store.isContactSuppressed(hHash);
-      if (alt) {
-        suppression = alt;
-        break;
+  for (const human of await findHumansMatchingEmail(input.store, normalizedEmail)) {
+    matchedHumans.set(human.id, human);
+  }
+
+  const allHashes = new Set<string>(candidateHashes);
+  const phoneHashes = new Set<string>();
+  if (normalizedEmail && typeof input.store.listPlatformPhoneHashesForEmail === "function") {
+    for (const pHash of await input.store.listPlatformPhoneHashesForEmail(normalizedEmail)) {
+      if (pHash) {
+        phoneHashes.add(pHash);
+        allHashes.add(pHash);
       }
     }
   }
@@ -937,56 +1116,169 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
   let humanMinor = false;
   let humanStopped = false;
   let humanBanned = false;
-  for (const hHash of candidateHashes) {
-    const human = await input.store.getHumanByHmac(hHash);
-    if (!human) continue;
+  for (const human of matchedHumans.values()) {
+    if (human.handleOrEmailHmac) allHashes.add(human.handleOrEmailHmac);
+    if (human.contactEmail) {
+      const hEmailHash = keyedContactHash("email", human.contactEmail, env);
+      if (hEmailHash) allHashes.add(hEmailHash);
+    }
+    const humanPhoneHash =
+      typeof input.store.getHumanPhoneHash === "function"
+        ? await input.store.getHumanPhoneHash(human.id)
+        : null;
+    if (humanPhoneHash) {
+      phoneHashes.add(humanPhoneHash);
+      allHashes.add(humanPhoneHash);
+    }
+    const humanPlatformPhoneHash =
+      typeof input.store.getHumanPlatformPhoneHash === "function"
+        ? await input.store.getHumanPlatformPhoneHash(human.id)
+        : null;
+    if (humanPlatformPhoneHash) {
+      phoneHashes.add(humanPlatformPhoneHash);
+      allHashes.add(humanPlatformPhoneHash);
+    }
     if (typeof human.lowestAge === "number" && human.lowestAge < 18) {
       humanMinor = true;
     }
-    if (human.stopped) humanStopped = true;
-    if (human.banned) humanBanned = true;
+    if (human.banned) {
+      humanBanned = true;
+    } else if (human.stopped) {
+      humanStopped = true;
+    }
+  }
+
+  let suppressionMinor = false;
+  let suppressionStopped = false;
+  let suppressionBanned = false;
+  const recordSuppressionFlags = (reason: string | undefined, isMinor: boolean): void => {
+    if (isMinor) {
+      suppressionMinor = true;
+    } else if (isOptOutSuppressionReason(reason)) {
+      suppressionStopped = true;
+    } else {
+      suppressionBanned = true;
+    }
+  };
+
+  for (const hHash of allHashes) {
+    const sup = await input.store.isContactSuppressed(hHash);
+    if (sup) {
+      recordSuppressionFlags(sup.reason, sup.isMinor);
+    }
+  }
+  if (typeof input.store.isPhoneHashSuppressed === "function") {
+    for (const pHash of phoneHashes) {
+      if (await input.store.isPhoneHashSuppressed(pHash)) {
+        suppressionStopped = true;
+      }
+    }
+  }
+
+  if (input.compliance) {
+    if (email) {
+      const emailSup = input.compliance.isContactSuppressedValue({ kind: "email", value: email });
+      if (emailSup.suppressed) {
+        recordSuppressionFlags(emailSup.reason, emailSup.isMinor);
+      }
+    }
+    for (const ref of handles) {
+      const bareSup = input.compliance.isContactSuppressedValue({ kind: "handle", value: ref.bare });
+      if (bareSup.suppressed) {
+        recordSuppressionFlags(bareSup.reason, bareSup.isMinor);
+      }
+      for (const platform of ref.platforms) {
+        const platCheck = input.compliance.suppression.check({
+          kind: "handle",
+          value: ref.bare,
+          platform,
+        });
+        if (platCheck.suppressed && !platCheck.failClosed) {
+          recordSuppressionFlags(platCheck.record?.reason, platCheck.record?.isMinor === true);
+        }
+      }
+    }
   }
 
   let bridgeMinor = false;
   let bridgeStopped = false;
   let bridgeBanned = false;
   let bridgeReason: string | undefined;
-  if (input.bridge) {
-    const verdict = await checkContactEmailFence(input.bridge, input.store, contactHash, email || null);
-    if (!verdict.allowed) {
-      bridgeMinor = verdict.knownMinor;
-      bridgeStopped = verdict.globallyStopped;
-      bridgeBanned = verdict.banned || verdict.recycledHold || (!verdict.globallyStopped && !verdict.knownMinor);
+  const applyBridgeVerdict = (verdict: ContactFenceVerdict): void => {
+    if (verdict.allowed) return;
+    if (verdict.knownMinor) bridgeMinor = true;
+    if (verdict.globallyStopped) bridgeStopped = true;
+    if (verdict.banned || verdict.recycledHold || (!verdict.globallyStopped && !verdict.knownMinor)) {
+      bridgeBanned = true;
+    }
+    if (!bridgeReason || verdict.knownMinor) {
       bridgeReason = verdict.reason;
+    }
+  };
+
+  if (input.bridge) {
+    applyBridgeVerdict(await checkContactEmailFence(input.bridge, input.store, contactHash, email || null));
+    for (const human of matchedHumans.values()) {
+      applyBridgeVerdict(await checkLinkedHumanContactFence(input.bridge, input.store, human));
+    }
+    for (const ref of handles) {
+      const bareHash = keyedContactHash("handle", ref.bare, env);
+      applyBridgeVerdict(
+        await input.bridge.checkContactFence({
+          handle: ref.bare,
+          handleHash: bareHash,
+        }),
+      );
+      for (const platform of ref.platforms) {
+        const platHash = keyedContactHash("handle", `${platform}:${ref.bare}`, env);
+        if (platHash && platHash !== bareHash) {
+          applyBridgeVerdict(
+            await input.bridge.checkContactFence({
+              handle: `${platform}:${ref.bare}`,
+              handleHash: platHash,
+            }),
+          );
+        }
+      }
     }
   }
 
-  const isKnownMinor = Boolean(suppression?.isMinor) || humanMinor || bridgeMinor;
-  const isStopped = bridgeStopped || humanStopped || Boolean(suppression?.reason.includes("stop"));
-  const isBanned =
-    bridgeBanned ||
-    humanBanned ||
-    Boolean(suppression && !suppression.isMinor && !suppression.reason.includes("stop"));
+  const isKnownMinor = suppressionMinor || humanMinor || bridgeMinor;
+  const isStopped = bridgeStopped || humanStopped || suppressionStopped;
+  const isBanned = bridgeBanned || humanBanned || suppressionBanned;
 
-  const stats = await input.store.getContactTouchpointStats(contactHash, nowMs);
+  let daysSinceLastCold = 999;
+  let coldTouches30d = 0;
+  let unansweredColdStreak = 0;
+  let opTouchesToday = 0;
+  for (const hHash of allHashes) {
+    const s = await input.store.getContactTouchpointStats(hHash, nowMs);
+    daysSinceLastCold = Math.min(daysSinceLastCold, s.daysSinceLastCold);
+    coldTouches30d += s.coldTouches30d;
+    unansweredColdStreak = Math.max(unansweredColdStreak, s.unansweredColdStreak);
+    opTouchesToday += s.opTouchesToday;
+  }
+
   const quiet = input.ignoreQuietHours ? false : isLocalQuietHours(input.prospect.city, nowMs);
   const hygiene = evaluateContactHygiene({
     isStopped,
     isBanned,
     isKnownMinor,
-    lockdown: Boolean(input.lockdown),
+    lockdown: effectiveLockdown,
     isCold: input.isCold ?? true,
     isQuietHours: quiet,
-    daysSinceCold: stats.daysSinceLastCold,
-    coldTouches30d: stats.coldTouches30d,
-    unansweredCold: stats.unansweredColdStreak,
-    opTouchesToday: stats.opTouchesToday,
+    daysSinceCold: daysSinceLastCold,
+    coldTouches30d,
+    unansweredCold: unansweredColdStreak,
+    opTouchesToday,
   });
 
   if (!hygiene.allowed) {
+    const resolvedReason =
+      isKnownMinor && !bridgeMinor ? hygiene.reason : (bridgeReason ?? hygiene.reason);
     return {
       allowed: false,
-      reason: bridgeReason ?? hygiene.reason,
+      reason: resolvedReason,
       contactHash,
     };
   }
@@ -1349,33 +1641,44 @@ export interface PrepareVipFollowUpResult {
 }
 
 export async function resolveVipLastSentAtIso(
-  store: Pick<MarketingStore, "getHumanByHmac" | "listOutreachMessages">,
-  prospect: Pick<VipProspect, "campaignId" | "city" | "name" | "contactEmail" | "createdAt">,
+  store: Pick<MarketingStore, "getHumanByHmac" | "listOutreachMessages"> &
+    Partial<Pick<MarketingStore, "listHumans">>,
+  prospect: Pick<VipProspect, "campaignId" | "city" | "name" | "contactEmail" | "createdAt"> &
+    Partial<Pick<VipProspect, "sourceUrl" | "publicSource">>,
   env: Record<string, string | undefined> = process.env,
 ): Promise<string | null> {
   const email = prospect.contactEmail?.trim() ?? "";
-  const contactHash = email
-    ? keyedContactHash("email", email, env)
-    : keyedContactHash("handle", `${prospect.city}:${prospect.name}`, env);
-  if (!contactHash) return null;
-  const human = await store.getHumanByHmac(contactHash);
-  if (!human) return null;
-  const messages = await store.listOutreachMessages({
-    campaignId: prospect.campaignId,
-    humanId: human.id,
-    limit: 50,
-  });
+  const normalizedEmail = normalizeEmailForLookup(email);
+  const { primaryHash, candidateHashes } = collectVipProspectContactHashes(prospect, env);
+  if (!primaryHash && candidateHashes.length === 0) return null;
+
+  const matchedHumans = new Map<string, HumanPartner>();
+  for (const hHash of candidateHashes) {
+    const human = await store.getHumanByHmac(hHash);
+    if (human) matchedHumans.set(human.id, human);
+  }
+  for (const human of await findHumansMatchingEmail(store, normalizedEmail)) {
+    matchedHumans.set(human.id, human);
+  }
+  if (matchedHumans.size === 0) return null;
+
   let latestMs = -1;
   let latestIso: string | null = null;
-  for (const m of messages) {
-    if (m.status !== "sent" && m.status !== "delivered" && m.status !== "replied" && m.status !== "bounced") {
-      continue;
-    }
-    const candidateIso = m.sentAt ?? m.createdAt;
-    const ms = Date.parse(candidateIso);
-    if (Number.isFinite(ms) && ms > latestMs) {
-      latestMs = ms;
-      latestIso = candidateIso;
+  for (const human of matchedHumans.values()) {
+    const messages = await store.listOutreachMessages({
+      humanId: human.id,
+      limit: 200,
+    });
+    for (const m of messages) {
+      if (m.status !== "sent" && m.status !== "delivered" && m.status !== "replied" && m.status !== "bounced") {
+        continue;
+      }
+      const candidateIso = m.sentAt ?? m.createdAt;
+      const ms = Date.parse(candidateIso);
+      if (Number.isFinite(ms) && ms > latestMs) {
+        latestMs = ms;
+        latestIso = candidateIso;
+      }
     }
   }
   return latestIso;
@@ -1542,6 +1845,7 @@ export async function dispatchVipInvite(
     prospect: input.prospect,
     store: input.store,
     bridge: input.bridge,
+    compliance: input.compliance,
     clock,
     env,
     lockdown: input.lockdown,
@@ -1593,6 +1897,44 @@ export async function dispatchVipInvite(
   });
 
   const mode = input.mode ?? "send";
+  const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
+  const campaign = input.prospect.campaignId
+    ? await input.store.getCampaign(input.prospect.campaignId).catch(() => null)
+    : null;
+  const effectiveLockdown = Boolean(input.lockdown || campaign?.riskDial === "lockdown");
+
+  if (mode === "send" && !dryRunActive) {
+    const emailMatchedHumans = await findHumansMatchingEmail(input.store, normalizeEmailForLookup(email));
+    let maxDailySendsToday = human.dailySendsToday;
+    let linkedStopped = human.stopped;
+    let linkedBanned = human.banned;
+    for (const linked of emailMatchedHumans) {
+      maxDailySendsToday = Math.max(maxDailySendsToday, linked.dailySendsToday);
+      if (linked.stopped) linkedStopped = true;
+      if (linked.banned) linkedBanned = true;
+    }
+    const preSendPolicy = evaluateOutreachPolicy({
+      human: {
+        stopped: linkedStopped,
+        banned: linkedBanned,
+        dailySendsToday: maxDailySendsToday,
+      },
+      lockdown: effectiveLockdown,
+      leakCheckPass: true,
+    });
+    if (!preSendPolicy.allowed) {
+      return {
+        ok: false,
+        prospect: input.prospect,
+        mode: "send",
+        transport: channel,
+        contactHash,
+        blockedStatus: preSendPolicy.blockedStatus,
+        reason: preSendPolicy.reason ?? "vip_outreach_policy_blocked",
+      };
+    }
+  }
+
   const outreach = await input.store.createOutreachMessage({
     campaignId: input.prospect.campaignId,
     agentId: input.agentId,
@@ -1609,7 +1951,6 @@ export async function dispatchVipInvite(
   let externalRef: string | null = null;
   let dispatchError: string | undefined;
   let dispatchMode: string = mode;
-  const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
 
   if (dryRunActive) {
     dispatchOk = true;
@@ -1642,7 +1983,6 @@ export async function dispatchVipInvite(
     dispatchMode = "draft";
     externalRef = `vip:draft:${outreach.id}`;
   } else if (input.paidAdapters) {
-    const campaign = await input.store.getCampaign(input.prospect.campaignId);
     const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email", { appId: "ntwrk" });
     const baseBody = envelope ? stripTrailingSimpleStopLine(input.body) || input.body : input.body;
     const finalBody = envelope ? `${baseBody}\n\n${envelope.footerText}` : input.body;
@@ -1739,6 +2079,7 @@ export async function dispatchVipInvite(
       mode === "draft" &&
       (input.prospect.status === "discovered" || input.prospect.status === "scored");
     const updatedProspect = await input.store.updateVipProspect(input.prospect.id, {
+      contactEmail: email,
       inviteDraft: input.body,
       ...(shouldMarkDrafted ? { status: "drafted" } : {}),
     });
@@ -1753,7 +2094,24 @@ export async function dispatchVipInvite(
     };
   }
 
-  await input.store.updateOutreachStatus(outreach.id, "sent", externalRef ?? undefined);
+  const sentOutreach = await input.store.updateOutreachStatus(
+    outreach.id,
+    "sent",
+    externalRef ?? undefined,
+  );
+  if (sentOutreach.status === "blocked_stop" || sentOutreach.status === "blocked_policy") {
+    return {
+      ok: false,
+      prospect: input.prospect,
+      mode: "send",
+      transport: channel,
+      outreachMessageId: outreach.id,
+      externalRef,
+      contactHash,
+      blockedStatus: sentOutreach.status,
+      reason: sentOutreach.status,
+    };
+  }
   await recordVipOutreachTouch(input.store, {
     contactHash,
     campaignId: input.prospect.campaignId,
@@ -1761,6 +2119,7 @@ export async function dispatchVipInvite(
     answered: false,
   });
   const invited = await input.store.updateVipProspect(input.prospect.id, {
+    contactEmail: email,
     inviteDraft: input.body,
     status: "invited",
   });
