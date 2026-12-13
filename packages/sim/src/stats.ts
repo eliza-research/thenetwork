@@ -1,7 +1,7 @@
 export { clamp01 } from "@thenetwork/core";
 
 export function sigmoid(x: number): number {
-  return 1 / (1 + Math.exp(-x));
+  return Number.isNaN(x) ? 0.5 : 1 / (1 + Math.exp(-x));
 }
 
 export function pairKey(a: string, b: string): string {
@@ -29,5 +29,7 @@ export function topShare(values: readonly number[], frac = 0.1): number {
 }
 
 export function safeDiv(a: number, b: number): number {
-  return b > 0 ? a / b : 0;
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= 0) return 0;
+  const r = a / b;
+  return Number.isFinite(r) ? r : 0;
 }
