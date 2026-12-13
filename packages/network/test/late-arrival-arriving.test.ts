@@ -9,6 +9,9 @@ test("an arriving late-arrival report reads like the I'll-be form", () => {
   expect(parseLateArrivalReport("I will arrive 20 minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
   expect(parseLateArrivalReport("I'm arriving 20 minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
   expect(parseLateArrivalReport("arriving 20 minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("arriving around 20 minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("I'll arrive around 20 minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("sorry, arriving around half an hour late")).toEqual({ isLate: true, etaMinutes: 30 });
   expect(parseLateArrivalReport("I'll be arriving 20 minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
   expect(parseLateArrivalReport("sorry, I'll arrive 20 minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
   expect(parseLateArrivalReport("sorry, arriving half an hour late")).toEqual({ isLate: true, etaMinutes: 30 });
