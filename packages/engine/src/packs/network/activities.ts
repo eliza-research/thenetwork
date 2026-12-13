@@ -89,7 +89,23 @@ export const ACTIVITIES: ActivityType[] = [
   A("bowling", "bowling", "play", ["board_games"], [], TEEN_GROUPS, { groupSize: [3, 6], durationMin: 90, costTier: 1, setting: "indoor", dayparts: DAY_ONLY }),
   A("park_picnic", "a picnic in the park", "food", ["cooking", "coffee"], [], TEEN_GROUPS, { groupSize: [3, 6], durationMin: 120, costTier: 0, setting: "outdoor", dayparts: DAY_ONLY }),
 ];
-export const activityById = new Map(ACTIVITIES.map(a => [a.id, a]));
+class ImmutableActivityById extends Map<string, ActivityType> {
+  constructor(values: Iterable<readonly [string, ActivityType]>) {
+    super();
+    for (const [key, value] of values) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("activityById is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("activityById is immutable");
+  }
+  clear(): void {
+    throw new TypeError("activityById is immutable");
+  }
+}
+
+export const activityById = new ImmutableActivityById(ACTIVITIES.map(a => [a.id, a] as const));
 
 const ADULT_ACTIVITY_TAGS: ReadonlySet<string> = new Set(["wine", "hosting"]);
 
