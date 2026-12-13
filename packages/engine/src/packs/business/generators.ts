@@ -44,3 +44,5 @@ export const BUSINESS_GENERATORS: readonly GeneratorSpec[] = [
   peonCofounderGenerator,
 ];
 export const PEON_GENERATORS = BUSINESS_GENERATORS;
+for (const generator of BUSINESS_GENERATORS) Object.freeze(generator);
+Object.freeze(BUSINESS_GENERATORS);
