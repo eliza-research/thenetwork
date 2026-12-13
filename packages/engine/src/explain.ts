@@ -100,13 +100,14 @@ function phrase(w: World, name: string, f: Facet): string {
 }
 
 export function explain(w: World, c: Candidate, verdict?: JudgeVerdict | null, deepWhy?: Record<MemberId, string>): { explanations: Record<MemberId, string>; objective: string } {
-  const vocab = privateVocabulary(w, c.participants);
+  const participants = [...new Set(c.participants)];
+  const vocab = privateVocabulary(w, participants);
   const objective = leaksMemberFacing(c.objective, vocab) ? `Proposed ${c.kind.replace(/_/g, " ")}` : c.objective;
   const out: Record<MemberId, string> = {};
   const event = c.anchor?.type === "event" ? w.events.find(e => e.id === c.anchor!.id) : undefined;
-  const teenRoster = c.participants.some(id => isMinor(w, id));
-  for (const me of c.participants) {
-    const others = c.participants.filter(o => o !== me);
+  const teenRoster = participants.some(id => isMinor(w, id));
+  for (const me of participants) {
+    const others = participants.filter(o => o !== me);
     const bits: string[] = [];
     const E = w.pack.explain;
     const lead = E.leadBits?.(w, c, me);
