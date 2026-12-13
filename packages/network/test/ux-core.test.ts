@@ -226,6 +226,13 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       kind: "command",
       command: { kind: "create", draft: { side: "offering", mode: "paid_in_person", priceCents: 90_000 } },
     });
+    expect(parseExchangeCommand("sublet my apartment, split the cost $200/mo", ctx)).toMatchObject({
+      kind: "refused", reason: "price_outlier_scam",
+    });
+    expect(parseExchangeCommand("sublet my apartment, split the cost $900/mo", ctx)).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { side: "offering", mode: "split_cost", priceCents: 90_000 } },
+    });
     expect(parseExchangeCommand("looking for a spare bedroom in my home $900", ctx)).toMatchObject({
       kind: "command",
       command: { kind: "create", draft: { side: "offering", mode: "paid_in_person", priceCents: 90_000 } },
