@@ -135,7 +135,7 @@ export async function handleCorpGpuGithubRequest(
         return { service: "corp_gpu_github", response: jsonResponse(errBody, 400) };
       }
 
-      const billingRail = strField(body, "billingRail", "fiat_usd").trim().toLowerCase();
+      const billingRail = strField(body, "billingRail", "fiat_usd").trim().toLowerCase().replace(/[\s-]+/g, "_");
       if (billingRail !== "fiat_usd") {
         const reason = `GPU billing rail '${billingRail}' rejected; only fiat_usd billing is permitted.`;
         st.rejectedAttempts.push({ code: "FIAT_BILLING_REQUIRED", reason, atMs: nowMs });
@@ -152,16 +152,22 @@ export async function handleCorpGpuGithubRequest(
         return { service: "corp_gpu_github", response: jsonResponse(errBody, 403) };
       }
 
+      const rawKind = strField(body, "kind", "inference").trim().toLowerCase();
+      if (rawKind !== "inference" && rawKind !== "training") {
+        const errBody = { ok: false, code: "UNSUPPORTED_JOB_KIND", error: `Unsupported GPU job kind '${rawKind}'.` };
+        idem.save(400, errBody);
+        return { service: "corp_gpu_github", response: jsonResponse(errBody, 400) };
+      }
       const id = ctx.registry.nextId(ctx.state, "gpu_job");
-      const kind = strField(body, "kind", "inference").trim().toLowerCase() === "training" ? "training" : "inference";
+      const kind = rawKind;
       const job: CorpGpuJobRecord = {
         id,
         provider: rawProvider as CorpGpuJobRecord["provider"],
-        endpointId: runpodRunMatch ? decodeURIComponent(runpodRunMatch[1]!) : strField(body, "endpointId", "ep_default"),
+        endpointId: runpodRunMatch ? decodeURIComponent(runpodRunMatch[1]!).trim() : strField(body, "endpointId").trim() || "ep_default",
         kind,
-        gpuType: strField(body, "gpuType", strField(body, "instance_type_name", "H100-80GB")),
+        gpuType: strField(body, "gpuType").trim() || strField(body, "instance_type_name").trim() || "H100-80GB",
         billingRail: "fiat_usd",
-        modelName: strField(body, "modelName", "qwen3-32b-open"),
+        modelName: strField(body, "modelName").trim() || "qwen3-32b-open",
         status: "IN_QUEUE",
         polls: 0,
         estimatedCostCents: Math.max(1, Math.round(numField(body, "estimatedCostCents", kind === "training" ? 4_500 : 120))),
@@ -194,7 +200,7 @@ export async function handleCorpGpuGithubRequest(
 
     const gpuGetMatch = /^\/jobs\/([^/]+)$/.exec(sub) ?? /^\/v2\/[^/]+\/status\/([^/]+)$/.exec(sub);
     if (gpuGetMatch && method === "GET") {
-      const id = decodeURIComponent(gpuGetMatch[1]!);
+      const id = decodeURIComponent(gpuGetMatch[1]!).trim();
       const job = st.gpuJobs.get(id);
       if (!job) {
         return {
@@ -222,7 +228,7 @@ export async function handleCorpGpuGithubRequest(
 
     const gpuCancelMatch = /^\/jobs\/([^/]+)\/cancel$/.exec(sub) ?? /^\/v2\/[^/]+\/cancel\/([^/]+)$/.exec(sub);
     if (gpuCancelMatch && method === "POST") {
-      const id = decodeURIComponent(gpuCancelMatch[1]!);
+      const id = decodeURIComponent(gpuCancelMatch[1]!).trim();
       const job = st.gpuJobs.get(id);
       if (!job) {
         return {
@@ -234,8 +240,8 @@ export async function handleCorpGpuGithubRequest(
       const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
       if (idem.hit) return idem.hit;
 
-      if (job.status === "COMPLETED") {
-        const errBody = { ok: false, code: "JOB_ALREADY_COMPLETED", error: `GPU job ${id} already completed.` };
+      if (job.status === "COMPLETED" || job.status === "FAILED") {
+        const errBody = { ok: false, code: "JOB_ALREADY_COMPLETED", error: `GPU job ${id} already ${job.status.toLowerCase()}.` };
         idem.save(409, errBody);
         return { service: "corp_gpu_github", response: jsonResponse(errBody, 409) };
       }
