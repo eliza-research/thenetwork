@@ -58,7 +58,7 @@ export interface EngineResult {
 function stableStringifyWithoutEmbedding(v: unknown): string {
   if (v === null || v === undefined) return "null";
   const t = typeof v;
-  if (t === "number") return Number.isFinite(v as number) ? JSON.stringify(v) : "null";
+  if (t === "number") return Number.isFinite(v as number) ? JSON.stringify(v) : `#${String(v)}`;
   if (t === "boolean" || t === "string") return JSON.stringify(v);
   if (t !== "object") return "null";
   if (Array.isArray(v)) {
