@@ -216,11 +216,13 @@ export function attentionCost(items: readonly Pick<AttentionItem, "effort" | "en
 
 /** λ_m = λ_state x (1 + used/cap)^2 x r_m. Infinity when the cap is 0 or the state is paused. */
 export function shadowPrice(m: Pick<MemberAttention, "state" | "age" | "newcomer">, used: number, cap: number, r: number, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  if (cap <= 0 || m.state === "paused") return Infinity;
+  if (!(cap > 0) || !Number.isFinite(cap) || m.state === "paused") return Infinity;
   let base = cfg.lambda[m.state];
   if (isMinor(m.age)) base = Math.max(cfg.lambda.normal, base); // 1.7: members 13-17 price like Normal (0.25), or stricter
   else if (m.newcomer && (m.state === "open" || m.state === "normal" || m.state === "receiving")) base = Math.min(base, cfg.newcomer.lambda);
-  return base * Math.pow(1 + used / cap, 2) * r;
+  const usedClamped = Number.isFinite(used) ? Math.max(0, used) : 0;
+  const rClamped = Number.isFinite(r) ? Math.max(0, r) : 0;
+  return base * Math.pow(1 + usedClamped / cap, 2) * rClamped;
 }
 
 /** U(M) = Σ V_i − λ A(M). */
