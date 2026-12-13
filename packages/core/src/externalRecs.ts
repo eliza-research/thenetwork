@@ -472,7 +472,8 @@ function checkExternalUrl(
   const decodedPath = fullyDecodeUrlPart(parsed.pathname);
   if (decodedPath === null) return { ok: false, reason: "invalid_url" };
   if (decodedPath.includes("..") || decodedPath.includes("\\")) return { ok: false, reason: "path_traversal_blocked" };
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (parsed.hostname.toLowerCase() !== host) parsed.hostname = host;
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) return { ok: false, reason: "ip_literal_url" };
   if (SHORTENER_HOSTS.has(host)) return { ok: false, reason: "url_shortener_blocked" };
   if (quarantinedDomains?.has(host)) return { ok: false, reason: "quarantined_domain" };
