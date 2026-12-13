@@ -424,7 +424,8 @@ export class MemoryPeopleStore implements PeopleStore {
     for (const m of this.members.values()) if (m.personId === personId && m.state !== "invited" && m.state !== "removed") m.state = "restricted";
   }
 
-  async listMemberDomains(personId: string): Promise<MemberDomainRecord[]> {
+  async listMemberDomains(rawPersonId: string): Promise<MemberDomainRecord[]> {
+    const personId = rawPersonId.trim();
     const stored: MemberDomainRecord[] = [];
     for (const domain of DOMAIN_IDS) {
       const rec = this.memberDomains.get(`${personId}:${domain}`);
@@ -457,7 +458,7 @@ export class MemoryPeopleStore implements PeopleStore {
   }
 
   async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
-    const key = `${input.personId}:${input.domain}`;
+    const key = `${input.personId.trim()}:${input.domain}`;
     const existing = this.memberDomains.get(key);
     const at = input.at;
     const record: MemberDomainRecord = {
@@ -472,7 +473,8 @@ export class MemoryPeopleStore implements PeopleStore {
     return { ...record };
   }
 
-  async disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at: number): Promise<void> {
+  async disableMemberDomains(rawPersonId: string, domains: readonly DomainId[], source: string, at: number): Promise<void> {
+    const personId = rawPersonId.trim();
     const targetSet = new Set(domains);
     if (!targetSet.size) return;
     // Materialize any fallback domains from memberships first so writing a disabled row never hides other enabled memberships.
@@ -509,12 +511,12 @@ export class MemoryPeopleStore implements PeopleStore {
   }
 
   async getWorkModes(personId: string): Promise<MemberWorkModesRecord | undefined> {
-    const existing = this.memberWorkModes.get(personId);
+    const existing = this.memberWorkModes.get(personId.trim());
     return existing ? { ...existing } : undefined;
   }
 
   async setWorkModes(input: SetWorkModesInput): Promise<MemberWorkModesRecord> {
-    const prev = this.memberWorkModes.get(input.personId) ?? DEFAULT_MEMBER_WORK_MODES;
+    const prev = this.memberWorkModes.get(input.personId.trim()) ?? DEFAULT_MEMBER_WORK_MODES;
     const record: MemberWorkModesRecord = {
       jobsSeeking: input.modes.jobsSeeking ?? prev.jobsSeeking,
       jobsOffering: input.modes.jobsOffering ?? prev.jobsOffering,
@@ -523,7 +525,7 @@ export class MemoryPeopleStore implements PeopleStore {
       cofounderOpen: input.modes.cofounderOpen ?? prev.cofounderOpen,
       updatedAt: input.at,
     };
-    this.memberWorkModes.set(input.personId, record);
+    this.memberWorkModes.set(input.personId.trim(), record);
     return { ...record };
   }
 
@@ -553,11 +555,11 @@ export class MemoryPeopleStore implements PeopleStore {
   async lastConsent(e164: string, app: AppId) { return lastEvents(this.consent, e164, app); }
   async consentEvents(e164: string, app: AppId) { return this.consent.filter(e => e.e164 === e164 && e.app === app).map(e => ({ ...e })); }
 
-  async putShareGrant(g: ShareGrant) { this.grants.set(`${g.personId}:${g.fromApp}:${g.toApp}`, { ...g }); }
-  async shareGrants(personId: string) { return [...this.grants.values()].filter(g => g.personId === personId).map(g => ({ ...g })); }
+  async putShareGrant(g: ShareGrant) { this.grants.set(`${g.personId.trim()}:${g.fromApp}:${g.toApp}`, { ...g, personId: g.personId.trim() }); }
+  async shareGrants(personId: string) { return [...this.grants.values()].filter(g => g.personId === personId.trim()).map(g => ({ ...g })); }
 
-  async block(from: string, to: string, originApp: AppId, at: number) { this.blocks.set(`${from}:${to}`, { from, to, originApp, at }); }
-  async isBlocked(a: string, b: string) { return this.blocks.has(`${a}:${b}`) || this.blocks.has(`${b}:${a}`); }
+  async block(from: string, to: string, originApp: AppId, at: number) { this.blocks.set(`${from.trim()}:${to.trim()}`, { from: from.trim(), to: to.trim(), originApp, at }); }
+  async isBlocked(a: string, b: string) { return this.blocks.has(`${a.trim()}:${b.trim()}`) || this.blocks.has(`${b.trim()}:${a.trim()}`); }
 
   readonly bans: Ban[] = [];
   private readonly banProjectionAt = new Map<string, number>();
@@ -587,14 +589,14 @@ export class MemoryPeopleStore implements PeopleStore {
     for (const id of ids) if (!this.banProjectionAt.has(id)) this.banProjectionAt.set(id, at);
   }
   async isBanned(phoneHash: string, personId?: string | null) {
-    return this.bans.some(b => (b.phoneHash !== null && b.phoneHash === phoneHash) || (b.scope === "person" && !!personId && b.personId === personId));
+    return this.bans.some(b => (b.phoneHash !== null && b.phoneHash === phoneHash.trim()) || (b.scope === "person" && !!personId?.trim() && b.personId === personId.trim()));
   }
   /** Memory store: the phone hash given at createPerson (one phone per person here). */
-  async phoneHashesOf(personId: string) { const h = this.personHash.get(personId); return h ? [h] : []; }
+  async phoneHashesOf(personId: string) { const h = this.personHash.get(personId.trim()); return h ? [h] : []; }
 
-  async suppress(phoneHash: string, reason: string, at: number) { if (!this.suppression.has(phoneHash)) this.suppression.set(phoneHash, { reason, at }); }
-  async isSuppressed(phoneHash: string) { return this.suppression.has(phoneHash); }
-  async unsuppress(phoneHash: string) { this.suppression.delete(phoneHash); }
+  async suppress(phoneHash: string, reason: string, at: number) { if (!this.suppression.has(phoneHash.trim())) this.suppression.set(phoneHash.trim(), { reason, at }); }
+  async isSuppressed(phoneHash: string) { return this.suppression.has(phoneHash.trim()); }
+  async unsuppress(phoneHash: string) { this.suppression.delete(phoneHash.trim()); }
 
   async putChallenge(c: Omit<OtpChallenge, "id">) { const id = String(++this.seq); this.challenges.set(id, { ...c, id }); return id; }
   async latestChallenge(app: AppId, e164: string) {
