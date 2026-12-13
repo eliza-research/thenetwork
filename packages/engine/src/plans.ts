@@ -662,8 +662,11 @@ export interface PlanRunOpts { canMatch?: (id: MemberId) => boolean; seatAvailab
 
 export function startPlanRun(plan: Plan, opts: PlanRunOpts = {}): PlanRun {
   // Partner plans follow one-to-one rules: the second member is probed only after the first said yes.
-  const first = plan.partner ? plan.invited.slice(0, 1) : plan.invited;
-  const bench = [...(plan.partner ? plan.invited.slice(1) : []), ...plan.alternates].filter(id => opts.canMatch?.(id) ?? true);
+  const invited = [...new Set(plan.invited)];
+  const first = plan.partner ? invited.slice(0, 1) : invited;
+  const probed = new Set(first);
+  const bench = [...new Set([...(plan.partner ? invited.slice(1) : []), ...plan.alternates])]
+    .filter(id => !probed.has(id) && (opts.canMatch?.(id) ?? true));
   return { plan, answers: Object.fromEntries(first.map(id => [id, "pending" as PlanAnswer])), bench, stage: "probing" };
 }
 /** The next bench member who may be probed (minors and unknown ages are dropped, never probed). */
