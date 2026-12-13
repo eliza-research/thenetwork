@@ -206,7 +206,7 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
         });
 
       inFlight.set(key, run);
-      return awaitWithSignal(run, chatOpts?.signal);
+      return awaitWithSignal(run, chatOpts?.signal, chatOpts?.deadlineMs);
     },
 
     cacheStats(): LLMCacheStats {
