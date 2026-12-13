@@ -149,6 +149,14 @@ export const CONNECTION_ONTOLOGY_SPECS: Readonly<Record<ConnectionOntologyType, 
     requiresHighDiscretion: false, adultOnly: true,
   },
 };
+Object.freeze(SPEND_COMFORT_TIERS);
+Object.freeze(CONNECTION_ONTOLOGY_TYPES);
+for (const spec of Object.values(CONNECTION_ONTOLOGY_SPECS)) {
+  Object.freeze(spec.sizeRange);
+  Object.freeze(spec.targetRungDelta);
+  Object.freeze(spec);
+}
+Object.freeze(CONNECTION_ONTOLOGY_SPECS);
 
 export type LifeStage =
   | "student"
