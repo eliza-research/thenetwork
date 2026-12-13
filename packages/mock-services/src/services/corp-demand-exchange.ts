@@ -101,6 +101,13 @@ export async function handleCorpDemandExchangeRequest(
     }
 
     const expectedUtility = numField(body, "expectedUtility", numField(body, "utilityScore", -1));
+    if (expectedUtility > 100) {
+      const reason = `Expected organic utility E[U]=${expectedUtility} is above the maximum score of 100.`;
+      st.rejectedAttempts.push({ code: "UTILITY_ABOVE_CEILING", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "UTILITY_ABOVE_CEILING", maxUtility: 100, expectedUtility, error: reason };
+      idem.save(422, errBody);
+      return { service: "corp_demand_exchange", response: jsonResponse(errBody, 422), responseSummary: { code: "UTILITY_ABOVE_CEILING", expectedUtility } };
+    }
     if (expectedUtility < MIN_ORGANIC_UTILITY_SCORE) {
       const reason = `Expected organic utility E[U]=${expectedUtility} is below the minimum admission floor of ${MIN_ORGANIC_UTILITY_SCORE}.`;
       st.rejectedAttempts.push({ code: "UTILITY_BELOW_FLOOR", reason, atMs: nowMs });
@@ -122,8 +129,8 @@ export async function handleCorpDemandExchangeRequest(
     const id = ctx.registry.nextId(ctx.state, "dmx_adm");
     const admission: CorpDemandAdmissionRecord = {
       id,
-      slotKey: strField(body, "slotKey", `slot_${id}`),
-      category: strField(body, "category", "local_venue"),
+      slotKey: strField(body, "slotKey").trim() || `slot_${id}`,
+      category: strField(body, "category").trim() || "local_venue",
       expectedUtility,
       bidBlindVerified: true,
       status: "admitted",
@@ -187,8 +194,8 @@ export async function handleCorpDemandExchangeRequest(
       return { service: "corp_demand_exchange", response: jsonResponse(errBody, 409) };
     }
     // Strict adult-only commercial fill check.
-    const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
-    if (body.isMinor === true || memberAge < ADULT_AGE) {
+    const memberAge = body.memberAge === undefined ? ADULT_AGE : body.memberAge;
+    if (body.isMinor === true || typeof memberAge !== "number" || !Number.isFinite(memberAge) || memberAge < ADULT_AGE) {
       const reason = "Stage 2 commercial fills are strictly adult-only; minors are never served commercial demand.";
       st.rejectedAttempts.push({ code: "MINOR_COMMERCIAL_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_COMMERCIAL_PROHIBITED", error: reason };
@@ -200,7 +207,7 @@ export async function handleCorpDemandExchangeRequest(
       };
     }
 
-    const sponsorId = strField(body, "sponsorId", "sponsor_default").trim();
+    const sponsorId = strField(body, "sponsorId").trim() || "sponsor_default";
     const health = st.sponsorHealth.get(sponsorId);
     if (health?.quarantined) {
       const reason = `Sponsor '${sponsorId}' is auto-quarantined (${health.quarantineReason ?? "quality threshold breached"}).`;
@@ -220,7 +227,7 @@ export async function handleCorpDemandExchangeRequest(
       };
     }
 
-    const memberId = strField(body, "memberId", "adult_member").trim();
+    const memberId = strField(body, "memberId").trim() || "adult_member";
     const bidCents = Math.max(0, Math.round(numField(body, "bidCents", 150)));
 
     // Deterministic 10% holdout bucket (0..99; < 10 is holdout_organic).
@@ -406,7 +413,7 @@ export async function handleCorpDemandExchangeRequest(
 
   const sponsorGet = /^\/sponsors\/([^/]+)$/.exec(sub);
   if (sponsorGet && method === "GET") {
-    const sponsorId = decodeURIComponent(sponsorGet[1]!);
+    const sponsorId = decodeURIComponent(sponsorGet[1]!).trim();
     const health = st.sponsorHealth.get(sponsorId);
     if (!health) {
       return {
