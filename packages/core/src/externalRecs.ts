@@ -774,7 +774,7 @@ export function rankExternalRecs(
     }
   }
 
-  const memberRawTags = (memberCtx.tags ?? []).map(t => t.trim().toLowerCase()).filter(Boolean);
+  const memberRawTags = (memberCtx.tags ?? []).map(t => t.trim().toLowerCase().replace(/[\s-]+/g, "_")).filter(Boolean);
   const memberTagSet = new Set(memberRawTags);
   const memberSlotMask = memberCtx.freeSlots?.length ? parseRecSlotMask(memberCtx.freeSlots) : 0;
   const memberHood = memberCtx.neighborhood ? findNeighborhood(memberCtx.city, memberCtx.neighborhood) : undefined;
