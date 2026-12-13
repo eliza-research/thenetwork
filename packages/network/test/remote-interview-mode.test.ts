@@ -8,6 +8,13 @@ test("a remote interview or planning call is not the work mode", () => {
   expect(parseGigPosting("need a bartender in Brooklyn, $50/hr, event Saturday, remote planning call Friday").mode).toBeUndefined();
   expect(parseGigPosting("need a bartender in Brooklyn, $50/hr, event Saturday, planning call remote").mode).toBeUndefined();
   expect(parseGigPosting("need a bartender in Brooklyn, $50/hr, event Saturday, remote interview").mode).toBeUndefined();
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, interview will be remote, must have SQL").mode).toBe("hybrid");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, remote video interview, must have SQL").mode).toBe("hybrid");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, remote onboarding, must have SQL").mode).toBe("hybrid");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, onboarding remote, must have SQL").mode).toBe("hybrid");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, remote phone screen, must have SQL").mode).toBe("hybrid");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, remote assessment, must have SQL").mode).toBe("hybrid");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, assessment remote, must have SQL").mode).toBe("hybrid");
 });
 
 test("a stated remote mode is unchanged", () => {

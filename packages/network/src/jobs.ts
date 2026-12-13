@@ -120,8 +120,8 @@ export function normalizeWorkMode(text: string): string {
 }
 
 export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
-  // A remote interview/screening/planning call describes the hiring step, not where the work is done.
-  modeText = modeText.replace(/\bremote\s+(?:interview|screening|planning call)\b|\b(?:interview|screening|planning call)\s+remote\b/gi, " ");
+  // A remote interview/screening/planning call/onboarding describes the hiring step, not where the work is done.
+  modeText = modeText.replace(/\bremote\s+(?:(?:video|phone)\s+)?(?:interview|screening|phone screen|planning call|onboarding|orientation|assessment)\b|\b(?:interview|screening|phone screen|planning call|onboarding|orientation|assessment)\s+(?:(?:will be|is|was)\s+)?remote\b/gi, " ");
   if (/\bremote\b/i.test(modeText)) return "remote";
   if (/\bhybrid\b/i.test(modeText)) return "hybrid";
   if (onsite.test(modeText)) return "onsite";
