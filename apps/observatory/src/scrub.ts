@@ -4,7 +4,7 @@
 // The masks are the leak guard's contact patterns (core guard.ts) plus what a staff screen must not
 // show although the guard does not stop it in a member's own words: card numbers, US social security
 // numbers, phone numbers spelled out in words, and handles named with their app ("insta: maya.r").
-import { CONTACT_PATTERNS, type Facet } from "@thenetwork/core";
+import { asciiDigits, CONTACT_PATTERNS, type Facet } from "@thenetwork/core";
 
 const MASK_LABEL: Record<string, string> = { email_spelled: "email", street_address: "address", url: "link" };
 
@@ -58,16 +58,37 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   return last ? `${shown} ${last[0]!.toUpperCase()}.` : shown;
 }
 
+function foldDigits(text: string): { folded: string; toSource: number[] } {
+  let folded = "";
+  const toSource: number[] = [];
+  let sourceIndex = 0;
+  for (const char of text) {
+    const ascii = asciiDigits(char);
+    for (let i = 0; i < ascii.length; i++) {
+      folded += ascii[i];
+      toSource.push(sourceIndex);
+    }
+    sourceIndex += char.length;
+  }
+  toSource.push(sourceIndex);
+  return { folded, toSource };
+}
+
 export function scrubText(text: string, reveal: boolean): string {
   if (reveal) return text;
   // Canary refs first: their ids can look like handles or phone numbers.
   let t = (text ?? "").replace(CANARY_REF, "(ref [private])");
   for (const m of EXTRA) t = t.replace(m.re, (x: string, keep?: unknown) => (m.when && !m.when(x) ? x : m.keep && typeof keep === "string" ? keep + m.label : m.label));
-  const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(t.matchAll(re), match => ({
-    start: match.index + (/^[\s(]/.test(match[0]) ? 1 : 0),
-    end: match.index + match[0].length,
-    label,
-  })));
+  const { folded, toSource } = foldDigits(t);
+  const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(folded.matchAll(re), match => {
+    const offset = match.index + (/^[\s(]/.test(match[0]) ? 1 : 0);
+    const end = match.index + match[0].length;
+    return {
+      start: toSource[offset] ?? t.length,
+      end: toSource[end] ?? t.length,
+      label,
+    };
+  }));
   spans.sort((a, b) => a.start - b.start);
   let result = "";
   let end = 0;
