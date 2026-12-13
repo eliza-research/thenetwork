@@ -171,11 +171,18 @@ export function filterExcludedEmployers(
 ): ExternalRecommendation[] {
   const needles = (excludedEmployers ?? [])
     .map((e) => e.trim().toLowerCase())
-    .filter((e) => e.length >= 2);
+    .filter((e) => e.length >= 2)
+    // Whole-name match: excluding "Meta" must not drop "metadata"/"metal" roles,
+    // and "Block" must not drop "blockchain" roles.
+    .map((e) => new RegExp(`(?<![\\p{L}\\p{N}])${e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u"));
   if (needles.length === 0) return [...items];
   return items.filter((item) => {
-    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${item.url}`.toLowerCase();
-    return !needles.some((needle) => haystack.includes(needle));
+    // Match the URL path (the employer slug on an ATS board), not the host:
+    // excluding "Lever"/"Ashby" must not drop every job those boards host.
+    let urlPath = item.url;
+    try { urlPath = new URL(item.url).pathname; } catch { /* keep the raw url */ }
+    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${urlPath}`.toLowerCase();
+    return !needles.some((needle) => needle.test(haystack));
   });
 }
 
