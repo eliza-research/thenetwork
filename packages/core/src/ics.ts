@@ -46,12 +46,15 @@ export function escapeIcsText(value: string): string {
 
 function sanitizeUid(value: string): string {
   const cleaned = value.replace(/[^A-Za-z0-9@._-]/g, "");
-  return cleaned.length >= 4 ? cleaned : "meetup@thenetwork.invalid";
+  return cleaned.length >= 4 && /[A-Za-z0-9]/.test(cleaned) ? cleaned : "meetup@thenetwork.invalid";
 }
 
 function formatUtcIcs(ms: number): string {
   if (!Number.isFinite(ms)) throw new RangeError("ICS timestamp must be finite");
-  return new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const date = new Date(ms);
+  const year = date.getUTCFullYear();
+  if (!Number.isFinite(year) || year < 0 || year > 9999) throw new RangeError("ICS timestamp year must be within 0000-9999");
+  return date.toISOString().replace(/[-:]|\.\d{3}/g, "");
 }
 
 export function foldIcsLine(line: string): string {
@@ -134,7 +137,7 @@ export function isOwnCalendarIcsUrl(url: string, domain: string): boolean {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
   if (parsed.username || parsed.password || parsed.port !== "") return false;
   const host = parsed.hostname.toLowerCase();
-  const expected = domain.trim().replace(/^\.+|\.+$/g, "").toLowerCase();
+  const expected = domain.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").split(/[\/:?#]/)[0]!.replace(/^\.+|\.+$/g, "");
   if (!expected) return false;
   if (host !== expected && !host.endsWith(`.${expected}`)) return false;
   if (parsed.search || parsed.hash) return false;
