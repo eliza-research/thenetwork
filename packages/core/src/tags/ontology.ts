@@ -524,7 +524,7 @@ export function getTagNode(tagId: string): TagNode | undefined {
 }
 
 export function listTagsByFacet(facet: TagFacetSlug): readonly TagNode[] {
-  return TAGS_BY_FACET.get(facet) ?? [];
+  return [...(TAGS_BY_FACET.get(facet) ?? [])];
 }
 
 const HOUSING_RELIGION_DIET_BLOCKED = new Set(["lifestyle:kosher", "lifestyle:halal"]);
