@@ -365,11 +365,14 @@ export function formatWeatherPivot(
   opts: { originalVenue?: string; indoorBackup?: string; address?: string; when?: string } = {}
 ): string {
   const act = cleanPhrase(activity);
-  const when = opts.when ? ` ${cleanPhrase(opts.when)}` : "";
-  if (opts.indoorBackup) {
-    const orig = opts.originalVenue ? ` for ${cleanPhrase(opts.originalVenue)}` : "";
-    const backup = cleanPhrase(opts.indoorBackup);
-    const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
+  const whenText = opts.when ? cleanPhrase(opts.when) : "";
+  const when = whenText ? ` ${whenText}` : "";
+  const backup = opts.indoorBackup ? cleanPhrase(opts.indoorBackup) : "";
+  if (backup) {
+    const origText = opts.originalVenue ? cleanPhrase(opts.originalVenue) : "";
+    const orig = origText ? ` for ${origText}` : "";
+    const address = opts.address ? cleanPhrase(opts.address) : "";
+    const addr = address ? ` (${address})` : "";
     return clampSms(
       `Weather looks rough${orig}, so we're moving ${act}${when} indoors to ${backup}${addr} at the same time. Still in?`,
       `Weather looks rough, so we're moving ${act} indoors to ${backup}. Still in?`
