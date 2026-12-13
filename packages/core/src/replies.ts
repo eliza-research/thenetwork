@@ -647,8 +647,16 @@ export function singleEmailMailbox(address: unknown): string | undefined {
 
 export function stripQuotedInboundText(rawText: string): string {
   let cleaned = rawText.replace(/\r\n?/g, "\n");
+  cleaned = cleaned.replace(/\bOn\s+(?:(?!\n\s*\n)[\s\S]){3,320}?\bwrote:[\s\S]*$/i, "");
   cleaned = cleaned.replace(/(?:^|\n)\s*(?:-{2,}\s*(?:Forwarded message|Original Message)\s*-{2,}|Begin forwarded message:)[\s\S]*$/i, "");
-  cleaned = cleaned.replace(/\bOn\s+[\s\S]{3,160}?\bwrote:[\s\S]*$/i, "");
+  cleaned = cleaned.replace(
+    /(?:^|\n)\s*_{8,}\s*\n\s*From:\s+[^\n]+\n\s*(?:Sent|Date):\s+[^\n]+[\s\S]*$/i,
+    "",
+  );
+  cleaned = cleaned.replace(
+    /\n\s*From:\s+[^\n]+\n\s*(?:Sent|Date):\s+[^\n]+\n\s*To:\s+[^\n]+(?:\n\s*Cc:\s+[^\n]+)?\n\s*Subject:\s+[^\n]+[\s\S]*$/i,
+    "",
+  );
   cleaned = cleaned.replace(
     /(?:^|\n|\s)-{3,}\s*(?:Sent\s+by\b|Unsubscribe\b|Reply\s+STOP\b|Powered\s+by\b)[\s\S]*$/i,
     "",
@@ -661,6 +669,7 @@ export function stripQuotedInboundText(rawText: string): string {
   cleaned = cleaned.replace(/Sent\s+by\s+[^\n.]{1,80}?\bAI\s+assistant\b[^\n.]*\.?/gi, "");
   cleaned = cleaned.replace(/Unsubscribe\s+instantly:\s*\S+(?:\s+or\s+reply\s+stop\.?)?/gi, "");
   cleaned = cleaned.replace(/Reply\s+STOP\s+at\s+any\s+time(?:\s+or\s+unsubscribe:\s*\S+)?\.?/gi, "");
+  cleaned = cleaned.replace(/Reply\s+STOP\s+to\s+opt\s+out\.?/gi, "");
   return cleaned.replace(/\s+/g, " ").trim();
 }
 
