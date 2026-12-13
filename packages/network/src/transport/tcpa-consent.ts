@@ -296,6 +296,15 @@ function assertTcpaIdempotencyMatch(
   }
 }
 
+function assertTcpaProofInput(input: { phone: string; source: string; text: string; atMs?: number }): void {
+  if (!normalizeAddress(input.phone).trim() || !input.text.trim() || !input.source.trim()) {
+    throw new Error("tcpa_proof_input_invalid");
+  }
+  if (input.atMs !== undefined && !Number.isFinite(input.atMs)) {
+    throw new Error("tcpa_proof_input_invalid");
+  }
+}
+
 export class MemoryTcpaConsentStore implements TcpaConsentStore {
   private readonly records: TcpaConsentProofRecord[] = [];
   private readonly byIdempotencyKey = new Map<string, TcpaConsentProofRecord>();
@@ -323,6 +332,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
       atMs?: number;
     },
   ): TcpaConsentProofRecord {
+    assertTcpaProofInput(input);
     if (input.idempotencyKey !== undefined) {
       const existing = this.byIdempotencyKey.get(input.idempotencyKey);
       if (existing) {
@@ -509,6 +519,7 @@ export class PgTcpaConsentStore implements TcpaConsentStore {
     revocationPhraseKind?: string;
     atMs?: number;
   }): Promise<TcpaConsentProofRecord> {
+    assertTcpaProofInput(input);
     if (input.idempotencyKey !== undefined) {
       const [existing] = await this.sql<PgTcpaRow[]>`
         select * from platform.tcpa_consent_proofs
