@@ -1143,15 +1143,20 @@ export class MissionsEngine {
     armId: string;
     amountCents: number;
   }): MissionsResult<{ boost: BanditBoostRecord; dailyBoostSpentCents: number; totalBoostSpentCents: number }> {
+    const campaignId = input.campaignId?.trim() ?? "";
+    const armId = input.armId?.trim() ?? "";
+    if (!campaignId || !armId) {
+      return { ok: false, code: "INVALID_ID", reason: "Micro-boost campaignId and armId must be non-empty." };
+    }
     const amount = Math.trunc(input.amountCents);
     if (!Number.isFinite(amount) || amount <= 0) {
       return { ok: false, code: "INVALID_AMOUNT", reason: "Micro-boost amountCents must be positive." };
     }
 
     const dayKey = this.rollDailyBoostWindow();
-    const campaign = this.campaigns.get(input.campaignId);
+    const campaign = this.campaigns.get(campaignId);
     const campaignCap = campaign?.microBoostCapCents ?? DEFAULT_MICRO_BOOST_CAP_CENTS;
-    const campaignSpent = campaign ? campaign.boostSpentCents : (this.unknownCampaignSpend.get(input.campaignId) ?? 0);
+    const campaignSpent = campaign ? campaign.boostSpentCents : (this.unknownCampaignSpend.get(campaignId) ?? 0);
 
     if (campaignSpent + amount > campaignCap) {
       return {
@@ -1172,14 +1177,14 @@ export class MissionsEngine {
     if (campaign) {
       campaign.boostSpentCents += amount;
     } else {
-      this.unknownCampaignSpend.set(input.campaignId, campaignSpent + amount);
+      this.unknownCampaignSpend.set(campaignId, campaignSpent + amount);
     }
 
     this.dailyBoostSpentCents += amount;
     this.totalBoostSpentCents += amount;
 
-    const arm = this.banditArms.get(input.armId) ?? {
-      armId: input.armId,
+    const arm = this.banditArms.get(armId) ?? {
+      armId,
       pulls: 0,
       successes: 0,
       stops: 0,
@@ -1188,12 +1193,12 @@ export class MissionsEngine {
       stopRate: 0,
     };
     arm.spentCents += amount;
-    this.banditArms.set(input.armId, arm);
+    this.banditArms.set(armId, arm);
 
     const boost: BanditBoostRecord = {
       boostId: this.nextId("msn_bst"),
-      campaignId: input.campaignId,
-      armId: input.armId,
+      campaignId,
+      armId,
       amountCents: amount,
       dayKey,
       atMs: this.clock.now(),
