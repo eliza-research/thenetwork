@@ -106,6 +106,8 @@ export const NYC_STARTER_VIP_PROSPECTS: readonly SeedVipProspect[] = NYC_SEED_BA
 
 export const NYC_STARTER_VIDEO_ASSETS: readonly SeedVideoAsset[] = NYC_SEED_BASE.videoAssets;
 
+for (const table of [NYC_STARTER_TASKS, NYC_STARTER_BANDIT_ARMS, NYC_STARTER_BD_DEALS, NYC_STARTER_VIP_PROSPECTS, NYC_STARTER_VIDEO_ASSETS]) { for (const entry of table) Object.freeze(entry); Object.freeze(table); }
+
 export const VETTED_NYC_AGENCIES: readonly VettedNycAgency[] = NYC_SEED_BASE.agencies.map((a) => ({
   ...a,
   nycAddress: a.localAddress,
