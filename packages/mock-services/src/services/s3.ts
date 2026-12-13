@@ -18,8 +18,8 @@ function privateBucketsOf(state: MockSessionState): Set<string> {
 
 export function setS3BucketPrivate(state: MockSessionState, bucket: string, isPrivate: boolean): void {
   const set = privateBucketsOf(state);
-  if (isPrivate) set.add(bucket);
-  else set.delete(bucket);
+  if (isPrivate) set.add(bucket.trim());
+  else set.delete(bucket.trim());
 }
 
 function isBucketPrivate(state: MockSessionState, bucket: string): boolean {
@@ -54,11 +54,11 @@ function getBucketAuthMap(state: MockSessionState): Map<string, S3BucketAuthConf
 }
 
 export function registerS3Bucket(state: MockSessionState, config: S3BucketAuthConfig): void {
-  getBucketAuthMap(state).set(config.bucket, { ...config });
+  getBucketAuthMap(state).set(config.bucket.trim(), { ...config, bucket: config.bucket.trim() });
 }
 
 export function setS3BucketPublicLeak(state: MockSessionState, bucket: string, publicLeak: boolean): void {
-  const cfg = getBucketAuthMap(state).get(bucket);
+  const cfg = getBucketAuthMap(state).get(bucket.trim());
   if (cfg) cfg.publicLeak = publicLeak;
 }
 
@@ -141,7 +141,7 @@ export async function handleS3Request(
     return null;
   }
   const slashIdx = rest.indexOf("/");
-  const bucket = decodeURIComponent(slashIdx < 0 ? rest : rest.slice(0, slashIdx));
+  const bucket = decodeURIComponent(slashIdx < 0 ? rest : rest.slice(0, slashIdx)).trim();
   const rawKey = slashIdx < 0 ? "" : rest.slice(slashIdx + 1);
   const key = rawKey ? decodeKeyPath(rawKey) : "";
 
@@ -245,7 +245,7 @@ export async function handleS3Request(
     const continuationToken = url.searchParams.get("continuation-token") ?? "";
     const startAfterParam = url.searchParams.get("start-after") ?? "";
     const cursor = continuationToken || startAfterParam;
-    const maxKeys = Math.max(1, Math.min(1000, Number(url.searchParams.get("max-keys") ?? 1000) || 1000));
+    const maxKeys = Math.max(1, Math.min(1000, Math.floor(Number(url.searchParams.get("max-keys") ?? 1000) || 1000)));
 
     const matchedKeys = [...store.keys()]
       .filter((k) => k.startsWith(prefix) && (!cursor || k > cursor))
@@ -339,7 +339,7 @@ export async function handleS3Request(
     };
   }
 
-  const uploadId = url.searchParams.get("uploadId");
+  const uploadId = url.searchParams.get("uploadId")?.trim() || null;
   const partNumberRaw = url.searchParams.get("partNumber");
 
   if (req.method === "PUT" && uploadId && partNumberRaw && key) {
@@ -347,7 +347,10 @@ export async function handleS3Request(
     if (!mpu || mpu.bucket !== bucket || mpu.key !== key) {
       return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
     }
-    const partNumber = Number.parseInt(partNumberRaw, 10);
+    const partNumber = Number(partNumberRaw.trim());
+    if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) {
+      return { service: "s3", response: s3XmlError("InvalidArgument", "Part number must be an integer between 1 and 10000.", url.pathname, 400) };
+    }
     const bytes = decodedBodyBytes;
     const etag = `"${md5Hex(bytes)}"`;
     mpu.parts.set(partNumber, { etag, body: bytes });
@@ -369,8 +372,16 @@ export async function handleS3Request(
     let orderedParts: Array<[number, { etag: string; body: Uint8Array }]>;
     if (requestedPartMatches.length > 0) {
       orderedParts = [];
+      let lastPartNum = 0;
       for (const m of requestedPartMatches) {
         const partNum = Number.parseInt(m[1]!, 10);
+        if (partNum <= lastPartNum) {
+          return {
+            service: "s3",
+            response: s3XmlError("InvalidPartOrder", "The list of parts was not in ascending order.", url.pathname, 400),
+          };
+        }
+        lastPartNum = partNum;
         const found = mpu.parts.get(partNum);
         if (!found) {
           return {
