@@ -78,13 +78,14 @@ const standingDate = (ms: number, tz = "America/New_York") => {
   }
   return fmt.format(new Date(ms));
 };
-const quoted = (summaries: readonly string[]) => summaries.map(s => `“${s}”`).join(", ");
+const oneLine = (summary: string) => summary.replace(/\s+/g, " ").trim();
+const quoted = (summaries: readonly string[]) => summaries.map(s => `“${oneLine(s)}”`).join(", ");
 const LINE_STATUS: Record<StandingStatus, string> = { active: "active", paused: "paused", waiting_on_you: "waiting on you", open: "open" };
 
 export const STANDING_COPY = {
   listHeader: (app: string, page: number, pages: number) => `What you're looking for in ${app} (${page}/${pages})`,
   listLine: (e: StandingEntry, endsSoon: boolean, tz?: string) =>
-    `${e.number}. ${e.summary} · ${LINE_STATUS[e.status]}${e.inProgress ? " · introduction in progress" : ""}${endsSoon && e.endsAt !== null ? ` · ends ${standingDate(e.endsAt, tz)}` : ""} · ${e.ref}`,
+    `${e.number}. ${oneLine(e.summary)} · ${LINE_STATUS[e.status]}${e.inProgress ? " · introduction in progress" : ""}${endsSoon && e.endsAt !== null ? ` · ends ${standingDate(e.endsAt, tz)}` : ""} · ${e.ref}`,
   listFooter: (first: number, nextPage: number | undefined) =>
     `Reply PAUSE ${first}, RESUME ${first} or CLOSE ${first}.${nextPage ? ` For more, say “list my intents ${nextPage}”.` : ""}`,
   listEmpty: (app: string) => `Nothing is active for you in ${app} right now. Tell me what you'd like to find.`,
