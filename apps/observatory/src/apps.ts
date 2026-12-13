@@ -88,7 +88,23 @@ export function slaHours(spec = process.env.OBSERVATORY_REVIEW_SLA_HOURS): Recor
  * view leaves them out of its summary; they show only in their own app's views, or after a typed
  * reason opens their panel (audited).
  */
-export const PRIVATE_APPS: ReadonlySet<string> = new Set(["slop"]);
+class ImmutablePrivateApps extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("PRIVATE_APPS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("PRIVATE_APPS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("PRIVATE_APPS is immutable");
+  }
+}
+
+export const PRIVATE_APPS: ReadonlySet<string> = new ImmutablePrivateApps(["slop"]);
 export const isPrivateApp = (app: string) => PRIVATE_APPS.has(app);
 
 /** The app's short banner name: "SLOP", "NTWRK". */
