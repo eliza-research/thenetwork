@@ -578,6 +578,11 @@ export function opposesRepeat(text: string): boolean {
 export function planAgainOf(body: string): "yes" | "no" | "unclear" {
   const t = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
   if (/\b(couldn'?t make it|didn'?t (go|make it)|nobody else|no one else|never showed|didn'?t show)\b/.test(t)) return "unclear";
+  // Plain skip-next and up-for-another answers carry no yes/no word for the scans below.
+  if (!/\b(?:don't|do not|never) skip me\b/.test(t)
+    && /\b(?:(?:i'll|i will|i'm going to|i have to) skip (?:the next|next|this) (?:one|time|round)|skip me (?:next time|for the next one))\b/.test(t)) return "no";
+  if (!asksForDifferentGroup(t)
+    && /\b(?:(?:i'm|i am|im) (?:so |totally )?up for another(?: one| round)?|let's do another(?: one| round)?)\b/.test(t)) return "yes";
   const afterCourtesy = t.replace(PLAN_REPEAT_COURTESY, "");
   if (opposesRepeat(t)) return "no";
   const s = afterCourtesy.replace(AGAIN_YES_IDIOM, " ");
