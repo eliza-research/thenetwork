@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { classifyInboundMessage } from "../src/inbound-classifier.ts";
-import { isBareNoRefusalText, isOutreachRefusalText } from "../src/policy.ts";
+import { classifyInboundMessage, isSoftDeclineText } from "../src/inbound-classifier.ts";
+import { isBareNoRefusalText, isGlobalOptOutText, isOutreachRefusalText } from "../src/policy.ts";
 
 // Inbound refusal / hard-stop phrases must read the same when a sender writes
 // them with Unicode look-alikes, leetspeak, zero-width characters, or spaced
@@ -76,5 +76,42 @@ describe("inbound refusal unicode fold", () => {
       text: "Sounds great, let's chat.\n> leave me alone\n> unsubscribe",
     });
     expect(quoted.isHardStop).toBe(false);
+  });
+
+  test("but-yes positives and spaceless questions are not refusals", () => {
+    // The leet variant rewrites "yes!" to "yesi" and the punctuation-stripped
+    // variant joins "but—yes" / "yes-please", so the positive override must
+    // veto across variants, not per variant. A "?" directly before a letter
+    // must survive folding so the question clause is still stripped.
+    const positives = [
+      "Not interested in Tuesday, but yes!",
+      "No thanks for Tuesday, but yes!",
+      "Not interested in coffee, but yes-please",
+      "Not interested in coffee, but—yes I'm in",
+      "Are you not interested in coffee?Yes, tell me more",
+    ];
+    for (const text of positives) {
+      expect(isOutreachRefusalText(text), text).toBe(false);
+      expect(isSoftDeclineText(text), text).toBe(false);
+      const classified = classifyInboundMessage({ channel: "sms", text });
+      expect(classified.kind, text).toBe("positive");
+    }
+  });
+
+  test("hard-stop keywords and email subjects survive look-alike spellings", () => {
+    for (const text of ["stоp", "s t o p", "quіt", "сancel"]) {
+      expect(isGlobalOptOutText(text), text).toBe(true);
+      const classified = classifyInboundMessage({ channel: "sms", text });
+      expect(classified.isHardStop, text).toBe(true);
+      expect(classified.kind, text).toBe("hard_stop");
+    }
+    for (const subject of ["unsubscrіbe", "lеave me alone", "stоp", "rеmove me"]) {
+      const classified = classifyInboundMessage({ channel: "email", subject, text: "please" });
+      expect(classified.isHardStop, subject).toBe(true);
+      expect(classified.kind, subject).toBe("hard_stop");
+    }
+    for (const text of ["stopping by on Tuesday", "end of day works for me"]) {
+      expect(isGlobalOptOutText(text), text).toBe(false);
+    }
   });
 });

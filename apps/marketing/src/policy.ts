@@ -1095,19 +1095,34 @@ const SHARED_BARE_NO_RE = /^(?:no|nope|nah)(?:[\s,.!-]+not\s+(?:now|right\s+now|
  */
 export function foldedRefusalVariants(text: string): string[] {
   const out = new Set<string>();
-  for (const variant of textVariants(text.replace(/\u2019/g, "'"))) {
+  // A "?" directly before a letter ("coffee?Yes") must survive folding:
+  // textVariants deletes in-word punctuation, which would erase the
+  // question boundary and turn the question clause into a refusal.
+  const spaced = text.replace(/\u2019/g, "'").replace(/\?(?=\p{L})/gu, "? ");
+  for (const variant of textVariants(spaced)) {
     out.add(variant);
     out.add(variant.replace(/\b(?:[a-z] )+[a-z]\b/g, (run) => run.replace(/ /g, "")));
   }
   return [...out];
 }
 
+/**
+ * The "but ... yes" positive override, checked across every folded
+ * variant: the leet variant rewrites "yes!" to "yesi" and the
+ * punctuation-stripped variant joins "but—yes" / "yes-please", so a
+ * per-variant veto lets those variants defeat the guard and flip a
+ * positive reply into a refusal.
+ */
+export function hasButYesOverride(variants: readonly string[]): boolean {
+  return variants.some((variant) => /\bbut\b[^.!?]*\byes\b/i.test(variant));
+}
+
 export function isOutreachRefusalText(text: string): boolean {
   if (!text.trim()) return false;
-  return foldedRefusalVariants(text).some(
-    (variant) =>
-      !/\bbut\b[^.!?]*\byes\b/i.test(variant) &&
-      SHARED_OUTREACH_REFUSAL_RE.test(variant.replace(/[^.!?]*\?/g, " ")),
+  const variants = foldedRefusalVariants(text);
+  if (hasButYesOverride(variants)) return false;
+  return variants.some((variant) =>
+    SHARED_OUTREACH_REFUSAL_RE.test(variant.replace(/[^.!?]*\?/g, " ")),
   );
 }
 
@@ -1119,11 +1134,16 @@ export function isBareNoRefusalText(text: string): boolean {
 export function isGlobalOptOutText(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
-  const key = keywordKey(trimmed);
-  if (GLOBAL_OPT_OUT_KEYS.has(key) || /^S+T+O+P+$/.test(key)) return true;
-  if (optOutPhrase(trimmed)) return true;
-  const parsed = parseOptOut(trimmed);
-  return parsed.match !== "none" && parsed.scope === "all";
+  // Folded variants too, so look-alike or spaced keywords ("stоp",
+  // "s t o p", "quіt") opt out the same as plain "stop".
+  for (const candidate of [trimmed, ...foldedRefusalVariants(trimmed)]) {
+    const key = keywordKey(candidate);
+    if (GLOBAL_OPT_OUT_KEYS.has(key) || /^S+T+O+P+$/.test(key)) return true;
+    if (optOutPhrase(candidate)) return true;
+    const parsed = parseOptOut(candidate);
+    if (parsed.match !== "none" && parsed.scope === "all") return true;
+  }
+  return false;
 }
 
 export const MAX_PLATFORM_REPORT_RISK = maxPlatformReportRisk;
