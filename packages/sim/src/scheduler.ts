@@ -13,6 +13,7 @@ export class EventQueue {
   private seq = 0;
   get size() { return this.heap.length; }
   push<T>(at: number, kind: string, data: T): ScheduledEvent<T> {
+    if (!Number.isFinite(at)) throw new RangeError("event time must be finite");
     const ev = { at, seq: this.seq++, kind, data };
     this.heap.push(ev);
     this.up(this.heap.length - 1);
@@ -73,6 +74,7 @@ export class Scheduler {
 
   /** Run events until the queue is empty or the next event is past `until`. */
   async runUntil(until: number): Promise<void> {
+    if (!Number.isFinite(until)) throw new RangeError("runUntil bound must be finite");
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
     const speed = this.opts.mode === "realtime" ? 1 : this.opts.speed ?? 1440;
     let waitedUntil = this.clock.now();
