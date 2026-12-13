@@ -11,7 +11,7 @@ test("a trailing equity clause is not a must-have skill", () => {
 });
 
 test("a trailing commission, bonus or premium-pay clause is not a must-have skill", () => {
-  for (const tail of ["commission structure", "uncapped commission", "performance bonuses", "quarterly bonuses", "annual bonus", "bonus potential", "overtime pay", "holiday pay"]) {
+  for (const tail of ["commission structure", "uncapped commission", "performance bonuses", "quarterly bonuses", "annual bonus", "bonus potential", "overtime pay", "holiday pay", "equity", "bonus", "commission"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
