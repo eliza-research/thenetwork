@@ -55,6 +55,7 @@ function normalizeLateArrivalWords(body: string): string {
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
     .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
       (_match, arrivingSorry: string | undefined, arriveSorry: string | undefined) => `${arrivingSorry ?? arriveSorry ?? ""}I'll be `)
+    .replace(/^(?:sorry[,!\s]+)?(?:(?:the|my)\s+)?(?:train|subway|bus|flight|plane)\s+is\s+running\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|late\b))/i, "I'll be ")
     .replace(/^late\s+by\s+/i, "running late by ");
 }
 
