@@ -58,7 +58,7 @@ export function normalizeReplyText(s: string): string {
     .replace(/\p{Cf}/gu, "")
     .toLowerCase()
     .normalize("NFD").replace(/\p{Mn}/gu, "").normalize("NFC") // "sí" → "si", "quizás" → "quizas"
-    .replace(/\b(can|won|don|didn|doesn|isn|wouldn|couldn|shouldn|aren|wasn|ain)t\b/g, "$1't") // "cant" → "can't"
+    .replace(/\b(can|won|don|didn|doesn|isn|wouldn|couldn|shouldn|aren|wasn|ain|mustn|needn|shan)t\b/g, "$1't") // "cant" → "can't"
     .replace(/\bim\b/g, "i'm")
     .replace(/([a-z])\1{2,}/g, "$1") // "yesss" → "yes", "nooo" → "no"
     .replace(/[…]/g, "...");
