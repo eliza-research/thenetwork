@@ -41,7 +41,7 @@ export function gatheringRsvpKey(reference: string, revision: string): Gathering
 }
 
 export function gatheringRsvpCommand(text: string): GatheringRsvpCommand | undefined {
-  const normalized = text.trim();
+  const normalized = text.trim().replace(/\s+/g, " ");
   const affirmative = RSVP.exec(normalized);
   if (affirmative) return { id: gatheringIdFromReference(affirmative[1]!), revision: Number(affirmative[2]), choice: affirmative[3] ? "grouping" : "attending" };
   const withdrawal = WITHDRAW.exec(normalized);
