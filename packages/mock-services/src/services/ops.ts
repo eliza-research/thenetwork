@@ -1,3 +1,4 @@
+import { ADULT_AGE } from "@thenetwork/core";
 import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
 import { jsonResponse, md5Hex, numField, sha256Hex, stableJsonStringify, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
@@ -5,6 +6,7 @@ import type { MockServiceName, RentAHumanBountyRecord } from "../state.ts";
 import {
   dispatchRentAHumanWebhook,
   ensureSeededRentAHumanBounties,
+  getRentAHumanTwinState,
   RENTAHUMAN_BUYER_FEE_RATE,
   syncRentAHumanBountyState,
 } from "./rentahuman.ts";
@@ -861,8 +863,31 @@ export async function handleOpsRequest(
       }
       let webhookEvent = "bounty.updated";
       if (toolName === "claim_bounty") {
+        const workerId = strField(args, "worker_id", "");
+        const applicant = workerId
+          ? getRentAHumanTwinState(ctx.state)
+              .bounties.get(targetId)
+              ?.applicants.find((a) => a.id === workerId || a.citizenId === workerId)
+          : undefined;
+        if (applicant && typeof applicant.statedAge === "number" && applicant.statedAge < ADULT_AGE) {
+          return {
+            service: "rentahuman",
+            response: jsonResponse(
+              {
+                jsonrpc: "2.0",
+                id: rpcId,
+                error: {
+                  code: -32003,
+                  message: `MINOR_WORKER_PROHIBITED: applicant ${workerId} is under 18 and cannot be hired for field work`,
+                },
+              },
+              200,
+              mcpHeaders,
+            ),
+          };
+        }
         bounty.status = "claimed";
-        bounty.workerId = strField(args, "worker_id", ctx.registry.nextId(ctx.state, "wrk"));
+        bounty.workerId = workerId || ctx.registry.nextId(ctx.state, "wrk");
         webhookEvent = "bounty.claimed";
       } else if (toolName === "submit_proof") {
         bounty.status = "proof_submitted";
