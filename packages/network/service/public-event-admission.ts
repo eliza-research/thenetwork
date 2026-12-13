@@ -65,8 +65,11 @@ export async function publicEventContactAdmission(tx: SQL, row: QueueRow, runtim
     banned: boolean; staff_held: boolean; report_held: boolean; minor_signal_at: Date | null;
     prefs: { categoriesOptIn?: unknown; formats?: unknown } | null;
   })[]>`
-    select a.age as matching_age, ${birthColumns(tx)}, a.banned, a.staff_held, a.report_held, a.minor_signal_at, m.prefs
+    select a.age as matching_age,
+      ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
+      ${birthColumns(tx)}, a.banned, a.staff_held, a.report_held, a.minor_signal_at, m.prefs
     from network.members m
+    left join platform.people p on p.id=m.person_id
     join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
     where m.app_id=${row.app} and m.id=any(${tx.array(participants, "TEXT")}) and m.account_status='active' and not m.opted_out`;
   const participantsEligible = members.length === participants.length && members.every(member => {

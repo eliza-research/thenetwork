@@ -175,9 +175,19 @@ describe.skipIf(!pgAvailable)("public event catalog ingest and outbound contact 
       coordinates: "40.7206,-73.9518",
       link: { url: "https://www.nycgovparks.org/events/2026/10/08/rooftop-jazz" },
     };
-    expect(await importPublicEvents(sql, clock, async () => Response.json([adultEventRow]))).toEqual({
+    const generalEventRow = {
+      guid: "4002",
+      title: "Morning Birdwalk",
+      categories: "Nature",
+      parknames: "Prospect Park",
+      starttime: "2026-10-09T09:00:00",
+      endtime: "2026-10-09T10:30:00",
+      coordinates: "40.6602,-73.9690",
+      link: { url: "https://www.nycgovparks.org/events/2026/10/09/morning-birdwalk" },
+    };
+    expect(await importPublicEvents(sql, clock, async () => Response.json([adultEventRow, generalEventRow]))).toEqual({
       published: true,
-      events: 1,
+      events: 2,
     });
     const [publishedEvent] = await scoped(tx => readPublicEvents(tx, clock.now(), "nyc", "nyc-parks:4001"));
     expect(publishedEvent).toBeDefined();
@@ -239,6 +249,73 @@ describe.skipIf(!pgAvailable)("public event catalog ingest and outbound contact 
       reason: "public_event_changed",
     });
     await sql`delete from platform.staff_safety_holds where person_id = ${personB}`;
+  });
+
+  test("publicEventContactAdmission refuses participants with birth readings when birth_date, signup age, and member or person age evidence are incomplete", async () => {
+    const clock = new SimClock(START + 11 * MINUTE);
+    const [publishedEvent] = await scoped(tx => readPublicEvents(tx, clock.now(), "nyc", "nyc-parks:4001"));
+    expect(publishedEvent).toBeDefined();
+
+    const [personBRow] = await sql<{ person_id: string }[]>`select person_id::text as person_id from network.members where app_id = ${app} and id = 'member-b'`;
+    const personB = personBRow!.person_id;
+    const row = makeQueueRow({ id: "msg-event-probe-age-missing", oppId: "opp-public-event-age-missing" });
+    const state = {
+      opps: [{
+        id: row.oppId!,
+        category: "hobby",
+        stage: "probing",
+        participants: ["member-a", "member-b"],
+        status: [["member-a", "probing"], ["member-b", "queued"]],
+        plan: { eventId: (publishedEvent as NetworkEvent).id },
+        publicEventRevision: publicEventRevision(publishedEvent as NetworkEvent),
+        review: { decision: "approve", approver: "staff", reviewer: "operator@example.test", decidedAt: clock.now() },
+      }],
+    } as unknown as NetworkState;
+    await sql`update network.network_state set state = ${state}::jsonb, saved_at = ${new Date(clock.now())} where id = ${runtimeId}`;
+    await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, type, status, opportunity_id, proactive, system, ts)
+      values (${app}, ${row.id}, 'member-a', 'outbound', 'imessage', ${row.text}, 'probe', 'queued', ${row.oppId!}, true, false, ${new Date(clock.now())})`;
+
+    await sql`update platform.people set lowest_age = 25, birth_date = null, birth_lower = 20010500, birth_upper = 20010501, birth_youngest = 20010501 where id = ${personB}`;
+    await sql`update network.members set age = null where app_id = ${app} and id = 'member-b'`;
+    expect(await scoped(tx => publicEventContactAdmission(tx, row, runtimeId, "nyc", clock.now()))).toEqual({
+      ok: false,
+      reason: "public_event_changed",
+    });
+
+    await sql`update platform.people set lowest_age = null where id = ${personB}`;
+    await sql`update network.members set age = 25 where app_id = ${app} and id = 'member-b'`;
+    expect(await scoped(tx => publicEventContactAdmission(tx, row, runtimeId, "nyc", clock.now()))).toEqual({
+      ok: false,
+      reason: "public_event_changed",
+    });
+
+    await sql`update platform.people set lowest_age = 25 where id = ${personB}`;
+    expect(await scoped(tx => publicEventContactAdmission(tx, row, runtimeId, "nyc", clock.now()))).toEqual({ ok: true });
+
+    await sql`update platform.people set lowest_age = null where id = ${personB}`;
+    await sql`update network.members set age = null where app_id = ${app} and id = 'member-b'`;
+    await sql`insert into platform.signup_eligibility (person_id, initial_minor_age, eligible_at)
+      values (${personB}, 17, ${new Date(clock.now() - HOUR)})`;
+    expect(await scoped(tx => publicEventContactAdmission(tx, row, runtimeId, "nyc", clock.now()))).toEqual({
+      ok: false,
+      reason: "public_event_changed",
+    });
+
+    const [generalEvent] = await scoped(tx => readPublicEvents(tx, clock.now(), "nyc", "nyc-parks:4002"));
+    expect(generalEvent).toBeDefined();
+    const generalState = {
+      opps: [{
+        ...state.opps[0]!,
+        plan: { eventId: (generalEvent as NetworkEvent).id },
+        publicEventRevision: publicEventRevision(generalEvent as NetworkEvent),
+      }],
+    } as unknown as NetworkState;
+    await sql`update network.network_state set state = ${generalState}::jsonb where id = ${runtimeId}`;
+    expect(await scoped(tx => publicEventContactAdmission(tx, row, runtimeId, "nyc", clock.now()))).toEqual({ ok: true });
+    await sql`delete from platform.signup_eligibility where person_id = ${personB}`;
+
+    await sql`update platform.people set lowest_age = null, birth_date = 20010501 where id = ${personB}`;
+    await sql`update network.members set age = null where app_id = ${app} and id = 'member-b'`;
   });
 
   test("publicEventContactAdmission refuses solo-survivor co-attendance rows and fails closed on non-array opps JSONB or invalid timestamps", async () => {
