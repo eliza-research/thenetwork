@@ -289,12 +289,21 @@ const NO_MATCH_GENERIC_TARGET = /^(?:anyone|anybody|everyone|everybody|someone|s
 
 const PITCH_SLAP_RX = /\b(?:book\s+(?:a\s+)?(?:\d{1,2}[- ]?min(?:ute)?\s+)?(?:demo|discovery\s+call|sales\s+call|intro\s+call)|hop\s+on\s+a\s+(?:quick\s+)?(?:demo|discovery\s+call|sales\s+call)|here'?s\s+my\s+(?:calendly|cal\.com|pitch\s+deck|sales\s+deck)|(?:looking|hunting)\s+for\s+(?:b2b\s+)?(?:leads|clients|customers|buyers)|sign\s+up\s+for\s+my\s+(?:course|cohort|mastermind|coaching|newsletter|agency)|buy\s+my\s+(?:course|product|program|book|service)|use\s+(?:my\s+)?(?:promo|discount|referral)\s+code|\d+%\s+off\s+for\s+(?:network\s+)?members|pitch(?:ing)?\s+my\s+(?:agency|services|saas|coaching|product)|selling\s+(?:my|our)\s+(?:b2b|saas|agency|coaching|services?))\b/i;
 
+const PITCH_NEGATION = /\b(?:not|never|cannot|[a-z]+n't|no(?:\s+longer)?)(?:\s+(?:(?:asking|telling)\s+you\s+to|going\s+to|trying\s+to|actually|currently|ever|really))?\s+$/i;
+
+function hasPitch(text: string, pattern: RegExp): boolean {
+  for (const cue of text.matchAll(new RegExp(pattern.source, "gi"))) {
+    if (!PITCH_NEGATION.test(text.slice(0, cue.index))) return true;
+  }
+  return false;
+}
+
 export function isPitchSlapMessage(body: string): boolean {
   const t = body.trim().replace(/[‘’ʼ`´]/g, "'");
   if (!t) return false;
   for (const s of sentencesOf(t)) {
     if (describesAnotherPerson(s.text)) continue;
-    if (PITCH_SLAP_RX.test(s.text) || RX.sales.test(s.text)) return true;
+    if (hasPitch(s.text, PITCH_SLAP_RX) || hasPitch(s.text, RX.sales)) return true;
   }
   return false;
 }
@@ -329,7 +338,7 @@ export function classify(body: string): Classified {
   const ownText = ownSalesSents.join(" ");
   const toldText = toldSalesSents.join(" ");
   const ownLink = RX.link.test(ownText);
-  const ownHasSales = ownSalesSents.some(s => RX.sales.test(s));
+  const ownHasSales = ownSalesSents.some(s => hasPitch(s, RX.sales));
   if (ownHasSales || (ownLink && SALES_LINK_CTA.test(ownText))) {
     abuse.push("sales_spam");
     risk += ownLink ? 3 : 2;
@@ -1054,7 +1063,7 @@ function thirdPersonHome(before: string): boolean {
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
-  ["strict_sober", /\b(?:strictly\s+sober|in\s+recovery|recovering\s+alcoholic|sober(?:\s+(?:only|lifestyle|living|for\s+\d+|since))?|alcohol[- ]?free|no\s+alcohol|zero\s+alcohol|can'?t\s+be\s+around\s+alcohol|avoid(?:ing)?\s+bars?|no\s+bars?(?:\s+please)?|don'?t\s+go\s+to\s+bars?|not\s+around\s+alcohol|12[- ]?step|in\s+aa)\b/i, true],
+  ["strict_sober", /\b(?:strictly\s+sober|in\s+recovery|recovering\s+alcoholic|sober(?![- ]curious\b)(?:\s+(?:only|lifestyle|living|for\s+\d+|since))?|alcohol[- ]?free|no\s+alcohol|zero\s+alcohol|can'?t\s+be\s+around\s+alcohol|avoid(?:ing)?\s+bars?|no\s+bars?(?:\s+please)?|don'?t\s+go\s+to\s+bars?|not\s+around\s+alcohol|12[- ]?step|in\s+aa)\b/i, true],
   ["non_drinker", /\b(?:non[- ]?drinker|teetotal(?:er)?|(?:i\s+)?(?:don'?t|do\s+not|never)\s+drink(?:\s+alcohol)?|doesn'?t\s+drink(?:\s+alcohol)?|no\s+drinking)\b/i, true],
   ["halal", /\b(?:halal(?:\s+(?:only|food|friendly|diet|spots?|places?))?|keep(?:s|ing)?\s+halal|eat(?:s|ing)?\s+halal)\b/i],
   ["kosher", /\b(?:(?:glatt\s+)?kosher(?:\s+(?:only|food|friendly|diet|spots?|places?))?|keep(?:s|ing)?\s+kosher|eat(?:s|ing)?\s+kosher)\b/i],
@@ -1066,6 +1075,10 @@ const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["smoke_free", /\b(?:smoke[- ]?free|non[- ]?smoker|no\s+smoking|no\s+smoke|avoid\s+smoke|allergic\s+to\s+smoke|no\s+smokers?|no\s+cigarettes?)\b/i, true],
   ["low_noise", /\b(?:low[- ]?noise|quiet\s+(?:only|places?|spots?|venues?)|somewhere\s+quiet|nothing\s+loud|no\s+loud(?:\s+(?:places?|bars?|venues?|music))?|hate\s+loud|can'?t\s+do\s+loud|sensory[- ]?friendly|noise[- ]?sensitive|hard\s+of\s+hearing|hearing\s+(?:aid|accessible)|overstimulated\s+by\s+noise)\b/i, true],
   ["daytime_only", /\b(?:daytime[- ]?only|only\s+daytime|no\s+after\s+dark|not\s+after\s+dark|before\s+dark|daylight\s+only|only\s+during\s+the\s+day|only\s+in\s+the\s+daytime|(?:don'?t|do\s+not|doesn'?t)\s+go\s+out\s+at\s+night|no\s+(?:late\s+)?nights?|mornings?\s+and\s+afternoons?\s+only)\b/i, true],
+  ["women_only", /\bwomen[- ]only\b/i],
+  ["all_ages", /\ball[- ]ages[- ]only\b/i],
+  ["low_walking", /\b(?:low[- ]walking|minimal walking|can'?t walk far|cannot walk far|no (?:long )?walks?|short walks? only)\b/i],
+  ["alcohol_optional", /\b(?:sober[- ]curious|mocktail[- ]friendly)\b/i],
 ];
 
 const SEVERE_ALLERGEN_RX = RED_LINE_RULES.find(([tag]) => tag === "severe_allergen")![1];
@@ -1391,15 +1404,18 @@ export function extractProfile(body: string, city?: CityId): Profile {
   // A negated like is not an interest ("not into running"): drop interests named only after a negation.
   const where = areaOf(body, city);
   const targetCity = where.area ? undefined : extractTargetCity(body);
+  const workForMe = new Set([...t.matchAll(/(?:^|[.,!;])\s*(weekends|groups|evenings) work(?: (?:best|well))?(?: for me)?(?=\s*(?:$|[.,!;]))/g)]
+    .map(match => match[1]));
   return {
     interests: [...interests], skills: [...skills], desireIds: ALL_DESIRES.map(d => d.id).filter(id => desires.has(id)),
     redLines: extractRedLineTags(body),
     ...(where.area ? { area: where.area } : {}), ...(where.unknown ? { areaUnknown: true } : {}),
     ...(targetCity ? { targetCity } : {}),
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
-    eveningsOpen: /evenings are (pretty )?open|free most evenings|evenings (are )?free|evenings work/i.test(body) ? true : /evenings are tight|evenings are busy|no evenings/i.test(body) ? false : undefined,
-    groups: /small groups|groups are (good|great|better|my thing)|prefer groups/i.test(body) ? true : undefined,
-    weekends: /weekends work best|weekends are best|prefer weekends/i.test(body) ? true : undefined,
+    eveningsOpen: /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
+      : workForMe.has("evenings") || /evenings are (pretty )?open|free most evenings|evenings (are )?free/.test(t) ? true : undefined,
+    groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true : undefined,
+    weekends: workForMe.has("weekends") || /weekends are best|prefer weekends/.test(t) ? true : undefined,
   };
 }
 
@@ -1503,8 +1519,8 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
     ...(venue.venueSentiment ? { venueSentiment: venue.venueSentiment } : {}),
   };
 }
-const POSITIVE_FEEDBACK = /\b(?:great|clicked|loved|amazing|nice|easy to talk|had a blast|super fun|so fun|super chill|went well|went great|really enjoyed|good vibes|vibes? were (?:great|good|immaculate)|lowkey great|slapped|10\/10|was (?:good|fun)|had fun|had a good time|enjoyed)\b|\b(?:it was|that was)\s+fire\b/;
-const NEGATIVE_FEEDBACK = /\b((was|is|it's|that's)?\s*(not|n't|wasn't|isn't)\s+(that |very |really |so |too |super )?(great|good|fun|nice|amazing)|not much in common|nothing in common|didn't (really |quite )?(click|connect|enjoy|vibe)|didn't have much|not (really )?for me|not my (thing|type)|no chemistry|zero chemistry)/;
+const POSITIVE_FEEDBACK = /\b(?:great|clicked|loved|amazing|nice|easy to talk|had a blast|(?:super|so|really|very|lots of|a lot of) fun|super chill|went well|went great|really enjoyed|good vibes|vibes? were (?:great|good|immaculate)|lowkey great|slapped|10\/10|was (?:good|fun)|had fun|had a good time|enjoyed)\b|\b(?:it was|that was)\s+fire\b/;
+const NEGATIVE_FEEDBACK = /\b((was|is|it's|that's)?\s*(not|n't|wasn't|isn't)\s+(that |very |really |so |too |super )?(great|good|fun|nice|amazing)|(?:not|wasn't|isn't|didn't have|did not have) (?:lots of|a lot of) fun|not much in common|nothing in common|didn't (really |quite )?(click|connect|enjoy|vibe)|didn't have much|not (really )?for me|not my (thing|type)|no chemistry|zero chemistry)/;
 const BARE_NEGATIVE_FEEDBACK = /\b(?:awkward|terrible|rude|creepy|bummer|uncomfortable|cringe|(?:weird|bad|off) vibes?|felt off|kind of boring|kinda mid|pretty mid|was mid)/g;
 function negativeFeedback(t: string): boolean {
   if (NEGATIVE_FEEDBACK.test(t)) return true;
