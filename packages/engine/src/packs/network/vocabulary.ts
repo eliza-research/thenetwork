@@ -423,6 +423,22 @@ export const EXTENDED_DESIRES: readonly DesireDef[] = [
 
 export const ALL_DESIRES: readonly DesireDef[] = [...DESIRES, ...EXTENDED_DESIRES];
 export const allDesireById = new Map(ALL_DESIRES.map(d => [d.id, d]));
+for (const interest of ALL_INTERESTS) Object.freeze(interest);
+Object.freeze(INTERESTS);
+Object.freeze(EXTENDED_INTERESTS);
+Object.freeze(ALL_INTERESTS);
+for (const skill of ALL_SKILLS) Object.freeze(skill);
+Object.freeze(SKILLS);
+Object.freeze(EXTENDED_SKILLS);
+Object.freeze(ALL_SKILLS);
+for (const desire of ALL_DESIRES) {
+  Object.freeze(desire.needsSkills);
+  Object.freeze(desire.needsInterests);
+  Object.freeze(desire);
+}
+Object.freeze(DESIRES);
+Object.freeze(EXTENDED_DESIRES);
+Object.freeze(ALL_DESIRES);
 
 export const NEIGHBORHOODS: Record<City, string[]> = {
   sf: ["Mission", "Dolores Park", "SoMa", "Hayes Valley", "Noe Valley", "Sunset", "Richmond", "North Beach", "Castro", "Potrero Hill", "Bernal Heights", "Marina"],
