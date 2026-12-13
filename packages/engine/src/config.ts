@@ -8,11 +8,11 @@ import type { Effort, ItemKind } from "./types.ts";
 
 export const ENGINE_VERSION = "engine-v1.2.0";
 
-export const GENERATOR_NAMES = [
+export const GENERATOR_NAMES = Object.freeze([
   "intent_to_capability", "complementary_intents", "shared_intent_pooling", "event_anchor",
   "warm_path", "help_request", "group_composer", "second_encounter", "newcomer_welcome",
   "network_growth", "expansion",
-] as const;
+] as const);
 export type GeneratorName = typeof GENERATOR_NAMES[number];
 
 export interface Weights {
@@ -424,12 +424,12 @@ function merge<T>(base: T, over: any): T {
   return out;
 }
 
-export const POST_SELECTION_JUDGE_DEFAULTS = {
+export const POST_SELECTION_JUDGE_DEFAULTS = Object.freeze({
   enabled: true,
   minConfidence: 0.35,
   maxConfidence: 0.72,
   backups: 1,
-} as const;
+} as const);
 
 export function withPostSelectionJudge(
   base: EngineConfigInput = {},
