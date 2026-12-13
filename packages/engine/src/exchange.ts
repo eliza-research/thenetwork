@@ -279,6 +279,9 @@ export function exchangeStanding(w: World, entity: MatchEntity): EntityStanding 
 }
 
 export function exchangePriceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
+  for (const price of [offer.priceCents, seek.priceCents]) {
+    if (price !== null && (!Number.isFinite(price) || price < 0)) return false;
+  }
   if (offer.mode === "free" || seek.mode === "free") return (offer.priceCents ?? 0) === 0;
   if (offer.mode === "swap" && seek.mode === "swap") return true;
   if (offer.priceCents === null || seek.priceCents === null) return true;
