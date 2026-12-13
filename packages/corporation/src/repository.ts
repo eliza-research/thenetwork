@@ -994,6 +994,7 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
     },
 
     async restore(snap) {
+      assertCheck(snap.version === 1, `unsupported snapshot version ${String(snap.version)}`);
       for (const r of snap.treasuryLedger) await repo.insertTreasuryLedger(r);
       for (const r of snap.ownershipUnits) await repo.upsertOwnershipUnit(r);
       for (const r of snap.memberAssemblyVotes) await repo.insertAssemblyVote(r);
