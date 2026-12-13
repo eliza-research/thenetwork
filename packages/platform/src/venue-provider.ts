@@ -363,7 +363,7 @@ function mapGoogleTypes(types: string[] = []): {
 
 export function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }> }): VenueHoursSlot[] {
   const periods = opening?.periods;
-  if (!periods || periods.length === 0) return [];
+  if (!Array.isArray(periods) || periods.length === 0) return [];
   const validPoint = (p: { day: number; hour: number; minute: number } | undefined): p is { day: number; hour: number; minute: number } =>
     !!p && Number.isInteger(p.day) && p.day >= 0 && p.day <= 6
     && Number.isInteger(p.hour) && p.hour >= 0 && p.hour <= 23
@@ -373,16 +373,16 @@ export function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: num
   if (
     periods.length === 1 &&
     validPoint(periods[0]?.open) &&
-    !periods[0].close &&
-    periods[0].open.day === 0 &&
-    periods[0].open.hour === 0 &&
-    periods[0].open.minute === 0
+    !periods[0]?.close &&
+    periods[0]?.open?.day === 0 &&
+    periods[0]?.open?.hour === 0 &&
+    periods[0]?.open?.minute === 0
   ) {
     return [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 0, closeMin: 1440 }));
   }
   const out: VenueHoursSlot[] = [];
   for (const p of periods) {
-    if (!validPoint(p.open) || (p.close && !validPoint(p.close))) continue;
+    if (!validPoint(p?.open) || (p?.close && !validPoint(p.close))) continue;
     const weekday = (p.open.day + 6) % 7;
     const openMin = p.open.hour * 60 + p.open.minute;
     let closeMin = p.close ? p.close.hour * 60 + p.close.minute : 24 * 60;
