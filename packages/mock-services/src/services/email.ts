@@ -1,5 +1,5 @@
 import { CORS_HEADERS } from "../../../../tools/vibestack/vibestack/emulate/server.ts";
-import { jsonResponse, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { jsonResponse, parseJsonBody, sha256Hex, stableJsonStringify, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { EmailDomainState, EmailMessageRecord, MockSessionState } from "../state.ts";
 import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
@@ -556,7 +556,7 @@ export async function handleEmailRequest(
   }
 
   const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
-  const bodyHash = sha256Hex(JSON.stringify(body));
+  const bodyHash = sha256Hex(stableJsonStringify(body));
 
   const idempotencyScope = `${provider}:${subPath}:${idempotencyKey ?? ""}`;
   if (idempotencyKey) {
@@ -595,7 +595,7 @@ export async function handleEmailRequest(
 
   if (provider === "resend" && subPath === "/emails") {
     from = strField(body, "from", "ops@ntwrk.party");
-    to = Array.isArray(body.to) ? body.to.map(String) : typeof body.to === "string" ? [body.to] : [];
+    to = Array.isArray(body.to) ? body.to.filter((r): r is string => typeof r === "string") : typeof body.to === "string" ? [body.to] : [];
     subject = strField(body, "subject");
     text = strField(body, "text");
     html = strField(body, "html") || undefined;
@@ -642,7 +642,7 @@ export async function handleEmailRequest(
       inReplyTo = parent?.inReplyTo ?? parentId;
       const toRaw = body.to;
       to = Array.isArray(toRaw)
-        ? toRaw.map(String)
+        ? toRaw.filter((r): r is string => typeof r === "string")
         : typeof toRaw === "string"
           ? [toRaw]
           : parent
@@ -651,7 +651,7 @@ export async function handleEmailRequest(
       subject = strField(body, "subject") || (parent ? `Re: ${parent.subject}` : "Re:");
     } else {
       const toRaw = body.to;
-      to = Array.isArray(toRaw) ? toRaw.map(String) : typeof toRaw === "string" ? [toRaw] : [];
+      to = Array.isArray(toRaw) ? toRaw.filter((r): r is string => typeof r === "string") : typeof toRaw === "string" ? [toRaw] : [];
       subject = strField(body, "subject");
     }
     text = strField(body, "text");
@@ -659,7 +659,7 @@ export async function handleEmailRequest(
   } else if (provider === "smtp" && (subPath === "/send" || subPath === "/")) {
     from = strField(body, "from", "ops@ntwrk.party");
     const toRaw = body.to;
-    to = Array.isArray(toRaw) ? toRaw.map(String) : typeof toRaw === "string" ? [toRaw] : [];
+    to = Array.isArray(toRaw) ? toRaw.filter((r): r is string => typeof r === "string") : typeof toRaw === "string" ? [toRaw] : [];
     subject = strField(body, "subject");
     text = strField(body, "text");
     html = strField(body, "html") || undefined;
