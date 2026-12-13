@@ -5,7 +5,7 @@ let server: Awaited<ReturnType<typeof startMockServices>>;
 
 beforeEach(async () => {
   server = await startMockServices({
-    seed: "rentahuman-claim-minor",
+    seed: 20261213,
     startMs: Date.UTC(2026, 0, 1, 12, 0, 0),
   });
 });
