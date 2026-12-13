@@ -66,7 +66,7 @@ export function idsSalted<C extends { snapshot: { members: readonly { id: string
     name: m.name,
     propose(ctx) {
       const to = new Map<string, string>(), back = new Map<string, string>();
-      for (const { id } of ctx.snapshot.members) {
+      for (const id of new Set(ctx.snapshot.members.map(m => m.id))) {
         let alias = `m${mix("alias", salt, id).toString(36)}`;
         while (back.has(alias)) alias += "x";
         to.set(id, alias); back.set(alias, id);
