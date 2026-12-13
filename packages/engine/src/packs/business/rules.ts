@@ -269,6 +269,11 @@ export const PEON_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
   } },
 ];
 export const PEON_CANDIDATE_POST_RULES: readonly CandidateRule[] = [];
+for (const rule of [...PEON_MEMBER_RULES, ...PEON_PAIR_RULES, ...PEON_CANDIDATE_PRE_RULES]) Object.freeze(rule);
+Object.freeze(PEON_MEMBER_RULES);
+Object.freeze(PEON_PAIR_RULES);
+Object.freeze(PEON_CANDIDATE_PRE_RULES);
+Object.freeze(PEON_CANDIDATE_POST_RULES);
 
 /** Post-judge gate, pack part (the core gate already checked minors, holds and blocks). */
 export function peonHardGate(w: World, c: { participants: MemberId[]; lane?: string; via?: MemberId }): string | null {
