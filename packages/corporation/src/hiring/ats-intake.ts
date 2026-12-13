@@ -65,10 +65,31 @@ export function validateSanctionedAtsBoard(
   return { ok: true, system: normSys as SanctionedAtsSystem, slug: normSlug };
 }
 
+const NEGATED_WORK_MODE_RE =
+  /\b(?:(?:not|no|never)(?:\s+longer)?\s+(?:a\s+|an\s+|fully\s+|100%\s+)?|non[- ])(?:remote|hybrid)(?:\s*(?:\/|or|nor)\s*(?:remote|hybrid))*\b|\b(?:remote|hybrid)(?:\s+(?:work|role|roles|position|positions|option|options))?\s+(?:(?:is|are)\s+(?:not|no\s+longer)|(?:isn['’]t|aren['’]t))\s+(?:available|possible|offered|allowed|supported|an\s+option)\b|\b(?:don['’]t|do\s+not|doesn['’]t|does\s+not|cannot|can['’]t)\s+(?:offer|support|allow|provide)\s+(?:fully\s+)?(?:remote|hybrid)(?:\s*(?:\/|or|nor)\s*(?:remote|hybrid))*\b|\b(?:remote|hybrid)\s*:\s*(?:no|false|none|n\/a)\b/gi;
+
 function inferWorkMode(tags: readonly string[], summary: string): "onsite" | "hybrid" | "remote" {
-  const text = `${tags.join(" ")} ${summary}`.toLowerCase();
-  if (text.includes("work_mode:remote") || /\bremote\b/.test(text)) return "remote";
-  if (text.includes("work_mode:hybrid") || /\bhybrid\b/.test(text)) return "hybrid";
+  const lowerSummary = summary.toLowerCase();
+  const cleanSummary = lowerSummary.replace(NEGATED_WORK_MODE_RE, " ");
+  const summaryHasRemote = /\bremote\b/.test(cleanSummary);
+  const summaryHasHybrid = /\bhybrid\b/.test(cleanSummary);
+  const remoteRefused = /\bremote\b/.test(lowerSummary) && !summaryHasRemote;
+  const hybridRefused = /\bhybrid\b/.test(lowerSummary) && !summaryHasHybrid;
+
+  const normalizedTags = new Set(tags.map((t) => t.trim().toLowerCase()));
+  const tagHasRemote =
+    (normalizedTags.has("work_mode:remote") || normalizedTags.has("work_mode:remote_only")) && !remoteRefused;
+  const tagHasHybrid = normalizedTags.has("work_mode:hybrid") && !hybridRefused;
+  const tagHasOnsite =
+    normalizedTags.has("work_mode:onsite") ||
+    normalizedTags.has("work_mode:in_person") ||
+    normalizedTags.has("work_mode:in_person_only");
+
+  if (tagHasOnsite && !tagHasRemote && !tagHasHybrid) return "onsite";
+  if (tagHasHybrid && !tagHasRemote) return "hybrid";
+  if (tagHasRemote) return "remote";
+  if (summaryHasRemote) return "remote";
+  if (summaryHasHybrid) return "hybrid";
   return "onsite";
 }
 
