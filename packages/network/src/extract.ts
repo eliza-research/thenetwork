@@ -72,15 +72,20 @@ function knownAreas(): Set<string> {
 
 export function knownAreaTerms(): string[] {
   const out = new Set<string>(["manhattan", "brooklyn", "queens", "bronx", "staten island"]);
+  const abbreviations = new Set<string>();
   for (const n of allNeighborhoods()) out.add(n.name.toLowerCase());
   for (const spec of listCities()) {
     out.add(spec.name.toLowerCase());
+    for (const term of [spec.id, spec.shortName.toLowerCase(), ...spec.aliases.map(a => a.trim().toLowerCase())]) {
+      out.add(term);
+      if (term.length < 3) abbreviations.add(term);
+    }
     for (const n of spec.neighborhoods) {
       out.add(n.name.toLowerCase());
       for (const a of n.aliases) out.add(a.trim().toLowerCase());
     }
   }
-  return [...out].filter(a => a.length >= 3).sort((a, b) => b.length - a.length);
+  return [...out].filter(a => a.length >= 3 || abbreviations.has(a)).sort((a, b) => b.length - a.length);
 }
 
 function foldAreaKey(value: string): string {

@@ -163,12 +163,13 @@ function payRange(text: string): [number, number] | undefined {
   return undefined;
 }
 
+const CITY_ABBREVIATIONS = new Set(Object.values(CITIES).flatMap(c => [c.id, c.shortName.toLowerCase()]));
 const CORE_AREAS = Object.values(CITIES).flatMap(c => [
-  c.name.toLowerCase(),
+  c.name.toLowerCase(), c.id, c.shortName.toLowerCase(), ...c.aliases.map(a => a.toLowerCase()),
   ...c.neighborhoods.flatMap(n => [n.name.toLowerCase(), ...n.aliases.map(a => a.toLowerCase())]),
 ]);
 const AREAS = [...new Set([...BOROUGHS, ...NEIGHBORHOODS.map(n => n.name.toLowerCase()), ...CORE_AREAS])]
-  .filter(a => a.length >= 3)
+  .filter(a => a.length >= 3 || CITY_ABBREVIATIONS.has(a))
   .sort((a, b) => b.length - a.length);
 const AREA_IDS = new Set(AREAS.map(slug));
 const AREA_TEXT = new RegExp(`\\b(?:${AREAS.map(area => area.split(/[^a-z0-9']+/).filter(Boolean).join("[\\s_-]+")).join("|")})\\b`, "gi");
