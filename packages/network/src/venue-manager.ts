@@ -458,10 +458,11 @@ export class VenueManager {
     name: string,
     neighborhood: string,
   ): VenueRecord {
-    const cleanName = name.trim();
-    const slug = slugify(cleanName);
+    const cleanName = name.trim() || "Unnamed venue";
+    const rawSlug = slugify(cleanName);
+    const slug = rawSlug || "venue";
     for (const v of this.catalog.values()) {
-      if (v.city === city && slugify(v.name) === slug) {
+      if (rawSlug && v.city === city && slugify(v.name) === rawSlug) {
         return cloneVenue(v);
       }
     }
