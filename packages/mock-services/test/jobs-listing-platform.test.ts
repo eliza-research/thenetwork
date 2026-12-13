@@ -24,19 +24,19 @@ async function post(path: string, body: unknown): Promise<number> {
 
 describe("jobs listing platform", () => {
   it("refuses TaskRabbit tasks for missing or wrong-platform listings", async () => {
-    const taskers = (await (await fetch(`${base}/jobs/taskrabbit/taskers?city=nyc`)).json()).taskers as Array<{ id: string }>;
-    const pros = (await (await fetch(`${base}/jobs/thumbtack/pros?city=nyc`)).json()).pros as Array<{ id: string }>;
+    const taskers = (await (await fetch(`${base}/exchange/taskrabbit/v1/taskers?city=nyc`)).json()).taskers as Array<{ id: string }>;
+    const pros = (await (await fetch(`${base}/exchange/thumbtack/v1/pros?city=nyc`)).json()).pros as Array<{ id: string }>;
     expect(taskers.length).toBeGreaterThan(0);
     expect(pros.length).toBeGreaterThan(0);
-    expect(await post("/jobs/taskrabbit/tasks", { taskerId: "missing-tasker" })).toBe(404);
-    expect(await post("/jobs/taskrabbit/tasks", { taskerId: pros[0]!.id })).toBe(404);
-    expect(await post("/jobs/taskrabbit/tasks", { taskerId: taskers[0]!.id })).toBe(201);
+    expect(await post("/exchange/taskrabbit/v1/tasks", { taskerId: "missing-tasker" })).toBe(404);
+    expect(await post("/exchange/taskrabbit/v1/tasks", { taskerId: pros[0]!.id })).toBe(404);
+    expect(await post("/exchange/taskrabbit/v1/tasks", { taskerId: taskers[0]!.id })).toBe(201);
   });
   it("refuses Thumbtack quotes for missing or wrong-platform listings", async () => {
-    const taskers = (await (await fetch(`${base}/jobs/taskrabbit/taskers?city=nyc`)).json()).taskers as Array<{ id: string }>;
-    const pros = (await (await fetch(`${base}/jobs/thumbtack/pros?city=nyc`)).json()).pros as Array<{ id: string }>;
-    expect(await post("/jobs/thumbtack/quotes", { proId: "missing-pro" })).toBe(404);
-    expect(await post("/jobs/thumbtack/quotes", { proId: taskers[0]!.id })).toBe(404);
-    expect(await post("/jobs/thumbtack/quotes", { proId: pros[0]!.id })).toBe(201);
+    const taskers = (await (await fetch(`${base}/exchange/taskrabbit/v1/taskers?city=nyc`)).json()).taskers as Array<{ id: string }>;
+    const pros = (await (await fetch(`${base}/exchange/thumbtack/v1/pros?city=nyc`)).json()).pros as Array<{ id: string }>;
+    expect(await post("/exchange/thumbtack/v1/quotes", { proId: "missing-pro" })).toBe(404);
+    expect(await post("/exchange/thumbtack/v1/quotes", { proId: taskers[0]!.id })).toBe(404);
+    expect(await post("/exchange/thumbtack/v1/quotes", { proId: pros[0]!.id })).toBe(201);
   });
 });
