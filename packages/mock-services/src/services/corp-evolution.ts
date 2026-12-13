@@ -696,9 +696,25 @@ export async function handleCorpEvolutionRequest(
         responseSummary: { code: "KEY_ALREADY_EXISTS", keyId },
       };
     }
+    const memberId = strField(body, "memberId").trim() || "adult_member";
+    const memberKeys = [...st.flywheelKeys.values()].filter((k) => k.memberId.trim() === memberId);
+    if (memberKeys.some((k) => k.status === "shredded")) {
+      const reason = `Flywheel member '${memberId}' was crypto-shredded and cannot register a new key.`;
+      st.blockedAttempts.push({ code: "KEY_CRYPTO_SHREDDED", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "KEY_CRYPTO_SHREDDED", memberId, error: reason };
+      idem.save(410, errBody);
+      return { service: "corp_evolution", response: jsonResponse(errBody, 410) };
+    }
+    if (memberKeys.length > 0) {
+      const reason = `Flywheel member '${memberId}' already has a registered key.`;
+      st.blockedAttempts.push({ code: "MEMBER_KEY_EXISTS", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "MEMBER_KEY_EXISTS", memberId, error: reason };
+      idem.save(409, errBody);
+      return { service: "corp_evolution", response: jsonResponse(errBody, 409) };
+    }
     const key: CorpFlywheelKeyRecord = {
       keyId,
-      memberId: strField(body, "memberId", "adult_member"),
+      memberId,
       status: "active",
       createdAtMs: nowMs,
     };
