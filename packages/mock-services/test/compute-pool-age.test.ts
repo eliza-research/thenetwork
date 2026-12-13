@@ -60,6 +60,12 @@ describe("corp compute pool contributor age gate", () => {
     expect(res.json.code).toBe("INVALID_CONTRIBUTOR_AGE");
   });
 
+  it("rejects an above-maximum age sent as a string", async () => {
+    const res = await submitBatch({ ...base, contributorAge: "121" });
+    expect(res.status).toBe(403);
+    expect(res.json.code).toBe("INVALID_CONTRIBUTOR_AGE");
+  });
+
   it("accepts the oldest matchable age", async () => {
     const res = await submitBatch({ ...base, contributorAge: 120 });
     expect(res.status).toBe(201);
