@@ -65,9 +65,9 @@ function zonedInstant(text: string): number | undefined {
 function parseDetails(fields: string[]): HomeHelpDetails | undefined {
   if (fields.length !== 6) return;
   const [taskText, areaText, startText, endText, minutesText, alternativeText] = fields;
-  const task = TASKS.get(taskText!.toLowerCase()), area = AREAS.get(areaText!.toLowerCase());
+  const task = TASKS.get(taskText!.toLowerCase().replace(/-/g, " ")), area = AREAS.get(areaText!.toLowerCase());
   const startsAt = zonedInstant(startText!), endsAt = zonedInstant(endText!);
-  const effortMinutes = positiveInteger(minutesText!), alternative = ALTERNATIVES.get(alternativeText!.toLowerCase());
+  const effortMinutes = positiveInteger(minutesText!), alternative = ALTERNATIVES.get(alternativeText!.toLowerCase().replace(/-/g, " "));
   if (task && area && startsAt !== undefined && endsAt !== undefined && effortMinutes !== undefined && alternative) {
     return { task, area, startsAt, endsAt, effortMinutes, alternative };
   }
