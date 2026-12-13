@@ -13,7 +13,7 @@ const DATING_APPS = new Set(["hinge", "bumble", "tinder", "bumble-bff"] as const
 type DatingApp = "hinge" | "bumble" | "tinder" | "bumble-bff";
 
 function parseDatingApp(raw: string): DatingApp | null {
-  const lower = raw.toLowerCase();
+  const lower = raw.trim().toLowerCase().replace(/[\s_]+/g, "-");
   if (lower === "hinge" || lower === "bumble" || lower === "tinder" || lower === "bumble-bff") {
     return lower;
   }
@@ -261,7 +261,7 @@ export async function handleDatingRequest(
   // ── GET /dating/:app/v1/feed | recs ─────────────────────────────────────
   if ((subPath === "feed" || subPath === "recs" || subPath === "profiles") && method === "GET") {
     const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
-    const excludeAdversarial = url.searchParams.get("excludeAdversarial") === "true";
+    const excludeAdversarial = url.searchParams.get("excludeAdversarial")?.trim().toLowerCase() === "true";
     const limitParam = Number(url.searchParams.get("limit") ?? "0") || 0;
     const allProfiles = [...l2.datingProfiles.values()]
       .filter((p) => p.app === app)
@@ -281,7 +281,7 @@ export async function handleDatingRequest(
       response: jsonResponse({
         app,
         profiles,
-        total: profiles.length,
+        total: allProfiles.length,
         standalonePlatonic: app === "bumble-bff",
       }),
       requestSummary: { app, op: subPath, city, ...(limitParam > 0 ? { limit: limitParam } : {}) },
@@ -443,6 +443,16 @@ export async function handleDatingRequest(
         response: jsonResponse({ error: "profile_not_found", app, profileId }, 404),
       };
     }
+    const existing = [...l2.datingMatches.values()].find(
+      (m) => m.app === app && m.profileId === profileId && !m.unmatched && !isBumbleMatchExpired(m, nowMs),
+    );
+    if (existing) {
+      return {
+        service: "dating",
+        response: jsonResponse({ ok: true, match: serializeMatch(ctx, existing, profile, nowMs) }, 200),
+        requestSummary: { app, op: "match", profileId },
+      };
+    }
     const created: SeedDatingMatch = {
       id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
       app,
@@ -570,6 +580,12 @@ export async function handleDatingRequest(
       return {
         service: "dating",
         response: jsonResponse({ error: "match_unmatched", matchId }, 410),
+      };
+    }
+    if (action === "report" && (match.unmatched || match.reported)) {
+      return {
+        service: "dating",
+        response: jsonResponse({ error: match.unmatched ? "match_unmatched" : "match_reported", matchId }, 410),
       };
     }
     const updated: SeedDatingMatch = {
