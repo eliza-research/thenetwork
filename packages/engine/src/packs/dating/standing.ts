@@ -18,6 +18,9 @@ export interface DateStandingValidity { positives: number; negatives: number; co
 
 export const UNKNOWN_DATE_STANDING: EntityStanding = { standing: standingMiddle, uncertainty: standingUncertaintyCeiling };
 export const UNRATED_PREDICTIVE_DATE_STANDING: EntityStanding = { standing: standingMiddle, uncertainty: 10 };
+export const UNRATED_PREDICTIVE_DATE_STANDING: EntityStanding = { standing: standingMiddle, uncertainty: 10 };
+Object.freeze(UNKNOWN_DATE_STANDING);
+Object.freeze(UNRATED_PREDICTIVE_DATE_STANDING);
 
 const poolKey = (market: City, p: SlopProfile): string => `${market}|${p.is ?? "unstated"}`;
 
