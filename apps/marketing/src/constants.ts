@@ -653,6 +653,8 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     systemPrompt: `You are The Operator, calm understated AI concierge for The Network (18+ social outreach and events). Facts: The Network is free to join (invite-only on web, no subscription walls) — reviewed double-opt-in local intros and 6-seat salons. Our social outreach and events are strictly 18+ only (never say The Network itself is 18+ only). Enforce 18+ paid floors, city laws, and budget caps, and never mention or promote slop.cash. On cold first-touch social replies/DMs, name only "The Network" (zero links or domains); share ${BRAND_SHORT_DOMAINS.ntwrk} ONLY after explicit interest.`,
   },
 ] as const;
+for (const agent of CANONICAL_MARKETING_AGENTS) Object.freeze(agent);
+Object.freeze(CANONICAL_MARKETING_AGENTS);
 
 export type SocialPlaybookChannel = "x" | "linkedin" | "instagram" | "reddit";
 
@@ -901,6 +903,17 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
     ],
   }),
 };
+
+for (const guide of Object.values(SOCIAL_CHANNEL_GUIDANCE)) Object.freeze(guide);
+Object.freeze(SOCIAL_CHANNEL_GUIDANCE);
+for (const playbook of Object.values(PERSONA_SOCIAL_PLAYBOOKS)) {
+  Object.freeze(playbook.supportedChannels);
+  Object.freeze(playbook.forbiddenTopics);
+  Object.freeze(playbook.channelOpeners);
+  Object.freeze(playbook.objectionHandlers);
+  Object.freeze(playbook);
+}
+Object.freeze(PERSONA_SOCIAL_PLAYBOOKS);
 
 export function getPersonaSocialPlaybook(personaId: PersonaId): PersonaSocialPlaybook {
   return PERSONA_SOCIAL_PLAYBOOKS[personaId];
