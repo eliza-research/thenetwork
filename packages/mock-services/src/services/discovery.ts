@@ -502,11 +502,18 @@ function slugifyParkTitle(title: string, idx: number): string {
   return slug || `park-event-${idx + 1}`;
 }
 
+export function socrataParkTotal(ctx: ServiceContext, city: string): number {
+  const normalized = city.trim().toLowerCase();
+  const seeded = [...getLayer2State(ctx.state).events.values()].filter((e) => e.site === "parks" && e.city === normalized);
+  return seeded.length > 0 ? seeded.length : (CITY_VENUES[normalized] ?? CITY_VENUES.nyc!).length;
+}
+
 function buildSocrataParkRows(
   ctx: ServiceContext,
   city: string,
   limit: number,
   nowMs: number,
+  offset = 0,
 ): Array<Record<string, unknown>> {
   const normalized = city.toLowerCase();
   const l2 = getLayer2State(ctx.state);
@@ -515,7 +522,8 @@ function buildSocrataParkRows(
   const linkBase = MUNICIPAL_CITY_FALLBACK_LINKS[normalized] ?? MUNICIPAL_CITY_FALLBACK_LINKS.nyc!;
 
   if (seededParks.length > 0) {
-    return seededParks.slice(0, limit).map((e, i) => {
+    return seededParks.slice(offset, offset + limit).map((e, idx) => {
+      const i = idx + offset;
       const startMs =
         e.startsAtMs > nowMs && e.startsAtMs <= nowMs + 13 * 86_400_000
           ? e.startsAtMs
@@ -556,7 +564,8 @@ function buildSocrataParkRows(
   }
 
   const venues = CITY_VENUES[normalized] ?? CITY_VENUES.nyc!;
-  return venues.slice(0, limit).map((v, i) => {
+  return venues.slice(offset, offset + limit).map((v, idx) => {
+    const i = idx + offset;
     const startMs = nowMs + (i + 2) * 86_400_000;
     const endMs = startMs + 7_200_000;
     const startFmt = formatNyLocalTimestamp(startMs);
@@ -1389,8 +1398,10 @@ export async function handleDiscoveryRequest(
   const municipalMatch = /^\/municipal\/([^/]+?)(?:\.json)?$/.exec(path);
   if (municipalMatch) {
     const city = decodeURIComponent(municipalMatch[1]!).toLowerCase();
-    const rows = buildSocrataParkRows(ctx, city, limit, nowMs);
-    return { service: "public_events", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+    const rawOffset = Number(url.searchParams.get("$offset") ?? url.searchParams.get("offset") ?? 0);
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+    const rows = buildSocrataParkRows(ctx, city, limit, nowMs, offset);
+    return { service: "public_events", response: jsonResponse(rows, 200, { ...rateHeaders, "x-total-count": String(socrataParkTotal(ctx, city)) }), rateLimit: rateMeta };
   }
 
   if (
@@ -1399,10 +1410,12 @@ export async function handleDiscoveryRequest(
     path === "/public-events/nyc-parks.json" ||
     path === "/public-events/resource/w3wp-dpdi.json"
   ) {
-    const parks = buildSocrataParkRows(ctx, "nyc", limit, nowMs);
+    const rawOffset = Number(url.searchParams.get("$offset") ?? url.searchParams.get("offset") ?? 0);
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+    const parks = buildSocrataParkRows(ctx, "nyc", limit, nowMs, offset);
     return {
       service: path.startsWith("/public-events/") ? "public_events" : "discovery",
-      response: jsonResponse(parks, 200, rateHeaders),
+      response: jsonResponse(parks, 200, { ...rateHeaders, "x-total-count": String(socrataParkTotal(ctx, "nyc")) }),
       rateLimit: rateMeta,
     };
   }
