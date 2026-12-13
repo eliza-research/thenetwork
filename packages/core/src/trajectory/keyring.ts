@@ -114,6 +114,7 @@ export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
     const personId = subject.personId ? normalizePersonId(subject.personId) : "";
     if (!personId) {
       const dayKey = subject.dayKey.trim();
+      if (!dayKey) return "redacted";
       const dekRef = `${SYS_KEY_PREFIX}${dayKey}`;
       return { dekRef, key: deriveSystemDayKey(this.kek, dayKey) };
     }
@@ -208,6 +209,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     const personId = subject.personId ? normalizePersonId(subject.personId) : "";
     if (!personId) {
       const dayKey = subject.dayKey.trim();
+      if (!dayKey) return "redacted";
       const dekRef = `${SYS_KEY_PREFIX}${dayKey}`;
       return { dekRef, key: deriveSystemDayKey(this.kek, dayKey) };
     }
