@@ -976,7 +976,7 @@ const PARTIFUL_TELECOM_REWRITES: Array<{ pattern: RegExp; replacement: string; l
   { pattern: /\b(?:brewery|breweries|taproom|taprooms)\b/gi, replacement: "neighborhood hangout", label: "brewery/taproom" },
   { pattern: /\b(?:cocktails?|mocktails?\s+and\s+cocktails?)\b/gi, replacement: "bites and refreshments", label: "cocktail" },
   {
-    pattern: /\b(?:alcohol|booze|boozy|liquor|spirits|tequila|whiskey|vodka|bourbon|gin|rum|drunk|beer|wine)\b|(?<!\b(?:espresso|coffee|photo|camera|flu|booster|head|action|mug|long|moon|trick|jump|slap|free)\s+)\bshots\b|(?<!\b(?:soft|hot|cold|warm|non-?alcoholic|iced|coffee|tea|energy|sports)\s+)\bdrinks\b/gi,
+    pattern: /\b(?:alcohol|booze|champagne|margaritas?|hard cider|craft ale|lager|stout|distillery|winery|brewpub|(?:sports|dive) bar|boozy|liquor|spirits|tequila|whiskey|vodka|bourbon|gin|rum|drunk|beer|wine)\b|(?<!\b(?:espresso|coffee|photo|camera|flu|booster|head|action|mug|long|moon|trick|jump|slap|free)\s+)\bshots\b|(?<!\b(?:soft|hot|cold|warm|non-?alcoholic|iced|coffee|tea|energy|sports)\s+)\bdrinks\b/gi,
     replacement: "refreshments",
     label: "alcohol",
   },
