@@ -1639,10 +1639,10 @@ export function buildGhostOrFlakeScripts(params: {
   dayOfT18ReleaseToMember: string;
 } {
   const tone = params.tone ?? "standard";
-  const day = cleanPhrase(params.dayLabel);
+  const day = cleanPhrase(params.dayLabel) || "that day";
   const prospect = cleanPhrase(params.prospectFirstName.trim().split(/\s+/)[0] || "them");
   const member = cleanPhrase(params.memberFirstName.trim().split(/\s+/)[0] || "your match");
-  const venue = cleanPhrase(params.venueName);
+  const venue = cleanPhrase(params.venueName) || "the spot";
   const dayOfT12 = params.memberArrived
     ? tone === "casual"
       ? `${member} is at ${venue} — still heading over?`
