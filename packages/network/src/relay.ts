@@ -83,6 +83,13 @@ export interface RelayCallOptions {
 export interface RelayCanonical { adult: boolean; optedOut: boolean; held: boolean; teenReady?: boolean; birthKey?: number }
 
 const foldRelayName = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFKC").replace(/[‘’]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
+const relayNameMatches = (firstName: string, foldedTarget: string) => {
+  const folded = foldRelayName(firstName);
+  if (folded === foldedTarget) return true;
+  const stored = folded.split(" ");
+  const target = foldedTarget.replace(/\.$/, "").split(" ");
+  return stored.length > 1 && target.length === 2 && target[0] === stored[0] && target[1]!.length === 1 && stored[1]!.startsWith(target[1]!);
+};
 const counterpart = (match: RelayMatch, from: MemberId) => match.participants.find(id => id !== from)!;
 
 const NOTICE = {
@@ -206,10 +213,10 @@ export class RelayDesk {
       const name = foldRelayName(targetName);
       const recipient = counterpart(candidate, from);
       const firstName = this.host.member(recipient)?.firstName;
-      if (!relayTextRecipientAllowed(true, firstName !== undefined && foldRelayName(firstName) === name)) return { choice: "RelayToNoMatch" };
+      if (!relayTextRecipientAllowed(true, firstName !== undefined && relayNameMatches(firstName, name))) return { choice: "RelayToNoMatch" };
       if (!selected) {
         const people = new Set(live.map(match => counterpart(match, from)));
-        const otherHasName = [...people].some(id => id !== recipient && foldRelayName(this.host.member(id)?.firstName ?? "") === name);
+        const otherHasName = [...people].some(id => id !== recipient && relayNameMatches(this.host.member(id)?.firstName ?? "", name));
         if (relayNameCollisionRefuses(selected, otherHasName)) return { choice: "RelayAmbiguousName" };
         // A name can select the newest match only when all of the live matches refer to the same person.
         liveCount = people.size;
