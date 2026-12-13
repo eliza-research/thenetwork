@@ -579,9 +579,10 @@ function stripThinkBlocks(s: string): string {
       else if (c === '"') inString = false;
       continue;
     }
-    if (c === "<" && /^<think>/i.test(s.slice(i, i + 7))) {
-      const close = /<\/think>/gi;
-      close.lastIndex = i + 7;
+    const thinkOpen = c === "<" ? /^<(think|reasoning|scratchpad)>/i.exec(s.slice(i, i + 13)) : null;
+    if (thinkOpen) {
+      const close = new RegExp(`</${thinkOpen[1]}>`, "gi");
+      close.lastIndex = i + thinkOpen[0].length;
       const m = close.exec(s);
       out += " ";
       if (m === null) break;
