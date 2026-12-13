@@ -800,10 +800,13 @@ export function rankExternalRecs(
   };
 
   const scored: RankedExternalRec[] = [];
+  const seenCandidateIds = new Set<string>();
   for (const rec of candidates) {
     if (rec.city !== memberCtx.city) continue;
     if (!memberCtx.allowExpired && rec.expiresAt <= nowMs) continue;
     if (dedup.has(rec.id)) continue;
+    if (seenCandidateIds.has(rec.id.trim())) continue;
+    seenCandidateIds.add(rec.id.trim());
     if (isEventRecKind(rec.kind) || rec.startsAt !== undefined) {
       if (rec.startsAt === undefined) {
         if (!memberCtx.allowNoStartTimeEvents || (rec.startsBefore !== undefined && rec.startsBefore <= nowMs)) continue;
