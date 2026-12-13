@@ -22,8 +22,8 @@ type RsvpAccounts = Pick<Accounts, "activeMembership" | "lowestAge">;
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const RSVP_REFERENCE = `${ID}|[a-p]{32}`;
 const RSVP_KEY = new RegExp(`^(?:${RSVP_REFERENCE})$`, "i");
-const RSVP = new RegExp(`^RSVP GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8}) YES( WITH GROUPING)?[.!]?$`, "i");
-const WITHDRAW = new RegExp(`^WITHDRAW GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8})[.!]?$`, "i");
+const RSVP = new RegExp(`^RSVP GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8}) YES( WITH GROUPING)?(?:,? (?:please|thanks|thank you))?[.!]?$`, "i");
+const WITHDRAW = new RegExp(`^WITHDRAW GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8})(?:,? (?:please|thanks|thank you))?[.!]?$`, "i");
 const UUID = new RegExp(`^${ID}$`, "i");
 const REFERENCE_LETTERS = "abcdefghijklmnop";
 export function gatheringRsvpReference(id: string): string {
