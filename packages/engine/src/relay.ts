@@ -73,6 +73,22 @@ export const RELAY_LIMITS: RelayLimits = {
   burst: { n: 6, windowMs: 10 * 60_000 }, daily: 40, teenDaily: 10, photosDaily: 6, contactShares: 1, consentTtlMs: 15 * 60_000, maxChars: 1000, maxPhotos: 3,
 };
 
+/** Every limit finite and usable: a non-finite override is the default, never an unbounded cap. */
+export function resolveRelayLimits(over: Partial<RelayLimits> = {}): RelayLimits {
+  const count = (v: number | undefined, dflt: number) => (Number.isFinite(v) ? Math.max(0, Math.floor(v!)) : dflt);
+  const ms = (v: number | undefined, dflt: number) => (Number.isFinite(v) ? Math.max(0, v!) : dflt);
+  return {
+    burst: { n: count(over.burst?.n, RELAY_LIMITS.burst.n), windowMs: ms(over.burst?.windowMs, RELAY_LIMITS.burst.windowMs) },
+    daily: count(over.daily, RELAY_LIMITS.daily),
+    teenDaily: count(over.teenDaily, RELAY_LIMITS.teenDaily),
+    photosDaily: count(over.photosDaily, RELAY_LIMITS.photosDaily),
+    contactShares: count(over.contactShares, RELAY_LIMITS.contactShares),
+    consentTtlMs: ms(over.consentTtlMs, RELAY_LIMITS.consentTtlMs),
+    maxChars: count(over.maxChars, RELAY_LIMITS.maxChars),
+    maxPhotos: count(over.maxPhotos, RELAY_LIMITS.maxPhotos),
+  };
+}
+
 export interface RelayRecord {
   itemId: string; opportunityId: string; app: string;
   kind: RelayKind; from: MemberId; to: MemberId; at: number;
@@ -296,7 +312,7 @@ const normPhone = (v: string) => { const d = v.replace(/[^\d+]/g, ""); return /^
 const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}$/;
 
 export function relayItem(item: RelayItem, ctx: RelayContext): RelayResult {
-  const L = { ...RELAY_LIMITS, ...(ctx.limits ?? {}) };
+  const L = resolveRelayLimits(ctx.limits ?? {});
   const reasons = new Set<string>();
   const { opportunity: op, sender: s, recipient: r } = ctx;
   let ageSignal = false;
