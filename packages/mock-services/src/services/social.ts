@@ -461,8 +461,8 @@ export async function handleSocialRequest(
   }
 
   if (req.method === "POST" && subPath === "/reports") {
-    const targetHandle = (strField(body, "targetHandle") || strField(body, "account") || acc.handle).replace(/^@/, "").toLowerCase();
-    const reporterHandle = (strField(body, "reporterHandle") || strField(body, "fromHandle") || "external_user").replace(/^@/, "").toLowerCase();
+    const targetHandle = (strField(body, "targetHandle") || strField(body, "account")).trim().replace(/^@/, "").trim().toLowerCase() || acc.handle;
+    const reporterHandle = (strField(body, "reporterHandle") || strField(body, "fromHandle")).trim().replace(/^@/, "").trim().toLowerCase() || "external_user";
     const reason = strField(body, "reason", "spam");
     const targetAcc = getOrCreateAccount(ctx, platform, targetHandle);
     targetAcc.spamReports += 1;
