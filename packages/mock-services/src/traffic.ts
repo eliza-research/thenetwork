@@ -19,6 +19,13 @@ export interface MockTrafficEntry {
 
 const SECRET_HEADER_KEYS = new Set([
   "authorization",
+  "proxy-authorization",
+  "auth",
+  "x-auth",
+  "x-session-id",
+  "session-id",
+  "csrf",
+  "x-csrf",
   "x-api-key",
   "xi-api-key",
   "x-luma-api-key",
