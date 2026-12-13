@@ -600,12 +600,12 @@ export function parseDevicectlOutput(stdout: string): ScannedDevice[] {
     if (!isIosModel) continue;
 
     const connectionState: ScannedDevice["connectionState"] =
-      /\bunavailable\b|\bdisconnected\b/.test(stateRaw)
+      /\b(?:unavailable|disconnected)\b/.test(stateRaw)
         ? "offline"
-        : /\bavailable\b|\bconnected\b/.test(stateRaw)
-          ? "online"
-            : /\bunpaired\b|\blocked\b/.test(stateRaw)
-            ? "unauthorized"
+        : /\b(?:unpaired|locked)\b/.test(stateRaw)
+          ? "unauthorized"
+          : /^(?:available|connected)\b/.test(stateRaw)
+            ? "online"
             : "offline";
 
     devices.push({

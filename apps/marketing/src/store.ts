@@ -252,6 +252,7 @@ export interface UpsertDeviceInput {
   leaseExpiresAt?: string | null;
   status?: DeviceStatus;
   preserveCounters?: boolean;
+  fromScan?: boolean;
 }
 
 export interface DeviceTelemetryUpdate {
@@ -2137,7 +2138,9 @@ export class MemoryMarketingStore implements MarketingStore {
       status: preserve
         ? existing!.status === "offline" && input.status === "online"
           ? "online"
-          : existing!.status
+          : input.fromScan && existing!.status === "online" && input.status === "offline"
+            ? "offline"
+            : existing!.status
         : (input.status ?? existing?.status ?? "online"),
       lastSeenAt: new Date(nowMs).toISOString(),
     };
@@ -6386,6 +6389,7 @@ export class PgMarketingStore implements MarketingStore {
     const updateLeaseExpires = !preserve && input.leaseExpiresAt !== undefined;
     const updateStatus = !preserve && input.status !== undefined;
     const bringOfflineOnline = preserve && input.status === "online";
+    const scannedOffline = preserve && input.fromScan === true && input.status === "offline";
 
     const rows = await this.sql`
       insert into marketing.devices (
@@ -6426,6 +6430,7 @@ export class PgMarketingStore implements MarketingStore {
         status = case
           when ${updateStatus} then excluded.status
           when ${bringOfflineOnline} and marketing.devices.status = 'offline' then 'online'
+          when ${scannedOffline} and marketing.devices.status = 'online' then 'offline'
           else marketing.devices.status
         end,
         last_seen_at = excluded.last_seen_at

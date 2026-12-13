@@ -499,6 +499,20 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
     expect(pDev2.dailyActionsUsed).toBe(mDev2.dailyActionsUsed);
     expect(pDev2.warmupDay).toBe(mDev2.warmupDay);
     expect(pDev2.warmupStage).toBe(mDev2.warmupStage);
+    const phone = { label: "Pixel Parity Rescan", platform: "android", serialOrUdid: pDev2.serialOrUdid } as const;
+    const offline = { ...phone, status: "offline", preserveCounters: true } as const;
+    for (const device of await pair.both((s) => s.upsertDevice(offline))) {
+      expect(device.status).toBe("online");
+    }
+    for (const device of await pair.both((s) => s.upsertDevice({ ...offline, fromScan: true }))) {
+      expect(device).toMatchObject({ status: "offline", dailyActionsUsed: 7, warmupDay: 12 });
+    }
+    for (const status of ["leased", "needs_takeover", "thermal_cooldown", "charging_wait"] as const) {
+      await pair.both((s) => s.upsertDevice({ ...phone, status }));
+      for (const device of await pair.both((s) => s.upsertDevice({ ...offline, fromScan: true }))) {
+        expect(device.status).toBe(status);
+      }
+    }
   }, TEST_TIMEOUT);
 
   test("6. budget_ledger idempotency replay, IDEMPOTENCY_KEY_CONFLICT, and listBudgetLedger parity", async () => {
