@@ -45,7 +45,7 @@ const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
 
 const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr";
 const NATURAL_PROP_DAY_TOKEN = "(?:next\\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|today|tonight|tomorrow|tmrw|tmr";
-const NATURAL_TIME_TOKEN = "\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?";
+const NATURAL_TIME_TOKEN = "(?:noon|midnight|\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?)";
 const NATURAL_RESCHEDULE_WITH_ORIG = new RegExp(
   `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:(?:my|our|the)\\s+(?:meeting|meetup|date|plan)\\s+(?:on|from)\\s+)?(?<origDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<origTime>${NATURAL_TIME_TOKEN}))?\\s+to\\s+(?<propDay>${NATURAL_PROP_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?\\s*[.!?]*$`,
   "i",
@@ -66,6 +66,8 @@ const DAY_TO_LOCAL_WEEKDAY: Record<string, number> = {
 };
 
 function parse12hClock(raw: string, preferEvening = true): { hour: number; minute: number } | undefined {
+  if (/^noon$/i.test(raw.trim())) return { hour: 12, minute: 0 };
+  if (/^midnight$/i.test(raw.trim())) return { hour: 0, minute: 0 };
   const m = /^(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?$/i.exec(raw.trim());
   if (!m) return undefined;
   let hour = Number(m[1]);
