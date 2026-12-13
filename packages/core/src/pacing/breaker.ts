@@ -235,6 +235,25 @@ export class MultiSignalCircuitBreaker {
     return { allowed: true, state: "half_open", throttled: true, waitMs: 0, probeGrant: this.halfOpenProbeGrant };
   }
 
+  /**
+   * Give back a half-open probe grant that will not dispatch (a later gate refused the
+   * request before it was sent), so the next caller is granted a probe at once instead of
+   * waiting out the probe lease. A grant that is not the current lease is ignored.
+   */
+  releaseProbe(probeGrant?: number): void {
+    if (
+      this.state !== "half_open" ||
+      probeGrant === undefined ||
+      !this.halfOpenProbeInFlight ||
+      probeGrant !== this.halfOpenProbeGrant
+    ) {
+      return;
+    }
+    this.halfOpenProbeInFlight = false;
+    this.halfOpenProbeGrantedAtMs = null;
+    this.halfOpenProbeGrant = null;
+  }
+
   recordDelivery(outcome: BreakerDeliveryOutcome): BreakerSnapshot {
     if (
       this.state === "half_open" &&
