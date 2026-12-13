@@ -12,7 +12,7 @@ import {
   biasPairMetAgain, biasProductionGroupMinimum, biasSinglePair, biasWindowMs,
 } from "@thenetwork/core/rules/weeklyBias";
 import { biasMonitor, DEFAULT_BIAS_THRESHOLD, ratingQuintiles, type BiasReport, type MemberOutcome } from "../../engine/src/packs/love/biasMonitor.ts";
-import { parseAppearance } from "../../engine/src/packs/love/appearance.ts";
+import { APPEARANCE_PREFIX, parseAppearance } from "../../engine/src/packs/love/appearance.ts";
 import type { LoveStandingValidity } from "../../engine/src/packs/love/standing.ts";
 
 export const BIAS_WINDOW_MS = biasWindowMs;
@@ -25,6 +25,11 @@ const MONTH = 30.44 * DAY;
 export interface BiasMember { id: MemberId; age: number | null; joinedAt: number | null; tags: readonly string[] }
 export interface BiasOpp { participants: readonly MemberId[]; stage: string; createdAt: number; meetingAt?: number; closedFrom?: string }
 
+type ParsedAppearance = NonNullable<ReturnType<typeof parseAppearance>>;
+const sameAppearance = (a: ParsedAppearance, b: ParsedAppearance): boolean =>
+  a.face === b.face && a.body === b.body && a.overall === b.overall && a.confidence === b.confidence
+  && a.bodyType === b.bodyType && a.bodyTypeConfidence === b.bodyTypeConfidence && a.photos === b.photos && a.spread === b.spread;
+
 const distinctParticipants = (participants: readonly MemberId[]): MemberId[] =>
   Array.isArray(participants) && participants.every(id => typeof id === "string" && id.length > 0) ? [...new Set(participants)] : [];
 
@@ -33,28 +38,36 @@ export function biasRows(members: readonly BiasMember[], opps: readonly BiasOpp[
   if (!Number.isFinite(now) || !Number.isFinite(windowMs) || windowMs <= 0) return [];
   const from = now - windowMs;
   if (!Number.isFinite(from)) return [];
-  const deduped = new Map<MemberId, { id: MemberId; age: number | null; joinedAt: number | null; tags: string[]; invalid: boolean }>();
+  const deduped = new Map<MemberId, { id: MemberId; age: number | null; joinedAt: number | null; appearance: ParsedAppearance | undefined; appearanceInvalid: boolean; invalid: boolean }>();
   for (const m of members) {
     if (typeof m.id !== "string" || m.id.length === 0) continue;
     const age = typeof m.age === "number" && Number.isFinite(m.age) ? m.age : null;
     const joinedAt = typeof m.joinedAt === "number" && Number.isFinite(m.joinedAt) ? m.joinedAt : null;
     const tags = Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === "string") : [];
+    const hasAppearance = tags.some(t => t.startsWith(APPEARANCE_PREFIX));
+    const appearance = hasAppearance ? parseAppearance(tags) : undefined;
+    const rowAppearanceInvalid = hasAppearance && !appearance;
     const prev = deduped.get(m.id);
     if (!prev) {
-      deduped.set(m.id, { id: m.id, age, joinedAt, tags: [...tags], invalid: age === null || joinedAt === null });
+      deduped.set(m.id, { id: m.id, age, joinedAt, appearance, appearanceInvalid: rowAppearanceInvalid, invalid: age === null || joinedAt === null });
     } else {
       if (age === null || joinedAt === null) prev.invalid = true;
       if (!prev.invalid) {
         prev.age = Math.min(prev.age!, age!);
         prev.joinedAt = Math.max(prev.joinedAt!, joinedAt!);
       }
-      prev.tags.push(...tags);
+      if (rowAppearanceInvalid || (appearance && prev.appearance && !sameAppearance(prev.appearance, appearance))) {
+        prev.appearanceInvalid = true;
+        prev.appearance = undefined;
+      } else if (!prev.appearanceInvalid && appearance) {
+        prev.appearance = appearance;
+      }
     }
   }
   const adults = [...deduped.values()].filter(m => !m.invalid
     && biasMemberEligible(m.age!, ADULT_AGE, now - Math.max(m.joinedAt!, from)));
   const overall = new Map<string, number>();
-  for (const m of adults) { const a = parseAppearance(m.tags); if (a) overall.set(m.id, a.overall); }
+  for (const m of adults) { if (!m.appearanceInvalid && m.appearance) overall.set(m.id, m.appearance.overall); }
   const quintile = ratingQuintiles(overall);
   // spec/weeklyBias.md, "Outcomes count only the opportunities in the observation window"
   // Reached: created in the window and past review (probed, scheduled, done, or closed after review).

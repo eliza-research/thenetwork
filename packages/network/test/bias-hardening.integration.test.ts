@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { DAY, HOUR, SimClock, type MemberId } from "@thenetwork/core";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { BIAS_WINDOW_MS, biasReport, biasRows, type BiasMember, type BiasOpp } from "../service/bias.ts";
 import { DryRunAdapter } from "../service/channel.ts";
@@ -31,7 +31,7 @@ describe.skipIf(!pgAvailable)("weekly bias monitor hardening (Postgres)", () => 
     const ids: MemberId[] = ["usr|alpha", "partner", "usr", "alpha"];
     for (const id of ids) {
       await sql`insert into network.members (app_id, id, name, home_city, account_status, age, joined_at)
-        values ('slop', ${id}, 'Adult Member', 'nyc', 'active', 29, ${new Date(t0)})`;
+        values ('love', ${id}, 'Adult Member', 'nyc', 'active', 29, ${new Date(t0)})`;
     }
 
     svc = new NetworkService({
@@ -40,7 +40,7 @@ describe.skipIf(!pgAvailable)("weekly bias monitor hardening (Postgres)", () => 
       instance: "bias-hardening-pipe",
       log: () => {},
       env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "slop:nyc" }],
+      networks: [{ id: "love:nyc" }],
       tokens: "admin:adm-tok",
       webhookSecret: "whsec_bias_hardening",
       network: { seed: 1 },
@@ -51,7 +51,7 @@ describe.skipIf(!pgAvailable)("weekly bias monitor hardening (Postgres)", () => 
     });
     await svc.start();
 
-    const rt = svc.runtimeFor("slop")!;
+    const rt = svc.runtimeFor("love")!;
     await rt.unitOfWork(n => {
       const st = n.exportState();
       const baseOpp = (id: string, k: number) => ({
@@ -174,7 +174,7 @@ describe("weekly bias monitor hardening (pure)", () => {
     expect(rows.reduce((sum, r) => sum + r.dates, 0)).toBe(2);
   });
 
-  test("resolves conflicting appearance tags across duplicate BiasMember rows with last-tag-wins", () => {
+  test("fails closed on conflicting, partial, or malformed appearance tags across duplicate BiasMember rows while keeping consistent ratings", () => {
     const t0 = START;
     const now = t0 + BIAS_WINDOW_MS;
     const cohort: BiasMember[] = [0.2, 0.4, 0.6, 0.8].map((score, i) => ({
@@ -183,30 +183,39 @@ describe("weekly bias monitor hardening (pure)", () => {
       joinedAt: t0,
       tags: ["appearance:face=0.50", "appearance:body=0.50", `appearance:overall=${score.toFixed(2)}`, "appearance:conf=0.90"],
     }));
+    const fullHigh = ["appearance:face=1.00", "appearance:body=1.00", "appearance:overall=0.95", "appearance:conf=0.90"];
+    const fullLow = ["appearance:face=0.10", "appearance:body=0.10", "appearance:overall=0.05", "appearance:conf=0.85"];
 
-    const upgradedRows = biasRows([
-      ...cohort,
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.10", "appearance:body=0.10", "appearance:overall=0.05", "appearance:conf=0.85"] },
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=0.95"] },
-    ], [], now);
-    expect(upgradedRows).toHaveLength(5);
-    expect(upgradedRows[4]?.group).toBe("q5");
+    for (const consistent of [
+      [fullHigh, ["city:nyc"]],
+      [["city:nyc"], fullHigh],
+      [fullHigh, fullHigh],
+    ] as const) {
+      const rows = biasRows([
+        ...cohort,
+        { id: "dup_rated", age: 27, joinedAt: t0, tags: consistent[0] },
+        { id: "dup_rated", age: 27, joinedAt: t0, tags: consistent[1] },
+      ], [], now);
+      expect(rows).toHaveLength(5);
+      expect(rows[4]?.group).toBe("q5");
+    }
 
-    const downgradedRows = biasRows([
-      ...cohort,
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.90", "appearance:body=0.90", "appearance:overall=0.95", "appearance:conf=0.85"] },
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=0.05"] },
-    ], [], now);
-    expect(downgradedRows).toHaveLength(5);
-    expect(downgradedRows[4]?.group).toBe("q1");
-
-    const invalidatedRows = biasRows([
-      ...cohort,
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.50", "appearance:body=0.50", "appearance:overall=0.95", "appearance:conf=0.85"] },
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=invalid"] },
-    ], [], now);
-    expect(invalidatedRows).toHaveLength(5);
-    expect(invalidatedRows[4]?.group).toBe("unrated");
+    for (const badDuplicate of [
+      [fullHigh, ["appearance:overall=-2.00"]],
+      [["appearance:overall=-2.00"], fullHigh],
+      [fullLow, fullHigh],
+      [fullHigh, fullLow],
+      [fullHigh, ["appearance:overall=invalid"]],
+      [["appearance:overall=invalid"], fullHigh],
+    ] as const) {
+      const rows = biasRows([
+        ...cohort,
+        { id: "dup_rated", age: 27, joinedAt: t0, tags: badDuplicate[0] },
+        { id: "dup_rated", age: 27, joinedAt: t0, tags: badDuplicate[1] },
+      ], [], now);
+      expect(rows).toHaveLength(5);
+      expect(rows[4]?.group).toBe("unrated");
+    }
   });
 
   test("fails closed on non-finite or non-positive observation windows and non-finite member ages or join timestamps", () => {
