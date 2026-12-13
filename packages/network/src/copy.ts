@@ -143,12 +143,12 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     venue
       ? `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}) at ${venue}.`
       : `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
-  arrivalRelayed: (summary?: string) => summary ? `Got it — I've updated them (${summary}).` : "Got it — I've passed that along.",
-  arrivalPreBriefNoted: (summary?: string) => summary
-    ? `Got it — noted (${summary}). I'll keep everyone posted as meetup time gets closer.`
+  arrivalRelayed: (summary?: string) => cleanPhrase(summary ?? "") ? `Got it — I've updated them (${cleanPhrase(summary ?? "")}).` : "Got it — I've passed that along.",
+  arrivalPreBriefNoted: (summary?: string) => cleanPhrase(summary ?? "")
+    ? `Got it — noted (${cleanPhrase(summary ?? "")}). I'll keep everyone posted as meetup time gets closer.`
     : "Got it — noted. I'll keep everyone posted as meetup time gets closer.",
   venueSwapProposed: (venue: string, area?: string) =>
-    `No problem — how about ${venue}${area ? ` in ${area}` : ""} instead? Still works for you?`,
+    `No problem — how about ${cleanPhrase(venue) || "another spot"}${cleanPhrase(area ?? "") ? ` in ${cleanPhrase(area ?? "")}` : ""} instead? Still works for you?`,
   confirmBeforeCommit: (when: string, venue: string) =>
     `Quick check before I lock this in: are you 100% able to make ${when} at ${venue}? Reply YES to confirm.`,
   /** A probe reply that was neither a clear yes nor a clear no (a condition, a maybe): asked once more. */
