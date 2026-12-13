@@ -292,8 +292,9 @@ export function canonicalizeLegacyTag(raw: string): string | null {
 
 export function canonicalizeTagInput(
   raw: string,
-  hintFacet?: TagFacetSlug,
+  hintFacetRaw?: TagFacetSlug,
 ): AliasTarget | null {
+  const hintFacet = hintFacetRaw?.trim().toLowerCase() as TagFacetSlug | undefined;
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return null;
   if (TAG_BY_ID.has(trimmed) && (!hintFacet || TAG_BY_ID.get(trimmed)?.facet === hintFacet)) return { tagId: trimmed };
