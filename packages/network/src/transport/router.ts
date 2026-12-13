@@ -117,6 +117,13 @@ export function assertBrandSenderFirewall(
 ): void {
   const entries = Object.entries(pools) as [BrandAppId, BrandSenderPool][];
   for (const [key, pool] of entries) {
+    if (!pool.phoneNumber.trim() || !pool.campaignId.trim() || !pool.rcsAgentId.trim() || !pool.whatsappSenderId.trim() || !pool.emailFrom.trim()) {
+      throw new BrandSenderFirewallError(
+        `Brand sender firewall violation: '${key}' has a blank sender credential.`,
+      );
+    }
+  }
+  for (const [key, pool] of entries) {
     if (!brandSenderFirewallOk(toSpecBrandFamily(key), toSpecBrandFamily(pool.brand))) {
       throw new BrandSenderFirewallError(
         `Brand sender firewall violation: slot '${key}' mapped to pool brand '${pool.brand}'.`,
