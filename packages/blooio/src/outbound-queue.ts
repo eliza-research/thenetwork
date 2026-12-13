@@ -317,6 +317,7 @@ export class OutboundQueue {
     for (const i of items) {
       const to = normalizeAddress(i.to);
       const media = i.mediaUrls ?? [];
+      if (!i.text.trim() && media.length === 0) throw new Error(`outbound ${i.id}: text must not be blank without media`);
       if (media.length > 10 || media.some(u => !/^https:\/\/[^\s]+$/.test(u))) throw new Error(`outbound ${i.id}: attachments must be at most 10 https links`);
       const agent = isAgentInitiated(i.kind);
       const timed = agent && i.kind !== "safety";
