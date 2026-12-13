@@ -111,7 +111,11 @@ const individualDepths = [
 export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefined {
   const text = body.normalize("NFKC");
   const duration = inviteDuration.exec(text);
-  const depthText = text.replace(discourseFillerWell, "$1");
+  // "close to 2 years" states an approaching duration, not a close depth:
+  // strip that "close to" so only a stated depth beside it can read.
+  const depthText = text
+    .replace(discourseFillerWell, "$1")
+    .replace(/\bclose\s+to(?=\s+(?:\d|an?\b|half\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b))/gi, "");
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
   const [whole, fraction] = duration[1]!.split(/\s+and\s+/i);
@@ -124,7 +128,7 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const before = text.slice(0, duration.index!);
   const rest = text.slice(duration.index! + duration[0].length);
   const bound = /(?:(\bno|\bnot|n['’]t)\s+)?\b(?:(?:less|fewer)\s+than|(?:just\s+)?under|below|(?:shy|short)\s+of)(?:\s+a)?\s*$/i.exec(before);
-  const lowered = bound ? !bound[1] : /\b(?:almost|nearly|not\s+(?:quite|even|yet))(?:\s+a)?\s*$/i.test(before)
+  const lowered = bound ? !bound[1] : /\b(?:almost|nearly|close\s+to|not\s+(?:quite|even|yet))(?:\s+a)?\s*$/i.test(before)
     || (/^\s+yet\b/i.test(rest) && /(?:\bnot\b|n['’]t\b)[^.!?;,]*$/i.test(before));
   const wholeMonths = (total: number) => lowered ? Math.max(0, Math.ceil(total) - 1) : Math.floor(total);
   const secondWithUnit = secondDurationWithUnit.exec(rest);
