@@ -1,7 +1,7 @@
 // spec/marketingPolicy.md, "Story: Gate Apollo enrichment credits, 10-platform outreach risk, and out-of-network quality intake"; spec/marketingPolicy.md, "Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene"
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, onTestFinished, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test/pg.ts";
 import { createApolloEnrichmentAdapter } from "../src/adapters/apollo.ts";
@@ -655,5 +655,220 @@ describe("Apollo enrichment cross-surface contact safety and per-campaign credit
     const usageAfter = await apollo.getCreditUsage();
     expect(usageAfter.creditsUsedToday).toBe(2);
     expect(usageAfter.creditsHeld).toBe(1);
+  });
+
+  test("targeted SQL email lookup avoids listHumans pagination, bulk releases definitive 4xx holds while retaining LT-MKT-11 uncertain holds, primaryHash bridge fence runs alongside email, and youth-org adult founders avoid false minor lockouts", async () => {
+    const clock = new SimClock(Date.parse("2026-12-13T17:00:00.000Z"));
+    const hashKey = "apollo-review-fixes-key-32bytes!!";
+    const env: Record<string, string | undefined> = {
+      MARKETING_ENV: "test",
+      PLATFORM_HASH_KEY: hashKey,
+      APOLLO_API_KEY: "ap-live-test-key",
+      MARKETING_LIVE_BILLING: "1",
+    };
+    const store = await makeStore("apollo_review_fixes", clock, hashKey);
+
+    const campaign = await store.createCampaign({
+      slug: "nyc-apollo-review-fixes",
+      name: "NYC Apollo Review Fixes",
+      city: "nyc",
+      appId: "ntwrk",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 25_000,
+      maxTaskCents: 10_000,
+      billingArmed: true,
+      riskDial: "conservative",
+      status: "active",
+    });
+
+    // (1) Targeted email lookup: seed stopped SMS-keyed HumanPartner and assert 0 listHumans calls on PgMarketingStore
+    await store.upsertHuman({
+      handleOrEmailHmac: mustHash("phone", "+12125550901", env),
+      displayLabel: "Targeted SQL Stopped Partner",
+      contactEmail: "targeted.stopped@helios.io.",
+      channel: "sms_opted_in",
+      role: "vip",
+      city: "nyc",
+      stopped: true,
+    });
+
+    const fencedPersonHash = mustHash("handle", "ap-fenced-by-id", env);
+    const baseBridge = new MockNetworkCoreBridge({ clock, env });
+    const bridge: NetworkCoreBridge = {
+      checkContactFence: (query) => {
+        if (query.handleHash === fencedPersonHash || query.contactHash === fencedPersonHash) {
+          return Promise.resolve({
+            allowed: false,
+            globallyStopped: true,
+            knownMinor: false,
+            banned: false,
+            recycledHold: false,
+            reason: "platform_person_hash_fenced",
+            source: "platform_pg",
+          });
+        }
+        return Promise.resolve({
+          allowed: true,
+          globallyStopped: false,
+          knownMinor: false,
+          banned: false,
+          recycledHold: false,
+          source: "platform_pg",
+        });
+      },
+      getDemandAndPressure: () => baseBridge.getDemandAndPressure(),
+      getSupplyDemandK5: () => baseBridge.getSupplyDemandK5(),
+      shouldThrottleIntake: () => baseBridge.shouldThrottleIntake(),
+      getVenueClosureSignals: () => baseBridge.getVenueClosureSignals(),
+      recordOperationalCost: () => baseBridge.recordOperationalCost(),
+      recordCostLedgerEntry: () => baseBridge.recordCostLedgerEntry(),
+      ping: () => baseBridge.ping(),
+    };
+
+    let bulkHttpStatus = 422;
+    const fetchFn: typeof fetch = (inputUrl, init) => {
+      const urlStr = typeof inputUrl === "string" ? inputUrl : inputUrl instanceof URL ? inputUrl.href : inputUrl.url;
+      if (urlStr.includes("/mixed_people/api_search")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              people: [
+                {
+                  id: "ap-adult-youth-founder",
+                  first_name: "Claire",
+                  last_name: "Monroe",
+                  title: "Co-Founder & CEO",
+                  organization: { name: "High School STEM Foundation", primary_domain: "hsstem.org" },
+                  linkedin_url: "https://www.linkedin.com/in/adult-stem-founder",
+                  has_email: true,
+                },
+                {
+                  id: "ap-org-only-school",
+                  first_name: "Taylor",
+                  last_name: "Kim",
+                  title: "Robotics Club Lead",
+                  organization: { name: "Brooklyn Technical High School", primary_domain: "bths.edu" },
+                  linkedin_url: "https://www.linkedin.com/in/bths-club-lead",
+                  has_email: true,
+                },
+                {
+                  id: "ap-explicit-minor",
+                  first_name: "Noah",
+                  last_name: "Rivera",
+                  title: "High school sophomore",
+                  organization: { name: "Brooklyn Technical High School", primary_domain: "bths.edu" },
+                  linkedin_url: "https://www.linkedin.com/in/bths-sophomore",
+                  has_email: true,
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (urlStr.includes("/people/match")) {
+        const raw = typeof init?.body === "string" ? init.body : "{}";
+        const parsed = JSON.parse(raw) as { id?: string };
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              person: {
+                id: parsed.id ?? "ap-fenced-by-id",
+                first_name: "Jordan",
+                last_name: "Blake",
+                name: "Jordan Blake",
+                title: "Co-Founder",
+                organization: { name: "Relay Labs", primary_domain: "relaylabs.io" },
+                email: "jordan@relaylabs.io",
+                email_status: "verified",
+                city: "New York",
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (urlStr.includes("/people/bulk_match")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: `http_${bulkHttpStatus}` }), {
+            status: bulkHttpStatus,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    };
+
+    const apollo = createApolloEnrichmentAdapter({
+      store,
+      bridge,
+      clock,
+      fetchFn,
+      env,
+      dailyCreditCap: 5,
+      monthlyCreditCap: 10,
+    });
+
+    const listHumansSpy = vi.spyOn(store, "listHumans");
+    const targetedRes = await apollo.enrichPerson({
+      campaignId: campaign.id,
+      email: "targeted.stopped@helios.io",
+    });
+    expect(targetedRes.ok).toBe(false);
+    expect(targetedRes.blockedReason).toBe("apollo_contact_suppressed");
+    if (store.getSql()) {
+      expect(listHumansSpy).toHaveBeenCalledTimes(0);
+    }
+
+    // (3) Bridge fence keyed on apolloPersonId handleHash must still block post-enrich when a verified email is returned
+    const primaryFenceRes = await apollo.enrichPerson({
+      campaignId: campaign.id,
+      apolloPersonId: "ap-fenced-by-id",
+    });
+    expect(primaryFenceRes.ok).toBe(false);
+    expect(primaryFenceRes.blockedReason).toBe("platform_person_hash_fenced");
+
+    // (4) Search minor cue precision: adult founder at youth-serving org stays eligible & unsuppressed;
+    //     org-only school cue filters search without permanent minor lockout; personal minor cue persists minor lockout.
+    const searchRes = await apollo.searchPeople({ campaignId: campaign.id, city: "nyc" });
+    expect(searchRes.ok).toBe(true);
+    expect(searchRes.candidates.map((c) => c.apolloPersonId)).toEqual(["ap-adult-youth-founder"]);
+    expect(searchRes.filteredMinorCount).toBe(2);
+    expect(
+      await store.isContactSuppressed(mustHash("handle", "linkedin:adult-stem-founder", env)),
+    ).toBeNull();
+    expect(
+      await store.isContactSuppressed(mustHash("handle", "linkedin:bths-club-lead", env)),
+    ).toBeNull();
+    expect(
+      await store.isContactSuppressed(mustHash("handle", "linkedin:bths-sophomore", env)),
+    ).toMatchObject({ isMinor: true });
+
+    // (2a) Definitive pre-charge 422 on /people/bulk_match releases per-item holds (0 leaked creditsHeld)
+    bulkHttpStatus = 422;
+    const rejectedBulk = await apollo.bulkEnrichPeople([
+      { campaignId: campaign.id, apolloPersonId: "bulk-422-a" },
+      { campaignId: campaign.id, apolloPersonId: "bulk-422-b" },
+    ]);
+    expect(rejectedBulk.blockedCount).toBe(2);
+    expect((await apollo.getCreditUsage()).creditsHeld).toBe(0);
+
+    // (2b) Uncertain 503 receipt on /people/bulk_match deliberately preserves holds per LT-MKT-11
+    bulkHttpStatus = 503;
+    const uncertainBulk = await apollo.bulkEnrichPeople([
+      { campaignId: campaign.id, apolloPersonId: "bulk-503-a" },
+      { campaignId: campaign.id, apolloPersonId: "bulk-503-b" },
+    ]);
+    expect(uncertainBulk.blockedCount).toBe(2);
+    expect(uncertainBulk.results[0]?.blockedReason).toBe("apollo:bulk_match:credit_pending_http_503");
+    expect((await apollo.getCreditUsage()).creditsHeld).toBe(2);
+
+    // Retry of the same unverified item is deduped via apollo_enrichment_pending
+    const retryUncertain = await apollo.enrichPerson({
+      campaignId: campaign.id,
+      apolloPersonId: "bulk-503-a",
+    });
+    expect(retryUncertain.ok).toBe(false);
+    expect(retryUncertain.blockedReason).toBe("apollo_enrichment_pending");
   });
 });

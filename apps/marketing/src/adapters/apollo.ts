@@ -70,6 +70,14 @@ const APOLLO_LRU_MAX_ENTRIES = 512;
 const MINOR_CUE_RE =
   /\b(high\s*school(?:er)?s?|middle\s*school|under\s*18|1[0-7]\s*(?:y\/?o|yr|year[\s-]old)|teenager|minor|freshman\s+at\s+\w+\s+high|prom)\b/i;
 
+const PERSONAL_UNDERAGE_OR_STUDENT_RE =
+  /\b(under\s*18|1[0-7]\s*(?:y\/?o|yr|years?\s*old|year[\s-]old)|high\s*schooler|high\s*school\s+(?:student|freshman|sophomore|junior|senior)|middle\s*school(?:er|\s+student)?|freshman\s+at\s+\w+\s+high|teenager|minor)\b/i;
+
+const ADULT_YOUTH_ORG_ROLE_RE =
+  /\b(co-?founder|founder|ceo|cto|coo|cfo|chief\s+\w+\s+officer|executive\s+director|managing\s+(?:director|partner)|general\s+partner|vice\s+president|\bvp\b|head\s+of|principal|superintendent|teacher|professor|faculty|counselor|dean)\b/i;
+
+const DEFINITIVE_PRE_CHARGE_HTTP_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 422]);
+
 const FREE_OR_CONSUMER_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
   "gmail.com",
   "googlemail.com",
@@ -294,20 +302,52 @@ export function isVerifiedWorkEmail(email: string | null | undefined, emailStatu
   return true;
 }
 
-function hasMinorCue({ name, title, headline, organizationName, statedAge }: {
+type MinorCueClassification = "none" | "org_ambiguous" | "personal_minor";
+
+function classifyMinorCue({
+  name,
+  title,
+  headline,
+  organizationName,
+  statedAge,
+  isHighSchoolMinor,
+}: {
   name: string;
   title?: string | null;
   headline?: string | null;
   organizationName?: string | null;
   statedAge?: number | null;
-}): boolean {
-  if (statedAge !== undefined && statedAge !== null && statedAge < 18) return true;
-  const joined = [name, title, headline, organizationName]
-    .filter((part): part is string => typeof part === "string" && part.length > 0).join(" ");
-  if (MINOR_CUE_RE.test(joined)) return true;
-  if (!headline) return false;
-  const { reason } = detectUnderageText(headline);
-  return reason === "policy_minor_age" || reason === "policy_minor_estimate";
+  isHighSchoolMinor?: boolean | null;
+}): MinorCueClassification {
+  if (statedAge !== undefined && statedAge !== null && statedAge < marketingAdultAge) {
+    return "personal_minor";
+  }
+  if (isHighSchoolMinor === true) {
+    return "personal_minor";
+  }
+  if (headline) {
+    const { reason } = detectUnderageText(headline);
+    if (reason === "policy_minor_age" || reason === "policy_minor_estimate") {
+      return "personal_minor";
+    }
+  }
+  const personalText = [name, title, headline]
+    .filter((part): part is string => typeof part === "string" && part.length > 0)
+    .join(" ");
+  if (PERSONAL_UNDERAGE_OR_STUDENT_RE.test(personalText)) {
+    return "personal_minor";
+  }
+  const roleText = [title, headline]
+    .filter((part): part is string => typeof part === "string" && part.length > 0)
+    .join(" ");
+  const hasAdultExecutiveOrEducatorRole = ADULT_YOUTH_ORG_ROLE_RE.test(roleText);
+  if (MINOR_CUE_RE.test(personalText)) {
+    return hasAdultExecutiveOrEducatorRole ? "none" : "personal_minor";
+  }
+  if (organizationName && MINOR_CUE_RE.test(organizationName)) {
+    return hasAdultExecutiveOrEducatorRole ? "none" : "org_ambiguous";
+  }
+  return "none";
 }
 
 async function readBoundedJson(res: Response): Promise<Record<string, unknown>> {
@@ -900,21 +940,30 @@ export class ApolloEnrichmentAdapter {
       const personIdHash =
         keyedContactHash("handle", apolloPersonId, this.env) ?? sha256Hex(`apollo:${apolloPersonId}`);
 
-      if (hasMinorCue({ name: fullName, title, headline, organizationName })) {
-        const minorHashes = new Set<string>([
-          personIdHash,
-          ...(linkedinUrl ? canonicalContactHashes("handle", linkedinUrl, this.env, "linkedin") : []),
-          ...(rawSearchEmail ? canonicalContactHashes("email", rawSearchEmail, this.env) : []),
-        ]);
-        for (const h of minorHashes) {
-          await this.store.recordContactSuppression({
-            contactHash: h,
-            reason: "apollo_minor_cue_blocked",
-            sourceChannel: "apollo",
-            isMinor: true,
-          });
+      const minorCue = classifyMinorCue({
+        name: fullName,
+        title,
+        headline,
+        organizationName,
+        isHighSchoolMinor: p["is_high_school_minor"] === true,
+      });
+      if (minorCue !== "none") {
+        if (minorCue === "personal_minor") {
+          const minorHashes = new Set<string>([
+            personIdHash,
+            ...(linkedinUrl ? canonicalContactHashes("handle", linkedinUrl, this.env, "linkedin") : []),
+            ...(rawSearchEmail ? canonicalContactHashes("email", rawSearchEmail, this.env) : []),
+          ]);
+          for (const h of minorHashes) {
+            await this.store.recordContactSuppression({
+              contactHash: h,
+              reason: "apollo_minor_cue_blocked",
+              sourceChannel: "apollo",
+              isMinor: true,
+            });
+          }
+          await this.purgeContactCaches(minorHashes);
         }
-        await this.purgeContactCaches(minorHashes);
         filteredMinorCount += 1;
         continue;
       }
@@ -1097,21 +1146,110 @@ export class ApolloEnrichmentAdapter {
     }
   }
 
-  private async findHumansMatchingEmails(normalizedEmails: ReadonlySet<string>): Promise<HumanPartner[]> {
+  private mapSqlHumanRow(row: Record<string, unknown>): {
+    human: HumanPartner;
+    phoneHash: string | null;
+    platformPhoneHash: string | null;
+  } {
+    const rawMeta = row["metadata"];
+    const meta =
+      rawMeta && typeof rawMeta === "object" && !Array.isArray(rawMeta)
+        ? (rawMeta as Record<string, unknown>)
+        : typeof rawMeta === "string"
+          ? (() => {
+              try {
+                const parsed: unknown = JSON.parse(rawMeta);
+                return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                  ? (parsed as Record<string, unknown>)
+                  : {};
+              } catch {
+                return {};
+              }
+            })()
+          : {};
+    const rawRole = typeof row["role"] === "string" ? row["role"] : "applicant";
+    const role = (
+      rawRole === "event_activator"
+        ? "street_worker"
+        : rawRole === "printer" || rawRole === "community"
+          ? "venue"
+          : rawRole
+    ) as HumanPartner["role"];
+    const channel = (
+      typeof meta["channel"] === "string"
+        ? meta["channel"]
+        : typeof row["source_channel"] === "string"
+          ? row["source_channel"]
+          : "email"
+    ) as HumanPartner["channel"];
+    const toIsoOrNull = (val: unknown): string | null =>
+      val instanceof Date ? val.toISOString() : typeof val === "string" && val.length > 0 ? val : null;
+    const asStr = (val: unknown): string => (typeof val === "string" ? val : "");
+    return {
+      human: {
+        id: asStr(row["id"]),
+        handleOrEmailHmac: asStr(row["contact_key"]),
+        contactEmail: typeof row["contact_email"] === "string" ? row["contact_email"] : null,
+        displayLabel: asStr(row["display_name"]),
+        channel,
+        role,
+        city: typeof row["city"] === "string" ? row["city"] : "nyc",
+        lowestAge:
+          row["age_years"] === null || row["age_years"] === undefined ? null : Number(row["age_years"]),
+        stopped: Boolean(row["stopped"]),
+        banned: Boolean(row["banned"]),
+        stopReason: typeof row["stop_reason"] === "string" ? row["stop_reason"] : null,
+        dailySendsToday: Number(row["daily_sends_today"] ?? 0),
+        lastContactedAt: toIsoOrNull(row["last_contacted_at"]),
+        createdAt: toIsoOrNull(row["created_at"]) ?? new Date(this.clock.now()).toISOString(),
+      },
+      phoneHash: typeof row["phone_hash"] === "string" && row["phone_hash"].length > 0 ? row["phone_hash"] : null,
+      platformPhoneHash:
+        typeof row["platform_phone_hash"] === "string" && row["platform_phone_hash"].length > 0
+          ? row["platform_phone_hash"]
+          : null,
+    };
+  }
+
+  private async findHumansMatchingEmails(normalizedEmails: ReadonlySet<string>): Promise<
+    Array<{
+      human: HumanPartner;
+      phoneHash?: string | null;
+      platformPhoneHash?: string | null;
+    }>
+  > {
     if (normalizedEmails.size === 0) return [];
-    const matched: HumanPartner[] = [];
+    const emailList = [...normalizedEmails];
+    const sql = this.store.getSql();
+    if (sql) {
+      const rows = await sql<Record<string, unknown>[]>`
+        select *
+        from marketing.humans
+        where contact_email is not null
+          and rtrim(lower(btrim(contact_email)), '.') = any(${emailList}::text[])
+      `;
+      return rows.map((row) => this.mapSqlHumanRow(row));
+    }
+
+    if (this.store.hasKnownContactEmails) {
+      const probe = [...emailList, ...emailList.map((e) => `${e}.`)];
+      const known = await this.store.hasKnownContactEmails(probe);
+      if (known.size === 0) return [];
+    }
+
+    const matchedById = new Map<string, { human: HumanPartner }>();
     const pageSize = 500;
     for (let offset = 0; ; offset += pageSize) {
       const page = await this.store.listHumans({ limit: pageSize, offset });
       for (const human of page) {
         const clean = human.contactEmail?.trim().toLowerCase().replace(/\.$/, "");
         if (clean && normalizedEmails.has(clean)) {
-          matched.push(human);
+          matchedById.set(human.id, { human });
         }
       }
       if (page.length < pageSize) break;
     }
-    return matched;
+    return [...matchedById.values()];
   }
 
   private async inspectContactSafety(input: {
@@ -1151,22 +1289,38 @@ export class ApolloEnrichmentAdapter {
       }
     }
 
-    const [hmacHumans, emailHumans] = await Promise.all([
+    const [hmacHumans, emailHumanMatches] = await Promise.all([
       Promise.all([...hashSet].map((h) => this.store.getHumanByHmac(h))),
       this.findHumansMatchingEmails(normalizedEmails),
     ]);
     const humansById = new Map<string, HumanPartner>();
-    for (const human of [...hmacHumans, ...emailHumans]) {
+    const preloadedPhonesById = new Map<
+      string,
+      { phoneHash: string | null; platformPhoneHash: string | null }
+    >();
+    for (const human of hmacHumans) {
       if (human) humansById.set(human.id, human);
+    }
+    for (const entry of emailHumanMatches) {
+      humansById.set(entry.human.id, entry.human);
+      if (entry.phoneHash !== undefined || entry.platformPhoneHash !== undefined) {
+        preloadedPhonesById.set(entry.human.id, {
+          phoneHash: entry.phoneHash ?? null,
+          platformPhoneHash: entry.platformPhoneHash ?? null,
+        });
+      }
     }
     const matchedHumans = [...humansById.values()];
     const phoneHashes = new Set<string>();
     for (const human of matchedHumans) {
       if (human.handleOrEmailHmac) hashSet.add(human.handleOrEmailHmac);
-      const [phoneHash, platformPhoneHash] = await Promise.all([
-        this.store.getHumanPhoneHash?.(human.id) ?? Promise.resolve(null),
-        this.store.getHumanPlatformPhoneHash(human.id),
-      ]);
+      const preloaded = preloadedPhonesById.get(human.id);
+      const [phoneHash, platformPhoneHash] = preloaded
+        ? [preloaded.phoneHash, preloaded.platformPhoneHash]
+        : await Promise.all([
+            this.store.getHumanPhoneHash?.(human.id) ?? Promise.resolve(null),
+            this.store.getHumanPlatformPhoneHash(human.id),
+          ]);
       if (phoneHash) {
         hashSet.add(phoneHash);
         phoneHashes.add(phoneHash);
@@ -1204,25 +1358,31 @@ export class ApolloEnrichmentAdapter {
     }
 
     if (this.bridge) {
-      if (normalizedEmails.size > 0) {
-        for (const email of normalizedEmails) {
-          const emailHash = keyedContactHash("email", email, this.env) ?? input.primaryHash;
-          const verdict = await checkContactEmailFence(this.bridge, this.store, emailHash, email);
-          if (!verdict.allowed) {
-            await this.purgeContactCaches(hashSet, input.cacheKey);
-            return {
-              blockedReason: verdict.reason ?? "contact_fence_blocked",
-              isMinor: Boolean(verdict.knownMinor),
-            };
-          }
+      const checkedFenceHashes = new Set<string>();
+      const linkedinHandleHashes = new Set<string>();
+      for (const li of linkedinUrls) {
+        for (const h of canonicalContactHashes("handle", li, this.env, "linkedin")) {
+          linkedinHandleHashes.add(h);
         }
-      } else {
-        const verdict = await checkContactEmailFence(
-          this.bridge,
-          this.store,
-          input.primaryHash,
-          null,
-        );
+      }
+      for (const email of normalizedEmails) {
+        const emailHash = keyedContactHash("email", email, this.env) ?? input.primaryHash;
+        checkedFenceHashes.add(emailHash);
+        const verdict = await checkContactEmailFence(this.bridge, this.store, emailHash, email);
+        if (!verdict.allowed) {
+          await this.purgeContactCaches(hashSet, input.cacheKey);
+          return {
+            blockedReason: verdict.reason ?? "contact_fence_blocked",
+            isMinor: Boolean(verdict.knownMinor),
+          };
+        }
+      }
+      for (const candidateHash of [input.primaryHash, ...(input.extraHashes ?? [])]) {
+        if (!candidateHash || checkedFenceHashes.has(candidateHash) || linkedinHandleHashes.has(candidateHash)) {
+          continue;
+        }
+        checkedFenceHashes.add(candidateHash);
+        const verdict = await checkContactEmailFence(this.bridge, this.store, candidateHash, null);
         if (!verdict.allowed) {
           await this.purgeContactCaches(hashSet, input.cacheKey);
           return {
@@ -1287,14 +1447,20 @@ export class ApolloEnrichmentAdapter {
       ]),
     );
 
-    if (hasMinorCue({ ...input, name: `${input.firstName ?? ""} ${input.lastName ?? ""}`.trim() })) {
-      for (const h of preCandidateHashes) {
-        await this.store.recordContactSuppression({
-          contactHash: h,
-          reason: "apollo_minor_cue_blocked",
-          sourceChannel: "apollo",
-          isMinor: true,
-        });
+    const preMinorCue = classifyMinorCue({
+      ...input,
+      name: `${input.firstName ?? ""} ${input.lastName ?? ""}`.trim(),
+    });
+    if (preMinorCue !== "none") {
+      if (preMinorCue === "personal_minor") {
+        for (const h of preCandidateHashes) {
+          await this.store.recordContactSuppression({
+            contactHash: h,
+            reason: "apollo_minor_cue_blocked",
+            sourceChannel: "apollo",
+            isMinor: true,
+          });
+        }
       }
       await this.purgeContactCaches(preCandidateHashes);
       return {
@@ -1503,7 +1669,14 @@ export class ApolloEnrichmentAdapter {
     const finalContactHash =
       (workEmail ? keyedContactHash("email", workEmail, this.env) : null) ?? preContactHash;
 
-    if (hasMinorCue({ name: fullName, title, headline, organizationName })) {
+    const postMinorCue = classifyMinorCue({
+      name: fullName,
+      title,
+      headline,
+      organizationName,
+      isHighSchoolMinor: rawPerson["is_high_school_minor"] === true,
+    });
+    if (postMinorCue !== "none") {
       const minorHashes = Array.from(
         new Set<string>([
           finalContactHash,
@@ -1512,16 +1685,17 @@ export class ApolloEnrichmentAdapter {
           ...(rawEmail ? canonicalContactHashes("email", rawEmail, this.env) : []),
         ]),
       );
-      for (const h of minorHashes) {
-        await this.store.recordContactSuppression({
-          contactHash: h,
-          reason: "apollo_post_enrich_minor_cue",
-          sourceChannel: "apollo",
-          isMinor: true,
-        });
-        this.lruPurgeContactHash(h);
-        await this.store.purgeEnrichmentCacheByContactHash(h);
+      if (postMinorCue === "personal_minor") {
+        for (const h of minorHashes) {
+          await this.store.recordContactSuppression({
+            contactHash: h,
+            reason: "apollo_post_enrich_minor_cue",
+            sourceChannel: "apollo",
+            isMinor: true,
+          });
+        }
       }
+      await this.purgeContactCaches(minorHashes, cacheKey);
       if (receipt) await this.commitPaidApollo(receipt);
       return {
         ok: false,
@@ -1653,10 +1827,19 @@ export class ApolloEnrichmentAdapter {
       preCandidateHashes: string[];
       cacheKey: string;
     }> = [];
+    const prevalidatedCandidates: Array<{
+      index: number;
+      item: ApolloEnrichInput;
+      preContactHash: string;
+      preCandidateHashes: string[];
+      cacheKey: string;
+    }> = [];
     let totalCreditsSpent = 0;
     let totalCacheHits = 0;
     let blockedCount = 0;
 
+    // Phase 1: run all pre-flight safety and cache checks BEFORE acquiring any credit holds
+    // so an early safety block or pre-flight error never strands partial holds.
     for (let i = 0; i < batch.length; i += 1) {
       const item = batch[i];
       if (!item) continue;
@@ -1679,14 +1862,20 @@ export class ApolloEnrichmentAdapter {
         ]),
       );
 
-      if (hasMinorCue({ ...item, name: `${item.firstName ?? ""} ${item.lastName ?? ""}`.trim() })) {
-        for (const h of preCandidateHashes) {
-          await this.store.recordContactSuppression({
-            contactHash: h,
-            reason: "apollo_minor_cue_blocked",
-            sourceChannel: "apollo",
-            isMinor: true,
-          });
+      const preMinorCue = classifyMinorCue({
+        ...item,
+        name: `${item.firstName ?? ""} ${item.lastName ?? ""}`.trim(),
+      });
+      if (preMinorCue !== "none") {
+        if (preMinorCue === "personal_minor") {
+          for (const h of preCandidateHashes) {
+            await this.store.recordContactSuppression({
+              contactHash: h,
+              reason: "apollo_minor_cue_blocked",
+              sourceChannel: "apollo",
+              isMinor: true,
+            });
+          }
         }
         await this.purgeContactCaches(preCandidateHashes);
         results[i] = {
@@ -1735,57 +1924,76 @@ export class ApolloEnrichmentAdapter {
         continue;
       }
 
-      const itemCampaign = item.campaignId ? await this.store.getCampaign(item.campaignId) : null;
-      const held = await this.store.holdApolloCredit({
-        campaignId: item.campaignId ?? null,
-        operation: "people_match",
-        lookupKey: cacheKey,
-        costCents: this.centsPerCredit,
-        dailyCreditCap: this.dailyCreditCap,
-        monthlyCreditCap: this.monthlyCreditCap,
-        allowUnarmedMockTwin: this.isUnarmedMockTwinAllowed(),
-      });
-      if (held.kind === "cached") {
-        const res = await this.enrichPerson(item);
-        results[i] = res;
-        totalCreditsSpent += res.creditsSpent;
-        if (res.cacheHit) totalCacheHits += 1;
-        if (!res.ok) blockedCount += 1;
-        continue;
-      }
-      if (held.kind === "blocked") {
-        results[i] = {
-          ok: false,
-          dryRun: false,
-          cacheHit: false,
-          creditsSpent: 0,
-          costCents: 0,
-          person: null,
-          contactHash: preContactHash,
-          blockedReason: held.reason,
-        };
-        blockedCount += 1;
-        continue;
-      }
-
-      pendingIndices.push(i);
-      pendingDetails.push({
-        ...(item.apolloPersonId ? { id: item.apolloPersonId } : {}),
-        ...(item.firstName ? { first_name: item.firstName } : {}),
-        ...(item.lastName ? { last_name: item.lastName } : {}),
-        ...(item.organizationName ? { organization_name: item.organizationName } : {}),
-        ...(item.domain ? { domain: item.domain } : {}),
-        ...(item.linkedinUrl ? { linkedin_url: item.linkedinUrl } : {}),
-        ...(item.email ? { email: item.email } : {}),
-      });
-      pendingMeta.push({
+      prevalidatedCandidates.push({
+        index: i,
         item,
-        holdId: held.id,
-        appId: itemCampaign?.appId ?? "ntwrk",
         preContactHash,
         preCandidateHashes,
         cacheKey,
       });
+    }
+
+    // Phase 2: acquire per-item holds with rollback if an unexpected pre-dispatch store error occurs.
+    try {
+      for (const candidate of prevalidatedCandidates) {
+        const { index: i, item, preContactHash, preCandidateHashes, cacheKey } = candidate;
+        const itemCampaign = item.campaignId ? await this.store.getCampaign(item.campaignId) : null;
+        const held = await this.store.holdApolloCredit({
+          campaignId: item.campaignId ?? null,
+          operation: "people_match",
+          lookupKey: cacheKey,
+          costCents: this.centsPerCredit,
+          dailyCreditCap: this.dailyCreditCap,
+          monthlyCreditCap: this.monthlyCreditCap,
+          allowUnarmedMockTwin: this.isUnarmedMockTwinAllowed(),
+        });
+        if (held.kind === "cached") {
+          const res = await this.enrichPerson(item);
+          results[i] = res;
+          totalCreditsSpent += res.creditsSpent;
+          if (res.cacheHit) totalCacheHits += 1;
+          if (!res.ok) blockedCount += 1;
+          continue;
+        }
+        if (held.kind === "blocked") {
+          results[i] = {
+            ok: false,
+            dryRun: false,
+            cacheHit: false,
+            creditsSpent: 0,
+            costCents: 0,
+            person: null,
+            contactHash: preContactHash,
+            blockedReason: held.reason,
+          };
+          blockedCount += 1;
+          continue;
+        }
+
+        pendingIndices.push(i);
+        pendingDetails.push({
+          ...(item.apolloPersonId ? { id: item.apolloPersonId } : {}),
+          ...(item.firstName ? { first_name: item.firstName } : {}),
+          ...(item.lastName ? { last_name: item.lastName } : {}),
+          ...(item.organizationName ? { organization_name: item.organizationName } : {}),
+          ...(item.domain ? { domain: item.domain } : {}),
+          ...(item.linkedinUrl ? { linkedin_url: item.linkedinUrl } : {}),
+          ...(item.email ? { email: item.email } : {}),
+        });
+        pendingMeta.push({
+          item,
+          holdId: held.id,
+          appId: itemCampaign?.appId ?? "ntwrk",
+          preContactHash,
+          preCandidateHashes,
+          cacheKey,
+        });
+      }
+    } catch (error) {
+      await Promise.allSettled(
+        pendingMeta.map((meta) => this.store.settleApolloCredit(meta.holdId, 0)),
+      );
+      throw error;
     }
 
     if (pendingIndices.length === 0) {
@@ -1797,6 +2005,19 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
+    const releaseAllPendingHolds = async (): Promise<void> => {
+      for (const meta of pendingMeta) {
+        await this.store.settleApolloCredit(meta.holdId, 0);
+      }
+    };
+
+    // Per LT-MKT-11 fail-closed receipt accounting (matching requestPaidApollo), post-dispatch
+    // uncertain outcomes (network timeout/throw, 5xx upstream error, or malformed 200 without
+    // `matches`) intentionally retain rows in `apollo_credit_holds`: retries on the same
+    // lookup_key dedupe as `apollo_enrichment_pending` and count toward `creditsHeld` against
+    // daily/monthly caps across restarts until reconciled via `store.settleApolloCredit(holdId, 0 | 1)`.
+    // Definitive pre-charge rejections (400/401/402/403/404/405/422/429) call `releaseAllPendingHolds()`
+    // before returning so uncharged requests never leak holds.
     const failPendingBatch = (reason: string): ApolloBulkEnrichResult => {
       for (let idx = 0; idx < pendingIndices.length; idx += 1) {
         const pos = pendingIndices[idx];
@@ -1840,24 +2061,16 @@ export class ApolloEnrichmentAdapter {
 
     if (!response.ok) {
       if (response.status === 404 || response.status === 405) {
-        for (const meta of pendingMeta) {
-          await this.store.settleApolloCredit(meta.holdId, 0);
-        }
+        await releaseAllPendingHolds();
         return null;
       }
-      const details = response.json.error_details;
-      if (
-        response.status === 429 &&
-        details &&
-        typeof details === "object" &&
-        "code" in details &&
-        (details.code === "USAGE.RATE_LIMIT.API_RATE_LIMIT_EXCEEDED" ||
-          details.code === "USAGE.RATE_LIMIT.PLATFORM_RATE_LIMIT")
-      ) {
-        for (const meta of pendingMeta) {
-          await this.store.settleApolloCredit(meta.holdId, 0);
-        }
+      if (response.status === 429) {
+        await releaseAllPendingHolds();
         return failPendingBatch("apollo_rate_limited");
+      }
+      if (DEFINITIVE_PRE_CHARGE_HTTP_STATUSES.has(response.status)) {
+        await releaseAllPendingHolds();
+        return failPendingBatch(`apollo:bulk_match:rejected_http_${response.status}`);
       }
       return failPendingBatch(`apollo:bulk_match:credit_pending_http_${response.status}`);
     }
@@ -1932,7 +2145,14 @@ export class ApolloEnrichmentAdapter {
 
       totalCreditsSpent += 1;
 
-      if (hasMinorCue({ name: fullName, title, headline, organizationName })) {
+      const bulkPostMinorCue = classifyMinorCue({
+        name: fullName,
+        title,
+        headline,
+        organizationName,
+        isHighSchoolMinor: rawPerson["is_high_school_minor"] === true,
+      });
+      if (bulkPostMinorCue !== "none") {
         const minorHashes = Array.from(
           new Set<string>([
             finalContactHash,
@@ -1941,13 +2161,15 @@ export class ApolloEnrichmentAdapter {
             ...(rawEmail ? canonicalContactHashes("email", rawEmail, this.env) : []),
           ]),
         );
-        for (const h of minorHashes) {
-          await this.store.recordContactSuppression({
-            contactHash: h,
-            reason: "apollo_post_enrich_minor_cue",
-            sourceChannel: "apollo",
-            isMinor: true,
-          });
+        if (bulkPostMinorCue === "personal_minor") {
+          for (const h of minorHashes) {
+            await this.store.recordContactSuppression({
+              contactHash: h,
+              reason: "apollo_post_enrich_minor_cue",
+              sourceChannel: "apollo",
+              isMinor: true,
+            });
+          }
         }
         await this.purgeContactCaches(minorHashes, meta.cacheKey);
         await this.commitPaidApollo(receipt);
