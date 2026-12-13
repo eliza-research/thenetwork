@@ -105,6 +105,11 @@ export async function handleWebhooksSinkRequest(
     }
   };
 
+  const pushCapped = <T,>(arr: T[], item: T) => {
+    arr.push(item);
+    if (arr.length > 500) arr.splice(0, arr.length - 500);
+  };
+
   const isSlackRoute =
     path === "/webhooks-sink/slack" ||
     path.startsWith("/webhooks-sink/slack/") ||
@@ -133,7 +138,7 @@ export async function handleWebhooksSinkRequest(
           responseSummary: { kind: "alert", format: "slack", error: "invalid_payload" },
         };
       }
-      ctx.state.webhooksSink.alerts.push({
+      pushCapped(ctx.state.webhooksSink.alerts, {
         receivedAtMs: nowMs,
         format: "slack",
         body: parsed as Record<string, unknown>,
@@ -159,7 +164,7 @@ export async function handleWebhooksSinkRequest(
     const slackFormatted = isSlackPayload(parsed) || url.searchParams.get("format") === "slack";
     const format: "slack" | "json" = slackFormatted ? "slack" : "json";
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      ctx.state.webhooksSink.alerts.push({
+      pushCapped(ctx.state.webhooksSink.alerts, {
         receivedAtMs: nowMs,
         format,
         body: parsed as Record<string, unknown>,
@@ -188,7 +193,7 @@ export async function handleWebhooksSinkRequest(
     (req.method === "GET" || req.method === "POST")
   ) {
     const raw = req.method === "POST" ? await req.text() : url.search;
-    ctx.state.webhooksSink.opsHeartbeats.push({
+    pushCapped(ctx.state.webhooksSink.opsHeartbeats, {
       receivedAtMs: nowMs,
       method: req.method,
       path,
@@ -209,7 +214,7 @@ export async function handleWebhooksSinkRequest(
     (req.method === "GET" || req.method === "POST")
   ) {
     const raw = req.method === "POST" ? await req.text() : url.search;
-    ctx.state.webhooksSink.backupHeartbeats.push({
+    pushCapped(ctx.state.webhooksSink.backupHeartbeats, {
       receivedAtMs: nowMs,
       method: req.method,
       path,
@@ -236,7 +241,7 @@ export async function handleWebhooksSinkRequest(
       };
     }
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      ctx.state.webhooksSink.attributions.push({
+      pushCapped(ctx.state.webhooksSink.attributions, {
         receivedAtMs: nowMs,
         body: parsed as Record<string, unknown>,
       });
