@@ -230,7 +230,7 @@ export class ApprovedDocumentDataRoomCopilot {
   }
 
   getAuditLog(): readonly DataRoomCopilotAuditEntry[] {
-    return this.auditLog;
+    return this.auditLog.map((e) => ({ ...e }));
   }
 
   listApprovedDocIds(): string[] {
