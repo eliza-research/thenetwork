@@ -617,11 +617,11 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
           }),
       },
       PLATFORM_ENV: "dev",
-      TURNSTILE_SCRIPT_URL: "http://127.0.0.1:5173/turnstile-mock.js",
+      TURNSTILE_SCRIPT_URL: "http://127.0.0.1:5173/turnstile/v0/api.js",
     });
     const res = await run("/");
     const body = await res.text();
-    expect(body).toContain("http://127.0.0.1:5173/turnstile-mock.js");
+    expect(body).toContain("http://127.0.0.1:5173/turnstile/v0/api.js");
     expect(res.headers.get("content-length")).toBe(String(new TextEncoder().encode(body).byteLength));
     expect(res.headers.get("etag")).toBeNull();
     expect(res.headers.get("content-encoding")).toBeNull();
