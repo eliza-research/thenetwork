@@ -19,11 +19,13 @@ export const FRIENDS_ASK_QUESTIONS = {
 export const ROMANCE_FRAMING = /\b(date|dates|dating|romantic|romance|singles?|flirt\w*|crush|chemistry|soulmate|match(ed|es)? with)\b/i;
 
 export function friendsProbeText(ctx: { lane: string; kind: string; when: string; othersCount: number }, activity: string, a?: string, ar?: string): string {
-  const near = ar ? ` near ${ar}` : "";
-  const also = a ? ` They're into ${a.replace(/[.\s]+$/, "")}.` : "";
-  if (ctx.kind === "second_encounter") return `Want to do ${activity} again with the same people from last time, ${ctx.when}${near}? I'll confirm once they're in too.`;
-  if (ctx.othersCount > 1) return `${ctx.when}: ${activity}${near} with ${ctx.othersCount} others. Want in? I'll share who's coming once enough people say yes.`;
-  return `Up for ${activity} with one other person, ${ctx.when}${near}?${also} I'll only share who it is if you both say yes.`;
+  const act = activity.trim().replace(/[.\s]+$/, "") || "an activity together";
+  const when = ctx.when.trim() || "soon";
+  const near = ar?.trim() ? ` near ${ar.trim()}` : "";
+  const also = a?.trim() ? ` They're into ${a.trim().replace(/[.\s]+$/, "")}.` : "";
+  if (ctx.kind === "second_encounter") return `Want to do ${act} again with the same people from last time, ${when}${near}? I'll confirm once they're in too.`;
+  if (ctx.othersCount > 1) return `${when}: ${act}${near} with ${ctx.othersCount} others. Want in? I'll share who's coming once enough people say yes.`;
+  return `Up for ${act} with one other person, ${when}${near}?${also} I'll only share who it is if you both say yes.`;
 }
 
 export function friendsKindBits(c: { kind: string }): string[] {
