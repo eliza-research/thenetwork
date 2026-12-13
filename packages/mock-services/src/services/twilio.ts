@@ -184,15 +184,16 @@ export async function triggerTwilioInboundSms(
 ): Promise<{ messageSid: string; optOut: boolean; deliveries: number }> {
   const nowMs = ctx.registry.clock.now();
   const sid = ctx.registry.nextId(ctx.state, "SM");
-  const to = input.to ?? "+14155550100";
+  const to = (input.to ?? "+14155550100").trim() || "+14155550100";
+  const from = input.from.trim();
   const accountSid = input.accountSid ?? "ACmock";
   const keyword = classifyTwilioKeyword(input.body);
   const optOut = keyword === "opt_out";
   const optIn = keyword === "opt_in";
   if (optOut) {
-    ctx.state.twilioOptedOut.add(input.from);
+    ctx.state.twilioOptedOut.add(from);
   } else if (optIn) {
-    ctx.state.twilioOptedOut.delete(input.from);
+    ctx.state.twilioOptedOut.delete(from);
   }
 
   ctx.state.twilioMessages.push({
@@ -390,7 +391,7 @@ export async function handleTwilioRequest(
         };
       }
     }
-    const phone = decodeURIComponent(lookupMatch[1]!);
+    const phone = decodeURIComponent(lookupMatch[1]!).trim();
     const worldPerson = ctx.state.livingWorld.getPopulation().resolveByAnyIdentifier(phone);
     const info = worldPerson
       ? {
@@ -473,8 +474,8 @@ export async function handleTwilioRequest(
       }
     }
     const form = await parseFormBody(req);
-    const to = form.To ?? "";
-    const from = form.From ?? "";
+    const to = (form.To ?? "").trim();
+    const from = (form.From ?? "").trim();
     const bodyText = form.Body ?? "";
     if (!to || !from) {
       return { service: "twilio", response: jsonResponse({ code: 21211, message: "To and From are required" }, 400, headers), rateLimit: rateMeta };
@@ -558,7 +559,7 @@ export async function handleTwilioRequest(
 
   const msgGetMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Messages\/([^/]+)\.json$/.exec(path);
   if (req.method === "GET" && msgGetMatch) {
-    const sid = decodeURIComponent(msgGetMatch[2]!);
+    const sid = decodeURIComponent(msgGetMatch[2]!).trim();
     const found = ctx.state.twilioMessages.find((m) => m.sid === sid);
     if (!found) {
       return { service: "twilio", response: jsonResponse({ code: 20404, message: `Message ${sid} not found` }, 404, headers), rateLimit: rateMeta };
@@ -569,8 +570,8 @@ export async function handleTwilioRequest(
   const callMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Calls\.json$/.exec(path);
   if (req.method === "POST" && callMatch) {
     const form = await parseFormBody(req);
-    const to = form.To ?? "";
-    const from = form.From ?? "";
+    const to = (form.To ?? "").trim();
+    const from = (form.From ?? "").trim();
     if (!to || !from) {
       return { service: "twilio", response: jsonResponse({ code: 21211, message: "To and From are required" }, 400, headers), rateLimit: rateMeta };
     }
@@ -638,7 +639,7 @@ export async function handleTwilioRequest(
 
   const callGetMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Calls\/([^/]+)\.json$/.exec(path);
   if (req.method === "GET" && callGetMatch) {
-    const sid = decodeURIComponent(callGetMatch[2]!);
+    const sid = decodeURIComponent(callGetMatch[2]!).trim();
     const found = ctx.state.twilioCalls.find((c) => c.sid === sid);
     if (!found) {
       return { service: "twilio", response: jsonResponse({ code: 20404, message: `Call ${sid} not found` }, 404, headers), rateLimit: rateMeta };
