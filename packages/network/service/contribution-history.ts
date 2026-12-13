@@ -19,7 +19,8 @@ const descriptions: Record<EarnCategory, string> = {
 };
 
 export function contributionHistoryRequest(text: string): number | undefined {
-  const request = /^(?:(?:show|list)(?: me)? my contribution history(?: page ([1-9]\d{0,5}))?|what have i contributed)[.!?]?$/i.exec(text.trim());
+  const line = text.trim().replace(/\s+/g, " ").replace(/^please /i, "").replace(/(?:,)? (?:please|thanks|thank you)$/i, "");
+  const request = /^(?:(?:show|list)(?: me)? my contribution history(?: page ([1-9]\d{0,5}))?|what have i contributed)[.!?]?$/i.exec(line);
   if (request) return Number(request[1] ?? 1);
 }
 
