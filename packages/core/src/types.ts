@@ -70,6 +70,16 @@ export const BRAND_DEFAULT_DOMAINS: Record<AppId, readonly DomainId[]> = {
   ntwrk: ["dating", "friendship", "business"],
 };
 export function toDomainId(value: string): DomainId | undefined {
+Object.freeze(DEFAULT_MEMBER_WORK_MODES);
+Object.freeze(APP_IDS);
+Object.freeze(DOMAIN_IDS);
+Object.freeze(DOMAIN_LABELS);
+Object.freeze(DOMAIN_TO_APP);
+Object.freeze(APP_TO_DOMAIN);
+for (const domains of Object.values(BRAND_DEFAULT_DOMAINS)) Object.freeze(domains);
+Object.freeze(BRAND_DEFAULT_DOMAINS);
+
+export function toDomainId(value: string): DomainId | undefined {
   if (value === "dating" || value === "slop") return "dating";
   if (value === "friendship" || value === "friends") return "friendship";
   if (value === "business" || value === "peon") return "business";
