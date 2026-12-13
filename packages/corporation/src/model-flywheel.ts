@@ -230,7 +230,6 @@ export interface DpSyntheticExport {
   epsilonScaled: number;
   cumulativeEpsilon: number;
   domainKind: DataDomainKind;
-  includedRecordCount: number;
   excludedShreddedCount: number;
   minorRecordCount: 0;
   privateDmRecordCount: 0;
@@ -704,7 +703,7 @@ export class ModelFlywheelEngine {
     domainKind?: DataDomainKind;
     keyIds?: readonly string[];
     failOnShredded?: boolean;
-  }): ModelFlywheelResult<{ exportRecord: DpSyntheticExport }> {
+  }): ModelFlywheelResult<{ exportRecord: DpSyntheticExport; includedRecordCount: number }> {
     const domainKind: DataDomainKind = input.domainKind ?? "ApprovedAdultCoordinationOutcome";
     if (!dataDomainExportAllowed(domainKind)) {
       return {
@@ -781,7 +780,8 @@ export class ModelFlywheelEngine {
     const epsilon = epsilonScaled / 100;
     // Calibrated Laplace mechanism with sensitivity = 1 for counting queries and bounded duration clipping [0, 5000ms].
     const sensitivity = 1;
-    const laplaceScale = sensitivity / epsilon;
+    const queryEpsilon = epsilon / 3;
+    const laplaceScale = sensitivity / queryEpsilon;
     const rawCount = eligibleRecords.length;
     const noisyRecordCount = Math.max(0, Math.round((rawCount + sampleLaplace(this.rng, laplaceScale)) * 100) / 100);
 
@@ -790,7 +790,7 @@ export class ModelFlywheelEngine {
       rawCount > 0
         ? eligibleRecords.reduce((acc, r) => acc + Math.min(clippedDurationBound, r.durationMs), 0) / rawCount
         : 0;
-    const durationScale = clippedDurationBound / Math.max(1, rawCount) / epsilon;
+    const durationScale = clippedDurationBound / Math.max(1, rawCount) / queryEpsilon;
     const noisyAvgDurationMs = Math.max(0, Math.round((avgDuration + sampleLaplace(this.rng, durationScale)) * 100) / 100);
 
     const byAppCounts: Record<string, number> = {};
@@ -809,7 +809,6 @@ export class ModelFlywheelEngine {
       epsilonScaled,
       cumulativeEpsilon: this.state.dpEpsilonSpentScaled / 100,
       domainKind,
-      includedRecordCount: rawCount,
       excludedShreddedCount,
       minorRecordCount: 0,
       privateDmRecordCount: 0,
@@ -823,7 +822,7 @@ export class ModelFlywheelEngine {
       createdAtMs: this.clock.now(),
     };
     this.exports.push(exportRecord);
-    return { ok: true, state: this.getState(), exportRecord };
+    return { ok: true, state: this.getState(), exportRecord, includedRecordCount: rawCount };
   }
 
   /**

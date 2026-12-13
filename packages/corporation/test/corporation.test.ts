@@ -2184,7 +2184,7 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     if (exp.ok) {
       expect(exp.exportRecord.minorRecordCount).toBe(0);
       expect(exp.exportRecord.privateDmRecordCount).toBe(0);
-      expect(exp.exportRecord.aggregates.laplaceScale).toBeCloseTo(1.25, 3);
+      expect(exp.exportRecord.aggregates.laplaceScale).toBeCloseTo(3.75, 3);
       expect(typeof exp.exportRecord.aggregates.noisyRecordCount).toBe("number");
     }
 
