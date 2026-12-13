@@ -279,6 +279,46 @@ const MAX_BACKOFF_MS = 30_000;
 const MAX_RETRY_AFTER_MS = 300_000;
 /** Budget doublings for empty or length-truncated replies (independent of HTTP retries). */
 const MAX_REGROWS = 2;
+/**
+ * Largest provider response body read into memory. The completion budget caps at 32,768 tokens, so a
+ * legitimate chat-completions body (content plus usage metadata) stays far below this; a gateway or
+ * provider streaming more is a bad response, not something to buffer whole and JSON-parse.
+ */
+export const MAX_LLM_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+/** Read a response body up to the cap, cancelling the stream past it. `text` is the capped prefix. */
+async function readResponseText(res: Response): Promise<{ text: string; tooLarge: boolean }> {
+  if (!res.body) return { text: "", tooLarge: false };
+  const reader = res.body.getReader();
+  let buf = new Uint8Array(64 * 1024);
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (size + value.byteLength > MAX_LLM_RESPONSE_BYTES) {
+      const keep = MAX_LLM_RESPONSE_BYTES - size;
+      if (keep > 0) {
+        if (buf.length < MAX_LLM_RESPONSE_BYTES) {
+          const grown = new Uint8Array(MAX_LLM_RESPONSE_BYTES);
+          grown.set(buf.subarray(0, size));
+          buf = grown;
+        }
+        buf.set(value.subarray(0, keep), size);
+        size = MAX_LLM_RESPONSE_BYTES;
+      }
+      await reader.cancel().catch(() => {});
+      return { text: new TextDecoder().decode(buf.subarray(0, size)), tooLarge: true };
+    }
+    if (size + value.byteLength > buf.length) {
+      const grown = new Uint8Array(Math.min(MAX_LLM_RESPONSE_BYTES, Math.max(buf.length * 2, size + value.byteLength)));
+      grown.set(buf.subarray(0, size));
+      buf = grown;
+    }
+    buf.set(value, size);
+    size += value.byteLength;
+  }
+  return { text: new TextDecoder().decode(buf.subarray(0, size)), tooLarge: false };
+}
 
 const nonEmpty = (v: string | undefined, fallback: string): string => {
   const s = v?.trim();
@@ -451,7 +491,7 @@ async function chatCompletions(
     const t0 = performance.now();
     const failed = (status: number, error: string, extra: Partial<ResponseInfo> = {}) =>
       emit({ model, baseUrl, status, ok: false, latencyMs: performance.now() - t0, attempt, regrows, request: body, ...usageOf(undefined), ...(fallback ? { fallback } : {}), error, ...extra });
-    let res: Response, text: string;
+    let res: Response, text: string, tooLarge = false;
     try {
       res = await doFetch(`${baseUrl}/chat/completions`, {
         method: "POST",
@@ -460,7 +500,7 @@ async function chatCompletions(
         redirect: "error",
         ...(signals.length ? { signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0] } : {}),
       });
-      text = await res.text();
+      ({ text, tooLarge } = await readResponseText(res));
     } catch (err) {
       const name = String((err as Error)?.name ?? "Error"), errno = (err as { code?: unknown })?.code;
       const code = name === "TimeoutError" ? "timeout" : "network";
@@ -481,6 +521,12 @@ async function chatCompletions(
         throw new LLMError("http", `${host} ${why}`, { host, status: res.status, length: text.length }, errorBody);
       }
       await retry("http", why, res.status, retryAfterOf(clock, res.headers), errorBody);
+      continue;
+    }
+    if (tooLarge) {
+      const why = `bad response body on ${res.status} (over ${MAX_LLM_RESPONSE_BYTES} bytes)`;
+      failed(res.status, why, { headers: res.headers });
+      await retry("bad_response", why, res.status);
       continue;
     }
     let data: any;
