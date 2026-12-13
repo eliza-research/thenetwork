@@ -36,3 +36,44 @@ test("payment and reply urgency do not replace the work deadline", () => {
   expect(parseGigPosting("need a mover this weekend, paid today").turnaround).toBe("this_week");
   expect(parseGigPosting("need a mover at your convenience").turnaround).toBe("flexible");
 });
+
+test.each([
+  ["not today, this week", "this_week"],
+  ["not today but tomorrow", "48h"],
+  ["not this week, flexible", "flexible"],
+  ["not Saturday, flexible", "flexible"],
+  ["not flexible", undefined],
+  ["not today or tomorrow, flexible", "flexible"],
+  ["not tonight or Saturday or Sunday", undefined],
+  ["not today or Saturday, but tomorrow", "48h"],
+  ["today or tomorrow", "same_day"],
+] as const)("the work deadline respects exclusions in %s", (timing, expected) => {
+  expect(parseGigPosting(`need a mover in Brooklyn, $50/hr, ${timing}`).turnaround).toBe(expected);
+});
+
+test("a weekend in a later week is outside this week's turnaround", () => {
+  for (const when of [
+    "next Saturday", "next Sunday", "Saturday next week", "following Saturday", "Saturday after next",
+    "Saturday of next week", "the Saturday after next", "a week from Saturday", "Saturday week",
+    "following Sunday", "a week from Sunday",
+  ]) {
+    expect(parseGigPosting(`need a bartender, event ${when}`).turnaround, when).toBeUndefined();
+  }
+  for (const when of ["Saturday", "this Saturday", "this weekend"]) {
+    expect(parseGigPosting(`need a bartender, event ${when}`).turnaround, when).toBe("this_week");
+  }
+});
+
+test("paydays and prior experience cannot substitute for a work deadline", () => {
+  for (const condition of [
+    "payday tomorrow", "pay day tomorrow", "paycheck tomorrow", "payroll tomorrow", "same-day payroll",
+    "same-day delivery experience", "same-day customer service experience", "experience with same-day delivery",
+    "experience with same-day deliveries", "worked same-day gigs before",
+  ]) {
+    expect(parseGigPosting(`need a bartender, ${condition}, event Saturday`).turnaround, condition).toBe("this_week");
+  }
+  expect(parseGigPosting("need a bartender, worked same-day events before, event next month").turnaround).toBeUndefined();
+  expect(parseGigPosting("need a mover, payday tomorrow, work next Saturday").turnaround).toBeUndefined();
+  expect(parseGigPosting("need a mover, same-day delivery experience, work today").turnaround).toBe("same_day");
+  expect(parseGigPosting("need a mover, same-day delivery required, payday tomorrow").turnaround).toBe("same_day");
+});
