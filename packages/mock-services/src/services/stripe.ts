@@ -328,11 +328,20 @@ export async function handleStripeRequest(
       };
     }
     if (req.method === "POST") {
+      const rawType = body["type"];
+      const accountType = rawType === undefined ? "express" : rawType;
+      if (accountType !== "custom" && accountType !== "express" && accountType !== "standard") {
+        return {
+          service: "stripe",
+          response: jsonResponse({ error: { type: "invalid_request_error", message: `Invalid account type: '${String(accountType)}'` } }, 400, headers),
+          rateLimit: rateMeta,
+        };
+      }
       const id = ctx.registry.nextId(ctx.state, "acct");
       const acct: StripeAccountRecord = {
         id,
         object: "account",
-        type: (strField(body, "type", "express") as StripeAccountRecord["type"]),
+        type: accountType,
         country: strField(body, "country", "US").toUpperCase(),
         email: strField(body, "email", `${id}@ntwrk.test`),
         charges_enabled: true,
