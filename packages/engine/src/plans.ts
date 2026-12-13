@@ -856,8 +856,10 @@ export function crewOptIn(crew: Crew, optedIn: readonly MemberId[], pcfg: PlansC
 
 export function crewSessionPlan(w: World, crew: Crew, now: number, venue: Venue | undefined, pcfg: PlansConfig = DEFAULT_PLANS): Plan | null {
   if (crew.handedOff) return null;
+  if (!Number.isFinite(now) || !Number.isFinite(crew.slot.start) || !Number.isFinite(crew.cadenceDays) || crew.cadenceDays <= 0) return null;
+  const members = [...new Set(crew.members)];
   const category = plansOf(w).lane;
-  const values = requiredPairValues(w, { participants: crew.members, lane: groupLane(category) });
+  const values = requiredPairValues(w, { participants: members, lane: groupLane(category) });
   if (!values || values.some(v => v < 0)) return null;
   const tz: string | undefined = w.cfg.timezones[crew.city];
   // Advance in local wall-clock time (same weekday and local time), so sessions do not drift an
@@ -872,14 +874,15 @@ export function crewSessionPlan(w: World, crew: Crew, now: number, venue: Venue 
   let k = 0, start = first;
   while (start < now + pcfg.minLeadHours * HOUR) start = at(++k);
   const a = activityById.get(crew.activityId)!;
-  const teen = crew.members.some(id => isMinor(w, id));
+  const teen = members.some(id => isMinor(w, id));
   if (teen && (venue === undefined || venue.id !== crew.venueId || !planPlaceOffered(true, a, venue))) return null;
   const place: Plan["place"] = venue ? { name: venue.name, area: venue.area } : { name: "the usual spot" };
-  const host = teen ? undefined : crew.hostRotation[crew.sessions.length % crew.hostRotation.length];
-  const n = crew.members.length;
+  const hosts = [...new Set(crew.hostRotation)].filter(id => members.includes(id));
+  const host = teen || hosts.length === 0 ? undefined : hosts[crew.sessions.length % hosts.length];
+  const n = members.length;
   const plan: Plan = {
     id: `plan_${sha256(`${crew.id}|${start}`).slice(0, 16)}`, city: crew.city, activityId: crew.activityId, ...(crew.venueId ? { venueId: crew.venueId } : {}),
-    place, window: { start, end: start + a.durationMin * 60_000 }, invited: [...crew.members], alternates: [], ...(host ? { hostId: host } : {}), crewId: crew.id,
+    place, window: { start, end: start + a.durationMin * 60_000 }, invited: [...members], alternates: [], ...(host ? { hostId: host } : {}), crewId: crew.id,
     partner: false, size: { min: Math.min(3, n), target: n, max: Math.max(n, 3) }, quorum: Math.min(pcfg.quorum.group, n),
     probeDeadline: Math.min(start - pcfg.deadlineBeforeStartHours * HOUR, now + pcfg.probeWindowHours * HOUR), score: 0.6, u: {}, familiar: {}, createdAt: now, category,
   };
