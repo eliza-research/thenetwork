@@ -791,3 +791,5 @@ export const GIG_GENERATORS: readonly GeneratorSpec[] = [
   fromGigSearch("worker_to_gigs", "Seeking"),
   fromGigSearch("gig_to_workers", "Offering"),
 ];
+for (const generator of GIG_GENERATORS) Object.freeze(generator);
+Object.freeze(GIG_GENERATORS);
