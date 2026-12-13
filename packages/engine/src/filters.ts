@@ -667,7 +667,8 @@ function laneReason(w: World, c: Candidate): FilterReason | null {
  */
 function keptAlternates(w: World, c: Candidate): MemberId[] {
   const lane = c.lane;
-  const available = c.alternates.filter(id => candidateBackfillAllowed(w.get(id) !== undefined, w.holds.has(w.canonical(id))));
+  const participants = new Set(c.participants);
+  const available = [...new Set(c.alternates)].filter(id => !participants.has(id) && candidateBackfillAllowed(w.get(id) !== undefined, w.holds.has(w.canonical(id))));
   if (!lane || c.participants.length < 2) return available;
   const kept: MatchProfile[] = [];
   for (const id of available) {
