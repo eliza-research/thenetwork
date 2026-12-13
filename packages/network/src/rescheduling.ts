@@ -39,7 +39,7 @@ export const describeBookingStart = (at: number, tz: string = NY): string => {
   return fmt.format(at);
 };
 
-const LOCAL_START = "(\\d{4}-\\d{2}-\\d{2} (?:[01]\\d|2[0-3]):[0-5]\\d)";
+const LOCAL_START = "(\\d{4}-\\d{2}-\\d{2}[ T](?:[01]\\d|2[0-3]):[0-5]\\d)";
 const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}[.!]?$`, "i");
 const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
 
@@ -237,8 +237,8 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
     if (vote) return { kind: "vote", accepted: vote[1]!.toLowerCase() === "yes", ref: vote[2]!.toLowerCase() };
     const request = REQUEST.exec(text);
     if (request) {
-      const originalAt = exactLocalStart(request[1]!, tz);
-      const proposedAt = exactLocalStart(request[2]!, tz);
+      const originalAt = exactLocalStart(request[1]!.replace("T", " "), tz);
+      const proposedAt = exactLocalStart(request[2]!.replace("T", " "), tz);
       if (originalAt !== undefined && proposedAt !== undefined) return { kind: "request", originalAt, proposedAt };
     }
     if (ctx?.now !== undefined) {
