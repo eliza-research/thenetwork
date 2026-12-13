@@ -255,6 +255,12 @@ describe("exchange category subcategory pairing", () => {
     expect(exchangeCategoryMatchesSubCategory("community_adult", "community_adult")).toBe(true);
   });
 
+  test("rejects unknown and prototype-key categories instead of throwing", () => {
+    for (const category of ["cars", "constructor", "__proto__", "toString"]) {
+      expect(exchangeCategoryMatchesSubCategory(category, "items_general")).toBe(false);
+    }
+  });
+
   test("rejects subcategories from another category", () => {
     expect(exchangeCategoryMatchesSubCategory("items", "housing_apt")).toBe(false);
     expect(exchangeCategoryMatchesSubCategory("housing", "items_general")).toBe(false);
