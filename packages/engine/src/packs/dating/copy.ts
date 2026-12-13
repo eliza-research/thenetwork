@@ -42,7 +42,7 @@ export const slopBookedText = (other: string, when: string, where: string): stri
 
 /** The check-in after the date: how it went, and how to report anything that felt wrong. */
 export const slopCheckInText = (other: string): string =>
-  `How did your date with ${other} go? If anything felt wrong (they were rude, didn't show, or weren't who they said), tell me and I'll pass it to our safety team. If you ever feel unsafe, call 911 first.`;
+  `How did your date with ${other.trim().replace(/[.\s]+$/, "") || "your date"} go? If anything felt wrong (they were rude, didn't show, or weren't who they said), tell me and I'll pass it to our safety team. If you ever feel unsafe, call 911 first.`;
 
 /** The sentence added when the probe carries the other person's photo. It names no one and describes nothing. */
 export const SLOP_PROBE_PHOTO_LINE = "I've attached a photo they chose to share; their name and number stay private until you both say yes.";
