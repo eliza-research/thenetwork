@@ -113,6 +113,7 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const duration = inviteDuration.exec(text);
   const depthText = text.replace(discourseFillerWell, "$1");
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
+  if (!duration && depth && /\bfor ages\b/i.test(text)) return { durationMonths: 36, depth };
   if (!duration || !depth) return;
   const [whole, fraction] = duration[1]!.split(/\s+and\s+/i);
   let amount = durationAmount(whole!);
