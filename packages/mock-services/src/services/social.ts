@@ -370,7 +370,7 @@ export async function handleSocialRequest(
   }
 
   if (req.method === "POST" && subPath === "/follow") {
-    const target = (strField(body, "targetHandle") || strField(body, "handle") || strField(body, "target_user_id")).replace(/^@/, "").toLowerCase();
+    const target = (strField(body, "targetHandle") || strField(body, "handle") || strField(body, "target_user_id")).trim().replace(/^@/, "").trim().toLowerCase();
     if (!target) {
       return { service: platform, response: jsonResponse({ error: "targetHandle is required" }, 400, rateHeaders), rateLimit: rateMeta };
     }
@@ -391,7 +391,7 @@ export async function handleSocialRequest(
 
   const unfollowMatch = /^\/follow\/([^/]+)$/.exec(subPath);
   if (req.method === "DELETE" && unfollowMatch) {
-    const target = decodeURIComponent(unfollowMatch[1]!).replace(/^@/, "").toLowerCase();
+    const target = decodeURIComponent(unfollowMatch[1]!).trim().replace(/^@/, "").trim().toLowerCase();
     const key = `${platform}:${acc.handle}:${target}`;
     const existed = ctx.state.socialFollows.delete(key);
     return {
@@ -402,7 +402,7 @@ export async function handleSocialRequest(
   }
 
   if (req.method === "POST" && subPath === "/block") {
-    const target = (strField(body, "targetHandle") || strField(body, "handle") || strField(body, "target_user_id")).replace(/^@/, "").toLowerCase();
+    const target = (strField(body, "targetHandle") || strField(body, "handle") || strField(body, "target_user_id")).trim().replace(/^@/, "").trim().toLowerCase();
     if (!target) {
       return { service: platform, response: jsonResponse({ error: "targetHandle is required" }, 400, rateHeaders), rateLimit: rateMeta };
     }
@@ -613,7 +613,10 @@ export async function handleSocialRequest(
     const xFollowMatch = /^\/2\/users\/([^/]+)\/following(?:\/([^/]+))?$/.exec(subPath);
     if (xFollowMatch) {
       if (req.method === "POST") {
-        const target = (strField(body, "target_user_id") || strField(body, "handle")).replace(/^@/, "").toLowerCase();
+        const target = (strField(body, "target_user_id") || strField(body, "handle")).trim().replace(/^@/, "").trim().toLowerCase();
+        if (!target) {
+          return { service: "x", response: jsonResponse({ error: "target_user_id is required" }, 400, rateHeaders), rateLimit: rateMeta };
+        }
         ctx.state.socialFollows.set(`x:${acc.handle}:${target}`, {
           platform: "x",
           followerHandle: acc.handle,
@@ -624,7 +627,7 @@ export async function handleSocialRequest(
         return { service: "x", response: jsonResponse({ data: { following: true, pending_follow: false } }, 200, rateHeaders), rateLimit: rateMeta };
       }
       if (req.method === "DELETE" && xFollowMatch[2]) {
-        const target = decodeURIComponent(xFollowMatch[2]).replace(/^@/, "").toLowerCase();
+        const target = decodeURIComponent(xFollowMatch[2]).trim().replace(/^@/, "").trim().toLowerCase();
         ctx.state.socialFollows.delete(`x:${acc.handle}:${target}`);
         return { service: "x", response: jsonResponse({ data: { following: false } }, 200, rateHeaders), rateLimit: rateMeta };
       }
