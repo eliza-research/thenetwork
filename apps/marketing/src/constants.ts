@@ -536,6 +536,22 @@ export function extractVipSalutation(
     }
     return { salutation: `Hi ${initials},`, firstName: initials };
   }
+  if (
+    trailingTokens.length >= 2 &&
+    PERSON_INITIAL_TOKEN_RE.test(trailingTokens[0] ?? "") &&
+    PERSON_NAME_TOKEN_RE.test((trailingTokens[1] ?? "").replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, ""))
+  ) {
+    const initial = `${(trailingTokens[0] ?? "").replace(/\.$/, "")}.`;
+    const surname = (trailingTokens[1] ?? "").replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, "");
+    const normalizedPrefix = salutationPrefix.trim();
+    if (normalizedPrefix === "Dr." || hadDrHonorific) {
+      return { salutation: `Hi Dr. ${surname},`, firstName: initial };
+    }
+    if (normalizedPrefix === "Chef" || hadChefHonorific) {
+      return { salutation: `Hi Chef ${initial} ${surname},`, firstName: initial };
+    }
+    return { salutation: `Hi ${initial} ${surname},`, firstName: initial };
+  }
   const nameTokens = trailingTokens
     .map((t) => t.replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, ""))
     .filter((t) => t.length > 0 && !/^(?:jr\.?|sr\.?|ii|iii|iv|md|phd|esq\.?)$/i.test(t));
