@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
+import { ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity, registerCityTimezone, unregisterCityTimezone } from "@thenetwork/core";
 import { createBackend, loadConfig } from "../../../deploy/backend/backend.ts";
 import { serveSite } from "../../../scripts/sites-dev.ts";
 import { site } from "../../../sites/sites.ts";
