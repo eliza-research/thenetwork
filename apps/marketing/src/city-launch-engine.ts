@@ -305,6 +305,9 @@ export const CANONICAL_SEED_AGENTS: readonly SeedAgentConfig[] = CANONICAL_MARKE
   }),
 );
 
+for (const agent of CANONICAL_SEED_AGENTS) Object.freeze(agent);
+Object.freeze(CANONICAL_SEED_AGENTS);
+
 export function createCitySeedAgents(
   overrides?: AgentOverrideMap,
   opts?: { readonly env?: Record<string, string | undefined>; readonly preserveCliDefaults?: boolean },
