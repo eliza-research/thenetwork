@@ -360,7 +360,8 @@ export class PgPeopleStore implements PeopleStore {
     await this.sql`update platform.memberships set state='restricted' where person_id=${personId}::uuid and state not in ('removed','invited')`;
   }
 
-  async listMemberDomains(personId: string): Promise<MemberDomainRecord[]> {
+  async listMemberDomains(rawPersonId: string): Promise<MemberDomainRecord[]> {
+    const personId = rawPersonId.trim();
     let rows: Row[] = [];
     try {
       rows = await this.sql<Row[]>`select domain, enabled, origin_brand, source, enabled_at, disabled_at
@@ -410,10 +411,11 @@ export class PgPeopleStore implements PeopleStore {
     return DOMAIN_IDS.flatMap(d => { const rec = derived.get(d); return rec ? [rec] : []; });
   }
 
-  async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
+  async setMemberDomain(rawInput: SetMemberDomainInput): Promise<MemberDomainRecord> {
+    const input = { ...rawInput, personId: rawInput.personId.trim() };
     const at = input.at;
     const originBrand = input.originBrand ?? "ntwrk";
-    const source = input.source ?? "onboarding";
+    const source = input.source?.trim() || "onboarding";
     const hasOrigin = input.originBrand !== undefined;
     const [r] = await this.sql<Row[]>`insert into platform.member_domains
         (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
@@ -437,8 +439,10 @@ export class PgPeopleStore implements PeopleStore {
     };
   }
 
-  async disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at: number): Promise<void> {
-    const list = [...new Set(domains)];
+  async disableMemberDomains(rawPersonId: string, domains: readonly DomainId[], rawSource: string, at: number): Promise<void> {
+    const personId = rawPersonId.trim();
+    const source = rawSource.trim();
+    const list = [...new Set(domains.map(d => d.trim() as DomainId).filter(Boolean))];
     if (!list.length) return;
     const run = async (tx: SQL) => {
       // Lock the person row so fallback materialization and domain disables are atomic.
@@ -497,7 +501,8 @@ export class PgPeopleStore implements PeopleStore {
     }
   }
 
-  async getWorkModes(personId: string): Promise<MemberWorkModesRecord | undefined> {
+  async getWorkModes(rawPersonId: string): Promise<MemberWorkModesRecord | undefined> {
+    const personId = rawPersonId.trim();
     try {
       const [r] = await this.sql<Row[]>`
         select jobs_seeking, jobs_offering, gigs_seeking, gigs_offering, cofounder_open, updated_at
@@ -518,7 +523,8 @@ export class PgPeopleStore implements PeopleStore {
     }
   }
 
-  async setWorkModes(input: SetWorkModesInput): Promise<MemberWorkModesRecord> {
+  async setWorkModes(rawInput: SetWorkModesInput): Promise<MemberWorkModesRecord> {
+    const input = { ...rawInput, personId: rawInput.personId.trim() };
     const run = async (tx: SQL): Promise<MemberWorkModesRecord> => {
       await tx`select id from platform.people where id = ${input.personId}::uuid for update`;
       const [existing] = await tx<Row[]>`
