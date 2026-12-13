@@ -16,6 +16,12 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("reviewer-flagged trailing clause forms are not must-have skills", () => {
+  for (const tail of ["no micromanaging", "no micro-management", "high-autonomy culture", "high-autonomy workplace"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("autonomous systems").must).toEqual([...onlySql, { skill: "autonomous_systems", level: 2 }]);
   expect(post("management consulting").must).toEqual([...onlySql, { skill: "management_consulting", level: 2 }]);
