@@ -47,11 +47,11 @@ async function meetupGuestStatus(guestId: string) {
 describe("luma guest site scope", () => {
   beforeAll(async () => {
     mock = await startMockServices({ port: 0 });
-    baseUrl = mock.baseUrl;
+    baseUrl = mock.url;
   });
 
   afterAll(async () => {
-    await mock.close();
+    await mock.stop(true);
   });
 
   beforeEach(async () => {
@@ -87,6 +87,18 @@ describe("luma guest site scope", () => {
     });
     expect(update.status).toBe(404);
     expect(update.json.error).toBe("event_not_found");
+  });
+
+  test("guests/get without an event id does not leak a Meetup guest", async () => {
+    const guest = await meetupGuest();
+    const byId = await getJson(`/events/luma/v1/events/guests/get?id=${guest.id}`);
+    expect(byId.status).toBe(404);
+    expect(byId.json.error).toBe("guest_not_found");
+    const byEmail = await getJson(
+      "/events/luma/v1/events/guests/get?id=meetup-member@example.com",
+    );
+    expect(byEmail.status).toBe(404);
+    expect(byEmail.json.error).toBe("guest_not_found");
   });
 
   test("a real Luma guest still updates and reads back", async () => {
