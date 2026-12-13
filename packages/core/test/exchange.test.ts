@@ -93,6 +93,10 @@ describe("Local Exchange housing price floor", () => {
     expect(exchangeHousingPricePlausible({ ...offeringRoommate, priceCents: 70_000 })).toBe(true);
     expect(exchangeHousingPricePlausible({ ...offeringRoommate, side: "seeking", priceCents: 20_000 })).toBe(true);
     expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "iso", side: "seeking", priceCents: 20_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "split_cost", priceCents: 20_000 })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "split_cost", priceCents: null })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "split_cost", priceCents: 70_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "split_cost", side: "seeking", priceCents: 20_000 })).toBe(true);
   });
 });
 
