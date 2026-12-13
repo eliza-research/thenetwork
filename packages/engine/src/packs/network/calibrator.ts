@@ -9,3 +9,10 @@ export const DEFAULT_ENJOY_BY_CATEGORY: Partial<Record<Category, [number, number
   hobby: [[0.355, 0.57], [0.426, 0.721], [0.504, 0.927]],
   professional: [[0.335, 0.174], [0.393, 0.391], [0.455, 0.489]],
 };
+for (const knot of DEFAULT_ENJOY_KNOTS) Object.freeze(knot);
+Object.freeze(DEFAULT_ENJOY_KNOTS);
+for (const knots of Object.values(DEFAULT_ENJOY_BY_CATEGORY)) {
+  for (const knot of knots ?? []) Object.freeze(knot);
+  Object.freeze(knots);
+}
+Object.freeze(DEFAULT_ENJOY_BY_CATEGORY);
