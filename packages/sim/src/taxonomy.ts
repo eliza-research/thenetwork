@@ -41,5 +41,13 @@ export const EXTRA_JOURNEY_STYLES = [
   "neurodivergent-literal", "defensive-skeptical", "typo-heavy-casual",
 ] as const;
 export const JOURNEY_STYLES = [...STYLES, ...EXTRA_JOURNEY_STYLES] as const;
+Object.freeze(FIRST_NAMES);
+Object.freeze(LAST_NAMES);
+Object.freeze(PRIVATE_DISCLOSURES);
+Object.freeze(BOUNDARIES);
+Object.freeze(STYLES);
+Object.freeze(EXTRA_JOURNEY_STYLES);
+Object.freeze(JOURNEY_STYLES);
+
 export type JourneyWritingStyle = (typeof JOURNEY_STYLES)[number];
 export type WritingStyle = JourneyWritingStyle;
