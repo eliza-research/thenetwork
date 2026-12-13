@@ -96,13 +96,16 @@ export interface RichnessCandidate { id: string; archetype: Archetype; tenureDay
  * active, long-tenured members skew rich; newcomers and never-repliers skew minimal.
  */
 export function assignRichness(cands: RichnessCandidate[], r: Rng, mix: Partial<Record<RichnessTier, number>> = DEFAULT_RICHNESS_MIX): Map<string, RichnessTier> {
-  const m = { ...DEFAULT_RICHNESS_MIX, ...mix };
+  const merged = { ...DEFAULT_RICHNESS_MIX, ...mix };
+  for (const t of RICHNESS_TIERS) merged[t] = Number.isFinite(merged[t]) ? Math.max(0, merged[t]) : 0;
+  const m = RICHNESS_TIERS.reduce((s, t) => s + merged[t], 0) > 0 ? merged : { ...DEFAULT_RICHNESS_MIX };
   const total = RICHNESS_TIERS.reduce((s, t) => s + m[t], 0) || 1;
   const n = cands.length;
   const raw = RICHNESS_TIERS.map(t => (m[t] / total) * n);
   const quota = raw.map(Math.floor);
   let left = n - quota.reduce((s, q) => s + q, 0);
-  [...raw.keys()].sort((a, b) => (raw[b]! - quota[b]!) - (raw[a]! - quota[a]!) || a - b).forEach(i => { if (left > 0) { quota[i]!++; left--; } });
+  const order = [...raw.keys()].sort((a, b) => (raw[b]! - quota[b]!) - (raw[a]! - quota[a]!) || a - b);
+  for (let i = 0; left > 0; i++) { quota[order[i % order.length]!]!++; left--; }
   const scored = cands.map(c => ({ id: c.id, s: ARCH_BIAS[c.archetype] + 0.4 * Math.min(1, Math.max(0, c.tenureDays) / 180) + r.fork("score", c.id).normal(0, 0.35) }))
     .sort((a, b) => b.s - a.s || (a.id < b.id ? -1 : 1));
   const out = new Map<string, RichnessTier>();
