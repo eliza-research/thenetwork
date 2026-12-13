@@ -309,7 +309,8 @@ export class ComputePoolEngine {
     }
     const batchId = input.batchId ?? this.nextFreeId("cmp_bat", (id) => this.batches.has(id));
     const modelName = input.modelName ?? "qwen3-32b-open";
-    const tokensProcessed = Math.max(1, Math.trunc(input.tokensProcessed ?? 10_000));
+    const tokensRaw = input.tokensProcessed ?? 10_000;
+    const tokensProcessed = Math.max(1, Number.isFinite(tokensRaw) ? Math.trunc(tokensRaw) : 1);
     const challengeNonce = input.challengeNonce ?? this.nextChallengeNonce();
     const activationCommitment = input.activationCommitment ?? `act_${batchId}_${tokensProcessed}`;
     const expectedToplocHash =
