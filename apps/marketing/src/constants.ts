@@ -943,7 +943,7 @@ const OBJECTION_FREE_RE =
 const OBJECTION_READY_RE =
   /\b(send\s+(?:me\s+)?(?:the\s+)?link|link\??|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+in|i(?:'m|\s+am)\s+down|interested|count\s+me\s+in|comment(?:ing|ed)?\s+(?:SLOP|PEON|FRIENDS|NTWRK))\b/i;
 const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
-const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
+const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|is\s+this\s+a\s+dating\s+app|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
 
 const SOCIAL_REFUSAL_RE =
   /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|please\s+remove\s+me|remove\s+me|don'?t\s+(?:contact|email|message|dm))\b/i;
