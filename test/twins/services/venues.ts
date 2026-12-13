@@ -1,4 +1,4 @@
-import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, yelpSearchParams } from "../../../packages/mock-services/src/services/venue-search.ts";
+import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, unknownYelpVenue, yelpSearchParams } from "../../../packages/mock-services/src/services/venue-search.ts";
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
@@ -550,7 +550,8 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         }
         const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : "";
         const args = rpc.params?.arguments ?? {};
-        if (toolName === "yelp_agent") {
+        const query = typeof args.natural_language_query === "string" ? args.natural_language_query.trim().toLowerCase() : "";
+        if (toolName === "yelp_agent" && !query) {
           const queryStr = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
           const chatId = typeof args.chat_id === "string" && args.chat_id.trim() ? args.chat_id.trim() : "yelp_chat_twin_1";
           const allBiz = [...st.yelpBusinesses.values()];
@@ -560,7 +561,7 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
                 return queryStr.split(/\s+/).some((w) => w.length >= 2 && hay.includes(w));
               })
             : allBiz;
-          const businesses = (matched.length > 0 ? matched : allBiz).map(({ hours: _hours, ...rest }) => rest);
+          const businesses = matched.map(({ hours: _hours, ...rest }) => rest);
           const agentPayload = {
             chat_id: chatId,
             text: businesses.length > 0 ? `Top match: ${businesses[0]!.name} (${businesses[0]!.rating ?? 4.5} stars).` : "No matching venues found.",
@@ -579,13 +580,19 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
             sessionHeaders,
           );
         }
-        if (toolName !== "yelp_venue_tiebreak") {
+        if (toolName !== "yelp_venue_tiebreak" && toolName !== "yelp_agent") {
           return jsonResponse({ jsonrpc: "2.0", id: rpc.id ?? null, error: { code: -32601, message: "Unknown tool" } }, 200, sessionHeaders);
         }
         const yelpId = typeof args.yelpId === "string" ? args.yelpId : "";
         const venueId = typeof args.venueId === "string" ? args.venueId : "";
         const override = st.yelpMcpSignals.get(yelpId) ?? st.yelpMcpSignals.get(venueId);
-        const biz = yelpId ? st.yelpBusinesses.get(yelpId) : undefined;
+        const name = typeof args.name === "string" ? args.name.trim().toLowerCase() : "";
+        const biz = st.yelpBusinesses.get(yelpId) ??
+          st.yelpBusinesses.get(venueId.replace(/^yelp-/, "")) ??
+          [...st.yelpBusinesses.values()].find(b => b.name.toLowerCase() === name || query.includes(b.name.toLowerCase()));
+        if (!override && !biz) {
+          return jsonResponse({ jsonrpc: "2.0", id: rpc.id ?? null, error: unknownYelpVenue }, 200, sessionHeaders);
+        }
         const aliases = (biz?.categories ?? []).map((c) => c.alias.toLowerCase());
         const inferredAlcohol = aliases.some((a) => a.includes("bar") || a.includes("brewer") || a.includes("cocktail"));
         const payload: YelpMcpSignalsRecord = {

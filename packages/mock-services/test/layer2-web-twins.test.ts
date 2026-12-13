@@ -252,12 +252,13 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     expect(liveCheck.checked).toBe(true);
 
     const yelpMcp = new YelpMcpVenueProvider({ env: { ...mockEnv, YELP_MCP_USE_MOCK: "1" }, clock });
-    const tiebreak = await yelpMcp.getVenueTiebreakSignals(foursquareOsSeedCatalog("nyc")[0]!);
+    expect(await yelpMcp.getVenueTiebreakSignals(foursquareOsSeedCatalog("nyc")[0]!)).toBeNull();
+    const tiebreak = await yelpMcp.getVenueTiebreakSignals(nearby[0]!);
     expect(tiebreak).not.toBeNull();
     expect(tiebreak?.cacheHit).toBe(false);
-    expect((await yelpMcp.getVenueTiebreakSignals(foursquareOsSeedCatalog("nyc")[0]!))?.cacheHit).toBe(true);
+    expect((await yelpMcp.getVenueTiebreakSignals(nearby[0]!))?.cacheHit).toBe(true);
     clock.advance(25 * HOUR);
-    expect((await yelpMcp.getVenueTiebreakSignals(foursquareOsSeedCatalog("nyc")[0]!))?.cacheHit).toBe(false);
+    expect((await yelpMcp.getVenueTiebreakSignals(nearby[0]!))?.cacheHit).toBe(false);
 
     // 4. RentAHuman webhook registration alongside origin/develop's /ops/rentahuman/api/mcp
     const rahWh = await fetch(`${server.url}/ops/rentahuman/webhooks/register`, {

@@ -6,6 +6,8 @@ export const invalidYelpCoordinates = {
   error: { code: "VALIDATION_ERROR", description: "Provide a valid latitude and longitude together." },
 };
 
+export const unknownYelpVenue = { code: -32602, message: "Venue not found." };
+
 function coordinates(latitude: unknown, longitude: unknown) {
   if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return null;
   if (typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;

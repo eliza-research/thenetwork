@@ -19,7 +19,7 @@ import { jsonResponse, parseJsonBody, strField, type ServiceContext, type Servic
 import { getLayer2State } from "../seeds/index.ts";
 import type { SeedVenue } from "../seeds/types.ts";
 import type { MockSessionState } from "../state.ts";
-import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, yelpSearchParams } from "./venue-search.ts";
+import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, unknownYelpVenue, yelpSearchParams } from "./venue-search.ts";
 import { getCitizensRegistry } from "./citizens.ts";
 
 export type TwinGoogleBusinessStatus = "OPERATIONAL" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY";
@@ -1144,50 +1144,37 @@ export async function handleVenuesRequest(
     const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
     const yelpId = strField(args, "yelpId");
     const venueId = strField(args, "venueId");
-    const name = strField(args, "name").toLowerCase();
-    const nlQuery = (strField(args, "natural_language_query") || strField(args, "query")).toLowerCase();
+    const name = strField(args, "name").trim().toLowerCase();
+    const query = (strField(args, "natural_language_query") || strField(args, "query")).trim().toLowerCase();
 
     const found =
-      (yelpId ? vs.venuesByYelpId.get(yelpId) : undefined) ??
-      (venueId ? vs.venuesByPlaceId.get(venueId.replace(/^gplaces-/, "")) : undefined) ??
-      (name ? [...vs.venuesByPlaceId.values()].find((v) => v.displayName.toLowerCase().includes(name)) : undefined) ??
-      (nlQuery
-        ? [...vs.venuesByPlaceId.values()].find(
-            (v) =>
-              nlQuery.includes(v.displayName.toLowerCase()) ||
-              v.displayName.toLowerCase().includes(nlQuery) ||
-              nlQuery.includes(v.neighborhood.toLowerCase()),
-          )
-        : undefined);
-
-    const structuredContent = found
-      ? {
-          noiseLevel: found.noiseLevel,
-          servesVegetarian: found.servesVegetarianFood,
-          servesVegan: found.servesVegan,
-          halalFriendly: found.halalFriendly,
-          glutenFreeFriendly: found.glutenFreeFriendly,
-          alcoholCentric: found.servesCocktails || found.types.includes("bar") || found.types.includes("wine_bar"),
-          goodForGroups: found.goodForGroups,
-          rating: found.rating,
-          reviewCount: found.reviewCount,
-          ...(toolName === "yelp_agent"
-            ? {
-                business: formatYelpBusiness(found, { includeHours: true }),
-              }
-            : {}),
-        }
-      : {
-          noiseLevel: "conversational",
-          servesVegetarian: true,
-          servesVegan: false,
-          halalFriendly: false,
-          glutenFreeFriendly: false,
-          alcoholCentric: false,
-          goodForGroups: true,
-          rating: 4.3,
-          reviewCount: 120,
-        };
+      vs.venuesByYelpId.get(yelpId) ??
+      vs.venuesByPlaceId.get(venueId.replace(/^gplaces-/, "")) ??
+      vs.venuesByYelpId.get(venueId.replace(/^yelp-/, "")) ??
+      [...vs.venuesByPlaceId.values()].find(v => {
+        const label = v.displayName.toLowerCase();
+        return label === name || (query && (query.includes(label) || label.includes(query)));
+      });
+    if (!found) {
+      return {
+        service: "venues",
+        response: mcpResponse({ jsonrpc: "2.0", id: rpcId, error: unknownYelpVenue }, req, mcpHeaders),
+        responseSummary: { matched: false },
+        rateLimit: rateMeta,
+      };
+    }
+    const structuredContent = {
+      noiseLevel: found.noiseLevel,
+      servesVegetarian: found.servesVegetarianFood,
+      servesVegan: found.servesVegan,
+      halalFriendly: found.halalFriendly,
+      glutenFreeFriendly: found.glutenFreeFriendly,
+      alcoholCentric: found.servesCocktails || found.types.includes("bar") || found.types.includes("wine_bar"),
+      goodForGroups: found.goodForGroups,
+      rating: found.rating,
+      reviewCount: found.reviewCount,
+      ...(toolName === "yelp_agent" ? { business: formatYelpBusiness(found, { includeHours: true }) } : {}),
+    };
 
     return {
       service: "venues",
@@ -1204,7 +1191,7 @@ export async function handleVenuesRequest(
         mcpHeaders,
       ),
       requestSummary: { method, toolName, venueId, yelpId },
-      responseSummary: { matched: Boolean(found), noiseLevel: structuredContent.noiseLevel },
+      responseSummary: { matched: true, noiseLevel: structuredContent.noiseLevel },
       rateLimit: rateMeta,
     };
   }

@@ -11,6 +11,7 @@ import { createServer as createObservatoryServer } from "../../../apps/observato
 import { auditThenetworkExternalServices, REPO_ROOT } from "../../../scripts/vibestack-emulate.ts";
 import { EventbriteEventsProvider, LumaEventsProvider } from "../../platform/src/external-recs/events.ts";
 import { parseMunicipalOpenDataRows, MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
+import { YelpMcpVenueProvider } from "../../platform/src/venue-provider.ts";
 import { TwinFleet } from "../../../test/twins/fleet.ts";
 import { extractWavTranscriptTag } from "../../../tools/vibestack/vibestack/emulate/fixtures.ts";
 import {
@@ -215,6 +216,22 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(second.total).toBe(first.total);
     expect(first.businesses[0].id).not.toBe(second.businesses[0].id);
     expect((await page(first.total)).businesses).toEqual([]);
+  });
+
+  it.each(["mounted", "standalone"])("%s Yelp fallback cannot supply or cache another venue's signals", async target => {
+    const { yelpMcpUrl, yelpApiKey } = standalone.venues;
+    const url = target === "mounted" ? `${mock.url}/mcp/yelp` : yelpMcpUrl;
+    const provider = new YelpMcpVenueProvider({ clock, url, apiKey: yelpApiKey, env: { PLATFORM_ENV: "dev" } });
+    const missing = { id: "unknown-place", yelpId: "unknown-business", city: "nyc", name: "Absent Cafe", neighborhood: "West Village" };
+    expect(await provider.getVenueTiebreakSignals(missing)).toBeNull();
+    expect(await provider.getVenueTiebreakSignals(missing)).toBeNull();
+    const known = target === "mounted"
+      ? { ...missing, id: "gp_nyc_bleecker_roasters", yelpId: "yelp_nyc_bleecker_roasters", name: "Bleecker Roasters" }
+      : { ...missing, id: "yelp-twin-yelp-cafe-01", yelpId: "twin-yelp-cafe-01", name: "Bleecker Twin Espresso" };
+    expect(await provider.getVenueTiebreakSignals(known)).toMatchObject({
+      cacheHit: false, reviewCount: target === "mounted" ? 412 : 342,
+    });
+    expect(await provider.getVenueTiebreakSignals(known)).toMatchObject({ cacheHit: true });
   });
 
   const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>
