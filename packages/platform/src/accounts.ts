@@ -307,7 +307,13 @@ export function parseJoin(body: unknown): JoinInput | undefined {
     if (!Array.isArray(b.interests) || b.interests.length > 20) return undefined;
     const list = b.interests.map(i => str(i, 40));
     if (list.some(i => !i)) return undefined;
-    out.interests = list as string[];
+    const seenInterests = new Set<string>();
+    out.interests = (list as string[]).filter(i => {
+      const key = i.toLowerCase();
+      if (seenInterests.has(key)) return false;
+      seenInterests.add(key);
+      return true;
+    });
   }
   if (b.about !== undefined) { const v = str(b.about, 1000); if (!v) return undefined; out.about = v; }
   if (b.domains !== undefined) {
