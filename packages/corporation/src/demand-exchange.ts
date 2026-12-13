@@ -1329,8 +1329,10 @@ export class DemandExchangeEngine {
 
     const disclosureLabel = (input.disclosureLabel ?? DEFAULT_REFERRAL_DISCLOSURE_LABEL).trim();
     const disclosureLower = disclosureLabel.toLowerCase();
+    const negatedDisclosure = /\b(?:undisclosed|non[-\s]?disclosed|not\s+disclosed|no\s+disclosure|without\s+(?:a\s+)?disclosure|not\s+(?:an?\s+)?opt[-\s]?in|no\s+opt[-\s]?in|non[-\s]?opt[-\s]?in|opt[-\s]?out\s+referral|not\s+(?:an?\s+)?referral)\b/.test(disclosureLower);
     const disclosedReferral =
       disclosureLabel.length > 0 &&
+      !negatedDisclosure &&
       disclosureLower.includes("disclosed") &&
       disclosureLower.includes("opt-in") &&
       disclosureLower.includes("referral");
