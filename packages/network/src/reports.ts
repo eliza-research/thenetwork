@@ -278,7 +278,7 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
     if (!match || !match.index || statement.slice(match.index + match[0].length).trim()) continue;
     const subjects = statement.slice(0, match.index).trim().toLowerCase().split(/\s*(?:,\s*(?:and\s+)?|\band\b)\s*/i);
     const ids = subjects.map(subject => {
-      const names = attendees.filter(attendee => attendee.names.some(name => name.normalize("NFKC").trim().toLowerCase() === subject));
+      const names = attendees.filter(attendee => attendee.names.some(name => name.normalize("NFKC").trim().toLowerCase() === subject.replace(/'s$/, "")));
       return names.length === 1 ? names[0]!.id : undefined;
     });
     if (ids.every((id): id is MemberId => id !== undefined)) for (const id of ids) missing.add(id);
