@@ -91,8 +91,9 @@ export const NUMBER_BLOCK_CODES = new Set([
 ]);
 
 export function classifyFailure(status: number, code: string | undefined, retryAfterMs?: number): FailureClass {
-  if (code && CONVERSATION_WAIT_CODES.has(code)) return "await_recipient";
-  if (code && NUMBER_BLOCK_CODES.has(code)) return "blocked";
+  const normalized = code?.trim().toLowerCase();
+  if (normalized && CONVERSATION_WAIT_CODES.has(normalized)) return "await_recipient";
+  if (normalized && NUMBER_BLOCK_CODES.has(normalized)) return "blocked";
   if (status >= 500) return "retryable"; // includes 503 "no active number available"
   if (status === 429) return retryAfterMs !== undefined ? "retryable" : "blocked"; // configured outbound limit needs a settings/usage change
   if (status === 401) return "auth";
@@ -155,11 +156,13 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
 
 const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);
 export function toTransport(p: unknown): Transport | undefined {
-  return typeof p === "string" && TRANSPORTS.has(p) ? (p as Transport) : undefined;
+  const normalized = typeof p === "string" ? p.trim().toLowerCase() : "";
+  return TRANSPORTS.has(normalized) ? (normalized as Transport) : undefined;
 }
 const STATUSES = new Set(["queued", "sent", "delivered", "read", "failed"]);
 export function toStatus(s: unknown, fallback: DeliveryStatus = "queued"): DeliveryStatus {
-  return typeof s === "string" && STATUSES.has(s) ? (s as DeliveryStatus) : fallback;
+  const normalized = typeof s === "string" ? s.trim().toLowerCase() : "";
+  return STATUSES.has(normalized) ? (normalized as DeliveryStatus) : fallback;
 }
 
 export class BlooioClient {
