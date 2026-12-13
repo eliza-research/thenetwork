@@ -296,7 +296,7 @@ export function reportKindOf(text: string): ReportKind {
     const directHarm = k === "unsafe" && DIRECT_CHOKING_REPORT.test(t.trim());
     if (reportsHarm(t, re) || directHarm || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
-  if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
+  if (attendanceAbsences(t).other || reportsHarm(t, /\b(?:ghosted me|didn'?t bother (?:showing up|to show(?: up)?))\b/i)) return "no_show";
   return "other";
 }
 
