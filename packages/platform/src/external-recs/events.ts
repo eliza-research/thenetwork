@@ -624,7 +624,8 @@ export function parseEventbriteCityJsonLd(
     const summary =
       stripInlineContacts(cleanExternalSnippet(ev.description, 220)) ||
       `Eventbrite listing in ${spec?.name ?? city}`;
-    const idTail = evUrl.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+    const urlTail = evUrl.split("/").filter(Boolean).pop()?.split(/[?#]/)[0];
+    const idTail = urlTail ? urlTail : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
     const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
     candidates.push({
       id: `eb_${city}_${idTail.replace(/[^a-zA-Z0-9_-]/g, "")}`,

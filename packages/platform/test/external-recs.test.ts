@@ -2198,6 +2198,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       listing("brooklyn-community-pottery-workshop-session-tickets-111111111111"),
       listing("brooklyn-community-pottery-workshop-session-tickets-222222222222"),
       listing("future-pottery-2"),
+      listing("brooklyn-community-pottery-workshop-session-tickets-111111111111?aff=ebdssbdestsearch"),
     ])}</script></html>`;
 
     const parsed = parseEventbriteCityJsonLd(
@@ -2207,11 +2208,12 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       3_600_000,
       START_MS,
     );
-    expect(parsed).toHaveLength(3);
+    expect(parsed).toHaveLength(4);
     expect(new Set(parsed.map(c => c.id)).size).toBe(3);
     expect(parsed[0]!.id).toContain("111111111111");
     expect(parsed[1]!.id).toContain("222222222222");
     expect(parsed[2]!.id).toBe("eb_nyc_future-pottery-2");
+    expect(parsed[3]!.id).toBe(parsed[0]!.id);
   });
 
   test("Eventbrite date-only startDate does not falsely trigger isAfterDark; Meetup keywordSearch passes lat/lon", async () => {
