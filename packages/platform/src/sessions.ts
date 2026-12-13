@@ -23,7 +23,7 @@ export const STEP_UP_MS = sessionStepUpMs;
 
 export const newToken = () => randomBytes(32).toString("base64url");
 /** The stored form of a token: a keyed hash, so a database copy cannot be turned into cookies. */
-export const tokenHash = (token: string, secret: string) => createHmac("sha256", secret).update(`session:${token}`).digest("hex");
+export const tokenHash = (token: string, secret: string) => createHmac("sha256", secret).update(`session:${token.trim()}`).digest("hex");
 
 /** Opaque view marker for the verified app, phone and person. A marker never authenticates a session. */
 export const signupAccountView = (app: AppId, phoneKey: string, personId: string | null) =>
@@ -52,7 +52,8 @@ export class SessionService {
    * The live session for a token on this app. A session older than a day is rotated: the result
    * carries the new token, and the old token ends after a short grace time (not at once).
    */
-  async authenticate(app: AppId, token: string | undefined, rotate = true): Promise<{ session: Session; token: string; rotated: boolean } | undefined> {
+  async authenticate(app: AppId, presented: string | undefined, rotate = true): Promise<{ session: Session; token: string; rotated: boolean } | undefined> {
+    const token = presented?.trim() || undefined;
     // spec/webSession.md, "Only a live token on the requested app can authenticate"
     let flow = step(initial, { type: "readToken", tokenPresent: Boolean(token), tokenLength: token?.length ?? 0 });
     if (flow.phase !== "LookingUp" || !token) return undefined;
