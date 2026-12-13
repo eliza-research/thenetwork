@@ -9,7 +9,7 @@ test("a sorry-headed I'll-be / I'm-late report reads like the bare form", () => 
   expect(parseLateArrivalReport("sorry I'll be late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("Sorry, I will be half an hour late")).toEqual({ isLate: true, etaMinutes: 30 });
   expect(parseLateArrivalReport("Sorry, I'm late")).toEqual({ isLate: true });
-  expect(parseLateArrivalReport("sorry, im 10 minutes late")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("sorry, im late, 10 minutes")).toEqual({ isLate: true, etaMinutes: 10 });
 });
 
 test("a sorry head does not turn other messages into late reports", () => {
