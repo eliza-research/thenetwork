@@ -125,8 +125,9 @@ export async function handleCorpVideoAvatarRequest(
     );
     const recordingRequested = body.recordingRequested === true || body.record === true;
     const recordingConsent = body.recordingConsent === true;
-    const priorSubstantiveRelationship = body.priorSubstantiveRelationship === true;
-    const accreditedVerified = body.accreditedVerified === true || body.accreditedInvestor === true;
+    const flagTrue = (v: unknown): boolean => v === true || (typeof v === "string" && v.trim().toLowerCase() === "true");
+    const priorSubstantiveRelationship = flagTrue(body.priorSubstantiveRelationship);
+    const accreditedVerified = flagTrue(body.accreditedVerified) || flagTrue(body.accreditedInvestor);
 
     // 0. Minor exclusion wall (strictly adult-only commercial/outreach video calls).
     const counterpartyAge = body.counterpartyAge === undefined
