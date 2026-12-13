@@ -27,7 +27,7 @@ function decodeHost(host: string): string {
 export function databaseUrlHosts(url: string): string[] {
   let parsed: URL;
   try {
-    parsed = new URL(url);
+    parsed = new URL(url.includes("@/") ? url.replace("@/", "@localhost/") : url);
   } catch {
     return [];
   }
