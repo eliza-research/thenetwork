@@ -63,8 +63,8 @@ export async function handleYcRequest(
   if ((sub === "/jobs" || sub === "/v1/jobs" || sub === "/") && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("role") ?? "").trim();
-    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
-    const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get("limit") ?? "20") || 20)));
+    const page = Math.max(1, Math.floor(Number(url.searchParams.get("page") ?? "1") || 1));
 
     const matched = [...l2.ycJobs.values()]
       .filter((j) => (!city || j.city === city || j.remote))
@@ -83,8 +83,8 @@ export async function handleYcRequest(
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const role = (url.searchParams.get("role") ?? "").trim().toLowerCase();
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? "").trim();
-    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
-    const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get("limit") ?? "20") || 20)));
+    const page = Math.max(1, Math.floor(Number(url.searchParams.get("page") ?? "1") || 1));
 
     const matched = [...l2.ycCofounders.values()]
       .filter((c) => (!city || c.city === city))
@@ -110,8 +110,8 @@ export async function handleYcRequest(
 
   if ((sub === "/intros" || sub === "/v1/intros") && method === "POST") {
     const body = await parseJsonBody(req);
-    const targetKind = strField(body, "targetKind", "cofounder") === "job" ? "job" : "cofounder";
-    const targetId = strField(body, "targetId") || strField(body, "id");
+    const targetKind = strField(body, "targetKind", "cofounder").trim().toLowerCase() === "job" ? "job" : "cofounder";
+    const targetId = strField(body, "targetId").trim() || strField(body, "id").trim();
     const exists = targetKind === "job" ? l2.ycJobs.has(targetId) : l2.ycCofounders.has(targetId);
     if (!exists) {
       return {
@@ -123,9 +123,9 @@ export async function handleYcRequest(
       id: ctx.registry.nextId(ctx.state, "yc_intro"),
       targetKind,
       targetId,
-      senderName: strField(body, "senderName", "Network Founder"),
-      senderEmail: strField(body, "senderEmail", "founder@ntwrk.local"),
-      note: strField(body, "note", "Would love to connect about building together."),
+      senderName: strField(body, "senderName", "Network Founder").trim() || "Network Founder",
+      senderEmail: strField(body, "senderEmail", "founder@ntwrk.local").trim() || "founder@ntwrk.local",
+      note: strField(body, "note", "Would love to connect about building together.").trim(),
       status: "requested",
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
@@ -162,7 +162,7 @@ export async function handleYcRequest(
 
   const introActionMatch = /^\/(?:v1\/)?intros\/([^/]+)\/(accept|decline)$/.exec(sub);
   if (introActionMatch && method === "POST") {
-    const introId = decodeURIComponent(introActionMatch[1]!);
+    const introId = decodeURIComponent(introActionMatch[1]!).trim();
     const verb = introActionMatch[2]!;
     const intro = l2.ycIntros.get(introId);
     if (!intro) {
