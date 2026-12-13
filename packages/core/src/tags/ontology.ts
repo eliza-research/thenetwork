@@ -505,8 +505,24 @@ export const TAG_ONTOLOGY: readonly TagNode[] = SORTED_RAW.map((raw, idx) => ({
   defaultIdfPm: raw.defaultIdfPm ?? 500,
 }));
 
-export const TAG_BY_ID: ReadonlyMap<string, TagNode> = new Map(TAG_ONTOLOGY.map(n => [n.id, n]));
-export const TAG_INT_BY_ID: ReadonlyMap<string, number> = new Map(TAG_ONTOLOGY.map(n => [n.id, n.intId]));
+class ImmutableTagByIdMap<V> extends Map<string, V> {
+  constructor(values: Iterable<readonly [string, V]>) {
+    super();
+    for (const [key, value] of values) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("tag by-id lookup maps are immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("tag by-id lookup maps are immutable");
+  }
+  clear(): void {
+    throw new TypeError("tag by-id lookup maps are immutable");
+  }
+}
+
+export const TAG_BY_ID: ReadonlyMap<string, TagNode> = new ImmutableTagByIdMap(TAG_ONTOLOGY.map(n => [n.id, n] as const));
+export const TAG_INT_BY_ID: ReadonlyMap<string, number> = new ImmutableTagByIdMap(TAG_ONTOLOGY.map(n => [n.id, n.intId] as const));
 
 const TAGS_BY_FACET = new Map<TagFacetSlug, TagNode[]>();
 for (const node of TAG_ONTOLOGY) {
