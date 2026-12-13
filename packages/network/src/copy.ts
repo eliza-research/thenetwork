@@ -333,8 +333,8 @@ export function formatPartialGroupTwoPersonPivot(
   venue: string,
   opts: { activity?: string } = {}
 ): string {
-  const w = cleanPhrase(when);
-  const v = cleanPhrase(venue);
+  const w = cleanPhrase(when) || "soon";
+  const v = cleanPhrase(venue) || "a public spot";
   const activity = cleanPhrase(opts.activity ?? "") || "a meetup";
   const invitation = `Up for ${activity} one-on-one ${w} at ${v}?`;
   const confirmation = "I'll confirm if you both say yes.";
@@ -349,8 +349,8 @@ export function formatMediumDensityChoice(
   when: string,
   opts: { venue?: string; networkCount?: number; platforms?: string } = {}
 ): string {
-  const act = cleanPhrase(activity);
-  const w = cleanPhrase(when);
+  const act = cleanPhrase(activity) || "this meetup";
+  const w = cleanPhrase(when) || "soon";
   const count = opts.networkCount ?? 3;
   const place = opts.venue ? ` at ${cleanPhrase(opts.venue)}` : "";
   const platforms = cleanPhrase(opts.platforms || "Luma/Meetup");
