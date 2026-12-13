@@ -398,7 +398,23 @@ export const DESIRES: DesireDef[] = [
   { id: "hardware_collab", text: "find a hardware collaborator for a side project", category: "professional", needsSkills: ["hardware_eng"], needsInterests: ["hardware"], format: "one_to_one" },
   { id: "photo_walks", text: "go on photo walks", category: "hobby", needsSkills: ["photography_pro"], pool: "photo", needsInterests: ["photography"], format: "small_group" },
 ];
-export const desireById = new Map(DESIRES.map(d => [d.id, d]));
+class ImmutableDesireById extends Map<string, DesireDef> {
+  constructor(values: Iterable<readonly [string, DesireDef]>) {
+    super();
+    for (const [key, value] of values) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("desireById is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("desireById is immutable");
+  }
+  clear(): void {
+    throw new TypeError("desireById is immutable");
+  }
+}
+
+export const desireById = new ImmutableDesireById(DESIRES.map(d => [d.id, d] as const));
 
 export const EXTENDED_DESIRES: readonly DesireDef[] = [
   { id: "step_ahead_career_mentor", text: "get 1-2 rung step-ahead mentorship in my craft", category: "professional", needsSkills: ["ml_engineering", "systems_engineer", "design", "gtm_operator", "fundraising"], needsInterests: ["ai", "startups"], format: "one_to_one" },
@@ -422,7 +438,23 @@ export const EXTENDED_DESIRES: readonly DesireDef[] = [
 ];
 
 export const ALL_DESIRES: readonly DesireDef[] = [...DESIRES, ...EXTENDED_DESIRES];
-export const allDesireById = new Map(ALL_DESIRES.map(d => [d.id, d]));
+class ImmutableAllDesireById extends Map<string, DesireDef> {
+  constructor(values: Iterable<readonly [string, DesireDef]>) {
+    super();
+    for (const [key, value] of values) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("allDesireById is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("allDesireById is immutable");
+  }
+  clear(): void {
+    throw new TypeError("allDesireById is immutable");
+  }
+}
+
+export const allDesireById = new ImmutableAllDesireById(ALL_DESIRES.map(d => [d.id, d] as const));
 
 export const NEIGHBORHOODS: Record<City, string[]> = {
   sf: ["Mission", "Dolores Park", "SoMa", "Hayes Valley", "Noe Valley", "Sunset", "Richmond", "North Beach", "Castro", "Potrero Hill", "Bernal Heights", "Marina"],
