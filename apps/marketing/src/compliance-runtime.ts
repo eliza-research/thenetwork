@@ -51,6 +51,8 @@ export const ALL_COMPLIANCE_MODES: readonly ComplianceMode[] = [
   "cross_app_score_bleed",
 ];
 
+Object.freeze(ALL_COMPLIANCE_MODES);
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const DEFAULT_POSTAL_ADDRESS = "The Network Ops, 228 Park Ave S Suite 49120, New York, NY 10003";
 const DEFAULT_UNSUBSCRIBE_BASE = "https://ops.ntwrk.party";
