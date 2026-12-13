@@ -123,8 +123,8 @@ export async function handleCorpComputePoolRequest(
       strField(body, "source") ||
       strField(body, "providerType") ||
       ""
-    ).trim().toLowerCase();
-    const authMode = strField(body, "authMode").trim().toLowerCase();
+    ).trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const authMode = strField(body, "authMode").trim().toLowerCase().replace(/[\s-]+/g, "_");
 
     // 1. Hard TOS prohibition on consumer OAuth / consumer subscription sharing.
     if (
@@ -196,13 +196,13 @@ export async function handleCorpComputePoolRequest(
     }
 
     const id = ctx.registry.nextId(ctx.state, "cmp_bat");
-    const contributorId = strField(body, "contributorId", "contrib_anon");
-    const modelName = strField(body, "modelName", "qwen3-32b-open");
-    const workloadKind = strField(body, "workloadKind", "synthetic_embedding");
+    const contributorId = strField(body, "contributorId").trim() || "contrib_anon";
+    const modelName = strField(body, "modelName").trim() || "qwen3-32b-open";
+    const workloadKind = strField(body, "workloadKind").trim() || "synthetic_embedding";
     const tokensProcessed = Math.max(1, Math.round(numField(body, "tokensProcessed", 10_000)));
     const rewardCents = Math.max(1, Math.round(numField(body, "rewardCents", Math.ceil(tokensProcessed / 500))));
     const expectedToplocHash =
-      strField(body, "expectedToplocHash").trim() ||
+      strField(body, "expectedToplocHash").trim().toLowerCase() ||
       sha256Hex(`${id}:${contributorId}:${modelName}:${tokensProcessed}`).slice(0, 32);
 
     const batch: CorpComputeBatchRecord = {
@@ -238,7 +238,7 @@ export async function handleCorpComputePoolRequest(
 
   const batchGet = /^\/batches\/([^/]+)$/.exec(sub);
   if (batchGet && method === "GET") {
-    const id = decodeURIComponent(batchGet[1]!);
+    const id = decodeURIComponent(batchGet[1]!).trim();
     const batch = st.batches.get(id);
     if (!batch) {
       return {
@@ -254,7 +254,7 @@ export async function handleCorpComputePoolRequest(
 
   const verifyMatch = /^\/batches\/([^/]+)\/verify$/.exec(sub);
   if (verifyMatch && method === "POST") {
-    const id = decodeURIComponent(verifyMatch[1]!);
+    const id = decodeURIComponent(verifyMatch[1]!).trim();
     const batch = st.batches.get(id);
     if (!batch) {
       return {
@@ -288,7 +288,7 @@ export async function handleCorpComputePoolRequest(
       };
     }
 
-    const submittedHash = (strField(body, "toplocHash") || strField(body, "topKHash") || strField(body, "proofHash")).trim();
+    const submittedHash = (strField(body, "toplocHash") || strField(body, "topKHash") || strField(body, "proofHash")).trim().toLowerCase();
     if (!submittedHash || submittedHash !== batch.expectedToplocHash) {
       batch.status = "rejected";
       const reason = "TOPLOC activation digest mismatch; payout withheld.";
