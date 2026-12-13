@@ -209,4 +209,9 @@ export type GigRateUnitSlug = (typeof GIG_RATE_UNIT_SLUGS)[number];
 
 export const GIG_TURNAROUNDS = ["same_day", "48h", "this_week", "flexible"] as const;
 export type GigTurnaround = (typeof GIG_TURNAROUNDS)[number];
+Object.freeze(MODES);
+Object.freeze(JOB_TYPES);
+Object.freeze(GIG_CATEGORIES);
+Object.freeze(GIG_RATE_UNIT_SLUGS);
+Object.freeze(GIG_TURNAROUNDS);
 
