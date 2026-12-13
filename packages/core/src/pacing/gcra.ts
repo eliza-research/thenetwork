@@ -142,7 +142,7 @@ export class HierarchicalGcraLimiter {
   evaluate(specs: readonly GcraLimitSpec[], cost = 1): GcraDecision {
     const nowMs = this.clock.now();
     this.reconcileClock(nowMs);
-    const pending: Record<string, number> = {};
+    const pending: Record<string, number> = Object.create(null) as Record<string, number>;
     let maxRetryAfterMs = 0;
     let blockedLevel: GcraLevel | undefined;
     let blockedKey: string | undefined;
@@ -188,7 +188,7 @@ export class HierarchicalGcraLimiter {
   }
 
   snapshot(): GcraSnapshot {
-    const out: Record<string, number> = {};
+    const out: Record<string, number> = Object.create(null) as Record<string, number>;
     for (const [key, tat] of this.tats.entries()) {
       out[key] = tat;
     }
