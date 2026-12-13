@@ -104,3 +104,15 @@ pnpm exec vitest run test/twins/contract.test.ts
 ```
 
 The publishing branches also contain separate follow-up changes to the meeting, payment, hiring, message, and mock-service paths. Their pull requests record their specific before and after results. Passing a focused test does not establish full release readiness.
+
+### Review of the combined changes
+
+The first 95 contributions in this combined group passed 269 tests in 94 files before the maintainer merged each reviewed head. The resulting develop commit was `f8d8ee043`. Its tree matched the local candidate. The product merge preserved both sets of rules in six files. The Partiful intake accepts shared event links and keeps a canonical event URL. The Unicode digit reader and the age evidence import both remain in the age policy. An opt-out by email remains an opt-out when a member spells the requested time. The treasury uses the clock for cooldowns, mission payout requires the active proof, and automatic model keys must be free and current.
+
+The integrated product candidate at `0e4f41e2f` has the same tree as the local replay. The first replay passed 276 tests in 96 files. A second pass included the full set of affected corporation tests and three core suites. It passed 82 tests in 18 files. Some cases overlap.
+
+The first combined branch replay passed 785 of 786 cases. A settlement fixture put shift completion on the review call. A reviewer cannot supply completion evidence on the worker’s behalf. The corrected fixture records completion when the proof is submitted. The same replay then passed 786 of 786 cases across 76 files. This was a local combination of the reviewed branches. It does not indicate that GitHub has merged them.
+
+The product branch now also includes the dispatch and mock-service updates in #3356 and #3367. Resolve those pull requests and #3326 before merging this branch. On the product branch the 18 dispatch and mock-service suites passed all 160 cases. The manifest was refreshed from saved loopback captures after combining the mock operations.
+
+The 13-file security run on the prior product revision passed 474 of 475 tests. The Local Exchange opt-out test exceeded its 60-second timeout. The same test passed alone in 33.445 seconds with its original time limit. That replay proves the individual path. A single clean full-suite run is still outstanding.
