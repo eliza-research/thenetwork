@@ -16,12 +16,17 @@ export const FTT = {
 
 export const FRIENDSHIP_SLOTS = ["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fri_eve", "sat_am", "sat_pm", "sat_eve", "sun_am", "sun_pm", "sun_eve"] as const;
 export const FRIENDS_SLOTS = FRIENDSHIP_SLOTS;
+Object.freeze(FT);
+Object.freeze(FTT);
+Object.freeze(FRIENDSHIP_SLOTS);
 export type FriendshipSlot = (typeof FRIENDSHIP_SLOTS)[number];
 export type FriendsSlot = FriendshipSlot;
 export const SLOT_TIME: Record<FriendshipSlot, { day: number; hour: number }> = {
   mon_eve: { day: 1, hour: 19 }, tue_eve: { day: 2, hour: 19 }, wed_eve: { day: 3, hour: 19 }, thu_eve: { day: 4, hour: 19 }, fri_eve: { day: 5, hour: 19 },
   sat_am: { day: 6, hour: 10 }, sat_pm: { day: 6, hour: 14 }, sat_eve: { day: 6, hour: 19 }, sun_am: { day: 0, hour: 10 }, sun_pm: { day: 0, hour: 14 }, sun_eve: { day: 0, hour: 19 },
 };
+for (const slot of Object.values(SLOT_TIME)) Object.freeze(slot);
+Object.freeze(SLOT_TIME);
 
 export interface FriendshipInfo {
   city?: City;
