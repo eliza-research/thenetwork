@@ -8,11 +8,9 @@ import type { World } from "../world.ts";
 import { laneCategory, wholeNumber, type MatchProfile, type PackVectors, type TagSet } from "./profile.ts";
 
 export function intersectCount(a: TagSet, b: TagSet): number {
-  let i = 0, j = 0, count = 0;
-  while (i < a.length && j < b.length) {
-    const x = a[i], y = b[j];
-    if (x === y) { count++; i++; j++; } else if (x < y) i++; else j++;
-  }
+  const inB = new Set(b);
+  let count = 0;
+  for (const tag of new Set(a)) if (inB.has(tag)) count++;
   return count;
 }
 
