@@ -570,3 +570,13 @@ export function resolvePlans(input: PlansConfigInput = {}): PlansConfig {
 export function plansConfigHash(cfg: PlansConfig): string {
   return sha256(stableStringify(cfg)).slice(0, 16);
 }
+
+const deepFreezeEngineDefaults = (value: unknown): void => {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const part of Object.values(value)) deepFreezeEngineDefaults(part);
+    Object.freeze(value);
+  }
+};
+deepFreezeEngineDefaults(DEFAULT_CONFIG);
+deepFreezeEngineDefaults(DEFAULT_ATTENTION);
+deepFreezeEngineDefaults(DEFAULT_PLANS);
