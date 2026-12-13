@@ -63,6 +63,9 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
     expect(checkFhaCompliance("2BR sublet, children not welcome", "housing_sublet").violations).toContain("fha_familial_status");
     expect(checkFhaCompliance("1BR Brooklyn, Section 8 not accepted", "housing_apt").violations).toContain("fha_source_of_income");
     expect(checkFhaCompliance("1BR Brooklyn, vouchers not accepted", "housing_apt").violations).toContain("fha_source_of_income");
+    expect(checkFhaCompliance("1BR Brooklyn, service animals not allowed", "housing_apt").violations).toContain("fha_disability_or_service_animal");
+    expect(checkFhaCompliance("1BR Brooklyn, wheelchair users not welcome", "housing_apt").violations).toContain("fha_disability_or_service_animal");
+    expect(checkFhaCompliance("1BR Brooklyn, disabled tenants not accepted", "housing_apt").violations).toContain("fha_disability_or_service_animal");
     expect(checkFhaCompliance("1BR studio sublet, woman only", "housing_apt").violations).toContain("fha_gender_non_shared_living");
     expect(checkFhaCompliance("1BR studio sublet, female tenants only", "housing_apt").violations).toContain("fha_gender_non_shared_living");
     expect(checkFhaCompliance("1BR studio sublet, women preferred", "housing_apt").violations).toContain("fha_gender_non_shared_living");
@@ -71,7 +74,7 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
     expect(checkFhaCompliance("Shared 2BR in Astoria, woman only", "housing_room_shared").ok).toBe(true);
     expect(checkFhaCompliance("Shared 2BR in Astoria, women preferred", "housing_room_shared").ok).toBe(true);
     // Ordinary listings stay clean.
-    expect(checkFhaCompliance("Sunny 2BR near the Christian school, kids welcome, vouchers accepted", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Sunny 2BR near the Christian school, kids welcome, vouchers accepted, service animals welcome", "housing_apt").ok).toBe(true);
   });
 });
 
