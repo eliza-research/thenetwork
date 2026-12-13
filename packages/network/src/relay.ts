@@ -82,7 +82,7 @@ export interface RelayCallOptions {
 }
 export interface RelayCanonical { adult: boolean; optedOut: boolean; held: boolean; teenReady?: boolean; birthKey?: number }
 
-const foldRelayName = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFKC").replace(/[‘’]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
+const foldRelayName = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFKC").replace(/[‘’]/g, "'").replace(/ß/g, "ss").replace(/æ/gi, "ae").replace(/œ/gi, "oe").replace(/ø/gi, "o").replace(/ł/gi, "l").replace(/đ/gi, "d").replace(/ð/gi, "d").replace(/þ/gi, "th").trim().replace(/\s+/g, " ").toLowerCase();
 const counterpart = (match: RelayMatch, from: MemberId) => match.participants.find(id => id !== from)!;
 
 const NOTICE = {
