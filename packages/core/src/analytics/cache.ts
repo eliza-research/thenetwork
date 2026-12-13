@@ -36,7 +36,7 @@ export class MemoryHotCache implements HotCache {
   constructor(options: MemoryHotCacheOptions) {
     this.clock = options.clock;
     const rawMax = options.maxEntries ?? 10_000;
-    this.maxEntries = Number.isNaN(rawMax) ? 10_000 : Math.max(1, Math.floor(rawMax));
+    this.maxEntries = Number.isFinite(rawMax) ? Math.max(1, Math.floor(rawMax)) : 10_000;
   }
 
   private isExpired(entry: CacheEntry, now: number): boolean {
@@ -129,8 +129,7 @@ export class MemoryHotCache implements HotCache {
     let delivered = 0;
     for (const sub of [...listeners]) {
       if (!listeners.has(sub)) continue;
-      sub.handler(message);
-      delivered += 1;
+      try { sub.handler(message); delivered += 1; } catch { continue; }
     }
     return delivered;
   }
