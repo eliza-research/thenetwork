@@ -211,10 +211,15 @@ export async function handleCorpVideoAvatarRequest(
 
     const id = ctx.registry.nextId(ctx.state, "av_sess");
     const customRate = numField(body, "perMinuteCostCents", -1);
-    const perMinuteCostCents = customRate > 0 ? Math.round(customRate) : PROVIDER_COST_CENTS_PER_MIN[provider];
+    if (body.perMinuteCostCents !== undefined && (!Number.isSafeInteger(customRate) || customRate <= 0)) {
+      const errBody = { ok: false, code: "INVALID_RATE", error: "perMinuteCostCents must be a positive whole number of cents." };
+      idem.save(400, errBody);
+      return { service: "corp_video_avatar", response: jsonResponse(errBody, 400) };
+    }
+    const perMinuteCostCents = customRate > 0 ? customRate : PROVIDER_COST_CENTS_PER_MIN[provider];
     const requestedCap = numField(body, "maxCallCostCents", numField(body, "budgetCapCents", DEFAULT_MAX_CALL_COST_CENTS));
-    const roundedCap = Math.round(requestedCap);
-    if (!Number.isFinite(requestedCap) || roundedCap <= 0 || roundedCap > MAX_CALL_COST_CENTS) {
+    const roundedCap = requestedCap;
+    if (!Number.isSafeInteger(requestedCap) || roundedCap <= 0 || roundedCap > MAX_CALL_COST_CENTS) {
       const reason = `Per-call budget cap (${requestedCap}c) must be > 0 and <= ${MAX_CALL_COST_CENTS}c ($25.00 ceiling).`;
       st.rejectedAttempts.push({ code: "CALL_BUDGET_EXCEEDED", reason, atMs: nowMs });
       const errBody = {
@@ -484,6 +489,11 @@ export async function handleCorpVideoAvatarRequest(
     }
 
     const explicitMinutes = numField(body, "minutes", -1);
+    if (body.minutes !== undefined && (!Number.isSafeInteger(explicitMinutes) || explicitMinutes <= 0)) {
+      const errBody = { ok: false, code: "INVALID_MINUTES", error: "minutes must be a positive whole number when provided." };
+      idem.save(400, errBody);
+      return { service: "corp_video_avatar", response: jsonResponse(errBody, 400) };
+    }
     let deltaMinutes = 0;
     if (explicitMinutes > 0) {
       deltaMinutes = explicitMinutes;
