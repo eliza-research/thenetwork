@@ -269,12 +269,17 @@ export function lookingForDomains(text: string): DomainId[] {
 }
 
 /** The network id for an app and a city: network.network_state.id and platform.networks.id. */
-export const networkId = (app: AppId, city: string) => `${app}:${city}`;
+export const networkId = (app: AppId, city: string) => `${app}:${city.trim().toLowerCase()}`;
 
 /** A legacy network id ('nyc') belongs to ntwrk. */
 export function parseNetworkId(id: string): { app: AppId; city: string } | undefined {
-  if (!id.includes(":")) return { app: "ntwrk", city: id };
-  const [app, city] = id.split(":");
+  const clean = id.trim();
+  if (!clean) return undefined;
+  if (!clean.includes(":")) return { app: "ntwrk", city: clean.toLowerCase() };
+  const parts = clean.split(":");
+  if (parts.length !== 2) return undefined;
+  const app = parts[0]!.trim().toLowerCase();
+  const city = parts[1]!.trim().toLowerCase();
   return isAppId(app) && city ? { app, city } : undefined;
 }
 
