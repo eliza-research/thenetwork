@@ -117,7 +117,14 @@ export function verifySigstoreProvenance(
   if (!bundle) return false;
   if (!isValidSha256Hex(expectedSha256)) return false;
   if (bundle.rekorLogId.trim().length < 8) return false;
-  if (!bundle.certificateIssuer.trim().startsWith("https://")) return false;
+  let issuer: URL;
+  try {
+    issuer = new URL(bundle.certificateIssuer.trim());
+  } catch {
+    return false;
+  }
+  if (issuer.protocol !== "https:" || issuer.username || issuer.password) return false;
+  if (!["token.actions.githubusercontent.com", "accounts.google.com", "oauth2.sigstore.dev"].includes(issuer.hostname)) return false;
   if (bundle.signature.trim().length < 16) return false;
   return bundle.subjectDigestSha256.trim().toLowerCase() === expectedSha256.trim().toLowerCase();
 }
