@@ -144,7 +144,7 @@ export async function handleCorpVideoAvatarRequest(
       };
     }
 
-    if (!canBeMatched(counterpartyAge)) {
+    if (!Number.isSafeInteger(counterpartyAge) || !canBeMatched(counterpartyAge)) {
       const reason = `Video outreach requires a counterparty age from ${ADULT_AGE} through ${MAX_AGE}.`;
       st.rejectedAttempts.push({ code: "INVALID_COUNTERPARTY_AGE", reason, atMs: nowMs });
       const errBody = { ok: false, code: "INVALID_COUNTERPARTY_AGE", error: reason };
