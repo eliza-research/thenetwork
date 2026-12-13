@@ -765,7 +765,7 @@ export function rankExternalRecs(
   nowMs: number,
 ): RankedExternalRec[] {
   const minor = memberCtx.isMinor === true || isMinor(memberCtx.age);
-  const dedup = new Set<string>(memberCtx.excludedRecIds ?? []);
+  const dedup = new Set<string>([...(memberCtx.excludedRecIds ?? [])].map(id => id.trim()));
   for (const fb of memberCtx.feedbackHistory ?? []) {
     if (fb.action === "dismissed" || fb.action === "reported_scam" || fb.action === "went") {
       dedup.add(fb.recId);
