@@ -497,9 +497,16 @@ function inviteAnswer(body: string): "yes" | "no" | undefined {
  * (nothing to say about the others). Negatives are checked first ("not great" is not "great").
  */
 export function feedbackReading(text: string): { sentiment: SimFeedback["sentiment"]; again: boolean } | undefined {
-  const t = text.toLowerCase();
+  const t = text.toLowerCase().replace(/[‘’]/g, "'");
   if (/couldn'?t make it|didn'?t make it|had to bail|can'?t make it/.test(t)) return undefined;
-  if (/never showed|didn'?t show|no[- ]show|not great|terrible|rude|creepy|bummer|didn'?t have much|awful|block/.test(t)) return { sentiment: "negative", again: false };
-  if (/great|clicked|loved|amazing|nice|easy to talk|fun|again/.test(t)) return { sentiment: "positive", again: /again|clicked/.test(t) };
+  // A negated repeat ("wouldn't do it again", "never again") is not a wish to meet again, and a
+  // negated positive ("wasn't fun", "didn't click", "no fun") is not praise: both used to read as
+  // positive feedback with wouldMeetAgain set, because "again"/"fun" matched on their own.
+  const declinedAgain = /\bnever again\b|\b(?:wouldn'?t|would not|won'?t|will not|don'?t want to|do not want to|not going to|never)\b[^.!?,;]*\bagain\b/.test(t);
+  const negatedPositive = /(?:\b(?:not|never|no)|n't)\s+(?:really\s+|very\s+|so\s+)?(?:great|fun|nice|amazing|good|enjoyable)\b|\b(?:didn'?t|did not|never)\s+(?:really\s+)?(?:click|clicked|love|loved|enjoy|enjoyed)\b/.test(t);
+  if (negatedPositive || /never showed|didn'?t show|no[- ]show|not great|terrible|rude|creepy|bummer|didn'?t have much|awful|block/.test(t)) return { sentiment: "negative", again: false };
+  const again = !declinedAgain && /\bagain\b/.test(t);
+  if (/great|clicked|loved|amazing|nice|easy to talk|fun/.test(t) || again) return { sentiment: "positive", again: again || /clicked/.test(t) };
+  if (declinedAgain) return { sentiment: "negative", again: false };
   return { sentiment: "neutral", again: false };
 }
