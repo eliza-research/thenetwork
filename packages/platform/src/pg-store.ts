@@ -717,8 +717,9 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async putShareGrant(g: ShareGrant) {
+    const fields = [...new Set(g.fields.map(f => f.trim()).filter(Boolean))];
     await this.sql`insert into platform.share_grants (person_id, from_app, to_app, fields, granted_at, revoked_at)
-      values (${g.personId}, ${g.fromApp}, ${g.toApp}, ${this.sql.array(g.fields, "TEXT")}, ${ts(g.grantedAt)}, ${ts(g.revokedAt)})
+      values (${g.personId.trim()}, ${g.fromApp}, ${g.toApp}, ${this.sql.array(fields, "TEXT")}, ${ts(g.grantedAt)}, ${ts(g.revokedAt)})
       on conflict (person_id, from_app, to_app) do update set fields = excluded.fields, granted_at = excluded.granted_at, revoked_at = excluded.revoked_at`;
   }
   async shareGrants(personId: string) {
@@ -735,7 +736,8 @@ export class PgPeopleStore implements PeopleStore {
     return !!r?.x;
   }
 
-  async ban(b: Ban, options?: { deduplicateScope?: boolean }) {
+  async ban(rawBan: Ban, options?: { deduplicateScope?: boolean }) {
+    const b: Ban = { ...rawBan, id: rawBan.id.trim(), personId: rawBan.personId?.trim() || null, phoneHash: rawBan.phoneHash?.trim() || null, reason: rawBan.reason.trim(), reportId: rawBan.reportId?.trim() || null, bannedBy: rawBan.bannedBy.trim() };
     // spec/safetyCase.md, "A ban allows only carrier commands and app leave"
     await this.sql.begin(async tx => {
       // The same key as Accounts.share's withLock: a share in flight finishes first or sees the ban.
@@ -758,7 +760,8 @@ export class PgPeopleStore implements PeopleStore {
     });
   }
   async staffBans(personId: string, scope: Ban["scope"], phoneHashes: readonly string[], db = this.sql): Promise<StaffBanProjection[]> {
-    const filter = scope === "person" ? db`scope='person' and person_id=${personId}::uuid` : db`phone_hash=any(${phoneHashes}::text[])`;
+    const hashes = [...new Set(phoneHashes.map(h => h.trim()).filter(Boolean))];
+    const filter = scope === "person" ? db`scope='person' and person_id=${personId.trim()}::uuid` : db`phone_hash=any(${hashes}::text[])`;
     // Either recorded phone can identify the same interrupted staff decision.
     const rows = await db`with decisions as (select regexp_replace(id, ':moved$', '') as id from platform.bans where ${filter})
       select id,scope,person_id,phone_hash,reason,report_id,banned_by,at,projection_completed_at from platform.bans
@@ -767,8 +770,9 @@ export class PgPeopleStore implements PeopleStore {
       reportId: r.report_id, bannedBy: r.banned_by, at: ms(r.at)!, projectedAt: ms(r.projection_completed_at) }));
   }
   async completeStaffBans(ids: readonly string[], at: number): Promise<void> {
-    if (ids.length) await this.sql`update platform.bans set projection_completed_at=${ts(at)}
-      where id=any(${ids}::text[]) and projection_completed_at is null`;
+    const clean = [...new Set(ids.map(id => id.trim()).filter(Boolean))];
+    if (clean.length) await this.sql`update platform.bans set projection_completed_at=${ts(at)}
+      where id=any(${clean}::text[]) and projection_completed_at is null`;
   }
   async isBanned(phoneHash: string, personId?: string | null, db = this.sql) {
     const [r] = await db`select 1 from platform.bans where phone_hash = ${phoneHash} or (scope = 'person' and ${personId ?? null}::uuid is not null and person_id = ${personId ?? null}::uuid) limit 1`;
