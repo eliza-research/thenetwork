@@ -2094,9 +2094,9 @@ export async function handleCitizensControlRequest(
   if ((sub === "" || sub === "/") && req.method === "GET") {
     const cityFilter = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const archetypeFilter = (url.searchParams.get("archetype") ?? "").trim().toLowerCase();
-    const convertedParam = url.searchParams.get("converted");
+    const convertedParam = url.searchParams.get("converted")?.trim().toLowerCase();
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-    const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") ?? "200") || 200));
+    const limit = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get("limit") ?? "200") || 200)));
 
     const citizens = [...reg.citizens.values()]
       .filter((c) => !cityFilter || c.city === cityFilter)
@@ -2135,9 +2135,9 @@ export async function handleCitizensControlRequest(
 
   const triggerMatch = /^\/([^/]+)\/trigger$/.exec(sub);
   if (triggerMatch && req.method === "POST") {
-    const cid = decodeURIComponent(triggerMatch[1]!);
+    const cid = decodeURIComponent(triggerMatch[1]!).trim();
     const body = await readBody();
-    const requested = strField(body, "action");
+    const requested = strField(body, "action").trim();
     if (!requested) {
       return jsonResponse({ ok: false, error: "action is required" }, 400);
     }
@@ -2147,16 +2147,16 @@ export async function handleCitizensControlRequest(
     }
     const res = await triggerCitizenEvent(ctx, cid, {
       action,
-      surface: strField(body, "surface") || undefined,
-      text: strField(body, "text") || undefined,
-      slug: strField(body, "slug") || undefined,
-      memberId: strField(body, "memberId") || undefined,
-      senderHandle: strField(body, "senderHandle") || undefined,
-      senderEmail: strField(body, "senderEmail") || undefined,
-      subject: strField(body, "subject") || undefined,
-      invitationId: strField(body, "invitationId") || undefined,
-      callSid: strField(body, "callSid") || undefined,
-      digits: strField(body, "digits") || undefined,
+      surface: strField(body, "surface").trim() || undefined,
+      text: strField(body, "text").trim() || undefined,
+      slug: strField(body, "slug").trim() || undefined,
+      memberId: strField(body, "memberId").trim() || undefined,
+      senderHandle: strField(body, "senderHandle").trim() || undefined,
+      senderEmail: strField(body, "senderEmail").trim() || undefined,
+      subject: strField(body, "subject").trim() || undefined,
+      invitationId: strField(body, "invitationId").trim() || undefined,
+      callSid: strField(body, "callSid").trim() || undefined,
+      digits: strField(body, "digits").trim() || undefined,
     });
     if (!res) {
       return jsonResponse({ ok: false, error: "citizen_not_found", citizenId: cid }, 404);
@@ -2166,7 +2166,7 @@ export async function handleCitizensControlRequest(
 
   const getMatch = /^\/([^/]+)$/.exec(sub);
   if (getMatch && req.method === "GET") {
-    const cid = decodeURIComponent(getMatch[1]!);
+    const cid = decodeURIComponent(getMatch[1]!).trim();
     const citizen =
       reg.citizens.get(cid) ??
       resolveCitizen(ctx.state, { linkedinHandle: cid, email: cid, apolloPersonId: cid });
@@ -2178,20 +2178,20 @@ export async function handleCitizensControlRequest(
 
   if ((sub === "" || sub === "/") && req.method === "POST") {
     const body = await readBody();
-    const firstName = strField(body, "firstName", "Custom");
-    const lastName = strField(body, "lastName", "Citizen");
-    const cityRaw = strField(body, "city", "nyc").toLowerCase();
+    const firstName = strField(body, "firstName", "Custom").trim() || "Custom";
+    const lastName = strField(body, "lastName", "Citizen").trim() || "Citizen";
+    const cityRaw = strField(body, "city", "nyc").trim().toLowerCase();
     const city: ExternalCitizen["city"] =
       cityRaw === "sf" || cityRaw === "la" || cityRaw === "chicago" || cityRaw === "miami" || cityRaw === "austin" || cityRaw === "london"
         ? cityRaw
         : "nyc";
     const archetypeRaw = strField(body, "archetype", "enthusiastic_responder") as CitizenArchetype;
     const archetype = ALL_CITIZEN_ARCHETYPES.includes(archetypeRaw) ? archetypeRaw : "enthusiastic_responder";
-    const citizenId = strField(body, "citizenId") || ctx.registry.nextId(ctx.state, `cit_${city}`);
-    const liHandle = strField(body, "linkedinHandle") || `${slugifyPart(firstName)}-${slugifyPart(lastName)}-${citizenId}`;
-    const company = strField(body, "company", `${lastName} Co`);
-    const companyDomain = strField(body, "companyDomain") || `${slugifyPart(company)}.example`;
-    const email = strField(body, "email") || `${slugifyPart(firstName)}.${slugifyPart(lastName)}@${companyDomain}`;
+    const citizenId = strField(body, "citizenId").trim() || ctx.registry.nextId(ctx.state, `cit_${city}`);
+    const liHandle = strField(body, "linkedinHandle").trim() || `${slugifyPart(firstName)}-${slugifyPart(lastName)}-${citizenId}`;
+    const company = strField(body, "company", `${lastName} Co`).trim() || `${lastName} Co`;
+    const companyDomain = strField(body, "companyDomain").trim().toLowerCase() || `${slugifyPart(company)}.example`;
+    const email = strField(body, "email").trim().toLowerCase() || `${slugifyPart(firstName)}.${slugifyPart(lastName)}@${companyDomain}`;
     const age = numField(body, "age", archetype === "underage_minor_13_17" ? 16 : 30);
     const meta = CITY_META[city];
     const phoneInfo = phoneForCitizen(city, archetype, reg.citizens.size + 1);
