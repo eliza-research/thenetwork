@@ -171,8 +171,9 @@ export function pairCircle(graph: PoolGraph, a: MemberId, b: MemberId): GroupCir
 }
 
 export function chooseCircle(searching: Formation, circle: GroupCircle, hasHost: boolean): Formation {
+  const members = [...new Set(circle.members)];
   return step(searching, {
-    type: "choosePrimary", members: [...circle.members], meetsMinimum: circle.members.length >= circle.limits.minimum,
+    type: "choosePrimary", members, meetsMinimum: members.length >= circle.limits.minimum,
     hasHost, circle: circle.evidence, circleLimits: circle.limits,
   });
 }
@@ -183,7 +184,7 @@ export function leastMiseryUtility(fit: number, pairs: readonly number[]): numbe
   return fit * (0.5 + 0.5 * mean);
 }
 
-export const circleKey = (members: readonly MemberId[]): string => [...members].sort(compareText).join(",");
+export const circleKey = (members: readonly MemberId[]): string => [...new Set(members)].sort(compareText).join(",");
 
 interface Ranked { circle: GroupCircle; min: number; nsw: number; mean: number; city: City; hours: number; hasHost: boolean }
 
