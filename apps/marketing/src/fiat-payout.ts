@@ -28,10 +28,10 @@ export interface FiatPayoutClaim extends VerifiedFiatDestination {
 
 export type FiatPayoutReadback =
   | { kind: "unknown" }
-  | { kind: "settled"; claim: FiatPayoutClaim; externalRef: string };
-
-export type FiatPayoutOutcome = FiatPayoutReadback
+  | { kind: "settled"; claim: FiatPayoutClaim; externalRef: string }
   | { kind: "no_effect"; claim: FiatPayoutClaim; externalRef: string };
+
+export type FiatPayoutOutcome = FiatPayoutReadback;
 
 export interface FiatPayoutTransport {
   dispatch(claim: FiatPayoutClaim): Promise<FiatPayoutOutcome>;
@@ -332,8 +332,8 @@ export function createLiveFiatPayoutTransport(
         );
         if (matches.length !== 1) return { kind: "unknown" };
         const outcome = tremendousOrderOutcome(matches[0], claim);
-        if (outcome.kind !== "settled" || (cached && cached !== outcome.externalRef)) return { kind: "unknown" };
-        rememberSettled(claim.correlation, outcome.externalRef);
+        if (outcome.kind === "unknown" || (cached && (outcome.kind !== "settled" || cached !== outcome.externalRef))) return { kind: "unknown" };
+        if (outcome.kind === "settled") rememberSettled(claim.correlation, outcome.externalRef);
         return outcome;
       }
 
@@ -358,8 +358,8 @@ export function createLiveFiatPayoutTransport(
       const matches = body.data.filter((item: unknown) => stripeTransferMatches(item, claim));
       if (matches.length !== 1) return { kind: "unknown" };
       const outcome = stripeTransferOutcome(matches[0], claim);
-      if (outcome.kind !== "settled" || (cached && cached !== outcome.externalRef)) return { kind: "unknown" };
-      rememberSettled(claim.correlation, outcome.externalRef);
+      if (outcome.kind === "unknown" || (cached && (outcome.kind !== "settled" || cached !== outcome.externalRef))) return { kind: "unknown" };
+      if (outcome.kind === "settled") rememberSettled(claim.correlation, outcome.externalRef);
       return outcome;
     },
   };
