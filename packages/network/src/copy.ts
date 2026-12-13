@@ -87,11 +87,22 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
    * Consent-first probe: no names, just the shape of the opportunity, an area and at most one fact
    * about the other person (`why`). With time options (founder decision 4) it asks which time works.
    */
-  probe: (category: Category, detail: string, when: string, area: string | undefined, why?: string, times?: string) =>
-    `Quick check, no names yet: would you be up for ${detail || ACTIVITY[category]}${times ? "" : ` ${when}`} ${area ? `near ${area}` : "nearby"}${why ? ` (${why})` : ""}?${tail(times)}`,
+  probe: (category: Category, detail: string, when: string, area: string | undefined, why?: string, times?: string) => {
+    const what = detail.trim() || ACTIVITY[category];
+    const at = when.trim();
+    const where = area?.trim();
+    const reason = why?.trim();
+    const options = times?.trim() || undefined;
+    return `Quick check, no names yet: would you be up for ${what}${options ? "" : at ? ` ${at}` : ""} ${where ? `near ${where}` : "nearby"}${reason ? ` (${reason})` : ""}?${tail(options)}`;
+  },
   /** Plans buddy: asking for plans is not consent to meet a stranger, so both people are asked first. */
-  plansBuddyProbe: (venue: string, when: string, area: string | undefined, times?: string) =>
-    `Quick check, no names yet: someone ${area ? `near ${area}` : "nearby"} is also looking for plans${times ? "" : ` ${when}`}. Would you be up for going to ${venue} together?${tail(times)}`,
+  plansBuddyProbe: (venue: string, when: string, area: string | undefined, times?: string) => {
+    const place = venue.trim() || "the spot";
+    const at = when.trim();
+    const where = area?.trim();
+    const options = times?.trim() || undefined;
+    return `Quick check, no names yet: someone ${where ? `near ${where}` : "nearby"} is also looking for plans${options ? "" : at ? ` ${at}` : ""}. Would you be up for going to ${place} together?${tail(options)}`;
+  },
   /** The one re-engagement after 30 days of silence (F28). */
   reengage: "It's been a while, so I've kept quiet. Something came up that looks like a real fit for you. Want me to keep sending these, or reply PAUSE anytime?",
   requestConfirm: (why: string, when: string, times?: string) => times
