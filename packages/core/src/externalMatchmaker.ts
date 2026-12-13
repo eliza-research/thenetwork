@@ -1061,6 +1061,11 @@ export const OFF_APP_PRESERVED_SOURCING_STATES: readonly ExternalSourcingState[]
 ];
 
 export function transitionSourcingTicket(
+  "warm_invite",
+];
+Object.freeze(OFF_APP_PRESERVED_SOURCING_STATES);
+
+export function transitionSourcingTicket(
   ticket: ExternalSourcingTicket,
   nextState: ExternalSourcingState,
   nowMs: number,
