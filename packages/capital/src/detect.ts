@@ -39,7 +39,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     if (!memberControlled(e) && e.category !== "vouch") continue;
     if (!byMember.has(e.member)) byMember.set(e.member, []);
     byMember.get(e.member)!.push(e);
-    for (const c of e.provenance.confirmedBy) {
+    for (const c of new Set(e.provenance.confirmedBy)) {
       if (c === e.member) continue;
       const m = confirms.get(c) ?? new Map<MemberId, number>();
       m.set(e.member, (m.get(e.member) ?? 0) + 1);
@@ -62,7 +62,8 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     if (e.category !== "attendance" || e.provenance.eventType !== "plan_attended") continue;
     const v = e.provenance.verification ?? [];
     if (e.provenance.origin === "engine" || !v.length || v.some(x => x !== "counterpart")) continue;
-    for (const cp of e.provenance.counterparts) {
+    for (const cp of new Set(e.provenance.counterparts)) {
+      if (cp === e.member) continue;
       const [a, b] = [e.member, cp].sort() as [MemberId, MemberId];
       const k = `${a}|${b}`;
       const p = stagedPairs.get(k) ?? { a, b, plans: new Set<string>() };
@@ -145,7 +146,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const byProvider = new Map<string, { voucher: MemberId; provider: MemberId; invitees: Set<MemberId> }>();
   for (const e of recent) {
     if (e.category !== "vouch") continue;
-    const providers = e.provenance.confirmedBy;
+    const providers = [...new Set(e.provenance.confirmedBy)];
     if (providers.length && providers.every(p => mutual(p, e.member))) {
       add({ kind: "vouch_ring", members: [e.member, ...e.provenance.counterparts, ...providers], t: now, evidence: { providers: providers.length } });
     }
