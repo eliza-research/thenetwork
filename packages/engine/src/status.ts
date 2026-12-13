@@ -175,6 +175,8 @@ export function solveSpringRank(
   maxIters = 25,
   tol = 1e-7,
 ): SpringRankResult {
+  const iterationCap = Number.isFinite(maxIters) ? Math.max(0, Math.floor(maxIters)) : 25;
+  const tolerance = Number.isFinite(tol) ? Math.max(0, tol) : 1e-7;
   const sorted = [...ids].sort();
   const n = sorted.length;
   const ranks = new Map<MemberId, number>();
@@ -258,7 +260,7 @@ export function solveSpringRank(
   const Ap = new Float64Array(n);
   let iters = 0;
   let resNorm = Math.sqrt(resSq);
-  while (iters < maxIters && resNorm > tol) {
+  while (iters < iterationCap && resNorm > tolerance) {
     iters++;
     applyM(p, Ap);
     let pAp = 0;
@@ -273,7 +275,7 @@ export function solveSpringRank(
       resSq += ri * ri;
     }
     resNorm = Math.sqrt(resSq);
-    if (resNorm <= tol) break;
+    if (resNorm <= tolerance) break;
     let rzNext = 0;
     for (let i = 0; i < n; i++) {
       const zi = invDiag[i]! * res[i]!;
@@ -338,7 +340,8 @@ export function solveEigenTrust(
   let t = new Float64Array(pSeed);
   let next = new Float64Array(n);
   const damp = Math.max(0.05, Math.min(0.95, alphaSeed));
-  for (let it = 0; it < iters; it++) {
+  const iterationCap = Number.isFinite(iters) ? Math.max(0, Math.floor(iters)) : 20;
+  for (let it = 0; it < iterationCap; it++) {
     let danglingMass = 0;
     for (let i = 0; i < n; i++) {
       next[i] = damp * pSeed[i]!;
