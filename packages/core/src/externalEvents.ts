@@ -1103,7 +1103,18 @@ export function attachPartifulUrl(
   partifulUrl: string
 ): { ok: true; kit: PartifulEventKit } | { ok: false; reason: string } {
   const trimmed = partifulUrl.trim();
-  if (!/^https:\/\/(?:www\.)?partiful\.com\/e\/[A-Za-z0-9_-]{4,}$/.test(trimmed)) {
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: "invalid_partiful_url" };
+  }
+  const host = parsed.hostname.replace(/\.+$/, "");
+  if (
+    parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port !== "" ||
+    (host !== "partiful.com" && host !== "www.partiful.com") ||
+    !/^\/e\/[A-Za-z0-9_-]{4,}\/?$/.test(parsed.pathname)
+  ) {
     return { ok: false, reason: "invalid_partiful_url" };
   }
   return {
