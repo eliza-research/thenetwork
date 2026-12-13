@@ -13,16 +13,16 @@ function escapeHtml(raw: string): string {
 
 function buildInjectedRow(ctx: ServiceContext, body: Record<string, unknown>): GmailWebRowRecord {
   const nowMs = ctx.registry.clock.now();
-  const kind = strField(body, "kind").toLowerCase();
+  const kind = strField(body, "kind").trim().toLowerCase();
   const id = ctx.registry.nextId(ctx.state, "gmr");
-  const threadId = strField(body, "threadId") || ctx.registry.nextId(ctx.state, "thr");
+  const threadId = strField(body, "threadId").trim() || ctx.registry.nextId(ctx.state, "thr");
   const receivedLabel = strField(body, "receivedLabel") || new Date(nowMs).toUTCString();
 
-  const explicitFrom = strField(body, "fromEmail") || strField(body, "from");
-  const explicitSnippet = strField(body, "snippet") || strField(body, "body");
+  const explicitFrom = strField(body, "fromEmail").trim() || strField(body, "from").trim();
+  const explicitSnippet = strField(body, "snippet").trim() || strField(body, "body");
 
   if (kind === "bounce") {
-    const bounced = strField(body, "bouncedRecipient") || strField(body, "to") || "bounced@example.test";
+    const bounced = strField(body, "bouncedRecipient").trim() || strField(body, "to").trim() || "bounced@example.test";
     return {
       id,
       bucket: "bounce",
@@ -86,7 +86,7 @@ function buildInjectedRow(ctx: ServiceContext, body: Record<string, unknown>): G
     };
   }
 
-  const bucketRaw = strField(body, "bucket", "inbox");
+  const bucketRaw = strField(body, "bucket", "inbox").trim().toLowerCase() || "inbox";
   const bucket: GmailWebRowRecord["bucket"] =
     bucketRaw === "bounce" || bucketRaw === "sent" ? bucketRaw : "inbox";
   const fromEmail = explicitFrom || "lead@venue.example.test";
@@ -99,7 +99,7 @@ function buildInjectedRow(ctx: ServiceContext, body: Record<string, unknown>): G
     snippet: explicitSnippet || "Sounds interesting — let's chat Thursday afternoon.",
     threadId,
     receivedLabel,
-    ...(strField(body, "bouncedRecipient") ? { bouncedRecipient: strField(body, "bouncedRecipient") } : {}),
+    ...(strField(body, "bouncedRecipient").trim() ? { bouncedRecipient: strField(body, "bouncedRecipient").trim() } : {}),
     ...(kind ? { kind } : {}),
     createdAtMs: nowMs,
   };
@@ -119,8 +119,9 @@ export function setGmailWebFault(
   faultRaw: string,
 ): GmailWebFaultKind {
   const allowed: GmailWebFaultKind[] = ["none", "captcha", "session_expired", "account_mismatch"];
-  const fault: GmailWebFaultKind = allowed.includes(faultRaw as GmailWebFaultKind)
-    ? (faultRaw as GmailWebFaultKind)
+  const cleanFault = faultRaw.trim().toLowerCase();
+  const fault: GmailWebFaultKind = allowed.includes(cleanFault as GmailWebFaultKind)
+    ? (cleanFault as GmailWebFaultKind)
     : "none";
   ctx.state.gmailWeb.fault = fault;
   return fault;
@@ -134,12 +135,12 @@ export function configureGmailWeb(
   if (body.accountsBySlot && typeof body.accountsBySlot === "object" && !Array.isArray(body.accountsBySlot)) {
     const next: Record<string, string> = {};
     for (const [k, v] of Object.entries(body.accountsBySlot as Record<string, unknown>)) {
-      if (typeof v === "string" && v.trim()) next[k] = v.trim();
+      if (typeof v === "string" && v.trim() && k.trim()) next[k.trim()] = v.trim();
     }
     if (Object.keys(next).length > 0) gm.accountsBySlot = next;
   }
   if (Array.isArray(body.googleOneSlots)) {
-    gm.googleOneSlots = body.googleOneSlots.map(String);
+    gm.googleOneSlots = [...new Set(body.googleOneSlots.map((v) => String(v).trim()).filter(Boolean))];
   }
   if (typeof body.collapseRecipients === "boolean") {
     gm.collapseRecipients = body.collapseRecipients;
@@ -732,10 +733,10 @@ export async function handleGmailWebRequest(
       };
     }
     const body = await parseJsonBody(req);
-    const slot = strField(body, "slot", "0");
-    const account = strField(body, "account") || ctx.state.gmailWeb.accountsBySlot[slot] || "personal@example.test";
-    const threadId = strField(body, "threadId") || ctx.registry.nextId(ctx.state, "thr");
-    const to = Array.isArray(body.to) ? body.to.map(String).map((t) => t.trim()).filter(Boolean) : [];
+    const slot = strField(body, "slot", "0").trim() || "0";
+    const account = strField(body, "account").trim() || ctx.state.gmailWeb.accountsBySlot[slot] || "personal@example.test";
+    const threadId = strField(body, "threadId").trim() || ctx.registry.nextId(ctx.state, "thr");
+    const to = Array.isArray(body.to) ? [...new Map(body.to.map(String).map((t) => t.trim()).filter(Boolean).map((t) => [t.toLowerCase(), t])).values()] : [];
     if (to.length === 0) {
       return {
         service: "gmail_web",
@@ -744,10 +745,10 @@ export async function handleGmailWebRequest(
         responseSummary: { error: "recipients_required" },
       };
     }
-    const subject = strField(body, "subject");
+    const subject = strField(body, "subject").trim();
     const bodyText = strField(body, "bodyText");
     const bodyHtml = strField(body, "bodyHtml");
-    const attachments = Array.isArray(body.attachments) ? body.attachments.map(String) : [];
+    const attachments = Array.isArray(body.attachments) ? [...new Set(body.attachments.map((a) => String(a).trim()).filter(Boolean))] : [];
     const rec: GmailWebSentRecord = {
       slot,
       account,
@@ -845,7 +846,7 @@ export async function handleGmailWebRequest(
   }
 
   if (path === "/gmail/api/rows" && req.method === "GET") {
-    const bucket = url.searchParams.get("bucket");
+    const bucket = url.searchParams.get("bucket")?.trim().toLowerCase() || null;
     const rows = bucket
       ? ctx.state.gmailWeb.rows.filter((r) => r.bucket === bucket)
       : ctx.state.gmailWeb.rows;
@@ -960,7 +961,7 @@ export function createMockGmailClient(
     baseUrl: `${root}/gmail`,
     slotUrl(slot = 0, hash = "#inbox"): string {
       const normalizedHash = hash.startsWith("#") ? hash : `#${hash}`;
-      return `${root}/gmail/mail/u/${slot}/${normalizedHash}`;
+      return `${root}/gmail/mail/u/${String(slot).trim()}/${normalizedHash.trim()}`;
     },
     async configure(cfg): Promise<Record<string, unknown>> {
       const res = await fetchFn(`${root}/_mock/gmail/config`, {
