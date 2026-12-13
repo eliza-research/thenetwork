@@ -165,7 +165,7 @@ export function inviteReviewContactToken(body: string, stagedReference: string |
 
 function invitationLinkPrefix(app: { id: AppId; domain: string }): string {
   const path = publicSignupUsesBrowser(app.id) ? "/join" : "/SKILL.md";
-  return `https://${app.domain}${path}#invite=`;
+  return `https://${app.domain.trim().toLowerCase()}${path}#invite=`;
 }
 
 export function memberInvitationLink(app: { id: AppId; domain: string }, token: string): string {
