@@ -112,6 +112,11 @@ export class BrandSenderFirewallError extends Error {
  * Throws `BrandSenderFirewallError` if any two distinct brand families reuse a phone number,
  * 10DLC campaign ID, RCS agent ID, WhatsApp Business sender ID, or email sender address.
  */
+function senderPhoneKey(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+}
+
 export function assertBrandSenderFirewall(
   pools: Readonly<Record<BrandAppId, BrandSenderPool>>,
 ): void {
@@ -130,6 +135,10 @@ export function assertBrandSenderFirewall(
       // spec/channelTransport.md, "Each brand family uses only its own sender pool"
       if (
         !senderPoolsIsolated(toSpecSenderPool(a), toSpecSenderPool(b)) ||
+        senderPhoneKey(a.phoneNumber) === senderPhoneKey(b.phoneNumber) ||
+        a.campaignId.trim().toLowerCase() === b.campaignId.trim().toLowerCase() ||
+        a.rcsAgentId.trim().toLowerCase() === b.rcsAgentId.trim().toLowerCase() ||
+        a.whatsappSenderId.trim().toLowerCase() === b.whatsappSenderId.trim().toLowerCase() ||
         a.emailFrom.trim().toLowerCase() === b.emailFrom.trim().toLowerCase()
       ) {
         throw new BrandSenderFirewallError(
