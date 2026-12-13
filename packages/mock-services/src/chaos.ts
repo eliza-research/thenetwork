@@ -179,10 +179,13 @@ export class ChaosEngine {
     let chaosRuleId: string | undefined;
 
     for (const r of rules) {
-      if (r.fault.kind === "rate_limit_spike" && r.probability > 0) {
-        effectiveLimit = Math.max(1, Math.floor(baseConfig.limit / Math.max(1, r.fault.multiplier)));
-        overrideRetryAfter = r.fault.retryAfterSec;
-        chaosRuleId = r.id;
+      if (r.fault.kind === "rate_limit_spike" && r.probability > 0 && Number.isFinite(r.fault.multiplier) && r.fault.multiplier > 1) {
+        const candidate = Math.max(1, Math.floor(baseConfig.limit / r.fault.multiplier));
+        if (candidate < effectiveLimit) {
+          effectiveLimit = candidate;
+          overrideRetryAfter = r.fault.retryAfterSec;
+          chaosRuleId = r.id;
+        }
       }
     }
 
