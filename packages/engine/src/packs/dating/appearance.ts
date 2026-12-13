@@ -4,6 +4,8 @@ import { ADULT_AGE, canBeMatched } from "@thenetwork/core";
 import { aestheticReadAllowed } from "../../humanVector.ts";
 
 export const BODY_TYPES = ["slim", "athletic", "average", "curvy", "plus_size"] as const;
+Object.freeze(BODY_TYPES);
+
 export type BodyType = (typeof BODY_TYPES)[number];
 const isBodyType = (x: unknown): x is BodyType => typeof x === "string" && (BODY_TYPES as readonly string[]).includes(x);
 
@@ -140,6 +142,8 @@ export const APPEARANCE_LEAK_PATTERNS: readonly RegExp[] = [
   /\bappearance\b/i, /\bbody[- ]?type\b/i, /\b(slim|athletic|curvy|plus[- ]size[d]?|heavyset|overweight|skinny|petite|chubby)\b/i,
   /\bappearance:/i, /\bclef\b/i, /\bphoto rating\b/i, /\btop\s+\d+\s*%/i, /\b\d+(st|nd|rd|th)\s+percentile\b/i,
 ];
+Object.freeze(APPEARANCE_LEAK_PATTERNS);
+
 export function appearanceLeak(text: string, scoreTags: readonly string[] = []): string | null {
   for (const re of APPEARANCE_LEAK_PATTERNS) { const m = re.exec(text); if (m) return m[0]; }
   for (const t of scoreTags) if (t && text.includes(t)) return t;
