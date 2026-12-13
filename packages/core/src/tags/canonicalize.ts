@@ -273,7 +273,7 @@ export function canonicalizeLegacyTag(raw: string): string | null {
   }
   if (low.startsWith("peon:skill:") || low.startsWith("business:skill:") || low.startsWith("peon:must:") || low.startsWith("business:must:") || low.startsWith("peon:nice:") || low.startsWith("business:nice:")) {
     const parts = low.split(":");
-    const skill = parts[2];
+    const skill = parts.length === 3 ? parts[2] : undefined;
     if (skill && TAG_BY_ID.has(`skill:${skill}`)) return `skill:${skill}`;
   }
   if (low.startsWith("dealbreaker:")) {
@@ -296,7 +296,7 @@ export function canonicalizeTagInput(
 ): AliasTarget | null {
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return null;
-  if (TAG_BY_ID.has(trimmed)) return { tagId: trimmed };
+  if (TAG_BY_ID.has(trimmed) && (!hintFacet || TAG_BY_ID.get(trimmed)?.facet === hintFacet)) return { tagId: trimmed };
   if (hintFacet) {
     const direct = `${hintFacet}:${trimmed.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "")}`;
     if (TAG_BY_ID.has(direct)) return { tagId: direct };

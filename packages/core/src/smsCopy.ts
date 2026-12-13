@@ -24,8 +24,13 @@ export function timeZoneLabel(tz?: string): string {
   if (tz === "UTC") return "UTC";
   if (tz === "America/Los_Angeles") return "Pacific time";
   if (tz === "America/Chicago") return "Central time";
-  if (tz === "America/Denver") return "Mountain time";
-  if (tz === "America/New_York") return "Eastern time";
+  if (tz === "America/Denver" || tz === "America/Edmonton") return "Mountain time";
+  if (tz === "America/Phoenix") return "Arizona time";
+  if (tz === "America/Anchorage") return "Alaska time";
+  if (tz === "Pacific/Honolulu") return "Hawaii time";
+  if (tz === "America/New_York" || tz === "America/Detroit" || tz === "America/Toronto") return "Eastern time";
+  if (tz === "America/Vancouver") return "Pacific time";
+  if (tz === "America/Winnipeg") return "Central time";
   return tz ? `${tz} time` : "local time";
 }
 
@@ -65,10 +70,10 @@ export function styleViolations(text: string, opts: StyleViolationOptions = {}):
   if (text.length > SMS_MAX_CHARS) v.push("too_long");
   if ((text.match(/\?/g) ?? []).length > 1) v.push("more_than_one_question");
   const scrubbed = stripAllowedTokens(text, opts.contactAllow);
-  if (/\+?\d{3}[-.\s]\d{3}[-.\s]\d{4}|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
+  if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
   if (/!{2,}|you won't believe|act now|last chance/i.test(text)) v.push("pushy");
   if (opts.firstContact && !/STOP/.test(text)) v.push("missing_opt_out");
-  if (/\b(?:reply|text|say|send|type)\s+["'“]?cancel\b/i.test(text)) v.push("asks_cancel");
+  if (/\b(?:reply|text|say|send|type)(?:\s+back|\s+with)?\s+["'“]?cancel\b/i.test(text)) v.push("asks_cancel");
   if (/\bthey (?:say they )?(?:plays|has|does|works|teaches|gives|cooks|throws|shoots|sings|edits|loves|ha|doe|[A-Z]{2,}|[a-z]+ (?:engineer|designer|player))\b|\b(?:asked me for|someone for) (?:meet|make|find|get|play|join|go|try|start|be|learn)\b/.test(text)) v.push("grammar");
   if (/\b[a-z]+_[a-z_]+\b/.test(scrubbed)) v.push("raw_tag");
   return v;

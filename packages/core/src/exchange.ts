@@ -221,9 +221,9 @@ export interface FhaComplianceResult {
 const FHA_RACE_ORIGIN_RE = /\b(?:(?:whites?|blacks?|asians?|hispanics?|latinos?|latinas?|indians?|chinese|koreans?|americans?|europeans?|africans?|middle\s+eastern|caucasians?|english\s+speakers?)\s+(?:only|preferred|tenants?\s+only|roommates?\s+only)|no\s+(?:immigrants?|foreigners?|non[- ]?citizens?|minorities|blacks?|asians?|hispanics?|latinos?|indians?|chinese)|citizens?\s+only|native[- ]?born\s+only|us\s+citizens?\s+only)\b/i;
 const FHA_RELIGION_RE = /\b(?:(?:christians?|catholics?|jewish|jews?|muslims?|hindus?|mormons?|kosher|halal)[-\s]+(?:only|preferred|tenants?\s+only|roommates?\s+only)|no\s+(?:christians?|jews?|muslims?|atheists?|religious\s+people))\b/i;
 const FHA_FAMILIAL_RE = /\b(?:no\s+(?:kids|children|families|babies|infants|toddlers)|adults?[-\s]only|singles?[-\s]only|couples?[-\s]only|(?:kids|children|families)\s+not\s+(?:welcome|allowed|permitted)|no\s+pregnant|child[- ]?free\s+(?:building|unit|apartment|house|tenants?))\b/i;
-const FHA_DISABILITY_RE = /\b(?:no\s+(?:wheelchairs?|disabled|service\s+(?:dogs?|animals?)|emotional\s+support\s+animals?|esa)|able[- ]?bodied\s+only)\b/i;
+const FHA_DISABILITY_RE = /\b(?:no\s+(?:wheelchairs?|disabled|service\s+(?:dogs?|animals?)|emotional\s+support\s+animals?|esa)|able[- ]?bodied\s+only|(?:wheelchairs?(?:\s+users?)?|disabled(?:\s+(?:tenants?|people|persons?))?|service\s+(?:dogs?|animals?)|emotional\s+support\s+animals?|esa)\s+not\s+(?:allowed|welcome|accepted|permitted))\b/i;
 const FHA_SOURCE_OF_INCOME_RE = /\b(?:no\s+(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps)|(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps)\s+not\s+(?:accepted|welcome|allowed))\b/i;
-const FHA_GENDER_RE = /\b(?:(?:women|woman|females?|ladies|lady|men|man|males?|guys?)\s+(?:only|tenants?\s+only|renters?\s+only)|only\s+(?:a\s+)?(?:women|woman|females?|men|man|males?)|looking\s+for\s+(?:a\s+)?(?:female|male|woman|man)\s+(?:tenant|renter|subletter))\b/i;
+const FHA_GENDER_RE = /\b(?:(?:women|woman|females?|ladies|lady|men|man|males?|guys?)\s+(?:only|preferred|tenants?\s+(?:only|preferred)|renters?\s+(?:only|preferred))|only\s+(?:a\s+)?(?:women|woman|females?|men|man|males?)|looking\s+for\s+(?:a\s+)?(?:female|male|woman|man)\s+(?:tenant|renter|subletter))\b/i;
 
 export function checkFhaCompliance(
   text: string,
@@ -250,7 +250,7 @@ export interface ContrabandCheckResult {
 }
 
 const CONTRABAND_RULES: readonly [string, RegExp][] = [
-  ["weapons_firearms", /\b(?:firearms?|handguns?|pistols?|rifles?|shotguns?|ammo|ammunition|ghost\s+gun|switchblade|brass\s+knuckles|taser|silencer|ar[- ]?15|glock)\b/i],
+  ["weapons_firearms", /\b(?:firearms?|handguns?|pistols?|rifles?|shotguns?|ammo|ammunition|ghost\s+gun|switchblade|brass\s+knuckles|taser|silencer|ar[- ]?15|glock|(?<!\b(?:water|toy|nerf|glue|staple|hot|paintball)\s)guns?\s+for\s+sale|(?:selling|sell|buying|buy)\s+(?:(?:my|a|an|the|this|that)\s+)?guns?(?!\s+(?:safe|case|holster|rack|cabinet|lock|toy)\b))\b/i],
   ["controlled_substances", /\b(?:cocaine|heroin|fentanyl|meth(?:amphetamine)?|mdma|molly|ecstasy|ketamine|lsd|shrooms|psilocybin|xanax|adderall|oxycodone|percocet|opioids?|vape\s+carts?\s+for\s+sale|(?:weed|cannabis|marijuana|edibles|thc(?:\s+carts?)?)\s+for\s+sale|buy(?:ing)?\s+(?:weed|cannabis|marijuana|edibles|thc(?![-\s]?free)(?:\s+carts?)?)|sell(?:ing)?\s+(?:weed|cannabis|marijuana|edibles|thc|pills))\b/i],
   ["stolen_or_counterfeit", /\b(?:fake\s+(?:ids?|passports?|(?:driver'?s?\s+)?licen[cs]es?)|forged\s+(?:ids?|passports?|(?:driver'?s?\s+)?licen[cs]es?)|stolen\s+(?:bike|phone|laptop|goods)|replica\s+(?:rolex|gucci|louis\s+vuitton)|counterfeit|hot\s+merchandise|fell\s+off\s+a\s+truck)\b/i],
   ["adult_sexual_services", /\b(?:escort\s+services?|happy\s+ending|erotic\s+massage|sugar\s+(?:daddy|baby|mommy)|allowance\s+arrangement|pay\s*pig|findom|sex\s+work)\b/i],

@@ -405,7 +405,7 @@ export class SponsorshipEngine {
       };
     }
 
-    if (k < minSponsorCohortK) {
+    if (!Number.isFinite(k) || k < minSponsorCohortK) {
       return {
         ok: false,
         code: "K_ANONYMITY_VIOLATION",
@@ -712,7 +712,7 @@ export class SponsorshipEngine {
       };
     }
     const deposit = Math.trunc(opts.escrowDepositedCents ?? deal.state.escrowCents);
-    if (deposit < deal.state.escrowCents) {
+    if (!Number.isFinite(deposit) || deposit < deal.state.escrowCents) {
       return {
         ok: false,
         code: "INSUFFICIENT_ESCROW",
@@ -891,7 +891,8 @@ export class SponsorshipEngine {
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
     }
-    const attendanceConfirmed = proof.attendanceCount > 0 && proof.mediaHashes.length > 0;
+    const attendanceConfirmed = Number.isSafeInteger(proof.attendanceCount) && proof.attendanceCount > 0
+      && proof.mediaHashes.length > 0 && proof.mediaHashes.every((h) => typeof h === "string" && h.trim().length > 0);
     const ev: SponsorshipEvent = {
       type: "verifyFulfillment",
       attendanceConfirmed,

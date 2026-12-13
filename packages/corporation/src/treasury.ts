@@ -381,7 +381,7 @@ export class TreasuryEngine {
   }
 
   getHolder(holderId: string): HolderPosition | undefined {
-    const pos = this.holders.get(holderId);
+    const pos = this.holders.get(holderId.trim());
     return pos ? { ...pos } : undefined;
   }
 
@@ -851,8 +851,14 @@ export class TreasuryEngine {
    * `IntlOssStablecoinOptIn` strictly gated to non-US open-source contractors with explicit opt-in.
    */
   disbursePayout(input: DisbursePayoutInput): TreasuryResult<{ payout: PayoutDisbursementRecord }> {
+    const recipientId = input.recipientId.trim();
+    if (!recipientId) {
+      const reason = "Payout recipient id must be a non-empty string.";
+      this.recordAudit("disbursePayout", false, { recipientId: input.recipientId, rail: input.rail }, "INVALID_RECIPIENT_ID");
+      return { ok: false, code: "INVALID_RECIPIENT_ID", reason, state: this.getState() };
+    }
     const ageCheck = this.ageAuthority.assertAdultSubject(
-      { personId: input.recipientId, statedAge: input.recipientAge },
+      { personId: recipientId, statedAge: input.recipientAge },
       input.ageEvidence,
       "Treasury payout",
     );
@@ -929,7 +935,7 @@ export class TreasuryEngine {
     const currency: "USD" | "USDC" = input.rail === "IntlOssStablecoinOptIn" ? "USDC" : "USD";
     const payout: PayoutDisbursementRecord = {
       payoutId,
-      recipientId: input.recipientId,
+      recipientId,
       amountCents: amount,
       rail: input.rail,
       currency,
@@ -946,7 +952,7 @@ export class TreasuryEngine {
       "pbc_operating_cash",
       amount,
       currency,
-      input.memo || `Payout to ${input.recipientId}`,
+      input.memo || `Payout to ${recipientId}`,
     );
     this.recordAudit("disbursePayout", true, { payout });
     return { ok: true, state: this.getState(), payout: { ...payout } };
@@ -957,8 +963,15 @@ export class TreasuryEngine {
    * Sybil anchor, and hard 50 bps (0.5%) delegated vote weight cap.
    */
   castAssemblyVote(input: CastAssemblyVoteInput): TreasuryResult<{ vote: AssemblyVoteRecord }> {
+    const proposalId = input.proposalId.trim();
+    const voterId = input.voterId.trim();
+    if (!proposalId || !voterId) {
+      const reason = "Assembly vote proposal and voter ids must be non-empty strings.";
+      this.recordAudit("castAssemblyVote", false, { proposalId: input.proposalId, voterId: input.voterId }, "INVALID_VOTE_ID");
+      return { ok: false, code: "INVALID_VOTE_ID", reason, state: this.getState() };
+    }
     const ageCheck = this.ageAuthority.assertAdultSubject(
-      { personId: input.voterId, statedAge: input.voterAge },
+      { personId: voterId, statedAge: input.voterAge },
       input.ageEvidence,
       "Digital Member Assembly vote",
     );
@@ -967,7 +980,7 @@ export class TreasuryEngine {
       return { ok: false, code: ageCheck.code, reason: ageCheck.reason, state: this.getState() };
     }
 
-    const dedupKey = `${input.proposalId}::${input.voterId}`;
+    const dedupKey = JSON.stringify([proposalId, voterId]);
     if (this.assemblyVoteIndex.has(dedupKey)) {
       const reason = `Voter '${input.voterId}' has already voted on proposal '${input.proposalId}'.`;
       this.recordAudit("castAssemblyVote", false, { proposalId: input.proposalId, voterId: input.voterId }, "ALREADY_VOTED");
@@ -1034,8 +1047,8 @@ export class TreasuryEngine {
     const voteId = explicitVoteId ?? this.nextUniqueId("asm_vote", this.assemblyVoteIds);
     const vote: AssemblyVoteRecord = {
       voteId,
-      proposalId: input.proposalId,
-      voterId: input.voterId,
+      proposalId,
+      voterId,
       choice: input.choice,
       delegatedVoteBps,
       tenureDays,
@@ -1050,8 +1063,14 @@ export class TreasuryEngine {
 
   issueUnits(input: PoolUnitGrantInput): TreasuryResult<{ holder: HolderPosition }> {
     const grantBps = Math.trunc(input.grantBps);
+    const holderId = input.holderId.trim();
+    if (!holderId) {
+      const reason = "Pool unit holder id must be a non-empty string.";
+      this.recordAudit("issuePoolUnits", false, { holderId: input.holderId, poolSide: input.poolSide }, "INVALID_HOLDER_ID");
+      return { ok: false, code: "INVALID_HOLDER_ID", reason, state: this.getState() };
+    }
     const ageCheck = this.ageAuthority.assertAdultSubject(
-      { personId: input.holderId, statedAge: input.holderAge },
+      { personId: holderId, statedAge: input.holderAge },
       input.ageEvidence,
       "Treasury ownership unit grant",
     );
@@ -1061,7 +1080,7 @@ export class TreasuryEngine {
       return { ok: false, code, reason: ageCheck.reason, state: this.getState() };
     }
 
-    const existing = this.holders.get(input.holderId);
+    const existing = this.holders.get(holderId);
     if (existing && existing.holderKind !== input.holderKind) {
       const reason = `Holder '${input.holderId}' is registered as ${existing.holderKind}, not ${input.holderKind}.`;
       this.recordAudit("issuePoolUnits", false, { holderId: input.holderId }, "HOLDER_KIND_MISMATCH");
@@ -1092,13 +1111,13 @@ export class TreasuryEngine {
 
     this.state = stepTreasury(this.state, ev);
     const updated: HolderPosition = {
-      holderId: input.holderId,
+      holderId,
       holderKind: input.holderKind,
       patronPoolBps: (existing?.patronPoolBps ?? 0) + (input.poolSide === "PatronPool" ? grantBps : 0),
       capitalPoolBps: (existing?.capitalPoolBps ?? 0) + (input.poolSide === "CapitalPool" ? grantBps : 0),
       totalVoteBps: resultingVoteBps,
     };
-    this.holders.set(input.holderId, updated);
+    this.holders.set(holderId, updated);
     this.recordAudit("issuePoolUnits", true, { holder: updated, poolSide: input.poolSide, grantBps });
     return { ok: true, state: this.getState(), holder: { ...updated } };
   }
@@ -1139,6 +1158,11 @@ export class TreasuryEngine {
   }
 
   completeCooldown(explicitElapsedDays?: number): TreasuryResult<{ elapsedDays: number }> {
+    if (explicitElapsedDays !== undefined && !Number.isSafeInteger(Math.trunc(explicitElapsedDays))) {
+      const reason = "Elapsed cooldown days must be a finite whole number.";
+      this.recordAudit("completeRule152Cooldown", false, { elapsedDays: String(explicitElapsedDays) }, "RULE_152_COOLDOWN_INCOMPLETE");
+      return { ok: false, code: "RULE_152_COOLDOWN_INCOMPLETE", reason, state: this.getState() };
+    }
     const elapsedDays =
       explicitElapsedDays !== undefined
         ? Math.trunc(explicitElapsedDays)
