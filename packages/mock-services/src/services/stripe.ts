@@ -401,7 +401,7 @@ export async function handleStripeRequest(
       object: "payment_intent",
       amount,
       currency: strField(body, "currency", "usd"),
-      status: body.confirm === "true" || body.confirm === true ? "succeeded" : "requires_confirmation",
+      status: body.confirm === true || (typeof body.confirm === "string" && body.confirm.trim().toLowerCase() === "true") ? "succeeded" : "requires_confirmation",
       created,
     };
     st.paymentIntents.set(id, pi);
@@ -855,7 +855,18 @@ export async function handleStripeRequest(
     }
     const remaining = Math.max(0, transfer.amount - transfer.amount_reversed);
     const requested = numField(body, "amount", remaining);
-    const revAmount = Math.max(0, Math.min(remaining, Math.round(requested)));
+    const revAmount = Math.round(requested);
+    if (!(revAmount > 0) || revAmount > remaining) {
+      return {
+        service: "stripe",
+        response: jsonResponse(
+          { error: { type: "invalid_request_error", message: "reversal amount must be positive and no more than the unreversed amount" } },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
     const rev: StripeTransferReversalRecord = {
       id: ctx.registry.nextId(ctx.state, "trr"),
       object: "transfer_reversal",
@@ -886,12 +897,14 @@ export async function handleStripeRequest(
 
   // ---- Dynamic Webhook Endpoint Registration ----
   if (subPath === "/webhook_endpoints" && req.method === "POST") {
-    const targetUrl = strField(body, "url");
+    const targetUrl = strField(body, "url").trim();
     if (!targetUrl) {
       return { service: "stripe", response: jsonResponse({ error: { message: "url is required" } }, 400, headers), rateLimit: rateMeta };
     }
-    const secret = strField(body, "secret", "whsec_mock_stripe_secret");
-    const events = Array.isArray(body.enabled_events) ? body.enabled_events.map(String) : ["*"];
+    const secret = strField(body, "secret").trim() || "whsec_mock_stripe_secret";
+    const events = Array.isArray(body.enabled_events)
+      ? [...new Set(body.enabled_events.filter((e): e is string => typeof e === "string").map((e) => e.trim()).filter(Boolean))]
+      : ["*"];
     const target = registerStripeWebhook(ctx.state, { url: targetUrl, secret, events });
     return {
       service: "stripe",
