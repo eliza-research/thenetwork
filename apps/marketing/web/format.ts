@@ -43,6 +43,8 @@ const ACRONYMS: Record<string, string> = {
 
 export function humanize(value: string): string {
   return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .replaceAll("_", " ")
     .replace(/\b[A-Za-z0-9]+\b/g, (word) => {
       const upper = ACRONYMS[word.toLowerCase()];
