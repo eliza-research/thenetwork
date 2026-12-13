@@ -120,6 +120,8 @@ export const SELF_SERVICE_PLATFORMS: readonly SelfServicePlatform[] = NYC_SEED_B
 
 export const NYC_LOCAL_PRINTERS: readonly NycLocalPrinter[] = NYC_SEED_BASE.printers;
 
+for (const table of [VETTED_NYC_AGENCIES, SELF_SERVICE_PLATFORMS, NYC_LOCAL_PRINTERS]) { for (const entry of table) Object.freeze(entry); Object.freeze(table); }
+
 export const NYC_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTemplate> =
   MARKETING_EMAIL_TEMPLATES;
 
