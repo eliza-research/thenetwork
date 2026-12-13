@@ -115,7 +115,7 @@ export function buildMeetupIcs(input: MeetupIcsInput): string {
     `DTEND:${formatUtcIcs(endMs)}`,
     `SEQUENCE:${sequence}`,
     `SUMMARY:${escapeIcsText(input.summary.trim() || "The Network meetup")}`,
-    `LOCATION:${escapeIcsText(input.location.trim())}`,
+    ...(input.location.trim() ? [`LOCATION:${escapeIcsText(input.location.trim())}`] : []),
     ...(input.description?.trim() ? [`DESCRIPTION:${escapeIcsText(input.description.trim())}`] : []),
     "END:VEVENT",
     "END:VCALENDAR",
