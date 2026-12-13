@@ -765,13 +765,125 @@ const NON_DELIVERY_OUTCOMES = new Set<PlatformInteractionOutcome>([
   "blocked_risk",
 ]);
 
+const MAX_EMAIL_HUMAN_SCAN_ROWS = 5_000;
+
 function isOptOutSuppressionReason(reason: string | null | undefined): boolean {
   if (!reason) return false;
   return /(?:stop|unsubscrib|opt[\s_-]?out|revoke|do[\s_-]?not[\s_-]?contact)/i.test(reason);
 }
 
 function normalizeEmailForLookup(rawEmail: string | null | undefined): string {
-  return (rawEmail ?? "").trim().toLowerCase().replace(/\.$/, "");
+  return (rawEmail ?? "").trim().toLowerCase().replace(/\.+$/, "");
+}
+
+interface MatchedHumanLookup {
+  readonly human: HumanPartner;
+  readonly hasPreloadedPhones: boolean;
+  readonly phoneHash?: string | null;
+  readonly platformPhoneHash?: string | null;
+}
+
+function mapSqlHumanRow(row: Record<string, unknown>, nowMs: number): MatchedHumanLookup {
+  const rawMeta = row["metadata"];
+  const meta =
+    rawMeta && typeof rawMeta === "object" && !Array.isArray(rawMeta)
+      ? (rawMeta as Record<string, unknown>)
+      : typeof rawMeta === "string"
+        ? (() => {
+            try {
+              const parsed: unknown = JSON.parse(rawMeta);
+              return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                ? (parsed as Record<string, unknown>)
+                : {};
+            } catch {
+              return {};
+            }
+          })()
+        : {};
+  const rawRole = typeof row["role"] === "string" ? row["role"] : "applicant";
+  const role = (
+    rawRole === "event_activator"
+      ? "street_worker"
+      : rawRole === "printer" || rawRole === "community"
+        ? "venue"
+        : rawRole
+  ) as HumanPartner["role"];
+  const channel = (
+    typeof meta["channel"] === "string"
+      ? meta["channel"]
+      : typeof row["source_channel"] === "string"
+        ? row["source_channel"]
+        : "email"
+  ) as HumanPartner["channel"];
+  const toIsoOrNull = (val: unknown): string | null =>
+    val instanceof Date ? val.toISOString() : typeof val === "string" && val.length > 0 ? val : null;
+  const asStr = (val: unknown): string => (typeof val === "string" ? val : "");
+  return {
+    human: {
+      id: asStr(row["id"]),
+      handleOrEmailHmac: asStr(row["contact_key"]),
+      contactEmail: typeof row["contact_email"] === "string" ? row["contact_email"] : null,
+      displayLabel: asStr(row["display_name"]),
+      channel,
+      role,
+      city: typeof row["city"] === "string" ? row["city"] : "nyc",
+      lowestAge:
+        row["age_years"] === null || row["age_years"] === undefined ? null : Number(row["age_years"]),
+      stopped: Boolean(row["stopped"]),
+      banned: Boolean(row["banned"]),
+      stopReason: typeof row["stop_reason"] === "string" ? row["stop_reason"] : null,
+      dailySendsToday: Number(row["daily_sends_today"] ?? 0),
+      lastContactedAt: toIsoOrNull(row["last_contacted_at"]),
+      createdAt: toIsoOrNull(row["created_at"]) ?? new Date(nowMs).toISOString(),
+    },
+    hasPreloadedPhones: true,
+    phoneHash: typeof row["phone_hash"] === "string" && row["phone_hash"].length > 0 ? row["phone_hash"] : null,
+    platformPhoneHash:
+      typeof row["platform_phone_hash"] === "string" && row["platform_phone_hash"].length > 0
+        ? row["platform_phone_hash"]
+        : null,
+  };
+}
+
+async function findHumansMatchingEmail(
+  store: MarketingStore,
+  normalizedEmail: string,
+  nowMs: number,
+): Promise<MatchedHumanLookup[]> {
+  if (!normalizedEmail) return [];
+  const sql = typeof store.getSql === "function" ? store.getSql() : null;
+  if (sql) {
+    const rows = await sql<Record<string, unknown>[]>`
+      select *
+      from marketing.humans
+      where contact_email is not null
+        and rtrim(lower(btrim(contact_email)), '.') = ${normalizedEmail}
+    `;
+    return rows.map((row) => mapSqlHumanRow(row, nowMs));
+  }
+
+  if (typeof store.hasKnownContactEmails === "function") {
+    const known = await store.hasKnownContactEmails([normalizedEmail, `${normalizedEmail}.`]);
+    if (known.size === 0) return [];
+  }
+
+  if (typeof store.listHumans !== "function") return [];
+
+  const matchedById = new Map<string, MatchedHumanLookup>();
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await store.listHumans({ limit: pageSize, offset });
+    for (const human of page) {
+      if (normalizeEmailForLookup(human.contactEmail) === normalizedEmail) {
+        matchedById.set(human.id, { human, hasPreloadedPhones: false });
+      }
+    }
+    if (page.length < pageSize) break;
+    if (offset + pageSize >= MAX_EMAIL_HUMAN_SCAN_ROWS) {
+      throw new Error("email_human_scan_bound_exceeded");
+    }
+  }
+  return [...matchedById.values()];
 }
 
 export function evaluatePlatformHealth(
@@ -959,12 +1071,6 @@ export async function dispatchPlatformTouch(
   );
 
   const storedPlatform = input.platform as PlatformInteractionRecord["platform"];
-  const recentInteractions = await input.store.listPlatformInteractions({
-    platform: storedPlatform,
-    ...(input.channelAccountId ? { channelAccountId: input.channelAccountId } : {}),
-    limit: 500,
-  });
-  const health = evaluatePlatformHealth(input.platform, recentInteractions, nowMs);
   const risk = evaluateReportRisk({
     platform: input.platform,
     subject: input.subject,
@@ -973,6 +1079,31 @@ export async function dispatchPlatformTouch(
     isFirstTouch: input.isCold !== false,
     explicitUrlRequested: input.explicitUrlRequested,
   });
+
+  let health: PlatformChannelHealth;
+  let healthLookupFailed = false;
+  try {
+    const recentInteractions = await input.store.listPlatformInteractions({
+      platform: storedPlatform,
+      ...(input.channelAccountId ? { channelAccountId: input.channelAccountId } : {}),
+      limit: 500,
+    });
+    health = evaluatePlatformHealth(input.platform, recentInteractions, nowMs);
+  } catch {
+    healthLookupFailed = true;
+    health = {
+      platform: input.platform,
+      status: "suspended",
+      baseDailyCap: spec.dailyOutboundCap,
+      effectiveDailyCap: 0,
+      rollingWindowCount: 0,
+      negativeCount: 0,
+      negativeRatePct: 0,
+      reportedCount: 0,
+      sentToday: spec.dailyOutboundCap,
+      reason: "platform_health_lookup_failed",
+    };
+  }
 
   if (!contactHash) {
     return {
@@ -984,29 +1115,58 @@ export async function dispatchPlatformTouch(
     };
   }
 
+  const safeRecordBlockedInteraction = async (
+    outcome: PlatformInteractionOutcome,
+    verifiedCampaignId: string | null,
+    minRiskScore = 0,
+  ): Promise<PlatformInteractionRecord | undefined> => {
+    try {
+      return await input.store.recordPlatformInteraction({
+        campaignId: verifiedCampaignId,
+        platform: storedPlatform,
+        channelAccountId: input.channelAccountId ?? null,
+        contactHash,
+        direction: "outbound",
+        interactionKind: input.interactionKind,
+        reportRiskScore: Math.max(risk.score, minRiskScore),
+        outcome,
+      });
+    } catch {
+      return undefined;
+    }
+  };
+
+  if (healthLookupFailed) {
+    const interaction = await safeRecordBlockedInteraction("blocked_policy", null);
+    return {
+      allowed: false,
+      reason: "platform_health_lookup_failed",
+      contactHash,
+      risk,
+      health,
+      ...(interaction ? { interaction } : {}),
+    };
+  }
+
   const isCold = input.isCold !== false;
   if (isCold && !spec.coldDmAllowed && input.interactionKind.includes("dm")) {
-    const interaction = await input.store.recordPlatformInteraction({
-      campaignId: input.campaignId ?? null,
-      platform: storedPlatform,
-      channelAccountId: input.channelAccountId ?? null,
-      contactHash,
-      direction: "outbound",
-      interactionKind: input.interactionKind,
-      reportRiskScore: Math.max(risk.score, 40),
-      outcome: "blocked_policy",
-    });
+    const interaction = await safeRecordBlockedInteraction(
+      "blocked_policy",
+      input.campaignId ?? null,
+      40,
+    );
     return {
       allowed: false,
       reason: `cold_dm_prohibited_on_${input.platform}`,
       contactHash,
       risk,
       health,
-      interaction,
+      ...(interaction ? { interaction } : {}),
     };
   }
 
   let campaignRiskLockdown = false;
+  let verifiedCampaignId: string | null = input.campaignId ?? null;
   if (input.campaignId && typeof input.store.getCampaign === "function") {
     try {
       const campaign = await input.store.getCampaign(input.campaignId);
@@ -1019,6 +1179,7 @@ export async function dispatchPlatformTouch(
           health,
         };
       }
+      verifiedCampaignId = campaign.id;
       campaignRiskLockdown = campaign.riskDial === "lockdown";
     } catch {
       return {
@@ -1032,227 +1193,249 @@ export async function dispatchPlatformTouch(
   }
   const effectiveLockdown = Boolean(input.lockdown || campaignRiskLockdown);
 
-  const matchedHumans = new Map<string, HumanPartner>();
-  if (typeof input.store.getHumanByHmac === "function") {
-    for (const candidateHash of candidateSuppressionHashes) {
-      const human = await input.store.getHumanByHmac(candidateHash);
-      if (human) matchedHumans.set(human.id, human);
-    }
-  }
-  if (identifierKind === "email" && typeof input.store.listHumans === "function") {
-    const normalizedEmail = normalizeEmailForLookup(input.contactIdentifier);
-    if (normalizedEmail) {
-      const pageSize = 500;
-      for (let offset = 0; ; offset += pageSize) {
-        const page = await input.store.listHumans({ limit: pageSize, offset });
-        for (const human of page) {
-          if (normalizeEmailForLookup(human.contactEmail) === normalizedEmail) {
-            matchedHumans.set(human.id, human);
-          }
-        }
-        if (page.length < pageSize) break;
-      }
-    }
-  }
-
-  const allContactHashes = new Set<string>(candidateSuppressionHashes);
-  const phoneHashes = new Set<string>();
-  if (identifierKind === "phone") {
-    phoneHashes.add(contactHash);
-  }
-  if (
-    identifierKind === "email" &&
-    typeof input.store.listPlatformPhoneHashesForEmail === "function"
-  ) {
-    const normalizedEmail = normalizeEmailForLookup(input.contactIdentifier);
-    if (normalizedEmail) {
-      for (const pHash of await input.store.listPlatformPhoneHashesForEmail(normalizedEmail)) {
-        if (pHash) {
-          phoneHashes.add(pHash);
-          allContactHashes.add(pHash);
-        }
-      }
-    }
-  }
-
-  let humanMinor = false;
-  let humanStopped = false;
-  let humanBanned = false;
-  for (const human of matchedHumans.values()) {
-    if (human.handleOrEmailHmac) allContactHashes.add(human.handleOrEmailHmac);
-    if (human.contactEmail) {
-      const hEmailHash = keyedContactHash("email", human.contactEmail, env);
-      if (hEmailHash) allContactHashes.add(hEmailHash);
-    }
-    if (typeof input.store.getHumanPhoneHash === "function") {
-      const hPhoneHash = await input.store.getHumanPhoneHash(human.id);
-      if (hPhoneHash) {
-        phoneHashes.add(hPhoneHash);
-        allContactHashes.add(hPhoneHash);
-      }
-    }
-    if (typeof input.store.getHumanPlatformPhoneHash === "function") {
-      const hPlatPhoneHash = await input.store.getHumanPlatformPhoneHash(human.id);
-      if (hPlatPhoneHash) {
-        phoneHashes.add(hPlatPhoneHash);
-        allContactHashes.add(hPlatPhoneHash);
-      }
-    }
-    if (typeof human.lowestAge === "number" && human.lowestAge < 18) {
-      humanMinor = true;
-    }
-    if (human.banned) {
-      humanBanned = true;
-    } else if (human.stopped) {
-      humanStopped = true;
-    }
-  }
-
-  let suppressionMinor = false;
-  let suppressionStopped = false;
-  let suppressionBanned = false;
-  const recordSuppressionFlags = (reason: string | undefined, isMinor: boolean): void => {
-    if (isMinor) {
-      suppressionMinor = true;
-    } else if (isOptOutSuppressionReason(reason)) {
-      suppressionStopped = true;
-    } else {
-      suppressionBanned = true;
-    }
-  };
-
-  for (const candidateHash of allContactHashes) {
-    const sup = await input.store.isContactSuppressed(candidateHash);
-    if (sup) {
-      recordSuppressionFlags(sup.reason, sup.isMinor);
-    }
-  }
-  if (typeof input.store.isPhoneHashSuppressed === "function") {
-    for (const pHash of phoneHashes) {
-      if (await input.store.isPhoneHashSuppressed(pHash)) {
-        suppressionStopped = true;
-      }
-    }
-  }
-
-  if (input.compliance) {
-    const directSup = input.compliance.isContactSuppressedValue({
-      kind: identifierKind,
-      value: input.contactIdentifier,
-    });
-    if (directSup.suppressed) {
-      recordSuppressionFlags(directSup.reason, directSup.isMinor);
-    } else {
-      const directCheck = input.compliance.suppression.check({
-        kind: identifierKind,
-        value: input.contactIdentifier,
-      });
-      if (directCheck.suppressed) {
-        recordSuppressionFlags(
-          directCheck.failClosed
-            ? (directCheck.record?.reason ?? "suppression_sync_fail_closed")
-            : directCheck.record?.reason,
-          directCheck.record?.isMinor === true,
-        );
-      }
-    }
-    if (identifierKind === "handle" && normalizedHandle) {
-      for (const candidate of [
-        normalizedHandle,
-        `${input.platform}:${normalizedHandle}`,
-        `${input.platform}:@${normalizedHandle}`,
-      ]) {
-        const handleSup = input.compliance.isContactSuppressedValue({
-          kind: "handle",
-          value: candidate,
-        });
-        if (handleSup.suppressed) {
-          recordSuppressionFlags(handleSup.reason, handleSup.isMinor);
-        }
-      }
-      const platCheck = input.compliance.suppression.check({
-        kind: "handle",
-        value: normalizedHandle,
-        platform: input.platform,
-      });
-      if (platCheck.suppressed) {
-        recordSuppressionFlags(
-          platCheck.failClosed
-            ? (platCheck.record?.reason ?? "suppression_sync_fail_closed")
-            : platCheck.record?.reason,
-          platCheck.record?.isMinor === true,
-        );
-      }
-    }
-  }
-
+  let isKnownMinor: boolean;
+  let isStopped: boolean;
+  let isBanned: boolean;
   let bridgeMinor = false;
-  let bridgeStopped = false;
-  let bridgeBanned = false;
   let bridgeReason: string | undefined;
-  const applyBridgeVerdict = (verdict: ContactFenceVerdict): void => {
-    if (verdict.allowed) return;
-    if (verdict.knownMinor) bridgeMinor = true;
-    if (verdict.globallyStopped) bridgeStopped = true;
-    if (verdict.banned || verdict.recycledHold || (!verdict.globallyStopped && !verdict.knownMinor)) {
-      bridgeBanned = true;
-    }
-    if (!bridgeReason || verdict.knownMinor) {
-      bridgeReason = verdict.reason;
-    }
-  };
-
-  if (input.bridge) {
-    if (identifierKind === "email") {
-      applyBridgeVerdict(
-        await checkContactEmailFence(input.bridge, input.store, contactHash, input.contactIdentifier),
-      );
-    } else if (identifierKind === "phone") {
-      applyBridgeVerdict(
-        await input.bridge.checkContactFence({
-          phone: input.contactIdentifier,
-          phoneHash: contactHash,
-        }),
-      );
-    } else {
-      applyBridgeVerdict(
-        await input.bridge.checkContactFence({
-          handle: normalizedHandle || input.contactIdentifier,
-          handleHash: contactHash,
-        }),
-      );
-      if (normalizedHandle) {
-        const platHandle = `${input.platform}:${normalizedHandle}`;
-        const platHash = keyedContactHash("handle", platHandle, env);
-        if (platHash && platHash !== contactHash) {
-          applyBridgeVerdict(
-            await input.bridge.checkContactFence({
-              handle: platHandle,
-              handleHash: platHash,
-            }),
-          );
-        }
-      }
-    }
-    for (const human of matchedHumans.values()) {
-      applyBridgeVerdict(await checkLinkedHumanContactFence(input.bridge, input.store, human));
-    }
-  }
-
-  const isKnownMinor = suppressionMinor || humanMinor || bridgeMinor;
-  const isStopped = bridgeStopped || humanStopped || suppressionStopped;
-  const isBanned = bridgeBanned || humanBanned || suppressionBanned;
-
   let daysSinceLastCold = 999;
   let coldTouches30d = 0;
   let unansweredColdStreak = 0;
   let opTouchesToday = 0;
-  for (const hHash of allContactHashes) {
-    const s = await input.store.getContactTouchpointStats(hHash, nowMs);
-    daysSinceLastCold = Math.min(daysSinceLastCold, s.daysSinceLastCold);
-    coldTouches30d += s.coldTouches30d;
-    unansweredColdStreak = Math.max(unansweredColdStreak, s.unansweredColdStreak);
-    opTouchesToday += s.opTouchesToday;
+
+  try {
+    const matchedHumans = new Map<string, MatchedHumanLookup>();
+    if (typeof input.store.getHumanByHmac === "function") {
+      for (const candidateHash of candidateSuppressionHashes) {
+        const human = await input.store.getHumanByHmac(candidateHash);
+        if (human) {
+          matchedHumans.set(human.id, { human, hasPreloadedPhones: false });
+        }
+      }
+    }
+    if (identifierKind === "email") {
+      const normalizedEmail = normalizeEmailForLookup(input.contactIdentifier);
+      if (normalizedEmail) {
+        const emailMatches = await findHumansMatchingEmail(input.store, normalizedEmail, nowMs);
+        for (const match of emailMatches) {
+          matchedHumans.set(match.human.id, match);
+        }
+      }
+    }
+
+    const allContactHashes = new Set<string>(candidateSuppressionHashes);
+    const phoneHashes = new Set<string>();
+    if (identifierKind === "phone") {
+      phoneHashes.add(contactHash);
+    }
+    if (
+      identifierKind === "email" &&
+      typeof input.store.listPlatformPhoneHashesForEmail === "function"
+    ) {
+      const normalizedEmail = normalizeEmailForLookup(input.contactIdentifier);
+      if (normalizedEmail) {
+        for (const pHash of await input.store.listPlatformPhoneHashesForEmail(normalizedEmail)) {
+          if (pHash) {
+            phoneHashes.add(pHash);
+            allContactHashes.add(pHash);
+          }
+        }
+      }
+    }
+
+    let humanMinor = false;
+    let humanStopped = false;
+    let humanBanned = false;
+    for (const entry of matchedHumans.values()) {
+      const { human } = entry;
+      if (human.handleOrEmailHmac) allContactHashes.add(human.handleOrEmailHmac);
+      if (human.contactEmail) {
+        const hEmailHash = keyedContactHash("email", human.contactEmail, env);
+        if (hEmailHash) allContactHashes.add(hEmailHash);
+      }
+      const hPhoneHash = entry.hasPreloadedPhones
+        ? (entry.phoneHash ?? null)
+        : typeof input.store.getHumanPhoneHash === "function"
+          ? await input.store.getHumanPhoneHash(human.id)
+          : null;
+      if (hPhoneHash) {
+        phoneHashes.add(hPhoneHash);
+        allContactHashes.add(hPhoneHash);
+      }
+      const hPlatPhoneHash = entry.hasPreloadedPhones
+        ? (entry.platformPhoneHash ?? null)
+        : typeof input.store.getHumanPlatformPhoneHash === "function"
+          ? await input.store.getHumanPlatformPhoneHash(human.id)
+          : null;
+      if (hPlatPhoneHash) {
+        phoneHashes.add(hPlatPhoneHash);
+        allContactHashes.add(hPlatPhoneHash);
+      }
+      if (typeof human.lowestAge === "number" && human.lowestAge < 18) {
+        humanMinor = true;
+      }
+      if (human.banned) {
+        humanBanned = true;
+      } else if (human.stopped) {
+        humanStopped = true;
+      }
+    }
+
+    let suppressionMinor = false;
+    let suppressionStopped = false;
+    let suppressionBanned = false;
+    const recordSuppressionFlags = (reason: string | undefined, isMinor: boolean): void => {
+      if (isMinor) {
+        suppressionMinor = true;
+      } else if (isOptOutSuppressionReason(reason)) {
+        suppressionStopped = true;
+      } else {
+        suppressionBanned = true;
+      }
+    };
+
+    for (const candidateHash of allContactHashes) {
+      const sup = await input.store.isContactSuppressed(candidateHash);
+      if (sup) {
+        recordSuppressionFlags(sup.reason, sup.isMinor);
+      }
+    }
+    if (typeof input.store.isPhoneHashSuppressed === "function") {
+      for (const pHash of phoneHashes) {
+        if (await input.store.isPhoneHashSuppressed(pHash)) {
+          suppressionStopped = true;
+        }
+      }
+    }
+
+    if (input.compliance) {
+      const directSup = input.compliance.isContactSuppressedValue({
+        kind: identifierKind,
+        value: input.contactIdentifier,
+      });
+      if (directSup.suppressed) {
+        recordSuppressionFlags(directSup.reason, directSup.isMinor);
+      } else {
+        const directCheck = input.compliance.suppression.check({
+          kind: identifierKind,
+          value: input.contactIdentifier,
+        });
+        if (directCheck.suppressed) {
+          recordSuppressionFlags(
+            directCheck.failClosed
+              ? (directCheck.record?.reason ?? "suppression_sync_fail_closed")
+              : directCheck.record?.reason,
+            directCheck.record?.isMinor === true,
+          );
+        }
+      }
+      if (identifierKind === "handle" && normalizedHandle) {
+        for (const candidate of [
+          normalizedHandle,
+          `${input.platform}:${normalizedHandle}`,
+          `${input.platform}:@${normalizedHandle}`,
+        ]) {
+          const handleSup = input.compliance.isContactSuppressedValue({
+            kind: "handle",
+            value: candidate,
+          });
+          if (handleSup.suppressed) {
+            recordSuppressionFlags(handleSup.reason, handleSup.isMinor);
+          }
+        }
+        const platCheck = input.compliance.suppression.check({
+          kind: "handle",
+          value: normalizedHandle,
+          platform: input.platform,
+        });
+        if (platCheck.suppressed) {
+          recordSuppressionFlags(
+            platCheck.failClosed
+              ? (platCheck.record?.reason ?? "suppression_sync_fail_closed")
+              : platCheck.record?.reason,
+            platCheck.record?.isMinor === true,
+          );
+        }
+      }
+    }
+
+    let bridgeStopped = false;
+    let bridgeBanned = false;
+    const applyBridgeVerdict = (verdict: ContactFenceVerdict): void => {
+      if (verdict.allowed) return;
+      if (verdict.knownMinor) bridgeMinor = true;
+      if (verdict.globallyStopped) bridgeStopped = true;
+      if (verdict.banned || verdict.recycledHold || (!verdict.globallyStopped && !verdict.knownMinor)) {
+        bridgeBanned = true;
+      }
+      if (!bridgeReason || verdict.knownMinor) {
+        bridgeReason = verdict.reason;
+      }
+    };
+
+    if (input.bridge) {
+      if (identifierKind === "email") {
+        applyBridgeVerdict(
+          await checkContactEmailFence(
+            input.bridge,
+            input.store,
+            contactHash,
+            input.contactIdentifier,
+          ),
+        );
+      } else if (identifierKind === "phone") {
+        applyBridgeVerdict(
+          await input.bridge.checkContactFence({
+            phone: input.contactIdentifier,
+            phoneHash: contactHash,
+          }),
+        );
+      } else {
+        applyBridgeVerdict(
+          await input.bridge.checkContactFence({
+            handle: normalizedHandle || input.contactIdentifier,
+            handleHash: contactHash,
+          }),
+        );
+        if (normalizedHandle) {
+          const platHandle = `${input.platform}:${normalizedHandle}`;
+          const platHash = keyedContactHash("handle", platHandle, env);
+          if (platHash && platHash !== contactHash) {
+            applyBridgeVerdict(
+              await input.bridge.checkContactFence({
+                handle: platHandle,
+                handleHash: platHash,
+              }),
+            );
+          }
+        }
+      }
+      for (const entry of matchedHumans.values()) {
+        applyBridgeVerdict(await checkLinkedHumanContactFence(input.bridge, input.store, entry.human));
+      }
+    }
+
+    isKnownMinor = suppressionMinor || humanMinor || bridgeMinor;
+    isStopped = bridgeStopped || humanStopped || suppressionStopped;
+    isBanned = bridgeBanned || humanBanned || suppressionBanned;
+
+    for (const hHash of allContactHashes) {
+      const s = await input.store.getContactTouchpointStats(hHash, nowMs);
+      daysSinceLastCold = Math.min(daysSinceLastCold, s.daysSinceLastCold);
+      coldTouches30d += s.coldTouches30d;
+      unansweredColdStreak = Math.max(unansweredColdStreak, s.unansweredColdStreak);
+      opTouchesToday += s.opTouchesToday;
+    }
+  } catch {
+    const interaction = await safeRecordBlockedInteraction("blocked_policy", verifiedCampaignId);
+    return {
+      allowed: false,
+      reason: "contact_safety_lookup_failed",
+      contactHash,
+      risk,
+      health,
+      ...(interaction ? { interaction } : {}),
+    };
   }
 
   const quiet = isLocalQuietHours(input.city, nowMs);
