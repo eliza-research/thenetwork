@@ -51,7 +51,9 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
   const deadlineEnabled = hasDeadline(o.deadlineMs !== undefined, deadlineMs);
   let deadlineAt = deadlineEnabled && o.beforeAttempt ? clock.now() + deadlineMs : undefined;
   const after = (attempt: number, ok: boolean) => { try { o.afterAttempt?.(attempt, ok); } catch { /* observer errors never discard a result */ } };
-  let maxTokens = o.maxTokens;
+  const validBudget = (v: number | undefined): number | undefined =>
+    v !== undefined && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined;
+  let maxTokens = validBudget(o.maxTokens);
   let error: unknown;
   let activeMessages: ChatMessage[] = messages;
   // spec/chatRetry.md, "The configured attempt budget limits how many requests start"
@@ -89,7 +91,7 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
       const opts: ChatOptions = {
         maxTokens,
         ...(o.singleRequest ? { singleRequest: true } : {}),
-        ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
+        ...(o.temperature !== undefined && Number.isFinite(o.temperature) ? { temperature: o.temperature } : {}),
         json: true,
         ...(o.reasoningEffort !== undefined ? { reasoningEffort: o.reasoningEffort } : {}),
         ...(o.promptCacheKey !== undefined ? { promptCacheKey: o.promptCacheKey } : {}),
@@ -104,7 +106,7 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
       // spec/chatRetry.md, "Terminal errors stop the retry loop"
       run = step(run, { type: "rejectReply", terminal: e instanceof LLMError && isFinalCode(e.code) });
       if (run.phase !== "TerminalFailure" && o.grow && maxTokens !== undefined) {
-        try { maxTokens = o.grow(maxTokens); } catch { /* keep the current budget */ }
+        try { maxTokens = validBudget(o.grow(maxTokens)) ?? maxTokens; } catch { maxTokens = maxTokens; }
       }
       if (run.phase === "Ready" && rawReply !== undefined) {
         const snippet = rawReply.trim().slice(0, 600) || "(empty)";
