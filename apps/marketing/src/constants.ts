@@ -477,7 +477,7 @@ export function currencySymbolFor(currency: string | null | undefined): string {
 
 export function formatMoney(cents: number, currency = "USD"): string {
   const symbol = currencySymbolFor(currency);
-  return `${symbol}${(cents / 100).toFixed(2)}`;
+  return `${symbol}${(Math.round(cents) / 100).toFixed(2)}`;
 }
 
 export interface VipSalutationResult {
