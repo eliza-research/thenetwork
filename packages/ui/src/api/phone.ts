@@ -53,8 +53,8 @@ export async function confirmNumberChange(code: string): Promise<ConfirmAnswer> 
   const result = await stepCall("/api/me/phone/confirm", { method: "POST", json: { code } });
   if (!result.reached || unreachable(result)) return { answer: "PhoneConfirmUnreachable" };
   if (result.status === 200) {
-    const { phoneMasked } = result.data;
-    return { answer: "PhoneConfirmMoved", ...(typeof phoneMasked === "string" ? { phoneMasked } : {}) };
+    const phoneMasked = typeof result.data.phoneMasked === "string" ? result.data.phoneMasked.trim() : "";
+    return { answer: "PhoneConfirmMoved", ...(phoneMasked ? { phoneMasked } : {}) };
   }
   if (result.status === 401) return { answer: "PhoneConfirmSignedOut" };
   return { answer: confirmRefusals[`${result.status} ${result.code}`] ?? "PhoneConfirmFailed" };
