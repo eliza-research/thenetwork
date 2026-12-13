@@ -26,7 +26,23 @@ export {
   type ConnectionOntologyType,
 };
 
-export const NETWORK_WARM_EDGES: ReadonlySet<EdgeType> = new Set<EdgeType>([
+class ImmutableNetworkWarmEdges extends Set<EdgeType> {
+  constructor(values: Iterable<EdgeType>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("NETWORK_WARM_EDGES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("NETWORK_WARM_EDGES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("NETWORK_WARM_EDGES is immutable");
+  }
+}
+
+export const NETWORK_WARM_EDGES: ReadonlySet<EdgeType> = new ImmutableNetworkWarmEdges([
   "invited_by", "vouched_for", "knows", "met", "introduced", "helped", "hosted", "enjoyed", "would_interact_again",
 ]);
 
