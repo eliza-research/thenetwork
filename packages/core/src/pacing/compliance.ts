@@ -319,9 +319,9 @@ export class TemplateEntropyGuard {
     readonly maxNearDuplicates?: number;
   }) {
     this.clock = opts.clock;
-    this.windowMs = Math.max(1000, opts.windowMs ?? 86_400_000);
-    this.maxHammingDistance = Math.max(0, Math.min(64, opts.maxHammingDistance ?? 3));
-    this.maxNearDuplicates = Math.max(1, opts.maxNearDuplicates ?? 25);
+    this.windowMs = Math.max(1000, Number.isFinite(opts.windowMs) ? opts.windowMs! : 86_400_000);
+    this.maxHammingDistance = Math.max(0, Math.min(64, Number.isFinite(opts.maxHammingDistance) ? opts.maxHammingDistance! : 3));
+    this.maxNearDuplicates = Math.max(1, Number.isFinite(opts.maxNearDuplicates) ? opts.maxNearDuplicates! : 25);
   }
 
   checkAndRecord(scopeKey: string, text: string): EntropyCheckResult {
@@ -337,6 +337,14 @@ export class TemplateEntropyGuard {
     }
 
     const nowMs = this.clock.now();
+    if (!Number.isFinite(nowMs)) {
+      return {
+        ok: false,
+        hashHex,
+        nearDuplicateCount: 0,
+        reason: "invalid_clock",
+      };
+    }
     const cutoff = nowMs - this.windowMs;
     const entries = (this.history.get(scopeKey) ?? []).filter((e) => e.atMs >= cutoff);
     let nearDuplicateCount = 0;
