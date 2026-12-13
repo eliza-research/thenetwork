@@ -2151,8 +2151,9 @@ export async function handleDiscoveryRequest(
                   ? "nyc"
                   : rawTail.split("/")[0] || "nyc";
     const l2 = getLayer2State(ctx.state);
-    const stored = [...l2.events.values()]
-      .filter((e) => e.site === source && e.city === city)
+    const storedAll = [...l2.events.values()]
+      .filter((e) => e.site === source && e.city === city);
+    const stored = storedAll
       .slice(0, limit)
       .map((e) => ({
         id: e.id,
@@ -2168,9 +2169,10 @@ export async function handleDiscoveryRequest(
             { id: `${source}_${city}_1`, name: `${city.toUpperCase()} Founders & Creators Salon`, start_at: new Date(nowMs + 2 * 86_400_000).toISOString() },
             { id: `${source}_${city}_2`, name: `${city.toUpperCase()} Sunday Coffee Run`, start_at: new Date(nowMs + 3 * 86_400_000).toISOString() },
           ];
+    const totalCount = storedAll.length > 0 ? storedAll.length : events.length;
     return {
       service: "discovery",
-      response: jsonResponse({ source, city, events }, 200, rateHeaders),
+      response: jsonResponse({ source, city, events, total_count: totalCount, has_more: totalCount > events.length }, 200, rateHeaders),
       rateLimit: rateMeta,
     };
   }
