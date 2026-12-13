@@ -162,8 +162,12 @@ export function scoreCandidateForRole(
   assertPaymentBlindDto(roleDto);
 
   const candSkills = new Set(candidate.skills.map((s) => s.trim().toLowerCase()));
-  const req = roleDto.requiredSkills.map((s) => s.trim().toLowerCase()).filter(Boolean);
-  const nice = roleDto.niceSkills.map((s) => s.trim().toLowerCase()).filter(Boolean);
+  // Each distinct skill counts once: repeating a skill (in any case or padding) in the
+  // intake lists must not inflate the hit ratio and buy a higher rank.
+  const distinctSkills = (skills: readonly string[]) =>
+    [...new Set(skills.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  const req = distinctSkills(roleDto.requiredSkills);
+  const nice = distinctSkills(roleDto.niceSkills);
 
   const reqHits = req.filter((s) => candSkills.has(s)).length;
   const niceHits = nice.filter((s) => candSkills.has(s)).length;

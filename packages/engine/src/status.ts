@@ -372,7 +372,9 @@ export function glicko2SingleUpdate(
   y: number,
   obsWeight = 1.0,
 ): { mu: number; sigma: number } {
-  if (!(obsWeight > 0)) return { mu: clampStatusZ(muI), sigma: clampStatusSigma(sigmaI) };
+  if (!Number.isFinite(obsWeight) || !(obsWeight > 0) || !Number.isFinite(muI) || !Number.isFinite(sigmaI) || !(sigmaI > 0)
+    || !Number.isFinite(muJ) || !Number.isFinite(sigmaJ) || !(sigmaJ > 0) || !Number.isFinite(alphaJ) || !Number.isFinite(y))
+    return { mu: clampStatusZ(muI), sigma: clampStatusSigma(sigmaI) };
   const sI2 = sigmaI * sigmaI;
   const sJ2 = sigmaJ * sigmaJ;
   const c = Math.sqrt(1 + 0.30396355 * (sI2 + sJ2));

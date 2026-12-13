@@ -225,7 +225,7 @@ export interface PlanScore { score: number; u: Record<MemberId, number>; min: nu
  */
 export function scorePlanGroup(members: readonly PlanMemberInput[], compat: (a: MemberId, b: MemberId) => number, familiar: (a: MemberId, b: MemberId) => boolean, pcfg: PlansConfig = DEFAULT_PLANS): PlanScore | null {
   const ids = members.map(m => m.id);
-  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity) return null;
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity || compat(ids[j]!, ids[i]!) === -Infinity) return null;
   const u: Record<MemberId, number> = {};
   const fam: Record<MemberId, MemberId[]> = {};
   let adj = 0;
@@ -821,18 +821,21 @@ export function detectCrews(history: readonly PlanOutcomeRecord[], existing: rea
     const sorted = [...hs].sort((a, b) => a.at - b.at);
     for (let i = 0; i < sorted.length; i++) {
       const pos = new Set(sorted[i]!.positive.filter(m => !inCrew.has(`${act}|${m}`)));
-      const groups: MemberId[][] = [];
-      if (singlePlanSeedsCrew(pos.size, pcfg.crews.minMembers, pcfg.crews.minPlans, sorted[i]!.recurringWant.some(m => pos.has(m)))) groups.push([...pos]);
+      // Each candidate group carries the plan that confirms it: the single plan for a
+      // minPlans=1/recurring-want seed, the later plan for a minPlans=2 pair.
+      const groups: { members: MemberId[]; plan: PlanOutcomeRecord }[] = [];
+      if (singlePlanSeedsCrew(pos.size, pcfg.crews.minMembers, pcfg.crews.minPlans, sorted[i]!.recurringWant.some(m => pos.has(m)))) groups.push({ members: [...pos], plan: sorted[i]! });
       // minPlans = 2: the same members positive at a later plan of the same activity.
       for (let j = i + 1; j < sorted.length && pcfg.crews.minPlans === 2; j++) {
         const both = [...pos].filter(m => sorted[j]!.positive.includes(m));
-        if (hasCrewQuorum(both.length, pcfg.crews.minMembers)) groups.push(both);
+        if (hasCrewQuorum(both.length, pcfg.crews.minMembers)) groups.push({ members: both, plan: sorted[j]! });
       }
-      const g = groups.sort((a, b) => b.length - a.length)[0];
+      // Largest group wins; ties go to the latest confirming plan.
+      const g = groups.sort((a, b) => b.members.length - a.members.length || b.plan.at - a.plan.at)[0];
       if (!g) continue;
-      const members = [...g].sort();
+      const members = [...g.members].sort();
       for (const m of members) inCrew.add(`${act}|${m}`);
-      const last = sorted[i]!;
+      const last = g.plan;
       const hosts = members.filter(isHost);
       out.push({ id: `crew_${sha256(`${act}|${members.join(",")}`).slice(0, 12)}`, activityId: act, ...(last.venueId ? { venueId: last.venueId } : {}), city: last.city, members,
         cadenceDays: pcfg.crews.cadenceDays, hostRotation: hosts.length ? hosts : members, sessions: [], handedOff: false, slot: { start: last.at } });
