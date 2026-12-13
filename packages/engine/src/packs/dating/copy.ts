@@ -37,8 +37,12 @@ export function slopProbeText(ctx: { when: string; times?: boolean }, activity: 
 }
 
 /** The booked date after both said yes: a public place, the share-my-date tip and the check-in to come. */
-export const slopBookedText = (other: string, when: string, where: string): string =>
-  `You're both in: a first date with ${other}, ${when}. Meet at ${where}, a public place. Reply if you can't make it. Tip: forward this text to a friend so someone knows where you'll be. I'll check in after to see how it went.`;
+export const slopBookedText = (other: string, when: string, where: string): string => {
+  const who = other.trim() || "your date";
+  const at = when.trim() ? `, ${when.trim()}` : "";
+  const place = where.trim() ? `Meet at ${where.trim()}, a public place.` : "Meet in a public place.";
+  return `You're both in: a first date with ${who}${at}. ${place} Reply if you can't make it. Tip: forward this text to a friend so someone knows where you'll be. I'll check in after to see how it went.`;
+};
 
 /** The check-in after the date: how it went, and how to report anything that felt wrong. */
 export const slopCheckInText = (other: string): string =>
