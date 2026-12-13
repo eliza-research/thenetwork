@@ -954,7 +954,10 @@ export async function handleSocialRequest(
       return { service: "reddit", response: jsonResponse({ json: { errors: [], data: { things: [{ data: { id: commentId, body: text } }] } } }, 200, rateHeaders), rateLimit: rateMeta };
     }
     if (req.method === "POST" && subPath === "/api/compose") {
-      const to = strField(body, "to");
+      const to = strField(body, "to").trim();
+      if (!to) {
+        return { service: "reddit", response: jsonResponse({ error: "recipient is required" }, 400, rateHeaders), rateLimit: rateMeta };
+      }
       const text = strField(body, "text");
       const dmId = ctx.registry.nextId(ctx.state, "rd_dm");
       const citizen = resolveCitizen(ctx.state, { platform: "reddit", handle: to, citizenId: to });
@@ -1068,13 +1071,14 @@ export async function handleSocialRequest(
       };
     }
     if (req.method === "POST" && (subPath === "/v2/invitations" || subPath === "/v2/connections/request")) {
-      const rawTarget =
+      const rawTarget = (
         strField(body, "citizenId") ||
         strField(body, "linkedinUrl") ||
         strField(body, "linkedin_url") ||
         strField(body, "toHandle") ||
         strField(body, "recipient") ||
-        strField(body, "invitee");
+        strField(body, "invitee")
+      ).trim();
       if (!rawTarget) {
         return { service: "linkedin", response: jsonResponse({ error: "recipient_required" }, 400, rateHeaders), rateLimit: rateMeta };
       }
@@ -1628,7 +1632,7 @@ export async function handleSocialRequest(
       }
     }
     if (req.method === "POST" && subPath === "/api/v10/users/@me/channels") {
-      const recipientId = strField(body, "recipient_id") || "discord_user";
+      const recipientId = strField(body, "recipient_id").trim() || "discord_user";
       const channelId = `dm_${recipientId}`;
       ctx.state.socialDmChannels.set(channelId, {
         channelId,
