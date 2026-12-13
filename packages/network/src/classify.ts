@@ -1479,8 +1479,10 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
-  const negative = otherNoShow || negativeFeedback(t);
-  const positive = POSITIVE_FEEDBACK.test(t) || /^we hit it off[.!]*$/.test(t.trim());
+  const negative = otherNoShow || negativeFeedback(t)
+    || /\b(?:not|n't|never|wasn't|isn't)\s+(?:\w+\s+)?(?:fantastic|wonderful|brilliant|excellent|lovely)\b/.test(t);
+  const positive = POSITIVE_FEEDBACK.test(t) || /^we hit it off[.!]*$/.test(t.trim())
+    || /\b(?:fantastic|wonderful|brilliant|excellent|lovely)\b/.test(t);
   const sentiment = negative ? "negative" : positive ? "positive" : "neutral";
   const gratitudeFree = t.replace(/\b(?:thanks|thank you|thx)(?: so much| a lot| very much)? again\b/g, " ");
   const again = !negative && (/\b(?:again|clicked)\b/.test(gratitudeFree) || (gratitudeFree !== t && /\b(yes|yeah|yep|definitely|absolutely|for sure|count me in)\b/.test(gratitudeFree)))
