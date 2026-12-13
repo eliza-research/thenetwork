@@ -157,13 +157,13 @@ export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): San
   const forbidden: string[] = [
     ...(input.privateFacts ?? []),
     ...(input.excludedEmployers ?? []),
-  ];
+  ].filter(value => value.trim().length > 0);
   const exact: string[] = [
-    ...(input.memberName ? [input.memberName] : []),
-    ...(input.memberPhone ? [input.memberPhone] : []),
-    ...(input.memberEmail ? [input.memberEmail] : []),
-    ...(input.memberNeighborhood ? [input.memberNeighborhood] : []),
-    ...(input.excludedEmployers ?? []),
+    ...(input.memberName?.trim() ? [input.memberName] : []),
+    ...(input.memberPhone?.trim() ? [input.memberPhone] : []),
+    ...(input.memberEmail?.trim() ? [input.memberEmail] : []),
+    ...(input.memberNeighborhood?.trim() ? [input.memberNeighborhood] : []),
+    ...(input.excludedEmployers ?? []).filter(value => value.trim().length > 0),
   ];
 
   const guard = new LeakGuard({ contacts: true, forbidden, exact });
@@ -172,9 +172,9 @@ export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): San
     leaks.some(l => l.startsWith("exact:")),
     leaks.some(l => l.startsWith("contact:phone")),
     leaks.some(l => l.startsWith("contact:email")),
-    Boolean(input.memberNeighborhood && serialized.toLowerCase().includes(input.memberNeighborhood.toLowerCase())),
+    Boolean(input.memberNeighborhood?.trim() && serialized.toLowerCase().includes(input.memberNeighborhood.trim().toLowerCase())),
     leaks.some(l => l.startsWith("forbidden:") || l.startsWith("sensitive:")),
-    Boolean(input.excludedEmployers?.some(e => e.length >= 3 && serialized.toLowerCase().includes(e.toLowerCase()))),
+    Boolean(input.excludedEmployers?.some(e => e.trim().length >= 3 && serialized.toLowerCase().includes(e.trim().toLowerCase()))),
   );
   if (!safe || leaks.length > 0) {
     return { ok: false, reason: "external_query_pii_blocked" };
