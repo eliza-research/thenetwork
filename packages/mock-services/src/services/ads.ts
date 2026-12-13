@@ -282,7 +282,7 @@ export async function handleAdsRequest(
         const resourceMatch = /^customers\/([^/]+)\/campaigns\/([^/]+)$/.exec(firstUpdate.resourceName);
         const targetId = resourceMatch?.[2];
         const target = targetId ? ctx.state.adCampaigns.get(targetId) : undefined;
-        if (!target || target.platform !== "google_ads") {
+        if (!target || target.platform !== "google_ads" || resourceMatch?.[1] !== customerId || target.accountId !== customerId) {
           return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${firstUpdate.resourceName} not found` } }, 404, headers), rateLimit: rateMeta };
         }
         if (firstUpdate.status === "PAUSED") target.status = "PAUSED";
