@@ -7,6 +7,7 @@ import {
   buildHierarchySpecs,
   DEFAULT_QUIET_SPREAD_WINDOW_MS,
   decorrelatedJitterDelayMs,
+  complianceTierOf,
   evaluateComplianceGate,
   fullJitterDelayMs,
   hammingDistance64,
@@ -309,6 +310,15 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
       }).allowed,
     ).toBe(true);
   });
+
+  test.each([{ mode: "cold_email_blast" }, { mode: "constructor" }, { mode: "toString" }, { mode: "__proto__" }, { mode: ["public_open_data"] }])(
+    "blocks the unrecognised outreach mode %j",
+    ({ mode }) => {
+      expect(complianceTierOf(mode as never)).toBe("RED");
+      const decision = evaluateComplianceGate({ mode: mode as never, env: "production" });
+      expect(decision).toMatchObject({ allowed: false, tier: "RED", code: "unknown_mode_blocked" });
+    },
+  );
 
   test("rejects a spaced template token in an otherwise valid subject or body", () => {
     const email = { channel: "email", subject: "Hi Sam", text: "See you tomorrow.", isCommercial: false } as const;
