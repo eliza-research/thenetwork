@@ -527,7 +527,13 @@ export class MemoryPeopleStore implements PeopleStore {
     return { ...record };
   }
 
-  async addConsent(e: ConsentEvent, personId?: string) {
+  async addConsent(rawE: ConsentEvent, personId?: string) {
+    const e: ConsentEvent = {
+      ...rawE,
+      e164: rawE.e164.trim(),
+      line: rawE.line?.trim() || null,
+      ref: rawE.ref?.trim() || null,
+    };
     if (e.ref && this.consent.some(x => x.e164 === e.e164 && x.ref === e.ref)) return false;
     this.consent.push({ ...e });
     if (personId && this.phones.get(e.e164)?.personId !== personId) {
