@@ -21,7 +21,7 @@ import type { EngineInput, FeedbackRecord, InteractionRecord, NetworkEvent, Rece
 
 import type { Interval } from "./interval.ts";
 export type { Interval };
-export const pairKey = (a: MemberId, b: MemberId) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+export const pairKey = (a: MemberId, b: MemberId) => JSON.stringify(a < b ? [a, b] : [b, a]);
 
 export type MemberIdResolver = (id: MemberId) => MemberId;
 
