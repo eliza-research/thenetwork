@@ -203,10 +203,12 @@ export function kindWeight(item: Pick<AttentionItem, "kind" | "evi">, cfg: Atten
 
 /** V_i = Ê x P̂acc^0.5 x w_kind x w_m(category) x u(t). `nextSlot`: items expiring before it get the urgency boost. */
 export function itemValue(item: AttentionItem, prefs: Pick<CadencePrefs, "categoryWeight">, cfg: AttentionConfig = DEFAULT_ATTENTION, nextSlot?: number): number {
-  const acc = Math.pow(Math.max(0, Math.min(1, item.accept)), cfg.acceptanceExponent);
-  const wm = prefs.categoryWeight[item.category] ?? 1;
+  const acc = Math.pow(Math.max(0, Math.min(1, Number.isFinite(item.accept) ? item.accept : 0)), cfg.acceptanceExponent);
+  const wmRaw = prefs.categoryWeight[item.category] ?? 1;
+  const wm = Number.isFinite(wmRaw) ? Math.max(0, wmRaw) : 0;
+  const kw = kindWeight(item, cfg);
   const u = nextSlot !== undefined && item.urgency.expiresAt < nextSlot ? cfg.urgencyBoost : 1;
-  return Math.max(0, item.enjoy) * acc * kindWeight(item, cfg) * wm * u;
+  return Math.max(0, Number.isFinite(item.enjoy) ? item.enjoy : 0) * acc * (Number.isFinite(kw) ? Math.max(0, kw) : 0) * wm * u;
 }
 
 /** A(M) = 1 + Σ e_i (1 - Ê_i): the buzz in the pocket plus effort weighted by the chance it is wasted. */
