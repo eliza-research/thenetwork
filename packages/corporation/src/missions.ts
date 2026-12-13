@@ -338,7 +338,7 @@ export class MissionsEngine {
   }
 
   getBanditArmState(armId: string): BanditArmState | undefined {
-    const arm = this.banditArms.get(armId);
+    const arm = this.banditArms.get(armId.trim());
     return arm ? { ...arm } : undefined;
   }
 
@@ -1087,7 +1087,8 @@ export class MissionsEngine {
   }
 
   /** Record empirical Bandit arm outcome (pulls, successes, STOP opt-outs) for stateful selection. */
-  recordBanditOutcome(armId: string, outcome: { success: boolean; stopped?: boolean }): BanditArmState {
+  recordBanditOutcome(rawArmId: string, outcome: { success: boolean; stopped?: boolean }): BanditArmState {
+    const armId = rawArmId.trim();
     const existing = this.banditArms.get(armId) ?? {
       armId,
       pulls: 0,
@@ -1102,7 +1103,7 @@ export class MissionsEngine {
     if (outcome.stopped) existing.stops += 1;
     existing.empiricalRewardRate = existing.pulls > 0 ? existing.successes / existing.pulls : 0;
     existing.stopRate = existing.pulls > 0 ? existing.stops / existing.pulls : 0;
-    this.banditArms.set(armId, existing);
+    if (armId) this.banditArms.set(armId, existing);
     return { ...existing };
   }
 
@@ -1178,8 +1179,9 @@ export class MissionsEngine {
     this.dailyBoostSpentCents += amount;
     this.totalBoostSpentCents += amount;
 
-    const arm = this.banditArms.get(input.armId) ?? {
-      armId: input.armId,
+    const armId = input.armId.trim();
+    const arm = this.banditArms.get(armId) ?? {
+      armId,
       pulls: 0,
       successes: 0,
       stops: 0,
@@ -1188,12 +1190,12 @@ export class MissionsEngine {
       stopRate: 0,
     };
     arm.spentCents += amount;
-    this.banditArms.set(input.armId, arm);
+    this.banditArms.set(armId, arm);
 
     const boost: BanditBoostRecord = {
       boostId: this.nextId("msn_bst"),
       campaignId: input.campaignId,
-      armId: input.armId,
+      armId,
       amountCents: amount,
       dayKey,
       atMs: this.clock.now(),
