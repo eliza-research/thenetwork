@@ -337,9 +337,15 @@ export function classify(body: string): Classified {
   const salesSents = t.match(/(?:[^.!?;\n]|[.!?;](?!\s|$))+[.!?;\n]*/g) ?? [t];
   const isSalesReport = (s: string): boolean => {
     if (foldedTest(OWN_SALES_OFFER, s) || foldedTest(SHARE_FOR_OTHER, s)) return false;
-    const speaker = disclosureSpeaker(s);
-    if (!speaker) return false;
-    return !GENERIC_SALES_SPEAKER.test(speaker);
+    let report = false;
+    for (const v of textVariants(s)) {
+      const at = reportStart(v);
+      if (at < 0 || GENERIC_SALES_SPEAKER.test(DISCLOSURE.exec(v)![1]!)) continue;
+      const before = v.slice(0, at);
+      if (RX.sales.test(before) || (RX.link.test(before) && SALES_LINK_CTA.test(before))) return false;
+      report = true;
+    }
+    return report;
   };
   const ownSalesSents = salesSents.filter(s => !isSalesReport(s));
   const toldSalesSents = salesSents.filter(s => isSalesReport(s));

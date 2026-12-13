@@ -40,6 +40,20 @@ describe("classify abuse screening folds Unicode look-alikes", () => {
     expect(sales.risk).toBe(0);
   });
 
+  test("flags an own pitch that only later names a disclosure speaker", () => {
+    for (const text of [
+      "Sign up today at https://x.example, Jo said it works.",
+      "sіgn up today at https://x.example, Jo said it works.",
+      "s1gn up t0day at https://x.example, Jo said it works.",
+      "It said sign up today at https://x.example.",
+    ]) {
+      const classified = classify(text);
+      expect(classified.abuse, text).toContain("sales_spam");
+      expect(classified.disclosure ?? [], text).not.toContain("sales_spam");
+      expect(classified.risk, text).toBe(3);
+    }
+  });
+
   test("keeps benign look-alike text clean", () => {
     for (const text of [
       "Thursday works, оr else Saturday.",
