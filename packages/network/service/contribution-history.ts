@@ -18,9 +18,11 @@ const descriptions: Record<EarnCategory, string> = {
   review: "Helped review for the Network",
 };
 
+const PAGE_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
 export function contributionHistoryRequest(text: string): number | undefined {
-  const request = /^(?:(?:show|list)(?: me)? my contribution history(?: page ([1-9]\d{0,5}))?|what have i contributed)[.!?]?$/i.exec(text.trim());
-  if (request) return Number(request[1] ?? 1);
+  const request = /^(?:(?:show|list)(?: me)? my contribution history(?: page ([1-9]\d{0,5}|one|two|three|four|five|six|seven|eight|nine|ten))?|what have i contributed)[.!?]?$/i.exec(text.trim());
+  if (request) return PAGE_WORDS[request[1]?.toLowerCase() ?? ""] ?? Number(request[1] ?? 1);
 }
 
 /** Read only committed contributions after binding the sender to this app's current adult member. */
