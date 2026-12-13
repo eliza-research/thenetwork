@@ -158,6 +158,14 @@ export async function handleS3Request(
   const needsBody = req.method === "PUT" || req.method === "POST";
   const rawBodyBytes = needsBody ? new Uint8Array(await req.arrayBuffer()) : new Uint8Array(0);
   const decodedBodyBytes = needsBody ? decodeAwsChunkedIfNeeded(req, rawBodyBytes) : rawBodyBytes;
+  if (!decodedBodyBytes) {
+    return {
+      service: "s3",
+      response: s3XmlError("IncompleteBody", "The aws-chunked body is truncated or malformed.", url.pathname, 400),
+      requestSummary: { bucket, key },
+      responseSummary: { status: 400, code: "IncompleteBody" },
+    };
+  }
 
   if (bucketAuth) {
     const hasAuth = req.headers.has("authorization") || url.searchParams.has("X-Amz-Signature");
