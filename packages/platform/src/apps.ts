@@ -87,6 +87,9 @@ export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp
   { domain: "business", re: /\b(?:business|work|jobs?|gigs?|freelance|side[\s-]?hustle|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
 ];
 
+for (const pattern of DOMAIN_ALIAS_PATTERNS) Object.freeze(pattern);
+Object.freeze(DOMAIN_ALIAS_PATTERNS);
+
 const PERSONAL_PAUSE_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:pause|stop|resume)\s+me\b/;
 
 export function parseDomainCommand(text: string): DomainCommand | null {
@@ -284,6 +287,7 @@ export function parseNetworkId(id: string): { app: AppId; city: string } | undef
  * Preview deployments (<hash>.<project>.pages.dev) are never hosts: they must not reach production.
  */
 export const PAGES_PROJECT: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" };
+Object.freeze(PAGES_PROJECT);
 
 /** Explicit staging authorities. Never inferred from visitor headers or used in production builds. */
 export function stagingSiteOrigins(env: Record<string, string | undefined> = process.env): Partial<Record<AppId, string>> {
@@ -317,12 +321,15 @@ export const siteHosts = (a: AppId, env?: Record<string, string | undefined>): s
 export const DEFAULT_HOST_MAP: Record<string, AppId> = Object.fromEntries(
   APP_IDS.flatMap(a => siteHosts(a).map(h => [h, a])),
 ) as Record<string, AppId>;
+Object.freeze(DEFAULT_HOST_MAP);
 
 /** Dev only: the production names plus the local site ports (ntwrk 5101, slop 5102, peon 5103, friends 5104). */
 export const DEV_HOST_MAP: Record<string, AppId> = {
   ...DEFAULT_HOST_MAP,
   ...Object.fromEntries(APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]])),
 };
+
+Object.freeze(DEV_HOST_MAP);
 
 export function appForHost(host: string | null | undefined, map: Record<string, AppId> = DEFAULT_HOST_MAP): AppId | undefined {
   if (!host) return undefined;
