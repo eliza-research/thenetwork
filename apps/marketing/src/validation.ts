@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { isPrivateOrLoopbackHost } from "../../../packages/core/src/dev-loopback.ts";
 import { normalizePhone } from "../../../packages/platform/src/phone.ts";
 import type { AdPlatform } from "./adapters/ads.ts";
 import type { MeteredAgentAuthMode } from "./agent-lifecycle.ts";
@@ -380,104 +381,6 @@ export async function readJsonBody(
   return parseJsonStrict(text);
 }
 
-function isPrivateIpv4Octets(a: number, b: number): boolean {
-  if (a === 0) return true;
-  if (a === 10) return true;
-  if (a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
-  return false;
-}
-
-function parseIpv6Hextets(rawHost: string): number[] | null {
-  const zoneIdx = rawHost.indexOf("%");
-  const host = (zoneIdx >= 0 ? rawHost.slice(0, zoneIdx) : rawHost).toLowerCase();
-  if (!host) return null;
-
-  const doubleColonParts = host.split("::");
-  if (doubleColonParts.length > 2) return null;
-
-  const parseSide = (side: string, allowIpv4Tail: boolean): number[] | null => {
-    if (!side) return [];
-    const tokens = side.split(":");
-    const out: number[] = [];
-    for (let i = 0; i < tokens.length; i += 1) {
-      const tok = tokens[i] ?? "";
-      if (allowIpv4Tail && i === tokens.length - 1 && tok.includes(".")) {
-        if (isIP(tok) !== 4) return null;
-        const octets = tok.split(".").map((p) => Number(p));
-        if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-          return null;
-        }
-        out.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0));
-        out.push(((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
-        continue;
-      }
-      if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
-      out.push(parseInt(tok, 16));
-    }
-    return out;
-  };
-
-  if (doubleColonParts.length === 1) {
-    const groups = parseSide(doubleColonParts[0] ?? "", true);
-    return groups && groups.length === 8 ? groups : null;
-  }
-
-  const left = parseSide(doubleColonParts[0] ?? "", false);
-  const right = parseSide(doubleColonParts[1] ?? "", true);
-  if (!left || !right) return null;
-  const missing = 8 - (left.length + right.length);
-  if (missing < 1) return null;
-  return [...left, ...new Array<number>(missing).fill(0), ...right];
-}
-
-function isPrivateIpAddress(rawHost: string): boolean {
-  const host = rawHost.replace(/^\[|\]$/g, "").toLowerCase();
-  const ipVersion = isIP(host);
-  if (ipVersion === 4) {
-    const parts = host.split(".").map((p) => Number(p));
-    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-      return true;
-    }
-    return isPrivateIpv4Octets(parts[0] ?? 0, parts[1] ?? 0);
-  }
-  if (ipVersion === 6) {
-    const h = parseIpv6Hextets(host);
-    if (!h || h.length !== 8) return true;
-    const [h0 = 0, h1 = 0, h2 = 0, h3 = 0, h4 = 0, h5 = 0] = h;
-    // ::/96 (unspecified ::, loopback ::1, IPv4-compatible ::a.b.c.d)
-    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
-    // ::ffff:0:0/96 (IPv4-mapped IPv6)
-    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) return true;
-    // ::ffff:0:0:0/96 (SIIT IPv4-translated, RFC 2765)
-    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return true;
-    // 64:ff9b::/96 (NAT64 well-known prefix, RFC 6052)
-    if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
-    // 64:ff9b:1::/48 (NAT64 local-use prefix, RFC 8215)
-    if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0x0001) return true;
-    // 2002::/16 (6to4 tunneling embedding IPv4)
-    if (h0 === 0x2002) return true;
-    // 2001::/32 (Teredo tunneling)
-    if (h0 === 0x2001 && h1 === 0x0000) return true;
-    // 100::/64 (RFC 6666 discard-only)
-    if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
-    // fc00::/7 (Unique Local Addresses)
-    if ((h0 & 0xfe00) === 0xfc00) return true;
-    // fe80::/10 (Link-Local)
-    if ((h0 & 0xffc0) === 0xfe80) return true;
-    // fec0::/10 (Site-Local, RFC 3879)
-    if ((h0 & 0xffc0) === 0xfec0) return true;
-    // ff00::/8 (Multicast)
-    if ((h0 & 0xff00) === 0xff00) return true;
-    return false;
-  }
-  return false;
-}
-
 export function validatePublicHttpsUrl(value: unknown, field: string): string {
   const raw = reqString(value, field, 2048);
   let parsed: URL;
@@ -502,7 +405,7 @@ export function validatePublicHttpsUrl(value: unknown, field: string): string {
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
     (!isIpLiteral && !host.includes(".")) ||
-    isPrivateIpAddress(host)
+    isPrivateOrLoopbackHost(host)
   ) {
     throw new HttpValidationError(
       400,
