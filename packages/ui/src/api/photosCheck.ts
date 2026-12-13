@@ -63,7 +63,9 @@ export function checkNumbersIn(value: unknown, known: readonly number[]): number
 
 const proposalOf = (data: Readonly<Record<string, unknown>>): CheckProposal | undefined => {
   const { purpose, toFirstName, notice, revision, photos, proposed } = data;
-  if (purpose !== "check" || typeof toFirstName !== "string" || toFirstName.trim() === "" || toFirstName.length > nameMax) return undefined;
+  if (purpose !== "check" || typeof toFirstName !== "string") return undefined;
+  const name = toFirstName.trim();
+  if (name.length < 1 || name.length > nameMax) return undefined;
   if (typeof notice !== "string" || notice.length > textMax || !isCount(revision) || !Array.isArray(photos)) return undefined;
   const list = photos.map(photoOf);
   if (list.some((photo) => photo === undefined)) return undefined;
@@ -72,7 +74,6 @@ const proposalOf = (data: Readonly<Record<string, unknown>>): CheckProposal | un
   if (new Set(numbers).size !== numbers.length) return undefined;
   const named = checkNumbersIn(proposed, numbers);
   if (!named) return undefined;
-  const name = toFirstName.trim();
   return { toFirstName: name, notice: notice.replaceAll("{{recipient}}", name), revision, photos: [...shown].sort((a, b) => a.n - b.n), proposed: named };
 };
 
