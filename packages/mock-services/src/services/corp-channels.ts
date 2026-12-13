@@ -40,6 +40,12 @@ function normalizeRecipient(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
+function recipientField(body: Record<string, unknown>, key: string): string {
+  const value = body[key];
+  if (typeof value === "string") return value;
+  return typeof value === "number" && Number.isSafeInteger(value) ? String(value) : "";
+}
+
 function parseChannel(raw: string): CorpMessagingChannel | null {
   const norm = raw.trim().toLowerCase();
   if (norm === "sms" || norm === "rcs" || norm === "whatsapp" || norm === "telegram") {
@@ -282,9 +288,9 @@ export async function handleCorpChannelsRequest(
     if (idem.hit) return idem.hit;
 
     const to = (
-      strField(body, "to") ||
-      strField(body, "chat_id") ||
-      strField(body, "recipient")
+      recipientField(body, "to") ||
+      recipientField(body, "chat_id") ||
+      recipientField(body, "recipient")
     ).trim();
     const text = (
       strField(body, "body") ||
