@@ -14,7 +14,7 @@ import {
   PhotoService,
   type PhotoHolder,
 } from "../../platform/src/photos.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { sweepPhotos } from "../service/photoSweep.ts";
 import { automatedFacetPredicate } from "../service/snapshot.ts";
 
@@ -104,7 +104,7 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
       phoneHash,
     });
     await people.putMembership({
-      app: "slop",
+      app: "love",
       personId,
       memberId,
       state: "active",
@@ -114,24 +114,24 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
       joinedAt: at,
       leftAt: null,
     });
-    await scoped("slop", at, async tx => {
+    await scoped("love", at, async tx => {
       await tx`insert into network.members (app_id, id, person_id, name, home_city, age)
-        values ('slop', ${memberId}, ${personId}::uuid, ${`Member${k}`}, 'nyc', ${age})`;
+        values ('love', ${memberId}, ${personId}::uuid, ${`Member${k}`}, 'nyc', ${age})`;
     });
     return { personId, memberId, phoneHash };
   }
 
   async function writeAppearanceFacet(memberId: string, facetId: string, at: number) {
-    await scoped("slop", at, tx =>
+    await scoped("love", at, tx =>
       tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
-        values ('slop', ${facetId}, ${memberId}, 'fact', 'appearance score', ${tx.array(["appearance:scored"], "TEXT")}, 'agent_private', 'inferred', 'photo_rater', 0.9, 'confirmed', ${new Date(at)})`,
+        values ('love', ${facetId}, ${memberId}, 'fact', 'appearance score', ${tx.array(["appearance:scored"], "TEXT")}, 'agent_private', 'inferred', 'photo_rater', 0.9, 'confirmed', ${new Date(at)})`,
     );
   }
 
   async function ratingCount(memberId: string): Promise<number> {
     const [row] = await sql<{ n: number }[]>`
       select count(*)::int as n from network.facets
-      where app_id = 'slop' and member_id = ${memberId}
+      where app_id = 'love' and member_id = ${memberId}
         and (id = ${`${memberId}:appearance`} or (source = 'photo_rater' and privacy_scope = 'agent_private'))`;
     return row!.n;
   }
@@ -139,7 +139,7 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
   async function activePhotoCount(personId: string): Promise<number> {
     const [row] = await sql<{ n: number }[]>`
       select count(*)::int as n from platform.photos
-      where person_id = ${personId}::uuid and app_id = 'slop' and deleted_at is null`;
+      where person_id = ${personId}::uuid and app_id = 'love' and deleted_at is null`;
     return row!.n;
   }
 
@@ -187,32 +187,32 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
     const rejectedOnly = await createSlopAdult(baseNow);
 
     for (const m of [staffPolicyFail, verifiedTagFail, rejectedOnly]) {
-      expect((await photos.upload(m.personId, "slop", minimalJpeg(), PHOTO_CONSENT.version)).ok).toBe(true);
+      expect((await photos.upload(m.personId, "love", minimalJpeg(), PHOTO_CONSENT.version)).ok).toBe(true);
       await writeAppearanceFacet(m.memberId, `${m.memberId}:appearance`, baseNow);
     }
 
-    await scoped("slop", baseNow, async tx => {
+    await scoped("love", baseNow, async tx => {
       await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
-        values ('slop', ${`safety-policy:${staffPolicyFail.memberId}`}, ${staffPolicyFail.memberId}, 'fact', 'Staff age check failed', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(baseNow)})`;
+        values ('love', ${`safety-policy:${staffPolicyFail.memberId}`}, ${staffPolicyFail.memberId}, 'fact', 'Staff age check failed', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(baseNow)})`;
       await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
-        values ('slop', ${`${verifiedTagFail.memberId}:verified`}, ${verifiedTagFail.memberId}, 'fact', 'Age assurance fail', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'connected_source', 'age_assurance', 1, 'confirmed', ${new Date(baseNow)})`;
+        values ('love', ${`${verifiedTagFail.memberId}:verified`}, ${verifiedTagFail.memberId}, 'fact', 'Age assurance fail', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'connected_source', 'age_assurance', 1, 'confirmed', ${new Date(baseNow)})`;
       await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
-        values ('slop', ${`${rejectedOnly.memberId}:verify:age`}, ${rejectedOnly.memberId}, 'fact', 'Rejected draft', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'inferred', 'chat', 0.4, 'rejected', ${new Date(baseNow)})`;
+        values ('love', ${`${rejectedOnly.memberId}:verify:age`}, ${rejectedOnly.memberId}, 'fact', 'Rejected draft', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'inferred', 'chat', 0.4, 'rejected', ${new Date(baseNow)})`;
       await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
-        values ('slop', ${`source-suggestion:${rejectedOnly.memberId}:age`}, ${rejectedOnly.memberId}, 'fact', 'Gmail suggestion', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'connected_source', 'gmail', 0.5, 'confirmed', ${new Date(baseNow)})`;
+        values ('love', ${`source-suggestion:${rejectedOnly.memberId}:age`}, ${rejectedOnly.memberId}, 'fact', 'Gmail suggestion', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'connected_source', 'gmail', 0.5, 'confirmed', ${new Date(baseNow)})`;
     });
 
     await sweepPhotos({
       photos,
-      runtimes: [{ app: { id: "slop" }, scoped: fn => scoped("slop", baseNow, fn) }],
+      runtimes: [{ app: { id: "love" }, scoped: fn => scoped("love", baseNow, fn) }],
       dropRatings: (personId, app) => dropMemberRatings(personId, app, baseNow),
       log: line => logs.push(line),
       now: () => baseNow,
     });
 
-    expect(seenCandidates).toContainEqual({ personId: staffPolicyFail.personId, app: "slop" });
-    expect(seenCandidates).toContainEqual({ personId: verifiedTagFail.personId, app: "slop" });
-    expect(seenCandidates).not.toContainEqual({ personId: rejectedOnly.personId, app: "slop" });
+    expect(seenCandidates).toContainEqual({ personId: staffPolicyFail.personId, app: "love" });
+    expect(seenCandidates).toContainEqual({ personId: verifiedTagFail.personId, app: "love" });
+    expect(seenCandidates).not.toContainEqual({ personId: rejectedOnly.personId, app: "love" });
     expect([await activePhotoCount(staffPolicyFail.personId), await ratingCount(staffPolicyFail.memberId)]).toEqual([0, 0]);
     expect([await activePhotoCount(verifiedTagFail.personId), await ratingCount(verifiedTagFail.memberId)]).toEqual([0, 0]);
     expect([await activePhotoCount(rejectedOnly.personId), await ratingCount(rejectedOnly.memberId)]).toEqual([1, 1]);
@@ -238,30 +238,32 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
     const failedLater = await createSlopAdult(baseNow);
 
     for (const m of [clearedLater, failedLater]) {
-      expect((await photos.upload(m.personId, "slop", minimalJpeg(), PHOTO_CONSENT.version)).ok).toBe(true);
+      expect((await photos.upload(m.personId, "love", minimalJpeg(), PHOTO_CONSENT.version)).ok).toBe(true);
       await writeAppearanceFacet(m.memberId, `${m.memberId}:appearance`, baseNow);
     }
 
-    await scoped("slop", baseNow, async tx => {
+    await scoped("love", baseNow, async tx => {
       await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
         values
-          ('slop', ${`${clearedLater.memberId}:verify:age`}, ${clearedLater.memberId}, 'fact', 'Initial age fail', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(baseNow - 60_000)}),
-          ('slop', ${`recheck:${clearedLater.memberId}`}, ${clearedLater.memberId}, 'fact', 'Recheck passed', ${tx.array(["verify:age:pass"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.99, 'confirmed', ${new Date(baseNow)}),
-          ('slop', ${`${failedLater.memberId}:verify:age`}, ${failedLater.memberId}, 'fact', 'Initial age pass', ${tx.array(["verify:age:pass"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(baseNow - 60_000)}),
-          ('slop', ${`recheck:${failedLater.memberId}`}, ${failedLater.memberId}, 'fact', 'Recheck failed', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.99, 'confirmed', ${new Date(baseNow)})`;
+          ('love', ${`${clearedLater.memberId}:verify:age`}, ${clearedLater.memberId}, 'fact', 'Initial age fail', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(baseNow - 60_000)}),
+          ('love', ${`recheck:${clearedLater.memberId}`}, ${clearedLater.memberId}, 'fact', 'Recheck passed', ${tx.array(["verify:age:pass"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.99, 'confirmed', ${new Date(baseNow)}),
+          ('love', ${`gmail:${clearedLater.memberId}`}, ${clearedLater.memberId}, 'fact', 'Imported mail mention', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'connected_source', 'gmail', 0.4, 'proposed', ${new Date(baseNow + 60_000)}),
+          ('love', ${`source-suggestion:${clearedLater.memberId}`}, ${clearedLater.memberId}, 'fact', 'Suggested draft', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'inferred', 'staff', 0.4, 'proposed', ${new Date(baseNow + 120_000)}),
+          ('love', ${`${failedLater.memberId}:verify:age`}, ${failedLater.memberId}, 'fact', 'Initial age pass', ${tx.array(["verify:age:pass"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(baseNow - 60_000)}),
+          ('love', ${`recheck:${failedLater.memberId}`}, ${failedLater.memberId}, 'fact', 'Recheck failed', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.99, 'confirmed', ${new Date(baseNow)})`;
     });
 
     await sweepPhotos({
       photos,
-      runtimes: [{ app: { id: "slop" }, scoped: fn => scoped("slop", baseNow, fn) }],
+      runtimes: [{ app: { id: "love" }, scoped: fn => scoped("love", baseNow, fn) }],
       dropRatings: (personId, app) => dropMemberRatings(personId, app, baseNow),
       log: line => logs.push(line),
       now: () => baseNow,
     });
 
-    expect(seenCandidates).not.toContainEqual({ personId: clearedLater.personId, app: "slop" });
+    expect(seenCandidates).not.toContainEqual({ personId: clearedLater.personId, app: "love" });
     expect(checkedRatings).not.toContain(clearedLater.personId);
-    expect(seenCandidates).toContainEqual({ personId: failedLater.personId, app: "slop" });
+    expect(seenCandidates).toContainEqual({ personId: failedLater.personId, app: "love" });
     expect([await activePhotoCount(clearedLater.personId), await ratingCount(clearedLater.memberId)]).toEqual([1, 1]);
     expect([await activePhotoCount(failedLater.personId), await ratingCount(failedLater.memberId)]).toEqual([0, 0]);
   });
@@ -279,7 +281,7 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
     try {
       await sweepPhotos({
         photos,
-        runtimes: [{ app: { id: "slop" }, scoped: fn => scoped("slop", baseNow, fn) }],
+        runtimes: [{ app: { id: "love" }, scoped: fn => scoped("love", baseNow, fn) }],
         dropRatings: (personId, app) => dropMemberRatings(personId, app, baseNow),
         log: line => logs.push(line),
         now: () => baseNow,
@@ -298,11 +300,11 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
         photos,
         runtimes: [
           {
-            app: { id: "slop" },
+            app: { id: "love" },
             scoped: async fn => {
               calls += 1;
               if (calls === 2) throw null;
-              return scoped("slop", baseNow, fn);
+              return scoped("love", baseNow, fn);
             },
           },
         ],
@@ -311,7 +313,7 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
         now: () => baseNow,
       }),
     ).resolves.toBeUndefined();
-    expect(phase2Logs).toContain("[photos] sweep: rated checks on slop wait for the next tick: null");
+    expect(phase2Logs).toContain("[photos] sweep: rated checks on love wait for the next tick: null");
   });
 
   test("sweepPhotos rejects non-safe-integer or out-of-range PostgreSQL timestamps before running queries or photos.sweep", async () => {
@@ -329,7 +331,7 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
         await expect(
           sweepPhotos({
             photos,
-            runtimes: [{ app: { id: "slop" }, scoped: fn => scoped("slop", baseNow, fn) }],
+            runtimes: [{ app: { id: "love" }, scoped: fn => scoped("love", baseNow, fn) }],
             dropRatings: async () => {},
             log: line => logs.push(line),
             now: () => badNow,

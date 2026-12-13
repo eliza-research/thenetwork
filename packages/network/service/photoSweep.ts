@@ -1,6 +1,6 @@
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { canBeMatched } from "../../core/src/policy.ts";
-import { effectiveAgesOf } from "./snapshot.ts";
+import { automatedFacetPredicate, effectiveAgesOf } from "./snapshot.ts";
 import type { AppId } from "@thenetwork/platform/apps";
 import { PHOTO_APPS, type PhotoHolder, type PhotoService } from "@thenetwork/platform/photos";
 import { LIVE_MEMBERSHIP_STATES } from "./photoIntake.ts";
@@ -39,11 +39,11 @@ export async function sweepPhotos(d: PhotoSweepDeps): Promise<void> {
     const rows = await rt.scoped(tx => tx<{ person_id: string }[]>`select distinct m.person_id::text as person_id from network.members m
       where m.app_id = ${app} and m.person_id is not null
         and exists (select 1 from platform.photos ph where ph.person_id = m.person_id and ph.app_id = ${app} and ph.deleted_at is null)
-        and coalesce((select 'verify:age:fail' = any(v.tags) from network.facets v
-          where v.app_id = ${app} and v.member_id = m.id and v.status <> 'rejected'
-            and (v.source is null or v.source not in ('gmail', 'google_calendar')) and v.id not like 'source-suggestion:%'
-            and exists (select 1 from unnest(v.tags) t where t like 'verify:age:%')
-          order by v.valid_from desc nulls last, v.id desc limit 1), false)
+        and coalesce((select 'verify:age:fail' = any(f.tags) from network.facets f
+          where f.app_id = ${app} and f.member_id = m.id and f.status <> 'rejected'
+            and ${automatedFacetPredicate(tx, true)}
+            and exists (select 1 from unnest(f.tags) t where t like 'verify:age:%')
+          order by f.valid_from desc nulls last, f.id desc limit 1), false)
       order by 1 limit ${SWEEP_LIMIT}`).catch((e: unknown) => {
       d.log(`[photos] sweep: failed age checks on ${app} wait for the next tick: ${errorMessage(e)}`);
       return [];
@@ -62,17 +62,17 @@ export async function sweepPhotos(d: PhotoSweepDeps): Promise<void> {
           (p.id is null or p.deleted_at is not null
             or ms.state is null or not (ms.state = any(${tx.array([...LIVE_MEMBERSHIP_STATES], "TEXT")}))
             or not exists (select 1 from platform.photos ph where ph.person_id = m.person_id and ph.app_id = ${app} and ph.stored_at is not null and ph.deleted_at is null)
-            or coalesce((select 'verify:age:fail' = any(v.tags) from network.facets v
-              where v.app_id = ${app} and v.member_id = m.id and v.status <> 'rejected'
-                and (v.source is null or v.source not in ('gmail', 'google_calendar')) and v.id not like 'source-suggestion:%'
-                and exists (select 1 from unnest(v.tags) t where t like 'verify:age:%')
-              order by v.valid_from desc nulls last, v.id desc limit 1), false)) as other_reason
-          from network.facets f
-          join network.members m on m.app_id = f.app_id and m.id = f.member_id
+            or coalesce((select 'verify:age:fail' = any(f.tags) from network.facets f
+              where f.app_id = ${app} and f.member_id = m.id and f.status <> 'rejected'
+                and ${automatedFacetPredicate(tx, true)}
+                and exists (select 1 from unnest(f.tags) t where t like 'verify:age:%')
+              order by f.valid_from desc nulls last, f.id desc limit 1), false)) as other_reason
+          from network.facets rating
+          join network.members m on m.app_id = rating.app_id and m.id = rating.member_id
           left join platform.people p on p.id = m.person_id
-          left join platform.memberships ms on ms.person_id = m.person_id and ms.app_id = f.app_id
-          where f.app_id = ${app} and m.person_id is not null
-            and (f.id = m.id || ':appearance' or (f.source = 'photo_rater' and f.privacy_scope = 'agent_private'))
+          left join platform.memberships ms on ms.person_id = m.person_id and ms.app_id = rating.app_id
+          where rating.app_id = ${app} and m.person_id is not null
+            and (rating.id = m.id || ':appearance' or (rating.source = 'photo_rater' and rating.privacy_scope = 'agent_private'))
             and (m.person_id::text, m.id) > (${after.person}, ${after.member})
           order by 1, 2 limit ${RATED_PAGE}`;
         const ages = await effectiveAgesOf(tx, app, rows.filter(r => !r.other_reason).map(r => r.member_id), now);
