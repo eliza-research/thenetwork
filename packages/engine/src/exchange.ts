@@ -398,7 +398,7 @@ export function exchangeGenerator(ctx: GenCtx): Candidate[] {
         if (exchangePairReason(w, profile, partner) !== null) continue;
         const itemB = exchangeItemForEntity(w, partner.id);
         if (!itemB) continue;
-        const k = `${pairKey(profile.memberId, partner.memberId)}|${itemA.category}`;
+        const k = `${pairKey(profile.memberId, partner.memberId)}|${itemA.category}|${itemA.id}`;
         if (paired.has(k)) continue;
         paired.add(k);
         const isSwap = itemA.mode === "swap" && itemB.mode === "swap";
