@@ -34,8 +34,12 @@ export const usOrCanadaArea = (area: string) =>
 /** The fictional 555-01xx numbers that tests and the simulator use. Refused in production (migration 0003 trigger). */
 export const isSyntheticPhone = (e164: string) => /^\+1\d{3}55501\d{2}$/.test(e164);
 
-/** "+1 •••-•••-0101": enough for the person to recognize their own number. */
-export const maskPhone = (e164: string) => `+1 •••-•••-${e164.slice(-4)}`;
+/** "+1 •••-•••-0101": enough for the person to recognize their own number. Only the last four
+ * digits of a plausible number show: a short or malformed value is masked whole, never echoed. */
+export const maskPhone = (e164: string): string => {
+  const digits = e164.replace(/\D/g, "");
+  return `+1 •••-•••-${digits.length >= 7 ? digits.slice(-4) : "••••"}`;
+};
 
 /**
  * A keyed hash (HMAC-SHA256) of a phone, IP or token. A plain sha256 of a phone is easy to reverse
