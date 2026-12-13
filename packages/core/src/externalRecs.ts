@@ -802,7 +802,7 @@ export function rankExternalRecs(
   const scored: RankedExternalRec[] = [];
   for (const rec of candidates) {
     if (rec.city !== memberCtx.city) continue;
-    if (!memberCtx.allowExpired && rec.expiresAt <= nowMs) continue;
+    if (!memberCtx.allowExpired && (!Number.isFinite(rec.expiresAt) || rec.expiresAt <= nowMs)) continue;
     if (dedup.has(rec.id)) continue;
     if (isEventRecKind(rec.kind) || rec.startsAt !== undefined) {
       if (rec.startsAt === undefined) {
