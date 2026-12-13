@@ -7,9 +7,13 @@ describe("gateway reads a remove-me-from-outreach request as a STOP", () => {
       "STOP please remove me from all outreach",
       "please remove me from all outreach",
       "remove me from all outreach",
+      "remove me from outreach",
+      "take me off all outreach",
       "remove me from your outreach",
       "take me off your outreach list",
       "please remove me from all outreach messages",
+      "remove me from messages",
+      "take me off contacts",
     ]) {
       expect(optOutPhrase(text), text).toBe(true);
       expect(detectKeyword(text), text).toBe("stop");
