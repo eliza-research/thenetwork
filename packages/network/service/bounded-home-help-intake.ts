@@ -77,8 +77,9 @@ function parseDetails(fields: string[]): HomeHelpDetails | undefined {
 export function boundedHomeHelpCommand(text: string): BoundedHomeHelpCommand | undefined {
   // Read one final period or exclamation mark as the end of the command, as the consent command does.
   const normalized = text.normalize("NFKC").replace(/[‘’]/g, "'").replace(/\s+/gu, " ").trim().replace(/[.!]$/, "").trim();
-  if (/^offer home help$/i.test(normalized)) return { kind: "offer" };
-  if (/^withdraw home help offer$/i.test(normalized)) return { kind: "withdraw_offer" };
+  const courtesy = normalized.replace(/^please /i, "").replace(/(?:,)? (?:please|thanks|thank you)$/i, "");
+  if (/^offer home help$/i.test(courtesy)) return { kind: "offer" };
+  if (/^withdraw home help offer$/i.test(courtesy)) return { kind: "withdraw_offer" };
   if (/^(?:offer home help|withdraw home help offer)\b/i.test(normalized)) return { kind: "invalid" };
   if (!/^(?:submit|revise|close) home help\b/i.test(normalized)) return;
   if (normalized.length > 512) return { kind: "invalid" };
