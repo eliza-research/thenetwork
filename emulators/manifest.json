@@ -231,7 +231,7 @@
         "packages/mock-services/src/services/corp-compute-pool.ts"
       ],
       "status": "unverified",
-      "contractHash": "54aa36ca2c32464b32478581a39625a904f0f618c7a2eca074fe42ae9adbaa2a",
+      "contractHash": "903a9d994f8b86062d75485e3df5927dbc8c09f4f0eb34cf29f7792d3ff6d1d4",
       "notes": "Stateful fiat-first distributed compute pool & TOPLOC verification twin."
     },
     {
@@ -579,8 +579,8 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "3c4b4f89a44b89abe923dcff3e226563dd02cefef375ad03b2faf56f68a0aad0",
-      "verifiedAt": "2026-12-12T06:50:21.194Z",
+      "contractHash": "3d57201af3da4cb13f6c616c42e831d0e66f34a7f9c00b9935e85c2f933716fa",
+      "verifiedAt": "2026-12-13T23:29:13.397Z",
       "verifiedEndpoints": [
         "GET /web/eventbrite",
         "GET /web/eventbrite/d/ny--new-york/events/"
@@ -954,8 +954,8 @@
         "test/twins/services/luma.ts"
       ],
       "status": "verified",
-      "contractHash": "3757f1a9fda518bb8898c6a638031b7916b80e53c5549607c5db209aad0421d4",
-      "verifiedAt": "2026-12-13T01:26:39.991Z",
+      "contractHash": "7838f8cc3e8d6b3ebcf2af99668722ef949af59d16eac44aa25024e91f927aed",
+      "verifiedAt": "2026-12-13T23:29:14.131Z",
       "verifiedEndpoints": [
         "GET /web/luma",
         "GET /web/luma/nyc"
@@ -983,7 +983,7 @@
         "test/twins/services/meetup.ts"
       ],
       "status": "unverified",
-      "contractHash": "7b742d42cc0630d28b25fb7c930f3b356c7dc9a1a7c5556c924025f23a838ab7"
+      "contractHash": "5c86754b9a0cc5c448cefd04c5fad6e81a56fca8dd0aad1c39dd1842895f5a69"
     },
     {
       "service": "meta-ads",
@@ -1099,8 +1099,8 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "3c4b4f89a44b89abe923dcff3e226563dd02cefef375ad03b2faf56f68a0aad0",
-      "verifiedAt": "2026-12-12T06:50:21.612Z",
+      "contractHash": "3d57201af3da4cb13f6c616c42e831d0e66f34a7f9c00b9935e85c2f933716fa",
+      "verifiedAt": "2026-12-13T23:29:14.513Z",
       "verifiedEndpoints": [
         "GET /web/partiful",
         "GET /web/partiful/"
@@ -1174,8 +1174,8 @@
         "test/twins/services/public-events.ts"
       ],
       "status": "verified",
-      "contractHash": "22e02e65ec4f6cf0ebf9949abef95e2dd766a554b73c81a519a3a38814848ec6",
-      "verifiedAt": "2026-12-12T06:50:21.769Z",
+      "contractHash": "5ecac28c460eb802de6c856a433e7991debeb151741f7c521c6db690b65bc4f6",
+      "verifiedAt": "2026-12-13T23:29:14.545Z",
       "verifiedEndpoints": [
         "GET /discovery/opendata/nyc"
       ],
