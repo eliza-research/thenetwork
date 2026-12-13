@@ -726,12 +726,12 @@ export function normalizeLumaWebhookEvent(
     let interestAnswer = "";
     let injectionDetected = false;
     for (const a of answers) {
-      const label = String(a.label ?? a.question_id ?? "").toLowerCase();
+      const label = String(a.label ?? a.question ?? a.prompt ?? a.question_id ?? "").toLowerCase();
       const value = a.answer ?? a.value;
       if (typeof value === "string" && detectExternalPromptInjection(value)) {
         injectionDetected = true;
       }
-      if (label.includes("18+") || label.includes("18 or older") || label.includes("adult_18_plus")) {
+      if (label.includes("18+") || label.includes("18 or older") || label.includes("18 years or older") || label.includes("over 18") || label.includes("adult_18_plus")) {
         confirmedAdult18Plus = parseAdult18PlusAnswer(value, { nowYear: isoYearOf(occurredAtIso) });
       } else if (typeof value === "string" && value.trim().length > 0) {
         interestAnswer = value.trim().slice(0, 240);
