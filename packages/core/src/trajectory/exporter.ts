@@ -139,6 +139,10 @@ const PII_LEAK_FLAGS: ReadonlySet<string> = new Set([
   "pii_masked",
 ]);
 
+const normalizeCotKey = (key: string): string => key.toLowerCase().replace(/[-_\s]+/g, "");
+const NORMALIZED_COT_KEYS: ReadonlySet<string> = new Set([...CLOSED_LAB_COT_AND_RAW_CHAT_KEYS].map(normalizeCotKey));
+const isCotKey = (key: string): boolean => NORMALIZED_COT_KEYS.has(normalizeCotKey(key));
+
 function stripNestedCotKeys(
   value: unknown,
   strippedCotKeys: string[],
@@ -152,7 +156,7 @@ function stripNestedCotKeys(
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       if (PROTOTYPE_KEYS.has(key)) continue;
-      if (CLOSED_LAB_COT_AND_RAW_CHAT_KEYS.has(key.toLowerCase())) {
+      if (isCotKey(key)) {
         strippedCotKeys.push(key);
         continue;
       }
@@ -181,7 +185,7 @@ export function sanitizeCleanRoomOutcomes(
 
   for (const [key, rawValue] of Object.entries(payload)) {
     if (PROTOTYPE_KEYS.has(key)) continue;
-    if (CLOSED_LAB_COT_AND_RAW_CHAT_KEYS.has(key.toLowerCase())) {
+    if (isCotKey(key)) {
       strippedCotKeys.push(key);
       continue;
     }
