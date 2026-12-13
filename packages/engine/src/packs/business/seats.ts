@@ -47,11 +47,13 @@ export function businessSeats<S extends SnapshotLike>(snap: S): S {
   const qualityByMember = snap.qualityByMember ? { ...snap.qualityByMember } : undefined;
   const vampireByMember = snap.vampireByMember ? { ...snap.vampireByMember } : undefined;
   const projectList = (list: Intent[], kind: "job" | "gig") => {
+    const projected = new Set<string>();
     for (const p of [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       const owner = byId.get(p.memberId)!;
       if (!canBeMatched(owner.age) || !Number.isInteger(owner.age)) continue;
       const id = kind === "gig" ? gigSeatIdOf(p.id) : seatIdOf(p.id);
-      if (byId.has(id)) continue;
+      if (byId.has(id) || projected.has(id)) continue;
+      projected.add(id);
       members.push({
         ...owner, id, state: normalJobSeatUsesOpenBudget(owner.state) ? "open" : owner.state,
         age: 18, joinedAt: p.createdAt, seatOwner: owner.id,
