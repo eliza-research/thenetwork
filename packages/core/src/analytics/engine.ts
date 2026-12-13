@@ -373,7 +373,11 @@ export class AnalyticsEngine {
   }
 
   ingestRollups(rows: readonly DailyRollupRow[]): void {
-    for (const row of rows) this.rollups.push(row);
+    const keyOf = (row: DailyRollupRow) => JSON.stringify([row.day, row.appId, row.city, row.desireLane, row.channel, row.campaignId, row.ageBand, row.stage]);
+    const byKey = new Map(this.rollups.map(row => [keyOf(row), row]));
+    for (const row of rows) byKey.set(keyOf(row), row);
+    this.rollups.length = 0;
+    this.rollups.push(...byKey.values());
   }
 
   ingestMembers(items: readonly MemberLifecycleRecord[]): void {
