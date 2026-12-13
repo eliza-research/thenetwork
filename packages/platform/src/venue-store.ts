@@ -552,10 +552,16 @@ export async function upsertVenues(
 ): Promise<VenueRecord[]> {
   if (venues.length === 0) return [];
   const deduped = new Map<string, VenueRecord>();
-  for (const venue of venues) {
-    if (venue.public !== true) {
+  for (const raw of venues) {
+    if (raw.public !== true) {
       throw new Error("Only public third-party venues may be stored in platform.venues");
     }
+    const venue: VenueRecord = { ...raw, id: raw.id.trim(), city: raw.city.trim() as VenueRecord["city"],
+      neighborhood: raw.neighborhood.trim(), name: raw.name.trim(), address: raw.address?.trim(),
+      category: raw.category.trim() as VenueRecord["category"], source: raw.source.trim() as VenueRecord["source"],
+      arrivalLandmark: raw.arrivalLandmark?.trim() ?? raw.arrivalLandmark,
+      hobbies: [...new Set((raw.hobbies ?? []).map(h => h.trim()).filter(Boolean))],
+      cuisineTags: [...new Set((raw.cuisineTags ?? []).map(t => t.trim()).filter(Boolean))] };
     deduped.set(venue.id, venue);
   }
   const uniqueVenues = [...deduped.values()];
@@ -659,7 +665,8 @@ export async function getCachedSearch(pool: SQL, cacheKey: string, nowMs: number
   return r ? rowToCache(r) : undefined;
 }
 
-export async function putCachedSearch(pool: SQL, entry: VenueCacheEntry): Promise<void> {
+export async function putCachedSearch(pool: SQL, rawEntry: VenueCacheEntry): Promise<void> {
+  const entry: VenueCacheEntry = { ...rawEntry, cacheKey: rawEntry.cacheKey.trim(), provider: rawEntry.provider.trim(), city: rawEntry.city.trim() as VenueCacheEntry["city"] };
   const payloadJson = JSON.stringify(entry.payload);
   await pool`
     insert into platform.venue_api_cache (cache_key, provider, city, payload, result_count, fetched_at, expires_at)
