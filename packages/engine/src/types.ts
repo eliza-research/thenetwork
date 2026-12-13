@@ -68,7 +68,23 @@ export interface EngineInput extends WorldSnapshot {
 export type Role =
   | "initiator" | "seeker" | "provider" | "peer" | "helper" | "host" | "guest" | "newcomer"
   | "connector" | "attendee";
-export const CONTRIBUTOR_ROLES: ReadonlySet<Role> = new Set<Role>(["provider", "helper", "host", "connector"]);
+class ImmutableContributorRoles extends Set<Role> {
+  constructor(values: Iterable<Role>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("CONTRIBUTOR_ROLES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("CONTRIBUTOR_ROLES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("CONTRIBUTOR_ROLES is immutable");
+  }
+}
+
+export const CONTRIBUTOR_ROLES: ReadonlySet<Role> = new ImmutableContributorRoles(["provider", "helper", "host", "connector"]);
 type SafetyClass = "low" | "medium";
 export type Format = "one_to_one" | "small_group" | "event";
 
