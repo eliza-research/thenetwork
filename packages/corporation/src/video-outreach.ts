@@ -625,8 +625,14 @@ export class VideoOutreachEngine {
   }
 
   scheduleCall(input: ScheduleVideoCallInput): VideoOutreachResult<{ call: ManagedVideoCall }> {
+    const counterpartyName = input.counterpartyName.trim();
+    const counterpartyId = input.counterpartyId?.trim() || undefined;
+    const counterpartyContact = input.counterpartyContact?.trim() || undefined;
+    if (!counterpartyName) {
+      return { ok: false, code: "INVALID_COUNTERPARTY", reason: "counterpartyName must be non-empty." };
+    }
     const ageCheck = this.ageAuthority.assertAdultSubject(
-      { personId: input.counterpartyId, statedAge: input.recipientAge },
+      { personId: counterpartyId, statedAge: input.recipientAge },
       input.ageEvidence,
       "Disclosed AI video outreach",
     );
@@ -637,14 +643,14 @@ export class VideoOutreachEngine {
 
     const suppressed =
       input.onSuppressionList ||
-      this.isSuppressed(input.counterpartyName) ||
-      this.isSuppressed(input.counterpartyId) ||
-      this.isSuppressed(input.counterpartyContact);
+      this.isSuppressed(counterpartyName) ||
+      this.isSuppressed(counterpartyId) ||
+      this.isSuppressed(counterpartyContact);
     if (suppressed) {
       return {
         ok: false,
         code: "SUPPRESSION_LIST_BLOCKED",
-        reason: `Counterparty '${input.counterpartyName}' is on the suppression list.`,
+        reason: `Counterparty '${counterpartyName}' is on the suppression list.`,
       };
     }
 
@@ -710,9 +716,9 @@ export class VideoOutreachEngine {
     const call: ManagedVideoCall = {
       callId,
       provider: input.provider ?? "simli",
-      counterpartyName: input.counterpartyName,
-      ...(input.counterpartyId ? { counterpartyId: input.counterpartyId } : {}),
-      ...(input.counterpartyContact ? { counterpartyContact: input.counterpartyContact } : {}),
+      counterpartyName,
+      ...(counterpartyId ? { counterpartyId } : {}),
+      ...(counterpartyContact ? { counterpartyContact } : {}),
       state: stepVideoOutreach(initialVideoCallSession, ev),
       transcript: [],
       toolCalls: [],
