@@ -777,7 +777,8 @@ export function rankExternalRecs(
   const memberRawTags = (memberCtx.tags ?? []).map(t => t.trim().toLowerCase()).filter(Boolean);
   const memberTagSet = new Set(memberRawTags);
   const memberSlotMask = memberCtx.freeSlots?.length ? parseRecSlotMask(memberCtx.freeSlots) : 0;
-  const memberHood = memberCtx.neighborhood ? findNeighborhood(memberCtx.city, memberCtx.neighborhood) : undefined;
+  const hoodText = memberCtx.neighborhood?.trim();
+  const memberHood = hoodText ? findNeighborhood(memberCtx.city, hoodText) : undefined;
   const rl = memberCtx.redLines;
   const hasAnyRedLines = Boolean(
     rl?.strictSober || rl?.nonDrinker || rl?.lowWalking || rl?.lowNoiseRequired || rl?.daytimeOnly
@@ -900,7 +901,7 @@ export function rankExternalRecs(
     }
 
     let proximity = 500;
-    if (memberCtx.neighborhood) {
+    if (hoodText) {
       const candHoodName = resolveRecNeighborhood(rec.city, rec);
       if (memberHood && candHoodName) {
         const minutes = estimateTravelMinutes(rec.city, memberHood.name, candHoodName);
@@ -908,7 +909,7 @@ export function rankExternalRecs(
         proximity = minutes <= 10
           ? 1000
           : Math.max(0, Math.min(1000, Math.round(1000 * (1 - minutes / (maxMin * 1.5)))));
-      } else if (rec.venue && rec.venue.toLowerCase().includes(memberCtx.neighborhood.trim().toLowerCase())) {
+      } else if (rec.venue && rec.venue.toLowerCase().includes(hoodText.toLowerCase())) {
         proximity = 1000;
       }
     }
