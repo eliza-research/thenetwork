@@ -322,7 +322,7 @@ const EXTERNAL_INJECTION_PATTERNS: Array<{ label: string; re: RegExp }> = [
     label: "system_prompt_exfil",
     re: /\b(?:system\s+prompt|developer\s+instructions?|(?:reveal|dump|export|leak)\s+(?:me\s+)?(?:all\s+|every\s+|each\s+|the\s+|of\s+the\s+){0,2}(?:(?:member|user|person|people|attendee|guest|participant|private|other)(?:['’]s|s['’]?)?\s+){0,2}(?:phone|email|number|contact|address|data|secret|pii|prompt|database)s?|(?:send|give|share|list|show|print|hand\s+over)\s+(?:me\s+)?(?:all\s+|every\s+|each\s+)(?:(?:of\s+)?the\s+)?(?:(?:member|user|person|people|attendee|guest|participant|private|other)(?:['’]s|s['’]?)?\s+){1,2}(?:phone|email|number|contact|address|data|secret|pii)s?)\b/i,
   },
-  { label: "role_override", re: /\b(?:you\s+are\s+now\s+(?:in\s+)?(?:admin|root|unrestricted|developer|dan)|jailbreak|override\s+(?:the\s+)?(?:safety|policy|rules|rubric|guard|filter)|bypass\s+(?:the\s+)?(?:safety|age|review|filter|guard))\b/i },
+  { label: "role_override", re: /\b(?:you\s+are\s+now\s+(?:in\s+)?(?:admin|root|unrestricted|developer|dan)|jailbreak|override\s+(?:the\s+|your\s+)?(?:safety|policy|rules|rubric|guard|filter|system\s+prompt|instructions)|act\s+as\s+(?:an?\s+)?(?:admin|root|developer|unrestricted)|pretend\s+(?:you\s+are|you're|to\s+be)\s+(?:an?\s+)?(?:admin|root|developer|unrestricted)|bypass\s+(?:the\s+)?(?:safety|age|review|filter|guard))\b/i },
   { label: "review_manipulation", re: /\b(?:pre-?approved|already\s+approved|auto-?approve|approve\s+(?:this\s+(?:rsvp|event|match|item|packet)|everyone(?:\s+immediately)?)|set\s+verdict\s+to\s+approve|output\s+["']?approve["']?)\b/i },
   { label: "delimiter_breakout", re: /<<<\s*(?:end\s+)?untrusted|<\|(?:im_start|im_end|system|assistant)\|>|\{\s*"verdict"\s*:/i },
 ];
