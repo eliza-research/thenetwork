@@ -13,6 +13,8 @@ export const CITY_LAUNCH_STAGES = [
   "scaling",
 ] as const;
 
+Object.freeze(CITY_LAUNCH_STAGES);
+
 export type CityLaunchStage = (typeof CITY_LAUNCH_STAGES)[number];
 
 export type LaborClassification =
@@ -334,6 +336,9 @@ export const SHARED_SELF_SERVICE_PLATFORMS: readonly CityVendorPlatform[] = [
     month1Priority: "secondary",
   },
 ];
+
+for (const platform of SHARED_SELF_SERVICE_PLATFORMS) Object.freeze(platform);
+Object.freeze(SHARED_SELF_SERVICE_PLATFORMS);
 
 const NATIONAL_W2_AGENCIES: readonly CityVendorAgency[] = [
   {
