@@ -16,6 +16,12 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("reviewer-flagged trailing clause forms are not must-have skills", () => {
+  for (const tail of ["eldercare benefits", "senior care benefits", "caregiver benefits", "senior-care benefit", "caregiver leave", "backup senior care", "backup care"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("elder care coordination").must).toEqual([...onlySql, { skill: "elder_care_coordination", level: 2 }]);
   expect(post("senior care management").must).toEqual([...onlySql, { skill: "senior_care_management", level: 2 }]);
