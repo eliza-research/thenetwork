@@ -81,7 +81,7 @@ Clef answers a fixed bank of 13 questions per photo (`CLEF_QUESTIONS`, `clef.ts`
   - pairwise percent agreement.
 - **Per rater:**
   - agreement with the model on held-out labels;
-  - agreement with the leave-one-out majority of the other raters;
+  - agreement with the majority of the other raters. Count each rater's first answer per unordered pair and dimension. Skip pairs without a peer majority;
   - self-agreement on repeated pairs;
   - left-click share.
 - **Rater flags.** A rater is flagged when:
