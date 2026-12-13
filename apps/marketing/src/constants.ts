@@ -1348,10 +1348,10 @@ export function renderMarketingEmailTemplate(
   const missingVariables = tpl.requiredVariables.filter(
     (key) => variables[key] === undefined || variables[key].trim() === "",
   );
-  const merged: Record<string, string> = {
-    ...DEFAULT_TEMPLATE_FALLBACKS,
-    ...variables,
-  };
+  const merged: Record<string, string> = { ...DEFAULT_TEMPLATE_FALLBACKS };
+  for (const [key, value] of Object.entries(variables)) {
+    if (value.trim() !== "" || !(key in DEFAULT_TEMPLATE_FALLBACKS)) merged[key] = value;
+  }
   if (templateId === "creator_street_interview_brief") {
     const rawCreator = (merged.CREATOR_NAME ?? "").trim();
     if (merged.CREATOR_SUBJECT_SUFFIX === undefined) {
