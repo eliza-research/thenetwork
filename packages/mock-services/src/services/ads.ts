@@ -149,23 +149,23 @@ export async function handleAdsRequest(
         id,
         platform: "meta_ads",
         accountId,
-        name: strField(body, "name", `Meta Campaign ${id}`),
-        city: strField(body, "city", "nyc"),
-        desireLane: strField(body, "desire_lane", "friends_belonging"),
-        dailyBudgetCents: Math.max(100, numField(body, "daily_budget", 5000)),
+        name: strField(body, "name", `Meta Campaign ${id}`).trim() || `Meta Campaign ${id}`,
+        city: strField(body, "city", "nyc").trim().toLowerCase() || "nyc",
+        desireLane: strField(body, "desire_lane", "friends_belonging").trim() || "friends_belonging",
+        dailyBudgetCents: Math.max(100, Math.round(numField(body, "daily_budget", 5000))),
         spentCents: 0,
         impressions: 0,
         clicks: 0,
         conversions: 0,
         frequency: 1,
         creativeRotations: 0,
-        destinationUrl: strField(body, "destination_url", "https://ntwrk.party"),
-        status: strField(body, "status", "ACTIVE") === "PAUSED" ? "PAUSED" : "ACTIVE",
+        destinationUrl: strField(body, "destination_url", "https://ntwrk.party").trim() || "https://ntwrk.party",
+        status: strField(body, "status", "ACTIVE").trim().toUpperCase() === "PAUSED" ? "PAUSED" : "ACTIVE",
         createdAtMs: nowMs,
       };
       ctx.state.adCampaigns.set(id, campaign);
       const specialAdCategories = Array.isArray(body.special_ad_categories)
-        ? body.special_ad_categories.map(String)
+        ? [...new Set(body.special_ad_categories.map((c) => String(c).trim()).filter(Boolean))]
         : [];
       return {
         service,
@@ -234,17 +234,17 @@ export async function handleAdsRequest(
 
     const updateMatch = /^\/v\d+\.\d+\/([^/]+)$/.exec(subPath);
     if (req.method === "POST" && updateMatch) {
-      const campaignId = decodeURIComponent(updateMatch[1]!);
+      const campaignId = decodeURIComponent(updateMatch[1]!).trim();
       const campaign = ctx.state.adCampaigns.get(campaignId);
       if (!campaign || campaign.platform !== "meta_ads") {
         return { service, response: jsonResponse({ error: { code: 100, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
-      const nextStatus = strField(body, "status");
+      const nextStatus = strField(body, "status").trim().toUpperCase();
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
         campaign.status = nextStatus;
       }
       if (body.daily_budget !== undefined) {
-        campaign.dailyBudgetCents = Math.max(100, numField(body, "daily_budget", campaign.dailyBudgetCents));
+        campaign.dailyBudgetCents = Math.max(100, Math.round(numField(body, "daily_budget", campaign.dailyBudgetCents)));
       }
       return {
         service,
@@ -478,9 +478,9 @@ export async function handleAdsRequest(
     }
 
     if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/status/update" || normSub === "/campaign/status/update")) {
-      const ids = Array.isArray(body.campaign_ids) ? body.campaign_ids.map(String) : [];
+      const ids = Array.isArray(body.campaign_ids) ? [...new Set(body.campaign_ids.map((c) => String(c).trim()).filter(Boolean))] : [];
       const advId = strField(body, "advertiser_id", "").trim();
-      const operationStatus = strField(body, "operation_status", "");
+      const operationStatus = strField(body, "operation_status", "").trim().toUpperCase();
       const nextStatus =
         operationStatus === "DISABLE" ? "PAUSED" : operationStatus === "ENABLE" ? "ACTIVE" : null;
       if (nextStatus === null) {
@@ -536,13 +536,13 @@ export async function handleAdsRequest(
     const updateMatch = /^\/api\/v3\/ad_accounts\/([^/]+)\/campaigns\/([^/]+)$/.exec(subPath);
     if (req.method === "PATCH" && updateMatch) {
       const accountId = updateMatch[1]!;
-      const campaignId = decodeURIComponent(updateMatch[2]!);
+      const campaignId = decodeURIComponent(updateMatch[2]!).trim();
       const campaign = ctx.state.adCampaigns.get(campaignId);
       if (!campaign || campaign.platform !== "reddit_ads" || campaign.accountId !== accountId) {
         return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
       const dataObj = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
-      const nextStatus = strField(dataObj, "configured_status", "");
+      const nextStatus = strField(dataObj, "configured_status", "").trim().toUpperCase();
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
         campaign.status = nextStatus;
       }
