@@ -58,11 +58,8 @@ export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 30)) {
-      if (isSecretKey(k)) {
-        out[k] = "[redacted]";
-      } else {
-        out[k] = sanitizeValue(v, depth + 1);
-      }
+      const sanitised = isSecretKey(k) ? "[redacted]" : sanitizeValue(v, depth + 1);
+      Object.defineProperty(out, k, { value: sanitised, enumerable: true, writable: true, configurable: true });
     }
     return out;
   }
