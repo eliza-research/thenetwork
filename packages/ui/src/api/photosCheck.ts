@@ -37,6 +37,7 @@ const slotsMax = 6;
 const textMax = 1600;
 const nameMax = 30;
 const labelMax = 24;
+const imageTypes: readonly string[] = ["image/jpeg", "image/png", "image/webp"];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
@@ -152,11 +153,14 @@ export async function loadCheckPhoto(token: string, n: number): Promise<Blob | u
     const response = await fetch(`${pagePath}image`, {
       method: "POST",
       credentials: "same-origin",
-      headers: { ...pageHeaders, "content-type": "application/json", accept: "image/*" },
+      headers: { ...pageHeaders, "content-type": "application/json", accept: imageTypes.join(", ") },
       body: JSON.stringify({ token, n }),
     });
-    if (response.status !== 200 || !(response.headers.get("content-type") ?? "").startsWith("image/")) return undefined;
-    return await response.blob();
+    if (response.status !== 200) return undefined;
+    const type = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!imageTypes.includes(type)) return undefined;
+    const bytes = await response.blob();
+    return bytes.size === 0 ? undefined : new Blob([bytes], { type });
   } catch {
     return undefined;
   }
