@@ -160,7 +160,7 @@ export class BufferedTrajectoryWriter {
 
     if (this.flushIntervalMs > 0) {
       this.flushTimer = setInterval(() => {
-        if (this.pending.length > 0 && !this.activeFlush) {
+        if (this.pending.length > 0 && !this.activeFlush && Date.now() >= this.nextFlushAt) {
           void this.flush().catch(err => this.onError?.(err as Error));
         }
       }, this.flushIntervalMs);
@@ -283,7 +283,7 @@ export class BufferedTrajectoryWriter {
     if (this.pending.length === 0) {
       return { chunksWritten: 0, spansWritten: 0, objectKeys: [] };
     }
-    if (Date.now() < this.nextFlushAt) return { chunksWritten: 0, spansWritten: 0, objectKeys: [] }; const batch = this.pending;
+    const batch = this.pending;
     this.pending = [];
     this.pendingBytes = 0;
 
