@@ -1545,7 +1545,7 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
   return againDecline(t);
 }
 
-const BARE_YES_CORE = new Set(["yes", "yeah", "yep", "yup", "ya", "yea", "definitely", "absolutely", "sure"]);
+const BARE_YES_CORE = new Set(["yes", "yeah", "yep", "yup", "ya", "yea", "definitely", "absolutely", "certainly", "sure"]);
 const BARE_YES_WORDS = new Set([...BARE_YES_CORE, "please", "for", "of", "course", "count", "me", "in", "i", "would", "thanks", "thank", "you"]);
 const BARE_NO_CORE = new Set(["no", "nope", "nah"]);
 const BARE_NO_WORDS = new Set([...BARE_NO_CORE, "thanks", "thank", "you", "please", "sorry"]);
@@ -1554,7 +1554,7 @@ const BARE_NO_WORDS = new Set([...BARE_NO_CORE, "thanks", "thank", "you", "pleas
 export function bareYesNoAnswer(body: string): "yes" | "no" | undefined {
   const t = body.trim().toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[.!?]+$/g, "").trim();
   if (t === "of course" || t === "count me in" || t === "i would" || t === "sure thing") return "yes";
-  if (t === "not really" || t === "i wouldn't" || t === "i would not" || t === "definitely not" || t === "absolutely not" || t === "no way" || t === "not at all") return "no";
+  if (t === "not really" || t === "i wouldn't" || t === "i would not" || t === "definitely not" || t === "certainly not" || t === "absolutely not" || t === "no way" || t === "not at all") return "no";
   const words = t.replace(/,/g, " ").split(/\s+/).filter(Boolean);
   if (!words.length || words.length > 3) return undefined;
   if (words.some(w => BARE_NO_CORE.has(w)) && words.every(w => BARE_NO_WORDS.has(w))) return "no";
