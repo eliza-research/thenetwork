@@ -236,6 +236,17 @@ export interface SponsorshipEngineOptions {
   treasury?: TreasuryEngine;
 }
 
+function copyDeal(d: ManagedSponsorshipDeal): ManagedSponsorshipDeal {
+  return {
+    ...d,
+    state: { ...d.state },
+    ...(d.coi ? { coi: { ...d.coi } } : {}),
+    ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
+    messages: d.messages.map((m) => ({ ...m })),
+    ...(d.proof ? { proof: { ...d.proof, mediaHashes: [...d.proof.mediaHashes] } } : {}),
+  };
+}
+
 export class SponsorshipEngine {
   private readonly clock: Clock;
   private readonly ageAuthority: AgeAuthority;
@@ -291,25 +302,11 @@ export class SponsorshipEngine {
 
   getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
     const d = this.deals.get(dealId);
-    return d
-      ? {
-          ...d,
-          state: { ...d.state },
-          ...(d.coi ? { coi: { ...d.coi } } : {}),
-          ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
-          messages: [...d.messages],
-        }
-      : undefined;
+    return d ? copyDeal(d) : undefined;
   }
 
   listDeals(): ManagedSponsorshipDeal[] {
-    return [...this.deals.values()].map((d) => ({
-      ...d,
-      state: { ...d.state },
-      ...(d.coi ? { coi: { ...d.coi } } : {}),
-      ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
-      messages: [...d.messages],
-    }));
+    return [...this.deals.values()].map(copyDeal);
   }
 
   createCohortCard(input: CreateCohortCardInput): SponsorshipResult<{ cohort: SponsorCohortCard }> {
