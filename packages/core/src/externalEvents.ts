@@ -980,9 +980,9 @@ const PARTIFUL_TELECOM_REWRITES: Array<{ pattern: RegExp; replacement: string; l
     replacement: "refreshments",
     label: "alcohol",
   },
-  { pattern: /\b(?:cannabis|marijuana|weed|dispensary|edibles|thc|cbd|420|smoke\s*sesh|vape|vaping)\b/gi, replacement: "hangout", label: "cannabis" },
-  { pattern: /\b(?:gambling|casino|sportsbook|betting|wager|poker|blackjack|roulette|slots)\b/gi, replacement: "tabletop games", label: "gambling" },
-  { pattern: /\b(?:strip\s*club|lingerie|nsfw|xxx|hookup|hookups|fetish|bdsm|adult[\s-]*only)\b/gi, replacement: "18+ social", label: "adult_content" },
+  { pattern: /\b(?:cannabis|marijuana|weed|dispensar(?:y|ies)|edibles|thc|cbd|420|smoke\s*sesh|vape|vaping)\b/gi, replacement: "hangout", label: "cannabis" },
+  { pattern: /\b(?:gambling|casinos?|sportsbooks?|betting|wager|poker|blackjack|roulette|slots)\b/gi, replacement: "tabletop games", label: "gambling" },
+  { pattern: /\b(?:strip\s*clubs?|lingerie|nsfw|xxx|hookup|hookups|fetish|bdsm|adult[\s-]*only)\b/gi, replacement: "18+ social", label: "adult_content" },
 ];
 
 const PARTIFUL_LEET_MAP: Record<string, string> = {
