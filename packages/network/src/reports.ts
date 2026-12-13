@@ -107,6 +107,7 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
   /\b(?:need|send)\s+emergency\s+help\b/i,
   /\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b/i,
   /\b(?:won't|will\s+not|isn't|is\s+not|aren't|are\s+not|refus(?:es|ing)\s+to)\s+let(?:ting)?\s+(?:me|us)\s+(?:leave|go|out)\b/i,
+  /\b(?:won't|will\s+not|isn't|is\s+not|aren't|are\s+not|refus(?:es|ing)\s+to)\s+leave\s+(?:me|us)\s+alone\b(?!\s+on\s+(?:ig|insta|instagram|twitter|x|tiktok|linkedin|threads|bluesky|facebook|social)\b)/i,
   /\b(?:following|stalking|chasing|threatening|attacking|cornering)\s+(?:me|us)\b(?!\s+on\s+(?:ig|insta|instagram|twitter|x|tiktok|linkedin|threads|bluesky|facebook|social)\b)/i,
   /\b(?:i(?:'m| am)|we(?:'re| are))\s+(?:currently\s+)?(?:hiding\s+(?:in|inside|behind|from)|trapped)\b/i,
   /\bhiding\s+(?:in|inside)\s+(?:the\s+)?(?:bathroom|restroom|stall|car|closet|back|kitchen|corner|lobby)\b|\bhiding\s+from\s+(?:him|her|them|my\s+date)\b/i,
