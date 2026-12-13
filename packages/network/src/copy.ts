@@ -134,18 +134,24 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   reschedulePending: "The time change needs everyone's acceptance.",
   rescheduleDeclined: "Thanks. I closed that time change request.",
   rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) =>
-    `Got it — I've asked the others about moving to ${proposed} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`,
-  rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string, multipleOpen = true) =>
-    multipleOpen
-      ? `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees. Just reply yes or no (or if you have more than one open change, Reply RESCHEDULE YES ${ref} / RESCHEDULE NO ${ref}).`
-      : `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees — just reply yes or no.`,
-  rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string, venue?: string) =>
-    venue
-      ? `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}) at ${venue}.`
-      : `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
-  arrivalRelayed: (summary?: string) => summary ? `Got it — I've updated them (${summary}).` : "Got it — I've passed that along.",
-  arrivalPreBriefNoted: (summary?: string) => summary
-    ? `Got it — noted (${summary}). I'll keep everyone posted as meetup time gets closer.`
+    `Got it — I've asked the others about moving to ${proposed.trim() || "the new time"} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`,
+  rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string, multipleOpen = true) => {
+    const reference = ref.trim();
+    const from = original.trim() || "the original time";
+    const to = proposed.trim() || "the new time";
+    return multipleOpen && reference
+      ? `Could your meeting move from ${from} to ${to} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees. Just reply yes or no (or if you have more than one open change, Reply RESCHEDULE YES ${reference} / RESCHEDULE NO ${reference}).`
+      : `Could your meeting move from ${from} to ${to} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees — just reply yes or no.`;
+  },
+  rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string, venue?: string) => {
+    const place = venue?.trim();
+    return place
+      ? `Everyone agreed. Your meeting is now ${proposed.trim() || "the new time"} (${resolveTzLabel(cityOrTzLabel)}) at ${place}.`
+      : `Everyone agreed. Your meeting is now ${proposed.trim() || "the new time"} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`;
+  },
+  arrivalRelayed: (summary?: string) => summary?.trim() ? `Got it — I've updated them (${summary.trim()}).` : "Got it — I've passed that along.",
+  arrivalPreBriefNoted: (summary?: string) => summary?.trim()
+    ? `Got it — noted (${summary.trim()}). I'll keep everyone posted as meetup time gets closer.`
     : "Got it — noted. I'll keep everyone posted as meetup time gets closer.",
   venueSwapProposed: (venue: string, area?: string) =>
     `No problem — how about ${venue}${area ? ` in ${area}` : ""} instead? Still works for you?`,
