@@ -101,6 +101,7 @@ export function resolveKnownArea(area: string, city?: City): string | undefined 
     for (const n of citySpec.neighborhoods) {
       if (n.aliases.some(a => foldAreaKey(a) === low)) return n.name;
     }
+    return undefined;
   }
   const areas = knownAreas();
   if (areas.has(area)) return area;
