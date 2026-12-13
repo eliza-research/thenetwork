@@ -300,7 +300,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.replace(/,\s*(?:location\s*:|apply\s+by\b|interview\s+process\s*:).*$/i, "").split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:location\s*:|apply\s+by\b|interview\s+process\s*:)/.test(x));
+  const list = (s: string) => s.replace(/[,;]\s*(?:location\s*(?:[:\-]\s*|\s+(?!intelligence\b|services\b|tracking\b|analytics\b|data\b))[^,;]*|apply\s+by\b[^,;]*|interview\s+process\s*(?:[:\-]\s*|\s+)[^,;]*)(?:\s*(?:[,;]|\band\b)\s*(?:tx|ca|ny|wa|il|ma|co|az|ga|nc|va|pa|oh|fl|texas|california|new york|onsite|on-site|remote|hybrid|phone|video|in[- ]person|final(?:\s+round)?|panel|technical|hiring\s+manager))*/i, "").split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:location\s*(?:[:\-]|\s+(?!intelligence\b|services\b|tracking\b|analytics\b|data\b))|apply\s+by\b|interview\s+process\b)/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
