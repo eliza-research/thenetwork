@@ -1118,6 +1118,7 @@ export async function handleSocialRequest(
       const campaignId = strField(body, "campaignId") || undefined;
       const latestInv = [...ctx.state.linkedinInvitations.values()]
         .filter((existing) => {
+          if (existing.fromHandle !== acc.handle) return false;
           const existingHandle = existing.handle ?? existing.toHandle ?? "";
           return (
             (citizen !== undefined && existing.toCitizenId === citizen.citizenId) ||
