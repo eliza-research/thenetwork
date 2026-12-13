@@ -15,7 +15,7 @@ function ring(specs: Spec[]): SybilClaimNode[] {
         personKey: spec.person,
         matchedPersonKeys: persons.filter((p) => p !== spec.person),
         subnetPrefix: `10.${seq}.0`,
-        deviceId: `device-${seq}`,
+        deviceHash: `device-${seq}`,
         asn: `AS${1000 + seq}`,
         payoutId: `payout-${seq}`,
         mediaHash: `media-${seq}`,
@@ -40,7 +40,7 @@ describe("sybil person shares", () => {
     ]);
     const result = detectSybilCluster(nodes);
     expect(result.quarantinedClaimIds.length).toBeGreaterThan(0);
-    expect(result.reasons).toContain("sybil_cluster_paid_ring_low_organic_conductance");
+    expect(result.cluster?.reasons).toContain("sybil_cluster_paid_ring_low_organic_conductance");
   });
 
   test("one paid person filing many claims does not inflate the paid share", () => {
