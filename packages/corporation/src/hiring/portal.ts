@@ -35,7 +35,9 @@ function asNumber(value: unknown, fallback = 0): number {
 }
 
 function asStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0) : [];
+  return Array.isArray(value)
+    ? [...new Set(value.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean))]
+    : [];
 }
 
 /**
@@ -126,10 +128,10 @@ export async function handleNtwrkWorkPortalRequest(
   if (sub === "/employers/intake" && method === "POST") {
     const senderBrand = (asString(body.senderBrand, NTWRK_WORK_SENDER_BRAND) as HiringSenderBrand);
     const senderDomain = asString(body.senderDomain);
-    const workModeRaw = asString(body.workMode, "hybrid");
+    const workModeRaw = asString(body.workMode, "hybrid").toLowerCase();
     const workMode: EmployerRoleWithBilling["workMode"] =
       workModeRaw === "onsite" || workModeRaw === "remote" ? workModeRaw : "hybrid";
-    const seniorityRaw = asString(body.seniority, "senior");
+    const seniorityRaw = asString(body.seniority, "senior").toLowerCase();
     const seniority: EmployerRoleWithBilling["seniority"] =
       seniorityRaw === "junior" ||
       seniorityRaw === "mid" ||
@@ -143,7 +145,7 @@ export async function handleNtwrkWorkPortalRequest(
       employerId: asString(body.employerId),
       companyName: asString(body.companyName),
       title: asString(body.title),
-      city: asString(body.city, "nyc"),
+      city: asString(body.city, "nyc").toLowerCase(),
       workMode,
       compMinCents: asNumber(body.compMinCents, 0),
       compMaxCents: asNumber(body.compMaxCents, 0),
@@ -213,7 +215,7 @@ export async function handleNtwrkWorkPortalRequest(
       slug: asString(body.slug),
       employerId: asString(body.employerId) || undefined,
       companyName: asString(body.companyName) || undefined,
-      city: (asString(body.city, "nyc") as City),
+      city: (asString(body.city, "nyc").toLowerCase() as City),
       tags: asStringArray(body.tags),
       maxResults: asNumber(body.maxResults, 20),
     });
@@ -238,7 +240,7 @@ export async function handleNtwrkWorkPortalRequest(
   // POST /candidates/notice — deliver mandatory 10-business-day LL 144 AEDT notice (18+ adult-only)
   if (sub === "/candidates/notice" && method === "POST") {
     const senderBrand = (asString(body.senderBrand, NTWRK_WORK_SENDER_BRAND) as HiringSenderBrand);
-    const jurRaw = asString(body.jurisdiction, "nyc");
+    const jurRaw = asString(body.jurisdiction, "nyc").toLowerCase();
     const jurisdiction = jurRaw === "co" || jurRaw === "us_other" ? jurRaw : "nyc";
     const res = engine.deliverCandidateAedtNotice({
       candidateId: asString(body.candidateId),
