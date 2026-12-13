@@ -290,15 +290,16 @@ export class MemoryPeopleStore implements PeopleStore {
   private locks = new Map<string, Promise<unknown>>();
   private seq = 0;
 
-  async findPhone(e164: string) { return this.phones.get(e164); }
-  async findPhoneByHash(phoneHash: string) {
+  async findPhone(e164: string) { return this.phones.get(e164.trim()); }
+  async findPhoneByHash(rawPhoneHash: string) {
+    const phoneHash = rawPhoneHash.trim();
     for (const [id, h] of this.personHash) {
       if (h !== phoneHash || this.people.get(id)?.deletedAt !== null) continue;
       for (const ph of this.phones.values()) if (ph.personId === id) return ph;
     }
     return undefined;
   }
-  async getPerson(id: string) { return this.people.get(id); }
+  async getPerson(id: string) { return this.people.get(id.trim()); }
   async createPerson(p: { id: string; e164: string; method: PhoneMethod; at: number; lowestAge: number | null; phoneHash?: string; joiningSession?: string | null }) {
     if (this.phones.has(p.e164)) throw new Error("phone already linked");
     const back = p.phoneHash ? [...this.personHash].find(([id, h]) => h === p.phoneHash && this.people.get(id)?.deletedAt !== null)?.[0] : undefined;
@@ -315,13 +316,13 @@ export class MemoryPeopleStore implements PeopleStore {
     await this.attachPerson(p.e164, p.id, p.joiningSession ?? null, p.at);
     return person;
   }
-  async touchPhone(e164: string, at: number) { const ph = this.phones.get(e164); if (ph) ph.lastSeenAt = at; }
+  async touchPhone(e164: string, at: number) { const ph = this.phones.get(e164.trim()); if (ph) ph.lastSeenAt = at; }
   async setPhoneHold(e164: string, hold: PhoneHold | null, at?: number) {
-    const ph = this.phones.get(e164);
+    const ph = this.phones.get(e164.trim());
     if (ph) { ph.hold = hold; if (hold === null && at !== undefined) ph.lastSeenAt = at; }
   }
   async heldPhones() { return [...this.phones.values()].filter(p => p.hold !== null).map(p => ({ ...p })); }
-  async ageFloorRecord(phoneHash: string) { const f = this.ageFloors.get(phoneHash); return f && { ...f }; }
+  async ageFloorRecord(phoneHash: string) { const f = this.ageFloors.get(phoneHash.trim()); return f && { ...f }; }
   async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string): Promise<number | undefined> {
     if (enrollmentPhone !== undefined) {
       if (!personId) return;
@@ -382,12 +383,12 @@ export class MemoryPeopleStore implements PeopleStore {
     const floor = hash ? this.ageFloors.get(hash) : undefined;
     return { person: person && { ...person }, floor: floor && { ...floor }, signup: personId ? this.signupAges.get(personId) : undefined };
   }
-  async teenBarred(phoneHash: string) { return this.teenBars.has(phoneHash); }
+  async teenBarred(phoneHash: string) { return this.teenBars.has(phoneHash.trim()); }
   async barTeenPool(phoneHash: string, reason: TeenBarReason, at: number) { this.barTeenPoolNow(phoneHash, reason, at); }
-  async minorSignalOpen(personId: string) { return this.minorSignals.has(personId); }
+  async minorSignalOpen(personId: string) { return this.minorSignals.has(personId.trim()); }
   setMinorSignalOpen(personId: string, open: boolean) {
-    if (open) this.minorSignals.add(personId);
-    else this.minorSignals.delete(personId);
+    if (open) this.minorSignals.add(personId.trim());
+    else this.minorSignals.delete(personId.trim());
   }
   async teenAgeFacts(personId: string) {
     const p = this.people.get(personId);
@@ -396,8 +397,8 @@ export class MemoryPeopleStore implements PeopleStore {
     return { firstExact: p.birth?.firstExact ?? null, lineType: null, createdAt: p.createdAt, apps };
   }
 
-  async memberships(personId: string) { return [...this.members.values()].filter(m => m.personId === personId).map(m => ({ ...m })); }
-  async getMembership(personId: string, app: AppId) { const m = this.members.get(`${app}:${personId}`); return m && { ...m }; }
+  async memberships(personId: string) { const wanted = personId.trim(); return [...this.members.values()].filter(m => m.personId === wanted).map(m => ({ ...m })); }
+  async getMembership(personId: string, app: AppId) { const m = this.members.get(`${app}:${personId.trim()}`); return m && { ...m }; }
   async putMembership(m: Membership) {
     for (const x of this.members.values()) if (x.memberId === m.memberId && (x.app !== m.app || x.personId !== m.personId)) throw new Error("member id in use");
     this.members.set(`${m.app}:${m.personId}`, { ...m, profile: { ...m.profile } });
