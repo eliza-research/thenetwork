@@ -3,6 +3,11 @@ export function formatUsdCents(cents: number | undefined | null): string {
   return `$${val.toLocaleString("en-US", { minimumFractionDigits: val < 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 }
 
+/** The exact dollars a number input shows for a stored cent amount, so saving the form keeps the cents. Pair with step="0.01". */
+export function centsToUsdInputValue(cents: number): string {
+  return String(cents / 100);
+}
+
 export function formatMicrosUsd(micros: number | undefined | null): string {
   const usd = typeof micros === "number" && Number.isFinite(micros) ? micros / 1_000_000 : 0;
   return `$${usd.toFixed(usd === 0 || usd >= 1 ? 2 : 4)}`;

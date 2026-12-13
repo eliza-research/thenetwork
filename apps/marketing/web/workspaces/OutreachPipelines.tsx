@@ -23,7 +23,7 @@ import {
 import type { BdDeal, OutreachMessage, VideoAsset, VipProspect } from "../../src/types.ts";
 import { ApiError } from "../api.ts";
 import { GmailConnectionPanel, gmailBrowserReady } from "../GmailConnectionPanel.tsx";
-import { formatUsdCents, humanize } from "../format.ts";
+import { centsToUsdInputValue, formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
 import { OutreachOperatorTools } from "./OperatorTools.tsx";
 import type { AdCampaignRecord, AdPlatform, VideoLintResult } from "../types.ts";
@@ -383,7 +383,7 @@ export function OutreachPipelinesWorkspace() {
     setBdVertical(deal.vertical);
     setBdEmail(deal.contactEmail ?? "");
     setBdPhone(deal.businessPhone ?? "");
-    setBdOfferUsd(String(Math.round(deal.offeredCents / 100)));
+    setBdOfferUsd(centsToUsdInputValue(deal.offeredCents));
     setBdNotes(deal.notes ?? "");
     setBdDialogOpen(true);
   };
@@ -2227,7 +2227,7 @@ export function OutreachPipelinesWorkspace() {
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="bd-offer" className="text-xs">Offer ($)</Label>
-                <Input id="bd-offer" type="number" min="0" value={bdOfferUsd} onChange={(e) => setBdOfferUsd(e.target.value)} className="h-8 text-xs" />
+                <Input id="bd-offer" type="number" min="0" step="0.01" value={bdOfferUsd} onChange={(e) => setBdOfferUsd(e.target.value)} className="h-8 text-xs" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
