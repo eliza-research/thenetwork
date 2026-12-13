@@ -268,7 +268,7 @@ export const BRAND_DOMAINS: Readonly<Record<BrandAppId, string>> = {
 export const DATING_INTAKE_SOURCES: readonly string[] = ["tinder", "bumble", "hinge"];
 
 export function isDatingIntakeSource(source: string): boolean {
-  return DATING_INTAKE_SOURCES.includes(source.toLowerCase());
+  return DATING_INTAKE_SOURCES.includes(source.trim().toLowerCase());
 }
 
 export const BRAND_SHORT_DOMAINS: Readonly<Record<BrandAppId, string>> = {
