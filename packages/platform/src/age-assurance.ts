@@ -451,6 +451,9 @@ export class AgeVelocityMonitor {
     const atMs = sub.atMs ?? this.clock.now();
     const band = ageBandFromBirthDate(sub.birthDate, atMs);
     const key = sub.identityKey.trim().toLowerCase();
+    if (!key) {
+      return { ageConflict: true, teenReady: false, escalateToHeldForStaff: true, reasons: ["missing_identity_key"] };
+    }
     const list = this.historyByIdentity.get(key) ?? [];
     const reasons: string[] = [];
 
