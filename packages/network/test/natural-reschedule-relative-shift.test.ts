@@ -115,6 +115,26 @@ describe("parseNaturalReschedule relative duration shifts", () => {
     });
   });
 
+it("reads 'a half hour' and 'half-hour' as thirty minutes in every shift form", () => {
+    expect(parseNaturalReschedule("push it back a half hour", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    expect(parseNaturalReschedule("delay it by a half hour", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    expect(parseNaturalReschedule("postpone it by a half hour", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    expect(parseNaturalReschedule("move it a half-hour later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    expect(parseNaturalReschedule("move it a half hour earlier", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - 30 * MINUTE });
+    expect(parseNaturalReschedule("push it back a half-hour", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    // Controls: the suffix form already read the article, and negation still stays silent.
+    expect(parseNaturalReschedule("move it a half hour later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    expect(parseNaturalReschedule("don't push it back a half hour", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toBeUndefined();
+  });
+
   it("parses 'move it up <duration>' as an earlier shift", () => {
     expect(
       parseNaturalReschedule("move it up an hour", {
