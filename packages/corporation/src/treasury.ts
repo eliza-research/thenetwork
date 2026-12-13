@@ -1184,16 +1184,21 @@ export class TreasuryEngine {
     const cash = this.state.cashCents;
     const mau = this.state.mauCount;
 
+    const finiteOr = (x: number, fallback: number) => (Number.isFinite(x) ? x : fallback);
+    const arpuCents = finiteOr(input.arpuCents, 0);
+    const cogsPerMauCents = finiteOr(input.cogsPerMauCents, 0);
+    const fixedBurn = Math.trunc(finiteOr(input.fixedMonthlyBurnCents, 0));
     const project = (
       label: "bear" | "base" | "bull",
-      monthlyMauGrowthPct: number,
+      rawGrowthPct: number,
       arpuMultiplier: number,
       cogsMultiplier: number,
     ): RunwayScenarioProjection => {
-      const effArpu = Math.round(input.arpuCents * arpuMultiplier);
-      const effCogs = Math.round(input.cogsPerMauCents * cogsMultiplier);
+      const monthlyMauGrowthPct = Math.max(-100, finiteOr(rawGrowthPct, 0));
+      const effArpu = Math.round(arpuCents * arpuMultiplier);
+      const effCogs = Math.round(cogsPerMauCents * cogsMultiplier);
       const unitMargin = effArpu - effCogs;
-      const month1Net = mau * unitMargin - Math.trunc(input.fixedMonthlyBurnCents);
+      const month1Net = mau * unitMargin - fixedBurn;
 
       let simCash = cash;
       let simMau = mau;
@@ -1202,7 +1207,7 @@ export class TreasuryEngine {
         if (m > 1) {
           simMau = Math.max(0, Math.round(simMau * (1 + monthlyMauGrowthPct / 100)));
         }
-        const net = simMau * unitMargin - Math.trunc(input.fixedMonthlyBurnCents);
+        const net = simMau * unitMargin - fixedBurn;
         simCash += net;
         if (simCash <= 0 && runwayMonths === null) {
           runwayMonths = m;
