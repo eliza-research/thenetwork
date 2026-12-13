@@ -30,7 +30,9 @@ export const signupAccountView = (app: AppId, phoneKey: string, personId: string
   createHash("sha256").update(JSON.stringify(["signup-view/v2", app, phoneKey, personId])).digest("hex");
 
 export class SessionService {
-  constructor(private readonly store: PeopleStore, private readonly opts: { secret: string; phoneHash: (e164: string) => string; now?: () => number; ttlMs?: number; rotateMs?: number; maxMs?: number }) {}
+  constructor(private readonly store: PeopleStore, private readonly opts: { secret: string; phoneHash: (e164: string) => string; now?: () => number; ttlMs?: number; rotateMs?: number; maxMs?: number }) {
+    if (!opts.secret.trim()) throw new Error("web sessions require a non-blank secret");
+  }
   private now() { return (this.opts.now ?? Date.now)(); }
   private hash(token: string) { return tokenHash(token, this.opts.secret); }
 
