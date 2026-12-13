@@ -74,7 +74,11 @@ export function ageBandPhrase(age: number): string {
 }
 
 /** "about 2-5 mi away" / "under 2 mi away": a band, never a number of miles. */
-export const distancePhrase = (band: string) => (band.startsWith("under") ? `${band} away` : `about ${band} away`);
+export const distancePhrase = (band: string) => {
+  const clean = band.trim();
+  if (!clean) return "nearby";
+  return /^under\b/i.test(clean) ? `${clean.charAt(0).toLowerCase()}${clean.slice(1)} away` : `about ${clean} away`;
+};
 
 export const DATING_FACET_PHRASE = SLOP_FACET_PHRASE;
 export const DATING_SAFE_FALLBACK = SLOP_SAFE_FALLBACK;
