@@ -30,3 +30,13 @@ describe("hexGridDisk radius", () => {
     expect(hexGridDisk(center, 1)).toHaveLength(7);
   });
 });
+
+describe("spatialNeighbors ring", () => {
+  test("a huge finite ring returns the indexed neighbours without enumerating the disk", () => {
+    const index = new SpatialIndex([member("a"), member("b")], {
+      now: 0, windowDays: 7, adultMin: 18, dim: 2, seed: 1,
+    });
+    expect(index.spatialNeighbors("a", 100000)).toEqual(["b"]);
+    expect(index.spatialNeighbors("a", 0)).toEqual(["b"]);
+  });
+});

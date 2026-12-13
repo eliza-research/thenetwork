@@ -579,8 +579,30 @@ export class SpatialIndex {
     const seen = new Uint8Array(this.slotToId.length);
     seen[slot] = 1;
     const out: MemberId[] = [];
+    const ring = Number.isFinite(ringK) ? Math.max(0, Math.floor(ringK)) : 0;
+    if (1 + 3 * ring * (ring + 1) > this.hexRes6.size) {
+      // A huge finite ring must not enumerate a disk larger than the index itself:
+      // scan the indexed cells and keep those within the ring instead.
+      for (const [key, post] of this.hexRes6) {
+        const [, q, r] = key.split(":").map(Number);
+        const within = cells.some((cell) => {
+          const dq = q! - cell.q;
+          const dr = r! - cell.r;
+          return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2 <= ring;
+        });
+        if (!within) continue;
+        for (let i = 0; i < post.length; i++) {
+          const s = post[i]!;
+          if (!seen[s]) {
+            seen[s] = 1;
+            out.push(this.slotToId[s]!);
+          }
+        }
+      }
+      return out;
+    }
     for (let c = 0; c < cells.length; c++) {
-      const disk = hexGridDisk(cells[c]!, ringK);
+      const disk = hexGridDisk(cells[c]!, ring);
       for (let d = 0; d < disk.length; d++) {
         const post = this.hexRes6.get(disk[d]!);
         if (!post) continue;
