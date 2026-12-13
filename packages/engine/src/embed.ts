@@ -17,6 +17,11 @@ const NEGATION_CUES = new Set([
 
 const CLAUSE_BREAKERS = new Set(["but", "however", "though", "although", "yet", "except", "whereas"]);
 
+const LIST_CLAUSE_STARTERS = new Set([
+  "i", "you", "we", "they", "he", "she", "it", "this", "that", "there",
+  "tomorrow", "today", "tonight", "later", "instead",
+]);
+
 function foldText(text: string): string {
   return text.replace(/[‘’ʼ`´]/g, "'").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]+/g, "").normalize("NFC");
 }
@@ -44,6 +49,15 @@ interface ParsedToken {
   negCue?: string;
 }
 
+function nextWordAfter(raw: string[], i: number): string | undefined {
+  for (let j = i + 1; j < raw.length; j++) {
+    const tok = raw[j]!;
+    if (/^[\p{L}\p{N}]/u.test(tok)) return tok;
+    if (tok !== "-") return undefined;
+  }
+  return undefined;
+}
+
 function parseNegationAwareTokens(text: string): ParsedToken[] {
   const folded = foldText(text);
   const out: ParsedToken[] = [];
@@ -58,6 +72,13 @@ function parseNegationAwareTokens(text: string): ParsedToken[] {
     const c0 = tok.charCodeAt(0);
     if (tok === "-") continue;
     if ((c0 >= 33 && c0 <= 47) || (c0 >= 58 && c0 <= 63) || c0 === 10 || c0 === 124) {
+      if (activeNegCue !== undefined && (tok === "," || tok === ";" || tok === "/")) {
+        const next = nextWordAfter(raw, i);
+        if (next !== undefined && !LIST_CLAUSE_STARTERS.has(next) && !CLAUSE_BREAKERS.has(next) && !NEGATION_CUES.has(next)) {
+          negBudget = 2;
+          continue;
+        }
+      }
       activeNegCue = undefined;
       negBudget = 0;
       continue;
@@ -73,6 +94,14 @@ function parseNegationAwareTokens(text: string): ParsedToken[] {
       negBudget = 2;
       continue;
     }
+    if (tok === "and" || tok === "or") {
+      if (activeNegCue !== undefined && negBudget === 0) {
+        const next = nextWordAfter(raw, i);
+        if (next !== undefined && !LIST_CLAUSE_STARTERS.has(next) && !CLAUSE_BREAKERS.has(next) && !NEGATION_CUES.has(next)) negBudget = 2;
+        else activeNegCue = undefined;
+      }
+      continue;
+    }
     const parts = tok.includes("'") ? tok.split("'") : [tok];
     for (let p = 0; p < parts.length; p++) {
       const w0 = parts[p]!;
@@ -81,9 +110,9 @@ function parseNegationAwareTokens(text: string): ParsedToken[] {
       if (negBudget > 0 && activeNegCue !== undefined) {
         out.push({ word: w, negCue: activeNegCue });
         negBudget--;
-        if (negBudget === 0) activeNegCue = undefined;
       } else {
         out.push({ word: w });
+        activeNegCue = undefined;
       }
     }
   }
