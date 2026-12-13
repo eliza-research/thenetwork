@@ -927,9 +927,11 @@ export function normalizeMeetupRsvpPoll(
     const member = (node.member && typeof node.member === "object" ? node.member : {}) as Record<string, unknown>;
     const answer = node.answer;
     const rawAnswer =
-      answer && typeof answer === "object" && "text" in answer && typeof answer.text === "string"
-        ? answer.text.trim()
-        : "";
+      typeof answer === "string"
+        ? answer.trim()
+        : answer && typeof answer === "object" && "text" in answer && typeof answer.text === "string"
+          ? answer.text.trim()
+          : "";
     const injectionDetected = detectExternalPromptInjection(rawAnswer) !== null;
     const occurredAtIso = typeof node.updated === "string" ? node.updated : fallbackIso;
     const confirmedAdult18Plus = !injectionDetected && parseAdult18PlusAnswer(rawAnswer, { nowYear: isoYearOf(occurredAtIso) });
