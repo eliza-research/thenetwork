@@ -1243,12 +1243,10 @@ export class DeviceBridge {
           });
           if (res.ok) {
             const body = (await res.json()) as {
-              devices?: Array<{ serial?: string; batteryPct?: number; tempC?: number; charging?: boolean }>;
+              devices?: Array<{ serial?: string; online?: boolean; batteryPct?: number; tempC?: number; charging?: boolean }>;
             };
-            const match =
-              (body.devices ?? []).find((d) => d.serial === device.serialOrUdid) ??
-              body.devices?.[0];
-            if (match && typeof match.batteryPct === "number") {
+            const match = body.devices?.find((d) => d.serial === device.serialOrUdid);
+            if (match?.online === true && typeof match.batteryPct === "number") {
               return {
                 source: "adb_dumpsys" as const,
                 readings: {
@@ -1267,11 +1265,10 @@ export class DeviceBridge {
       }
       try {
         const twinDevices = await this.fetchEmulatedDevicesState();
-        const twinIos =
-          (twinDevices ?? []).find(
-            (d) => d.platform === "ios" && d.serial === device.serialOrUdid,
-          ) ?? (twinDevices ?? []).find((d) => d.platform === "ios");
-        if (twinIos && twinIos.online === false) {
+        const twinIos = twinDevices?.find(
+          (d) => d.platform === "ios" && d.serial === device.serialOrUdid,
+        );
+        if (twinIos?.online !== true) {
           return { source: "pymobiledevice3" as const, readings: null, result: { ...okResult, exitCode: 1 } };
         }
         let sessionId = (await this.probeWdaStatus()).sessionId;
@@ -1318,7 +1315,7 @@ export class DeviceBridge {
                 ? payload.value.tempC
                 : typeof payload.value?.temperatureC === "number" && Number.isFinite(payload.value.temperatureC)
                   ? payload.value.temperatureC
-                  : typeof twinIos?.tempC === "number" && Number.isFinite(twinIos.tempC)
+                  : typeof twinIos.tempC === "number" && Number.isFinite(twinIos.tempC)
                     ? twinIos.tempC
                     : device.tempC;
             if (typeof level === "number" && Number.isFinite(level)) {
@@ -1329,7 +1326,7 @@ export class DeviceBridge {
                   batteryPct,
                   tempC: liveTempC,
                   charging:
-                    typeof twinIos?.charging === "boolean"
+                    typeof twinIos.charging === "boolean"
                       ? twinIos.charging
                       : payload.value?.state === 2 || payload.value?.state === 3,
                 },
@@ -1338,7 +1335,7 @@ export class DeviceBridge {
             }
           }
         }
-        if (twinIos && typeof twinIos.batteryPct === "number" && typeof twinIos.tempC === "number") {
+        if (typeof twinIos.batteryPct === "number" && typeof twinIos.tempC === "number") {
           return {
             source: "pymobiledevice3" as const,
             readings: {
@@ -1419,7 +1416,9 @@ export class DeviceBridge {
     }
 
     try {
-      const wdaStatus = source === "pymobiledevice3" ? await this.probeWdaStatus() : null;
+      const wdaStatus = source === "pymobiledevice3" && !this.isEmulatedTransport()
+        ? await this.probeWdaStatus()
+        : null;
       if (wdaStatus?.reachable && wdaStatus.sessionId) {
         const wdaRes = await this.fetchFn(
           `${this.wdaBaseUrl}/session/${encodeURIComponent(wdaStatus.sessionId)}/wda/batteryInfo`,

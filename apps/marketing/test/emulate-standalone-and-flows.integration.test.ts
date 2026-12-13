@@ -566,6 +566,48 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     expect(reloaded.isContactSuppressedValue({ kind: "email", value: jsonEmail }).suppressed).toBe(true);
   });
 
+  test.each(["android", "ios"] as const)(
+    "LT-MKT-22 only spends a device action for the connected %s twin (spec/marketingDevice.md)",
+    async (platform) => {
+      const base = server.mockBaseUrl;
+      if (!base) throw new Error("Missing embedded device service");
+      const bridge = new DeviceBridge({ clock, env: { MARKETING_EMULATE: "1", MARKETING_MOCK_BASE_URL: base } });
+      const serial = platform === "android" ? "ANDROID-TWIN-0001" : "IOS-TWIN-0001";
+      const action = { kind: platform === "android" ? "tap" : "wda_tap", x: 10, y: 20 };
+      const setOnline = async (online: boolean) => {
+        const response = await fetch(`${server.url}/api/emulators/simulate/device-telemetry`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ serial, online, batteryPct: 59, tempC: 32, captchaActive: false }),
+        });
+        expect(response.status).toBe(200);
+      };
+      const tap = (id: string) => fetch(`${server.url}/api/devices/${encodeURIComponent(id)}/action`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ action, leaseHolder: "operator", dryRun: false }),
+      });
+      for (const serialOrUdid of [`MISSING-${serial}`, serial]) {
+        const node = await store.upsertDevice({ platform, label: serialOrUdid, serialOrUdid, batteryPct: 55 });
+        const leased = await store.acquireDeviceLease(node.id, "operator", 120_000);
+        await setOnline(serialOrUdid !== serial);
+        expect.soft(await bridge.pollDeviceTelemetry(leased)).toMatchObject({
+          reachable: false, recommendedStatus: "offline", batteryPct: 55, source: "cached_fallback",
+        });
+        const response = await tap(node.id);
+        expect.soft(response.status).toBe(403);
+        expect.soft(await response.json()).toMatchObject({ executed: false, reason: "fresh_device_telemetry_unavailable" });
+        expect.soft((await store.getDevice(node.id))?.dailyActionsUsed).toBe(0);
+        if (serialOrUdid === serial) {
+          await setOnline(true);
+          expect(await bridge.pollDeviceTelemetry(leased)).toMatchObject({ reachable: true, batteryPct: 59 });
+          expect((await tap(node.id)).status).toBe(200);
+          expect((await store.getDevice(node.id))?.dailyActionsUsed).toBe(1);
+        }
+      }
+    },
+  );
+
   test("routes DeviceBridge over HTTP mock WDA/ADB and maps 403 challenge_required to needs_takeover", async () => {
     const bridge = new DeviceBridge({
       clock,
