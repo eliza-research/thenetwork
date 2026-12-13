@@ -52,8 +52,10 @@ export async function peerOpportunityContactRestricted(tx: SQL, app: string, rec
     const roster = rosters.filter(r => r.message_id === message.id).map(r => String(r.member_id));
     const teen = await storedTeenStatus(tx, app, message.opportunity_id, now, roster);
     if (teen.status === "failed" || (teen.status === "unmarked" && teen.minor)) return true;
-    if (app === "friends" && !friendsVerifyPasses(teen.contactMinor, teen.status === "current", false)
-      && (!roster.length || !(await friendsStaffVerified(tx, roster, now)))) return true;
+    if (app === "friends") {
+      const verified = !teen.contactMinor && roster.length > 0 && await friendsStaffVerified(tx, roster, now);
+      if (!friendsVerifyPasses(teen.contactMinor, teen.status === "current", verified, teen.ageFailed, teen.agePassed)) return true;
+    }
   }
   const [row] = await tx<{ blocked: boolean; restricted: boolean }[]>`with roster as (${peerRosters(tx, app, recipient, ids)})
     select exists (

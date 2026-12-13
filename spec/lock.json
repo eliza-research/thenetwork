@@ -1448,6 +1448,13 @@
       "@document": [
         "ea46490e536c"
       ],
+      "## Story: Record a staff age check": [
+        "74b24616b71c"
+      ],
+      "Story: Record a staff age check / Record a result only on the current member and version": [
+        "3d99dbad7f80",
+        "5029ea24d6c6"
+      ],
       "## Story: Read details for the current subject": [
         "bff9c3e38fd5"
       ],
@@ -1663,17 +1670,17 @@
         "2323d9f00ae5"
       ],
       "Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction": [
-        "68326fc7086e",
-        "409a130c1a7d",
+        "c31b723e8788",
+        "5b26c61b7623",
         "3597f5350b25"
       ],
-      "Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help": [
-        "cd968d6dc91c",
-        "96f13c28ee6c",
-        "2a174c8935ae"
+      "Story: Introduce a minor for friendship only to people close in age / Each member of a Friends roster with a minor needs a confirmed age pass": [
+        "0e499fc637eb",
+        "29d2f3672889",
+        "e6a7d16de060"
       ],
       "Story: Introduce a minor for friendship only to people close in age / A pair with a minor needs teen introductions not stopped, a friendship lane and the age rule": [
-        "8356f31a691f",
+        "f025f28482fd",
         "c53890749e28",
         "4ed7a8719102"
       ],
@@ -1802,7 +1809,7 @@
         "a156aa24948a"
       ],
       "Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date": [
-        "e19d65b74928",
+        "dbec934646fe",
         "21cf0aa0868a",
         "4e7e20ada768"
       ],
@@ -2644,7 +2651,7 @@
         "9724ae412cf3"
       ],
       "Story: Book and conclude a proposal that comes together / Closing an underfilled proposal releases the members who accepted": [
-        "e6a1381205af",
+        "ec4e2722124e",
         "0623f8ead781",
         "9724ae412cf3"
       ],
@@ -2991,7 +2998,7 @@
         "bb3c74658843"
       ],
       "Story: Find time with familiar people or meet someone nearby / The simulator counts contact after a visible concern": [
-        "17b016ceeae5",
+        "3804b5419f29",
         "75d45cb64aa4"
       ]
     },
@@ -4879,6 +4886,10 @@
         "656aae568efd",
         "c80484164ad8"
       ],
+      "Story: Recheck a queued message at send time / A replacement can leave an earlier acceptance open": [
+        "03285b0183a2",
+        "64330e253dfb"
+      ],
       "Story: Recheck a queued message at send time / A cancelled booking can notify a participant who received the booked plan": [
         "cf7c3d59525a",
         "91153e107a17"
@@ -4893,8 +4904,8 @@
         "ed53fc44f5d0"
       ],
       "Story: Recheck a queued message at send time / Recheck blocks between the participants before contact": [
-        "ec3a9b895ebd",
-        "f5152428f1fd",
+        "b11c3279447e",
+        "80d1e61400dc",
         "ed53fc44f5d0"
       ],
       "Story: Recheck a queued message at send time / Replies, quiet hours and unanswered messages limit when a send can go out": [
@@ -6981,7 +6992,7 @@
         "6bdc091adbe0"
       ],
       "## Story: Take a gate or safety step in the console as myself": [
-        "75fae02f4d82"
+        "d7df9b66518a"
       ],
       "Story: Take a gate or safety step in the console as myself / Each console staff step needs the role that its staff route needs": [
         "70437accf87b",
@@ -7281,7 +7292,7 @@
     },
     "spec/teenIntroSwitch.md": {
       "@document": [
-        "1f8d6012a057"
+        "73ff72ee114c"
       ],
       "## Story: Stop teen introductions at once": [
         "37fa304678f5"
@@ -7414,8 +7425,8 @@
         "3597f5350b25"
       ],
       "Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes": [
-        "74d1b5613530",
-        "555cbf93d8e7",
+        "5ebd2e2d623f",
+        "6c43041f8e96",
         "b094fed78f58"
       ],
       "Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get": [

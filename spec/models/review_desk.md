@@ -14,14 +14,14 @@ The browser calls the [staff review controller](../staffReview.md) for selected 
 
 The [automated review](../automatedReview.md) decides every item on the server. An arrived item waits for the review judge (`AwaitingJudge`). The judge approves it (`judgeApprove`, approver `judge`; a roster with a minor is read with the strict rubric, `teenRosterIsJudgedStrictly`), holds it for staff (`judgeHold`: a flag, an unsure reply or a judge that cannot run), gives no judgment in time (`judgeOverdue`: the network tick holds it while matching is on), or answers for an old revision (`judgeStale`: nothing changes). A judge approval whose gates fail closes the item (`invalidated`). The page queue shows only held items (`HeldForStaff`). Staff approve, edit or re-roll only a held item (`not_held_for_staff` otherwise) and reject any open item; a re-roll puts the new revision back to the judge. Every staff approve, edit or re-roll needs a named staff member: no reviewer is refused (`reviewer_required`), and the judge's own name, `JUDGE_REVIEWER`, is refused (`reviewer_reserved`). Staff stop an approved item before its reveal (`stopApproved`); a stop refuses only a missing reviewer (`reviewer_required`), as `ConsentNetwork.stopApproved` and the automated review spec do. `heldItemNeedsStaff` states that a held revision is approved only by staff and that staff approve only a held revision; `noContactWithoutApprover` states that a probe goes out only after an approval that names its approver and was not stopped. Changed (owner decisions D15 to D17 of 2026-11-22): the judge replaces the staff reviewer, and staff decide only the items that it holds.
 
-The server approves a roster with a minor only while teen introductions are not stopped and only when the roster passes `teenFriendAgeRule` of [friend introductions with a minor](../friendIntroAge.md) (here an oracle set of allowed teen pairs; the rule itself is in the [opportunity](opportunity.md) and [candidate pool](candidate_pool.md) models). Readiness is derived: a person with an exact birth date and no doubt is teen ready (`teenReadyOf`); this model has no doubt, and the [opportunity](opportunity.md) and [oauth_mcp](oauth_mcp.md) models cover a readiness loss. The [teen introduction stop](../teenIntroSwitch.md) is the state `teenStopped`, false at the start. One `admin` or `safety` staff member stops teen introductions (`teenStop`) and one `admin` turns them on again (`teenResume`); each step writes an audit row. The stop expires every item with a minor that is in review and closes every approved item with a minor that is not revealed (`teenSwitchOffNoMinor`). This model has one network and pairs only; the [opportunity](opportunity.md) model has the groups that close as a whole. Changed (owner decision 2026-11-22, answers A2 to A5): teen introductions are on from the start with one staff stop, because the owner chose "On at launch, no extra checks".
+Person 7 is an 18-year-old peer with an exact birth date and no staff pass. The server approves a roster with a minor only while teen introductions are not stopped and only when the roster passes `teenFriendAgeRule` of [friend introductions with a minor](../friendIntroAge.md) (here an oracle set of allowed teen pairs; the rule itself is in the [opportunity](opportunity.md) and [candidate pool](candidate_pool.md) models). Readiness is derived: each participant needs a current staff age pass on the app and an exact birth date (`teenReadyOf`); this model has no doubt, and the [opportunity](opportunity.md) and [oauth_mcp](oauth_mcp.md) models cover a readiness loss. The [teen introduction stop](../teenIntroSwitch.md) is the state `teenStopped`, false at the start. One `admin` or `safety` staff member stops teen introductions (`teenStop`) and one `admin` turns them on again (`teenResume`); each step writes an audit row. The stop expires every item with a minor that is in review and closes every approved item with a minor that is not revealed (`teenSwitchOffNoMinor`). This model has one network and pairs only; the [opportunity](opportunity.md) model has the groups that close as a whole. Changed (owner decision 2026-11-22, answers A2 to A5): teen introductions are on from the start with one staff stop, and each participant also needs a current age pass under the 2026-12-11 decision.
 
 The convention of [staff_console](staff_console.md) applies: the intended action is in `step` and `safety` checks it; a `*Code` action outside `step` follows the code where it differs.
 
 Fixed in `apps/observatory/web` (the `*Code` actions remain in the model as regression witnesses):
 
 - REVIEW-KEYREPEAT (web): `onKey` in `ReviewQueue` (`apps/observatory/web/review.tsx`) ignores key-repeat events for every key except `j` and `k` (`if (e.repeat && e.key !== "j" && e.key !== "k") return;`), so a held `a` never approves the next card.
-- REVIEW-TEENPAGE (web): `approveBlock` in `review.tsx` delegates to `teenIntroBlock` (checking `teenFriendApp`, friendship lane/category, `teenRosterSizeAllowed`, ages 13–18, 2-year gap, and `teenIntrosStopped`) instead of blocking every minor, and `flagsOf` displays the `"Under 18"` teen rubric flag on eligible held teen items.
+- REVIEW-TEENPAGE (web): `approveBlock` in `review.tsx` delegates to `teenIntroBlock` (checking current roster age passes, `teenFriendApp`, friendship lane/category, `teenRosterSizeAllowed`, ages 13–18, 2-year gap, and `teenIntrosStopped`) instead of blocking every minor, and `flagsOf` displays the `"Under 18"` teen rubric flag on eligible held teen items.
 
 Outside the model: the server refusals `note_required` (the page asks for the note first, `requireReviewNote`) and `gathering_repeat_fixed_pair` (a monthly gathering repeat, which this queue does not hold), and the launch scope of the matching switch.
 
@@ -92,7 +92,7 @@ module review_desk {
   pure val MAX_T = 8
   pure val REASONS = 2
   pure val CAN_ACT = true
-  pure val PAIRS = Set([1, 2], [2, 1], [1, 3], [2, 4], [5, 6], [1, 5], [3, 5])
+  pure val PAIRS = Set([1, 2], [2, 1], [1, 3], [2, 4], [5, 6], [1, 5], [3, 5], [5, 7])
   pure val ADMINS = Set(1, 2)
   // Staff ids (not people): 1 and 2 are admins (admin 1 also has the safety role), 3 is a safety staff member,
   // 4 is a reviewer in the normal role; the page's reviewer is 4. NO_REVIEWER: a decision with no reviewer
@@ -106,9 +106,10 @@ module review_desk {
   pure val JUDGE_WAIT = 1
   // People 5 (16) and 6 (17) are born within 2 years: the one roster that teenFriendAgeRule allows while teen
   // introductions are not stopped (an oracle for groupAgeAllowed).
-  pure val TEEN_PAIRS = Set([5, 6], [6, 5])
+  pure val TEEN_PAIRS = Set([5, 6], [6, 5], [5, 7])
   // People with an exact birth date on record (person 3 has only a typed age).
-  pure val BIRTH_EXACT = Set(5, 6)
+  pure val BIRTH_EXACT = Set(5, 6, 7)
+  pure val AGE_PASS = Set(5, 6)
 
   // ---------------------------------------------------------------- generated controller (spec/staffReview.md)
   // ReviewMode: "IdleReview" | "RejectReview" | "EditReview" | "RerollReview". A card key {id: 0} is "".
@@ -148,7 +149,8 @@ module review_desk {
     2 -> { minor: false, declined: false },
     3 -> { minor: true, declined: false },
     5 -> { minor: true, declined: false },
-    6 -> { minor: true, declined: false })
+    6 -> { minor: true, declined: false },
+    7 -> { minor: false, declined: false })
 
   // approveBlock in review.tsx: read-only, plan preview (not modelled), a known minor, a declined
   // participant, matching off. The page does not check the deadline and does not block a person it does
@@ -411,8 +413,7 @@ module review_desk {
   // only while teen introductions are not stopped and the roster passes teenFriendAgeRule (owner decision 2026-11-22).
   pure def hasMinor(parts: List[int]): bool =
     parts.foldl(false, (b, i) => b or (PEOPLE.keys().contains(i) and PEOPLE.get(i).minor))
-  // spec/friendIntroAge.md teenReady, derived: an exact birth date and no doubt (this model has no doubt).
-  pure def teenReadyOf(p: int): bool = BIRTH_EXACT.contains(p)
+  pure def teenReadyOf(p: int): bool = BIRTH_EXACT.contains(p) and AGE_PASS.contains(p)
   pure def partsOk(parts: List[int], teenOn: bool): bool =
     parts.foldl(true, (b, i) => b and PEOPLE.keys().contains(i) and not(PEOPLE.get(i).declined))
       and (not(hasMinor(parts)) or (teenOn and TEEN_PAIRS.contains(parts) and parts.foldl(true, (b, i) => b and teenReadyOf(i))))
@@ -644,6 +645,8 @@ module review_desk {
   }
 
   action step = any {
+    all { s.inflight.size() > 0 or s.answers.exists(a => a.ok), remount },
+    all { s.br.inst == 2 and s.answers.size() > 0, deliver },
     tick, arrive, serverExpire, judge, send, stopApproved, otherReviewer, push, pushMatching, serverApply,
     deliver, keyPress, selectCard, focusLink, clickButton, clickToggle, typeDraft, typeNote, remount,
     adminPress, adminTimeout, adminReload, serverMatching, teenStep,
@@ -810,6 +813,7 @@ module review_desk {
     .then(serverApplyReq(1, false, true, false, [1, 2]))
     .then(deliverAns(1))
     .then(all { assert(s.br.sel == 3 and s.oldAnswers == 1 and s.moves.size() == 0), s' = s })
+    .expect(not(witness_oldQueueAnswer))
 
   // A decision at the deadline is refused and the item expires at once.
   run lateDecisionExpiresTest = threeItems.then(selectCardOf(1))
@@ -888,6 +892,10 @@ module review_desk {
   // A minor without an exact birth date is not teen ready: the pair is not approved.
   run teenUnreadyTest = initWith(true)
     .then(arriveItem(1, 4, [3, 5]))
+    .then(judgeApproveOf(1))
+    .then(all { assert(s.srv.get(1).decision == "invalidated" and safety), s' = s })
+  run teenUnverifiedEighteenTest = initWith(true)
+    .then(arriveItem(1, 4, [5, 7]))
     .then(judgeApproveOf(1))
     .then(all { assert(s.srv.get(1).decision == "invalidated" and safety), s' = s })
   // Staff stop an approved item after its first probe and before its reveal; nothing more goes out.

@@ -146,6 +146,7 @@ export function presenceOf(r: any): Presence {
 
 interface SnapshotMemberRow extends AgeRow {
   id: string; person_id: string | null; name: string; home_city: Member["homeCity"]; prefs: Member["prefs"]; account_status: string; canonical_banned: boolean | null;
+  age_check_failed: boolean; age_check_passed: boolean;
   safety_held: boolean | null; matured_signup: boolean; person_minor_signal_at: Date | null; invited_by: string | null; joined_at: Date | null;
   unanswered_proactive: number; participation_state: ParticipationState; participation_window: unknown; opted_out: boolean;
 }
@@ -200,6 +201,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
   const recentSince = new Date(now - 30 * DAY);
   const scoped = scope.homeCities !== undefined || scope.city !== undefined;
   const includeTeenPairClaims = scope.includeTeenPairClaims === true && !scope.console;
+  const ageChecks = teenFriendApp(app) ? sql`a.age_check_failed, a.age_check_passed` : sql`false as age_check_failed, false as age_check_passed`;
   const teenPairOrigin = includeTeenPairClaims ? sql`a.origin_opportunity_id` : sql`null::text`;
   const scopedCte = () => scope.homeCities !== undefined
     ? sql`with scoped_members as (
@@ -228,14 +230,14 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
   ] = await Promise.all([
     scoped
       ? sql<SnapshotMemberRow[]>`${scopedCte()}
-          select m.*, a.age as matching_age, a.banned as canonical_banned, (a.staff_held or a.report_held) as safety_held, a.minor_signal_at as person_minor_signal_at,
+          select m.*, a.age as matching_age, a.banned as canonical_banned, (a.staff_held or a.report_held) as safety_held, a.minor_signal_at as person_minor_signal_at, ${ageChecks},
             ${scope.console ? consoleAgeColumns(sql) : birthColumns(sql)}, a.teen_pool_barred as ab_teen_pool_barred, a.teen_pool_held as ab_teen_pool_held,
             ${scope.includeMaturedSignup ? sql`exists (select 1 from platform.signup_eligibility s where s.person_id=m.person_id and s.eligible_at <= ${nowDate})` : sql`false`} as matured_signup
           from network.members m
           join scoped_members sm on sm.id = m.id
           left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
           where m.app_id = ${app} order by m.id`
-      : sql<SnapshotMemberRow[]>`select m.*, a.age as matching_age, a.banned as canonical_banned, (a.staff_held or a.report_held) as safety_held, a.minor_signal_at as person_minor_signal_at,
+      : sql<SnapshotMemberRow[]>`select m.*, a.age as matching_age, a.banned as canonical_banned, (a.staff_held or a.report_held) as safety_held, a.minor_signal_at as person_minor_signal_at, ${ageChecks},
           ${scope.console ? consoleAgeColumns(sql) : birthColumns(sql)}, a.teen_pool_barred as ab_teen_pool_barred, a.teen_pool_held as ab_teen_pool_held,
           ${scope.includeMaturedSignup ? sql`exists (select 1 from platform.signup_eligibility s where s.person_id=m.person_id and s.eligible_at <= ${nowDate})` : sql`false`} as matured_signup
           from network.members m
@@ -598,6 +600,8 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       accountStatus: durableStaffHoldSnapshotStatus(staffBanSnapshotStatus(r.account_status, r.canonical_banned === true), r.safety_held === true || quarantinedMembers.has(r.id)),
       ...(isAppId(app) ? { apps: [app] } : {}),
       ...(r.person_minor_signal_at ? { minorSignalAt: ms(r.person_minor_signal_at)! } : {}),
+      ...(r.age_check_failed ? { ageCheckFailed: true } : {}),
+      ...(r.age_check_passed ? { ageCheckPassed: true } : {}),
       ...(r.matured_signup === true ? { maturedSignup: true } : {}),
       // A missing age stays missing (undefined), never 0: 0 is a valid age under 13, and the Network
       // would decline the member and delete their data. Missing means unknown: treated as a minor and asked (network.md 6.3).

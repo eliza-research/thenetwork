@@ -232,6 +232,7 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
       birthDate: "2008-03-01",
     });
     expect(first.ageConflict).toBe(false);
+    expect(first.teenReady).toBe(false);
 
     clock.advance(5 * MINUTE);
     const pivot = monitor.recordAndEvaluate({

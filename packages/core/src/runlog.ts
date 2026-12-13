@@ -22,6 +22,7 @@ export interface LoggedPersona {
   /** Apps the person has a membership in. Absent = ["ntwrk"] (or the apps of their join records). */
   apps?: AppId[];
   birthKey?: number;
+  ageCheckPassed?: boolean;
 }
 
 export interface OracleSummary {
