@@ -1420,7 +1420,7 @@ const VENUE_ISSUE_RX: [RegExp, VenueIssue][] = [
   [/\b(?:too\s+loud|way\s+too\s+loud|couldn'?t\s+hear|could\s+not\s+hear|deafening|blasting\s+music|super\s+loud|really\s+loud|too\s+noisy|really\s+noisy|super\s+noisy)\b/, "too_loud"],
   [/\b(?:too\s+crowded|way\s+too\s+crowded|super\s+crowded|crowded|packed|shoulder\s+to\s+shoulder|no\s+space|crazy\s+wait|hour\s+wait|long\s+line)\b/, "too_crowded"],
   [/\b(?:too\s+expensive|overpriced|too\s+pricey|way\s+too\s+pricey|super\s+pricey|rip\s*-?\s*off|cost\s+a\s+fortune)\b/, "too_expensive"],
-  [/\b(?:bad\s+seating|nowhere\s+to\s+sit|no\s+seating|no\s+tables|standing\s+room\s+only|couldn'?t\s+get\s+a\s+table|uncomfortable\s+chairs)\b/, "bad_seating"],
+  [/\b(?:bad\s+seating|nowhere\s+to\s+sit|no\s+seating|no\s+tables|standing\s+room\s+only|couldn'?t\s+get\s+a\s+(?:table|seat)|uncomfortable\s+chairs)\b/, "bad_seating"],
   [/\b(?:wrong\s+vibe|weird\s+vibe|bad\s+vibe|off\s+vibe|sketchy\s+(?:spot|place|area|bar)|dead\s+in\s+there|awkward\s+(?:spot|place|venue))\b/, "wrong_vibe"],
 ];
 const VENUE_REJECT_RX = /\b(?:not\s+interested(?:\s+in\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park))?|don'?t\s+like\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|skip\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|never\s+going\s+back|wouldn'?t\s+go\s+back|rather\s+go\s+somewhere\s+else|different\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+next\s+time)\b/;
