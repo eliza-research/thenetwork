@@ -302,12 +302,12 @@ export function canonicalizeTagInput(
     if (TAG_BY_ID.has(direct)) return { tagId: direct };
     const norm = normalizeTagPhrase(raw);
     const facetHit = FACET_ALIAS_MAP.get(`${hintFacet}|${norm}`);
-    if (facetHit) return facetHit;
+    if (facetHit) return { ...facetHit };
   }
   const norm = normalizeTagPhrase(raw);
   const aliasHit = ALIAS_MAP.get(norm);
   if (aliasHit && (!hintFacet || TAG_BY_ID.get(aliasHit.tagId)?.facet === hintFacet)) {
-    return aliasHit;
+    return { ...aliasHit };
   }
   const legacy = canonicalizeLegacyTag(trimmed);
   if (legacy && (!hintFacet || TAG_BY_ID.get(legacy)?.facet === hintFacet)) {
