@@ -21,6 +21,7 @@ import {
   GOOGLE_PLACES_NEW_FIELD_MASK,
   GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK,
   GooglePlacesNewVenueProvider,
+  GooglePlacesProvider,
   YelpFusionProvider,
   YelpMcpVenueProvider,
   applyYelpTiebreakSignals,
@@ -550,6 +551,64 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
     expect(sig?.noiseLevel).toBe("quiet");
     expect(sig?.servesVegetarian).toBe(true);
     expect(sig?.glutenFreeFriendly).toBe(true);
+  });
+
+  test("bar/cafe hybrids are alcohol venues (ageMin 21), not ageMin-0 coffee shops", async () => {
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const place = (id: string, types: string[]) => ({
+      id,
+      displayName: { text: id },
+      formattedAddress: "1 Main St, New York, NY",
+      location: { latitude: 40.72, longitude: -73.99 },
+      businessStatus: "OPERATIONAL",
+      types,
+      rating: 4.5,
+    });
+    const google = new GooglePlacesProvider({
+      apiKey: "test-key",
+      fetchImpl: async () => Response.json({
+        places: [
+          place("bar-cafe", ["bar", "cafe", "coffee_shop"]),
+          place("brewery-cafe", ["brewery", "cafe"]),
+          place("wine-cafe", ["wine_bar", "cafe"]),
+          place("plain-cafe", ["cafe", "coffee_shop"]),
+          place("bar-restaurant", ["bar", "restaurant"]),
+        ],
+      }),
+    });
+    const g = await google.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    const byName = new Map(g.map(v => [v.name, v]));
+    expect(byName.get("bar-cafe")).toMatchObject({ category: "cocktail_bar", ageMin: 21, isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, allAges: false });
+    expect(byName.get("brewery-cafe")).toMatchObject({ category: "brewery", ageMin: 21, isAlcoholCentric: true, allAges: false });
+    expect(byName.get("wine-cafe")).toMatchObject({ category: "wine_bar", ageMin: 21, isAlcoholCentric: true, allAges: false });
+    expect(byName.get("plain-cafe")).toMatchObject({ category: "coffee_shop", ageMin: 0, isAlcoholCentric: false });
+    // Existing deliberate exception: a bar+restaurant stays a diner.
+    expect(byName.get("bar-restaurant")).toMatchObject({ category: "diner", ageMin: 0 });
+
+    const biz = (id: string, aliases: string[]) => ({
+      id,
+      name: id,
+      is_closed: false,
+      coordinates: { latitude: 40.72, longitude: -73.99 },
+      categories: aliases.map(alias => ({ alias })),
+      location: { display_address: ["1 Main St, New York, NY"] },
+      rating: 4.5,
+    });
+    const yelp = new YelpFusionProvider({
+      apiKey: "test-key",
+      fetchImpl: async () => Response.json({
+        businesses: [
+          biz("yelp-bar-cafe", ["bars", "cafes"]),
+          biz("yelp-cocktail-coffee", ["cocktailbars", "coffee"]),
+          biz("yelp-plain-cafe", ["cafes"]),
+        ],
+      }),
+    });
+    const y = await yelp.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    const yByName = new Map(y.map(v => [v.name, v]));
+    expect(yByName.get("yelp-bar-cafe")).toMatchObject({ category: "cocktail_bar", ageMin: 21, isBarOnly: true, isAlcoholCentric: true, allAges: false });
+    expect(yByName.get("yelp-cocktail-coffee")).toMatchObject({ category: "cocktail_bar", ageMin: 21, isAlcoholCentric: true, allAges: false });
+    expect(yByName.get("yelp-plain-cafe")).toMatchObject({ category: "coffee_shop", ageMin: 0, isAlcoholCentric: false });
   });
 });
 
