@@ -65,6 +65,8 @@ export type SettlementStatus = "pending_settlement" | "settled";
 
 export const DEFAULT_CONSUMER_PAYOUT_MODE: ConsumerPayoutMode = "fiat_usd";
 export const CONSUMER_FIAT_PROVIDERS = ["stripe_connect", "ach", "tremendous"] as const;
+export const CONSUMER_FIAT_PROVIDERS = ["stripe_connect", "ach", "tremendous"] as const;
+Object.freeze(CONSUMER_FIAT_PROVIDERS);
 
 export interface ResolvedTaskPayoutRail {
   readonly payoutMode: PayoutSettlementMode;
