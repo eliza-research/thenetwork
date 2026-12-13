@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { calendarInviteRequest } from "../service/calendar-invite.ts";
+import { calendarInviteRequest, requestedCalendarFile } from "../service/calendar-invite.ts";
 
 // spec/calendarInvite.md, "The member asks for one current booking"
 describe("calendar invite request", () => {
@@ -54,5 +54,54 @@ describe("calendar invite request", () => {
     ]) {
       expect(calendarInviteRequest(text), text).toBeUndefined();
     }
+  });
+});
+
+// spec/calendarInvite.md, "Story: Add my booked meeting to my calendar"
+describe("requested calendar file end", () => {
+  const now = Date.UTC(2026, 11, 14, 12, 0, 0);
+  const start = now + 24 * 3_600_000;
+  const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const accounts = {
+    byPhoneHash: async () => ({ e164: "+12125550123" }),
+    activeMembership: async () => ({ person: { id: "per_1" }, membership: { memberId: "mem_1" } }),
+    lowestAge: async () => 30,
+    phoneHash: () => "hash1",
+  };
+  const app = { id: "friends", domain: "friends.help", minJoinAge: 13, minMatchAge: 18 };
+  const fileFor = async (booking: Record<string, unknown>) => {
+    const tx = async (strings: TemplateStringsArray) => {
+      const query = strings.join("?");
+      if (query.includes("platform.calendar_invites")) return [{
+        member_id: "mem_1", phone_hash: "hash1", opportunity_id: "opp_1", network_id: "net:nyc",
+        meeting_at: new Date(start), schedule_revision: 0, issued_at: new Date(now), expires_at: new Date(start),
+      }];
+      if (query.includes("for share")) return [{ id: "net:nyc" }];
+      if (query.includes("network.members")) return [{ home_city: "nyc", home_area: null, prefs: {}, participation_state: "normal" }];
+      return [booking];
+    };
+    const response = await requestedCalendarFile(
+      tx as never, accounts as never, app as never, "A".repeat(43), () => now,
+    );
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+  const booking = {
+    id: "opp_1", meeting_at: new Date(start), venue: "Bryant Park", venue_area: "Midtown",
+    end_at: null, revision: 0, booking_told: true, city: "nyc", category: "social",
+    lane: null, teen_ruled: false, work_channel: null, video_slot_at: null, video_url: null,
+  };
+
+  test("an in-person booking without a plan window still ends 90 minutes after it starts", async () => {
+    expect(await fileFor(booking)).toContain(`DTEND:${stamp(start + 90 * 60_000)}`);
+    expect(await fileFor({ ...booking, end_at: start - 3_600_000 })).toContain(`DTEND:${stamp(start + 90 * 60_000)}`);
+  });
+
+  test("a plan window end and the 30-minute video end are kept", async () => {
+    expect(await fileFor({ ...booking, end_at: start + 2 * 3_600_000 })).toContain(`DTEND:${stamp(start + 2 * 3_600_000)}`);
+    expect(await fileFor({
+      ...booking, venue: null, work_channel: "ScheduledVideo", video_slot_at: start,
+      video_url: "https://meet.example.com/room1",
+    })).toContain(`DTEND:${stamp(start + 30 * 60_000)}`);
   });
 });
