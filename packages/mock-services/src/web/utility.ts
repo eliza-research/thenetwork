@@ -52,8 +52,13 @@ export async function handleUtilityWeb(
 
   const mailDetail = /^\/web\/mail\/([^/]+)$/.exec(path);
   if (mailDetail) {
-    const id = decodeURIComponent(mailDetail[1]!);
-    const email = ctx.state.emailMessages.get(id);
+    let id: string | undefined;
+    try {
+      id = decodeURIComponent(mailDetail[1]!);
+    } catch {
+      id = undefined;
+    }
+    const email = id === undefined ? undefined : ctx.state.emailMessages.get(id);
     if (!email) {
       return {
         service: "resend",
