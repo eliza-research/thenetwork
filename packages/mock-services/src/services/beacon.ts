@@ -47,6 +47,15 @@ function parseDubTags(body: Record<string, unknown>): string[] | undefined {
   return sawAny ? collected : undefined;
 }
 
+function isWebUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function serializeDubTag(name: string): { id: string; name: string; color: string } {
   return {
     id: `tag_${sha256Hex(name).slice(0, 12)}`,
@@ -163,6 +172,9 @@ export async function handleBeaconAndDubRequest(
     if (!destinationUrl) {
       return { service: "dub", response: jsonResponse({ error: "url is required" }, 400) };
     }
+    if (!isWebUrl(destinationUrl)) {
+      return { service: "dub", response: jsonResponse({ error: "url must be http or https" }, 400) };
+    }
     const domain = strField(body, "domain", "go.ntwrk.party");
     const slug = strField(body, "key") || ctx.registry.nextId(ctx.state, "slug");
     if (ctx.state.dubBySlug.has(slug)) {
@@ -239,6 +251,9 @@ export async function handleBeaconAndDubRequest(
       return { service: "dub", response: jsonResponse({ error: `link key '${nextKey}' is already in use` }, 409) };
     }
     const nextUrl = strField(body, "url");
+    if (nextUrl && !isWebUrl(nextUrl)) {
+      return { service: "dub", response: jsonResponse({ error: "url must be http or https" }, 400) };
+    }
     if (nextUrl) link.destinationUrl = nextUrl;
     const nextDomain = strField(body, "domain");
     if (nextDomain) link.domain = nextDomain;
