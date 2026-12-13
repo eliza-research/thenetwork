@@ -103,7 +103,7 @@ export async function handleAgeAssuranceRequest(
     }
 
     const subjectId = strField(body, "subjectId").trim();
-    const rawMethod = strField(body, "method", "yoti_kid_zero_storage").trim() as AgeAssuranceMethod;
+    const rawMethod = strField(body, "method", "yoti_kid_zero_storage").trim().toLowerCase() as AgeAssuranceMethod;
     if (!subjectId) {
       return {
         service: "age_assurance",
@@ -118,7 +118,7 @@ export async function handleAgeAssuranceRequest(
     }
 
     const claimedBirthDate = strField(body, "claimedBirthDate").trim() || undefined;
-    const rawBand = strField(body, "claimedAgeBand").trim() as VerifiedAgeBand;
+    const rawBand = strField(body, "claimedAgeBand").trim().toLowerCase() as VerifiedAgeBand;
     const derivedBand = claimedBirthDate ? ageBandFromBirthDate(claimedBirthDate, nowMs) : null;
     const ageBand = derivedBand ?? (ALLOWED_BANDS.has(rawBand) ? rawBand : null);
     if (!ageBand) {
