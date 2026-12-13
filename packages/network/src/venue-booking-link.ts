@@ -34,8 +34,12 @@ export function bookingNoticeKey(opportunity: string, member: string, revision: 
 
 export function bookingNoticeRevision(id: string): number {
   const key = venueBookingNoticeBase(id) ?? (id.startsWith(cofounderRevealPrefix) ? id.slice(cofounderRevealPrefix.length) : id);
-  const match = key.startsWith(venueBookingNoticePrefix)
-    ? /:r(\d+)$/.exec(key)
+  // Segments are encodeURIComponent'd, so they contain no ":" — a venue segment like "r2"
+  // is only a revision when it is the fourth segment, after opportunity/member/venue.
+  const venueParts = key.startsWith(venueBookingNoticePrefix)
+    ? key.slice(venueBookingNoticePrefix.length).split(":") : null;
+  const match = venueParts
+    ? (venueParts.length === 4 ? /^r(\d+)$/.exec(venueParts[3]!) : null)
     : key.startsWith(bookingNoticePrefix) ? /:r(\d+):\d+$/.exec(key) : null;
   return match ? Number(match[1]) : 0;
 }
