@@ -346,6 +346,37 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     expect(state.rows.get("fp-1")?.member_id).toBe("m1");
   });
 
+  test("enqueue refuses a channel this Blooio line cannot send instead of silently misrouting it", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    const q = new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friends",
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      checks: { live: () => true },
+    });
+    // A WhatsApp/Telegram/MCP request must not be queued as a Blooio send: this line only
+    // sends iMessage/SMS/RCS (the line chooses the transport at send time).
+    await expect(q.enqueue(sql, [{ id: "m-wa", to: "+12125550101", kind: "transactional", text: "hi", timeZone: NY, channel: "whatsapp" }]))
+      .rejects.toThrow(/whatsapp/);
+    await expect(q.enqueue(sql, [{ id: "m-tg", to: "+12125550101", kind: "transactional", text: "hi", timeZone: NY, channel: "telegram" }]))
+      .rejects.toThrow(/telegram/);
+    await expect(q.enqueue(sql, [{ id: "m-mcp", to: "+12125550101", kind: "transactional", text: "hi", timeZone: NY, channel: "mcp" }]))
+      .rejects.toThrow(/mcp/);
+    expect(state.rows.has("m-wa")).toBe(false);
+    expect(state.rows.has("m-tg")).toBe(false);
+    expect(state.rows.has("m-mcp")).toBe(false);
+    // Channels the Blooio line covers still enqueue.
+    await q.enqueue(sql, [{ id: "m-im", to: "+12125550101", kind: "transactional", text: "hi", timeZone: NY, channel: "imessage" }]);
+    await q.enqueue(sql, [{ id: "m-sms", to: "+12125550101", kind: "transactional", text: "hi", timeZone: NY, channel: "sms" }]);
+    expect(state.rows.get("m-im")?.status).toBe("pending");
+    expect(state.rows.get("m-sms")?.status).toBe("pending");
+  });
+
   test("SD-475: safety kind bypasses quiet hours, invalid timezone, streak, line caps, and safety_held fence while keeping consent, hourly recipient cap, line safety, and leak guard", async () => {
     const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
     const sql = makeMockSql(state);

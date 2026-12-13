@@ -250,6 +250,16 @@ export class IdempotencyConflictError extends Error {
   constructor(id: string) { super(`outbound id reused with other content: ${id}`); this.name = "IdempotencyConflictError"; }
 }
 
+/** A Blooio line sends iMessage/SMS/RCS (it chooses the transport at send time); anything else has no line here. */
+const BLOOIO_CHANNELS: ReadonlySet<DeliveryChannel> = new Set(["imessage", "sms", "rcs"]);
+
+export class UnsupportedChannelError extends Error {
+  constructor(id: string, channel: string) {
+    super(`outbound ${id}: channel ${channel} is not sendable from this Blooio line (imessage, sms and rcs only)`);
+    this.name = "UnsupportedChannelError";
+  }
+}
+
 /** Statuses that still wait for the worker (the console's backlog). */
 export const WAITING = ["pending", "retry_scheduled", "deferred_quiet_hours", "held_awaiting_reply", "sending", "unknown_acceptance"];
 export const GATEWAY_WAITING = ["collected", "send_unknown"];
@@ -315,6 +325,12 @@ export class OutboundQueue {
   async enqueue(tx: SQL, items: EnqueueInput[]): Promise<void> {
     const now = new Date(this.now);
     for (const i of items) {
+      // A requested channel this line cannot send must fail here, at the door: the queue
+      // stores no channel and the provider sends everything over Blooio, so accepting
+      // the row would silently deliver it on the wrong channel.
+      if (i.channel !== undefined && !BLOOIO_CHANNELS.has(i.channel)) {
+        throw new UnsupportedChannelError(i.id, i.channel);
+      }
       const to = normalizeAddress(i.to);
       const media = i.mediaUrls ?? [];
       if (media.length > 10 || media.some(u => !/^https:\/\/[^\s]+$/.test(u))) throw new Error(`outbound ${i.id}: attachments must be at most 10 https links`);
