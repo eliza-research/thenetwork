@@ -98,9 +98,18 @@ export class EngineRng {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
-  int(n: number): number { return Math.floor(this.next() * n); }
-  range(lo: number, hi: number): number { return lo + this.next() * (hi - lo); }
-  chance(p: number): boolean { return this.next() < p; }
+  int(n: number): number {
+    if (!Number.isSafeInteger(n) || n < 1) throw new RangeError("EngineRng.int bound must be a positive whole number");
+    return Math.floor(this.next() * n);
+  }
+  range(lo: number, hi: number): number {
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo) throw new RangeError("EngineRng.range bounds must be finite and ordered");
+    return lo + this.next() * (hi - lo);
+  }
+  chance(p: number): boolean {
+    if (!Number.isFinite(p) || p < 0 || p > 1) throw new RangeError("EngineRng.chance probability must be within 0..1");
+    return this.next() < p;
+  }
   pick<T>(arr: readonly T[]): T {
     if (arr.length === 0) throw new Error("pick from empty array");
     return arr[this.int(arr.length)]!;
