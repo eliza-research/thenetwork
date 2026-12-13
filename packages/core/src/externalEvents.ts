@@ -916,8 +916,8 @@ export function normalizeMeetupRsvpPoll(
     : responseData) as Record<string, unknown>;
   const event = (data.event && typeof data.event === "object" ? data.event : {}) as Record<string, unknown>;
   const eventExternalId = typeof event.id === "string" ? event.id.trim() : "";
-  const eventStatus = String(event.status ?? "").toUpperCase();
-  const cancelled = ["CANCELLED", "AUTOSCHED_CANCELLED", "CANCELLED_PERM"].includes(eventStatus);
+  const eventStatus = String(event.status ?? "").trim().toUpperCase();
+  const cancelled = ["CANCELLED", "CANCELED", "AUTOSCHED_CANCELLED", "AUTOSCHED_CANCELED", "CANCELLED_PERM", "CANCELED_PERM"].includes(eventStatus);
   const rsvpsObj = (event.rsvps && typeof event.rsvps === "object" ? event.rsvps : {}) as Record<string, unknown>;
   const edges = Array.isArray(rsvpsObj.edges) ? (rsvpsObj.edges as Array<Record<string, unknown>>) : [];
 
