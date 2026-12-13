@@ -314,7 +314,8 @@ export class DemandExchangeEngine {
     return id;
   }
 
-  registerMerchant(merchantId: string, name: string): MerchantExchangeRecord {
+  registerMerchant(rawMerchantId: string, name: string): MerchantExchangeRecord {
+    const merchantId = rawMerchantId.trim();
     const existing = this.merchants.get(merchantId);
     if (existing) return this.cloneMerchant(existing);
     const nowMs = this.clock.now();
@@ -350,7 +351,7 @@ export class DemandExchangeEngine {
   }
 
   getMerchant(merchantId: string): MerchantExchangeRecord | undefined {
-    const r = this.merchants.get(merchantId);
+    const r = this.merchants.get(merchantId.trim());
     return r ? this.cloneMerchant(r) : undefined;
   }
 
@@ -359,13 +360,14 @@ export class DemandExchangeEngine {
   }
 
   getOffer(offerId: string): ManagedDemandOffer | undefined {
-    const o = this.offers.get(offerId);
+    const o = this.offers.get(offerId.trim());
     return o ? this.cloneOffer(o) : undefined;
   }
 
   listOffers(merchantId?: string): ManagedDemandOffer[] {
     const all = [...this.offers.values()];
-    return (merchantId ? all.filter((o) => o.merchantId === merchantId) : all).map((o) => this.cloneOffer(o));
+    const wanted = merchantId?.trim();
+    return (wanted ? all.filter((o) => o.merchantId === wanted) : all).map((o) => this.cloneOffer(o));
   }
 
   verifyInvariants(): boolean {
@@ -402,7 +404,7 @@ export class DemandExchangeEngine {
     autoRouteHoldout?: boolean;
     offerSummary?: string;
   }): DemandExchangeResult<{ merchant: MerchantExchangeRecord; offer: ManagedDemandOffer; routedHoldoutOrganic: boolean }> {
-    const merchant = this.merchants.get(input.merchantId);
+    const merchant = this.merchants.get(input.merchantId.trim());
     if (!merchant) {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId}'.` };
     }
@@ -486,17 +488,18 @@ export class DemandExchangeEngine {
     }
 
     // Re-admitting an existing offer id would replace a cleared or settled offer's formal state.
-    if (input.offerId !== undefined && this.offers.has(input.offerId)) {
+    const explicitOfferId = input.offerId?.trim() || undefined;
+    if (explicitOfferId !== undefined && this.offers.has(explicitOfferId)) {
       return {
         ok: false,
         code: "DUPLICATE_OFFER_ID",
-        reason: `Demand offer '${input.offerId}' already exists.`,
+        reason: `Demand offer '${explicitOfferId}' already exists.`,
         state: { ...merchant.state },
       };
     }
 
     const nowMs = this.clock.now();
-    const offerId = input.offerId ?? this.nextFreeId("dex_off", (id) => this.offers.has(id));
+    const offerId = explicitOfferId ?? this.nextFreeId("dex_off", (id) => this.offers.has(id));
     let offerState = stepDemandExchange(baseOfferState, ev);
     const isPrimary = !this.primaryOfferByMerchant.has(merchant.merchantId) && canAdmitStage1(merchant.state, ageCheck.age, u, holdoutBucket);
     if (isPrimary) {
