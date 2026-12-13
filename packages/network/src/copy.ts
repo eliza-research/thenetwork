@@ -187,7 +187,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   dropNotice: (_first: string, keep: boolean) => keep
     ? `Quick update: one person can't make it now, sorry. The rest of you are still on.`
     : `Quick update: this one is off now, sorry about that. I'll look for another time.`,
-  feedbackAsk: (others: string) => `How did it go with ${others} — would you want to see them again?`,
+  feedbackAsk: (others: string) => `How did it go with ${cleanPhrase(others) || "them"} — would you want to see them again?`,
   feedbackThanks: "Thanks, that's really helpful.",
   growthAsk: `Glad that went well. If you know someone who'd enjoy ${b.name}, reply with their first name and I'll send you an invite link to pass on.`,
   /** A member names a friend to invite where no invite link can be sent: nothing is promised. */
@@ -205,8 +205,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   inviteNothingPending: "There's no pending invitation request to clear.",
   inviteInReview: (reference?: string) => reference ? `Your invite is waiting for review. To check it, reply CHECK INVITE ${reference}.` : "Your invite is waiting for review.",
   inviteUnavailable: "I couldn't make an invite link right now.",
-  inviteeJoined: (friend: string) => `${friend} just joined. Thanks for bringing them in.`,
-  secondEncounter: (others: string) => `You and ${others} both said you'd meet again. Want me to find a time?`,
+  inviteeJoined: (friend: string) => `${cleanPhrase(friend) || "Your friend"} just joined. Thanks for bringing them in.`,
+  secondEncounter: (others: string) => cleanPhrase(others) ? `You and ${cleanPhrase(others)} both said you'd meet again. Want me to find a time?` : "You both said you'd meet again. Want me to find a time?",
   // Safety and boundaries.
   noContactDetails: "I can't share other members' contact details or private info. If you both want to after meeting, I can swap numbers.",
   noPromotion: `${cap(b.name)} isn't a place for promotion or fundraising, so I won't pass that along. I'm happy to help you meet people around shared interests.`,
