@@ -427,6 +427,10 @@ export const BRAND_DISPLAY_NAMES: Readonly<Record<BrandAppId, string>> = {
   friends: "Friends",
 };
 
+Object.freeze(BRAND_DOMAINS);
+Object.freeze(BRAND_SHORT_DOMAINS);
+Object.freeze(BRAND_DISPLAY_NAMES);
+
 export const SLOP_CASH_FORBIDDEN_RE = /\bslop\.cash\b/i;
 const SLOP_CASH_VARIANT_RE =
   /\bslop(?:\s*\.\s*|\s*_\s*|\s+dot\s+|\s+)cash\b|\bslopcash\b/i;
