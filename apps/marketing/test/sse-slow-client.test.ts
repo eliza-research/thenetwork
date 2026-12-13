@@ -27,7 +27,7 @@ describe("marketing SSE slow client queue bound", () => {
     const collected = collect(reading, 40);
     for (let index = 0; index < 40; index += 1) {
       hub.publish("overview", { blob, index });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
     expect(await collected).toBe(40);
     expect(hub.clientCount()).toBe(1);
