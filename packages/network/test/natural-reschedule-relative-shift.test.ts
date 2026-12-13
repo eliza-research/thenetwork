@@ -272,4 +272,23 @@ describe("parseNaturalReschedule relative duration shifts", () => {
     expect(parseNaturalReschedule("postpone it to tomorrow", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
       .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - DAY }); // "tomorrow" anchors at now (Mon), not at the original (Wed)
   });
+
+  it("reads a quarter of an hour as fifteen minutes, not a whole hour", () => {
+    const at = (text: string) => parseNaturalReschedule(text, { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT });
+    expect(at("move it a quarter of an hour later"))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 15 * MINUTE });
+    expect(at("move it a quarter of an hour earlier"))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - 15 * MINUTE });
+    expect(at("move it three quarters of an hour later"))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 45 * MINUTE });
+    expect(at("push it back a quarter of an hour"))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 15 * MINUTE });
+    expect(at("delay it by a quarter of an hour"))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 15 * MINUTE });
+    // Controls: the whole-hour and half-hour forms keep their amounts.
+    expect(at("move it an hour later"))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + HOUR });
+    expect(at("move it half an hour later"))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+  });
 });
