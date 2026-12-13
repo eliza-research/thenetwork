@@ -865,7 +865,7 @@ export async function handleJobsRequest(
 
   if (path === "/exchange/taskrabbit/v1/tasks" && method === "POST") {
     const body = await parseJsonBody(req);
-    const taskerId = strField(body, "taskerId", "") || strField(body, "id", "");
+    const taskerId = strField(body, "taskerId", "") || strField(body, "id", ""); const tasker = l2.gigs.get(taskerId); if (!tasker || tasker.platform !== "taskrabbit") return { service: "jobs", response: jsonResponse({ error: `Tasker ${taskerId} not found` }, 404) };
     const action = {
       id: ctx.registry.nextId(ctx.state, "tr_task"),
       listingId: taskerId,
@@ -947,7 +947,7 @@ export async function handleJobsRequest(
 
   if (/^\/exchange\/thumbtack\/v[12]\/quotes\/?$/.test(path) && method === "POST") {
     const body = await parseJsonBody(req);
-    const proId = strField(body, "proId", "") || strField(body, "id", "");
+    const proId = strField(body, "proId", "") || strField(body, "id", ""); const pro = l2.gigs.get(proId); if (!pro || pro.platform !== "thumbtack") return { service: "jobs", response: jsonResponse({ error: `Pro ${proId} not found` }, 404) };
     const action = {
       id: ctx.registry.nextId(ctx.state, "tt_quote"),
       listingId: proId,
