@@ -271,10 +271,13 @@ export function resolveDesireLane(input: {
   desireId?: string;
   objective?: string;
 }): AnalyticsDesireLaneId {
-  if (input.desireId && TAXONOMY_BY_ID.has(input.desireId)) {
-    return input.desireId as AnalyticsDesireLaneId;
+  const desireId = input.desireId?.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (desireId && TAXONOMY_BY_ID.has(desireId)) {
+    return desireId as AnalyticsDesireLaneId;
   }
-  const text = `${input.objective ?? ""} ${input.desireId ?? ""}`.toLowerCase();
+  const appId = input.appId?.trim().toLowerCase();
+  const category = input.category?.trim().toLowerCase();
+  const text = `${input.objective ?? ""} ${input.desireId ?? ""}`.toLowerCase().replace(/[-_]+/g, " ");
   if (text.trim().length > 0) {
     let best: { id: AnalyticsDesireLaneId; score: number } | undefined;
     for (const entry of INTENT_TAXONOMY) {
@@ -282,17 +285,17 @@ export function resolveDesireLane(input: {
       for (const kw of entry.keywords) {
         if (keywordPattern(kw).test(text)) score += kw.includes(" ") ? 3 : 2;
       }
-      if (input.appId && entry.compatibleApps.includes(input.appId)) score += 0.5;
+      if (appId && entry.compatibleApps.includes(appId as never)) score += 0.5;
       if (score >= 2 && (!best || score > best.score)) {
         best = { id: entry.id, score };
       }
     }
     if (best) return best.id;
   }
-  if (input.category === "romance" || input.appId === "slop") return "soulmate_dating";
-  if (input.category === "professional" || input.appId === "peon") return "money_work";
-  if (input.appId === "friends") return "ideal_friends";
-  if (input.category === "events" || input.appId === "ntwrk") return "elite_serendipity";
+  if (category === "romance" || appId === "slop") return "soulmate_dating";
+  if (category === "professional" || appId === "peon") return "money_work";
+  if (appId === "friends") return "ideal_friends";
+  if (category === "events" || appId === "ntwrk") return "elite_serendipity";
   return "ideal_friends";
 }
 
