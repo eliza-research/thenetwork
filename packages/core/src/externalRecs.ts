@@ -670,7 +670,7 @@ const PROVIDER_TAGS: ReadonlySet<string> = new Set([
   "upwork", "yc_cofounder", "github_talent", "singles_curated", "simulated",
 ]);
 
-const REC_ALCOHOL_RE = /\b(?:bar\s*crawl|wine\s*bar|cocktail|brewery|taproom|happy\s*hour|pub\s*crawl|beer\s*tasting|whiskey|vodka|spirits|drinks\s+mixer|open\s+bar)\b/i;
+const REC_ALCOHOL_RE = /\b(?:bar\s*crawl|wine\s*(?:bar|tasting)|cocktails?|brewer(?:y|ies)|brewpub|taprooms?|happy\s*hour|pub\s*(?:crawl|night)|beer\s*(?:tasting|garden|hall)|whiskey|vodka|spirits|drinks\s+mixer|open\s*bar|champagne|margaritas?|sake\s+tasting|distillery|winery)\b/i;
 const REC_HIKE_RE = /\b(?:hike|hiking|trail\s*run|rock\s*climbing|bouldering|long\s*walk|trekking|backpacking)\b/i;
 const REC_LOUD_RE = /\b(?:live\s*music|concert|comedy\s*(?:club|show)|nightclub|club\s*night|dj\s*set|rave|stand[- ]?up\s+comedy)\b/i;
 
