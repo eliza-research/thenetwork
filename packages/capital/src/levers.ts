@@ -53,6 +53,7 @@ export const balanceOf = (entries: readonly LedgerEntry[], at = Infinity) => ent
 const EFFORT_TIER = { Baseline: 0, First: 1, Second: 2, Highest: 3 } as const;
 
 export function effortTier(balance: number, cfg: CapitalConfig = DEFAULT_CAPITAL): EffortTier {
+  if (!Number.isFinite(balance)) return 0;
   const [a, b, c] = cfg.levers.effortThresholds;
   return EFFORT_TIER[capitalEffortBand(balance, a, b, c)];
 }
@@ -68,7 +69,7 @@ export function effortOverlay(entries: readonly LedgerEntry[], at: number, cfg: 
  * member's latest entry, so a member who went quiet after a penalty stayed locked forever.
  */
 const recentPenalty = (entries: readonly LedgerEntry[], at: number, days: number) =>
-  entries.some(e => (e.category === "abuse" || e.category === "fraud") && e.t <= at && at - e.t < days * DAY);
+  Number.isFinite(at) && entries.some(e => ["abuse", "fraud"].includes(e.category.trim()) && e.t <= at && at - e.t < days * DAY);
 
 /** Invites per rolling period. Grows with vouches that worked out, shrinks after lost stakes, 0 after abuse or fraud. */
 export function vouchCapacity(entries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): number {
@@ -76,9 +77,10 @@ export function vouchCapacity(entries: readonly LedgerEntry[], at: number, cfg: 
   if (recentPenalty(entries, at, v.abuseLockDays)) return 0;
   // spec/capitalLevers.md, "Vouch capacity counts only the vouches and stakes of its rolling period"
   const inPeriod = (e: LedgerEntry) => vouchInPeriod(e.t, at, v.periodDays * DAY);
-  const reversed = new Set(entries.filter(e => e.provenance.reverses && e.t <= at).map(e => e.provenance.reverses!));
-  const good = entries.filter(e => e.category === "vouch" && inPeriod(e) && !reversed.has(e.id)).length;
-  const lost = entries.filter(e => e.category === "vouch_stake" && inPeriod(e)).length;
+  if (!Number.isFinite(at)) return v.base;
+  const reversed = new Set(entries.filter(e => e.provenance.reverses?.trim() && e.t <= at).map(e => e.provenance.reverses!.trim()));
+  const good = entries.filter(e => e.category.trim() === "vouch" && inPeriod(e) && !reversed.has(e.id.trim())).length;
+  const lost = entries.filter(e => e.category.trim() === "vouch_stake" && inPeriod(e)).length;
   return vouchCapacityFromCounts(good, lost, v.base, v.perGood, v.perLost, v.maxBonus, v.max);
 }
 
@@ -97,7 +99,8 @@ export interface OrganizingReach {
 export function organizingReach(entries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): OrganizingReach {
   const r = cfg.levers.reach;
   if (recentPenalty(entries, at, r.abuseLockDays)) return { max: r.afterAbuse, reservedForLowExposure: 0 };
-  const reversed = new Set(entries.filter(e => e.provenance.reverses && e.t <= at).map(e => e.provenance.reverses!));
-  const sessions = entries.filter(e => e.category === "organizing" && e.t <= at && !reversed.has(e.id)).length;
+  if (!Number.isFinite(at)) return { max: r.base, reservedForLowExposure: 0 };
+  const reversed = new Set(entries.filter(e => e.provenance.reverses?.trim() && e.t <= at).map(e => e.provenance.reverses!.trim()));
+  const sessions = entries.filter(e => e.category.trim() === "organizing" && e.t <= at && !reversed.has(e.id.trim())).length;
   return reachFromBands(Math.floor(sessions / r.perSessions), r.base, r.step, r.max);
 }
