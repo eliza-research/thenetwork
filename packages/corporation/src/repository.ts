@@ -665,7 +665,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async upsertDemandOffer(row) {
+    async upsertDemandOffer(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
       assertCheck(isFiniteTruncAtLeast(row.kSize, 25) && row.minorExcluded === true, "demand_offers invariants");
       await sql`
         insert into corp.demand_offers (
@@ -706,7 +707,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async upsertComputeBatch(row) {
+    async upsertComputeBatch(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), contributorId: rawRow.contributorId.trim() };
       assertCheck(row.minorExcluded === true && row.minorSafetyRoutingProhibited === true, "compute_batches invariants");
       await sql`
         insert into corp.compute_batches (
@@ -751,7 +753,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async upsertMission(row) {
+    async upsertMission(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
       assertCheck(row.tier1PayoutCents === 0 && row.ftcDisclosureRequired === true && row.minorExcluded === true, "missions invariants");
       await sql`
         insert into corp.missions (
@@ -795,7 +798,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async upsertVideoSession(row) {
+    async upsertVideoSession(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
       assertCheck(row.aiDisclosureShown === true && row.minorExcluded === true, "video_sessions invariants");
       await sql`
         insert into corp.video_sessions (
@@ -836,7 +840,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async upsertEvolutionProposal(row) {
+    async upsertEvolutionProposal(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), proposerId: rawRow.proposerId.trim() };
       assertCheck(row.touchesMinorSafety === false && row.minorExcluded === true, "evolution_proposals invariants");
       await sql`
         insert into corp.evolution_proposals (
@@ -873,7 +878,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async insertFlywheelExport(row) {
+    async insertFlywheelExport(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim(), objectKey: rawRow.objectKey.trim() };
       assertCheck(isFiniteTruncAtLeast(row.kSize, 25) && row.piiScrubbed === true && row.minorExcluded === true, "flywheel_exports invariants");
       await sql`
         insert into corp.flywheel_exports (
@@ -906,7 +912,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async upsertCostPerMauDaily(row) {
+    async upsertCostPerMauDaily(rawRow) {
+      const row = { ...rawRow, day: rawRow.day.trim(), city: rawRow.city.trim() };
       assertCheck(
         isFiniteTruncAtLeast(row.activeMau, 1) &&
           isFiniteTruncAtLeast(row.totalCostMicros, 0) &&
