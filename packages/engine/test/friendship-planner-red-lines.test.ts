@@ -15,6 +15,7 @@ import type { Crew, PlanEvidence, PlanOutcomeRecord } from "../src/plans.ts";
 
 const TZ = "America/New_York";
 const NOW = fromLocal(2026, 11, 16, 9, TZ); // Monday 09:00 EST
+const PREV_THU_7PM = fromLocal(2026, 11, 12, 19, TZ); // Prior Thursday 19:00 EST (after dark)
 const PREV_SAT_2PM = fromLocal(2026, 11, 14, 14, TZ); // Prior Saturday 14:00 EST
 const THU_7PM = fromLocal(2026, 11, 19, 19, TZ); // Thursday 19:00 EST (after dark)
 const SAT_2PM = fromLocal(2026, 11, 21, 14, TZ); // Saturday 14:00 EST (daytime)
@@ -396,5 +397,85 @@ describe("planFriendshipWeek red-line enforcement across recurring plans, altern
       expect(hour).toBeGreaterThanOrEqual(7);
       expect(hour).toBeLessThan(19);
     }
+  });
+
+  test("venue-less evening repeats filter daytime-only alternates so promoting a replacement does not kill the plan", () => {
+    const ids = ["r1", "r2", "r3", "altDaytime", "altOk"];
+    const members = ids.map(id =>
+      makeMember(id, {
+        prefs: {
+          categoriesOptIn: ["social", "hobby"],
+          quietHours: [22, 8],
+          romanceOptIn: false,
+          formats: ["one_to_one", "small_group"],
+          maxTravelMinutes: id === "r3" ? 30 : 45,
+          onlyWhenAsked: false,
+        },
+      }),
+    );
+    const presence: Presence[] = ids.map(id => ({ memberId: id, city: "nyc", type: "home", areas: ["SoHo"] }));
+    const facets = makeBaseFacets(ids, [
+      ...ids.map((id, i) => ({
+        id: `rwrite-${i}`,
+        memberId: id,
+        kind: "interest" as const,
+        value: "writing",
+        tags: ["writing"],
+        scope: "matchable" as const,
+        provenance: "said" as const,
+        confidence: 0.9,
+      })),
+      {
+        id: "r3-tight-travel",
+        memberId: "r3",
+        kind: "boundary",
+        value: "max travel 20m",
+        tags: ["friends:max_travel:20"],
+        scope: "matchable",
+        provenance: "said",
+        confidence: 1,
+      },
+      {
+        id: "alt-daytime-redline",
+        memberId: "altDaytime",
+        kind: "boundary",
+        value: "daytime only",
+        tags: ["daytime_only"],
+        scope: "agent_private",
+        provenance: "said",
+        confidence: 1,
+      },
+    ]);
+    const w = new World(
+      { now: NOW, members, facets, intents: [], presence, edges: [], recentProposals: [] },
+      resolveConfig({ seed: 1 }),
+      localEmbed,
+      friendshipPack,
+    );
+    const evidence = makeEvidence(ids, [
+      { start: THU_7PM - HOUR, end: THU_7PM + 4 * HOUR },
+      { start: SAT_2PM - HOUR, end: SAT_2PM + 4 * HOUR },
+    ]);
+    const outcome: PlanOutcomeRecord = {
+      planId: "prev-venueless-evening",
+      activityId: "writing_session",
+      city: "nyc",
+      at: PREV_THU_7PM,
+      attended: ["r1", "r2", "r3", "altDaytime", "altOk"],
+      positive: ["r1", "r2", "r3"],
+      recurringWant: [],
+    };
+
+    const week = planFriendshipWeek(
+      w,
+      { now: NOW, city: "nyc", tz: TZ, evidence, venues: [], crews: [], outcomes: [outcome], offered: [] },
+      { ...DEFAULT_FRIENDSHIP_POLICY, crews: false, partnerIntros: 0 },
+      FRIENDSHIP_PLANS,
+    );
+    expect(week.repeats).toHaveLength(1);
+    const repeat = week.repeats[0]!;
+    expect(repeat.invited).toEqual(["r1", "r2", "altOk"]);
+    expect(repeat.invited).not.toContain("altDaytime");
+    expect(repeat.alternates).not.toContain("altDaytime");
   });
 });

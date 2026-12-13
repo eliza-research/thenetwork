@@ -512,7 +512,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     const fits = (id: MemberId) => tripFits(id, at);
     const invited = p.invited.filter(fits);
     const alternates = p.alternates.filter(id => fits(id)
-      && (!venue || venueFits(venue, [id], inp.maxBudgetTierOf?.([id]))));
+      && (venue ? venueFits(venue, [id], inp.maxBudgetTierOf?.([id])) : slotFitsRedLines(undefined, a, [id], p.window.start)));
     // Moving an already compatible alternate into a seat preserves every pair at the table.
     while (!p.partner && invited.length < p.invited.length && alternates.length) invited.push(alternates.shift()!);
     if (invited.length < (p.partner ? 2 : Math.min(p.quorum, 3))) return null;
