@@ -241,6 +241,9 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   },
 ] as const;
 
+for (const entry of INTENT_TAXONOMY) { Object.freeze(entry.compatibleApps); Object.freeze(entry.networkCategories); Object.freeze(entry.subTags); Object.freeze(entry.keywords); Object.freeze(entry); }
+Object.freeze(INTENT_TAXONOMY);
+
 const TAXONOMY_BY_ID = new Map<string, IntentTaxonomyEntry>(INTENT_TAXONOMY.map(entry => [entry.id, entry]));
 
 export function getIntentTaxonomy(laneId: string): IntentTaxonomyEntry | undefined {
