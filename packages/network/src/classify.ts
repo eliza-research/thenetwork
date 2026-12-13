@@ -3293,6 +3293,10 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
     if (!part) continue;
     toks.push({ at: m.index!, part, refused: negatedAt(t, m.index!, m[0].length) });
   }
+  for (const m of t.matchAll(/\bany ?time\b/g)) {
+    if (negatedAt(t, m.index!, m[0].length)) continue;
+    toks.push({ at: m.index!, part: "morning" }, { at: m.index! + 1, part: "afternoon" }, { at: m.index! + 2, part: "evening" });
+  }
   for (const k of toks) if (k.days) k.days = k.days.filter(d => !refusedDays.has(d));
   toks.sort((a, b) => a.at - b.at || (a.days ? -1 : 1));
   const out = new Map<number, Set<string>>();
