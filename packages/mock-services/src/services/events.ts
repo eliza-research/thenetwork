@@ -539,7 +539,9 @@ export async function handleEventsRequest(
     if (ev && ev.site !== "luma") {
       return { service: "luma", response: jsonResponse({ error: "guest_not_found", eventId, guestId }, 404) };
     }
-    const candidates = ev ? ev.guests : [...l2.events.values()].flatMap((e) => e.guests);
+    const candidates = ev
+      ? ev.guests
+      : [...l2.events.values()].filter((e) => e.site === "luma").flatMap((e) => e.guests);
     const found = candidates.find((g) => g.id === guestId || g.email === guestId);
     if (!found) {
       return {
