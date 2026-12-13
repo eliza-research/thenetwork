@@ -134,6 +134,11 @@ export const NETWORK_CANDIDATE_POST_RULES: readonly CandidateRule[] = [
     },
   },
 ];
+for (const rule of [...NETWORK_MEMBER_RULES, ...NETWORK_PAIR_RULES, ...NETWORK_CANDIDATE_PRE_RULES, ...NETWORK_CANDIDATE_POST_RULES]) Object.freeze(rule);
+Object.freeze(NETWORK_MEMBER_RULES);
+Object.freeze(NETWORK_PAIR_RULES);
+Object.freeze(NETWORK_CANDIDATE_PRE_RULES);
+Object.freeze(NETWORK_CANDIDATE_POST_RULES);
 
 export function networkHardGate(w: { get(id: string): MemberIndex | undefined }, c: { participants: string[]; category: string }): string | null {
   for (const id of c.participants) {
