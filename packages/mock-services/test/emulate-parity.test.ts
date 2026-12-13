@@ -162,6 +162,61 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(res.status).toBe(200);
   });
 
+  it("keeps a venue closed across Google and Yelp until a valid reopening", async () => {
+    const place = "gp_nyc_bleecker_roasters";
+    const toggle = (body: string) => fetch(`${mock.url}/_mock/venues/${place}/status`, {
+      method: "POST", headers: { "content-type": "application/json" }, body,
+    });
+    const closed = await toggle('{"status":"closed_temporary"}');
+    expect(closed.status).toBe(200);
+    const { yelpId } = await closed.json();
+    const google = () => fetch(`${mock.url}/google/places/v1/places/${place}`).then(res => res.json());
+    const yelp = () => fetch(`${mock.url}/venues/yelp/v3/businesses/${yelpId}`).then(res => res.json());
+    for (const body of ['{"status":"CLOSED"}', '{"status":{"toString":null}}', '{"status":', "null", "{}"]) {
+      expect((await toggle(body)).status).toBe(400);
+    }
+    expect(await google()).toMatchObject({ businessStatus: "CLOSED_TEMPORARILY" });
+    expect(await yelp()).toMatchObject({ is_closed: true });
+    expect((await toggle('{"status":"OPERATIONAL"}')).status).toBe(200);
+    expect(await google()).toMatchObject({ businessStatus: "OPERATIONAL" });
+    expect(await yelp()).toMatchObject({ is_closed: false });
+  });
+
+  it.each(["mounted", "standalone"])("%s venue searches reject invalid centers and keep Yelp pages distinct", async target => {
+    const { googleBaseUrl, googleApiKey, yelpBaseUrl, yelpApiKey } = standalone.venues;
+    const google = target === "mounted" ? `${mock.url}/google/places/v1` : googleBaseUrl;
+    const yelp = target === "mounted" ? `${mock.url}/venues/yelp/v3` : yelpBaseUrl;
+    const search = (query: string) => fetch(`${yelp}/businesses/search?${query}`, {
+      headers: { authorization: `Bearer ${yelpApiKey}` },
+    });
+    for (const method of ["searchNearby", "searchText"]) {
+      for (const center of [{ latitude: 400.73, longitude: -74 }, { latitude: 40.73 }, null]) {
+        const key = method === "searchNearby" ? "locationRestriction" : "locationBias";
+        const res = await fetch(`${google}/places:${method}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": googleApiKey, "x-goog-fieldmask": "places.id" },
+          body: JSON.stringify({ textQuery: "coffee", [key]: { circle: { center, radius: 10000 } } }),
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: { status: "INVALID_ARGUMENT" } });
+      }
+    }
+    for (const query of ["latitude=400.73&longitude=-74", "latitude=40.73", "latitude=&longitude=", "latitude=40&longitude=-181"]) {
+      expect((await search(query)).status).toBe(400);
+    }
+    const page = async (offset: number) => {
+      const res = await search(`latitude=40.73&longitude=-74&radius=10000&limit=1&offset=${offset}`);
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const first = await page(0);
+    const second = await page(1);
+    expect(first.total).toBeGreaterThan(1);
+    expect(second.total).toBe(first.total);
+    expect(first.businesses[0].id).not.toBe(second.businesses[0].id);
+    expect((await page(first.total)).businesses).toEqual([]);
+  });
+
   const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>
     entry.capturesDir ? [{ ...entry, capturesDir: entry.capturesDir }] : [],
   );
