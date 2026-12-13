@@ -314,7 +314,10 @@ export class DemandExchangeEngine {
     return id;
   }
 
-  registerMerchant(merchantId: string, name: string): MerchantExchangeRecord {
+  registerMerchant(rawMerchantId: string, rawName: string): MerchantExchangeRecord {
+    const merchantId = rawMerchantId.trim();
+    const name = rawName.trim();
+    if (!merchantId || !name) throw new Error("merchant id and name must be non-empty");
     const existing = this.merchants.get(merchantId);
     if (existing) return this.cloneMerchant(existing);
     const nowMs = this.clock.now();
