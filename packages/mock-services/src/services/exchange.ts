@@ -94,7 +94,7 @@ export function recordCraigslistRelayEmail(
   return { action, emailId };
 }
 
-function listingForSite(l2: Layer2State, site: string, listingId: string) {
+function listingForSite(l2: ReturnType<typeof getLayer2State>, site: string, listingId: string) {
   const listing = l2.exchangeListings.get(listingId);
   return listing && listing.site === site ? listing : undefined;
 }
