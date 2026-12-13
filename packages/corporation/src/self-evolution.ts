@@ -368,7 +368,7 @@ export function classifyAffectedPaths(
   for (const raw of changedPaths) {
     const { normalized, pathClass: cls } = classifySinglePath(raw);
     if (evolutionTierForPath(cls) === "Tier2Protected") {
-      protectedPaths.push(normalized);
+      if (!protectedPaths.includes(normalized)) protectedPaths.push(normalized);
       categorySet.add(cls);
     }
     if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
@@ -380,7 +380,7 @@ export function classifyAffectedPaths(
     const cls = classifyRuntimeConfigDiff(diff);
     if (evolutionTierForPath(cls) === "Tier2Protected") {
       const label = `${diff.kind}:${normalizeRepoPath(diff.target).normalized || diff.target}`;
-      protectedConfigs.push(label);
+      if (!protectedConfigs.includes(label)) protectedConfigs.push(label);
       categorySet.add(cls);
     }
     if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
