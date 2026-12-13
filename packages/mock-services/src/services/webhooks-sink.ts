@@ -44,7 +44,7 @@ export function summarizeWebhooksSinkState(state: MockSessionState): Record<stri
     total: st.events.length,
     byKind,
     backupHeartbeatStatus: st.backupHeartbeatStatus,
-    recent: st.events.slice(-50),
+    recent: st.events.slice(-50).map((e) => ({ ...e })),
   };
 }
 
@@ -77,7 +77,9 @@ function isSlackPayload(parsed: unknown): boolean {
   const keys = Object.keys(obj);
   if (keys.length === 0) return false;
   const hasSlackContent =
-    typeof obj.text === "string" || Array.isArray(obj.blocks) || Array.isArray(obj.attachments);
+    (typeof obj.text === "string" && obj.text.trim().length > 0) ||
+    (Array.isArray(obj.blocks) && obj.blocks.length > 0) ||
+    (Array.isArray(obj.attachments) && obj.attachments.length > 0);
   if (!hasSlackContent) return false;
   return keys.every((k) => SLACK_WEBHOOK_KEYS.has(k));
 }
@@ -156,7 +158,7 @@ export async function handleWebhooksSinkRequest(
       };
     }
 
-    const slackFormatted = isSlackPayload(parsed) || url.searchParams.get("format") === "slack";
+    const slackFormatted = isSlackPayload(parsed) || url.searchParams.get("format")?.trim().toLowerCase() === "slack";
     const format: "slack" | "json" = slackFormatted ? "slack" : "json";
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       ctx.state.webhooksSink.alerts.push({
