@@ -121,9 +121,42 @@ describe("SQL analytics guard", () => {
     expect(validateReadOnlyAnalyticsSql("SELECT nextval('analytics.funnel_daily_id_seq') FROM analytics.funnel_daily").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT setval('analytics.funnel_daily_id_seq', 1) FROM analytics.funnel_daily").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT day INTO copied_days FROM analytics.funnel_daily").ok).toBe(false);
+        // Session-info and catalog-probe functions stay outside the allowlist: they
+        // disclose the database role, the database name, and whether tables in the
+        // forbidden schemas exist and what the restricted role may do with them.
+        expect(validateReadOnlyAnalyticsSql("SELECT current_user FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT current_database(), session_user, current_schema() FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT current_role, current_catalog FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT has_table_privilege('network.members', 'SELECT') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT has_schema_privilege('network', 'USAGE') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT to_regclass('network.members') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT to_regtype('network.members') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT obj_description('network.members'::regclass) FROM analytics.funnel_daily").ok).toBe(false);
     // Valid multi-CTE and explicit JOIN queries remain allowed
     expect(validateReadOnlyAnalyticsSql("WITH a AS (SELECT day, app_id, event_count FROM analytics.funnel_daily), b AS (SELECT day, sent FROM analytics.outreach_hourly) SELECT a.day, a.event_count, b.sent FROM a JOIN b ON a.day = b.day").ok).toBe(true);
     expect(validateReadOnlyAnalyticsSql("SELECT sub.day FROM (SELECT day, event_count FROM analytics.funnel_daily) sub WHERE sub.event_count > 0").ok).toBe(true);
+    // Regression: parenthesized table references must face the same allowlist as bare ones
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN (members) ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members JOIN analytics.funnel_daily ON true)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM ((members)) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members AS m) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (SELECT * FROM (members) JOIN analytics.funnel_daily ON true) s").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily) JOIN analytics.outreach_hourly ON true").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily JOIN analytics.outreach_hourly ON true)").ok).toBe(true);
+    // Regression: comma-joined tables must be rejected in every spelling.
+    // The FROM-clause guard refuses bare and depth-0 parenthesized lists,
+    // and extraction must still see a non-allowlisted table behind a comma
+    // inside a parenthesized table expression.
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily, members").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily), (members)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily, members)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM ((analytics.funnel_daily), (members))").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN analytics.outreach_hourly ON true, members").ok).toBe(false);
+    // Commas outside a FROM table list must not invent table references
+    expect(validateReadOnlyAnalyticsSql("SELECT day, event_count FROM analytics.funnel_daily WHERE event_count IN (1, 2)").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN analytics.outreach_hourly USING (day, app_id)").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily, analytics.outreach_hourly)").ok).toBe(true);
   });
 
   it("scopes validated analytics SQL queries to a single app via per-app CTEs", () => {

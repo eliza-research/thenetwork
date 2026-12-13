@@ -246,4 +246,22 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     expect(pivot.reasons).toContain("cross_app_slop_date_minor_conflict");
     expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
   });
+
+  test("zero-retention guard rejects prohibited fields nested past the old depth cap and data URLs inside arrays", () => {
+    let deep: Record<string, unknown> = { selfie: "raw-bytes" };
+    for (let i = 0; i < 12; i++) deep = { metadata: deep };
+    expect(() => assertZeroBiometricRetention(deep)).toThrow(BiometricRetentionProhibitedError);
+
+    expect(() =>
+      assertZeroBiometricRetention({ photos: ["data:image/png;base64,iVBORw0KGgo="] }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    let benign: Record<string, unknown> = { note: "ok" };
+    for (let i = 0; i < 12; i++) benign = { metadata: benign };
+    expect(() => assertZeroBiometricRetention(benign)).not.toThrow();
+
+    const cyclic: Record<string, unknown> = { note: "ok" };
+    cyclic.self = cyclic;
+    expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
+  });
 });
