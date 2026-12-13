@@ -1400,7 +1400,15 @@ export async function handleSocialRequest(
       const rawRecipients = Array.isArray(body.recipients)
         ? body.recipients.map((r) => (typeof r === "string" ? r : strField(r as Record<string, unknown>, "urn") || strField(r as Record<string, unknown>, "id"))).filter(Boolean)
         : [];
-      const recipients = rawRecipients.length > 0 ? rawRecipients : [strField(body, "recipient") || strField(body, "handle") || "li_member"];
+      const seenRecipients = new Set<string>();
+      const recipients = (rawRecipients.length > 0 ? rawRecipients : [strField(body, "recipient") || strField(body, "handle") || "li_member"])
+        .map((r) => r.trim())
+        .filter((r) => {
+          const key = r.toLowerCase();
+          if (!key || seenRecipients.has(key)) return false;
+          seenRecipients.add(key);
+          return true;
+        });
       const text = strField(body, "body") || strField(body, "text");
       const campaignId = strField(body, "campaignId") || undefined;
       const isInmail = body.inmail === true || strField(body, "messageType").toUpperCase() === "INMAIL";
