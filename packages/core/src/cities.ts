@@ -44,7 +44,23 @@ type SeedInput = Omit<VenueRecord, "public" | "status" | "source" | "lastVerifie
   openTableSlug?: string;
 };
 
-export const ALCOHOL_CENTRIC_CATEGORIES: ReadonlySet<VenueCategory> = new Set<VenueCategory>([
+class ImmutableAlcoholCategories extends Set<VenueCategory> {
+  constructor(values: Iterable<VenueCategory>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("ALCOHOL_CENTRIC_CATEGORIES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("ALCOHOL_CENTRIC_CATEGORIES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("ALCOHOL_CENTRIC_CATEGORIES is immutable");
+  }
+}
+
+export const ALCOHOL_CENTRIC_CATEGORIES: ReadonlySet<VenueCategory> = new ImmutableAlcoholCategories([
   "brewery",
   "brewery_garden",
   "wine_bar",
