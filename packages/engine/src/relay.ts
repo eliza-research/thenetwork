@@ -73,6 +73,9 @@ export const RELAY_LIMITS: RelayLimits = {
   burst: { n: 6, windowMs: 10 * 60_000 }, daily: 40, teenDaily: 10, photosDaily: 6, contactShares: 1, consentTtlMs: 15 * 60_000, maxChars: 1000, maxPhotos: 3,
 };
 
+Object.freeze(RELAY_LIMITS.burst);
+Object.freeze(RELAY_LIMITS);
+
 export interface RelayRecord {
   itemId: string; opportunityId: string; app: string;
   kind: RelayKind; from: MemberId; to: MemberId; at: number;
@@ -275,6 +278,8 @@ export const RELAY_WORDING = {
   contact: (name: string, kind: "phone" | "email", value: string) =>
     `${name} asked me to send you their ${kind === "phone" ? "number" : "email"}: ${value}. Say "send them my number" if you want me to send yours back.`,
 };
+Object.freeze(RELAY_WORDING);
+
 const PASS_NOTICE = "Sent.";
 const BLOCK_NOTICE: Record<RelayBlockNotice, string> = {
   NoticePlain: "I didn't send that, so it didn't reach them.",
