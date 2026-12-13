@@ -226,7 +226,7 @@ export function parseAnalyticsFilter(url: URL, appId: AppId): AnalyticsFilter {
 }
 
 export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId): { ok: true; query: SliceQuery } | { ok: false; error: string } {
-  const metricRaw = typeof raw.metric === "string" ? raw.metric : "verified_signups";
+  const metricRaw = typeof raw.metric === "string" ? raw.metric.trim().toLowerCase() : "verified_signups";
   if (!VALID_METRICS.has(metricRaw as SliceMetric)) {
     return { ok: false, error: `unsupported metric "${metricRaw}"` };
   }
@@ -237,8 +237,9 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
       : [];
   const groupBy: SliceDimension[] = [];
   for (const item of groupByRaw) {
-    if (typeof item === "string" && VALID_DIMENSIONS.has(item as SliceDimension)) {
-      groupBy.push(item as SliceDimension);
+    const dimension = typeof item === "string" ? item.trim() : "";
+    if (VALID_DIMENSIONS.has(dimension as SliceDimension) && !groupBy.includes(dimension as SliceDimension)) {
+      groupBy.push(dimension as SliceDimension);
     }
   }
   const rawFilter = raw.filter && typeof raw.filter === "object" ? (raw.filter as Record<string, unknown>) : {};
