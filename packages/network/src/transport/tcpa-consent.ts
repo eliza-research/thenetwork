@@ -94,7 +94,7 @@ const TIME_BOUND_RE = /\b(?:after|before|between|until|past|during)\s+(?:\d{1,2}
 const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
   { label: "fcc_leave_me_alone", re: /\b(?:please\s+)?leave\s+me\s+alone\b/i },
   { label: "fcc_lose_my_number", re: /\b(?:please\s+)?lose\s+my\s+(?:number|contact)\b/i },
-  { label: "fcc_take_me_off", re: /\b(?:take|get|pull)\s+me\s+off\s+(?:this|your|the)\s+(?:list|texts?|messages?|alerts?|system)\b/i },
+  { label: "fcc_take_me_off", re: /\b(?:take|get|pull)\s+me\s+off\s+(?:this|your|the)\s+(?:mailing\s+)?(?:list|texts?|messages?|alerts?|system)\b/i },
   { label: "fcc_remove_me", re: /\bremove\s+(?:me|my\s+number)\s+from\s+(?:this|your|the)?\s*(?:list|texts?|messages?|alerts?|system|all)\b/i },
   { label: "fcc_revoke_consent", re: /\b(?:i\s+)?(?:revoke|withdraw|rescind)\s+(?:my\s+)?(?:sms|text|messaging|communication|all)?\s*consent\b/i },
   { label: "fcc_do_not_contact", re: /\b(?:please\s+)?(?:do\s+not|don't|dont|never)\s+(?:contact|text|message|reach\s+out\s+to)\s+me(?:\s+(?:again|anymore|ever))?\b/i },
@@ -110,7 +110,7 @@ const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
  * ("don't text me after 10 pm") are excluded via `refusalStopsLine`.
  */
 export function detectFccRevocation(text: string): FccRevocationMatch {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replace(/[\u2018\u2019\u02bc]/g, "'");
   if (!trimmed) return { revoked: false, kind: "none", reason: "empty" };
   const kw = detectKeyword(trimmed);
   if (kw === "stop" || kw === "stop_all") {
