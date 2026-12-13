@@ -325,6 +325,38 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
       expect(cmd.terms.skills.map(s => s.id)).toEqual(expect.arrayContaining(["python", "sql"]));
     }
   });
+
+  test("natural Peon search does not read an area name inside a longer word", () => {
+    // "Queensland" contains "queens" and "the loophole" contains "the loop";
+    // neither states a commute area, so no area (and no hybrid/onsite mode
+    // derived from one) may be drafted from them.
+    for (const phrase of [
+      "I'm looking for a senior software engineer job in Queensland",
+      "I'm looking for a senior software engineer job, keep me in the loophole",
+    ]) {
+      expect(peonSearchCommand(phrase), phrase).toMatchObject({
+        kind: "draft",
+        terms: { role: "software_engineer", modes: ["remote"], areas: [] },
+      });
+    }
+    expect(peonGigSearchCommand("I need a paid gig in Queensland")).toMatchObject({
+      kind: "draft",
+      terms: { modes: ["remote"], areas: [] },
+    });
+    // Whole-word area mentions still draft exactly as before.
+    expect(peonSearchCommand("I'm looking for a hybrid senior software engineer job in Queens")).toMatchObject({
+      kind: "draft",
+      terms: { modes: ["hybrid"], areas: ["queens"] },
+    });
+    expect(peonSearchCommand("I'm looking for a hybrid senior software engineer job in the Loop")).toMatchObject({
+      kind: "draft",
+      terms: { modes: ["hybrid"], areas: ["the_loop"] },
+    });
+    expect(peonGigSearchCommand("I need a paid gig in Queens")).toMatchObject({
+      kind: "draft",
+      terms: { areas: ["queens"] },
+    });
+  });
 });
 
 describe("Production viral invitesWork, growth-reply vouch handoff, and adult-only +1 Bring a Friend", () => {
