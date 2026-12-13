@@ -22,6 +22,9 @@ const decompressZstd = promisify(zstdDecompress);
 
 const SENSITIVE_KEYS = new Set([
   "authorization",
+  "bearer",
+  "credential",
+  "credentials",
   "cookie",
   "password",
   "secret",
