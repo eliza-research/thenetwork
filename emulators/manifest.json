@@ -804,7 +804,7 @@
         "packages/mock-services/src/services/jobs-wire.ts"
       ],
       "status": "verified",
-      "contractHash": "35fff3f45fea6d3173cdedef554e790dd9103896597c04d7bd94362047e82a12",
+      "contractHash": "9c75aab6c7c4eb0c0b2bf1d40ca85cb99aac24df6bba14c8606d31fea89bdfb8",
       "verifiedAt": "2026-12-12T06:50:21.256Z",
       "verifiedEndpoints": [
         "GET /jobs/hn/api/v1/search"
