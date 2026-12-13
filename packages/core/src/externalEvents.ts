@@ -682,9 +682,10 @@ export async function verifyLumaProviderWebhookSignature(
 }
 
 function mapLumaApprovalStatus(raw: unknown): ExternalRsvpStatus {
-  if (raw === "approved") return "approved";
-  if (raw === "waitlist") return "waitlist";
-  if (raw === "declined" || raw === "rejected") return "declined";
+  const status = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (status === "approved") return "approved";
+  if (status === "waitlist" || status === "waitlisted") return "waitlist";
+  if (status === "declined" || status === "rejected" || status === "cancelled" || status === "canceled") return "declined";
   return "pending_approval";
 }
 
