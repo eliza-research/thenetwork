@@ -726,7 +726,7 @@ export interface ItemOptions {
 }
 
 /** The opportunity key: the same participant set is the same opportunity across engine runs. */
-export const opportunityKey = (participants: readonly MemberId[]) => [...participants].sort().join("|");
+export const opportunityKey = (participants: readonly MemberId[]) => JSON.stringify([...new Set(participants)].sort());
 
 function itemFor(p: EngineProposal, member: MemberId, stage: "first" | "partner", o: ItemOptions): AttentionItem {
   const cfg = o.cfg ?? DEFAULT_ATTENTION;
