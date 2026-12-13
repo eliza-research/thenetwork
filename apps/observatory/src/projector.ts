@@ -5,7 +5,7 @@ import { consoleBookingReceiptCurrent } from "../../../packages/core/src/generat
 import { confirmationWindowHours } from "../../../packages/core/src/generated/meetingSettlement.ts";
 import { currentConsentViewChanges } from "../../../packages/core/src/generated/observatoryMemberConsent.ts";
 import { closedProbeUpdate, observatoryMeetingHeld, replacementRosterMode } from "../../../packages/core/src/generated/observatoryRoster.ts";
-import { inferDomain, type AppId, type DomainId } from "./apps.ts";
+import { APP_IDS, APPS, inferDomain, type AppId, type DomainId } from "./apps.ts";
 import { requestLabel } from "./events.ts";
 import { emptyCounters, type Store } from "./store.ts";
 import type { MemberStatus, ObsOpportunity, OppSource, OppState, ParticipantStatus, ReviewInfo, ReviewReason, TimeChoice } from "./types.ts";
@@ -25,6 +25,11 @@ export function countsAsAcceptance(status: ParticipantStatus | undefined): boole
 
 /** The statuses that hold a counted yes which a flake notice can take back. */
 const YES_BEFORE_FLAKE: ReadonlySet<ParticipantStatus> = new Set<ParticipantStatus>(["accepted", "confirmed"]);
+/** Every wording declineUnderMinAge can send: the ntwrk English line, each app's brand line, and its Spanish line. */
+const UNDER_MIN_AGE_DECLINES: ReadonlySet<string> = new Set([
+  UNDER_MIN_AGE_DECLINE,
+  ...APP_IDS.flatMap(id => [APPS[id].brand.underAge, APPS[id].brand.underAgeEs].filter((text): text is string => !!text)),
+]);
 const JUDGE_VERDICT_SET: ReadonlySet<unknown> = new Set(JUDGE_VERDICTS);
 
 export interface ProjectorOptions {
@@ -132,7 +137,7 @@ export class Projector {
         if (msg.direction === "inbound") { c.inbound++; if (k) k.msgsIn++; return; }
         c.outbound++;
         if (k) k.msgsOut++;
-        if (msg.body === UNDER_MIN_AGE_DECLINE) this.declineTo = msg.memberId;
+        if (UNDER_MIN_AGE_DECLINES.has(msg.body)) this.declineTo = msg.memberId;
         if (msg.meta?.proactive && msg.status === "delivered") { c.proactive++; if (k) k.proactive++; }
         this.timesAndBooking(msg, r);
         const pid = msg.meta?.proposalId;
