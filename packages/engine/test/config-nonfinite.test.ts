@@ -47,4 +47,15 @@ describe("resolvePlans non-finite guards", () => {
     expect(resolvePlans({}).size).toEqual({ min: 3, max: 6, target: 6, partner: 2 });
     expect(resolvePlans({ quorum: { group: 3 } }).quorum.group).toBe(3);
   });
+  test("rejects a non-finite or fractional plans size target", () => {
+    expect(() => resolvePlans({ size: { target: NaN } })).toThrow(/plans\.size\.target/);
+    expect(() => resolvePlans({ size: { target: 4.5 } })).toThrow(/plans\.size\.target/);
+    expect(() => resolvePlans({ size: { target: 2 } })).toThrow(/plans\.size\.target/);
+    expect(() => resolvePlans({ size: { target: 7 } })).toThrow(/plans\.size\.target/);
+  });
+
+  test("accepts a plans size target inside the group size", () => {
+    expect(resolvePlans({ size: { target: 4 } }).size.target).toBe(4);
+    expect(resolvePlans().size.target).toBe(6);
+  });
 });
