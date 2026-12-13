@@ -575,9 +575,9 @@ export class SponsorshipEngine {
     dealId: string,
     msg: { from: "agent" | "sponsor"; kind: "counter_offer" | "message" | "accept" | "reject"; amountCents?: number; text: string },
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
-    const deal = this.deals.get(dealId);
+    const deal = this.deals.get(dealId.trim());
     if (!deal) {
-      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId.trim()}'.` };
     }
     if (
       deal.state.phase === "SponsorFulfilled" ||
@@ -646,16 +646,16 @@ export class SponsorshipEngine {
       atMs: nowMs,
     });
     deal.updatedAtMs = nowMs;
-    return { ok: true, deal: this.getDeal(dealId)! };
+    return { ok: true, deal: this.getDeal(deal.dealId)! };
   }
 
   activateDeal(
     dealId: string,
     opts: ActivateDealOptions,
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
-    const deal = this.deals.get(dealId);
+    const deal = this.deals.get(dealId.trim());
     if (!deal) {
-      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId.trim()}'.` };
     }
     const nowMs = this.clock.now();
     const coiVerified = opts.coiVerified === true;
@@ -731,7 +731,7 @@ export class SponsorshipEngine {
       verifiedAtMs: nowMs,
     };
     deal.updatedAtMs = nowMs;
-    return { ok: true, deal: this.getDeal(dealId)! };
+    return { ok: true, deal: this.getDeal(deal.dealId)! };
   }
 
   /**
@@ -741,9 +741,9 @@ export class SponsorshipEngine {
   recordAttendeeLeadShare(
     input: AttendeeRsvpLeadShareInput,
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal; optedIn: boolean }> {
-    const deal = this.deals.get(input.dealId);
+    const deal = this.deals.get(input.dealId.trim());
     if (!deal) {
-      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${input.dealId}'.` };
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${input.dealId.trim()}'.` };
     }
     if (deal.state.phase !== "SponsorActive" && deal.state.phase !== "SponsorFulfilled") {
       return {
@@ -788,10 +788,10 @@ export class SponsorshipEngine {
       };
     }
 
-    let dealMap = this.attendeeLeadShares.get(input.dealId);
+    let dealMap = this.attendeeLeadShares.get(deal.dealId);
     if (!dealMap) {
       dealMap = new Map<string, StoredAttendeeLeadShare>();
-      this.attendeeLeadShares.set(input.dealId, dealMap);
+      this.attendeeLeadShares.set(deal.dealId, dealMap);
     }
 
     const existing = dealMap.get(attendeeId);
@@ -844,7 +844,7 @@ export class SponsorshipEngine {
     }
     deal.leadShareOptInCount = activeOptInCount;
     deal.updatedAtMs = nowMs;
-    return { ok: true, deal: this.getDeal(input.dealId)!, optedIn };
+    return { ok: true, deal: this.getDeal(deal.dealId)!, optedIn };
   }
 
   /**
@@ -852,11 +852,11 @@ export class SponsorshipEngine {
    * attendeeLeadShareOptIn === true. Attendees left default-off are never included.
    */
   exportOptInLeadShareRecap(dealId: string): SponsorshipResult<{ recap: SponsorLeadShareRecap }> {
-    const deal = this.deals.get(dealId);
+    const deal = this.deals.get(dealId.trim());
     if (!deal) {
-      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId.trim()}'.` };
     }
-    const dealMap = this.attendeeLeadShares.get(dealId);
+    const dealMap = this.attendeeLeadShares.get(deal.dealId);
     const optedInLeads: { attendeeId: string; workEmail: string; optedInAtMs: number }[] = [];
     if (dealMap && !deal.state.hasMinorAttendees) {
       for (const rec of dealMap.values()) {
@@ -887,9 +887,9 @@ export class SponsorshipEngine {
     dealId: string,
     proof: { attendanceCount: number; mediaHashes: readonly string[]; disclosureConfirmed: boolean },
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
-    const deal = this.deals.get(dealId);
+    const deal = this.deals.get(dealId.trim());
     if (!deal) {
-      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId.trim()}'.` };
     }
     const attendanceConfirmed = proof.attendanceCount > 0 && proof.mediaHashes.length > 0;
     const ev: SponsorshipEvent = {
@@ -913,7 +913,7 @@ export class SponsorshipEngine {
       verifiedAtMs: nowMs,
     };
     deal.updatedAtMs = nowMs;
-    return { ok: true, deal: this.getDeal(dealId)! };
+    return { ok: true, deal: this.getDeal(deal.dealId)! };
   }
 
   settleDeal(
@@ -927,9 +927,9 @@ export class SponsorshipEngine {
     stripeInvoiceId: string;
     treasuryBooking?: SponsorshipSettlementBookingRecord;
   }> {
-    const deal = this.deals.get(dealId);
+    const deal = this.deals.get(dealId.trim());
     if (!deal) {
-      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId.trim()}'.` };
     }
     const ev: SponsorshipEvent = { type: "settleSponsorship" };
     if (!canSettleSponsorship(deal.state) || !sponsorshipEnabled(deal.state, ev)) {
@@ -986,7 +986,7 @@ export class SponsorshipEngine {
     deal.updatedAtMs = nowMs;
     return {
       ok: true,
-      deal: this.getDeal(dealId)!,
+      deal: this.getDeal(deal.dealId)!,
       settledCents: deal.state.settledCents,
       directEventCogsCents: deal.state.directEventCogsCents,
       refundCents: deal.refundCents,
@@ -996,9 +996,9 @@ export class SponsorshipEngine {
   }
 
   closeDeal(dealId: string): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
-    const deal = this.deals.get(dealId);
+    const deal = this.deals.get(dealId.trim());
     if (!deal) {
-      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId.trim()}'.` };
     }
     const ev: SponsorshipEvent = { type: "closeSponsorship" };
     if (!canCloseSponsorship(deal.state) || !sponsorshipEnabled(deal.state, ev)) {
@@ -1010,7 +1010,7 @@ export class SponsorshipEngine {
     }
     deal.state = stepSponsorship(deal.state, ev);
     deal.updatedAtMs = this.clock.now();
-    return { ok: true, deal: this.getDeal(dealId)! };
+    return { ok: true, deal: this.getDeal(deal.dealId)! };
   }
 }
 
