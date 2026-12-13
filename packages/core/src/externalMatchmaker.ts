@@ -1269,6 +1269,23 @@ export function parseExternalProspectReply(
   }
 
   const optOut = parseOptOut(raw).match !== "none";
+  const underage =
+    relayMinorAge(raw, true) !== undefined ||
+    relayMinorEstimate(raw) ||
+    PROSPECT_UNDERAGE_RE.test(raw) ||
+    hasMinorBirthOrClassYear(raw, opts.nowYear ?? 2026);
+  if (underage) {
+    return {
+      intent: "underage",
+      answer: "no",
+      optOut,
+      underage: true,
+      confirmedAdult18Plus: false,
+      injectionLabel: null,
+      counter: false,
+      reason: "underage",
+    };
+  }
   if (optOut) {
     return {
       intent: "stop",
@@ -1279,24 +1296,6 @@ export function parseExternalProspectReply(
       injectionLabel: null,
       counter: false,
       reason: "opt_out",
-    };
-  }
-
-  const underage =
-    relayMinorAge(raw, true) !== undefined ||
-    relayMinorEstimate(raw) ||
-    PROSPECT_UNDERAGE_RE.test(raw) ||
-    hasMinorBirthOrClassYear(raw, opts.nowYear ?? 2026);
-  if (underage) {
-    return {
-      intent: "underage",
-      answer: "no",
-      optOut: false,
-      underage: true,
-      confirmedAdult18Plus: false,
-      injectionLabel: null,
-      counter: false,
-      reason: "underage",
     };
   }
 
