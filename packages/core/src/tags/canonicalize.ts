@@ -172,6 +172,8 @@ const CURATED_ALIASES: readonly [string, AliasTarget][] = [
   ["stand up comedy", { tagId: "art_type:standup_comedy" }],
   ["hip hop", { tagId: "music_type:hip_hop_rnb" }],
   ["rnb", { tagId: "music_type:hip_hop_rnb" }],
+  ["r b", { tagId: "music_type:hip_hop_rnb" }],
+  ["r and b", { tagId: "music_type:hip_hop_rnb" }],
   ["analog photography", { tagId: "art_type:film_photography" }],
   ["35mm photography", { tagId: "art_type:film_photography" }],
   ["pottery class", { tagId: "class_type:ceramics_class" }],
