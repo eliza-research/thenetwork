@@ -311,11 +311,16 @@ export class ModelFlywheelEngine {
   }
 
   listRecords(): readonly CleanRoomTrajectoryRecord[] {
-    return this.records;
+    // The live array let a caller push a fabricated record or flip a record's
+    // domainKind/keyId, changing what the DP export later treats as eligible.
+    return this.records.map((r) => ({ ...r }));
   }
 
   listExports(): readonly DpSyntheticExport[] {
-    return this.exports;
+    return this.exports.map((e) => ({
+      ...e,
+      aggregates: { ...e.aggregates, noisyByApp: { ...e.aggregates.noisyByApp } },
+    }));
   }
 
   listManifests(): CaAb2013DatasetManifest[] {
@@ -587,7 +592,7 @@ export class ModelFlywheelEngine {
       ingestedAtMs: this.clock.now(),
     };
     this.records.push(record);
-    return { ok: true, state: this.getState(), record };
+    return { ok: true, state: this.getState(), record: { ...record } };
   }
 
   /** Attempt to decrypt a clean-room trajectory record via `TrajectoryKeyRing`; returns undefined once shredded. */
@@ -823,7 +828,14 @@ export class ModelFlywheelEngine {
       createdAtMs: this.clock.now(),
     };
     this.exports.push(exportRecord);
-    return { ok: true, state: this.getState(), exportRecord };
+    return {
+      ok: true,
+      state: this.getState(),
+      exportRecord: {
+        ...exportRecord,
+        aggregates: { ...exportRecord.aggregates, noisyByApp: { ...exportRecord.aggregates.noisyByApp } },
+      },
+    };
   }
 
   /**
