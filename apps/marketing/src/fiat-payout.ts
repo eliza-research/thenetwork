@@ -238,40 +238,54 @@ export function createLiveFiatPayoutTransport(
       }
 
       if (!stripeKey) return { kind: "unknown" };
-      let res: Response;
-      try {
-        res = await fetchFn(
-          `${stripeBase}/v1/transfers?transfer_group=${encodeURIComponent(claim.taskId)}&limit=100`,
-          {
-            method: "GET",
-            headers: { authorization: `Bearer ${stripeKey}` },
-            redirect: "error",
-            signal: AbortSignal.timeout(timeoutMs),
-          },
-        );
-      } catch {
-        return { kind: "unknown" };
-      }
-      if (!res.ok) return { kind: "unknown" };
-      const body = (await res.json().catch(() => ({}))) as {
-        data?: Array<{
-          id?: string;
-          destination?: string;
-          amount?: number;
-          currency?: string;
-          metadata?: Record<string, string>;
-        }>;
+      // Every claim for a task shares transfer_group = taskId, so the matching
+      // transfer can sit past the first page once a task has >100 transfers.
+      // Page with starting_after until the group is exhausted; a malformed or
+      // non-advancing page stays unknown instead of looping or guessing.
+      type StripeTransferRow = {
+        id?: string;
+        destination?: string;
+        amount?: number;
+        currency?: string;
+        metadata?: Record<string, string>;
       };
-      const match = Array.isArray(body.data)
-        ? body.data.find(
-            (t) =>
-              typeof t.id === "string" &&
-              t.id.trim().length > 0 &&
-              t.metadata?.correlation === claim.correlation &&
-              t.destination === claim.destinationRef &&
-              t.amount === claim.amountCents,
-          )
-        : undefined;
+      let match: StripeTransferRow | undefined;
+      let startingAfter: string | undefined;
+      for (let page = 0; page < 100 && !match; page += 1) {
+        let res: Response;
+        try {
+          res = await fetchFn(
+            `${stripeBase}/v1/transfers?transfer_group=${encodeURIComponent(claim.taskId)}&limit=100` +
+              (startingAfter ? `&starting_after=${encodeURIComponent(startingAfter)}` : ""),
+            {
+              method: "GET",
+              headers: { authorization: `Bearer ${stripeKey}` },
+              redirect: "error",
+              signal: AbortSignal.timeout(timeoutMs),
+            },
+          );
+        } catch {
+          return { kind: "unknown" };
+        }
+        if (!res.ok) return { kind: "unknown" };
+        const body = (await res.json().catch(() => ({}))) as {
+          data?: StripeTransferRow[];
+          has_more?: boolean;
+        };
+        if (!Array.isArray(body.data)) return { kind: "unknown" };
+        match = body.data.find(
+          (t) =>
+            typeof t.id === "string" &&
+            t.id.trim().length > 0 &&
+            t.metadata?.correlation === claim.correlation &&
+            t.destination === claim.destinationRef &&
+            t.amount === claim.amountCents,
+        );
+        if (match || body.has_more !== true) break;
+        const cursor = body.data[body.data.length - 1]?.id?.trim() ?? "";
+        if (!cursor || cursor === startingAfter || page === 99) return { kind: "unknown" };
+        startingAfter = cursor;
+      }
       if (!match?.id) return { kind: "unknown" };
       const ref = match.id.trim();
       rememberSettled(claim.correlation, ref);
