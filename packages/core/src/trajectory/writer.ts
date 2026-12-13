@@ -135,7 +135,7 @@ export class BufferedTrajectoryWriter {
   private readonly onError?: (err: Error) => void;
 
   private pending: TrajectorySpan[] = [];
-  private pendingBytes = 0;
+  private pendingBytes = 0; private flushFailures = 0; private nextFlushAt = 0;
   private readonly hotRing: { span: TrajectorySpan; personId?: string }[] = [];
   private readonly shreddedPeople = new Set<string>();
   private readonly minorPeople = new Set<string>();
@@ -283,16 +283,16 @@ export class BufferedTrajectoryWriter {
     if (this.pending.length === 0) {
       return { chunksWritten: 0, spansWritten: 0, objectKeys: [] };
     }
-    const batch = this.pending;
+    if (Date.now() < this.nextFlushAt) return { chunksWritten: 0, spansWritten: 0, objectKeys: [] }; const batch = this.pending;
     this.pending = [];
     this.pendingBytes = 0;
 
     const run = this.writeBatch(batch);
     this.activeFlush = run;
     try {
-      return await run;
+      const result = await run; this.flushFailures = 0; this.nextFlushAt = 0; return result;
     } catch (error) {
-      this.pending = [...batch, ...this.pending];
+      this.flushFailures += 1; this.nextFlushAt = Date.now() + Math.min(60_000, 1000 * 2 ** this.flushFailures); const seen = new Set(this.pending.map((s) => s.spanId)); this.pending = this.flushFailures >= 5 ? this.pending : [...batch.filter((s) => !seen.has(s.spanId)), ...this.pending];
       this.pendingBytes += batch.reduce((sum, span) => sum + 256 + (span.payload ? JSON.stringify(span.payload).length : 0), 0);
       throw error;
     } finally {
