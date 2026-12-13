@@ -1,5 +1,11 @@
 import type { TwilioVerificationRecord, TwilioVerifyState } from "../state.ts";
 
+export const SIM_TWILIO_VERIFY = {
+  accountSid: "ACSIM0000000000000000000000000001",
+  authToken: "sim-twilio-auth-token",
+  serviceSid: "VASIM0000000000000000000000000001",
+} as const;
+
 interface VerifyRequest {
   state: TwilioVerifyState;
   accountSid: string;
@@ -71,7 +77,9 @@ export function twilioPreflight(
     if (target.account !== accountSid) return failure(404, 20404, "Account not found");
     return { status: 200, body: { sid: accountSid, status: "active" } };
   }
-  if (target.service !== serviceSid) return failure(404, 20404, "Service not found");
+  if (!serviceSid || !/^VA[A-Za-z0-9_-]+$/.test(serviceSid) || target.service !== serviceSid) {
+    return failure(404, 20404, "Service not found");
+  }
   return { status: 200, body: { sid: serviceSid, account_sid: accountSid } };
 }
 

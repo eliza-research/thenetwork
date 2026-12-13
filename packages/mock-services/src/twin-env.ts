@@ -10,6 +10,7 @@ import {
   DEFAULT_CLOUD_SERVICE_SECRET,
   DEFAULT_CLOUD_STAGING_TOKEN,
 } from "./services/cloud-auth.ts";
+import { SIM_TWILIO_VERIFY } from "./services/twilio-verify.ts";
 
 export interface BuildMockServicesEnvOptions {
   cfAccessTeam?: string;
@@ -152,9 +153,9 @@ export function buildMockServicesEnv(
     BLOOIO_PHONE_NUMBER: "+14155550100",
 
     TWILIO_VERIFY_BASE_URL: `${base}/twilio/verify`,
-    TWILIO_ACCOUNT_SID: "ACSIM0000000000000000000000000001",
-    TWILIO_AUTH_TOKEN: "sim-twilio-auth-token",
-    TWILIO_VERIFY_SERVICE_SID: "VASIM0000000000000000000000000001",
+    TWILIO_ACCOUNT_SID: SIM_TWILIO_VERIFY.accountSid,
+    TWILIO_AUTH_TOKEN: SIM_TWILIO_VERIFY.authToken,
+    TWILIO_VERIFY_SERVICE_SID: SIM_TWILIO_VERIFY.serviceSid,
     TWILIO_FROM_NUMBER: "+14155550100",
 
     // Eliza Cloud (SSO, Delivery, Calendar Free/Busy, Profile Review)
