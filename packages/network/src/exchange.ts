@@ -411,7 +411,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     }
   }
 
-  const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post|draft)[.!]?$/i.exec(command);
+  const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?([\p{L}\p{N}][\p{L}\p{N} '&/-]{1,40}?)\s+(?:listing|post|draft)[.!]?$/iu.exec(command);
   if (naturalLifecycle) {
     const query = naturalLifecycle[2]!.trim();
     if (query.length >= 2) {
