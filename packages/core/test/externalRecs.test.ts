@@ -8,6 +8,7 @@ import {
   externalAttributionLabel,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
+  rankExternalRecs,
   screenExternalRecommendation,
   validateExternalUrl,
   type RawExternalCandidate,
@@ -307,6 +308,29 @@ describe("5-stage deterministic external recommendation safety screener", () => 
     expect(externalRecAllowedInApp("peon", "ExtDatingSingles")).toBe(false);
     expect(externalRecAllowedInApp("peon", "ExtJobOrGig")).toBe(true);
   });
+
+  test("rankExternalRecs withholds a listed 30+ event from a 24-year-old and keeps it for a 31-year-old", () => {
+    const screened = screenExternalRecommendation({
+      ...baseCandidate,
+      id: "rec_singles_30_plus",
+      provider: "eventbrite",
+      kind: "ExtDatingSingles",
+      domain: "dating",
+      title: "Singles Social 30+",
+      summary: "A singles social for guests aged 30 and older.",
+      url: "https://www.eventbrite.com/e/singles-social-30-plus-123456789",
+      venue: "Central Park Conservatory Garden",
+      startsAt: clock.now() + 86_400_000,
+      tags: ["interest:outdoors"],
+      vettedAllAges: false,
+    }, "nyc", clock);
+    expect(screened.ok).toBe(true);
+    if (!screened.ok) return;
+    expect(screened.rec.audienceCeiling).toBe("AudienceAdult21");
+    const ctx = { city: "nyc" as const, domain: "dating" as const, allowNoStartTimeEvents: true };
+    expect(rankExternalRecs([screened.rec], { ...ctx, age: 24 }, clock.now())).toEqual([]);
+    expect(rankExternalRecs([screened.rec], { ...ctx, age: 31 }, clock.now()).map(r => r.rec.id)).toEqual(["rec_singles_30_plus"]);
+  });
 });
 
 describe("Wave 1-B supporting core extensions", () => {
@@ -339,5 +363,10 @@ describe("Wave 1-B supporting core extensions", () => {
     expect(validateExternalUrl("https://www.facebook.com/marketplace/%2Fadmin")).toBeNull();
     expect(validateExternalUrl("https://www.meetup.com/find?q=%E0%A4%A")).toBeNull();
     expect(validateExternalUrl("https://www.meetup.com/find?q=climbing")).toBe("https://www.meetup.com/find?q=climbing");
+  });
+
+  test("validateExternalUrl blocks non-default ports on allowlisted hosts", () => {
+    expect(validateExternalUrl("https://www.meetup.com:8443/find?q=climbing")).toBeNull();
+    expect(validateExternalUrl("https://www.meetup.com:443/find?q=climbing")).toBe("https://www.meetup.com/find?q=climbing");
   });
 });
