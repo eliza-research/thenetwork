@@ -5,13 +5,13 @@ const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, 
 const onlySql = [{ skill: "sql", level: 2 }];
 
 test("a trailing position-type clause is not a must-have skill", () => {
-  for (const tail of ["full-time position", "part-time position", "contract position", "temporary position", "permanent position", "seasonal position"]) {
+  for (const tail of ["full-time position", "part-time position", "contract position", "temporary position", "permanent position", "seasonal position", "full-time", "part-time", "full time", "full-time role", "contract", "temporary", "permanent"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
 
 test("a trailing hiring-arrangement clause is not a must-have skill", () => {
-  for (const tail of ["contract to hire", "contract-to-hire", "temp to perm", "direct hire", "w2 only", "1099 contract", "c2c", "corp to corp"]) {
+  for (const tail of ["contract to hire", "contract-to-hire", "temp to perm", "direct hire", "w2 only", "1099 contract", "c2c", "corp to corp", "w2", "1099"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
