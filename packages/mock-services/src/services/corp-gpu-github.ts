@@ -262,9 +262,10 @@ export async function handleCorpGpuGithubRequest(
   // =========================================================================
   const sub = path.slice("/mock/corp/github".length) || "/";
 
+  const repoOf = (m: RegExpExecArray) => `${decodeURIComponent(m[1]!).trim().toLowerCase()}/${decodeURIComponent(m[2]!).trim().toLowerCase()}`;
   const pullsListMatch = /^\/repos\/([^/]+)\/([^/]+)\/pulls$/.exec(sub);
   if (pullsListMatch && method === "GET") {
-    const repo = `${decodeURIComponent(pullsListMatch[1]!)}/${decodeURIComponent(pullsListMatch[2]!)}`;
+    const repo = repoOf(pullsListMatch);
     const prs = [...st.pullRequests.values()].filter((p) => p.repo === repo);
     const page = paginateCorpList(prs, url);
     return {
@@ -280,7 +281,7 @@ export async function handleCorpGpuGithubRequest(
   }
 
   if (pullsListMatch && method === "POST") {
-    const repo = `${decodeURIComponent(pullsListMatch[1]!)}/${decodeURIComponent(pullsListMatch[2]!)}`;
+    const repo = repoOf(pullsListMatch);
     const body = await parseJsonBody(req);
     const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
     if (idem.hit) return idem.hit;
@@ -289,7 +290,7 @@ export async function handleCorpGpuGithubRequest(
     st.nextPrNumberByRepo.set(repo, nextNum);
 
     const changedPaths = Array.isArray(body.changedPaths)
-      ? body.changedPaths.map(String).map((p) => p.trim()).filter(Boolean)
+      ? [...new Set(body.changedPaths.filter((p): p is string => typeof p === "string").map((p) => p.trim()).filter(Boolean))]
       : ["packages/corporation/src/feature.ts"];
     const protectedPaths = findTier2ProtectedPaths(changedPaths);
     const id = ctx.registry.nextId(ctx.state, "gh_pr");
@@ -299,9 +300,9 @@ export async function handleCorpGpuGithubRequest(
       id,
       number: nextNum,
       repo,
-      title: strField(body, "title", `Autonomous PR #${nextNum}`).trim(),
+      title: strField(body, "title").trim() || `Autonomous PR #${nextNum}`,
       headSha,
-      baseBranch: strField(body, "base", "develop").trim(),
+      baseBranch: strField(body, "base").trim() || "develop",
       changedPaths,
       protectedPaths,
       state: "open",
@@ -329,8 +330,8 @@ export async function handleCorpGpuGithubRequest(
 
   const pullGetMatch = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(sub);
   if (pullGetMatch && method === "GET") {
-    const repo = `${decodeURIComponent(pullGetMatch[1]!)}/${decodeURIComponent(pullGetMatch[2]!)}`;
-    const pr = st.pullRequests.get(`${repo}#${pullGetMatch[3]!}`);
+    const repo = repoOf(pullGetMatch);
+    const pr = st.pullRequests.get(`${repo}#${Number(pullGetMatch[3]!)}`);
     if (!pr) {
       return {
         service: "corp_gpu_github",
@@ -345,8 +346,8 @@ export async function handleCorpGpuGithubRequest(
 
   const reviewMatch = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/reviews$/.exec(sub);
   if (reviewMatch && method === "POST") {
-    const repo = `${decodeURIComponent(reviewMatch[1]!)}/${decodeURIComponent(reviewMatch[2]!)}`;
-    const pr = st.pullRequests.get(`${repo}#${reviewMatch[3]!}`);
+    const repo = repoOf(reviewMatch);
+    const pr = st.pullRequests.get(`${repo}#${Number(reviewMatch[3]!)}`);
     if (!pr) {
       return {
         service: "corp_gpu_github",
@@ -357,7 +358,12 @@ export async function handleCorpGpuGithubRequest(
     const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const reviewer = strField(body, "reviewer", "maintainer").trim();
+    if (pr.state === "merged") {
+      const errBody = { ok: false, code: "ALREADY_MERGED", error: `PR #${pr.number} is already merged.` };
+      idem.save(409, errBody);
+      return { service: "corp_gpu_github", response: jsonResponse(errBody, 409) };
+    }
+    const reviewer = strField(body, "reviewer").trim() || "maintainer";
     const rawEvent = strField(body, "event").trim().toUpperCase();
     const state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | null =
       rawEvent === "APPROVE" || rawEvent === "APPROVED"
@@ -396,8 +402,8 @@ export async function handleCorpGpuGithubRequest(
 
   const mergeMatch = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/merge$/.exec(sub);
   if (mergeMatch && (method === "PUT" || method === "POST")) {
-    const repo = `${decodeURIComponent(mergeMatch[1]!)}/${decodeURIComponent(mergeMatch[2]!)}`;
-    const pr = st.pullRequests.get(`${repo}#${mergeMatch[3]!}`);
+    const repo = repoOf(mergeMatch);
+    const pr = st.pullRequests.get(`${repo}#${Number(mergeMatch[3]!)}`);
     if (!pr) {
       return {
         service: "corp_gpu_github",
@@ -460,15 +466,19 @@ export async function handleCorpGpuGithubRequest(
   // ---- CheckRuns ----
   const checkCreateMatch = /^\/repos\/([^/]+)\/([^/]+)\/check-runs$/.exec(sub);
   if (checkCreateMatch && method === "POST") {
-    const repo = `${decodeURIComponent(checkCreateMatch[1]!)}/${decodeURIComponent(checkCreateMatch[2]!)}`;
+    const repo = repoOf(checkCreateMatch);
     const body = await parseJsonBody(req);
     const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
     if (idem.hit) return idem.hit;
 
     const id = ctx.registry.nextId(ctx.state, "gh_chk");
-    const statusRaw = strField(body, "status", "queued").trim().toLowerCase();
-    const status: CorpGithubCheckRunRecord["status"] =
-      statusRaw === "in_progress" || statusRaw === "completed" ? statusRaw : "queued";
+    const statusRaw = strField(body, "status", "queued").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (statusRaw !== "queued" && statusRaw !== "in_progress" && statusRaw !== "completed") {
+      const errBody = { ok: false, code: "INVALID_CHECK_STATUS", error: `Unknown check run status '${statusRaw}'.` };
+      idem.save(400, errBody);
+      return { service: "corp_gpu_github", response: jsonResponse(errBody, 400) };
+    }
+    const status: CorpGithubCheckRunRecord["status"] = statusRaw;
     const conclusionRaw = strField(body, "conclusion").trim().toLowerCase();
     const conclusion: CorpGithubCheckRunRecord["conclusion"] =
       conclusionRaw === "success" || conclusionRaw === "failure" || conclusionRaw === "neutral" || conclusionRaw === "cancelled"
@@ -504,20 +514,23 @@ export async function handleCorpGpuGithubRequest(
 
   const checkPatchMatch = /^\/repos\/([^/]+)\/([^/]+)\/check-runs\/([^/]+)$/.exec(sub);
   if (checkPatchMatch && (method === "PATCH" || method === "POST")) {
-    const id = decodeURIComponent(checkPatchMatch[3]!);
+    const id = decodeURIComponent(checkPatchMatch[3]!).trim();
     const run = st.checkRuns.get(id);
-    if (!run) {
+    if (!run || run.repo !== repoOf(checkPatchMatch)) {
       return {
         service: "corp_gpu_github",
         response: jsonResponse({ ok: false, code: "CHECK_RUN_NOT_FOUND", error: `Unknown check run ${id}` }, 404),
       };
     }
     const body = await parseJsonBody(req);
-    const statusRaw = strField(body, "status", "completed").trim().toLowerCase();
+    const statusRaw = strField(body, "status", "completed").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const conclusionRaw = strField(body, "conclusion").trim().toLowerCase();
+    if (run.status === "completed" && statusRaw !== "completed") {
+      return { service: "corp_gpu_github", response: jsonResponse({ ok: false, code: "CHECK_RUN_RESOLVED", error: "A completed check run cannot rewind." }, 409) };
+    }
     if (statusRaw === "queued" || statusRaw === "in_progress" || statusRaw === "completed") {
       run.status = statusRaw;
     }
-    const conclusionRaw = strField(body, "conclusion").trim().toLowerCase();
     if (conclusionRaw === "success" || conclusionRaw === "failure" || conclusionRaw === "neutral" || conclusionRaw === "cancelled") {
       run.conclusion = conclusionRaw;
     }
@@ -538,7 +551,7 @@ export async function handleCorpGpuGithubRequest(
   // ---- Canary Deployments ----
   const deployListMatch = /^\/repos\/([^/]+)\/([^/]+)\/deployments$/.exec(sub);
   if (deployListMatch && method === "GET") {
-    const repo = `${decodeURIComponent(deployListMatch[1]!)}/${decodeURIComponent(deployListMatch[2]!)}`;
+    const repo = repoOf(deployListMatch);
     const deps = [...st.deployments.values()].filter((d) => d.repo === repo);
     const page = paginateCorpList(deps, url);
     return {
@@ -554,7 +567,7 @@ export async function handleCorpGpuGithubRequest(
   }
 
   if (deployListMatch && method === "POST") {
-    const repo = `${decodeURIComponent(deployListMatch[1]!)}/${decodeURIComponent(deployListMatch[2]!)}`;
+    const repo = repoOf(deployListMatch);
     const body = await parseJsonBody(req);
     const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
     if (idem.hit) return idem.hit;
@@ -564,8 +577,8 @@ export async function handleCorpGpuGithubRequest(
     const deployment: CorpGithubDeploymentRecord = {
       id,
       repo,
-      ref: strField(body, "ref", "develop").trim(),
-      environment: strField(body, "environment", "production-canary").trim(),
+      ref: strField(body, "ref").trim() || "develop",
+      environment: strField(body, "environment").trim() || "production-canary",
       trafficPct,
       state: "pending",
       statuses: [],
@@ -590,9 +603,9 @@ export async function handleCorpGpuGithubRequest(
 
   const deployStatusMatch = /^\/repos\/([^/]+)\/([^/]+)\/deployments\/([^/]+)\/statuses$/.exec(sub);
   if (deployStatusMatch && method === "POST") {
-    const id = decodeURIComponent(deployStatusMatch[3]!);
+    const id = decodeURIComponent(deployStatusMatch[3]!).trim();
     const deployment = st.deployments.get(id);
-    if (!deployment) {
+    if (!deployment || deployment.repo !== repoOf(deployStatusMatch)) {
       return {
         service: "corp_gpu_github",
         response: jsonResponse({ ok: false, code: "DEPLOYMENT_NOT_FOUND", error: `Unknown deployment ${id}` }, 404),
@@ -602,11 +615,18 @@ export async function handleCorpGpuGithubRequest(
     const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const rawState = strField(body, "state", "in_progress").trim().toLowerCase();
-    const state: CorpGithubDeploymentRecord["state"] =
-      rawState === "pending" || rawState === "in_progress" || rawState === "success" || rawState === "failure" || rawState === "inactive"
-        ? rawState
-        : "in_progress";
+    const rawState = strField(body, "state", "in_progress").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (rawState !== "pending" && rawState !== "in_progress" && rawState !== "success" && rawState !== "failure" && rawState !== "inactive") {
+      const errBody = { ok: false, code: "INVALID_DEPLOYMENT_STATE", error: `Unknown deployment state '${rawState}'.` };
+      idem.save(400, errBody);
+      return { service: "corp_gpu_github", response: jsonResponse(errBody, 400) };
+    }
+    const state: CorpGithubDeploymentRecord["state"] = rawState;
+    if ((deployment.state === "success" || deployment.state === "failure") && state !== deployment.state) {
+      const errBody = { ok: false, code: "DEPLOYMENT_RESOLVED", error: "A resolved deployment cannot rewind." };
+      idem.save(409, errBody);
+      return { service: "corp_gpu_github", response: jsonResponse(errBody, 409) };
+    }
     const trafficPct = Math.max(0, Math.min(100, Math.round(numField(body, "trafficPct", state === "failure" ? 0 : deployment.trafficPct))));
     const description = strField(body, "description", `Canary ${state} at ${trafficPct}%`).trim();
 
