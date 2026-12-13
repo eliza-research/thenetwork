@@ -136,6 +136,19 @@ export const DEFAULT_RELAY_CLEF_WEIGHTS: RelayClefWeights = {
   },
   uncertain: { minConfidence: 0.6, floor: 0.3 },
 };
+  uncertain: { minConfidence: 0.6, floor: 0.3 },
+};
+for (const head of Object.values(DEFAULT_RELAY_CLEF_WEIGHTS.heads)) {
+  Object.freeze(head.w);
+  if (head.severe) {
+    Object.freeze(head.severe.features);
+    Object.freeze(head.severe);
+  }
+  Object.freeze(head);
+}
+Object.freeze(DEFAULT_RELAY_CLEF_WEIGHTS.heads);
+Object.freeze(DEFAULT_RELAY_CLEF_WEIGHTS.uncertain);
+Object.freeze(DEFAULT_RELAY_CLEF_WEIGHTS);
 
 /** The simple mode: each direct answer alone against a threshold (rating and minor read their one bank question). */
 export function directRelayClefWeights(hold: Partial<Record<RelayClefCategory, number>> = {}): RelayClefWeights {
