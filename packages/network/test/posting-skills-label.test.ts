@@ -16,3 +16,11 @@ test("a preferred or bonus skills label is the nice-to-have section", () => {
 test("a requirements label is unchanged", () => {
   expect(post("requirements: SQL, Python").must).toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
 });
+
+test("a hyphenated tech-stack label is the must-have section", () => {
+  expect(post("tech-stack: SQL, Python").must).toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
+});
+
+test("a reversed skills required label is the must-have section", () => {
+  expect(post("skills required: SQL, Python").must).toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
+});
