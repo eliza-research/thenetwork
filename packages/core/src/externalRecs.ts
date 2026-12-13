@@ -1069,7 +1069,7 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
   const adult = !minor && canBeMatched(input.age);
   const isDating = isDatingDomain(input.app) || input.lane?.toLowerCase() === "date";
   const isFriends = isFriendshipDomain(input.app) || input.lane?.toLowerCase() === "friend";
-  const isNtwrk = input.app === "ntwrk";
+  const isNtwrk = input.app.trim().toLowerCase() === "ntwrk";
   const isBusiness = isBusinessDomain(input.app);
   const appKind = isDating ? "slop" : isFriends ? "friends" : isBusiness ? "peon" : "ntwrk";
 
