@@ -66,11 +66,11 @@ export interface GigPostingDraft {
 }
 
 export const GIG_SCAM_PATTERNS: readonly RegExp[] = [
-  /\b(?:wire\s+transfer|western\s+union|moneygram|cashier'?s?\s+check|check\s+cashing|deposit\s+a?\s*check|send\s+money\s+first|upfront\s+(?:fee|deposit|payment)|buy\s+gift\s+cards?)\b/i,
+  /\b(?:wire\s+transfer|western\s+union|moneygram|cashier'?s?\s+check|check\s+cashing|deposit\s+a?\s*check|send\s+money\s+first|upfront\s+(?:fee|deposit|payment)|(?:buy|purchase)\s+gift\s+cards?)\b/i,
   /\b(?:reship(?:ping)?|parcel\s+mule|money\s+mule|receive\s+packages?\s+and\s+forward|crypto\s+wallet|usdt|tether|bitcoin\s+atm)\b/i,
   /\b(?:mlm|multi[- ]level\s+marketing|pyramid\s+scheme|be\s+your\s+own\s+boss\s+starter\s+kit|starter\s+pack\s+fee)\b/i,
   /\b(?:escort|adult\s+(?:massage|model|services?|companion)|sugar\s+(?:baby|daddy|mommy)|onlyfans\s+manager|erotic)\b/i,
-  /\b(?:whatsapp|telegram)\s+(?:me|only|for\s+details|to\s+apply)\b/i,
+  /\b(?:(?:whatsapp|telegram)\s+(?:me|only|for\s+details|to\s+apply)|(?:message|contact|text)\s+me\s+(?:on|via)\s+(?:whatsapp|telegram))\b/i,
   /\b(?:babysit(?:ting|ter)?|nanny|child\s*care|watch\s+my\s+(?:kid|kids|child|children|toddler|baby)|pick\s+up\s+my\s+(?:kid|kids|child|children))\b/i,
   /\b(?:firearms?|guns?|weapons?|explosives?|prescription\s+drugs?|controlled\s+substances?)\b/i,
 ];
