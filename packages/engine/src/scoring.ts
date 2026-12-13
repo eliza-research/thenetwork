@@ -380,7 +380,9 @@ export function computeComponents(w: World, c: Candidate, verdict?: JudgeVerdict
     fit = clamp((1 - jw) * fit + jw * verdict.fit);
     mb = clamp((1 - jw) * mb + jw * verdict.mutualValue);
     timingFit = clamp((1 - jw) * timingFit + jw * verdict.timing);
-    socialRisk = Math.max(socialRisk, verdict.redFlags, 0.5 * (1 - verdict.socialComfort));
+    const redFlags = Number.isFinite(verdict.redFlags) ? verdict.redFlags : 1;
+    const socialComfort = Number.isFinite(verdict.socialComfort) ? verdict.socialComfort : 0;
+    socialRisk = Math.max(socialRisk, redFlags, 0.5 * (1 - socialComfort));
     confidence = clamp(confidence * (0.7 + 0.3 * verdict.certainty));
   }
   return {
