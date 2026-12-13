@@ -329,7 +329,8 @@ async function dispatchTelemetry(
 }
 
 function resolveSafeRedirectTarget(slug: string, url: URL, env: Env): string | null {
-  const mapped = env.SHORTLINK_TARGETS?.[slug];
+  const targets = env.SHORTLINK_TARGETS;
+  const mapped = targets && Object.hasOwn(targets, slug) ? targets[slug] : undefined;
   if (mapped !== undefined) {
     if (SAFE_RELATIVE_PATH_RE.test(mapped) && !mapped.startsWith("//") && !mapped.includes("..")) {
       return mapped;
