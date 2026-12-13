@@ -687,10 +687,10 @@ const REC_SLOT_DAYS: Readonly<Record<string, readonly number[]>> = {
 };
 
 const REC_SLOT_PARTS: Readonly<Record<string, readonly number[]>> = {
-  am: [0], morning: [0],
-  pm: [1], afternoon: [1],
+  am: [0], morning: [0], mornings: [0],
+  pm: [1], afternoon: [1], afternoons: [1],
   day: [0, 1], daytime: [0, 1],
-  eve: [2], evening: [2], night: [2],
+  eve: [2], evening: [2], evenings: [2], night: [2], nights: [2],
   any: [0, 1, 2], all: [0, 1, 2],
 };
 
