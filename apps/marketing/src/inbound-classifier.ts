@@ -91,7 +91,7 @@ const HARD_STOP_PHRASE_RE =
   /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+(?:contact|email|message|text)|don'?t\s+(?:contact|email|message|text)|stop\s+(?:messaging|emailing|contacting|texting)|remove\s+me|take\s+me\s+off|opt[\s-]*out)\b/i;
 
 const SOFT_DECLINE_RE =
-  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact))\b/i;
+  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|(?:i(?:'ll| will| have to| gotta| got to)|have to)\s+pass(?:\s+on\s+(?:this|that|it))?|count\s+me\s+out)\b/i;
 const BARE_NO_RE =
   /^(?:no|nope|nah)(?:[\s,.!-]+not\s+(?:now|right\s+now|today|yet))?[\s.!]*$/i;
 const INTERROGATIVE_START_RE =
@@ -138,6 +138,7 @@ export function stripQuotedInboundText(rawText: string): string {
   cleaned = cleaned.replace(/Unsubscribe\s+instantly:\s*\S+(?:\s+or\s+reply\s+stop\.?)?/gi, "");
   cleaned = cleaned.replace(/Reply\s+STOP\s+at\s+any\s+time(?:\s+or\s+unsubscribe:\s*\S+)?\.?/gi, "");
   cleaned = cleaned.replace(/Reply\s+STOP\s+to\s+opt\s+out\.?/gi, "");
+  cleaned = cleaned.replace(/(?:^|\n)\s*(?:Sent from my [^\n]{1,40}|Sent from (?:Yahoo Mail|Gmail|Outlook|Proton Mail)[^\n]*)(?=\n|$)/gi, "");
   return cleaned.replace(/\s+/g, " ").trim();
 }
 
