@@ -144,6 +144,8 @@ export function slopPairRules(o: SlopPackOptions): PairRule[] {
 export const SLOP_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
   { id: "one_to_one", check: (_w, c) => (c.participants.length !== 2 || c.category !== SLOP_LANE || c.via ? "not_one_to_one" : null) },
 ];
+for (const rule of SLOP_CANDIDATE_PRE_RULES) Object.freeze(rule);
+Object.freeze(SLOP_CANDIDATE_PRE_RULES);
 export const DATING_LANE = SLOP_LANE;
 export const DATING_MATCH_LANE = SLOP_MATCH_LANE;
 export const datingHardPairCurrent = slopHardPairCurrent;
