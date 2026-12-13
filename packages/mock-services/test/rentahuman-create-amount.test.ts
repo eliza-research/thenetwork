@@ -8,8 +8,8 @@ let close: (() => Promise<void>) | undefined;
 
 beforeAll(async () => {
   const started = await startMockServices({ port: 0 });
-  baseUrl = started.baseUrl;
-  close = started.close;
+  baseUrl = started.url;
+  close = () => started.stop(true);
 });
 
 afterAll(async () => {
