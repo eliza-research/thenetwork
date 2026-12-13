@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startMockServices, type MockServices } from "../src/index.ts";
+import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-let mock: MockServices;
+let mock: MockServicesServer;
 beforeAll(async () => {
   mock = await startMockServices({ port: 0 });
 });
 afterAll(async () => {
-  await mock.close();
+  await mock.stop();
 });
 
 async function call(path: string, init?: RequestInit) {
