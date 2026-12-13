@@ -366,7 +366,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     return { kind: "command", command: { kind: "list_mine" } };
   }
 
-  const lifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?(?:(?:listing|draft)\s+)?(EX-[A-Pa-p]{12})[.!]?$/i.exec(command);
+  const lifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?(?:(?:listing|draft)\s+)?(EX-[A-Pa-p]{12})[.!?]?$/i.exec(command);
   const normalizeAction = (verb: string): ExchangeLifecycleAction => {
     const v = verb.toLowerCase().replace(/\s+/g, " ");
     if (v === "unpause") return "resume";
@@ -401,7 +401,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     return { kind: "command", command: { kind: action, ref } };
   }
 
-  const indexLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?(?:(?:listing|draft)\s+)?#?(\d{1,2})[.!]?$/i.exec(command);
+  const indexLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?(?:(?:listing|draft)\s+)?#?(\d{1,2})[.!?]?$/i.exec(command);
   if (indexLifecycle) {
     const idx = Number(indexLifecycle[2]);
     if (Number.isInteger(idx) && idx >= 1 && idx <= 20) {
@@ -411,7 +411,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     }
   }
 
-  const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post|draft)[.!]?$/i.exec(command);
+  const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post|draft)[.!?]?$/i.exec(command);
   if (naturalLifecycle) {
     const query = naturalLifecycle[2]!.trim();
     if (query.length >= 2) {
