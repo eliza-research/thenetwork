@@ -572,9 +572,10 @@ export class SponsorshipEngine {
   }
 
   recordNegotiationMessage(
-    dealId: string,
+    rawDealId: string,
     msg: { from: "agent" | "sponsor"; kind: "counter_offer" | "message" | "accept" | "reject"; amountCents?: number; text: string },
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
+    const dealId = rawDealId.trim();
     const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
@@ -650,9 +651,10 @@ export class SponsorshipEngine {
   }
 
   activateDeal(
-    dealId: string,
+    rawDealId: string,
     opts: ActivateDealOptions,
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
+    const dealId = rawDealId.trim();
     const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
@@ -884,9 +886,10 @@ export class SponsorshipEngine {
   }
 
   verifyFulfillment(
-    dealId: string,
+    rawDealId: string,
     proof: { attendanceCount: number; mediaHashes: readonly string[]; disclosureConfirmed: boolean },
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
+    const dealId = rawDealId.trim();
     const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
@@ -927,7 +930,7 @@ export class SponsorshipEngine {
     stripeInvoiceId: string;
     treasuryBooking?: SponsorshipSettlementBookingRecord;
   }> {
-    const deal = this.deals.get(dealId);
+    const deal = this.deals.get(dealId.trim());
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
     }
@@ -986,7 +989,7 @@ export class SponsorshipEngine {
     deal.updatedAtMs = nowMs;
     return {
       ok: true,
-      deal: this.getDeal(dealId)!,
+      deal: this.getDeal(dealId.trim())!,
       settledCents: deal.state.settledCents,
       directEventCogsCents: deal.state.directEventCogsCents,
       refundCents: deal.refundCents,
@@ -995,7 +998,8 @@ export class SponsorshipEngine {
     };
   }
 
-  closeDeal(dealId: string): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
+  closeDeal(rawDealId: string): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
+    const dealId = rawDealId.trim();
     const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
