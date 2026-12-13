@@ -61,6 +61,7 @@ export class SimChannel {
   send(to: MemberId, body: string, opts: { meta?: SimMeta; idempotencyKey?: string } = {}): SimMessage {
     if (opts.idempotencyKey) {
       const prev = this.sentKeys.get(opts.idempotencyKey);
+      if (prev && (prev.to !== to || prev.body !== body)) throw new Error(`outbound id reused with other content: ${opts.idempotencyKey}`);
       if (prev) return { ...prev, status: "duplicate" };
     }
     let status: DeliveryStatus = "delivered";
