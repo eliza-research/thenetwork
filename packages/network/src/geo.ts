@@ -275,19 +275,20 @@ export function nearbyVenues(
   rosterHasMinor = false,
 ): Venue[] {
   const want = new Set(tags.flatMap(t => TAG_HINTS[t] ?? [t]));
+  const limit = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 3;
   if (city !== "nyc") {
     const pool = venuesForCity(city).filter(v => !exclude.has(v.id) && (!rosterHasMinor || v.allAges));
     const resolved = (area && findNeighborhood(city, area)?.name) || getCity(city)?.neighborhoods[0]?.name || "";
     return pool
       .map(v => ({ v, s: estimateTravelMinutes(city, resolved, v.neighborhood) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) }))
       .sort((a, b) => a.s - b.s || a.v.id.localeCompare(b.v.id))
-      .slice(0, n)
+      .slice(0, limit)
       .map(x => x.v);
   }
   const home = neighborhood(area && NEIGHBORHOOD.has(area) ? area : "Midtown");
   return VENUES.filter(v => (rosterHasMinor ? v.allAges : v.adultPlans) && !exclude.has(v.id))
     .map(v => ({ v, s: travelMinutes(home, v) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) }))
-    .sort((a, b) => a.s - b.s).slice(0, n).map(x => x.v);
+    .sort((a, b) => a.s - b.s).slice(0, limit).map(x => x.v);
 }
 
 function sfNeighborhood(area: string): CityNeighborhood | undefined {
