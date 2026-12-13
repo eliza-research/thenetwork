@@ -211,7 +211,26 @@ export const OPENAI_PRICES: Record<string, { input: number; cachedInput: number;
 };
 
 /** Frontier models permitted for minor-safety review judgments (never downgraded to self-hosted). */
-export const FRONTIER_REVIEW_MODELS: ReadonlySet<string> = new Set(["gpt-6-luna", "gpt-6.1-sol"]);
+for (const price of Object.values(OPENAI_PRICES)) Object.freeze(price);
+Object.freeze(OPENAI_PRICES);
+
+class ImmutableFrontierReviewModels extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("FRONTIER_REVIEW_MODELS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("FRONTIER_REVIEW_MODELS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("FRONTIER_REVIEW_MODELS is immutable");
+  }
+}
+
+export const FRONTIER_REVIEW_MODELS: ReadonlySet<string> = new ImmutableFrontierReviewModels(["gpt-6-luna", "gpt-6.1-sol"]);
 
 export function isFrontierReviewModel(model: string | undefined | null): boolean {
   if (typeof model !== "string" || !model.trim()) return false;
