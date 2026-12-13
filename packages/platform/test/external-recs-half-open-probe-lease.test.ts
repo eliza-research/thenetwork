@@ -22,7 +22,7 @@ describe("external recs half-open probe lease", () => {
         burst: 2,
         maxConcurrency: 2,
         cacheTtlMs: 0,
-        staleCacheTtlMs: 0,
+        
         complianceClass: "public_open_data",
       },
       async fetchCandidates() {
@@ -46,7 +46,7 @@ describe("external recs half-open probe lease", () => {
               provider: "meetup",
               kind: "ExtPublicEvent",
               domain: "friendship",
-              title: "Probe event",
+              title: "Probe event", summary: "Probe event summary",
               url: "https://www.meetup.com/probe-event",
               venue: "Central Park",
               startsAt: clock.now() + 3_600_000,
