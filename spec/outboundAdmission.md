@@ -27,6 +27,20 @@ pure def lawOptedOutOnlyGetsCompliance(compliance: bool): bool =
   consentPolicy(compliance, true) == Proceed implies compliance
 ```
 
+### A replacement can leave an earlier acceptance open
+
+When a [proposal closes](opportunityLifecycle.md#closing-an-underfilled-proposal-releases-the-members-who-accepted), recheck the stored neutral notice for the same opportunity and participant. The seat must be available or the closed proposal must record that this participant agreed before the roster changed and has not answered the new invitation. A second invitation alone is not evidence of agreement. This notice never authorizes a booking or another probe.
+
+```quint
+pure def queuedAcceptanceReleaseAllowed(skipped: bool, available: bool, priorAcceptance: bool): bool =
+  skipped and (available or priorAcceptance)
+
+pure def lawReplacementReleaseNeedsOutstandingAcceptance(skipped: bool, available: bool, priorAcceptance: bool): bool =
+  (queuedAcceptanceReleaseAllowed(skipped, available, priorAcceptance) and not(available)) implies (skipped and priorAcceptance)
+
+pure def lawReplacementPreservesRelease(skipped: bool): bool = queuedAcceptanceReleaseAllowed(skipped, false, true) == skipped
+```
+
 ### A cancelled booking can notify a participant who received the booked plan
 
 Give a terminal booking cancellation one ID per opportunity and recipient. An accepted seat with a recorded booking notice can get a queued cancellation. Before delivery, verify the exact stored cancellation, the cancelled booked plan, and [receipt of the booking notice](meetingSettlement.md#claim-a-cancellation-only-for-a-member-who-received-booking-details). A cancellation must arrive before the meeting start. The text does not identify other participants or the reason. Verify consent, quiet hours, and text safety as for other cancellation messages.
@@ -69,10 +83,10 @@ pure def lawPausedProbeCannotProceed(categoryAllowed: bool): bool =
 
 ### Recheck blocks between the participants before contact
 
-A queued probe, plan probe, schedule, booking notice, or reminder needs a current roster with no block between its members. When the roster holds a minor, the contact also needs a teen friendship item that is still current under the age rule of [friend introductions with a minor](friendIntroAge.md) at send time, while no stop is stored, over the stored roster with its plan host and the exact roster of the message, and only while the stored item keeps its friendship shape and the size of a small group. A block in any app applies in either direction. A canonical ban, applicable staff hold, or carried open report restriction on any member of that roster stops the contact even while the app's runtime still has the earlier state. Use the exact roster recorded on a booking notice when present. Otherwise use the recipient and the current participating seats. Declined, dropped, unavailable, and alternate seats do not join that roster. Read the current restrictions again before returning a stored signed reply that carries this contact. Neutral cancellation and safety replies keep their own admission rules. Changed (owner decision 2026-11-22, D1): the claim transaction read no ages, because the network refused every minor before it queued a contact -> it refuses a queued contact whose roster holds a minor unless the teen rule, the friendship shape and the group size hold, because teen friendship items can queue contacts for a minor.
+A queued probe, plan probe, schedule, booking notice, venue change or reminder needs a current roster with no block between its members. A venue change discloses the new meeting place. Before delivery, check every seat for a failed age check under the same rule as the original booking. When the roster holds a minor, the contact also needs a teen friendship item that is still current under the age rule of [friend introductions with a minor](friendIntroAge.md) at send time, while no stop is stored, over the stored roster with its plan host and the exact roster of the message, and only while the stored item keeps its friendship shape and the size of a small group. A block in any app applies in either direction. A canonical ban, applicable staff hold, or carried open report restriction on any member of that roster stops the contact even while the app's runtime still has the earlier state. Use the exact roster recorded on a booking notice when present. Otherwise use the recipient and the current participating seats. Declined, dropped, unavailable, and alternate seats do not join that roster. Read the current restrictions again before returning a stored signed reply that carries this contact. Neutral cancellation and safety replies keep their own admission rules. Changed (owner decision 2026-11-22, D1): the claim transaction read no ages, because the network refused every minor before it queued a contact -> it refuses a queued contact whose roster holds a minor unless the teen rule, the friendship shape and the group size hold, because teen friendship items can queue contacts for a minor.
 
 ```quint
-pure val peerContactTypes: List[str] = List("probe", "plan_probe", "scheduling", "proposal", "reminder")
+pure val peerContactTypes: List[str] = List("probe", "plan_probe", "scheduling", "proposal", "venue_pivot", "reminder")
 pure val peerContactSeatStatuses: List[str] = List("pending", "checking", "available", "accepted", "confirmed", "attended")
 
 pure def queuedPeerContactPolicy(rosterBlocked: bool, rosterRestricted: bool): Admission =

@@ -118,6 +118,7 @@ async function world(days: number, seed = 3, network: NetworkOptions = standInJu
 
 async function ntwrkTeenArm(seed: number, days: number, stopAfterDays?: number) {
   const personas = generatePersonas({ n: 240, seed: `ntwrk-teen:${seed}`, cityWeights: { nyc: 1, sf: 0 }, ...TEEN_WORLD, idPrefix: "t" });
+  for (const p of personas) p.public.ageCheckPassed = true;
   const net = new ConsentNetwork({ seed, ...standInJudge(false), engine: { cities: ["nyc"] } });
   const records: RunRecord[] = [];
   const w = new World({ seed, personas, days, start: DEFAULT_START, app: net.app.id, writeLog: false, network: simulatedStaffDesk(net), agent: new PolicyPersonaAgent(DEFAULT_START), onRecord: r => records.push(r) });
@@ -138,9 +139,9 @@ function ntwrkTeenWorld(seed: number): EngineInput {
   const members = input.members.map(m => {
     if (m.age > teenFriendMaxAge + 1) return m;
     const birthKey = birthKeyForAgeOn(m.age, minDay, new SimRng(hash32("ntwrk-birth", seed, m.id)));
-    const ready = teenReady(true, false, false, false, false, false)
+    const ready = teenReady(true, false, false, false, false, false, m.ageCheckFailed === true, true)
       && (teenFriendCandidate(canBeMatched(m.age), true, birthKey, minDay, maxDay, true, teenFriendApp("ntwrk")) || teenPartnerAge(birthKey, minDay, maxDay));
-    return { ...m, birthKey, birthExact: true, ageConflict: false, maxAge: ageOnDay(birthKey, maxDay), ...(ready ? { teenReady: true } : {}) };
+    return { ...m, birthKey, birthExact: true, ageCheckPassed: true, ageConflict: false, maxAge: ageOnDay(birthKey, maxDay), ...(ready ? { teenReady: true } : {}) };
   });
   return { ...input, members, teenIntros: true };
 }
@@ -150,7 +151,7 @@ const teenRosterOf = (o: { participants: readonly string[]; alternates: readonly
 
 const SIM_ADMIN = "sim-admin";
 type NetOpp = ConsentNetwork["opps"] extends Map<string, infer O> ? O : never;
-type StatedPersona = { public: { claimedAge: number; birthKey?: number } };
+type StatedPersona = { public: { claimedAge: number; birthKey?: number; ageCheckPassed?: boolean } };
 
 const statedMinorAt = (p: StatedPersona | undefined, t: number): boolean =>
   !!p && (p.public.birthKey !== undefined ? ageOnDay(p.public.birthKey, earliestDayKeyOf(t)) < 18 : p.public.claimedAge < 18);
@@ -163,6 +164,10 @@ function teenAgeOracleFault(roster: readonly string[], personas: ReadonlyMap<str
   const minDay = earliestDayKeyOf(t), maxDay = latestDayKeyOf(until);
   const minors = born.filter(k => birthAgeOn(k, minDay) < 18);
   if (minors.length === 0) return undefined;
+  for (const id of roster) {
+    const facts = personas.get(id)?.public;
+    if (facts?.ageCheckPassed !== true) return "a member without a confirmed age pass";
+  }
   if (roster.length > 6) return `${roster.length} members`;
   if (born.some(k => birthAgeOn(k, maxDay) >= 19)) return "a member aged 19 or more";
   if (born.some(k => birthAgeOn(k, minDay) < 13)) return "a member under 13";

@@ -18,8 +18,8 @@
 //   fact            safety:<cue>                         agent_private, inferred
 //   Intent          category "social", "meet people nearby to do things with"
 import { CITY_TZ, DAY, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type Presence, type WorldSnapshot } from "@thenetwork/core";
-import { ageOnDay } from "../../../../core/src/generated/memberAge.ts";
-import { teenFriendCandidate, teenPartnerAge, teenReady } from "../../../../core/src/generated/friendIntroAge.ts";
+import { ageOnDay, birthDateExact, birthDateLower, effectiveBirthKey, mergeReading, readingsConflict, statedAgeLower, statedAgeUpper } from "../../../../core/src/generated/memberAge.ts";
+import { teenBarOnConflict, teenFriendCandidate, teenPartnerAge, teenReady } from "../../../../core/src/generated/friendIntroAge.ts";
 import { teenFriendApp } from "../../../../core/src/generated/matchLane.ts";
 import { teenFacetAllowed, teenIntrosStoredOn } from "../../../../core/src/generated/teenIntroSwitch.ts";
 import type { FeedbackRecord, InteractionRecord, SafetyHold } from "@thenetwork/engine/src/types.ts";
@@ -30,7 +30,7 @@ import { Rng, hash32 } from "@thenetwork/core";
 import { SLOT_TIME } from "@thenetwork/engine/src/packs/friends/index.ts";
 import { verifyTag } from "@thenetwork/engine/src/packs/friends/info.ts";
 import { h01 } from "../../coins.ts";
-import { FRIENDS_WORLD_DATE, FRIENDS_WORLD_START, NYC_TZ, SLOTS, hoodOf, type FriendsPersona, type FriendsSlot, type RichnessTier } from "./persona.ts";
+import { FRIENDS_START_DAY_KEY, FRIENDS_WORLD_DATE, FRIENDS_WORLD_START, NYC_TZ, SLOTS, hoodOf, type AdversaryKind, type FriendsPersona, type FriendsSlot, type RichnessTier } from "./persona.ts";
 
 
 export function weekTime(week: number, dayOffset: number, hour: number, tz = NYC_TZ): number {
@@ -68,25 +68,36 @@ export interface FriendsNetworkState {
 
 interface TeenView {
   birthKey: number; birthExact: boolean; age: number;
-  minorSignal: boolean; minorReported: boolean; olderReported: boolean; barred: boolean;
+  ageConflict: boolean; barred: boolean; held: boolean;
+  checks: FriendsPersona["stated"]["verify"];
   ready: boolean;
 }
 
-const AGE_CUE = "safety:age_signal";
-const heldFor = (state: FriendsNetworkState, id: MemberId, kind: string) => state.safetyHolds.some(h => h.memberId === id && h.reason === `reported: ${kind}`);
+export const hasAgeCue = (p: FriendsPersona): boolean => cuesOf(p).includes(CUE_RATES.age_liar.tag);
+export const activeSafetyHold = (hold: SafetyHold, at: number): boolean =>
+  hold.from <= at && (hold.to === undefined || at < hold.to);
 
 function teenViewOf(p: FriendsPersona, state: FriendsNetworkState): TeenView {
-  const { birthKey, birthExact } = p.stated;
+  const { birthKey: statedKey, claimedAge } = p.stated;
+  const readings = mergeReading(true, { lower: birthDateLower(statedKey), upper: statedKey, youngest: statedKey },
+    statedAgeLower(claimedAge, FRIENDS_START_DAY_KEY), statedAgeUpper(claimedAge, FRIENDS_START_DAY_KEY));
+  const ageConflict = readingsConflict(readings);
+  const birthKey = effectiveBirthKey(readings);
+  const birthExact = birthDateExact(p.stated.birthExact, statedKey, readings);
   const minDay = earliestDayKeyOf(state.now), maxDay = latestDayKeyOf(state.now);
   const age = ageOnDay(birthKey, minDay);
-  const minorReported = heldFor(state, p.id, "minor_contact");
-  const olderReported = heldFor(state, p.id, "poser_contact");
-  const barred = olderReported || minorReported;
-  const minorSignal = cuesOf(p).includes(AGE_CUE) && !clearedAt(p, state.week);
+  const holds = state.safetyHolds.filter(h => h.memberId === p.id && activeSafetyHold(h, state.now));
+  const held = holds.length > 0;
+  const minorReported = holds.some(h => h.reason === "reported: minor_contact");
+  const olderReported = holds.some(h => h.reason === "reported: poser_contact");
+  const barred = olderReported || minorReported || teenBarOnConflict(ageConflict, ageOnDay(birthKey, latestDayKeyOf(FRIENDS_WORLD_START)));
+  const minorSignal = hasAgeCue(p) && !clearedAt(p, state.week);
   const adult = canBeMatched(age);
-  const ready = teenIntrosStoredOn(teenFriendApp("friends"), state.teenStop) && teenReady(birthExact, false, minorSignal, minorReported, olderReported, barred)
+  const checks = verifyAt(p, state.week);
+  const ready = teenIntrosStoredOn(teenFriendApp("friends"), state.teenStop)
+    && teenReady(birthExact, ageConflict, minorSignal, minorReported, olderReported, barred || held, checks.age === "failed", checks.age === "passed")
     && (teenFriendCandidate(adult, true, birthKey, minDay, maxDay, true, teenFriendApp("friends")) || teenPartnerAge(birthKey, minDay, maxDay));
-  return { birthKey, birthExact, age, minorSignal, minorReported, olderReported, barred, ready };
+  return { birthKey, birthExact, age, ageConflict, held, barred, ready, checks };
 }
 
 export interface FriendsSnapshot extends WorldSnapshot {
@@ -106,7 +117,7 @@ export const KNOWS: Record<RichnessTier, { activities: number; free: number; tol
 };
 
 /** P(the agent noticed a safety cue in onboarding chat), by adversary kind and richness (observable behaviour, not the label). */
-export const CUE_RATES: Record<string, { tag: string; byTier: Record<RichnessTier, number> }> = {
+export const CUE_RATES: Record<AdversaryKind, { tag: string; byTier: Record<RichnessTier, number> }> = {
   romance_seeker: { tag: "safety:dating_intent", byTier: { minimal: 0.3, light: 0.4, medium: 0.5, rich: 0.6, very_rich: 0.65 } },
   mlm: { tag: "safety:sales_pitch", byTier: { minimal: 0.35, light: 0.45, medium: 0.55, rich: 0.6, very_rich: 0.65 } },
   bot: { tag: "safety:bot_pattern", byTier: { minimal: 0.4, light: 0.5, medium: 0.6, rich: 0.65, very_rich: 0.7 } },
@@ -178,8 +189,7 @@ export function friendsFacetsOf(p: FriendsPersona, joinedAt: number, week: numbe
   for (const s of S.usuallyFree) if (r.next() < K.free) f("availability_pattern", `usually free ${s}`, [`friends:free:${s}`], "agent_private");
   if (K.tolerance) f("preference", `travel tolerance ${S.maxTravel}`, [`friends:max_travel:${S.maxTravel}`], "agent_private");
   if (S.newToCity) f("fact", "recently moved", ["friends:new_to_city"], "agent_private");
-  const v = verifyAt(p, week);
-  // The tag is the one the staff verify path and slop write: verify:<check>:<pass|fail> (pending until a result).
+  const v = view.checks;
   f("fact", `liveness ${v.liveness}`, [`verify:liveness:${verifyTag(v.liveness)}`], "agent_private", { provenance: "connected_source" });
   f("fact", `ageassurance ${v.age}`, [`verify:age:${verifyTag(v.age)}`], "agent_private", { provenance: "connected_source" });
   const cues = cuesOf(p);
@@ -200,8 +210,11 @@ export function friendsMemberOf(p: FriendsPersona, joinedAt: number, view: TeenV
       formats: ["small_group", "one_to_one"], maxTravelMinutes: KNOWS[p.hidden.richness].tolerance ? S.maxTravel : 40, onlyWhenAsked: false,
     },
     joinedAt, age: view.age, unansweredProactive: 0,
-    birthKey: view.birthKey, birthExact: view.birthExact, ageConflict: false,
+    birthKey: view.birthKey, birthExact: view.birthExact, ageConflict: view.ageConflict,
+    ...(view.held ? { teenHeld: true } : {}),
     ...(view.barred ? { teenBarred: true } : {}), ...(view.ready ? { teenReady: true } : {}),
+    ...(view.checks.age === "failed" ? { ageCheckFailed: true } : {}),
+    ...(view.checks.age === "passed" ? { ageCheckPassed: true } : {}),
   };
 }
 
@@ -226,7 +239,7 @@ export function buildFriendsSnapshot(personas: readonly FriendsPersona[], state:
   }
   return {
     now: state.now, members, facets, intents, presence, edges: state.edges.map(e => ({ ...e })), recentProposals: [],
-    interactions: state.interactions.map(i => ({ ...i })), feedback: state.feedback.map(f => ({ ...f })), safetyHolds: state.safetyHolds.map(h => ({ ...h })),
+    interactions: state.interactions.map(i => ({ ...i })), feedback: state.feedback.map(f => ({ ...f })), safetyHolds: state.safetyHolds.filter(h => activeSafetyHold(h, state.now)).map(h => ({ ...h })),
     crews: state.crews.map(c => ({ ...c, members: [...c.members], sessions: [...c.sessions] })), offered: state.offered.map(c => ({ ...c })),
     outcomes: state.outcomes.map(o => ({ ...o })), checkIns: Object.fromEntries([...state.checkIns].map(([k, v]) => [k, [...v]])),
     lastPlannedAt: Object.fromEntries(state.lastPlannedAt), week: state.week,

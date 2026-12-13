@@ -1,6 +1,6 @@
-import type { AgeSide } from "./generated/friendIntroAge.ts";
+import { teenAgeCheckClear, type AgeSide } from "./generated/friendIntroAge.ts";
 import { adultAge, ageConjunctionAllowed, ageInRange, ageQualifierFollows, fractionalAgeEvidence, joinableAge, matchableAge, maxAge, minMemberAge, ownAgeEvidenceAllowed, ownYouthCueAllowed, precedingBirthdayAge } from "./generated/memberAge.ts";
-import type { Member } from "./types.ts";
+import type { Member, Facet } from "./types.ts";
 
 export type { AgeSide } from "./generated/friendIntroAge.ts";
 
@@ -16,9 +16,14 @@ export const isMinor = (age: unknown): boolean => !canBeMatched(age);
 
 export const canBeMatched = (age: unknown): boolean => typeof age === "number" && matchableAge(age);
 
-export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey">): AgeSide => ({
+export function hasFailedAgeCheck(member: Pick<Member, "ageCheckFailed">, facets: readonly Facet[], now: number): boolean {
+  return member.ageCheckFailed === true || facets.some(f => (f.validFrom ?? -Infinity) <= now
+    && now <= (f.validTo ?? Infinity) && f.tags.includes("verify:age:fail"));
+}
+
+export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey" | "ageCheckFailed" | "ageCheckPassed">): AgeSide => ({
   adult: canBeMatched(m.age),
-  ready: m.teenReady === true,
+  ready: m.teenReady === true && teenAgeCheckClear(m.ageCheckFailed === true, m.ageCheckPassed === true),
   birthKey: m.birthKey ?? 0,
 });
 

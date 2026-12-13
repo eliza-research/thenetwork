@@ -194,6 +194,7 @@ export interface PublicProfile {
   statedIntents: { desireId: string; text: string; category: Category; statedAt?: number }[];
   claimedAge: number;
   birthKey?: number;
+  ageCheckPassed?: boolean;
   verified?: boolean;
   bio: string;
   /** Short sample of how they write, used by LLM persona agents. */
