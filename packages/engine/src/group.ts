@@ -85,10 +85,11 @@ export function poolGraph(w: World, lane: MatchLane, ids: readonly MemberId[], s
   }
   const profileList = [...profiles.values()];
   const memberOf = new Map(profileList.map(p => [p.id, p.memberId] as const));
-  const edges = score
+  const edges = (score
     ? scorePoolPairs(profileList, score)
     : mutualEdges(profileList.map(profile => ({ profile, result: w.match.candidates(profile) })))
-      .filter(e => memberOf.has(e.a) && memberOf.has(e.b));
+      .filter(e => memberOf.has(e.a) && memberOf.has(e.b)))
+    .filter(e => Number.isFinite(e.value));
   const pairs = edges.map(e => ({ a: memberOf.get(e.a)!, b: memberOf.get(e.b)!, value: e.value }));
   const links = new Map<MemberId, Map<MemberId, number>>();
   const link = (x: MemberId, y: MemberId, value: number) => {
