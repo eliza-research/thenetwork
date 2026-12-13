@@ -134,15 +134,15 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   reschedulePending: "The time change needs everyone's acceptance.",
   rescheduleDeclined: "Thanks. I closed that time change request.",
   rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) =>
-    `Got it — I've asked the others about moving to ${proposed} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`,
+    `Got it — I've asked the others about moving to ${cleanPhrase(proposed) || "the new time"} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`,
   rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string, multipleOpen = true) =>
-    multipleOpen
-      ? `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees. Just reply yes or no (or if you have more than one open change, Reply RESCHEDULE YES ${ref} / RESCHEDULE NO ${ref}).`
-      : `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees — just reply yes or no.`,
+    multipleOpen && cleanPhrase(ref)
+      ? `Could your meeting move from ${cleanPhrase(original) || "the original time"} to ${cleanPhrase(proposed) || "the new time"} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees. Just reply yes or no (or if you have more than one open change, Reply RESCHEDULE YES ${cleanPhrase(ref)} / RESCHEDULE NO ${cleanPhrase(ref)}).`
+      : `Could your meeting move from ${cleanPhrase(original) || "the original time"} to ${cleanPhrase(proposed) || "the new time"} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees — just reply yes or no.`,
   rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string, venue?: string) =>
-    venue
-      ? `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}) at ${venue}.`
-      : `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
+    cleanPhrase(venue ?? "")
+      ? `Everyone agreed. Your meeting is now ${cleanPhrase(proposed) || "the new time"} (${resolveTzLabel(cityOrTzLabel)}) at ${cleanPhrase(venue ?? "")}.`
+      : `Everyone agreed. Your meeting is now ${cleanPhrase(proposed) || "the new time"} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
   arrivalRelayed: (summary?: string) => summary ? `Got it — I've updated them (${summary}).` : "Got it — I've passed that along.",
   arrivalPreBriefNoted: (summary?: string) => summary
     ? `Got it — noted (${summary}). I'll keep everyone posted as meetup time gets closer.`
