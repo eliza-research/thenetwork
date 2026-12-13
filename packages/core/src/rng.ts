@@ -44,7 +44,8 @@ export class Rng {
   }
   /** Pick k distinct items (order randomized). */
   sample<T>(arr: readonly T[], k: number): T[] {
-    return this.shuffle(arr).slice(0, Math.max(0, Math.min(k, arr.length)));
+    const n = Number.isFinite(k) ? Math.max(0, Math.min(Math.floor(k), arr.length)) : 0;
+    return this.shuffle(arr).slice(0, n);
   }
   shuffle<T>(arr: readonly T[]): T[] {
     const a = arr.slice();
@@ -105,7 +106,7 @@ export class EngineRng {
     if (arr.length === 0) throw new Error("pick from empty array");
     return arr[this.int(arr.length)]!;
   }
-  sample<T>(arr: readonly T[], k: number): T[] { return this.shuffle([...arr]).slice(0, k); }
+  sample<T>(arr: readonly T[], k: number): T[] { const n = Number.isFinite(k) ? Math.max(0, Math.min(Math.floor(k), arr.length)) : 0; return this.shuffle([...arr]).slice(0, n); }
   shuffle<T>(arr: T[]): T[] {
     for (let i = arr.length - 1; i > 0; i--) {
       const j = this.int(i + 1);
