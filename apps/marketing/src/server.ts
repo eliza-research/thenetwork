@@ -4438,6 +4438,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             if (!verifyWebhookHmac(rawText, sigHeader, env.DUB_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET, deployedEnv)) {
               return jsonResponse({ error: "Invalid webhook signature" }, 401);
             }
+            const dubEvent = (typeof payload.event === "string" ? payload.event : typeof payload.type === "string" ? payload.type : "").trim().toLowerCase();
+            if (dubEvent && dubEvent !== "link.clicked") {
+              return jsonResponse({ ok: true, source: "dub", event: dubEvent, ignored: true, reason: "non_click_event" });
+            }
             const dataObj =
               payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
                 ? (payload.data as Record<string, unknown>)
@@ -4450,23 +4454,35 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               dataObj.click && typeof dataObj.click === "object" && !Array.isArray(dataObj.click)
                 ? (dataObj.click as Record<string, unknown>)
                 : null;
-            const batchCode =
-              (typeof dataObj.qrBatchCode === "string" && dataObj.qrBatchCode.trim()) ||
-              (typeof payload.qrBatchCode === "string" && payload.qrBatchCode.trim()) ||
-              (typeof linkObj?.externalId === "string" && linkObj.externalId.trim()) ||
-              (typeof linkObj?.key === "string" && linkObj.key.trim()) ||
-              (typeof dataObj.key === "string" && dataObj.key.trim()) ||
-              (typeof dataObj.slug === "string" && dataObj.slug.trim()) ||
-              (typeof payload.slug === "string" && payload.slug.trim()) ||
-              null;
+            const candidateCodes = [
+              typeof dataObj.qrBatchCode === "string" ? dataObj.qrBatchCode.trim() : "",
+              typeof payload.qrBatchCode === "string" ? payload.qrBatchCode.trim() : "",
+              typeof linkObj?.key === "string" ? linkObj.key.trim() : "",
+              typeof linkObj?.externalId === "string" ? linkObj.externalId.trim() : "",
+              typeof dataObj.key === "string" ? dataObj.key.trim() : "",
+              typeof dataObj.slug === "string" ? dataObj.slug.trim() : "",
+              typeof payload.slug === "string" ? payload.slug.trim() : "",
+            ].filter(Boolean);
+            let matchedQrBatch: QrBatch | null = null;
+            const seenBatchCodes = new Set<string>();
+            for (const code of candidateCodes) {
+              const lower = code.toLowerCase();
+              if (seenBatchCodes.has(lower)) continue;
+              seenBatchCodes.add(lower);
+              matchedQrBatch = await opts.store.getQrBatchByCode(code);
+              if (matchedQrBatch) break;
+            }
+            const batchCode = matchedQrBatch?.batchCode ?? candidateCodes[0] ?? null;
             const rawCity =
-              typeof dataObj.city === "string"
+              typeof dataObj.city === "string" && dataObj.city.trim()
                 ? dataObj.city
-                : typeof clickObj?.city === "string"
-                  ? clickObj.city
-                  : typeof payload.city === "string"
-                    ? payload.city
-                    : "nyc";
+                : typeof payload.city === "string" && payload.city.trim()
+                  ? payload.city
+                  : matchedQrBatch?.city
+                    ? matchedQrBatch.city
+                    : typeof clickObj?.city === "string"
+                      ? clickObj.city
+                      : "nyc";
             const city = rawCity.trim().toLowerCase() || "nyc";
             const appId = parseBrandAppId(dataObj.appId ?? payload.appId, "ntwrk");
             const rawCampaignId =
@@ -4476,7 +4492,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   ? payload.campaignId.trim()
                   : null;
             const campaignId =
-              rawCampaignId ?? (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id;
+              rawCampaignId ??
+              matchedQrBatch?.campaignId ??
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id;
             const visitorId =
               (typeof dataObj.visitorId === "string" && dataObj.visitorId) ||
               (typeof clickObj?.id === "string" && clickObj.id) ||
