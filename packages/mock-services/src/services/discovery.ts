@@ -1415,8 +1415,10 @@ export async function handleDiscoveryRequest(
   ) {
     const venues = CITY_VENUES.nyc!;
     const isPending = path === "/discovery/nys_sla_pending" || path === "/discovery/nys-sla-pending";
-    const rows = venues.slice(0, limit).map((v, i) => ({
-      license_serial_number: `SLA-${ctx.state.seed}-${2000 + i}`,
+    const rawOffset = Number(url.searchParams.get("$offset") ?? url.searchParams.get("offset") ?? 0);
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+    const rows = venues.slice(offset, offset + limit).map((v, i) => ({
+      license_serial_number: `SLA-${ctx.state.seed}-${2000 + offset + i}`,
       dba_name: v.name,
       premises_name: v.name,
       actual_address_of_premises_address1: v.address,
@@ -1425,10 +1427,10 @@ export async function handleDiscoveryRequest(
       zip: "10014",
       license_type_code: "OP",
       method_of_operation: "Cocktail Bar / Lounge",
-      ...(isPending ? { principal_name: `Alex Rivera ${i + 1}`, license_status: "Pending" } : {}),
+      ...(isPending ? { principal_name: `Alex Rivera ${offset + i + 1}`, license_status: "Pending" } : {}),
       filing_date: new Date(nowMs - 5 * 86_400_000).toISOString().slice(0, 10),
     }));
-    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+    return { service: "discovery", response: jsonResponse(rows, 200, { ...rateHeaders, "x-total-count": String(venues.length) }), rateLimit: rateMeta };
   }
 
   if (path === "/discovery/city_open_data") {
