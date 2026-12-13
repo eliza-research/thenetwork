@@ -89,6 +89,15 @@ export const ACTIVITIES: ActivityType[] = [
   A("bowling", "bowling", "play", ["board_games"], [], TEEN_GROUPS, { groupSize: [3, 6], durationMin: 90, costTier: 1, setting: "indoor", dayparts: DAY_ONLY }),
   A("park_picnic", "a picnic in the park", "food", ["cooking", "coffee"], [], TEEN_GROUPS, { groupSize: [3, 6], durationMin: 120, costTier: 0, setting: "outdoor", dayparts: DAY_ONLY }),
 ];
+for (const activity of ACTIVITIES) {
+  Object.freeze(activity.tags);
+  Object.freeze(activity.objectives);
+  Object.freeze(activity.groupSize);
+  Object.freeze(activity.dayparts);
+  Object.freeze(activity);
+}
+Object.freeze(ACTIVITIES);
+
 export const activityById = new Map(ACTIVITIES.map(a => [a.id, a]));
 
 const ADULT_ACTIVITY_TAGS: ReadonlySet<string> = new Set(["wine", "hosting"]);
