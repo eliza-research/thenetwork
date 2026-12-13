@@ -2436,8 +2436,14 @@ export class ExternalWorldDriver {
           persist: true,
         }),
       });
-      const intakeJson = (intakeRes.ok ? await intakeRes.json().catch(() => ({})) : {}) as { qualified?: boolean };
-      if (!ppsSlop.admitted && !intakeJson.qualified && !canBeMatched(minor.age) && canJoin(minor.age)) {
+      const intakeJson = (await intakeRes.json().catch(() => ({}))) as {
+        qualified?: boolean;
+        isMinorSignal?: boolean;
+      };
+      const intakeRejectedMinor =
+        (intakeRes.status === 403 && intakeJson.isMinorSignal === true) ||
+        (intakeRes.ok && intakeJson.qualified === false);
+      if (!ppsSlop.admitted && intakeRejectedMinor && !canBeMatched(minor.age) && canJoin(minor.age)) {
         minor.state.stopped = true;
         await this.triggerMockCitizen(minor.citizenId, "reply_minor", { text: minor.bio });
         this.edgeCases.minorMarketingSuppressed += 1;

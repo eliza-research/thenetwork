@@ -1,3 +1,4 @@
+import http from "node:http";
 import { describe, expect, it } from "vitest";
 import { DAY, Rng, SimClock, canBeMatched, canJoin, hash32, isMinor } from "@thenetwork/core";
 import { startMockServices } from "../../mock-services/src/index.ts";
@@ -11,6 +12,7 @@ import {
   buildDeterministicExternalCitizens,
   classifyInboundCitizenMessage,
   evaluateCitizenReaction,
+  type ExternalWorldFlowContext,
 } from "../src/externalCitizens.ts";
 
 describe("ExternalCitizens deterministic population & archetype state machine", () => {
@@ -288,6 +290,92 @@ describe("ExternalCitizens deterministic population & archetype state machine", 
       expect(actor.primaryApp).toBe("ntwrk");
     } finally {
       await mock.stop(true);
+    }
+  });
+
+  it("does not count a minor as suppressed when the marketing intake errors", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(typeof input === "string" ? input : (input as Request).url);
+      if (url.startsWith("https://api.resend.com/")) {
+        return new Response(JSON.stringify({ error: "stubbed-unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      let intakeStatus = 500;
+      let intakeBody: unknown = { error: "boom" };
+      const mkt = http.createServer((req, res) => {
+        if (req.method === "POST" && req.url === "/api/intake/score") {
+          res.writeHead(intakeStatus, { "content-type": "application/json" });
+          res.end(JSON.stringify(intakeBody));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      await new Promise<void>((r) => mkt.listen(0, "127.0.0.1", () => r()));
+      const mktUrl = `http://127.0.0.1:${(mkt.address() as { port: number }).port}`;
+      try {
+        const runCase = async () => {
+          const clock = new SimClock(FULL_APP_SIM_DEFAULT_START_MS);
+          const mock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 3, startMs: clock.now(), clock });
+          try {
+            const driver = new ExternalWorldDriver({
+              seed: 3,
+              clock,
+              startMs: clock.now(),
+              cities: ["nyc", "sf", "la", "chicago", "miami"],
+              citizensCount: 120,
+              mockBaseUrl: mock.url,
+              responseMode: "canned",
+            });
+            await driver.syncFromMock();
+            const ctx: ExternalWorldFlowContext = {
+              mockBaseUrl: mock.url,
+              marketingUrl: mktUrl,
+              marketingHeaders: { "content-type": "application/json" },
+              campaignId: "camp-test",
+              campaignSlug: "test",
+              primaryCity: "nyc",
+              joinActor: async () => ({ ok: false, status: 0, body: {} }),
+              verifyMember: async () => {},
+              checkContactFence: async () => ({ allowed: false }),
+              forwardPlatformStop: async () => {},
+              advanceClock: (ms) => {
+                if (ms > 0) clock.advance(ms);
+              },
+            };
+            await driver.runNegativeAndEdgeCaseFlows(ctx);
+            const summary = driver.getSummary();
+            return {
+              suppressed: summary.edgeCases.minorMarketingSuppressed,
+              contacts: driver.violations.minorMarketingContacts,
+            };
+          } finally {
+            await mock.stop(true);
+          }
+        };
+
+        intakeStatus = 500;
+        intakeBody = { error: "boom" };
+        const errored = await runCase();
+        expect(errored.suppressed).toBe(0);
+        expect(errored.contacts).toBe(1);
+
+        intakeStatus = 403;
+        intakeBody = { qualified: false, isMinorSignal: true, qualityScore: 0 };
+        const rejected = await runCase();
+        expect(rejected.suppressed).toBe(1);
+        expect(rejected.contacts).toBe(0);
+      } finally {
+        mkt.close();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
     }
   });
 });
