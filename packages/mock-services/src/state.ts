@@ -1400,7 +1400,9 @@ export function createSessionState(
   startMs: number,
   livingWorldDefaults?: LivingWorldEngineOptions,
 ): MockSessionState {
-  const rng = new Rng(hash32("mock-session", sessionId, seed));
+  const safeSeed = Number.isFinite(seed) ? Math.floor(seed) : 1;
+  const safeStartMs = Number.isFinite(startMs) ? startMs : DEFAULT_MOCK_EPOCH_MS;
+  const rng = new Rng(hash32("mock-session", sessionId, safeSeed));
   const blooioLines = new Map<string, BlooioLineState>();
   blooioLines.set("+14155550100", {
     phoneNumber: "+14155550100",
@@ -1413,8 +1415,8 @@ export function createSessionState(
   });
   return {
     sessionId,
-    seed,
-    startMs,
+    seed: safeSeed,
+    startMs: safeStartMs,
     seq: 0,
     rng,
     socialAccounts: new Map(),
@@ -1599,8 +1601,8 @@ export function createSessionState(
       rejectedBiometricPayloads: 0,
     },
     livingWorld: createLivingWorldEngine({
-      seed,
-      startMs,
+      seed: safeSeed,
+      startMs: safeStartMs,
       enabled: false,
       ...(livingWorldDefaults ?? {}),
     }),
@@ -1612,7 +1614,7 @@ export class MockClockAdapter implements Clock {
   private external?: Clock;
 
   constructor(startMs = DEFAULT_MOCK_EPOCH_MS, external?: Clock) {
-    this.sim = new SimClock(startMs);
+    this.sim = new SimClock(Number.isFinite(startMs) ? startMs : DEFAULT_MOCK_EPOCH_MS);
     this.external = external;
   }
 
@@ -1662,8 +1664,9 @@ export class MockStateRegistry {
       livingWorld?: LivingWorldEngineOptions;
     } = {},
   ) {
-    this.defaultSeed = Math.floor(opts.seed ?? 1);
-    const startMs = opts.clock ? opts.clock.now() : (opts.startMs ?? DEFAULT_MOCK_EPOCH_MS);
+    this.defaultSeed = opts.seed !== undefined && Number.isFinite(opts.seed) ? Math.floor(opts.seed) : 1;
+    const rawStartMs = opts.clock ? opts.clock.now() : (opts.startMs ?? DEFAULT_MOCK_EPOCH_MS);
+    const startMs = Number.isFinite(rawStartMs) ? rawStartMs : DEFAULT_MOCK_EPOCH_MS;
     this.clock = new MockClockAdapter(startMs, opts.clock);
     this.s3Dir = opts.s3Dir;
     this.livingWorldDefaults = opts.livingWorld;
