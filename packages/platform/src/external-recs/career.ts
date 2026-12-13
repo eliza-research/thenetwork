@@ -2094,7 +2094,7 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
           // Keep summary row if profile hydration fails.
         }
       }
-      if (row.hireable === false) continue;
+      if (row.hireable === undefined || row.hireable === false) continue;
       const displayName = stripInlineContacts(cleanExternalSnippet(row.name ?? login, 80));
       const bio = stripInlineContacts(cleanExternalSnippet(row.bio ?? row.summary ?? "", 220));
       const company = stripInlineContacts(cleanExternalSnippet(row.company ?? "", 80));
