@@ -1624,6 +1624,9 @@ export function resolveCity(text: string): CityId | undefined {
     for (let i = 0; i < idx.longNormAliases.length; i++) {
       if (new RegExp(`\\b${idx.longNormAliases[i]!}\\b`).test(q)) return idx.spec.id;
     }
+    for (const alias of idx.normAliasSet) {
+      if (alias.length < 4 && new RegExp(`\\b${alias}\\b`).test(q)) return idx.spec.id;
+    }
   }
   return undefined;
 }
