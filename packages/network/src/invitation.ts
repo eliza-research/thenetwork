@@ -111,7 +111,12 @@ const individualDepths = [
 export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefined {
   const text = body.normalize("NFKC");
   const duration = inviteDuration.exec(text);
-  const depthText = text.replace(discourseFillerWell, "$1");
+  // "as well" and "well-known" contain "well" without stating depth:
+  // "known her 2 years as well" and "she is well-known" must not read
+  // as knowing her well, so strip both before matching depth.
+  const depthText = text
+    .replace(discourseFillerWell, "$1")
+    .replace(/\b(?:as well|well-known)\b/gi, "");
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
   const [whole, fraction] = duration[1]!.split(/\s+and\s+/i);
