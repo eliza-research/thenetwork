@@ -93,6 +93,12 @@ function merge<T>(base: T, over: unknown, path: string): T {
 /** Problems with a resolved config (empty when valid). Every number must be finite and in range. */
 export function capitalConfigProblems(c: CapitalConfig): string[] {
   const bad: string[] = [];
+  const sections = ["credit", "penalty", "vouch", "flake", "organizing", "antiGaming", "detection", "levers"] as const;
+  if (!c || typeof c !== "object" || sections.some(k => !c[k] || typeof c[k] !== "object")
+    || !c.antiGaming?.categorySoftN || typeof c.antiGaming.categorySoftN !== "object"
+    || !c.levers?.vouch || typeof c.levers.vouch !== "object" || !c.levers?.reach || typeof c.levers.reach !== "object") {
+    return ["config sections must be objects"];
+  }
   const check = (path: string, x: unknown, ok: (n: number) => boolean, what: string) => {
     if (typeof x !== "number" || !Number.isFinite(x) || !ok(x)) bad.push(`${path} must be ${what} (got ${String(x)})`);
   };
@@ -128,6 +134,7 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   for (const [k, v] of Object.entries(c.levers.vouch)) check(`levers.vouch.${k}`, v, nonNeg, ">= 0");
   for (const [k, v] of Object.entries(c.levers.reach)) check(`levers.reach.${k}`, v, nonNeg, ">= 0");
   check("levers.reach.perSessions", c.levers.reach.perSessions, pos, "> 0");
+  check("levers.vouch.periodDays", c.levers.vouch.periodDays, pos, "> 0");
   return bad;
 }
 
