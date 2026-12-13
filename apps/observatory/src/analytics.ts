@@ -644,7 +644,23 @@ export function exportAnalyticsPayload(data: unknown, format: "json" | "csv"): {
   return { body: JSON.stringify(data, null, 2), contentType: "application/json; charset=utf-8" };
 }
 
-export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new Set([
+class ImmutableAllowedAnalyticsSqlTables extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("ALLOWED_ANALYTICS_SQL_TABLES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("ALLOWED_ANALYTICS_SQL_TABLES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("ALLOWED_ANALYTICS_SQL_TABLES is immutable");
+  }
+}
+
+export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new ImmutableAllowedAnalyticsSqlTables([
   "analytics.funnel_daily",
   "analytics.outreach_hourly",
   "analytics.site_events",
