@@ -3100,7 +3100,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         appId: "slop",
       });
       expect(campaign.status).toBe(201);
-      const videoUrl = "https://media.example.test/qa-fixture.mp4";
+      const videoUrl = "https://media.example.com/qa-fixture.mp4";
       const created = await api<{ asset: { id: string } }>("POST", "/api/videos", {
         campaignId: campaign.data.campaign.id,
         title: "SoHo Comedy",
@@ -4392,7 +4392,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
 
   test("LT-MKT-26 keeps the clickwrap links off the four member landing origins", async () => {
     const defaultOrigin = "https://ops.ntwrk.party";
-    const dedicatedOrigin = "https://ops.staging.example.test";
+    const dedicatedOrigin = "https://ops.staging.example.com";
     const cases = [
       { configured: undefined, expected: defaultOrigin },
       { configured: "https://ntwrk.party", expected: defaultOrigin },
