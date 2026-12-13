@@ -1190,12 +1190,12 @@ export class TreasuryEngine {
       lastNet = net;
       if (m === 12) projectedCash12mUsd = simCash;
         if (simCash <= 0 && runwayMonths === null) {
-          if (runwayMonths === null) runwayMonths = m;
+          runwayMonths = m;
         }
       }
 
-      if (runwayMonths === null && month1Net < 0) {
-        runwayMonths = null;
+      if (runwayMonths === null) {
+        runwayMonths = lastNet < 0 ? 120 + Math.ceil(simCash / -lastNet) : null;
       }
 
       return {
