@@ -1410,7 +1410,7 @@ export function buildDatingOpenerScript(params: {
 }): string {
   const tone = params.tone ?? "standard";
   const name = cleanPhrase(params.prospectFirstName.trim().split(/\s+/)[0] || "there");
-  const city = cleanPhrase(params.cityName);
+  const city = cleanPhrase(params.cityName) || "your city";
   const detail = cleanPhrase(params.promptDetail || "your profile");
   const hasExplicitDetail = Boolean(params.promptDetail?.trim());
   const nameClause = name && name !== "there" ? ` ${name}` : "";
@@ -1558,7 +1558,7 @@ export function buildSmsOptInScript(
 }
 
 export function buildMemberExpectationScript(cityName: string): string {
-  const city = cleanPhrase(cityName);
+  const city = cleanPhrase(cityName) || "your city";
   return clampSms(
     `Quick heads up: our local ${city} circle is still a bit light for your exact criteria, so I'm having our ${city} matchmaker scout outside our circle for you. Same rules — I'll vet them against your dealbreakers first and only text you if I find someone solid. Cool if I look?`,
     `Our local ${city} circle is light for your criteria, so I can have our local matchmaker scout and vet someone for you. Cool if I look?`
@@ -1598,7 +1598,7 @@ export function buildBotScamSkepticismScript(
 ): string {
   const tone = opts.tone ?? "standard";
   const name = cleanPhrase(personaFirstName.trim().split(/\s+/)[0] || "your host");
-  const city = cleanPhrase(cityName);
+  const city = cleanPhrase(cityName) || "your city";
   if (tone === "casual") {
     return clampSms(
       `totally fair to ask — i'm ${name}, a local matchmaker in ${city} using an intro service to set up real in-person meetups. nothing to buy, no links, nothing to sign up for. if it's not your thing, no worries at all and i'll leave you be.`
