@@ -857,7 +857,8 @@ export class PgPeopleStore implements PeopleStore {
     await this.sql`delete from platform.sessions where e164 = ${e164} and person_id is null`;
   }
 
-  async hit(bucket: string, windowMs: number, at: number, rule: HitRule = {}): Promise<HitResult> {
+  async hit(rawBucket: string, windowMs: number, at: number, rule: HitRule = {}): Promise<HitResult> {
+    const bucket = rawBucket.trim();
     const start = new Date(at - (at % windowMs));
     return this.sql.begin(async tx => {
       // One writer per bucket at a time: parallel requests see each other's hits (one SMS for 20 parallel starts).
@@ -873,7 +874,8 @@ export class PgPeopleStore implements PeopleStore {
     });
   }
 
-  async hitAll<T>(buckets: readonly RateBucket[], at: number, decide: (seen: RateBucketRead[]) => { count: boolean; value: T }): Promise<T> {
+  async hitAll<T>(rawBuckets: readonly RateBucket[], at: number, decide: (seen: RateBucketRead[]) => { count: boolean; value: T }): Promise<T> {
+    const buckets = [...new Map(rawBuckets.map(b => [b.key.trim(), { ...b, key: b.key.trim() }])).values()];
     return this.sql.begin(async tx => {
       for (const key of [...new Set(buckets.map(b => b.key))].sort()) await tx`select pg_advisory_xact_lock(hashtext(${`rate:${key}`}))`;
       const seen: RateBucketRead[] = [];
