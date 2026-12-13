@@ -594,7 +594,7 @@ export class SocialAdapterRegistry {
     }
 
     const scopeKey = `social:${input.platform}`;
-    const breakerCheck = this.compliance.getBreaker(scopeKey).canDispatch();
+    using breakerCheck = this.compliance.acquireDispatch(scopeKey);
     if (!breakerCheck.allowed) {
       return {
         ok: false,
@@ -762,7 +762,7 @@ export class SocialAdapterRegistry {
         } else {
           const channelId = typeof openJson.id === "string" ? openJson.id.trim() : "";
           if (!channelId) {
-            this.compliance.recordHttpOutcome(scopeKey, {
+            breakerCheck.recordHttpOutcome({
               ok: false,
               status: 502,
               latencyMs: Math.max(0, this.clock.now() - startMs),
@@ -815,7 +815,7 @@ export class SocialAdapterRegistry {
         } else {
           const creationId = typeof containerJson.id === "string" ? containerJson.id.trim() : "";
           if (!creationId) {
-            this.compliance.recordHttpOutcome(scopeKey, {
+            breakerCheck.recordHttpOutcome({
               ok: false,
               status: 502,
               latencyMs: Math.max(0, this.clock.now() - startMs),
@@ -867,7 +867,7 @@ export class SocialAdapterRegistry {
             }
           }
           if (!containerReady) {
-            this.compliance.recordHttpOutcome(scopeKey, {
+            breakerCheck.recordHttpOutcome({
               ok: false,
               status: 502,
               latencyMs: Math.max(0, this.clock.now() - startMs),
@@ -986,6 +986,7 @@ export class SocialAdapterRegistry {
               : null;
           const resolvedId = typeof lookupData?.id === "string" ? lookupData.id.trim() : "";
           if (!lookupRes.ok || !/^\d+$/.test(resolvedId)) {
+            breakerCheck.recordHttpOutcome({ ok: false, status: lookupRes.ok ? 400 : lookupRes.status });
             return {
               ok: false,
               platform: input.platform,
@@ -1126,7 +1127,7 @@ export class SocialAdapterRegistry {
               : null)
           : null;
 
-      this.compliance.recordHttpOutcome(scopeKey, {
+      breakerCheck.recordHttpOutcome({
         ok: res.ok && !tiktokEnvelopeError,
         status: res.status,
         latencyMs,
@@ -1266,7 +1267,7 @@ export class SocialAdapterRegistry {
         executedAt,
       };
     } catch (err) {
-      this.compliance.recordHttpOutcome(scopeKey, {
+      breakerCheck.recordHttpOutcome({
         ok: false,
         status: 503,
         latencyMs: Math.max(0, this.clock.now() - startMs),
