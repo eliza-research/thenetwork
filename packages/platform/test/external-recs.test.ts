@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   getCity,
+  registerCity,
   screenExternalRecommendation,
   SimClock,
+  unregisterCity,
   validateExternalUrl,
   type City,
   type ExternalRecKind,
@@ -638,6 +640,15 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
               start_at: "2026-11-22T16:00:00Z",
               geo_address_info: { city: "South San Francisco", city_state: "South San Francisco, CA", full_address: "Tea House, South San Francisco, CA" },
             },
+          }, {
+            event: {
+              api_id: "evt-luma-3",
+              name: "SF State Suffixed Tea Meetup",
+              description: "Quiet morning tea and demos",
+              url: "https://lu.ma/sf-state-suffixed-tea",
+              start_at: "2026-11-22T16:00:00Z",
+              geo_address_info: { city: "San Francisco, CA", city_state: "San Francisco, CA", full_address: "Asha Tea House, San Francisco, CA" },
+            },
           }],
         });
       }
@@ -788,8 +799,9 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       ctx,
     );
     expect(lumaOwned.ok).toBe(true);
-    // San Francisco stays; South San Francisco (a different city) is dropped.
-    expect(lumaOwned.candidates).toHaveLength(1);
+    // San Francisco and "San Francisco, CA" stay; South San Francisco (a
+    // different city) is dropped.
+    expect(lumaOwned.candidates).toHaveLength(2);
 
     // Luma public city JSON-LD discovery (no API key needed)
     const lumaPublic = await new LumaEventsProvider().fetchCandidates(
@@ -808,6 +820,65 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(ebOrg.ok).toBe(true);
     // Chicago stays; West Chicago (a different city) is dropped.
     expect(ebOrg.candidates).toHaveLength(1);
+
+    // A state suffix is compared with the spec state, not stripped blind:
+    // "Portland, ME" must not pass a Portland, OR query.
+    registerCity({
+      id: "portland",
+      name: "Portland",
+      shortName: "PDX",
+      tz: "America/Los_Angeles",
+      country: "US",
+      primaryMode: "transit",
+      anchorZip: "97205",
+      aliases: ["portland"],
+      center: { lat: 45.5152, lng: -122.6784 },
+      dateMaxMinutes: 30,
+      groupMaxMinutes: 40,
+      kmPerMinute: 0.28,
+      baseMinutes: 8,
+      externalSlugs: {
+        craigslist: "portland",
+        luma: "portland",
+        meetupLocation: "us--or--portland",
+        eventbrite: "or--portland",
+      },
+      zones: [{ id: "central", name: "Central Portland" }],
+      neighborhoods: [],
+      barriers: [],
+      seedVenues: [],
+    });
+    try {
+      const portlandFetch: ExternalRecFetchFn = async () => jsonResponse({
+        entries: [{
+          event: {
+            api_id: "evt-luma-pdx",
+            name: "Portland OR Builders Tea",
+            description: "Quiet morning tea and demos",
+            url: "https://lu.ma/portland-or-tea",
+            start_at: "2026-11-22T16:00:00Z",
+            geo_address_info: { city: "Portland, OR", city_state: "Portland, OR", full_address: "Tea House, Portland, OR" },
+          },
+        }, {
+          event: {
+            api_id: "evt-luma-pwm",
+            name: "Portland ME Builders Tea",
+            description: "Quiet morning tea and demos",
+            url: "https://lu.ma/portland-me-tea",
+            start_at: "2026-11-22T16:00:00Z",
+            geo_address_info: { city: "Portland, ME", city_state: "Portland, ME", full_address: "Tea House, Portland, ME" },
+          },
+        }],
+      });
+      const portlandRes = await new LumaEventsProvider().fetchCandidates(
+        { city: "portland" as City, domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+        { ...ctx, fetchImpl: portlandFetch },
+      );
+      expect(portlandRes.ok).toBe(true);
+      expect(portlandRes.candidates.map(c => c.title)).toEqual(["Portland OR Builders Tea"]);
+    } finally {
+      unregisterCity("portland");
+    }
 
     const ebCity = await new EventbriteEventsProvider().fetchCandidates(
       { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },

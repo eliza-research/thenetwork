@@ -170,13 +170,18 @@ function cityMatchesAddress(addressText: string, city: City): boolean {
 // exactly so "West New York" does not pass an NYC search via the "new york"
 // substring, while zone localities such as Staten Island still count as NYC.
 function cityMatchesLocality(locality: string, city: City): boolean {
-  const lower = locality.trim().toLowerCase().replace(/\s+/g, " ").replace(/, [a-z]{2}$/, "");
+  const lower = locality.trim().toLowerCase().replace(/\s+/g, " ");
   if (!lower) return true;
   const spec = getCity(city);
   if (!spec) return true;
+  const suffix = /, ([a-z]{2})$/.exec(lower);
+  const name = suffix ? lower.slice(0, suffix.index) : lower;
+  const specState = /^([a-z]{2})--/.exec(spec.externalSlugs?.eventbrite ?? "")?.[1]
+    ?? /^us--([a-z]{2})--/.exec(spec.externalSlugs?.meetupLocation ?? "")?.[1];
+  if (suffix && specState && suffix[1] !== specState) return false;
   const terms = new Set([spec.id, spec.name.toLowerCase(), spec.shortName.toLowerCase(),
     ...spec.aliases.map(a => a.toLowerCase()), ...spec.zones.map(z => z.name.toLowerCase())]);
-  return terms.has(lower);
+  return terms.has(name);
 }
 
 const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Float!, $lon: Float!, $first: Int!) {
