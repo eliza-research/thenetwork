@@ -84,7 +84,10 @@ export async function svcSign(
 ): Promise<Record<string, string>> {
   assertSecret(secret);
   assertRequestId(req.id);
-  const ts = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
+  const rawTs = req.nowS ?? (req.clock ?? defaultClock).now() / 1000;
+  if (!Number.isFinite(rawTs)) throw new Error(`${SVC_TS_HEADER} must be a finite unix time in seconds`);
+  const ts = Math.floor(rawTs);
+  if (ts < 0 || ts > 999_999_999_999) throw new Error(`${SVC_TS_HEADER} must be a finite unix time in seconds`);
   const sig = await hmacHex(
     secret,
     await svcCanonical(req.method, req.path, ts, req.id, req.body),
