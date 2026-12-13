@@ -704,7 +704,7 @@ function parseRecSlotMask(slots: readonly string[]): number {
         break;
       }
     }
-    const parts = token.split(/[\s_:,-]+/).filter(Boolean);
+    const parts = token.split(/[\s_:,.\/-]+/).filter(Boolean);
     for (let i = 0; i < parts.length; i++) {
       const days = REC_SLOT_DAYS[parts[i]!];
       if (!days) continue;
