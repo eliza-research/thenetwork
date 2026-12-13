@@ -1123,8 +1123,9 @@ export class MarketingAutopilotDaemon {
 
   private recordFollowUpEmitted(key: string, utcDay: string): void {
     if (this.emittedFollowUps.size >= 1024 && !this.emittedFollowUps.has(key)) {
-      const oldest = this.emittedFollowUps.keys().next().value;
-      if (oldest !== undefined) this.emittedFollowUps.delete(oldest);
+      for (const [k, day] of this.emittedFollowUps) {
+        if (day < utcDay) this.emittedFollowUps.delete(k);
+      }
     }
     this.emittedFollowUps.set(key, utcDay);
   }
