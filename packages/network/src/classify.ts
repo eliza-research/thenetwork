@@ -1602,6 +1602,7 @@ const REFUSAL_RX: RegExp[] = [
   /\b(?:i'?m|im|i am) (?:good|ok|okay|fine|all set|set)(?:,? (?:thanks?|thank you|ty|thx|tho|though|for now|for this|this time))?\s*$/,
   /\ball (?:good|set)(?:,? (?:thanks?|thank you|ty|thx|tho|though|for now|for this|this time))\s*$/,
   /\bcount me out\b|\b(?:i'?m|im) out\b|\bskip(?:ping)? (?:this|it|that)\b|\bi'?ll sit (?:this|that) one out\b/,
+  /\b(?:already\s+(?:have|got)\s+(?:other\s+)?plans|double[- ]booked|have\s+(?:other\s+)?plans\s+(?:that|this)\s+(?:day|night|evening|weekend))\b/,
   /\b(?:not gonna|won'?t|can'?t|cannot|couldn'?t|not going to) make it\b/,
   /(?<!not )\btoo (?:busy|swamped|slammed|far|tired)\b/,
   /\b(?:maybe|perhaps|some|next) (?:other |another )?time\b(?!s)|^\s*(?:another|other) time\s*$/,
