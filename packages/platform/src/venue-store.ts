@@ -521,12 +521,19 @@ export async function seedCuratedVenues(pool: SQL): Promise<{ seeded: number }> 
   });
 }
 
-export async function getVenue(pool: SQL, id: string): Promise<VenueRecord | undefined> {
+export async function getVenue(pool: SQL, rawId: string): Promise<VenueRecord | undefined> {
+  const id = rawId.trim();
   const [r] = await pool`select * from platform.venues where id = ${id}`;
   return r ? rowToVenue(r) : undefined;
 }
 
-export async function listVenues(pool: SQL, filter: VenueListFilter = {}): Promise<VenueRecord[]> {
+export async function listVenues(pool: SQL, rawFilter: VenueListFilter = {}): Promise<VenueRecord[]> {
+  const filter: VenueListFilter = {
+    ...rawFilter,
+    city: (rawFilter.city?.trim() || undefined) as VenueListFilter["city"],
+    neighborhood: rawFilter.neighborhood?.trim() || undefined,
+    category: (rawFilter.category?.trim() || undefined) as VenueListFilter["category"],
+  };
   const statuses = filter.status === undefined
     ? null
     : (Array.isArray(filter.status) ? filter.status : [filter.status]).map(venueStatusToDb);
@@ -651,7 +658,8 @@ export async function upsertVenue(pool: SQL, venue: VenueRecord, extra: VenueExt
   return saved!;
 }
 
-export async function getCachedSearch(pool: SQL, cacheKey: string, nowMs: number): Promise<VenueCacheEntry | undefined> {
+export async function getCachedSearch(pool: SQL, rawCacheKey: string, nowMs: number): Promise<VenueCacheEntry | undefined> {
+  const cacheKey = rawCacheKey.trim();
   const [r] = await pool`
     select * from platform.venue_api_cache
     where cache_key = ${cacheKey} and expires_at > ${ts(nowMs)}
@@ -659,7 +667,8 @@ export async function getCachedSearch(pool: SQL, cacheKey: string, nowMs: number
   return r ? rowToCache(r) : undefined;
 }
 
-export async function putCachedSearch(pool: SQL, entry: VenueCacheEntry): Promise<void> {
+export async function putCachedSearch(pool: SQL, rawEntry: VenueCacheEntry): Promise<void> {
+  const entry: VenueCacheEntry = { ...rawEntry, cacheKey: rawEntry.cacheKey.trim(), city: rawEntry.city.trim() };
   const payloadJson = JSON.stringify(entry.payload);
   await pool`
     insert into platform.venue_api_cache (cache_key, provider, city, payload, result_count, fetched_at, expires_at)
