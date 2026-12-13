@@ -719,3 +719,7 @@ export const networkVectors: PackVectors = {
   packBound: networkPackBound,
   packClasses: { of: networkPackClass, cap: networkPackClassCap },
 };
+  packClasses: { of: networkPackClass, cap: networkPackClassCap },
+};
+Object.freeze(networkVectors.packClasses);
+Object.freeze(networkVectors);
