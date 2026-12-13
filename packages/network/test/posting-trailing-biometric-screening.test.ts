@@ -11,7 +11,7 @@ test("a trailing clause is not a must-have skill", () => {
 });
 
 test("more trailing clause forms are not must-have skills", () => {
-  for (const tail of ["wellness screening", "health risk assessment", "preventive screening benefit", "health screening program"]) {
+  for (const tail of ["wellness screening", "health risk assessment", "preventive screening benefit", "health screening program", "biometric screening provided"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
