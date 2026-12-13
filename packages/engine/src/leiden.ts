@@ -34,9 +34,15 @@ export function buildAdultCsrGraph(
   blocked: ReadonlySet<string>,
   minors: ReadonlySet<MemberId>,
 ): CsrAdultGraph {
-  const adults = [...members]
+  const byId = new Map<MemberId, AdultGraphMemberInput>();
+  for (const m of [...members]
     .filter(m => !minors.has(m.id) && canBeMatched(m.age))
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const prev = byId.get(m.id);
+    if (!prev) byId.set(m.id, m);
+    else byId.set(m.id, { ...prev, desireTags: [...new Set([...prev.desireTags, ...m.desireTags])] });
+  }
+  const adults = [...byId.values()];
 
   const V = adults.length;
   const ids = adults.map(a => a.id);
