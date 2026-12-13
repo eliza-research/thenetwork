@@ -42,6 +42,8 @@ export const VIDEO_FACTORY_STAGES = [
   "killed",
 ] as const;
 
+Object.freeze(VIDEO_FACTORY_STAGES);
+
 export type VideoStage = (typeof VIDEO_FACTORY_STAGES)[number];
 
 export type VideoProductionTier = 1 | 2 | 3;
