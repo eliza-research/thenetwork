@@ -61,7 +61,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
   }
   if (/^close(?: it| that)?[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
   if (/^keep(?: it| looking)?[.!]?$/i.test(body)) return { kind: "KeepIntent", target: { kind: "pending" } };
-  if (/^undo(?: it| that)?[.!]?$/i.test(body)) return { kind: "UndoIntent" };
+  if (/^(?:undo(?: it| that)?|take (?:that|it) back)[.!]?$/i.test(body)) return { kind: "UndoIntent" };
 }
 
 export function standingIntentReference(app: string, member: string, key: string): string {
