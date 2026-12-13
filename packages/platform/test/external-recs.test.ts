@@ -2699,3 +2699,57 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(liveThenDead.status).toBe(200);
   });
 });
+
+describe("external-recs: half-open probe grant is not wedged by a later gate", () => {
+  test("a GCRA refusal after the breaker grants a probe returns the grant for the next query", async () => {
+    const clock = new SimClock(START_MS);
+    let fetches = 0;
+    const provider = {
+      id: "meetup",
+      supportedDomains: ["friendship"],
+      supportedKinds: ["ExtPublicEvent"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_open_data",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 6 * 3_600_000,
+        // 3/hour with no burst: GCRA reserves are 20 minutes apart.
+        providerLimitPerHour: 3,
+        cityLimitPerHour: 1000,
+        burst: 0,
+        maxConcurrency: 1,
+        maxResponseBytes: 512 * 1024,
+        timeoutMs: 1000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async () => {
+        fetches += 1;
+        return { ok: false, provider: "meetup", candidates: [], status: 503, errorReason: "http_503" };
+      },
+    } as unknown as ExternalRecProvider;
+    const composite = new CompositeExternalRecProvider({ clock, providers: [provider], allowLiveNetwork: false });
+    const query = () => composite.query({
+      appId: "friends", city: "nyc", domain: "friendship", kind: "ExtPublicEvent",
+      memberAge: 28, candidateTags: [],
+    });
+
+    // Three 503s trip the breaker (consecutiveServerErrors: 3, 60 s cooldown).
+    for (let i = 0; i < 3; i++) {
+      expect((await query()).blockedReason).toBe("http_503");
+      if (i < 2) clock.advance(21 * 60_000);
+    }
+    expect(fetches).toBe(3);
+
+    // 19.5 minutes later the breaker cooldown and AIMD backoff are over, so the
+    // breaker grants its half-open probe, but GCRA still refuses for 30 s.
+    clock.advance(19 * 60_000 + 30_000);
+    expect((await query()).blockedReason).toBe("gcra_rate_limited");
+    expect(fetches).toBe(3);
+
+    // Once GCRA opens, the probe must dispatch at once, not wait out the
+    // 60 s probe lease of the grant the GCRA refusal abandoned.
+    clock.advance(31_000);
+    expect((await query()).blockedReason).toBe("http_503");
+    expect(fetches).toBe(4);
+  });
+});
