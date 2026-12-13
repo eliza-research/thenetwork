@@ -277,11 +277,11 @@ export function isVerifiedWorkEmail(email: string | null | undefined, emailStatu
   if (!email) return false;
   const trimmed = email.trim().toLowerCase();
   const atIdx = trimmed.indexOf("@");
-  if (atIdx <= 0 || atIdx === trimmed.length - 1) return false;
-  const local = trimmed.slice(0, atIdx);
-  const domain = trimmed.slice(atIdx + 1);
-  if (!domain.includes(".") || domain.length < 4) return false;
-  if (FREE_OR_CONSUMER_EMAIL_DOMAINS.has(domain)) return false;
+  if (atIdx <= 0 || atIdx !== trimmed.lastIndexOf("@") || atIdx === trimmed.length - 1) return false;
+  const local = trimmed.slice(0, atIdx).split("+")[0]!;
+  const domain = trimmed.slice(atIdx + 1).replace(/\.$/, "");
+  if (!domain.includes(".") || domain.length < 4 || domain.startsWith(".") || domain.includes("..")) return false;
+  if ([...FREE_OR_CONSUMER_EMAIL_DOMAINS].some((free) => domain === free || domain.endsWith(`.${free}`))) return false;
   if (ROLE_EMAIL_PREFIXES.has(local)) return false;
   if (emailStatus && emailStatus.trim().toLowerCase() !== "verified") return false;
   return true;
