@@ -95,7 +95,7 @@ const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
   { label: "fcc_leave_me_alone", re: /\b(?:please\s+)?leave\s+me\s+alone\b/i },
   { label: "fcc_lose_my_number", re: /\b(?:please\s+)?lose\s+my\s+(?:number|contact)\b/i },
   { label: "fcc_take_me_off", re: /\b(?:take|get|pull)\s+me\s+off\s+(?:this|your|the)\s+(?:list|texts?|messages?|alerts?|system)\b/i },
-  { label: "fcc_remove_me", re: /\bremove\s+(?:me|my\s+number)\s+from\s+(?:this|your|the)?\s*(?:list|texts?|messages?|alerts?|system|all)\b/i },
+  { label: "fcc_remove_me", re: /\b(?:remove|delete)\s+(?:me|my\s+number)(?:\s+from\s+(?:this|your|the)?\s*(?:list|texts?|messages?|alerts?|system|all))?\b/i },
   { label: "fcc_revoke_consent", re: /\b(?:i\s+)?(?:revoke|withdraw|rescind)\s+(?:my\s+)?(?:sms|text|messaging|communication|all)?\s*consent\b/i },
   { label: "fcc_do_not_contact", re: /\b(?:please\s+)?(?:do\s+not|don't|dont|never)\s+(?:contact|text|message|reach\s+out\s+to)\s+me(?:\s+(?:again|anymore|ever))?\b/i },
   { label: "fcc_opt_me_out", re: /\b(?:please\s+)?opt\s+me\s+out(?:\s+of\s+(?:everything|all|texts?|messages?))?\b/i },
