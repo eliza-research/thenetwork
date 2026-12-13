@@ -68,11 +68,11 @@ function validState(state: unknown): state is NetworkState {
 }
 
 async function loadValidState(tx: SQL, appId: string, provided?: NetworkState): Promise<NetworkState | undefined> {
-  const rows = await tx<{ id: string; state: unknown; members_array: boolean }[]>`select id, state,
+  const [row] = await tx<{ state: unknown; members_array: boolean }[]>`select state,
       jsonb_typeof(state->'members') = 'array' as members_array
-    from network.network_state where app_id=${appId}`;
-  if (rows.some(row => !row.members_array)) return undefined;
-  const resolved = provided ?? rows.find(row => row.id === "ntwrk:nyc")?.state;
+    from network.network_state where app_id=${appId} and id='ntwrk:nyc'`;
+  if (row && !row.members_array) return undefined;
+  const resolved = provided ?? row?.state;
   return validState(resolved) ? resolved : undefined;
 }
 
