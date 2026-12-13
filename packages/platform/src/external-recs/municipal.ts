@@ -184,7 +184,8 @@ export function parseMunicipalOpenDataRows(
     );
     const summary = stripInlineContacts(rawDesc || (venue ? `Public municipal event at ${venue}` : `Public municipal event in ${city.toUpperCase()}`));
     const combined = `${title} ${summary} ${venue}`;
-    if (ONLINE_RE.test(combined)) continue;
+    const attendanceText = combined.replace(/\b(?:register|rsvp|sign[-\s]?up|book|reserve|apply|enroll)\s+online\b|\bonline\s+(?:registration|rsvp|sign[-\s]?up|tickets?|booking|reservations?|application|enrollment)\b|\b(?:registration|rsvp|tickets?|booking|reservations?|application|enrollment)(?:\s+(?:is|are))?(?:\s+available)?\s+online\b|\b(?:not|never|no)\s+(?:an?\s+)?(?:virtual|online|webinar)\b/gi, " ");
+    if (ONLINE_RE.test(attendanceText)) continue;
 
     const startsAt = parseTimestamp(row.starttime ?? row.start_date ?? row.start_time ?? row.date, timeZone);
     const endsAt = parseTimestamp(row.endtime ?? row.end_date ?? row.end_time, timeZone);
