@@ -198,7 +198,23 @@ for (const [phrase, target] of CURATED_ALIASES) {
   if (node) FACET_ALIAS_MAP.set(`${node.facet}|${norm}`, target);
 }
 
-export const TAG_ALIASES: ReadonlyMap<string, AliasTarget> = ALIAS_MAP;
+class ImmutableTagAliases extends Map<string, AliasTarget> {
+  constructor(entries: Iterable<readonly [string, AliasTarget]>) {
+    super();
+    for (const [key, value] of entries) super.set(key, Object.freeze({ ...value }));
+  }
+  set(): this {
+    throw new TypeError("TAG_ALIASES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("TAG_ALIASES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("TAG_ALIASES is immutable");
+  }
+}
+
+export const TAG_ALIASES: ReadonlyMap<string, AliasTarget> = new ImmutableTagAliases(ALIAS_MAP);
 
 const LEGACY_EXACT_MAP: Readonly<Record<string, string>> = {
   "slop:smoking:regular": "lifestyle:smokes",
