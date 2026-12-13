@@ -33,6 +33,8 @@ function canonicalKey(key: HomeHelpConsentKey): HomeHelpConsentKey | undefined {
   return id ? { app: key.app, id, revision: key.revision } : undefined;
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 function canonicalOrigin(origin: string): string | undefined {
   if (typeof origin !== "string" || CONTROL_OR_SURROGATE.test(origin)) return;
   const trimmed = origin.trim().replace(/\/+$/u, "");
@@ -45,6 +47,9 @@ function canonicalOrigin(origin: string): string | undefined {
   }
   if (
     (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+    (parsed.protocol === "http:" && !LOOPBACK_HOSTS.has(parsed.hostname)) ||
+    !parsed.hostname ||
+    parsed.hostname.endsWith(".") ||
     parsed.username ||
     parsed.password ||
     parsed.pathname !== "/" ||

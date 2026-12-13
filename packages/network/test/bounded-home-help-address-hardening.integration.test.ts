@@ -160,7 +160,7 @@ describe.skipIf(!pgAvailable)("bounded home-help private address step hardening 
     const consentForRejectedPlans: HomeHelpReviewPlan[] = [
       { ...realPlan, phase: "AwaitingReview", approval: undefined },
       { ...realPlan, approval: undefined },
-      { ...realPlan, app: "friends" },
+      { ...realPlan, app: "friendship" },
       { ...realPlan, id: otherUuid },
       { ...realPlan, revision: realPlan.revision + 1 },
     ];
@@ -211,8 +211,11 @@ describe.skipIf(!pgAvailable)("bounded home-help private address step hardening 
       const canonicalizedReply = await homeHelpAddressReply(tx, consents, paddedUpperKey, owner.memberId, "https://ntwrk.app/", start);
       expect(canonicalizedReply.link).toBe(expectedLink);
 
-      const devLocal = await homeHelpAddressReply(tx, consents, planKey, owner.memberId, "http://localhost:5101/", start);
-      expect(devLocal.link).toBe(`http://localhost:5101/home-help#${homeHelpPlanCode(planKey.id)}-${planKey.revision}`);
+      for (const loopbackOrigin of ["http://localhost:5101/", "http://127.0.0.1:5101/", "http://[::1]:5101/"]) {
+        const expectedBase = loopbackOrigin.slice(0, -1);
+        const devLocal = await homeHelpAddressReply(tx, consents, planKey, owner.memberId, loopbackOrigin, start);
+        expect(devLocal.link).toBe(`${expectedBase}/home-help#${homeHelpPlanCode(planKey.id)}-${planKey.revision}`);
+      }
 
       for (const badOrigin of [
         "",
@@ -220,6 +223,11 @@ describe.skipIf(!pgAvailable)("bounded home-help private address step hardening 
         "/relative",
         "javascript:alert(1)",
         "ftp://ntwrk.app",
+        "http://ntwrk.app",
+        "http://ntwrk.app:8080/",
+        "http://0.0.0.0:5101",
+        "http://192.168.1.10:5101",
+        "https://ntwrk.app.",
         "https://user:pass@ntwrk.app",
         "https://ntwrk.app/extra-path",
         "https://ntwrk.app?x=1",
