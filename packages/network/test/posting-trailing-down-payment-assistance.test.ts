@@ -16,6 +16,12 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("reviewer-flagged trailing clause forms are not must-have skills", () => {
+  for (const tail of ["down-payment benefit", "down-payment program", "homebuyer program", "homebuyer benefit", "first-time homebuyer assistance", "mortgage assistance", "home purchase assistance"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("mortgage underwriting").must).toEqual([...onlySql, { skill: "mortgage_underwriting", level: 2 }]);
   expect(post("home-buying counseling").must).toEqual([...onlySql, { skill: "home_buying_counseling", level: 2 }]);
