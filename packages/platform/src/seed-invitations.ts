@@ -146,7 +146,8 @@ export class SeedInvitations {
     return { kind: "seed", tokenHash, batchId: row.batch_id, issuerId: row.issuer_id, homeCity: row.home_city };
   }
 
-  async findRecipient(tx: SQL, { app, token, e164 }: { app: AppId; token: string; e164: string }): Promise<SeedInvitationReferral | undefined> {
+  async findRecipient(tx: SQL, { app, token: rawToken, e164 }: { app: AppId; token: string; e164: string }): Promise<SeedInvitationReferral | undefined> {
+    const token = rawToken.trim();
     if (normalizePhone(e164) !== e164 || !TOKEN.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) return;
     return this.current(tx, app, this.tokenHash(app, token), this.recipientHash(app, e164));
   }
