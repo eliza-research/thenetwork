@@ -113,13 +113,14 @@ export function paginateCorpList<T>(items: readonly T[], url: URL): PaginatedSli
     };
   }
 
-  const parsedLimit = rawLimit !== null ? Number.parseInt(rawLimit, 10) : 50;
+  const strictInt = (raw: string) => (/^-?\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN);
+  const parsedLimit = rawLimit !== null ? strictInt(rawLimit) : 50;
   const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(200, parsedLimit)) : 50;
 
   let offset = 0;
   if (rawCursor !== null && rawCursor.trim() !== "") {
     const cleaned = rawCursor.trim().replace(/^c_/, "");
-    const parsed = Number.parseInt(cleaned, 10);
+    const parsed = strictInt(cleaned);
     if (Number.isFinite(parsed) && parsed >= 0) {
       offset = Math.min(parsed, total);
     }
