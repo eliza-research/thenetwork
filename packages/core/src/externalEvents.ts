@@ -1273,7 +1273,7 @@ export function parseLumaCreatedEvent(data: Record<string, unknown>): { id: stri
     "api_id" in nested ? nested.api_id : undefined,
   ].find((value): value is string => typeof value === "string" && value.trim().length > 0);
   if (!id) return undefined;
-  const url = typeof data.url === "string" ? data.url : "url" in nested && typeof nested.url === "string" ? nested.url : undefined;
+  const url = [data.url, "url" in nested ? nested.url : undefined].map(v => typeof v === "string" ? v.trim() : "").find(Boolean);
   return { id: id.trim(), ...(url === undefined ? {} : { url }) };
 }
 
