@@ -10,6 +10,7 @@ import {
   dismissReportRestriction,
   holdFromArchivedReport,
 } from "../service/report-safety-carryover.ts";
+import { NetworkService } from "../service/service.ts";
 import {
   checkStaffHoldProjection,
   currentStaffHold,
@@ -218,6 +219,64 @@ describe.skipIf(!pgAvailable)("staff safety holds and report safety carryover ha
       expect(replacedByHold).toEqual({ staff_held: true, report_held: false });
       expect(await scoped("ntwrk", tx => archivedReportSubject(tx, origin, "rep_no_claim_window"))).toBeUndefined();
     } finally {
+      await sql`delete from platform.staff_safety_holds where person_id = ${personId}::uuid`;
+      await sql`delete from platform.report_safety_carryovers where person_id = ${personId}::uuid`;
+    }
+  });
+
+  test("validOrigin accepts production NetworkService runtime origins including multi-colon runtime IDs while rejecting malformed empty or whitespace remainders", async () => {
+    const now = clock.now();
+    const service = new NetworkService({
+      url,
+      clock,
+      log: () => {},
+      photoStorage: null,
+      notify: false,
+      env: { PLATFORM_ENV: "dev" },
+      networks: [{ id: "nyc" }, { id: "ntwrk:us:nyc" }],
+    });
+    try {
+      const bareSpecRuntime = service.runtimes.get("ntwrk:nyc")!;
+      const multiColonRuntime = service.runtimes.get("ntwrk:us:nyc")!;
+      const bareOrigin = { app: bareSpecRuntime.app.id, runtime: bareSpecRuntime.id };
+      const multiColonOrigin = { app: multiColonRuntime.app.id, runtime: multiColonRuntime.id };
+
+      await scoped("ntwrk", async tx => {
+        await carryReportRestrictions(tx, bareOrigin, ntwrkMemberId, personId, ["rep_prod_bare"]);
+        await carryReportRestrictions(tx, multiColonOrigin, ntwrkMemberId, personId, [
+          "rep_multi_dismiss",
+          "rep_multi_hold",
+        ]);
+
+        expect(await archivedReportSubject(tx, bareOrigin, "rep_prod_bare")).toBe(personId);
+        expect(await archivedReportSubject(tx, multiColonOrigin, "rep_multi_dismiss")).toBe(personId);
+        expect(await archivedReportSubject(tx, multiColonOrigin, "rep_multi_hold")).toBe(personId);
+
+        const [projected] = await tx<{ staff_held: boolean; report_held: boolean }[]>`
+          select staff_held, report_held from platform.matching_ages
+          where app_id = 'ntwrk' and member_id = ${ntwrkMemberId}`;
+        expect(projected).toEqual({ staff_held: false, report_held: true });
+
+        await dismissReportRestriction(tx, bareOrigin, "rep_prod_bare");
+        await dismissReportRestriction(tx, multiColonOrigin, "rep_multi_dismiss");
+        expect(await archivedReportSubject(tx, bareOrigin, "rep_prod_bare")).toBeUndefined();
+        expect(await archivedReportSubject(tx, multiColonOrigin, "rep_multi_dismiss")).toBeUndefined();
+        expect(await archivedReportSubject(tx, multiColonOrigin, "rep_multi_hold")).toBe(personId);
+
+        const decisionId = randomUUID();
+        await holdFromArchivedReport(tx, multiColonOrigin, "rep_multi_hold", personId, "ntwrk", decisionId, now);
+        expect(await archivedReportSubject(tx, multiColonOrigin, "rep_multi_hold")).toBeUndefined();
+        expect(await currentStaffHold(tx, "ntwrk", personId)).toEqual({ local: decisionId, global: null });
+
+        for (const badRuntime of [":nyc", "ntwrk:", "ntwrk: ", "ntwrk::nyc", "ntwrk:nyc:", "ntwrk:us: nyc"]) {
+          await carryReportRestrictions(tx, { app: "ntwrk", runtime: badRuntime }, ntwrkMemberId, personId, ["rep_bad_origin"]);
+        }
+        const badRows = await tx<{ report_id: string }[]>`select report_id from platform.report_safety_carryovers
+          where person_id = ${personId}::uuid`;
+        expect(badRows).toEqual([]);
+      });
+    } finally {
+      await service.close();
       await sql`delete from platform.staff_safety_holds where person_id = ${personId}::uuid`;
       await sql`delete from platform.report_safety_carryovers where person_id = ${personId}::uuid`;
     }

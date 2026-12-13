@@ -25,11 +25,9 @@ function validOrigin(origin: unknown): origin is ReportOrigin {
   if (!origin || typeof origin !== "object" || Array.isArray(origin)) return false;
   const candidate = origin as Partial<ReportOrigin>;
   if (!isAppId(candidate.app) || !cleanToken(candidate.runtime)) return false;
-  const colon = candidate.runtime.indexOf(":");
-  return colon === candidate.app.length
-    && candidate.runtime.startsWith(`${candidate.app}:`)
-    && candidate.runtime.length > colon + 1
-    && !candidate.runtime.slice(colon + 1).includes(":");
+  if (!candidate.runtime.startsWith(`${candidate.app}:`)) return false;
+  const remainder = candidate.runtime.slice(candidate.app.length + 1);
+  return cleanToken(remainder) && !/\s/u.test(remainder) && remainder.split(":").every(part => part.length > 0);
 }
 
 export async function carryReportRestrictions(tx: SQL, origin: ReportOrigin, memberId: string, personId: string,
