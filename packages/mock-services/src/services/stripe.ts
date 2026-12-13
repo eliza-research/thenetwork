@@ -239,6 +239,10 @@ async function parseStripeBody(req: Request): Promise<Record<string, unknown>> {
 }
 
 const STRIPE_RATE_LIMIT = { limit: 200, windowMs: 60_000 };
+const centsField = (body: Record<string, unknown>, key: string, fallback: number): number => {
+  const n = numField(body, key, fallback);
+  return Number.isInteger(n) ? n : 0;
+};
 
 export async function handleStripeRequest(
   ctx: ServiceContext,
@@ -391,7 +395,7 @@ export async function handleStripeRequest(
   }
 
   if (subPath === "/payment_intents" && req.method === "POST") {
-    const amount = Math.round(numField(body, "amount", 0));
+    const amount = centsField(body, "amount", 0);
     if (amount <= 0) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
     }
@@ -456,7 +460,11 @@ export async function handleStripeRequest(
       const piId = strField(body, "payment_intent");
       const pi = piId ? st.paymentIntents.get(piId) : undefined;
       const defaultAmount = typeof pi?.amount === "number" ? pi.amount : 0;
-      const amount = Math.round(numField(body, "amount", defaultAmount));
+      const amount = centsField(body, "amount", defaultAmount);
+      const reason = strField(body, "reason", "requested_by_customer").trim().toLowerCase() || "requested_by_customer";
+      if (!["duplicate", "fraudulent", "requested_by_customer", "expired_uncaptured_charge"].includes(reason)) {
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "refund reason is invalid" } }, 400, headers), rateLimit: rateMeta };
+      }
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "refund amount must be positive" } }, 400, headers), rateLimit: rateMeta };
       }
@@ -467,7 +475,7 @@ export async function handleStripeRequest(
         amount,
         currency: strField(body, "currency", typeof pi?.currency === "string" ? pi.currency : "usd"),
         payment_intent: piId || null,
-        reason: strField(body, "reason", "requested_by_customer"),
+        reason,
         status: "succeeded",
         created,
       };
@@ -493,7 +501,7 @@ export async function handleStripeRequest(
       };
     }
     if (req.method === "POST") {
-      const amount = Math.round(numField(body, "amount", 0));
+      const amount = centsField(body, "amount", 0);
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "payout amount must be positive" } }, 400, headers), rateLimit: rateMeta };
       }
@@ -547,7 +555,7 @@ export async function handleStripeRequest(
     }
     if (req.method === "POST") {
       const id = ctx.registry.nextId(ctx.state, "fa");
-      const balanceCents = Math.max(0, Math.round(numField(body, "initial_balance_cents", 0)));
+      const balanceCents = Math.max(0, centsField(body, "initial_balance_cents", 0));
       const currency = strField(body, "currency", "usd");
       const fa: StripeTreasuryAccountRecord = {
         id,
@@ -574,7 +582,7 @@ export async function handleStripeRequest(
   // ---- Treasury Inbound Transfers (Top-Up) ----
   if (subPath === "/treasury/inbound_transfers" && req.method === "POST") {
     const faId = strField(body, "financial_account", "fa_default_ops");
-    const amount = Math.round(numField(body, "amount", 0));
+    const amount = centsField(body, "amount", 0);
     const fa = st.financialAccounts.get(faId);
     if (!fa) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: `Financial account ${faId} not found` } }, 404, headers), rateLimit: rateMeta };
@@ -603,7 +611,7 @@ export async function handleStripeRequest(
     }
     if (req.method === "POST") {
       const faId = strField(body, "financial_account", "fa_default_ops");
-      const amount = Math.round(numField(body, "amount", 0));
+      const amount = centsField(body, "amount", 0);
       const currency = strField(body, "currency", "usd");
       const destination = strField(body, "destination_payment_method", "pm_us_bank_mock");
       const description = strField(body, "description", "");
@@ -714,7 +722,7 @@ export async function handleStripeRequest(
       };
     }
     if (req.method === "POST") {
-      const amount = Math.round(numField(body, "amount", 0));
+      const amount = centsField(body, "amount", 0);
       if (!Number.isFinite(amount) || amount <= 0) {
         return {
           service: "stripe",
