@@ -505,6 +505,9 @@ export const TAG_ONTOLOGY: readonly TagNode[] = SORTED_RAW.map((raw, idx) => ({
   defaultIdfPm: raw.defaultIdfPm ?? 500,
 }));
 
+for (const node of TAG_ONTOLOGY) Object.freeze(node);
+Object.freeze(TAG_ONTOLOGY);
+
 export const TAG_BY_ID: ReadonlyMap<string, TagNode> = new Map(TAG_ONTOLOGY.map(n => [n.id, n]));
 export const TAG_INT_BY_ID: ReadonlyMap<string, number> = new Map(TAG_ONTOLOGY.map(n => [n.id, n.intId]));
 
