@@ -305,7 +305,7 @@ export class HiringComplianceEngine {
   }
 
   getCandidateNotice(candidateId: string): CandidateNoticeRecord | undefined {
-    const rec = this.candidates.get(candidateId);
+    const rec = this.candidates.get(candidateId.trim());
     return rec ? { ...rec } : undefined;
   }
 
@@ -620,9 +620,10 @@ export class HiringComplianceEngine {
     }
 
     this.state = stepHiring(this.state, ev);
-    this.activeSlotCandidateId = input.candidateId;
+    const candidateId = input.candidateId.trim();
+    this.activeSlotCandidateId = candidateId;
     const notice: CandidateNoticeRecord = {
-      candidateId: input.candidateId,
+      candidateId,
       jurisdiction: input.jurisdiction ?? "nyc",
       senderBrand: brand,
       noticeDeliveredAtMs: this.clock.now(),
@@ -631,7 +632,7 @@ export class HiringComplianceEngine {
       aedtEligibleAtMs: null,
       status: this.state.candidateStatus,
     };
-    this.candidates.set(input.candidateId, notice);
+    this.candidates.set(candidateId, notice);
     return { ok: true, state: this.getState(), notice: { ...notice } };
   }
 
@@ -643,6 +644,7 @@ export class HiringComplianceEngine {
     candidateId: string,
     opts?: { explicitBusinessDaysElapsed?: number },
   ): HiringResult<{ notice: CandidateNoticeRecord; businessDaysElapsed: number }> {
+    candidateId = candidateId.trim();
     const rec = this.candidates.get(candidateId);
     if (!rec || this.activeSlotCandidateId !== candidateId) {
       return {
@@ -708,6 +710,7 @@ export class HiringComplianceEngine {
    * One-tap candidate human-alternative review opt-out (NYC LL 144 / CO SB 24-205).
    */
   requestHumanAlternative(candidateId: string): HiringResult<{ notice: CandidateNoticeRecord }> {
+    candidateId = candidateId.trim();
     const rec = this.candidates.get(candidateId);
     if (!rec || this.activeSlotCandidateId !== candidateId) {
       return {
@@ -765,8 +768,9 @@ export class HiringComplianceEngine {
       };
     }
 
-    const rec = this.candidates.get(input.candidateId);
-    if (!rec || this.activeSlotCandidateId !== input.candidateId) {
+    const candidateId = input.candidateId.trim();
+    const rec = this.candidates.get(candidateId);
+    if (!rec || this.activeSlotCandidateId !== candidateId) {
       return {
         ok: false,
         code: "CANDIDATE_NOT_FOUND",
@@ -801,12 +805,12 @@ export class HiringComplianceEngine {
 
     this.state = stepHiring(this.state, ev);
     const updated: CandidateNoticeRecord = { ...rec, status: this.state.candidateStatus };
-    this.candidates.set(input.candidateId, updated);
+    this.candidates.set(candidateId, updated);
 
     const match: HiringMatchRecord = {
       matchId: this.nextId("hire_m"),
-      candidateId: input.candidateId,
-      roleId: input.roleId,
+      candidateId,
+      roleId: input.roleId.trim(),
       viaAedt: input.viaAedt,
       candidateFeeCents: 0,
       senderBrand: brand,
@@ -820,6 +824,7 @@ export class HiringComplianceEngine {
    * Release the candidate state machine slot after matching so the next candidate can proceed.
    */
   resetCandidateSlot(candidateId?: string): HiringResult<{ cleared: true }> {
+    candidateId = candidateId?.trim() || undefined;
     if (candidateId && this.activeSlotCandidateId !== candidateId) {
       return {
         ok: false,
