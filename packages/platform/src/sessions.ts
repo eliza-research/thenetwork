@@ -23,7 +23,10 @@ export const STEP_UP_MS = sessionStepUpMs;
 
 export const newToken = () => randomBytes(32).toString("base64url");
 /** The stored form of a token: a keyed hash, so a database copy cannot be turned into cookies. */
-export const tokenHash = (token: string, secret: string) => createHmac("sha256", secret).update(`session:${token}`).digest("hex");
+export const tokenHash = (token: string, secret: string) => {
+  if (!token.trim() || !secret.trim()) throw new Error("tokenHash requires a non-blank token and secret");
+  return createHmac("sha256", secret).update(`session:${token}`).digest("hex");
+};
 
 /** Opaque view marker for the verified app, phone and person. A marker never authenticates a session. */
 export const signupAccountView = (app: AppId, phoneKey: string, personId: string | null) =>
