@@ -84,12 +84,15 @@ export async function parseFormBody(req: Request): Promise<Record<string, string
   const text = await req.text();
   if (!text.trim()) return {};
   const ct = req.headers.get("content-type") ?? "";
-  if (ct.includes("application/json")) {
+  if (ct.toLowerCase().includes("application/json")) {
     try {
-      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
       const out: Record<string, string> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        out[k] = typeof v === "string" ? v : String(v ?? "");
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === "string") out[k] = v;
+        else if (typeof v === "number" || typeof v === "boolean") out[k] = String(v);
+        else if (v === null) out[k] = "";
       }
       return out;
     } catch {
