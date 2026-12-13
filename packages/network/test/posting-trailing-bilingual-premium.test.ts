@@ -11,7 +11,7 @@ test("a trailing clause is not a must-have skill", () => {
 });
 
 test("more trailing clause forms are not must-have skills", () => {
-  for (const tail of ["spanish differential pay", "bilingual differential", "language differential pay", "bilingual stipend"]) {
+  for (const tail of ["spanish differential pay", "bilingual differential", "language differential pay", "bilingual stipend", "multilingual premium"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
