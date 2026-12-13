@@ -810,6 +810,24 @@ export function lintVideoScript(
     }
   };
   const sourceBrand = toMarketingBrand(bible.appId);
+  if (script.desireLane !== undefined && script.desireLane.trim().length > 0) {
+    const laneSpec = getDesireLane(script.desireLane);
+    if (!laneSpec) {
+      errors.push(
+        `unknown_desire_lane: Desire lane '${script.desireLane}' is not registered.`,
+      );
+    } else if (!laneSpec.compatibleAppIds.includes(bible.appId)) {
+      const incompatibleBrand = !brandsCompatibleForCampaign(
+        sourceBrand,
+        toMarketingBrand(laneSpec.defaultAppId),
+      );
+      errors.push(
+        incompatibleBrand
+          ? `brand_isolation_violation: ${bible.displayName} (${bible.appId}) cannot target incompatible desire lane '${laneSpec.id}' (${laneSpec.defaultAppId}).`
+          : `desire_lane_app_mismatch: Desire lane '${laneSpec.id}' is compatible with [${laneSpec.compatibleAppIds.join(", ")}], not '${bible.appId}'.`,
+      );
+    }
+  }
   const detectedDomains = new Set(findObfuscatedBrandDomains(combinedText));
   for (const [app, foreignDomain] of Object.entries(BRAND_DOMAINS) as Array<[BrandAppId, string]>) {
     if (app === bible.appId) continue;
@@ -1413,6 +1431,38 @@ export interface RenderVideoVoiceoverResult {
   readonly reason?: string;
 }
 
+async function checkVideoCampaignGate(
+  store: MarketingStore,
+  campaignId: string,
+): Promise<
+  | { readonly ok: true; readonly campaign: NonNullable<Awaited<ReturnType<MarketingStore["getCampaign"]>>> }
+  | {
+      readonly ok: false;
+      readonly reason:
+        | "campaign_lookup_failed"
+        | "campaign_not_found"
+        | "campaign_lockdown"
+        | "campaign_paused";
+    }
+> {
+  let campaign: Awaited<ReturnType<MarketingStore["getCampaign"]>>;
+  try {
+    campaign = await store.getCampaign(campaignId);
+  } catch {
+    return { ok: false, reason: "campaign_lookup_failed" };
+  }
+  if (!campaign) {
+    return { ok: false, reason: "campaign_not_found" };
+  }
+  if (campaign.riskDial === "lockdown") {
+    return { ok: false, reason: "campaign_lockdown" };
+  }
+  if (campaign.status === "paused") {
+    return { ok: false, reason: "campaign_paused" };
+  }
+  return { ok: true, campaign };
+}
+
 export async function renderVideoVoiceover(
   input: RenderVideoVoiceoverInput,
 ): Promise<RenderVideoVoiceoverResult> {
@@ -1443,6 +1493,24 @@ export async function renderVideoVoiceover(
     };
   }
 
+  let activeCampaign: NonNullable<Awaited<ReturnType<MarketingStore["getCampaign"]>>> | null = null;
+  if (!input.spend || input.paidAdapters) {
+    const gate = await checkVideoCampaignGate(input.store, input.asset.campaignId);
+    if (!gate.ok) {
+      if (!input.spend || gate.reason === "campaign_lockdown" || gate.reason === "campaign_paused" || gate.reason === "campaign_lookup_failed") {
+        return {
+          ok: false,
+          asset: input.asset,
+          renderRef: null,
+          lint,
+          reason: gate.reason,
+        };
+      }
+    } else {
+      activeCampaign = gate.campaign;
+    }
+  }
+
   let renderRef: string | null;
   let audioBase64: string | undefined;
   let audioBytes: number | undefined;
@@ -1460,30 +1528,22 @@ export async function renderVideoVoiceover(
         aspectRatio: "9:16",
         voiceId: resolvedVoiceId,
       });
-      const campaign = input.spend
-        ? null
-        : await input.store.getCampaign(input.asset.campaignId).catch(() => null);
+      if (!input.spend && !activeCampaign) {
+        return {
+          ok: false,
+          asset: input.asset,
+          renderRef: null,
+          lint,
+          reason: "campaign_not_found",
+        };
+      }
       const spend: SpendAuthInput =
         input.spend ??
-        (campaign
-          ? spendAuthFromCampaign(campaign, estimatedCents, {
-              tier: 3,
-              useSlopCash: false,
-              env: input.env,
-            })
-          : {
-              tier: 3,
-              amountCents: estimatedCents,
-              perTaskCapCents: Math.max(estimatedCents, 500),
-              dailySpentCents: 0,
-              dailyCapCents: Math.max(estimatedCents, 5000),
-              monthlySpentCents: 0,
-              monthlyCapCents: Math.max(estimatedCents, 25_000),
-              billingArmed: !input.dryRun,
-              lockdown: false,
-              useSlopCash: false,
-              slopCashEnabled: false,
-            });
+        spendAuthFromCampaign(activeCampaign!, estimatedCents, {
+          tier: 3,
+          useSlopCash: false,
+          env: input.env,
+        });
       const ctx: AdapterExecuteContext = {
         spend,
         idempotencyKey: input.idempotencyKey ?? `voice:${input.asset.id}`,
@@ -1618,6 +1678,17 @@ export async function publishStoredVideoAsset(
     };
   }
 
+  const campaignGate = await checkVideoCampaignGate(input.store, input.asset.campaignId);
+  if (!campaignGate.ok) {
+    return {
+      ok: false,
+      asset: input.asset,
+      publishedUrl: null,
+      lint,
+      reason: campaignGate.reason,
+    };
+  }
+
   let publishedUrl = input.asset.videoUrl;
   if (input.socialDispatch) {
     const res = await input.socialDispatch({
@@ -1693,67 +1764,95 @@ export async function applyVideoRetentionToBandit(
     };
   }
 
-  const campaign = await store.getCampaign(asset.campaignId);
+  let campaign: Awaited<ReturnType<MarketingStore["getCampaign"]>>;
+  try {
+    campaign = await store.getCampaign(asset.campaignId);
+  } catch {
+    return {
+      updated: false,
+      armId: null,
+      verdict: evaluation.verdict,
+      reason: "campaign_lookup_failed",
+    };
+  }
+  if (!campaign) {
+    return {
+      updated: false,
+      armId: null,
+      verdict: evaluation.verdict,
+      reason: "campaign_not_found",
+    };
+  }
   const personaId = inferPersonaFromStoredVideo(asset);
   const appId = PERSONA_VIDEO_BIBLES[personaId].appId;
-  const nowIso = new Date(store.clock.now()).toISOString();
-  const baseEvent = {
+  const baseInput = {
     campaignId: asset.campaignId,
-    city: campaign?.city ?? "nyc",
+    city: campaign.city,
     appId,
     armId: matchingArm.id,
     taskId: null,
     qrBatchCode: null,
     desireLane: asset.desireLane ?? matchingArm.desireLane ?? null,
-    createdAt: nowIso,
   };
 
+  const recordAndApply = async (eventInput: {
+    id: string;
+    dedupeKey: string;
+    eventKind: "video_view" | "signup_verified_adult";
+    count: number;
+    metadata: Record<string, string | number | boolean | null>;
+  }): Promise<boolean> => {
+    const recorded = await store.recordAttributionEvent({
+      ...baseInput,
+      ...eventInput,
+    });
+    if (recorded.replayed) return false;
+    await applyAttributionToBandit(store, recorded, store.clock);
+    return true;
+  };
+
+  let appliedAny = false;
   if (asset.views > 0) {
-    await applyAttributionToBandit(
-      store,
-      {
-        ...baseEvent,
-        id: `video-ret-view:${asset.id}:${evaluation.verdict}`,
-        eventKind: "video_view",
-        count: Math.max(1, Math.round(asset.views / 100)),
-        metadata: {
-          spendCents: evaluation.verdict === "kill_rewrite" ? 200 : 100,
-          videoAssetId: asset.id,
-          verdict: evaluation.verdict,
-        },
+    const dedupeKey = `video-ret-view:${asset.id}:${evaluation.verdict}`;
+    const applied = await recordAndApply({
+      id: dedupeKey,
+      dedupeKey,
+      eventKind: "video_view",
+      count: Math.max(1, Math.round(asset.views / 100)),
+      metadata: {
+        spendCents: evaluation.verdict === "kill_rewrite" ? 200 : 100,
+        videoAssetId: asset.id,
+        verdict: evaluation.verdict,
       },
-      store.clock,
-    );
+    });
+    appliedAny = appliedAny || applied;
   }
   if (evaluation.verdict === "scale" && asset.signups > 0) {
-    await applyAttributionToBandit(
-      store,
-      {
-        ...baseEvent,
-        id: `video-ret-signup:${asset.id}:${evaluation.verdict}`,
-        eventKind: "signup_verified_adult",
-        count: asset.signups,
-        metadata: { videoAssetId: asset.id, verdict: evaluation.verdict },
-      },
-      store.clock,
-    );
+    const dedupeKey = `video-ret-signup:${asset.id}:${evaluation.verdict}`;
+    const applied = await recordAndApply({
+      id: dedupeKey,
+      dedupeKey,
+      eventKind: "signup_verified_adult",
+      count: asset.signups,
+      metadata: { videoAssetId: asset.id, verdict: evaluation.verdict },
+    });
+    appliedAny = appliedAny || applied;
   } else if (evaluation.verdict === "kill_rewrite") {
-    await applyAttributionToBandit(
-      store,
-      {
-        ...baseEvent,
-        id: `video-ret-kill:${asset.id}:${evaluation.verdict}`,
-        eventKind: "video_view",
-        count: 3,
-        metadata: { spendCents: 150, videoAssetId: asset.id, verdict: evaluation.verdict },
-      },
-      store.clock,
-    );
+    const dedupeKey = `video-ret-kill:${asset.id}:${evaluation.verdict}`;
+    const applied = await recordAndApply({
+      id: dedupeKey,
+      dedupeKey,
+      eventKind: "video_view",
+      count: 3,
+      metadata: { spendCents: 150, videoAssetId: asset.id, verdict: evaluation.verdict },
+    });
+    appliedAny = appliedAny || applied;
   }
 
   return {
-    updated: true,
+    updated: appliedAny,
     armId: matchingArm.id,
     verdict: evaluation.verdict,
+    ...(!appliedAny ? { reason: "retention_already_applied" } : {}),
   };
 }
