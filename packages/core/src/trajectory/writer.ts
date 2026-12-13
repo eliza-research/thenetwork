@@ -36,7 +36,13 @@ const SENSITIVE_KEYS = new Set([
   "birth_date",
   "birthdate",
   "ssn",
+  "phonenumber",
+  "emailaddress",
+  "clientsecret",
+  "privatekey",
 ]);
+const normalizeSensitiveKey = (key: string): string => key.toLowerCase().replace(/[-_\s]+/g, "");
+const NORMALIZED_SENSITIVE_KEYS: ReadonlySet<string> = new Set([...SENSITIVE_KEYS].map(normalizeSensitiveKey));
 
 const STATUS_SEVERITY: Record<TrajectoryStatus, number> = {
   ok: 0,
@@ -76,7 +82,7 @@ export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknow
     let leakDetected = false;
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+      if (NORMALIZED_SENSITIVE_KEYS.has(normalizeSensitiveKey(key))) {
         out[key] = "[redacted]";
         leakDetected = true;
         continue;
