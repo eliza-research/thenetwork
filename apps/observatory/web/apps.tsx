@@ -1,6 +1,6 @@
 // spec/consoleNavigation.md, "The console view follows the page"
 // spec/consoleNavigation.md, "Only a cross-app viewer in real mode opens one person across apps"
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert, Button, DataCell, DataTable, Disclosure, EmptyState, FactLine, InspectorSection, Input, Select, SelectItem, Spinner, StatusMark, TableRow,
   type DataColumn, type StatusTone,
@@ -74,11 +74,14 @@ export function PersonLookup() {
   const [app, setApp] = useState(s.app);
   const [member, setMember] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const lookup = useRef(0);
   const find = async () => {
     const q = member.trim();
     if (!q) return;
+    const mine = ++lookup.current;
     if (/^[0-9a-f-]{36}$/i.test(q)) { store.openPerson(q); return; }
     const r = await store.findPerson(q, app);
+    if (mine !== lookup.current) return;
     if (r.data) store.openPerson(r.data.personId); else setError(r.error);
   };
   return (
@@ -168,10 +171,12 @@ function AppPanel({ personId, m, hidden }: { personId: string; m: PersonSummary[
 export function CrossAppButton({ memberId }: { memberId: string }) {
   const s = useStore();
   const [error, setError] = useState<string | null>(null);
+  const lookup = useRef(0);
+  useEffect(() => () => { lookup.current++; }, [memberId]);
   if (!canOpenPerson(consoleNav(s))) return null;
   return (
     <>
-      <Button variant="outline" size="sm" onClick={async () => { const r = await store.findPerson(memberId); if (r.data) store.openPerson(r.data.personId); else setError(r.error); }}>Cross-app view</Button>
+      <Button variant="outline" size="sm" onClick={async () => { const mine = ++lookup.current; const r = await store.findPerson(memberId); if (mine !== lookup.current) return; if (r.data) store.openPerson(r.data.personId); else setError(r.error); }}>Cross-app view</Button>
       {error && <span className="text-sm text-muted-foreground">{error}</span>}
     </>
   );
