@@ -272,7 +272,8 @@ export const str = (x: unknown, max = 4000): string => (typeof x === "string" ? 
 
 /** Lenient parse of a cited-facts array (bad entries are dropped, never fatal). */
 export function parseCitedFacts(x: unknown, max = 12): CitedFact[] {
-  if (!Array.isArray(x)) return [];
+  const cap = Number.isFinite(max) ? Math.max(0, Math.trunc(max)) : 12;
+  if (!Array.isArray(x) || cap === 0) return [];
   const out: CitedFact[] = [];
   for (const e of x) {
     if (!e || typeof e !== "object") continue;
@@ -280,7 +281,7 @@ export function parseCitedFacts(x: unknown, max = 12): CitedFact[] {
     const fact = str(o.fact, 300);
     if (!fact) continue;
     out.push({ ref: str(o.ref, 12), field: str(o.field, 80), fact });
-    if (out.length >= max) break;
+    if (out.length >= cap) break;
   }
   return out;
 }
