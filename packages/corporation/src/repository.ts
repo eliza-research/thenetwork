@@ -291,7 +291,8 @@ export class MemoryCorpRepository implements CorpRepository {
     return (city ? all.filter((r) => r.city === city) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
-  async upsertOwnershipUnit(row: OwnershipUnitRow): Promise<void> {
+  async upsertOwnershipUnit(rawRow: OwnershipUnitRow): Promise<void> {
+    const row: OwnershipUnitRow = { ...rawRow, id: rawRow.id.trim(), holderId: rawRow.holderId.trim() };
     assertCheck(isFiniteTruncAtLeast(row.units, 1), "ownership_units.units must be > 0");
     assertCheck(
       isFiniteTruncAtLeast(row.vestedUnits, 0) &&
@@ -323,7 +324,8 @@ export class MemoryCorpRepository implements CorpRepository {
     return (proposalId ? all.filter((r) => r.proposalId === proposalId) : all).sort((a, b) => b.castAtMs - a.castAtMs);
   }
 
-  async upsertSponsorshipDeal(row: SponsorshipDealRow): Promise<void> {
+  async upsertSponsorshipDeal(rawRow: SponsorshipDealRow): Promise<void> {
+    const row: SponsorshipDealRow = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
     assertCheck(isFiniteTruncAtLeast(row.budgetCents, 1), "sponsorship_deals.budget_cents must be > 0");
     assertCheck(
       isFiniteTruncAtLeast(row.spentCents, 0) &&
@@ -341,7 +343,8 @@ export class MemoryCorpRepository implements CorpRepository {
     return city ? all.filter((r) => r.city === city) : all;
   }
 
-  async upsertDemandOffer(row: DemandOfferRow): Promise<void> {
+  async upsertDemandOffer(rawRow: DemandOfferRow): Promise<void> {
+    const row: DemandOfferRow = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
     assertCheck(isFiniteTruncAtLeast(row.kSize, 25), "demand_offers.k_size must be >= 25");
     assertCheck(isFiniteEpsilonScaled(row.epsilonScaled), "demand_offers.epsilon_scaled must be in (0, 200]");
     assertCheck(row.minorExcluded === true, "demand_offers.minor_excluded must be true");
@@ -354,7 +357,8 @@ export class MemoryCorpRepository implements CorpRepository {
     return city ? all.filter((r) => r.city === city) : all;
   }
 
-  async upsertComputeBatch(row: ComputeBatchRow): Promise<void> {
+  async upsertComputeBatch(rawRow: ComputeBatchRow): Promise<void> {
+    const row: ComputeBatchRow = { ...rawRow, id: rawRow.id.trim(), contributorId: rawRow.contributorId.trim() };
     assertCheck(isFiniteTruncAtLeast(row.tokenCount, 1), "compute_batches.token_count must be > 0");
     assertCheck(isFiniteTruncAtLeast(row.payoutCents, 0), "compute_batches.payout_cents must be >= 0");
     assertCheck(row.minorSafetyRoutingProhibited === true, "compute_batches.minor_safety_routing_prohibited must be true");
