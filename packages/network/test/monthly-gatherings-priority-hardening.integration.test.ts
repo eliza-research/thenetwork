@@ -325,11 +325,41 @@ test.skipIf(!pgAvailable)("eligibleGatheringInvitees deduplicates ranked member 
       )).toEqual([]);
     }
 
+    const legacyId = `_legacy.member.${"x".repeat(205)}`;
+    const legacyPhone = "+12125550819";
+    const legacyInvite = await fx.service.accounts.invite(APPS.ntwrk, legacyPhone);
+    if (!legacyInvite) throw new Error("Legacy invite refused");
+    const legacyJoined = await fx.service.accounts.join(
+      APPS.ntwrk,
+      { e164: legacyPhone, personId: legacyInvite.personId },
+      { firstName: "Dot", age: 34, homeCity: "nyc", consent: { sms: true, wording: APPS.ntwrk.consent.text } },
+    );
+    if (!legacyJoined.ok) throw new Error(`Legacy join refused: ${legacyJoined.error}`);
+    const oldMemberId = legacyJoined.membership.memberId;
+    await fx.sql`delete from network.messages where app_id = 'ntwrk' and member_id = ${oldMemberId}`;
+    await fx.sql`delete from network.presence where app_id = 'ntwrk' and member_id = ${oldMemberId}`;
+    await fx.sql`delete from network.facets where app_id = 'ntwrk' and member_id = ${oldMemberId}`;
+    await fx.sql`delete from network.intents where app_id = 'ntwrk' and member_id = ${oldMemberId}`;
+    await fx.sql`delete from network.channel_identities where member_id = ${oldMemberId}`;
+    await fx.sql`update platform.memberships
+      set member_id = ${legacyId}
+      where app_id = 'ntwrk' and person_id = ${legacyJoined.membership.personId}::uuid`;
+    await fx.sql`update network.members
+      set id = ${legacyId}
+      where app_id = 'ntwrk' and id = ${oldMemberId}`;
+    await fx.sql`update network.network_state
+      set state = jsonb_set(
+        state,
+        '{members}',
+        coalesce(state->'members', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('id', ${legacyId}::text, 'name', 'Dot', 'stage', 'active', 'state', 'normal'))
+      )
+      where app_id = 'ntwrk' and id = 'ntwrk:nyc'`;
+
     await fx.sql.begin(async tx => {
       const accounts = fx.service.accountsFor(tx);
       expect(await eligibleGatheringInvitees(tx, accounts, APPS.ntwrk, { id: "not-a-uuid", revision: 1 }, [m0], 2, now)).toEqual([]);
       expect(await eligibleGatheringInvitees(tx, accounts, APPS.ntwrk, { id: gathering.id, revision: 2_147_483_648 }, [m0], 2, now)).toEqual([]);
-      expect(await eligibleGatheringInvitees(tx, accounts, APPS.ntwrk, key, [`bad\u0000id`, m0, "   "], 2, now)).toEqual([m0]);
+      expect(await eligibleGatheringInvitees(tx, accounts, APPS.ntwrk, key, [`bad\u0000id`, legacyId, m0, "   ", ` ${m1} `], 2, now)).toEqual([legacyId, m0]);
       expect(await tx<{ ok: number }[]>`select 1 as ok`).toEqual([{ ok: 1 }]);
     });
   } finally {
