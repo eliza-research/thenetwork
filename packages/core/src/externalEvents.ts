@@ -726,6 +726,7 @@ export function normalizeLumaWebhookEvent(
     let interestAnswer = "";
     let injectionDetected = false;
     for (const a of answers) {
+      if (!a || typeof a !== "object") continue;
       const label = String(a.label ?? a.question_id ?? "").toLowerCase();
       const value = a.answer ?? a.value;
       if (typeof value === "string" && detectExternalPromptInjection(value)) {
