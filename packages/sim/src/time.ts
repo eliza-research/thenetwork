@@ -15,10 +15,13 @@ export function localHour(t: number, city: City | string): number {
 }
 
 export function inHourWindow(h: number, [start, end]: readonly [number, number]): boolean {
+  if (!Number.isFinite(h) || h < 0 || h >= 24) return false;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > 24 || end < 0 || end > 24) return false;
   return start <= end ? h >= start && h < end : h >= start || h < end;
 }
 
 export function nextLocalHour(t: number, city: City | string, hour: number): number {
+  if (!Number.isSafeInteger(hour) || hour < 0 || hour > 23) throw new RangeError("hour must be a whole hour from 0 to 23");
   const cur = localHour(t, city);
   let guess = t + (((hour - cur) + 24) % 24) * HOUR;
   for (let i = 0; i < 4 && Math.abs(localHour(guess, city) - hour) > 1 / 60; i++) {
