@@ -800,8 +800,11 @@ async function main(): Promise<void> {
       if ((await store.listCampaigns()).length === 0) {
         await seedCityLaunch(store, city);
       }
-      const campaigns = await store.listCampaigns({ status: "active" });
-      const campaignId = cli.campaign ?? campaigns[0]?.id;
+      const campaignId = cli.campaign ?? (await store.listCampaigns({
+        status: "active",
+        city: cli.city === undefined ? undefined : city,
+        limit: 1,
+      }))[0]?.id;
       if (!campaignId) throw new Error("No active campaign found; run `seed` first.");
       const manager = new AgentLifecycleManager({ store, clock });
       const tick = await manager.runAutopilotTick(campaignId);

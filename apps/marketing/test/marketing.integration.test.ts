@@ -5155,6 +5155,48 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("Marketing CLI tick selects an active campaign in the requested city", async () => {
+    const nyc = await store.createCampaign({
+      slug: "cli-tick-nyc", name: "NYC tick fixture", city: "nyc", appId: "ntwrk",
+      status: "active", riskDial: "lockdown",
+    });
+    const sf = await store.createCampaign({
+      slug: "cli-tick-sf", name: "SF tick fixture", city: "sf", appId: "ntwrk",
+      status: "active", riskDial: "lockdown",
+    });
+    const paused = await store.createCampaign({
+      slug: "cli-tick-nyc-paused", name: "Paused NYC tick fixture", city: "nyc", appId: "ntwrk",
+      status: "paused", riskDial: "lockdown",
+    });
+    const runTick = (...args: string[]) => execFileAsync(process.execPath, [
+      "--import", "tsx", "apps/marketing/src/cli.ts", "tick", "--db", dbUrl, ...args,
+    ], { env: { PATH: process.env.PATH, NODE_ENV: "test" }, timeout: 15_000 });
+    const campaignLabels = new Map([[nyc.id, nyc.slug], [sf.id, sf.slug], [paused.id, paused.slug]]);
+    const expectCampaign = async (slug: string, ...args: string[]) => {
+      const { stdout } = await runTick(...args);
+      const { mode, tick } = JSON.parse(stdout) as {
+        mode: string;
+        tick: { campaignId: string; skipped: boolean; skipReason: string };
+      };
+      expect({ mode, campaign: campaignLabels.get(tick.campaignId), skipped: tick.skipped, reason: tick.skipReason }).toEqual({
+        mode: "postgres", campaign: slug, skipped: true, reason: "campaign_lockdown",
+      });
+    };
+
+    try {
+      await expectCampaign(nyc.slug, "--city", "nyc");
+      await expectCampaign(nyc.slug, "-c", " NYC ");
+      await expectCampaign(sf.slug);
+      await expectCampaign(sf.slug, "--city", "nyc", "--campaign", sf.id);
+      await expect(runTick("--city", "london")).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining("No active campaign found"),
+      });
+    } finally {
+      await sql`delete from marketing.campaigns where id in (${nyc.id}, ${sf.id}, ${paused.id})`;
+    }
+  }, TEST_TIMEOUT);
+
   test.each([
     { daily: "2", monthly: "3", expectedDaily: 2, expectedMonthly: 3 },
     { daily: "0", monthly: "0", expectedDaily: 0, expectedMonthly: 0 },

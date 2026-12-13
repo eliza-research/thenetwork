@@ -252,6 +252,8 @@ Supports `--db <postgres-url>` and `--city <nyc|sf|la|chicago|miami|austin|londo
 - `scan-devices` — probes USB-attached Android & iPhone devices on this MacBook.
 - `discover` — runs Tier-1 `$0` open-web discovery for `--city`.
 - `tick` — executes one autonomous agent orchestration tick.
+  Use `--campaign` to select a campaign by ID. Without an ID, `--city` selects the newest active campaign in that city.
+  If the city has no active campaign, the command fails. Without either option, the command selects the newest active campaign across all cities.
 - `bandit` — runs a deterministic Thompson-Sampling Bandit rebalance report.
 - `hire-batch` — generates a city-compliant Tier-4 hiring packet (`--role`, `--city`, `--budget`).
 - `bd-list` — inspects BD venue/event deal pipeline and QR batches.
