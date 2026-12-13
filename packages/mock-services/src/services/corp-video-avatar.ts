@@ -74,9 +74,9 @@ function parseOfferingMode(raw: string): CorpVideoAvatarSessionRecord["offeringM
 export function summarizeCorpVideoAvatarState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.videoAvatar;
   return {
-    sessions: [...st.sessions.values()],
+    sessions: [...st.sessions.values()].map((s) => structuredClone(s)),
     totalMeteredCostCents: st.totalMeteredCostCents,
-    rejectedAttempts: st.rejectedAttempts,
+    rejectedAttempts: structuredClone(st.rejectedAttempts),
   };
 }
 
@@ -420,12 +420,14 @@ export async function handleCorpVideoAvatarRequest(
         response: jsonResponse(errBody, 400),
       };
     }
-    const args = body.args && typeof body.args === "object" && !Array.isArray(body.args)
-      ? (body.args as Record<string, unknown>)
-      : {};
-    const result = body.result && typeof body.result === "object" && !Array.isArray(body.result)
-      ? (body.result as Record<string, unknown>)
-      : { ok: true };
+    if ((body.args !== undefined && (typeof body.args !== "object" || body.args === null || Array.isArray(body.args)))
+      || (body.result !== undefined && (typeof body.result !== "object" || body.result === null || Array.isArray(body.result)))) {
+      const errBody = { ok: false, code: "INVALID_TOOL_PAYLOAD", error: "tool args and result must be objects when provided." };
+      idem.save(400, errBody);
+      return { service: "corp_video_avatar", response: jsonResponse(errBody, 400) };
+    }
+    const args = structuredClone((body.args as Record<string, unknown> | undefined) ?? {});
+    const result = structuredClone((body.result as Record<string, unknown> | undefined) ?? { ok: true });
     const entry = {
       id: ctx.registry.nextId(ctx.state, "av_tool"),
       toolName,
