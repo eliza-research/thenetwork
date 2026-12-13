@@ -320,7 +320,7 @@ export class MissionsEngine {
   }
 
   getPromoterState(promoterId: string): MissionRecord {
-    return { ...(this.promoterStates.get(promoterId) ?? initialMissionRecord) };
+    return { ...(this.promoterStates.get(promoterId.trim()) ?? initialMissionRecord) };
   }
 
   getProof(proofId: string): MissionProofSubmission | undefined {
@@ -711,7 +711,7 @@ export class MissionsEngine {
   }
 
   vestProof(
-    proofId: string,
+    rawProofId: string,
     opts: {
       retainedActive: boolean;
       explicitDaysElapsed?: number;
@@ -722,6 +722,7 @@ export class MissionsEngine {
       dtmfCallbackCode?: string;
     },
   ): MissionsResult<{ proof: MissionProofSubmission; tier: VestingTier; daysElapsed: number }> {
+    const proofId = rawProofId.trim();
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
@@ -816,7 +817,7 @@ export class MissionsEngine {
   }
 
   releasePayout(
-    proofId: string,
+    rawProofId: string,
     opts?: {
       w9OnFile?: boolean;
       explicitDaysSinceVested?: number;
@@ -830,6 +831,7 @@ export class MissionsEngine {
     nyllSlaMet: boolean;
     w9Required: boolean;
   }> {
+    const proofId = rawProofId.trim();
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
@@ -1066,7 +1068,8 @@ export class MissionsEngine {
     };
   }
 
-  revokeProof(proofId: string): MissionsResult<{ proof: MissionProofSubmission }> {
+  revokeProof(rawProofId: string): MissionsResult<{ proof: MissionProofSubmission }> {
+    const proofId = rawProofId.trim();
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
