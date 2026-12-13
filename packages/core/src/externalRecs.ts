@@ -777,6 +777,7 @@ export function rankExternalRecs(
   const memberRawTags = (memberCtx.tags ?? []).map(t => t.trim().toLowerCase()).filter(Boolean);
   const memberTagSet = new Set(memberRawTags);
   const memberSlotMask = memberCtx.freeSlots?.length ? parseRecSlotMask(memberCtx.freeSlots) : 0;
+  const structuredFreeSlots = (memberCtx.structuredFreeSlots ?? []).filter(s => Number.isInteger(s.weekday) && s.weekday >= 0 && s.weekday <= 6 && Number.isFinite(s.startHour) && Number.isFinite(s.endHour) && s.startHour < s.endHour);
   const memberHood = memberCtx.neighborhood ? findNeighborhood(memberCtx.city, memberCtx.neighborhood) : undefined;
   const rl = memberCtx.redLines;
   const hasAnyRedLines = Boolean(
@@ -884,13 +885,13 @@ export function rankExternalRecs(
         const inWin = rec.startsAt >= win.start && rec.startsAt <= win.end;
         if (inWin) scheduleOverlap = 1000;
         else if (memberSlotMask !== 0 && (memberSlotMask & bit) !== 0) scheduleOverlap = 750;
-        else if (memberCtx.structuredFreeSlots?.some(s => s.weekday === lp.weekday && lp.hour >= s.startHour && lp.hour < s.endHour)) scheduleOverlap = 750;
+        else if (structuredFreeSlots.some(s => s.weekday === lp.weekday && lp.hour >= s.startHour && lp.hour < s.endHour)) scheduleOverlap = 750;
         else scheduleOverlap = 100;
-      } else if (memberCtx.structuredFreeSlots && memberCtx.structuredFreeSlots.length > 0) {
-        const matches = memberCtx.structuredFreeSlots.some(
+      } else if (structuredFreeSlots.length > 0) {
+        const matches = structuredFreeSlots.some(
           s => s.weekday === lp.weekday && lp.hour >= s.startHour && lp.hour < s.endHour,
         );
-        const sameDay = memberCtx.structuredFreeSlots.some(s => s.weekday === lp.weekday);
+        const sameDay = structuredFreeSlots.some(s => s.weekday === lp.weekday);
         scheduleOverlap = matches ? 1000 : sameDay ? 600 : 100;
       } else if (memberSlotMask !== 0) {
         if ((memberSlotMask & bit) !== 0) scheduleOverlap = 1000;
