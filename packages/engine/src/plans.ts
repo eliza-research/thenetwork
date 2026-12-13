@@ -225,7 +225,7 @@ export interface PlanScore { score: number; u: Record<MemberId, number>; min: nu
  */
 export function scorePlanGroup(members: readonly PlanMemberInput[], compat: (a: MemberId, b: MemberId) => number, familiar: (a: MemberId, b: MemberId) => boolean, pcfg: PlansConfig = DEFAULT_PLANS): PlanScore | null {
   const ids = members.map(m => m.id);
-  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity) return null;
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity || compat(ids[j]!, ids[i]!) === -Infinity) return null;
   const u: Record<MemberId, number> = {};
   const fam: Record<MemberId, MemberId[]> = {};
   let adj = 0;
@@ -783,8 +783,8 @@ export function planFallback(run: PlanRun, now: number, events: readonly Network
   const carry = pcfg.fallback.nextWeek ? yes.map(memberId => ({ memberId, activityId: p.activityId, until: now + pcfg.fallback.carryDays * DAY })) : [];
   if (!yes.length) return { fallback: { kind: "none" }, carry };
   const shape = planFallbackShape(yes.length, pcfg.fallback.smaller, a.groupSize[0], p.window.start - now > pcfg.lateJoinHours * HOUR);
-  if (shape === "FreshPartnerPlan") return { fallback: { kind: "smaller", members: yes, partnerPlan: partnerPlanFor(p, [yes[0]!, yes[1]!], now, pcfg) }, carry: [] };
-  if (shape === "SmallerGroup") return { fallback: { kind: "smaller", members: yes }, carry: [] };
+  if (shape === "FreshPartnerPlan") return { fallback: { kind: "smaller", members: yes, partnerPlan: partnerPlanFor(p, [yes[0]!, yes[1]!], now, pcfg) }, carry };
+  if (shape === "SmallerGroup") return { fallback: { kind: "smaller", members: yes }, carry };
   if (pcfg.fallback.soloEvent) {
     const ev = events.find(e => e.city === p.city && !e.riskTags?.length && e.start > now + 24 * HOUR && e.start < now + 7 * DAY && e.tags.some(t => a.tags.includes(t)));
     if (ev) return { fallback: { kind: "solo_event", members: yes, eventId: ev.id }, carry };
@@ -821,18 +821,21 @@ export function detectCrews(history: readonly PlanOutcomeRecord[], existing: rea
     const sorted = [...hs].sort((a, b) => a.at - b.at);
     for (let i = 0; i < sorted.length; i++) {
       const pos = new Set(sorted[i]!.positive.filter(m => !inCrew.has(`${act}|${m}`)));
-      const groups: MemberId[][] = [];
-      if (singlePlanSeedsCrew(pos.size, pcfg.crews.minMembers, pcfg.crews.minPlans, sorted[i]!.recurringWant.some(m => pos.has(m)))) groups.push([...pos]);
+      // Each candidate group carries the plan that confirms it: the single plan for a
+      // minPlans=1/recurring-want seed, the later plan for a minPlans=2 pair.
+      const groups: { members: MemberId[]; plan: PlanOutcomeRecord }[] = [];
+      if (singlePlanSeedsCrew(pos.size, pcfg.crews.minMembers, pcfg.crews.minPlans, sorted[i]!.recurringWant.some(m => pos.has(m)))) groups.push({ members: [...pos], plan: sorted[i]! });
       // minPlans = 2: the same members positive at a later plan of the same activity.
       for (let j = i + 1; j < sorted.length && pcfg.crews.minPlans === 2; j++) {
         const both = [...pos].filter(m => sorted[j]!.positive.includes(m));
-        if (hasCrewQuorum(both.length, pcfg.crews.minMembers)) groups.push(both);
+        if (hasCrewQuorum(both.length, pcfg.crews.minMembers)) groups.push({ members: both, plan: sorted[j]! });
       }
-      const g = groups.sort((a, b) => b.length - a.length)[0];
+      // Largest group wins; ties go to the latest confirming plan.
+      const g = groups.sort((a, b) => b.members.length - a.members.length || b.plan.at - a.plan.at)[0];
       if (!g) continue;
-      const members = [...g].sort();
+      const members = [...g.members].sort();
       for (const m of members) inCrew.add(`${act}|${m}`);
-      const last = sorted[i]!;
+      const last = g.plan;
       const hosts = members.filter(isHost);
       out.push({ id: `crew_${sha256(`${act}|${members.join(",")}`).slice(0, 12)}`, activityId: act, ...(last.venueId ? { venueId: last.venueId } : {}), city: last.city, members,
         cadenceDays: pcfg.crews.cadenceDays, hostRotation: hosts.length ? hosts : members, sessions: [], handedOff: false, slot: { start: last.at } });

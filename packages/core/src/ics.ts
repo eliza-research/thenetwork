@@ -95,7 +95,7 @@ export function buildMeetupIcs(input: MeetupIcsInput): string {
   const leaks = checkMeetupIcsLeaks(input);
   if (leaks.length) throw new MeetupIcsLeakError(leaks);
   const startMs = Math.floor(input.startMs);
-  const endMs = input.endMs !== undefined && Number.isFinite(input.endMs) && input.endMs > startMs
+  const endMs = input.endMs !== undefined && Number.isFinite(input.endMs) && Math.floor(input.endMs / 1000) > Math.floor(startMs / 1000)
     ? Math.floor(input.endMs)
     : startMs + CALENDAR_DEFAULT_DURATION_MS;
   const dtstampMs = Math.floor(input.dtstampMs);
