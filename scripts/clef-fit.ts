@@ -72,7 +72,7 @@ async function fit() {
     holdout: num("holdout", 0.2), split, seed: num("seed", 1), l2: l2v === "auto" ? "auto" : Number(l2v),
     minPairs: num("min-pairs", 50), includeBodyType: has("include-body-type"), excludeRaters: list(arg("exclude-raters")), excludeFeatures: list(arg("exclude-features")), refitAll: !has("no-refit"),
     ...(pop ? { population: (await featureRows(pop)).values() } : {}),
-    provenance: { commit: gitCommit(), pairsSha256: await fileSha(pp), featuresSha256: await fileSha([fp]), calibratedOn: pop ? `population file (sha256 ${(await fileSha([pop])).slice(0, 12)})` : "the labelled photos' feature rows" },
+    provenance: { commit: gitCommit(), pairsSha256: await fileSha(pp), featuresSha256: await fileSha([fp]), ...(pop ? { calibratedOn: `population file (sha256 ${(await fileSha([pop])).slice(0, 12)})` } : {}) },
   });
   console.log(formatFitReport(report, weights));
   if (arg("groups")) {

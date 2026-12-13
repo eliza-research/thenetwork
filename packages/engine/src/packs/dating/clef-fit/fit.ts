@@ -342,7 +342,6 @@ export interface FitOptions {
   minPairs?: number;
   /** Fit the shipped heads on train + test after evaluating on test (default true). */
   refitAll?: boolean;
-  /** Rows to calibrate on (default: every usable feature row). */
   population?: Iterable<Record<string, number>>;
   base?: ClefWeights;
   /** Provenance extras from the CLI: file hashes, commit, source names. */
@@ -413,6 +412,9 @@ export function fitClefWeights(rows: FeatureRows, labels: readonly (LabelledPair
   };
   const agreement = raterAgreement(ok, favourite, p => side(p) === "test");
   const anyFitted = DIMS.some(d => dims[d].source === "fitted");
+  const labelledIds = new Set(ok.flatMap(({ a, b }) => [a, b]));
+  const calibrationRows = o.population ?? [...usable].filter(([id]) => labelledIds.has(id)).map(([, row]) => row);
+  const calibrationBasis = o.population ? "population file" : labelledIds.size ? "the labelled photos' feature rows" : "base weights (no usable labels)";
   const provenance: ClefProvenance = {
     fitter: FITTER_VERSION, fittedAt: o.fittedAt,
     ...(o.provenance?.commit ? { commit: o.provenance.commit } : {}),
@@ -422,16 +424,13 @@ export function fitClefWeights(rows: FeatureRows, labels: readonly (LabelledPair
     split: { mode: split, holdout, seed }, features: F,
     dims: Object.fromEntries(DIMS.map(d => [d, { source: dims[d].source, labels: dims[d].labels, l2: dims[d].l2, heldOutAccuracy: dims[d].heldOut ? round(dims[d].heldOut!.accuracy) : null, heldOutEce: dims[d].heldOut ? round(dims[d].heldOut!.ece) : null }])) as ClefProvenance["dims"],
     alpha: Object.fromEntries(DIMS.map(d => [d, agreement.alpha[d].alpha === null ? null : round(agreement.alpha[d].alpha!)])) as ClefProvenance["alpha"],
-    calibratedOn: o.provenance?.calibratedOn ?? (o.population ? "population file" : "the labelled photos' feature rows"),
+    calibratedOn: o.provenance?.calibratedOn ?? calibrationBasis,
   };
   const fittedDims = DIMS.filter(d => dims[d].source === "fitted");
   const notes = o.notes ?? `Fitted on ${ok.length} labels from ${agreement.raters.length} raters over ${usable.size} photos (${fittedDims.join(", ") || "no dimension"} fitted${fittedDims.length < 3 ? `; ${DIMS.filter(d => !fittedDims.includes(d)).join(", ")} kept from ${base.version}` : ""}).`;
-  const weights = calibrateClefWeights({
-    ...base, version: o.version, placeholder: !anyFitted, notes, heads,
-    calibration: { face: { mean: 0, sd: 1 }, body: { mean: 0, sd: 1 }, overall: { mean: 0, sd: 1 } }, provenance,
-  }, o.population ?? usable.values());
+  const weights: ClefWeights = { ...base, version: o.version, placeholder: !anyFitted, notes, heads, provenance };
   return {
-    weights,
+    weights: o.population || labelledIds.size ? calibrateClefWeights(weights, calibrationRows) : validateClefWeights(weights),
     report: { photos: rows.size, usablePhotos: usable.size, labels: labels.length, usableLabels: ok.length, raters: agreement.raters.length, dropped, dims, agreement, features: F },
   };
 }

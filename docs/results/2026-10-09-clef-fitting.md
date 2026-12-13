@@ -67,7 +67,8 @@ Clef answers a fixed bank of 13 questions per photo (`CLEF_QUESTIONS`, `clef.ts`
 
   After evaluation, the shipped head is refitted on train plus test (`--no-refit` keeps the train-only head).
 - **Calibration.** The bias cancels in a difference, so the head is b = 0. `calibrateClefWeights` sets the mean and SD of each head's raw output on a population, so the score reads as a z-score:
-  - by default on the labelled photos;
+  - by default on each distinct photo in a usable label; feature rows outside those pairs do not count;
+  - on a separate set of feature rows when `fit --population` supplies one;
   - then on the live member population with `pnpm run clef calibrate`.
 
 ### Report
