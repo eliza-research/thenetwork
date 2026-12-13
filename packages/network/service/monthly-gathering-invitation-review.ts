@@ -1,4 +1,4 @@
-import { isAppId, isCity, publicAppId } from "../../core/src/types.ts";
+import { isAppId, isCity, publicAppId, type AppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
 import { gatheringMaxCapacity, monthlyGatheringStaffAllowed } from "@thenetwork/core/rules/monthlyGathering";
 import { gatheringInvitationReviewAllowed, gatheringSelectionInOrder, gatheringSelectionReplay } from "@thenetwork/core/rules/monthlyGatheringInvitationReview";
@@ -37,8 +37,8 @@ interface RecordedReview {
 }
 
 interface SnapshottedReviewContext {
-  appId: "ntwrk";
-  city: "nyc";
+  appId: AppId;
+  city: string;
   staffId: string;
   auditRoles: StaffRole[];
   readNow: () => number | undefined;
@@ -140,7 +140,7 @@ function snapshotReviewContext(raw: unknown): SnapshottedReviewContext | undefin
       return;
     }
     const city = cityRaw || "nyc";
-    if (!monthlyGatheringStaffAllowed(isAppId(appId), isCity(city), allowed(staff, ["admin"], appId, "real"))) return;
+    if (!isAppId(appId) || !monthlyGatheringStaffAllowed(true, isCity(city), allowed(staff, ["admin"], appId, "real"))) return;
     const auditRoles = [...rolesFor(staff, appId, "real")];
     return {
       appId,

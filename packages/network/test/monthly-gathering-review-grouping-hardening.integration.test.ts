@@ -3,9 +3,9 @@ import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import type { StaffUser } from "../../../apps/observatory/src/types.ts";
+import type { StaffUser } from "@thenetwork/platform/staff-types";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { rankGatheringInvitees } from "../service/monthly-gathering-rsvp.ts";
 import { eligibleGatheringInvitees } from "../service/monthly-gathering-priority.ts";
 import { handleMonthlyGatheringGrouping, type GatheringGroupingEvidence } from "../service/monthly-gathering-grouping.ts";
@@ -34,9 +34,9 @@ async function createFixture(dbSuffix: string, memberCount: number) {
     photoStorage: null,
     notify: false,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    tokens: "admin@ntwrk:ntwrk-admin,reviewer@ntwrk:ntwrk-reviewer,admin@friends:friends-admin",
+    tokens: "admin@ntwrk:ntwrk-admin,reviewer@ntwrk:ntwrk-reviewer,admin@friendship:friends-admin",
     consoleToken: "ntwrk-admin",
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
   });
   let seq = 0;
   const turn = async (phone: string, text: string) => {
@@ -603,9 +603,29 @@ test.skipIf(!pgAvailable)(
           body: JSON.stringify({ revision: 1, fingerprint: firstPreview.fingerprint }),
         }),
         reviewPath,
-        fx.makeGroupingCtx(),
+        fx.makeGroupingCtx({ app: { ...APPS.ntwrk, joinMode: "waitlist" } }),
       );
       expect(firstApproveRes?.status).toBe(200);
+      expect(await firstApproveRes!.json()).toMatchObject({ ok: true, replayed: false });
+
+      const regressedExactReplayRes = await handleMonthlyGatheringGrouping(
+        new Request(`http://localhost${reviewPath}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ revision: 1, fingerprint: firstPreview.fingerprint }),
+        }),
+        reviewPath,
+        fx.makeGroupingCtx({
+          app: { ...APPS.ntwrk, joinMode: "waitlist" },
+          now: () => approvedAtT1 - 1_000,
+        }),
+      );
+      expect(regressedExactReplayRes?.status).toBe(200);
+      expect(await regressedExactReplayRes!.json()).toMatchObject({
+        ok: true,
+        replayed: true,
+        review: { fingerprint: firstPreview.fingerprint, reviewedAt: approvedAtT1 },
+      });
 
       const blockedPair = fx.people.slice(0, 2).map(p => p.memberId).sort();
       await fx.rt.unitOfWork(net => {
