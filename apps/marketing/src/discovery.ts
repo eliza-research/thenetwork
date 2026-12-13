@@ -204,6 +204,10 @@ export const DEFAULT_CITY_YOUTUBE_CHANNELS: Readonly<Record<string, readonly str
   london: ["UClondonlocalvox01"],
 };
 
+Object.freeze(DEFAULT_NYC_SUBREDDITS);
+for (const channels of Object.values(DEFAULT_CITY_YOUTUBE_CHANNELS)) Object.freeze(channels);
+Object.freeze(DEFAULT_CITY_YOUTUBE_CHANNELS);
+
 export function defaultYoutubeChannelIdsForCity(city?: string): readonly string[] {
   const code = (city ?? "nyc").trim().toLowerCase() || "nyc";
   return DEFAULT_CITY_YOUTUBE_CHANNELS[code] ?? DEFAULT_CITY_YOUTUBE_CHANNELS.nyc;
