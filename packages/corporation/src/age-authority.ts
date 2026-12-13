@@ -358,6 +358,11 @@ export class AgeAuthority {
     }
 
     const readings: number[] = [];
+    // Readings that persist as history. The birthDate-derived age is not one of
+    // them: the birthDate itself is stored and re-derived at Clock time on every
+    // resolve, so persisting its current value would freeze effectiveAge at the
+    // age first seen and the person would never rise on a birthday.
+    const persistedReadings: number[] = [];
     const pushReading = (raw: unknown): void => {
       if (typeof raw !== "number" || !Number.isFinite(raw)) return;
       const floored = Math.floor(raw);
@@ -366,6 +371,7 @@ export class AgeAuthority {
         return;
       }
       readings.push(floored);
+      persistedReadings.push(floored);
     };
 
     if (stored) {
@@ -401,7 +407,7 @@ export class AgeAuthority {
 
     // Persist monotonic age authority history when a personId is present.
     if (personId) {
-      const mergedReadings = Array.from(new Set(readings)).sort((a, b) => a - b);
+      const mergedReadings = Array.from(new Set(persistedReadings)).sort((a, b) => a - b);
       this.records.set(personId, {
         personId,
         ...(effectiveBirthDate ? { birthDate: stored?.birthDate ?? effectiveBirthDate } : {}),
