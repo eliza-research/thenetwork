@@ -30,8 +30,8 @@ function estimateTokens(text: string): number {
 
 function validateBearerAuth(req: Request): boolean {
   const auth = req.headers.get("authorization") ?? "";
-  if (!auth.startsWith("Bearer ")) return false;
-  const token = auth.slice(7).trim();
+  if (!/^bearer\s+/i.test(auth)) return false;
+  const token = auth.replace(/^bearer\s+/i, "").trim();
   if (!token) return false;
   if (token === "invalid" || token === "bad_key" || token.startsWith("invalid_")) return false;
   return true;
@@ -41,27 +41,27 @@ export function addLlmScript(
   ctx: ServiceContext,
   body: Record<string, unknown>,
 ): LlmScriptedReply {
-  const providerRaw = strField(body, "provider", "*");
+  const providerRaw = strField(body, "provider", "*").trim().toLowerCase();
   const provider: LlmScriptedReply["provider"] =
     providerRaw === "surplus" || providerRaw === "openai" ? providerRaw : "*";
   const script: LlmScriptedReply = {
-    id: strField(body, "id") || ctx.registry.nextId(ctx.state, "llms"),
+    id: strField(body, "id").trim() || ctx.registry.nextId(ctx.state, "llms"),
     provider,
-    match: strField(body, "match") || undefined,
-    model: strField(body, "model") || undefined,
+    match: strField(body, "match").trim() || undefined,
+    model: strField(body, "model").trim() || undefined,
     content: strField(body, "content", "Deterministic mock assistant response."),
-    finishReason: strField(body, "finishReason") === "length" ? "length" : "stop",
-    ...(typeof body.promptTokens === "number" ? { promptTokens: body.promptTokens } : {}),
-    ...(typeof body.completionTokens === "number" ? { completionTokens: body.completionTokens } : {}),
-    ...(typeof body.reasoningTokens === "number" ? { reasoningTokens: body.reasoningTokens } : {}),
-    ...(typeof body.cachedTokens === "number" ? { cachedTokens: body.cachedTokens } : {}),
-    ...(typeof body.cacheWriteTokens === "number" ? { cacheWriteTokens: body.cacheWriteTokens } : {}),
-    ...(typeof body.buyerCostMicro === "number" ? { buyerCostMicro: body.buyerCostMicro } : {}),
-    ...(typeof body.status === "number" ? { status: body.status } : {}),
+    finishReason: strField(body, "finishReason").trim().toLowerCase() === "length" ? "length" : "stop",
+    ...(typeof body.promptTokens === "number" && Number.isFinite(body.promptTokens) ? { promptTokens: Math.max(0, Math.floor(body.promptTokens)) } : {}),
+    ...(typeof body.completionTokens === "number" && Number.isFinite(body.completionTokens) ? { completionTokens: Math.max(0, Math.floor(body.completionTokens)) } : {}),
+    ...(typeof body.reasoningTokens === "number" && Number.isFinite(body.reasoningTokens) ? { reasoningTokens: Math.max(0, Math.floor(body.reasoningTokens)) } : {}),
+    ...(typeof body.cachedTokens === "number" && Number.isFinite(body.cachedTokens) ? { cachedTokens: Math.max(0, Math.floor(body.cachedTokens)) } : {}),
+    ...(typeof body.cacheWriteTokens === "number" && Number.isFinite(body.cacheWriteTokens) ? { cacheWriteTokens: Math.max(0, Math.floor(body.cacheWriteTokens)) } : {}),
+    ...(typeof body.buyerCostMicro === "number" && Number.isFinite(body.buyerCostMicro) ? { buyerCostMicro: Math.max(0, Math.floor(body.buyerCostMicro)) } : {}),
+    ...(typeof body.status === "number" && Number.isFinite(body.status) ? { status: Math.floor(body.status) } : {}),
     ...(body.errorBody && typeof body.errorBody === "object"
       ? { errorBody: body.errorBody as Record<string, unknown> }
       : {}),
-    ...(typeof body.retryAfterSec === "number" ? { retryAfterSec: body.retryAfterSec } : {}),
+    ...(typeof body.retryAfterSec === "number" && Number.isFinite(body.retryAfterSec) ? { retryAfterSec: Math.max(0, Math.floor(body.retryAfterSec)) } : {}),
     once: body.once === true,
   };
   ctx.state.llm.scripted.push(script);
@@ -1525,13 +1525,13 @@ export async function handleLlmRequest(
         rateLimit: rateMeta,
       };
     }
-    const model = strField(body, "model", "gpt-6-luna");
+    const model = strField(body, "model", "gpt-6-luna").trim() || "gpt-6-luna";
     const promptCacheKey = strField(body, "prompt_cache_key") || undefined;
     const messages = Array.isArray(body.messages)
       ? (body.messages as Array<Record<string, unknown>>)
       : [];
-    const systemMsg = messages.find((m) => m.role === "system");
-    const userMsg = messages.find((m) => m.role === "user");
+    const systemMsg = messages.find((m) => typeof m.role === "string" && m.role.trim().toLowerCase() === "system");
+    const userMsg = messages.find((m) => typeof m.role === "string" && m.role.trim().toLowerCase() === "user");
     const systemPrompt = typeof systemMsg?.content === "string" ? systemMsg.content : undefined;
     const userPrompt = typeof userMsg?.content === "string" ? userMsg.content : undefined;
     if (messages.length === 0) {
@@ -1557,9 +1557,10 @@ export async function handleLlmRequest(
       .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? "")))
       .join("\n");
     const responseFormat = body.response_format as Record<string, unknown> | undefined;
+    const responseFormatType = typeof responseFormat?.type === "string" ? responseFormat.type.trim().toLowerCase() : "";
     const wantsJson =
-      responseFormat?.type === "json_object" ||
-      responseFormat?.type === "json_schema" ||
+      responseFormatType === "json_object" ||
+      responseFormatType === "json_schema" ||
       /\bjson\b/i.test(concatPrompt);
 
     const scripted = findMatchingScript(ctx, provider, model, concatPrompt);
@@ -1626,7 +1627,7 @@ export async function handleLlmRequest(
         : scripted?.cachedTokens !== undefined || scripted?.promptTokens !== undefined
           ? 0
           : computedCacheWriteTokens;
-    const reasoningEffort = strField(body, "reasoning_effort");
+    const reasoningEffort = strField(body, "reasoning_effort").trim().toLowerCase();
     const reasoningTokens =
       scripted?.reasoningTokens !== undefined
         ? scripted.reasoningTokens
