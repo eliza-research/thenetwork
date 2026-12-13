@@ -2,11 +2,13 @@
 import { describe, expect, onTestFinished, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test/pg.ts";
-import { createPaidAdapterRegistry } from "../src/adapters/paid.ts";
+import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import { seedCityLaunch } from "../src/city-launch-engine.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { MemoryMarketingStore, PgMarketingStore, type MarketingStore } from "../src/store.ts";
 import {
+  applyVideoRetentionToBandit,
+  evaluateStoredVideoRetention,
   publishStoredVideoAsset,
   renderVideoVoiceover,
 } from "../src/video-factory.ts";
@@ -304,5 +306,181 @@ describe("Video factory fail-closed campaign gates, desire-lane brand air-gap, a
 
     const recordedEvents = await store.listAttributionEvents({ campaignId: seeded.campaign.id });
     expect(recordedEvents.filter((e) => e.metadata["videoAssetId"] === asset.id)).toHaveLength(2);
+  });
+
+  test("applies incremental deltas for growing telemetry, recovers when bandit apply throws mid-flight, and blocks explicit-spend renders on missing campaigns", async () => {
+    if (process.env.REQUIRE_PG === "1") {
+      expect(pgAvailable).toBe(true);
+    }
+    const clock = new SimClock(Date.parse("2026-12-13T21:00:00.000Z"));
+    const hashKey = "video-factory-growing-recover-32b";
+    const env: Record<string, string | undefined> = {
+      MARKETING_ENV: "test",
+      PLATFORM_HASH_KEY: hashKey,
+      ELEVENLABS_API_KEY: "el-test-key",
+    };
+    const store = await makeStore("video_growing_recover", clock, hashKey);
+    const seeded = await seedCityLaunch(store, "nyc", { env });
+    const srv = await createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      env,
+    });
+    onTestFinished(() => srv.stop());
+
+    const headers = {
+      Authorization: `Bearer ${srv.token}`,
+      "Content-Type": "application/json",
+    };
+
+    // 1. Growing cumulative metrics (24h -> 72h) apply exact positive deltas without dropping growth or double-charging base spend
+    const growingAsset = await store.createVideoAsset({
+      campaignId: seeded.campaign.id,
+      agentId: "agent-sloane",
+      desireLane: "soulmate_dating",
+      title: "Sloane Growing Telemetry",
+      hook: "Sponsored by The Network — stop recycling dead dating threads",
+      script: "Sponsored by The Network. #Ad. Try go.slop.date (18+).",
+      stage: "published",
+      platform: "tiktok",
+      ftcDisclosed: true,
+    });
+
+    const post24h = await fetch(`${srv.url}/api/videos/${growingAsset.id}/metrics`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ views: 5_000, retention3sPct: 80, signups: 4 }),
+    });
+    expect(post24h.status).toBe(200);
+    const json24h = (await post24h.json()) as {
+      banditUpdate: { updated: boolean; armId: string | null };
+    };
+    expect(json24h.banditUpdate.updated).toBe(true);
+    const armId = json24h.banditUpdate.armId!;
+    const armAt24h = (await store.getBanditArm(armId))!;
+    expect(armAt24h.signups).toBe(4);
+
+    const post72h = await fetch(`${srv.url}/api/videos/${growingAsset.id}/metrics`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ views: 15_000, retention3sPct: 84, signups: 14 }),
+    });
+    expect(post72h.status).toBe(200);
+    const json72h = (await post72h.json()) as {
+      banditUpdate: { updated: boolean; armId: string | null };
+    };
+    expect(json72h.banditUpdate.updated).toBe(true);
+    const armAt72h = (await store.getBanditArm(armId))!;
+    expect(armAt72h.signups).toBe(14);
+    expect(armAt72h.totalContacts - armAt24h.totalContacts).toBe(100);
+    expect(armAt72h.spendCents).toBe(armAt24h.spendCents);
+
+    // 2. Recoverability when applyAttributionToBandit throws after recordAttributionEvent writes the event
+    const recoverAsset = await store.createVideoAsset({
+      campaignId: seeded.campaign.id,
+      agentId: "agent-peon",
+      desireLane: "money_work",
+      title: "Peon Retry Recovery",
+      hook: "Sponsored by The Network — skip 7-round hiring theater",
+      script: "Sponsored by The Network. #Ad. Reviewed intros on peon.biz.",
+      stage: "measured",
+      platform: "tiktok",
+      views: 6_000,
+      retention3sPct: 85,
+      signups: 5,
+      ftcDisclosed: true,
+    });
+    const evalRecover = evaluateStoredVideoRetention(recoverAsset);
+
+    const armBeforeRecover = (await store.getBanditArm(armId))!;
+
+    let atomicCallCount = 0;
+    const failOnCalls = new Set<number>([1, 3]);
+    const flakyStore = Object.create(store) as MarketingStore;
+    flakyStore.applyBanditObservationAtomic = (campaignId, computeUpdate) => {
+      atomicCallCount += 1;
+      if (failOnCalls.has(atomicCallCount)) {
+        return Promise.reject(new Error(`simulated_bandit_apply_failure_${atomicCallCount}`));
+      }
+      return store.applyBanditObservationAtomic!(campaignId, computeUpdate);
+    };
+
+    // Attempt 1 throws on call #1 (video_view bandit apply after recordAttributionEvent succeeded)
+    await expect(
+      applyVideoRetentionToBandit(flakyStore, recoverAsset, evalRecover),
+    ).rejects.toThrow("simulated_bandit_apply_failure_1");
+
+    // Attempt 2 recovers video_view (call #2), then throws on call #3 (signup_verified_adult bandit apply after signups+=5 committed)
+    await expect(
+      applyVideoRetentionToBandit(flakyStore, recoverAsset, evalRecover),
+    ).rejects.toThrow("simulated_bandit_apply_failure_3");
+
+    // Attempt 3 recovers signup_verified_adult without double-counting signups or dropping posterior alpha
+    const retryUpdate = await applyVideoRetentionToBandit(flakyStore, recoverAsset, evalRecover);
+    expect(retryUpdate.updated).toBe(true);
+    const recoveredArm = (await store.getBanditArm(retryUpdate.armId!))!;
+    expect(recoveredArm.signups - armBeforeRecover.signups).toBe(5);
+    expect(recoveredArm.totalContacts - armBeforeRecover.totalContacts).toBe(60);
+    expect(recoveredArm.alpha - armBeforeRecover.alpha).toBe(5);
+
+    const postRecoveryReplay = await applyVideoRetentionToBandit(flakyStore, recoverAsset, evalRecover);
+    expect(postRecoveryReplay.updated).toBe(false);
+    expect(postRecoveryReplay.reason).toBe("retention_already_applied");
+
+    // Zero-signal retention pass reports no_retention_signal_to_apply rather than retention_already_applied
+    const zeroSignalAsset = await store.createVideoAsset({
+      campaignId: seeded.campaign.id,
+      agentId: "agent-venn",
+      desireLane: "ideal_friends",
+      title: "Venn Zero Views",
+      hook: "Sponsored by The Network — small Thursday tables",
+      script: "Sponsored by The Network. #Ad. Meet locals on friends.help.",
+      stage: "measured",
+      platform: "tiktok",
+      views: 0,
+      retention3sPct: 90,
+      signups: 0,
+      ftcDisclosed: true,
+    });
+    const zeroNoOp = await applyVideoRetentionToBandit(store, zeroSignalAsset, {
+      verdict: "scale",
+      score: 75,
+      sharesPer1k: 0,
+      cpaCents: null,
+      reasons: ["strong_3s_hook_hold_gte_70pct"],
+      recommendedBanditAction: "scale",
+    });
+    expect(zeroNoOp.updated).toBe(false);
+    expect(zeroNoOp.reason).toBe("no_retention_signal_to_apply");
+
+    // 3. Explicit-spend renderVideoVoiceover must still fail closed on campaign_not_found
+    let elevenLabsCalls = 0;
+    const paidAdapters = createPaidAdapterRegistry({
+      store,
+      clock,
+      env,
+      fetchFn: () => {
+        elevenLabsCalls += 1;
+        return Promise.resolve(
+          new Response(new Uint8Array([0x49, 0x44, 0x33, 0x04]), {
+            status: 200,
+            headers: { "content-type": "audio/mpeg" },
+          }),
+        );
+      },
+    });
+    const orphanExplicitSpendRes = await renderVideoVoiceover({
+      asset: { ...growingAsset, stage: "script", campaignId: "missing-campaign-explicit-spend" },
+      store,
+      personaId: "sloane",
+      paidAdapters,
+      spend: spendAuthFromCampaign(seeded.campaign, 100, { tier: 3, env }),
+      env,
+    });
+    expect(orphanExplicitSpendRes.ok).toBe(false);
+    expect(orphanExplicitSpendRes.reason).toBe("campaign_not_found");
+    expect(elevenLabsCalls).toBe(0);
   });
 });

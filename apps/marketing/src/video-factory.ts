@@ -1497,18 +1497,15 @@ export async function renderVideoVoiceover(
   if (!input.spend || input.paidAdapters) {
     const gate = await checkVideoCampaignGate(input.store, input.asset.campaignId);
     if (!gate.ok) {
-      if (!input.spend || gate.reason === "campaign_lockdown" || gate.reason === "campaign_paused" || gate.reason === "campaign_lookup_failed") {
-        return {
-          ok: false,
-          asset: input.asset,
-          renderRef: null,
-          lint,
-          reason: gate.reason,
-        };
-      }
-    } else {
-      activeCampaign = gate.campaign;
+      return {
+        ok: false,
+        asset: input.asset,
+        renderRef: null,
+        lint,
+        reason: gate.reason,
+      };
     }
+    activeCampaign = gate.campaign;
   }
 
   let renderRef: string | null;
@@ -1795,7 +1792,92 @@ export async function applyVideoRetentionToBandit(
     desireLane: asset.desireLane ?? matchingArm.desireLane ?? null,
   };
 
-  const recordAndApply = async (eventInput: {
+  interface PendingRetentionMilestone {
+    readonly from: number;
+    readonly to: number;
+    readonly verdict: VideoRetentionVerdict;
+    readonly spendCents: number;
+  }
+
+  interface VideoRetentionWatermarkState {
+    appliedViewUnits: number;
+    appliedSignups: number;
+    appliedKillPenalty: boolean;
+    appliedBaseSpendVerdicts: Record<string, boolean>;
+    pendingView: PendingRetentionMilestone | null;
+    pendingSignup: PendingRetentionMilestone | null;
+    pendingKillPenalty: boolean;
+  }
+
+  const asNonNegInt = (val: unknown): number =>
+    typeof val === "number" && Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+
+  const parsePendingMilestone = (val: unknown): PendingRetentionMilestone | null => {
+    if (!val || typeof val !== "object" || Array.isArray(val)) return null;
+    const rec = val as Record<string, unknown>;
+    const from = asNonNegInt(rec["from"]);
+    const to = asNonNegInt(rec["to"]);
+    const verdict = rec["verdict"];
+    if (
+      to <= from ||
+      (verdict !== "scale" && verdict !== "kill_rewrite" && verdict !== "hold" && verdict !== "pending")
+    ) {
+      return null;
+    }
+    return {
+      from,
+      to,
+      verdict,
+      spendCents: asNonNegInt(rec["spendCents"]),
+    };
+  };
+
+  const canPersistWatermark =
+    typeof store.getAnalyticsRollup === "function" &&
+    typeof store.upsertAnalyticsRollup === "function";
+  const watermarkKey = `video-retention-watermark:${asset.id}`;
+  const existingRollup = canPersistWatermark
+    ? await store.getAnalyticsRollup(watermarkKey)
+    : null;
+  const rawMetrics = existingRollup?.metrics ?? {};
+  const rawSpendMap = rawMetrics["appliedBaseSpendVerdicts"];
+  const appliedBaseSpendVerdicts: Record<string, boolean> = {};
+  if (rawSpendMap && typeof rawSpendMap === "object" && !Array.isArray(rawSpendMap)) {
+    for (const [k, v] of Object.entries(rawSpendMap as Record<string, unknown>)) {
+      if (v === true) appliedBaseSpendVerdicts[k] = true;
+    }
+  }
+
+  const watermark: VideoRetentionWatermarkState = {
+    appliedViewUnits: asNonNegInt(rawMetrics["appliedViewUnits"]),
+    appliedSignups: asNonNegInt(rawMetrics["appliedSignups"]),
+    appliedKillPenalty: rawMetrics["appliedKillPenalty"] === true,
+    appliedBaseSpendVerdicts,
+    pendingView: parsePendingMilestone(rawMetrics["pendingView"]),
+    pendingSignup: parsePendingMilestone(rawMetrics["pendingSignup"]),
+    pendingKillPenalty: rawMetrics["pendingKillPenalty"] === true,
+  };
+
+  const saveWatermark = async (): Promise<void> => {
+    if (!canPersistWatermark) return;
+    await store.upsertAnalyticsRollup({
+      rollupKey: watermarkKey,
+      rollupKind: "attribution",
+      city: campaign.city,
+      appId,
+      metrics: {
+        appliedViewUnits: watermark.appliedViewUnits,
+        appliedSignups: watermark.appliedSignups,
+        appliedKillPenalty: watermark.appliedKillPenalty,
+        appliedBaseSpendVerdicts: { ...watermark.appliedBaseSpendVerdicts },
+        pendingView: watermark.pendingView,
+        pendingSignup: watermark.pendingSignup,
+        pendingKillPenalty: watermark.pendingKillPenalty,
+      },
+    });
+  };
+
+  const executeEventAndBanditApply = async (eventInput: {
     id: string;
     dedupeKey: string;
     eventKind: "video_view" | "signup_verified_adult";
@@ -1806,53 +1888,164 @@ export async function applyVideoRetentionToBandit(
       ...baseInput,
       ...eventInput,
     });
-    if (recorded.replayed) return false;
-    await applyAttributionToBandit(store, recorded, store.clock);
+    if (!canPersistWatermark && recorded.replayed) return false;
+    await applyAttributionToBandit(
+      store,
+      canPersistWatermark ? { ...recorded, replayed: false } : recorded,
+      store.clock,
+    );
     return true;
   };
 
+  let attemptedAny = false;
   let appliedAny = false;
-  if (asset.views > 0) {
-    const dedupeKey = `video-ret-view:${asset.id}:${evaluation.verdict}`;
-    const applied = await recordAndApply({
+
+  if (watermark.pendingView) {
+    attemptedAny = true;
+    const pending = watermark.pendingView;
+    const dedupeKey = `video-ret-view:${asset.id}:${pending.verdict}:${pending.from}->${pending.to}`;
+    const applied = await executeEventAndBanditApply({
       id: dedupeKey,
       dedupeKey,
       eventKind: "video_view",
-      count: Math.max(1, Math.round(asset.views / 100)),
+      count: pending.to - pending.from,
       metadata: {
-        spendCents: evaluation.verdict === "kill_rewrite" ? 200 : 100,
+        spendCents: pending.spendCents,
         videoAssetId: asset.id,
-        verdict: evaluation.verdict,
+        verdict: pending.verdict,
+        fromUnits: pending.from,
+        toUnits: pending.to,
       },
     });
+    watermark.appliedViewUnits = Math.max(watermark.appliedViewUnits, pending.to);
+    if (pending.spendCents > 0) {
+      watermark.appliedBaseSpendVerdicts[pending.verdict] = true;
+    }
+    watermark.pendingView = null;
+    await saveWatermark();
     appliedAny = appliedAny || applied;
   }
-  if (evaluation.verdict === "scale" && asset.signups > 0) {
-    const dedupeKey = `video-ret-signup:${asset.id}:${evaluation.verdict}`;
-    const applied = await recordAndApply({
+
+  const targetViewUnits = asset.views > 0 ? Math.max(1, Math.round(asset.views / 100)) : 0;
+  if (targetViewUnits > 0) {
+    attemptedAny = true;
+  }
+  if (targetViewUnits > watermark.appliedViewUnits) {
+    const from = watermark.appliedViewUnits;
+    const to = targetViewUnits;
+    const spendCents = watermark.appliedBaseSpendVerdicts[evaluation.verdict]
+      ? 0
+      : evaluation.verdict === "kill_rewrite"
+        ? 200
+        : 100;
+    watermark.pendingView = { from, to, verdict: evaluation.verdict, spendCents };
+    await saveWatermark();
+    const dedupeKey = `video-ret-view:${asset.id}:${evaluation.verdict}:${from}->${to}`;
+    const applied = await executeEventAndBanditApply({
+      id: dedupeKey,
+      dedupeKey,
+      eventKind: "video_view",
+      count: to - from,
+      metadata: {
+        spendCents,
+        videoAssetId: asset.id,
+        verdict: evaluation.verdict,
+        fromUnits: from,
+        toUnits: to,
+      },
+    });
+    watermark.appliedViewUnits = to;
+    if (spendCents > 0) {
+      watermark.appliedBaseSpendVerdicts[evaluation.verdict] = true;
+    }
+    watermark.pendingView = null;
+    await saveWatermark();
+    appliedAny = appliedAny || applied;
+  }
+
+  if (watermark.pendingSignup) {
+    attemptedAny = true;
+    const pending = watermark.pendingSignup;
+    const dedupeKey = `video-ret-signup:${asset.id}:${pending.verdict}:${pending.from}->${pending.to}`;
+    const applied = await executeEventAndBanditApply({
       id: dedupeKey,
       dedupeKey,
       eventKind: "signup_verified_adult",
-      count: asset.signups,
-      metadata: { videoAssetId: asset.id, verdict: evaluation.verdict },
+      count: pending.to - pending.from,
+      metadata: {
+        videoAssetId: asset.id,
+        verdict: pending.verdict,
+        fromSignups: pending.from,
+        toSignups: pending.to,
+      },
     });
+    watermark.appliedSignups = Math.max(watermark.appliedSignups, pending.to);
+    watermark.pendingSignup = null;
+    await saveWatermark();
     appliedAny = appliedAny || applied;
-  } else if (evaluation.verdict === "kill_rewrite") {
-    const dedupeKey = `video-ret-kill:${asset.id}:${evaluation.verdict}`;
-    const applied = await recordAndApply({
+  }
+
+  const targetSignups =
+    evaluation.verdict === "scale" && asset.signups > 0 ? Math.floor(asset.signups) : 0;
+  if (targetSignups > 0) {
+    attemptedAny = true;
+  }
+  if (targetSignups > watermark.appliedSignups) {
+    const from = watermark.appliedSignups;
+    const to = targetSignups;
+    watermark.pendingSignup = { from, to, verdict: evaluation.verdict, spendCents: 0 };
+    await saveWatermark();
+    const dedupeKey = `video-ret-signup:${asset.id}:${evaluation.verdict}:${from}->${to}`;
+    const applied = await executeEventAndBanditApply({
+      id: dedupeKey,
+      dedupeKey,
+      eventKind: "signup_verified_adult",
+      count: to - from,
+      metadata: {
+        videoAssetId: asset.id,
+        verdict: evaluation.verdict,
+        fromSignups: from,
+        toSignups: to,
+      },
+    });
+    watermark.appliedSignups = to;
+    watermark.pendingSignup = null;
+    await saveWatermark();
+    appliedAny = appliedAny || applied;
+  }
+
+  if (watermark.pendingKillPenalty || (evaluation.verdict === "kill_rewrite" && !watermark.appliedKillPenalty)) {
+    attemptedAny = true;
+    if (!watermark.pendingKillPenalty) {
+      watermark.pendingKillPenalty = true;
+      await saveWatermark();
+    }
+    const dedupeKey = `video-ret-kill:${asset.id}:kill_rewrite`;
+    const applied = await executeEventAndBanditApply({
       id: dedupeKey,
       dedupeKey,
       eventKind: "video_view",
       count: 3,
-      metadata: { spendCents: 150, videoAssetId: asset.id, verdict: evaluation.verdict },
+      metadata: { spendCents: 150, videoAssetId: asset.id, verdict: "kill_rewrite" },
     });
+    watermark.appliedKillPenalty = true;
+    watermark.pendingKillPenalty = false;
+    await saveWatermark();
     appliedAny = appliedAny || applied;
+  } else if (evaluation.verdict === "kill_rewrite") {
+    attemptedAny = true;
   }
 
   return {
     updated: appliedAny,
     armId: matchingArm.id,
     verdict: evaluation.verdict,
-    ...(!appliedAny ? { reason: "retention_already_applied" } : {}),
+    ...(!appliedAny
+      ? {
+          reason: attemptedAny
+            ? "retention_already_applied"
+            : "no_retention_signal_to_apply",
+        }
+      : {}),
   };
 }
