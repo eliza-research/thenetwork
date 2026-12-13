@@ -3,6 +3,20 @@ export function formatUsdCents(cents: number | undefined | null): string {
   return `$${val.toLocaleString("en-US", { minimumFractionDigits: val < 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 }
 
+/**
+ * Cents for a USD amount typed into a money field, or null when the text
+ * is not a plain non-negative amount with at most two decimal places.
+ * String arithmetic, not parseFloat: "2.675" is refused instead of
+ * rounding through binary floating point, and "" or "12abc" never
+ * silently becomes a default budget.
+ */
+export function parseUsdToCents(input: string): number | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$|^\.(\d{1,2})$/.exec(input.trim());
+  if (!match) return null;
+  const cents = Number(match[1] ?? 0) * 100 + Number((match[2] ?? match[3] ?? "").padEnd(2, "0"));
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
 export function formatMicrosUsd(micros: number | undefined | null): string {
   const usd = typeof micros === "number" && Number.isFinite(micros) ? micros / 1_000_000 : 0;
   return `$${usd.toFixed(usd === 0 || usd >= 1 ? 2 : 4)}`;
