@@ -198,20 +198,24 @@ export function interpolate(knots: [number, number][], x: number): number {
 /** w_kind; profiling questions and re-confirmations are worth their expected value of information, capped. */
 export function kindWeight(item: Pick<AttentionItem, "kind" | "evi">, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const w = cfg.kindWeight[item.kind];
-  return item.kind === "profiling_question" || item.kind === "reconfirm" ? Math.min(w, item.evi ?? w) : w;
+  if (item.kind !== "profiling_question" && item.kind !== "reconfirm") return w;
+  return Number.isFinite(item.evi) ? Math.max(0, Math.min(w, item.evi!)) : w;
 }
 
 /** V_i = Ê x P̂acc^0.5 x w_kind x w_m(category) x u(t). `nextSlot`: items expiring before it get the urgency boost. */
 export function itemValue(item: AttentionItem, prefs: Pick<CadencePrefs, "categoryWeight">, cfg: AttentionConfig = DEFAULT_ATTENTION, nextSlot?: number): number {
-  const acc = Math.pow(Math.max(0, Math.min(1, item.accept)), cfg.acceptanceExponent);
-  const wm = prefs.categoryWeight[item.category] ?? 1;
+  const accept = Number.isFinite(item.accept) ? item.accept : 0;
+  const acc = Math.pow(Math.max(0, Math.min(1, accept)), cfg.acceptanceExponent);
+  const rawWeight = prefs.categoryWeight[item.category] ?? 1;
+  const wm = Number.isFinite(rawWeight) ? Math.max(0, rawWeight) : 1;
   const u = nextSlot !== undefined && item.urgency.expiresAt < nextSlot ? cfg.urgencyBoost : 1;
-  return Math.max(0, item.enjoy) * acc * kindWeight(item, cfg) * wm * u;
+  const enjoy = Number.isFinite(item.enjoy) ? item.enjoy : 0;
+  return Math.max(0, enjoy) * acc * kindWeight(item, cfg) * wm * u;
 }
 
 /** A(M) = 1 + Σ e_i (1 - Ê_i): the buzz in the pocket plus effort weighted by the chance it is wasted. */
 export function attentionCost(items: readonly Pick<AttentionItem, "effort" | "enjoy">[], cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  return 1 + items.reduce((s, i) => s + cfg.effortCost[i.effort] * (1 - Math.max(0, Math.min(1, i.enjoy))), 0);
+  return 1 + items.reduce((s, i) => s + cfg.effortCost[i.effort] * (1 - Math.max(0, Math.min(1, Number.isFinite(i.enjoy) ? i.enjoy : 0))), 0);
 }
 
 /** λ_m = λ_state x (1 + used/cap)^2 x r_m. Infinity when the cap is 0 or the state is paused. */
