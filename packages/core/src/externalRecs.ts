@@ -778,6 +778,7 @@ export function rankExternalRecs(
   const memberTagSet = new Set(memberRawTags);
   const memberSlotMask = memberCtx.freeSlots?.length ? parseRecSlotMask(memberCtx.freeSlots) : 0;
   const memberHood = memberCtx.neighborhood ? findNeighborhood(memberCtx.city, memberCtx.neighborhood) : undefined;
+  const maxBudgetCents = Number.isFinite(memberCtx.maxBudgetCents) && memberCtx.maxBudgetCents! >= 0 ? memberCtx.maxBudgetCents : undefined;
   const rl = memberCtx.redLines;
   const hasAnyRedLines = Boolean(
     rl?.strictSober || rl?.nonDrinker || rl?.lowWalking || rl?.lowNoiseRequired || rl?.daytimeOnly
@@ -813,7 +814,7 @@ export function rankExternalRecs(
     }
     if (!externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, memberCtx.age)) continue;
     if (memberCtx.appId && !externalRecAllowedInApp(memberCtx.appId, rec.kind)) continue;
-    if (rec.kind !== "ExtJobOrGig" && memberCtx.maxBudgetCents !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > memberCtx.maxBudgetCents) {
+    if (rec.kind !== "ExtJobOrGig" && maxBudgetCents !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > maxBudgetCents) {
       continue;
     }
     if (hasAnyRedLines) {
@@ -929,8 +930,8 @@ export function rankExternalRecs(
     if (rec.priceCents === 0 || rec.priceCents === null) {
       priceScore = 1000;
     } else if (rec.priceCents !== undefined) {
-      if (memberCtx.maxBudgetCents !== undefined && memberCtx.maxBudgetCents > 0) {
-        priceScore = Math.max(200, Math.min(1000, 1000 - Math.round((500 * rec.priceCents) / memberCtx.maxBudgetCents)));
+      if (maxBudgetCents !== undefined && maxBudgetCents > 0) {
+        priceScore = Math.max(200, Math.min(1000, 1000 - Math.round((500 * rec.priceCents) / maxBudgetCents)));
       } else {
         priceScore = rec.priceCents <= 2000 ? 900 : rec.priceCents <= 5000 ? 700 : 450;
       }
