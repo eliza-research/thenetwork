@@ -253,6 +253,13 @@ export const COMPLEMENTARY_ROLE_PAIRS: readonly ComplementaryRolePair[] = [
   { domain: "language", roleA: "french_native", roleB: "english_native", connectionType: "language_tandem" },
   { domain: "language", roleA: "japanese_native", roleB: "english_native", connectionType: "language_tandem" },
 ];
+Object.freeze(LIFE_STAGES);
+Object.freeze(HUMOR_REGISTERS);
+Object.freeze(LIFE_TRANSITIONS);
+Object.freeze(CRAFT_GUILDS);
+Object.freeze(LANGUAGE_CODES);
+for (const pair of COMPLEMENTARY_ROLE_PAIRS) Object.freeze(pair);
+Object.freeze(COMPLEMENTARY_ROLE_PAIRS);
 
 export interface InterestDef { tag: string; label: string; cluster: string }
 export const INTERESTS: InterestDef[] = [
