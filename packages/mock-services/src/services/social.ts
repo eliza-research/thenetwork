@@ -442,7 +442,10 @@ export async function handleSocialRequest(
     if (!dmReq || dmReq.platform !== platform) {
       return { service: platform, response: jsonResponse({ error: "dm_request_not_found", id: reqId }, 404, rateHeaders), rateLimit: rateMeta };
     }
-    dmReq.status = verb === "accept" ? "accepted" : verb === "ignore" ? "ignored" : "blocked";
+    if (dmReq.status !== "pending") {
+return { service: platform, response: jsonResponse({ error: "dm_request_not_pending", id: reqId, status: dmReq.status }, 409, rateHeaders), rateLimit: rateMeta };
+}
+dmReq.status = verb === "accept" ? "accepted" : verb === "ignore" ? "ignored" : "blocked";
     dmReq.updatedAtMs = nowMs;
     const deliveries = await ctx.webhooks.dispatch(ctx.state, platform, `dm_request.${dmReq.status}`, {
       id: dmReq.id,
