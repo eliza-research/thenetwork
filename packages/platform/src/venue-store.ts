@@ -431,8 +431,8 @@ function rowToVisit(r: Row): VenueVisitRecord {
     venueId: String(r.venue_id),
     opportunityId: r.opportunity_id ?? null,
     visitedAt: ms(r.visited_at)!,
-    sentiment: r.sentiment ?? null,
-    issues: json<string[]>(r.issues, []),
+    sentiment: typeof r.sentiment === "string" && r.sentiment.trim() ? r.sentiment.trim().toLowerCase() : null,
+    issues: [...new Set(json<string[]>(r.issues, []).filter((i) => typeof i === "string").map((i) => i.trim().toLowerCase()).filter(Boolean))],
     closedReport: Boolean(r.closed_report),
   };
 }
@@ -717,14 +717,14 @@ export async function purgeExpiredVenueCache(pool: SQL, nowMs: number): Promise<
 
 export async function recordVenueVisit(pool: SQL, appId: AppId, visit: VenueVisitInput): Promise<VenueVisitRecord> {
   const id = visit.id ?? `visit_${randomUUID()}`;
-  const issuesJson = JSON.stringify(visit.issues ?? []);
+  const issuesJson = JSON.stringify([...new Set((visit.issues ?? []).filter((i) => typeof i === "string").map((i) => i.trim().toLowerCase()).filter(Boolean))]);
   return withApp(pool, appId, async tx => {
     const [r] = await tx`
       insert into network.venue_visits (
         id, app_id, member_id, venue_id, opportunity_id, visited_at, sentiment, issues, closed_report
       ) values (
         ${id}, ${appId}, ${visit.memberId}, ${visit.venueId}, ${visit.opportunityId ?? null},
-        ${ts(visit.visitedAt)}, ${visit.sentiment ?? null}, ${issuesJson}::jsonb, ${Boolean(visit.closedReport)}
+        ${ts(visit.visitedAt)}, ${visit.sentiment?.trim() ? visit.sentiment.trim().toLowerCase() : null}, ${issuesJson}::jsonb, ${Boolean(visit.closedReport)}
       )
       returning *
     `;
@@ -752,7 +752,7 @@ export async function recordVenueRejection(pool: SQL, appId: AppId, rejection: V
   await withApp(pool, appId, async tx => {
     await tx`
       insert into network.venue_rejections (app_id, member_id, venue_id, reason, rejected_at)
-      values (${appId}, ${rejection.memberId}, ${rejection.venueId}, ${rejection.reason ?? ""}, ${ts(rejection.rejectedAt)})
+      values (${appId}, ${rejection.memberId}, ${rejection.venueId}, ${rejection.reason?.trim() ?? ""}, ${ts(rejection.rejectedAt)})
       on conflict (app_id, member_id, venue_id) do update set
         reason = excluded.reason,
         rejected_at = excluded.rejected_at
