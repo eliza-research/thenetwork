@@ -42,7 +42,7 @@ const PROVIDER_COST_CENTS_PER_MIN: Readonly<Record<CorpVideoAvatarSessionRecord[
 };
 
 function parseProvider(raw: string): CorpVideoAvatarSessionRecord["provider"] {
-  const norm = raw.trim().toLowerCase();
+  const norm = raw.trim().toLowerCase().replace(/[\s_-]+/g, "");
   if (norm === "livekit" || norm === "simli" || norm === "tavus" || norm === "recall") {
     return norm;
   }
@@ -50,7 +50,7 @@ function parseProvider(raw: string): CorpVideoAvatarSessionRecord["provider"] {
 }
 
 function parsePurpose(raw: string): CorpVideoAvatarSessionRecord["purpose"] {
-  const norm = raw.trim().toLowerCase();
+  const norm = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (
     norm === "sales" ||
     norm === "sponsor_pitch" ||
@@ -64,7 +64,7 @@ function parsePurpose(raw: string): CorpVideoAvatarSessionRecord["purpose"] {
 }
 
 function parseOfferingMode(raw: string): CorpVideoAvatarSessionRecord["offeringMode"] {
-  const norm = raw.trim().toLowerCase();
+  const norm = raw.trim().toLowerCase().replace(/[\s()]+/g, "").replace(/-/g, "_");
   if (norm === "reg_d_506b" || norm === "506b") return "reg_d_506b";
   if (norm === "reg_d_506c" || norm === "506c") return "reg_d_506c";
   if (norm === "reg_cf" || norm === "regcf") return "reg_cf";
@@ -118,11 +118,8 @@ export async function handleCorpVideoAvatarRequest(
     const purpose = parsePurpose(strField(body, "purpose", "sales"));
     const offeringMode = parseOfferingMode(strField(body, "offeringMode") || strField(body, "regDMode", "none"));
     const disclosed = body.disclosed === true;
-    const disclosureText = strField(
-      body,
-      "disclosureText",
-      "You are speaking with an autonomous AI representative of The Network.",
-    );
+    const disclosureText = strField(body, "disclosureText").trim() ||
+      "You are speaking with an autonomous AI representative of The Network.";
     const recordingRequested = body.recordingRequested === true || body.record === true;
     const recordingConsent = body.recordingConsent === true;
     const priorSubstantiveRelationship = body.priorSubstantiveRelationship === true;
@@ -211,7 +208,7 @@ export async function handleCorpVideoAvatarRequest(
 
     const id = ctx.registry.nextId(ctx.state, "av_sess");
     const customRate = numField(body, "perMinuteCostCents", -1);
-    const perMinuteCostCents = customRate > 0 ? Math.round(customRate) : PROVIDER_COST_CENTS_PER_MIN[provider];
+    const perMinuteCostCents = customRate > 0 ? Math.max(1, Math.round(customRate)) : PROVIDER_COST_CENTS_PER_MIN[provider];
     const requestedCap = numField(body, "maxCallCostCents", numField(body, "budgetCapCents", DEFAULT_MAX_CALL_COST_CENTS));
     const roundedCap = Math.round(requestedCap);
     if (!Number.isFinite(requestedCap) || roundedCap <= 0 || roundedCap > MAX_CALL_COST_CENTS) {
@@ -236,7 +233,7 @@ export async function handleCorpVideoAvatarRequest(
       id,
       provider,
       purpose,
-      counterpartyName: strField(body, "counterpartyName", "Prospect"),
+      counterpartyName: strField(body, "counterpartyName").trim() || "Prospect",
       offeringMode,
       priorSubstantiveRelationship,
       disclosed: true,
@@ -372,7 +369,7 @@ export async function handleCorpVideoAvatarRequest(
         response: jsonResponse(errBody, 400),
       };
     }
-    const speaker = strField(body, "speaker", "avatar") === "participant" ? "participant" : "avatar";
+    const speaker = strField(body, "speaker", "avatar").trim().toLowerCase() === "participant" ? "participant" : "avatar";
     const entry = {
       id: ctx.registry.nextId(ctx.state, "av_trn"),
       speaker,
@@ -484,6 +481,11 @@ export async function handleCorpVideoAvatarRequest(
     }
 
     const explicitMinutes = numField(body, "minutes", -1);
+    if (body.minutes !== undefined && !(explicitMinutes > 0)) {
+      const errBody = { ok: false, code: "INVALID_MINUTES", error: "minutes must be positive when provided." };
+      idem.save(400, errBody);
+      return { service: "corp_video_avatar", response: jsonResponse(errBody, 400) };
+    }
     let deltaMinutes = 0;
     if (explicitMinutes > 0) {
       deltaMinutes = explicitMinutes;
