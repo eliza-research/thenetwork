@@ -491,7 +491,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   }
 
   const selfAge = s.match(
-    /\b(?:i(?:'m| am)|im)\s+(?:an?\s+)?(\d{2,3})(?:\s*(?:y(?:ears?|rs?)?[\s-]*old|y\/?o|\+))?(?=$|[\s,.:;!?)/-])/i
+    /\b(?:(?:i(?:'m| am)|im)\s+(?:an?\s+)?(?:aged\s+)?|my\s+age\s+is\s+|aged\s+)(\d{2,3})(?:\s*(?:y(?:ears?|rs?)?[\s-]*old|y\/?o|\+))?(?=$|[\s,.:;!?)/-])/i
   );
   if (selfAge) {
     const n = Number(selfAge[1]);
