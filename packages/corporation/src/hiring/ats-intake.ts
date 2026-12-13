@@ -107,20 +107,21 @@ export class SanctionedAtsIntakeAdapter {
     const check = validateSanctionedAtsBoard(input.system, input.slug);
     if (!check.ok) return check;
 
+    const city = input.city.trim().toLowerCase() as City;
     const board: AtsBoardConfig = {
       system: check.system,
       slug: check.slug,
-      companyName: input.companyName ?? check.slug,
-      cities: [input.city],
+      companyName: input.companyName?.trim() || check.slug,
+      cities: [city],
     };
 
     const provider = new PublicAtsJobsProvider([board]);
     const res = await provider.fetchCandidates(
       {
-        city: input.city,
+        city,
         domain: "business",
         kind: "ExtJobOrGig",
-        publicTags: [...(input.tags ?? [])],
+        publicTags: [...new Set((input.tags ?? []).map((t) => t.trim()).filter(Boolean))],
         audienceCeiling: "AudienceAdult18",
         limit: Math.max(1, Math.min(50, Math.trunc(input.maxResults ?? 20))),
       },
@@ -144,22 +145,23 @@ export class SanctionedAtsIntakeAdapter {
     }
 
     const employerId = input.employerId ?? `emp_${check.system}_${check.slug}`;
-    const companyName = input.companyName ?? check.slug;
+    const companyName = input.companyName?.trim() || check.slug;
 
     const roles: EmployerRoleWithBilling[] = res.candidates.map((cand) => {
       const tags = cand.tags ?? [];
-      const skills = tags
-        .filter((t) => t.startsWith("skill:"))
-        .map((t) => t.slice("skill:".length));
-      const deptTag = tags.find((t) => t.startsWith("job_type:"))?.slice("job_type:".length) ?? "engineering";
+      const skills = [...new Set(tags
+        .filter((t) => t.trim().startsWith("skill:"))
+        .map((t) => t.trim().slice("skill:".length).trim())
+        .filter(Boolean))];
+      const deptTag = tags.find((t) => t.trim().startsWith("job_type:"))?.trim().slice("job_type:".length).trim() || "engineering";
       const compCents = cand.priceCents ?? 0;
 
       return {
         roleId: `role_${check.system}_${cand.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
         employerId,
-        companyName: cand.venue ?? companyName,
+        companyName: cand.venue?.trim() || companyName,
         title: cand.title,
-        city: input.city,
+        city,
         workMode: inferWorkMode(tags, cand.summary),
         compMinCents: compCents,
         compMaxCents: compCents,
