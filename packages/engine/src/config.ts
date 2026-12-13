@@ -383,10 +383,9 @@ export function engineSupplyBudgets(att: AttentionConfig = DEFAULT_ATTENTION): E
   return { budgets: out };
 }
 function stableStringifyConfig(v: unknown): string {
-  if (v === Infinity) return JSON.stringify("Infinity");
   if (v === null || v === undefined) return "null";
   const t = typeof v;
-  if (t === "number") return Number.isFinite(v as number) ? JSON.stringify(v) : "null";
+  if (t === "number") return Number.isFinite(v as number) ? JSON.stringify(v) : `#${String(v)}`;
   if (t === "boolean" || t === "string") return JSON.stringify(v);
   if (t !== "object") return "null";
   if (Array.isArray(v)) {
@@ -450,9 +449,12 @@ export function withPostSelectionJudge(
 
 export function resolveConfig(input: EngineConfigInput = {}): EngineConfig {
   const cfg = merge(DEFAULT_CONFIG, input);
-  if (cfg.exploration.rate < 0 || cfg.exploration.rate > cfg.exploration.maxShare)
-    throw new Error(`exploration.rate must be within [0, maxShare=${cfg.exploration.maxShare}]`);
-  if (cfg.group.minSize < 3 || cfg.group.maxSize > 6 || cfg.group.minSize > cfg.group.maxSize)
+  if (!Number.isFinite(cfg.exploration.rate) || !Number.isFinite(cfg.exploration.maxShare)
+    || cfg.exploration.maxShare < 0 || cfg.exploration.maxShare > 1
+    || cfg.exploration.rate < 0 || cfg.exploration.rate > cfg.exploration.maxShare || cfg.exploration.rate >= 1)
+    throw new Error(`exploration.rate must be within [0, maxShare=${cfg.exploration.maxShare}] and maxShare within [0, 1]`);
+  if (!Number.isInteger(cfg.group.minSize) || !Number.isInteger(cfg.group.maxSize)
+    || cfg.group.minSize < 3 || cfg.group.maxSize > 6 || cfg.group.minSize > cfg.group.maxSize)
     throw new Error("group size must be within 3..6 (Section 33.4)");
   if (cfg.judge.postSelection && typeof cfg.judge.postSelection === "object") {
     const { minConfidence, maxConfidence, backups } = cfg.judge.postSelection;
@@ -561,10 +563,10 @@ export const DEFAULT_PLANS: PlansConfig = {
 export type PlansConfigInput = DeepPartial<PlansConfig>;
 export function resolvePlans(input: PlansConfigInput = {}): PlansConfig {
   const cfg = merge(DEFAULT_PLANS, input);
-  if (cfg.size.min < 3 || cfg.size.max > 6 || cfg.size.min > cfg.size.max) throw new Error("plans.size must be within 3..6 (D15, PRD 33.4)");
+  if (!Number.isInteger(cfg.size.min) || !Number.isInteger(cfg.size.max) || cfg.size.min < 3 || cfg.size.max > 6 || cfg.size.min > cfg.size.max) throw new Error("plans.size must be within 3..6 (D15, PRD 33.4)");
   if (cfg.size.partner !== 2) throw new Error("plans.size.partner is 2 (D15)");
-  if (cfg.crews.minPlans < 1 || cfg.crews.minPlans > 2) throw new Error("plans.crews.minPlans is 1 or 2");
-  if (cfg.quorum.group < cfg.size.min || cfg.quorum.group > cfg.size.max) throw new Error("plans.quorum.group must be within the group size");
+  if (!Number.isInteger(cfg.crews.minPlans) || cfg.crews.minPlans < 1 || cfg.crews.minPlans > 2) throw new Error("plans.crews.minPlans is 1 or 2");
+  if (!Number.isInteger(cfg.quorum.group) || cfg.quorum.group < cfg.size.min || cfg.quorum.group > cfg.size.max) throw new Error("plans.quorum.group must be within the group size");
   return cfg;
 }
 export function plansConfigHash(cfg: PlansConfig): string {
