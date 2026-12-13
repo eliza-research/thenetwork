@@ -263,19 +263,19 @@ export async function handleRentAHumanRequest(
 
   if (path === "/ops/rentahuman/webhooks/register" && req.method === "POST") {
     const body = await parseJsonBody(req);
-    const targetUrl = strField(body, "url");
+    const targetUrl = strField(body, "url").trim();
     if (!targetUrl) {
       return { service: "rentahuman", response: jsonResponse({ error: "url is required" }, 400) };
     }
-    const id = strField(body, "id") || ctx.registry.nextId(ctx.state, "rah_wh");
-    const secret = strField(body, "secret", "rah_mock_secret");
+    const id = strField(body, "id").trim() || ctx.registry.nextId(ctx.state, "rah_wh");
+    const secret = strField(body, "secret", "rah_mock_secret").trim() || "rah_mock_secret";
     st.webhookTargets.set(id, { id, url: targetUrl, secret });
     ctx.state.webhooks.set(id, {
       id,
       service: "rentahuman",
       url: targetUrl,
       secret,
-      events: Array.isArray(body.events) ? body.events.map(String) : ["*"],
+      events: Array.isArray(body.events) ? [...new Set(body.events.map((e) => String(e).trim()).filter(Boolean))] : ["*"],
       active: true,
     });
     return { service: "rentahuman", response: jsonResponse({ ok: true, id, url: targetUrl }, 201) };
@@ -285,7 +285,7 @@ export async function handleRentAHumanRequest(
     ensureSeededRentAHumanBounties(ctx.state, ctx.registry.clock.now());
     const cityFilter = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const qFilter = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("keywords") ?? "").trim().toLowerCase();
-    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? "50") || 50));
+    const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get("limit") ?? "50") || 50)));
     const page = Math.max(1, Math.floor(Number(url.searchParams.get("page") ?? "1") || 1));
     const filtered = [...ctx.state.rentahumanBounties.values()]
       .filter((b) => !cityFilter || b.city.toLowerCase() === cityFilter)
@@ -323,10 +323,10 @@ export async function handleRentAHumanRequest(
     );
     const record: RentAHumanBountyRecord = {
       bountyId,
-      title: strField(body, "title", "Field Task"),
-      brief: strField(body, "description") || strField(body, "brief"),
-      city: strField(locObj, "city") || strField(body, "city", "nyc"),
-      neighborhood: strField(locObj, "neighborhood") || strField(body, "neighborhood", "West Village"),
+      title: strField(body, "title", "Field Task").trim() || "Field Task",
+      brief: strField(body, "description").trim() || strField(body, "brief").trim(),
+      city: (strField(locObj, "city").trim() || strField(body, "city", "nyc").trim() || "nyc").toLowerCase(),
+      neighborhood: strField(locObj, "neighborhood").trim() || strField(body, "neighborhood", "West Village").trim() || "West Village",
       budgetCents,
       status: "open",
       createdAtMs: nowMs,
