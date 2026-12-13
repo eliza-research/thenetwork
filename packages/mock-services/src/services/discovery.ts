@@ -508,7 +508,7 @@ function buildSocrataParkRows(
   limit: number,
   nowMs: number,
 ): Array<Record<string, unknown>> {
-  const normalized = city.toLowerCase();
+  const normalized = city.trim().toLowerCase();
   const l2 = getLayer2State(ctx.state);
   const seededParks = [...l2.events.values()].filter((e) => e.site === "parks" && e.city === normalized);
   const coords = MUNICIPAL_CITY_COORDS[normalized] ?? MUNICIPAL_CITY_COORDS.nyc!;
@@ -629,7 +629,7 @@ export function buildCityOpenDataRows(
   limit: number,
   nowMs: number,
 ): Array<Record<string, unknown>> {
-  const normalized = city.toLowerCase();
+  const normalized = city.trim().toLowerCase();
   const venues = CITY_VENUES[normalized] ?? CITY_VENUES.nyc!;
   return venues.slice(0, limit).map((v, i) => {
     if (normalized === "nyc") {
