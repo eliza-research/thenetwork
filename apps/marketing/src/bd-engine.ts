@@ -38,7 +38,7 @@ import {
   isLocalQuietHours,
   keyedContactHash,
 } from "./policy.ts";
-import type { MarketingStore } from "./store.ts";
+import { QrBatchCodeConflict, type MarketingStore } from "./store.ts";
 import type {
   AppId,
   BdDeal,
@@ -1330,26 +1330,42 @@ export function buildBringAFriendQrBatchPlan(
   };
 }
 
+async function reserveBdQrBatch(input: PrepareBdKitShipmentInput, engine: BdPipelineEngine) {
+  const { store, deal } = input;
+  const prefix = input.prefix ?? "COAST";
+  const requested = Math.floor(input.sequenceNumber ?? 0);
+  let sequenceNumber = Number.isSafeInteger(requested) && requested > 0
+    ? requested
+    : (await store.listQrBatches({ campaignId: deal.campaignId, city: deal.city })).length + 1;
+  const maxAttempts = 100;
+  for (let attempt = 0; attempt < maxAttempts && Number.isSafeInteger(sequenceNumber); attempt++, sequenceNumber++) {
+    const qrPlan = engine.buildQrBatchPlan({ deal, prefix, sequenceNumber });
+    let batch = await store.getQrBatchByCode(qrPlan.batchCode);
+    if (!batch) {
+      try {
+        batch = await store.createQrBatch({
+          campaignId: deal.campaignId, city: deal.city, batchCode: qrPlan.batchCode,
+          destinationUrl: qrPlan.destinationUrl, printQty: input.printQty ?? 250,
+          assignedToType: "bd_deal", assignedToId: deal.id,
+        });
+      } catch (error) {
+        if (!(error instanceof QrBatchCodeConflict)) throw error;
+        batch = await store.getQrBatchByCode(qrPlan.batchCode);
+      }
+    }
+    if (batch?.campaignId === deal.campaignId && batch.assignedToType === "bd_deal" && batch.assignedToId === deal.id) {
+      return { qrPlan, batch };
+    }
+  }
+  throw new Error("No available QR batch code for this shipment");
+}
+
 export async function prepareBdKitShipment(
   input: PrepareBdKitShipmentInput,
 ): Promise<PrepareBdKitShipmentResult> {
   const clock = input.clock ?? input.store.clock ?? new RealClock();
   const engine = input.engine ?? new BdPipelineEngine({ clock, store: input.store });
-  const existingBatches = await input.store.listQrBatches({
-    campaignId: input.deal.campaignId,
-    city: input.deal.city,
-  });
-  // Resolve the batch code before any Dub dispatch: a code already owned by another
-    // deal advances to the next sequence instead of being taken over.
-    let sequenceNumber = Math.max(1, Math.floor(input.sequenceNumber ?? existingBatches.length + 1));
-    if (!Number.isFinite(sequenceNumber)) sequenceNumber = existingBatches.length + 1;
-    let qrPlan = engine.buildQrBatchPlan({ deal: input.deal, prefix: input.prefix ?? "COAST", sequenceNumber });
-    let existingBatch = await input.store.getQrBatchByCode(qrPlan.batchCode);
-    while (existingBatch && !(existingBatch.assignedToType === "bd_deal" && existingBatch.assignedToId === input.deal.id)) {
-      sequenceNumber += 1;
-      qrPlan = engine.buildQrBatchPlan({ deal: input.deal, prefix: input.prefix ?? "COAST", sequenceNumber });
-      existingBatch = await input.store.getQrBatchByCode(qrPlan.batchCode);
-    }
+  const { qrPlan, batch } = await reserveBdQrBatch(input, engine);
 
   let dubLinkId: string | null = null;
   let dubDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
@@ -1425,23 +1441,12 @@ export async function prepareBdKitShipment(
     }
   }
 
-  const qrBatch = existingBatch
-    ? await input.store.updateQrBatch(existingBatch.id, {
+  const qrBatch = dubLinkId || batch.destinationUrl !== qrPlan.destinationUrl
+    ? await input.store.updateQrBatch(batch.id, {
         destinationUrl: qrPlan.destinationUrl,
-        dubLinkId: dubLinkId ?? existingBatch.dubLinkId,
-        assignedToType: "bd_deal",
-        assignedToId: input.deal.id,
+        ...(dubLinkId ? { dubLinkId } : {}),
       })
-    : await input.store.createQrBatch({
-        campaignId: input.deal.campaignId,
-        city: input.deal.city,
-        batchCode: qrPlan.batchCode,
-        destinationUrl: qrPlan.destinationUrl,
-        dubLinkId,
-        printQty: input.printQty ?? 250,
-        assignedToType: "bd_deal",
-        assignedToId: input.deal.id,
-      });
+    : batch;
 
   const cityCfg = getCityConfig(input.deal.city);
   const auditNeighborhood = cityCfg.corridors[0]?.neighborhood ?? cityCfg.label;

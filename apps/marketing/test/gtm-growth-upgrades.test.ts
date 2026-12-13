@@ -520,24 +520,51 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     expect(shipped.deal.id).toBe(deal.id);
   });
 
-  test("5d. a second campaign at the same venue gets the next QR batch code instead of taking over the first deal's batch", async () => {
-  const clock = new SimClock(START_MS);
-  const store = new MemoryMarketingStore({ clock });
-  const seeded = await seedCityLaunch(store, "nyc");
-  const dealInput = { city: "nyc", desireLane: "soulmate_dating", venueName: "Balthazar SoHo", vertical: "slop", stage: "contracted", offeredCents: 10_000 } as const;
-  const firstDeal = await store.createBdDeal({ campaignId: seeded.campaign.id, ...dealInput });
-  const first = await prepareBdKitShipment({ deal: firstDeal, store, clock, dryRun: true });
-  const secondCampaign = await store.createCampaign({ slug: "nyc-second", name: "NYC second", city: "nyc", appId: "all", riskZone: "zone_1_green", riskDial: "conservative", monthlyBudgetCents: 500_000, dailyCapCents: 50_000, maxTaskCents: 5_000, billingArmed: false, slopCashEnabled: false, status: "active" });
-  const secondDeal = await store.createBdDeal({ campaignId: secondCampaign.id, ...dealInput });
-  const second = await prepareBdKitShipment({ deal: secondDeal, store, clock, dryRun: true });
-  expect(first.qrBatch.batchCode).toMatch(/-001$/);
-  expect(second.qrBatch.batchCode).toMatch(/-002$/);
-  const firstBatch = await store.getQrBatchByCode(first.qrBatch.batchCode);
-  expect(firstBatch?.assignedToId).toBe(firstDeal.id);
-expect(firstBatch?.campaignId).toBe(seeded.campaign.id);
-});
+  test("5d. concurrent shipments reserve distinct codes before dispatch, even for the same venue", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const seeded = await seedCityLaunch(store, "nyc");
+    const secondCampaign = await store.createCampaign({
+      slug: "nyc-second", name: "NYC second", city: "nyc", appId: "all",
+      monthlyBudgetCents: 500_000, dailyCapCents: 50_000, maxTaskCents: 5_000, status: "active",
+    });
+    const deals = await Promise.all([seeded.campaign, secondCampaign].map(campaign => store.createBdDeal({
+      campaignId: campaign.id, city: "nyc", desireLane: "soulmate_dating", venueName: "Balthazar SoHo",
+      vertical: "slop", stage: "contracted", offeredCents: 10_000,
+    })));
+    const dispatched: string[] = [];
+    const shipments = await Promise.all(deals.map(deal => prepareBdKitShipment({
+      deal, store, clock, dryRun: true, sequenceNumber: 1,
+      paidAdapters: {
+        async execute(tool: string, data: Record<string, unknown>) {
+          expect(tool).toBe("dub");
+          const code = String(data.key);
+          expect(await store.getQrBatchByCode(code)).toMatchObject({
+            campaignId: deal.campaignId, assignedToType: "bd_deal", assignedToId: deal.id,
+          });
+          dispatched.push(code);
+          return { ok: true, data: { id: "dub-" + code } };
+        },
+      },
+    })));
+    expect(dispatched.map(code => code.slice(-3)).sort()).toEqual(["001", "002"]);
+    for (const { qrBatch, deal } of shipments) {
+      const sequenceNumber = Number(qrBatch.batchCode.slice(-3));
+      const retry = await prepareBdKitShipment({ deal, store, clock, dryRun: true, sequenceNumber });
+      expect(retry.qrBatch).toMatchObject({ id: qrBatch.id, dubLinkId: "dub-" + qrBatch.batchCode, assignedToId: deal.id });
+    }
+  });
 
-test("6. crowdsourcing closes W-9 bypass, parses shift hours without parens, preserves dispatch errors, and adds Reverse-Classifieds, self-dogfooding & ambassador packets", async () => {
+  test("5e. a non-incrementable QR sequence never reaches a stored code", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const { campaign } = await seedCityLaunch(store, "nyc");
+    const deal = await store.createBdDeal({ campaignId: campaign.id, venueName: "Café", vertical: "slop" });
+    const result = await prepareBdKitShipment({ deal, store, clock, dryRun: true, sequenceNumber: Number.MAX_SAFE_INTEGER + 1 });
+    expect(result.qrBatch.batchCode).toMatch(/-001$/);
+  });
+
+  test("6. crowdsourcing closes W-9 bypass, parses shift hours without parens, preserves dispatch errors, and adds Reverse-Classifieds, self-dogfooding & ambassador packets", async () => {
     expect(parseShiftEstimatedHours("1:00 PM - 5:00 PM")).toBe(4);
     expect(parseShiftEstimatedHours("13:00 - 16:30")).toBe(3.5);
     expect(parseShiftEstimatedHours("Sat 2:00 PM - 6:00 PM (4 hours)")).toBe(4);
