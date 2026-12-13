@@ -604,7 +604,7 @@ export function screenExternalRecommendation(
       title,
       summary,
       url: urlCheck.url,
-      ...(raw.venue ? { venue: raw.venue.trim() } : {}),
+      ...(raw.venue?.trim() ? { venue: raw.venue.trim() } : {}),
       ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
       ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
       ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),
