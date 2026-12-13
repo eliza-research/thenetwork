@@ -71,7 +71,7 @@ export class Rng {
   }
 }
 
-export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+export const clamp01 = (x: number) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : x > 0 ? 1 : 0);
 
 /** 32-bit FNV-1a hash of a string (engine embeddings and streams). */
 export function fnv1a(str: string): number {
