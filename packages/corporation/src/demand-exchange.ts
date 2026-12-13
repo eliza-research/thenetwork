@@ -939,6 +939,13 @@ export class DemandExchangeEngine {
       };
     }
 
+    if (!["public_venue", "member_vouched_pro", "municipal_open_catalog"].includes(input.sourceKind)) {
+      return { ok: false, code: "INVALID_ORGANIC_ENTRY", reason: "Organic sourceKind must be a public venue, member-vouched pro, or municipal catalog." };
+    }
+    if (input.merchantId?.trim() && !this.merchants.has(input.merchantId.trim())) {
+      return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId.trim()}'.` };
+    }
+
     const tags = (input.tags ?? []).map((t) => t.trim()).filter((t) => t.length > 0);
     const leakText = [name, summary, ...tags].join(" | ");
     const leakReasons = this.leakGuard.check(leakText);
