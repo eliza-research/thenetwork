@@ -91,7 +91,11 @@ export function captureAttributionFromLocation(): SiteAttribution | undefined {
   const utmCampaign = cleanParam(params.get("utm_campaign")) ?? existing.utmCampaign;
   const utmContent = cleanParam(params.get("utm_content")) ?? existing.utmContent;
   const utmTerm = cleanParam(params.get("utm_term")) ?? existing.utmTerm;
-  const qrBatch = cleanParam(params.get("qr") ?? params.get("qr_batch")) ?? existing.qrBatch;
+  // A blank or invalid `qr` (an unfilled template parameter, an overlong value) must not
+  // hide a valid `qr_batch`: read the first usable value across both names.
+  const qrBatch = [...params.getAll("qr"), ...params.getAll("qr_batch")]
+    .map(cleanParam)
+    .find((value): value is string => value !== undefined) ?? existing.qrBatch;
   const ref = cleanParam(params.get("ref")) ?? existing.ref;
   const landingPath = existing.landingPath ?? cleanParam(window.location.pathname);
   const referrerHost = existing.referrerHost ?? safeReferrerHost();
