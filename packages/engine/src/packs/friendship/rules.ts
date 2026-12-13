@@ -168,7 +168,7 @@ function isSparseFriendsCity(w: World, id: MemberId): boolean {
 }
 
 let memberRules: readonly MemberRule[] | undefined;
-export const friendsMemberRules = (): readonly MemberRule[] => (memberRules ??= [
+export const friendsMemberRules = (): readonly MemberRule[] => (memberRules ??= Object.freeze([
   { id: "romance_excluded", check: (_w, _id, _mi, c) => (c.category === "romance" ? "romance_excluded" : null) },
   net("category_opt_out"),
   { id: "unverified", check: (w, id) => (friendsSeatVerified(w, id, true) ? null : "unverified") },
@@ -178,10 +178,10 @@ export const friendsMemberRules = (): readonly MemberRule[] => (memberRules ??= 
   net("quality_quarantine"),
   net("vampire_quarantine"),
   { id: "group_first", check: (w, id, _mi, c) => (c.format === "one_to_one" && !attendedGroup(w, id) && !(isSparseFriendsZone(w, id) && isSparseFriendsCity(w, id)) ? "group_first" : null) },
-]);
+].map(rule => Object.freeze(rule))));
 
 let pairRules: readonly PairRule[] | undefined;
-export const friendsPairRules = (): readonly PairRule[] => (pairRules ??= [
+export const friendsPairRules = (): readonly PairRule[] => (pairRules ??= Object.freeze([
   { id: "romance_excluded", check: (_w, _a, _b, lane) => (lane === "romance" ? "romance_excluded" : null) },
   netPair("negative_feedback_cooldown"),
   netPair("unknown_member"),
@@ -190,7 +190,7 @@ export const friendsPairRules = (): readonly PairRule[] => (pairRules ??= [
     const info = friendsInfo(w), fa = info.get(a)?.friend, fb = info.get(b)?.friend;
     return fa && fb && friendsMutuallyOpen(fa, fb) ? null : "friend_openness";
   } },
-]);
+].map(rule => Object.freeze(rule))));
 
 export const FRIENDS_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
   { id: "romance_excluded", check: (_w, c) => (c.category === "romance" ? "romance_excluded" : null) },
@@ -205,6 +205,9 @@ export const FRIENDS_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
 export const FRIENDS_CANDIDATE_POST_RULES: readonly CandidateRule[] = [
   { id: "unverified", check: (w, c) => friendsRosterVerified(w, c.participants) ? null : "unverified" },
 ];
+for (const rule of [...FRIENDS_CANDIDATE_PRE_RULES, ...FRIENDS_CANDIDATE_POST_RULES]) Object.freeze(rule);
+Object.freeze(FRIENDS_CANDIDATE_PRE_RULES);
+Object.freeze(FRIENDS_CANDIDATE_POST_RULES);
 export const friendshipSeatVerified = friendsSeatVerified;
 export const friendshipRosterVerified = friendsRosterVerified;
 export const friendshipMemberRules = friendsMemberRules;
