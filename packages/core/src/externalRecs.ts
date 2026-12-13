@@ -513,6 +513,7 @@ export function screenExternalRecommendation(
   const now = clock.now();
   const title = raw.title.trim();
   const summary = raw.summary.trim();
+  const category = raw.category?.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (!raw.id.trim() || !title) {
     return { ok: false, stage: 1, reason: "empty_candidate" };
   }
@@ -547,8 +548,8 @@ export function screenExternalRecommendation(
   if (!contraband.ok) {
     return { ok: false, stage: 3, reason: `contraband:${contraband.reasons[0]}` };
   }
-  if (raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet" || raw.category === "housing_roommate_search") {
-    const subCat = raw.category === "housing_roommate_search" ? "housing_roommate_search" : "housing_apt";
+  if (category === "housing" || category === "housing_apt" || category === "housing_sublet" || category === "housing_roommate_search") {
+    const subCat = category === "housing_roommate_search" ? "housing_roommate_search" : "housing_apt";
     const fha = checkFhaCompliance(combined, subCat);
     if (!fha.ok) {
       return { ok: false, stage: 3, reason: `fha_violation:${fha.violations[0]}` };
@@ -556,20 +557,20 @@ export function screenExternalRecommendation(
   }
 
   // Stage 4: City x category price-outlier validation
-  if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.provider !== "local_exchange_deeplink" && (raw.priceCents === undefined || raw.priceCents === null)) {
+  if ((category === "housing" || category === "housing_apt" || category === "housing_sublet") && raw.provider !== "local_exchange_deeplink" && (raw.priceCents === undefined || raw.priceCents === null)) {
     return { ok: false, stage: 4, reason: "unpriced_housing" };
   }
   if (raw.priceCents !== undefined && raw.priceCents !== null) {
     if (!Number.isFinite(raw.priceCents) || raw.priceCents < 0) {
       return { ok: false, stage: 4, reason: "negative_price" };
     }
-    if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
+    if ((category === "housing" || category === "housing_apt" || category === "housing_sublet") && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
       return { ok: false, stage: 4, reason: "price_outlier_scam" };
     }
     if (raw.kind === "ExtJobOrGig" && raw.priceCents > MAX_GIG_PRICE_CENTS) {
       return { ok: false, stage: 4, reason: "price_outlier_gig" };
     }
-    if (raw.category === "items" && raw.priceCents > MAX_ITEM_PRICE_CENTS) {
+    if (category === "items" && raw.priceCents > MAX_ITEM_PRICE_CENTS) {
       return { ok: false, stage: 4, reason: "price_outlier_item" };
     }
   }
