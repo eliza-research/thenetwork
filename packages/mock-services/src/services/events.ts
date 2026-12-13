@@ -443,49 +443,47 @@ export async function handleEventsRequest(
     };
   }
 
-  if (path === "/events/luma/v1/events/cancel/request" && method === "POST") {
+  if (method === "POST" && (path === "/events/luma/v1/events/cancel/request" || path === "/events/luma/v1/events/cancel")) {
     const body = await parseJsonBody(req);
     const eventId = strField(body, "event_id", "") || strField(body, "event_api_id", "");
     if (!eventId) {
       return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
     }
-    const token = ctx.registry.nextId(ctx.state, "luma_ctok");
-    const expiresAt = new Date(nowMs + 15 * 60_000).toISOString();
-    ctx.state.opsRecords.set(token, {
-      id: token,
-      provider: "luma",
-      kind: "cancel_token",
-      payload: { event_id: eventId, cancellation_token: token, expires_at: expiresAt },
-      createdAtMs: nowMs,
-    });
-    return {
-      service: "luma",
-      response: jsonResponse({ event_id: eventId, cancellation_token: token, expires_at: expiresAt }, 200),
-      requestSummary: { site: "luma", op: "cancel.request", eventId },
-      responseSummary: { cancellation_token: token },
-    };
-  }
+    if (l2.events.get(eventId)?.site !== "luma") {
+      return { service: "luma", response: jsonResponse({ error: "event_not_found", eventId }, 404) };
+    }
+    const tokenLifetimeMs = 15 * 60_000;
+    if (path.endsWith("/request")) {
+      const token = ctx.registry.nextId(ctx.state, "luma_ctok");
+      const expiresAt = new Date(nowMs + tokenLifetimeMs).toISOString();
+      ctx.state.opsRecords.set(token, {
+        id: token,
+        provider: "luma",
+        kind: "cancel_token",
+        payload: { event_id: eventId, cancellation_token: token, expires_at: expiresAt },
+        createdAtMs: nowMs,
+      });
+      return {
+        service: "luma",
+        response: jsonResponse({ event_id: eventId, cancellation_token: token, expires_at: expiresAt }, 200),
+        requestSummary: { site: "luma", op: "cancel.request", eventId },
+        responseSummary: { cancellation_token: token },
+      };
+    }
 
-  if (path === "/events/luma/v1/events/cancel" && method === "POST") {
-    const body = await parseJsonBody(req);
-    const eventId = strField(body, "event_id", "") || strField(body, "event_api_id", "");
     const token = strField(body, "cancellation_token", "");
     const shouldRefund = body.should_refund === true;
-    if (!eventId) {
-      return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
+    const tokenRec = ctx.state.opsRecords.get(token);
+    if (tokenRec?.provider !== "luma" || tokenRec.kind !== "cancel_token" || tokenRec.payload.event_id !== eventId ||
+      nowMs > tokenRec.createdAtMs + tokenLifetimeMs) {
+      return { service: "luma", response: jsonResponse({ error: "invalid_cancellation_token", event_id: eventId }, 400) };
     }
-    if (token) {
-      const tokenRec = ctx.state.opsRecords.get(token);
-      if (!tokenRec || tokenRec.provider !== "luma" || tokenRec.kind !== "cancel_token" || tokenRec.payload.event_id !== eventId) {
-        return { service: "luma", response: jsonResponse({ error: "invalid_cancellation_token", event_id: eventId }, 400) };
-      }
-      ctx.state.opsRecords.delete(token);
-    }
+    ctx.state.opsRecords.delete(token);
     l2.events.delete(eventId);
     return {
       service: "luma",
       response: jsonResponse({ ok: true, event_id: eventId, status: "cancelled", should_refund: shouldRefund }, 200),
-      requestSummary: { site: "luma", op: "cancel", eventId, hasToken: Boolean(token) },
+      requestSummary: { site: "luma", op: "cancel", eventId, hasToken: true },
       responseSummary: { event_id: eventId, status: "cancelled" },
     };
   }
@@ -533,11 +531,15 @@ export async function handleEventsRequest(
   }
 
   if (path === "/events/luma/v1/events/guests/get" && method === "GET") {
-    const eventId = url.searchParams.get("event_id") ?? url.searchParams.get("event_api_id") ?? "";
-    const guestId = url.searchParams.get("id") ?? url.searchParams.get("guest_id") ?? url.searchParams.get("guest_api_id") ?? "";
-    const ev = eventId ? l2.events.get(eventId) : undefined;
-    const candidates = ev ? ev.guests : [...l2.events.values()].flatMap((e) => e.guests);
-    const found = candidates.find((g) => g.id === guestId || g.email === guestId);
+    const eventId = url.searchParams.get("event_id") ?? url.searchParams.get("event_api_id");
+    const guestId = url.searchParams.get("id") ?? url.searchParams.get("guest_id") ?? url.searchParams.get("guest_api_id");
+    const events = eventId === null ? l2.events.values() : [l2.events.get(eventId)];
+    let found: SeedEventGuest | undefined;
+    for (const event of events) {
+      if (event?.site !== "luma") continue;
+      found = event.guests.find(g => g.id === guestId || g.email === guestId);
+      if (found) break;
+    }
     if (!found) {
       return {
         service: "luma",
@@ -589,7 +591,7 @@ export async function handleEventsRequest(
     const guestId = strField(body, "guest_id", "") || strField(body, "guest_api_id", "") || strField(body, "id", "");
     const status = strField(body, "status", "approved") as SeedEventGuest["status"];
     const ev = l2.events.get(eventId);
-    if (!ev) {
+    if (!ev || ev.site !== "luma") {
       return { service: "luma", response: jsonResponse({ error: "event_not_found", eventId }, 404) };
     }
     const idx = ev.guests.findIndex((g) => g.id === guestId);
