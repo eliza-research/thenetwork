@@ -128,7 +128,7 @@ export function formatTopOneVenueSuggestion(
   const w = cleanPhrase(when);
   const partner = opts.partner ? cleanPhrase(opts.partner) : undefined;
   const why = opts.why ? ` (${cleanPhrase(opts.why)})` : "";
-  const pivot = opts.pivot ?? 0;
+  const pivot = Number.isFinite(opts.pivot) ? opts.pivot! : 0;
   const maxPivots = opts.maxPivots ?? 3;
   const mode = opts.mode;
 
