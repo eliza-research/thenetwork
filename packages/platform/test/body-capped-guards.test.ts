@@ -34,6 +34,33 @@ describe("readCapped guards", () => {
     expect(body.locked).toBe(false);
   });
 
+  test("refuses an unbounded stream of empty chunks instead of reading it forever", async () => {
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
+      {
+        pull(controller) {
+          pulls++;
+          controller.enqueue(new Uint8Array(new ArrayBuffer(0)));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const res = await readCapped({ headers: new Headers(), body }, 10);
+    expect(res).toBe("too_large");
+    expect(pulls).toBeLessThanOrEqual(12);
+  });
+
+  test("still reads a cap-sized body delivered in one-byte chunks", async () => {
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+      start(controller) {
+        for (let i = 0; i < 10; i++) controller.enqueue(new TextEncoder().encode("x"));
+        controller.close();
+      },
+    });
+    const res = await readCappedText({ headers: new Headers(), body }, 10);
+    expect(res).toBe("xxxxxxxxxx");
+  });
+
   test("preserves normal bounded reads", async () => {
     const req = new Request("https://example.com/", { method: "POST", body: "ok" });
     expect(await readCappedText(req, 10)).toBe("ok");
