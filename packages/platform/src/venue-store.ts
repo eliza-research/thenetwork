@@ -530,14 +530,14 @@ export async function listVenues(pool: SQL, filter: VenueListFilter = {}): Promi
   const statuses = filter.status === undefined
     ? null
     : (Array.isArray(filter.status) ? filter.status : [filter.status]).map(venueStatusToDb);
-  const limit = filter.limit ?? 1000;
+  const limit = Number.isFinite(filter.limit) ? Math.max(1, Math.min(1000, Math.trunc(filter.limit!))) : 1000;
   const rows = await pool`
     select * from platform.venues
-    where (${filter.city ?? null}::text is null or city = ${filter.city ?? null})
-      and (${filter.neighborhood ?? null}::text is null or neighborhood = ${filter.neighborhood ?? null})
+    where (${filter.city?.trim() || null}::text is null or city = ${filter.city?.trim() || null})
+      and (${filter.neighborhood?.trim() || null}::text is null or neighborhood = ${filter.neighborhood?.trim() || null})
       and (${statuses === null}::boolean or status = any(${pool.array(statuses ?? [], "TEXT")}))
       and (${filter.maxPriceTier ?? null}::smallint is null or price_tier <= ${filter.maxPriceTier ?? null})
-      and (${filter.category ?? null}::text is null or category = ${filter.category ?? null})
+      and (${filter.category?.trim() || null}::text is null or category = ${filter.category?.trim() || null})
     order by id
     limit ${limit}
   `;
@@ -855,7 +855,7 @@ export async function upsertMeetupArrival(
         id, app_id, opportunity_id, member_id, state, eta_mins, safe_cue, backup_venue_id, updated_at
       ) values (
         ${id}, ${appId}, ${arrival.opportunityId}, ${arrival.memberId}, ${arrival.state},
-        ${arrival.etaMins ?? null}, ${arrival.safeCue ?? ""}, ${arrival.backupVenueId ?? null},
+        ${arrival.etaMins ?? null}, ${arrival.safeCue?.trim() ?? ""}, ${arrival.backupVenueId ?? null},
         ${ts(arrival.updatedAt)}
       )
       on conflict (app_id, opportunity_id, member_id) do update set
@@ -898,8 +898,8 @@ export async function upsertWorkIntro(
         meet_url, followup_due_at, followup_sent_at, stage, updated_at
       ) values (
         ${intro.opportunityId}, ${appId}, ${channel}, ${ts(intro.introSentAt)},
-        ${ts(intro.slotConfirmedAt)}, ${intro.meetUrl ?? null}, ${ts(intro.followupDueAt)},
-        ${ts(intro.followupSentAt)}, ${intro.stage ?? "introduced"}, ${ts(intro.updatedAt)}
+        ${ts(intro.slotConfirmedAt)}, ${intro.meetUrl?.trim() || null}, ${ts(intro.followupDueAt)},
+        ${ts(intro.followupSentAt)}, ${intro.stage?.trim() || "introduced"}, ${ts(intro.updatedAt)}
       )
       on conflict (opportunity_id) do update set
         channel = excluded.channel,
