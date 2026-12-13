@@ -142,7 +142,10 @@ export class MultiSignalCircuitBreaker {
     const init = opts.initial;
     this.state = init?.state ?? "closed";
     this.openedAtMs = init?.openedAtMs ?? null;
-    this.cooldownUntilMs = init?.cooldownUntilMs ?? null;
+    // A restored cooldown further out than the longest this breaker would set (a
+    // skewed clock at persist time) must not block dispatch for a day.
+    this.cooldownUntilMs =
+      init?.cooldownUntilMs == null ? null : Math.min(init.cooldownUntilMs, this.clock.now() + this.maxCooldownMs);
     this.tripCount = init?.tripCount ?? 0;
     this.tripReason = init?.tripReason ?? null;
     this.tripSignal = init?.tripSignal ?? null;
@@ -150,8 +153,14 @@ export class MultiSignalCircuitBreaker {
     this.throttled = init?.throttled ?? false;
     this.consecutive5xx = init?.consecutive5xx ?? 0;
     this.halfOpenSuccesses = init?.halfOpenSuccesses ?? 0;
+    // A probe lease granted in the future (a skewed clock at persist time) is not
+    // a lease anyone holds; drop it so a fresh probe can be granted.
     const restoredProbeGrantedAtMs =
-      init?.halfOpenProbeInFlight === true ? (init?.halfOpenProbeGrantedAtMs ?? null) : null;
+      init?.halfOpenProbeInFlight === true &&
+      init.halfOpenProbeGrantedAtMs != null &&
+      init.halfOpenProbeGrantedAtMs <= this.clock.now()
+        ? init.halfOpenProbeGrantedAtMs
+        : null;
     this.halfOpenProbeInFlight = restoredProbeGrantedAtMs !== null;
     this.halfOpenProbeGrantedAtMs = restoredProbeGrantedAtMs;
     this.halfOpenProbeGrant =
