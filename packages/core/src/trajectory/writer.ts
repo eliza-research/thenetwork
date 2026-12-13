@@ -36,6 +36,15 @@ const SENSITIVE_KEYS = new Set([
   "birth_date",
   "birthdate",
   "ssn",
+  "webhooksecret",
+  "webhook_secret",
+  "webhook-secret",
+  "jwtsecret",
+  "jwt_secret",
+  "jwt-secret",
+  "refreshsecret",
+  "refresh_secret",
+  "refresh-secret",
 ]);
 
 const STATUS_SEVERITY: Record<TrajectoryStatus, number> = {
