@@ -603,9 +603,29 @@ test.skipIf(!pgAvailable)(
           body: JSON.stringify({ revision: 1, fingerprint: firstPreview.fingerprint }),
         }),
         reviewPath,
-        fx.makeGroupingCtx(),
+        fx.makeGroupingCtx({ app: { ...APPS.ntwrk, joinMode: "waitlist" } }),
       );
       expect(firstApproveRes?.status).toBe(200);
+      expect(await firstApproveRes!.json()).toMatchObject({ ok: true, replayed: false });
+
+      const regressedExactReplayRes = await handleMonthlyGatheringGrouping(
+        new Request(`http://localhost${reviewPath}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ revision: 1, fingerprint: firstPreview.fingerprint }),
+        }),
+        reviewPath,
+        fx.makeGroupingCtx({
+          app: { ...APPS.ntwrk, joinMode: "waitlist" },
+          now: () => approvedAtT1 - 1_000,
+        }),
+      );
+      expect(regressedExactReplayRes?.status).toBe(200);
+      expect(await regressedExactReplayRes!.json()).toMatchObject({
+        ok: true,
+        replayed: true,
+        review: { fingerprint: firstPreview.fingerprint, reviewedAt: approvedAtT1 },
+      });
 
       const blockedPair = fx.people.slice(0, 2).map(p => p.memberId).sort();
       await fx.rt.unitOfWork(net => {

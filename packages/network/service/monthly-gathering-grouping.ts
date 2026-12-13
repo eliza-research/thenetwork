@@ -6,7 +6,7 @@ import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
 import { STAFF_ROLES, type RoleGrant, type StaffRole, type StaffUser } from "../../../apps/observatory/src/types.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
+import type { AppInfo, JoinMode } from "../../platform/src/apps.ts";
 import { readCapped } from "../../platform/src/body.ts";
 import { gatheringRsvpRoster, type GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
 
@@ -60,6 +60,10 @@ const MAX_EPOCH_MS = 253_402_300_799_999;
 const MAX_EVIDENCE_MEMBERS = 10_000;
 const MAX_EVIDENCE_PAIRS = 200_000;
 const STAFF_ROLES_SET = new Set<StaffRole>(STAFF_ROLES);
+const JOIN_MODES: Record<JoinMode, true> = { invite: true, open: true, waitlist: true };
+
+const validJoinMode = (value: unknown): value is JoinMode =>
+  typeof value === "string" && Object.hasOwn(JOIN_MODES, value);
 
 const compareIds = (first: string, second: string) => first < second ? -1 : first === second ? 0 : 1;
 const revisionAllowed = (revision: unknown): revision is number =>
@@ -104,7 +108,7 @@ function snapshotNtwrkApp(raw: unknown): AppInfo | undefined {
     const brand = candidate.brand;
     const consent = candidate.consent;
     if (id !== "ntwrk" || !validTextToken(name, 128) || !validTextToken(domain, 128)
-      || (joinMode !== "invite" && joinMode !== "open")
+      || !validJoinMode(joinMode)
       || typeof minJoinAge !== "number" || !Number.isSafeInteger(minJoinAge) || minJoinAge < 13
       || typeof minMatchAge !== "number" || !Number.isSafeInteger(minMatchAge) || minMatchAge < 18
       || !brand || typeof brand !== "object" || !consent || typeof consent !== "object") {
@@ -413,12 +417,15 @@ async function reviewGrouping(tx: SQL, ctx: SnapshottedGroupingContext, key: Gat
     now === undefined
     || now < checkedAt
     || startsAt === undefined
-    || (approved !== undefined && (approvedAt === undefined || now < approvedAt))
+    || (approved !== undefined && approvedAt === undefined)
     || !gatheringGroupingReviewAllowed(openGathering(event, key, now), now < startsAt, submitted === fingerprint, groups.length > 0)
   ) {
     return failure("gathering_grouping_review_conflict", 409);
   }
   if (current && approved && approvedAt !== undefined) return receipt(key, approved, approvedAt, true);
+  if (approved && approvedAt !== undefined && now < approvedAt) {
+    return failure("gathering_grouping_review_conflict", 409);
+  }
   if (approved) await tx`update network.monthly_gathering_grouping_reviews set superseded_at=${new Date(now)}
     where app_id=${app} and gathering_id=${key.id} and revision=${key.revision} and review_id=${approved.review_id}`;
 
