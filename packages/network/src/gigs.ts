@@ -239,7 +239,7 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
 
 const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
 const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
-const GIG_DOLLAR_AMOUNT = String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+dollars?\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+dollars?`;
+const GIG_DOLLAR_AMOUNT = String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+(?:dollars?|bucks?)\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+(?:dollars?|bucks?)`;
 const GIG_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}\s+(${GIG_DOLLAR_UNIT})\b`, "i");
 const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${GIG_DOLLAR_UNIT}))?\b`, "gi");
 const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
@@ -258,7 +258,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     const before = text.slice(0, dollars.index);
     const after = text.slice(dollars.index + dollars[0].length);
     if (GIG_BAD_RATE_PREFIX.test(before)
-      || /^\s*(?:-|–|—|to)\s*[\d.,]+\s+dollars?\b/i.test(after) || GIG_DOLLAR_RATE.test(after)) return { conflict: true };
+      || /^\s*(?:-|–|—|to)\s*[\d.,]+\s+(?:dollars?|bucks?)\b/i.test(after) || GIG_DOLLAR_RATE.test(after)) return { conflict: true };
     const [, lo, firstUnit, hi, unit] = dollars;
     if (!unit && !GIG_RATE_LEAD.test(before)) return firstUnit ? { conflict: true } : undefined;
     rateText = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + (unit ? " " + unit : "");
@@ -270,7 +270,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   const lead = GIG_RATE_LEAD.exec(prefix);
   const tail = text.slice(matched.index + matched[0].length).trimStart();
   if (usd && (GIG_BAD_RATE_PREFIX.test(prefix) || /\b(?:no|not|never|without|instead of)\s*$/i.test(prefix)
-    || /\$\s*\d|\d\s+dollars?\b/i.test(tail) || /^(?:-|–|—|to)\s*[+–—$.\d-]/i.test(tail))) return { conflict: true };
+    || /\$\s*\d|\d\s+(?:dollars?|bucks?)\b/i.test(tail) || /^(?:-|–|—|to)\s*[+–—$.\d-]/i.test(tail))) return { conflict: true };
   if ((lead || usd) && (/\b(?:not|no|without)\s+(?:an?\s+)?$/i.test(prefix.slice(0, lead?.index ?? prefix.length))
     || /^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year)|weekly|monthly|annually|yearly)\b/i.test(tail)
     || /\b(?:hourly|daily|fixed|flat)\s+rate\b/i.test(tail)
@@ -286,7 +286,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
   };
   const firstUnit = toUnit(range[3] ?? range[4] ?? range[5]);
-  const trailingUnit = lead ? /^dollars?\s+(?:(?:per|a|an)\s+)?(hr|hour|day|hourly|daily|fixed|flat|total)\b/i.exec(tail)?.[1] : undefined;
+  const trailingUnit = lead ? /^(?:dollars?|bucks?)\s+(?:(?:per|a|an)\s+)?(hr|hour|day|hourly|daily|fixed|flat|total)\b/i.exec(tail)?.[1] : undefined;
   const secondUnit = toUnit(range[8] ?? range[9] ?? range[10] ?? trailingUnit);
   const leadUnit = toUnit(lead?.[1]);
   if (usd && !leadUnit && !firstUnit && !secondUnit) return undefined;
@@ -388,14 +388,21 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (privateHome !== undefined) d.privateHome = privateHome;
 
   if (gigWorkTiming(t, /\b(?:today|tonight|same[- ]day)\b/gi)) d.turnaround = "same_day";
-  else if (gigWorkTiming(t, /\b(?:tomorrow|next[- ]day|next (?:2|two) days|(?:within|in) (?:(?:2|two) days|24\s*(?:h|hrs?|hours?))|(?:(?:within|in) )?48\s*(?:h|hrs?|hours?))\b/gi)) d.turnaround = "48h";
+  else if (gigWorkTiming(t, /\b(?:tomorrow|next[- ]day|next (?:2|two) days|(?:within|in) (?:(?:a|one|1) day|(?:2|two) days|24\s*(?:h|hrs?|hours?))|(?:(?:within|in) )?48\s*(?:h|hrs?|hours?))\b/gi)) d.turnaround = "48h";
   else if (gigWorkTiming(t, /\b(?:this week(?:end)?|saturday|sunday)\b/gi)) d.turnaround = "this_week";
   else if (gigWorkTiming(t, /\b(?:asap|as soon as possible)\b/gi)) d.turnaround = "same_day";
   else if (gigWorkTiming(t, /\b(?:flexible|no rush|no hurry|whenever(?: works|(?=\s*(?:$|[.,;!?])))|at your convenience)\b/gi)) d.turnaround = "flexible";
 
   const skills: string[] = [];
   for (const [rx, sk] of SKILL_HINTS) {
-    if (rx.test(roleText) && !skills.includes(sk)) skills.push(sk);
+    for (const hit of roleText.matchAll(new RegExp(rx.source, "gi"))) {
+      const before = roleText.slice(0, hit.index);
+      const after = roleText.slice(hit.index + hit[0].length);
+      if (/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?: (?:a|an|any))? $/i.test(before)) continue;
+      if (/^ (?:experience )?(?:not|isn'?t|is not) (?:needed|required|wanted)\b/i.test(after)) continue;
+      skills.push(sk);
+      break;
+    }
   }
   if (skills.length) d.skills = skills;
 
