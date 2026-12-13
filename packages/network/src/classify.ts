@@ -1439,7 +1439,9 @@ function unnegatedMatch(rx: RegExp, t: string): boolean {
 
 export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
   const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
-  const venueClosed = VENUE_CLOSED_RX.test(t);
+  // "Closed on Mondays" is a regular-hours schedule, not a closed venue: drop the
+  // plural-weekday schedule before testing, so only a real closure counts.
+  const venueClosed = VENUE_CLOSED_RX.test(t.replace(/\bclosed\s+(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b/g, ""));
   const venueIssues: VenueIssue[] = [];
   for (const [rx, issue] of VENUE_ISSUE_RX) {
     if (unnegatedMatch(rx, t)) venueIssues.push(issue);
