@@ -138,7 +138,9 @@ export function classifyStructuredTags(
   body: string,
   opts: { lane?: TagLaneContext; isMinor?: boolean; culturalOptIn?: boolean; maxTags?: number } = {},
 ): readonly StructuredTagRecord[] {
-  const lane: TagLaneContext = opts.lane ?? "Friend";
+  const laneSpelling = (opts.lane ?? "Friend").trim().toLowerCase();
+  const lane = (["Friend", "Date", "Hire", "Gig", "Cofounder", "Intro", "Mentor", "Invest", "Exchange", "Housing"] as const)
+    .find(name => name.toLowerCase() === laneSpelling) ?? "Friend";
   return extractTagsDeterministic(body, {
     lane,
     isMinor: opts.isMinor ?? false,
