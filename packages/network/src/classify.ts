@@ -1444,6 +1444,9 @@ export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
   for (const [rx, issue] of VENUE_ISSUE_RX) {
     if (unnegatedMatch(rx, t)) venueIssues.push(issue);
   }
+  // Intensifiers mirror super/really: "so loud" and "very expensive" are the same issues.
+  if (!venueIssues.includes("too_loud") && unnegatedMatch(/\b(?:so|very|extremely|incredibly)\s+(?:loud|noisy)\b/, t)) venueIssues.push("too_loud");
+  if (!venueIssues.includes("too_expensive") && unnegatedMatch(/\b(?:so|very|extremely|incredibly)\s+(?:expensive|pricey)\b/, t)) venueIssues.push("too_expensive");
   const notInterested = VENUE_REJECT_RX.test(t);
   const disliked = venueClosed || venueIssues.length > 0 || notInterested || VENUE_DISLIKED_RX.test(t);
   const liked = !disliked && unnegatedMatch(VENUE_LIKED_RX, t);
