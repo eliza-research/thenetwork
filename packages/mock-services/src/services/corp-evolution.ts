@@ -193,7 +193,7 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const k = Math.floor(numField(body, "k", numField(body, "clusterSize", 0)));
+    const k = numField(body, "k", numField(body, "clusterSize", 0));
     const topic = strField(body, "topic", "unmet_want").trim();
     const summary = strField(body, "summary").trim();
     const samples = Array.isArray(body.samples) ? body.samples.map(String) : [];
@@ -213,7 +213,7 @@ export async function handleCorpEvolutionRequest(
     }
 
     // 2. Minimum cluster threshold k >= 10.
-    if (k < MIN_UNMET_WANT_K) {
+    if (!Number.isSafeInteger(k) || k < MIN_UNMET_WANT_K || k > 1_000_000) {
       const reason = `Unmet-want cluster k=${k} is below the minimum threshold of k >= ${MIN_UNMET_WANT_K}.`;
       st.blockedAttempts.push({ code: "CLUSTER_K_TOO_SMALL", reason, atMs: nowMs });
       const errBody = { ok: false, code: "CLUSTER_K_TOO_SMALL", error: reason, minK: MIN_UNMET_WANT_K };
@@ -278,6 +278,11 @@ export async function handleCorpEvolutionRequest(
       ? body.changedPaths.map(String).map((p) => p.trim()).filter(Boolean)
       : [];
     const clusterId = strField(body, "clusterId").trim() || undefined;
+    if (clusterId && !st.clusters.has(clusterId)) {
+      const errBody = { ok: false, code: "CLUSTER_NOT_FOUND", error: `Unknown cluster ${clusterId}` };
+      idem.save(400, errBody);
+      return { service: "corp_evolution", response: jsonResponse(errBody, 400) };
+    }
 
     const injectionHit = detectPromptInjection([title, diffSummary, ...changedPaths]);
     if (injectionHit) {
