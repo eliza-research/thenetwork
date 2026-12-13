@@ -761,11 +761,11 @@ export async function handleCorpEvolutionRequest(
     }
 
     // 2. Zero minor records wall.
-    const minorRecordCount = Math.floor(numField(body, "minorRecordCount", 0));
+    const minorRecordCount = numField(body, "minorRecordCount", 0);
     const records = Array.isArray(body.records) ? (body.records as Array<Record<string, unknown>>) : [];
     const hasMinorRecord =
-      minorRecordCount > 0 ||
-      records.some((r) => r && (r.isMinor === true || (typeof r.age === "number" && r.age < ADULT_AGE)));
+      !Number.isSafeInteger(minorRecordCount) || minorRecordCount !== 0 ||
+      records.some((r) => r && (r.isMinor === true || (typeof r.isMinor === "string" && r.isMinor.trim().toLowerCase() === "true") || (typeof r.age === "number" && r.age < ADULT_AGE)));
 
     if (hasMinorRecord) {
       const reason = "Clean-room DP-synthetic export strictly requires zero minor records.";
@@ -820,9 +820,13 @@ export async function handleCorpEvolutionRequest(
       };
     }
 
-    const includedRecordCount = records.length > 0
-      ? includedRecords.length
-      : Math.max(0, Math.floor(numField(body, "recordCount", 0)));
+    const rawRecordCount = numField(body, "recordCount", 0);
+    if (records.length === 0 && (!Number.isSafeInteger(rawRecordCount) || rawRecordCount < 0)) {
+      const errBody = { ok: false, code: "INVALID_RECORD_COUNT", error: "recordCount must be a non-negative whole number." };
+      idem.save(400, errBody);
+      return { service: "corp_evolution", response: jsonResponse(errBody, 400) };
+    }
+    const includedRecordCount = records.length > 0 ? includedRecords.length : rawRecordCount;
     const id = ctx.registry.nextId(ctx.state, "fw_exp");
     const exportHash = sha256Hex(
       JSON.stringify({ id, epsilon, includedRecordCount, excludedShreddedKeyIds, atMs: nowMs }),
