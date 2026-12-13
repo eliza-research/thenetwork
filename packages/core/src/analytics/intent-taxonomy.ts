@@ -255,7 +255,7 @@ const KEYWORD_PATTERNS = new Map<string, RegExp>();
 function keywordPattern(keyword: string): RegExp {
   let pattern = KEYWORD_PATTERNS.get(keyword);
   if (!pattern) {
-    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "[\\s-]+");
     const plural = keyword.endsWith("y") ? `${escaped.slice(0, -1)}(?:ies|ied)` : `${escaped}(?:s|es)`;
     const stem = keyword.endsWith("e") ? escaped.slice(0, -1) : escaped;
     const doubled = /[^aeiou]$/.test(keyword) ? escaped + keyword.slice(-1) : escaped;
