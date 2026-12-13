@@ -198,9 +198,11 @@ export function formatAnchorOrQuorumCancel(
   reason: "anchor_drop" | "low_quorum" | "co_anchor_promoted",
   opts: { activity?: string; when?: string; venue?: string } = {}
 ): string {
-  const act = cleanPhrase(opts.activity || "this meetup");
-  const when = opts.when ? ` ${cleanPhrase(opts.when)}` : "";
-  const venue = opts.venue ? ` at ${cleanPhrase(opts.venue)}` : "";
+  const act = cleanPhrase(opts.activity || "") || "this meetup";
+  const whenText = opts.when ? cleanPhrase(opts.when) : "";
+  const when = whenText ? ` ${whenText}` : "";
+  const venueText = opts.venue ? cleanPhrase(opts.venue) : "";
+  const venue = venueText ? ` at ${venueText}` : "";
   if (reason === "co_anchor_promoted") {
     return clampSms(
       `Quick update: our host changed, so ${act}${when}${venue} is still on as planned. Reply if your plans change.`,
