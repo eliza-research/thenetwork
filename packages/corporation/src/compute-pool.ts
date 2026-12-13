@@ -73,10 +73,18 @@ export function computeProofOfWorkDigest(params: {
   challengeNonce: string;
   activationCommitment?: string;
 }): string {
+  // Encode the tuple as a JSON array: joining with ":" loses field boundaries, so
+  // (batchId "cmp:1", contributorId "alice") and (batchId "cmp", contributorId "1:alice")
+  // hashed the identical message and one proof verified for both batches.
   return createHmac("sha256", params.challengeNonce)
-    .update(
-      `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
-    )
+    .update(JSON.stringify([
+      "toploc-v3",
+      params.batchId,
+      params.contributorId,
+      params.modelName,
+      Math.trunc(params.tokensProcessed),
+      params.activationCommitment ?? "toploc-v2",
+    ]))
     .digest("hex")
     .slice(0, 48);
 }
