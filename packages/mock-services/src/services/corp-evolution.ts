@@ -93,6 +93,9 @@ export const TIER2_PROTECTED_PATH_PATTERNS: readonly RegExp[] = [
   /(?:^|\/)[^/]*(?:review-judge|model-flywheel|corpmodelflywheel)[^/]*(?:\/|$)/i,
   /\.(?:safetensors|gguf|onnx|pt|ckpt|bin)$/i,
 ];
+  /\.(?:safetensors|gguf|onnx|pt|ckpt|bin)$/i,
+];
+Object.freeze(TIER2_PROTECTED_PATH_PATTERNS);
 
 function detectPromptInjection(texts: readonly string[]): string | null {
   for (const text of texts) {
