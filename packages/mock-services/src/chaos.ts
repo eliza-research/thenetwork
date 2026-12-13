@@ -59,7 +59,7 @@ export class SlidingWindowRateLimiter {
     const resetAfterSec = Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000));
     const resetAtSec = Math.ceil(resetAtMs / 1000);
 
-    if (active.length + cost > limit) {
+    if (!Number.isSafeInteger(cost) || cost < 1 || active.length + cost > limit) {
       this.buckets.set(bucketKey, active);
       return {
         allowed: false,
