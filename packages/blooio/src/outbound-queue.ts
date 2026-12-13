@@ -1111,7 +1111,7 @@ export class OutboundQueue {
 
   /** The status of one row (this queue's app). */
   async statusOf(id: string): Promise<string | undefined> {
-    const [r] = await this.sql`select status from platform.outbound where id = ${id}`;
+    const [r] = await this.sql`select status from platform.outbound where id = ${id} and app_id = ${this.app}`;
     return r?.status;
   }
 }
