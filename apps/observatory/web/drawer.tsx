@@ -38,6 +38,7 @@ import { ReviewQueue } from "./review.tsx";
 import {
   COLUMNS, DRAWER_TABS, LAUNCH_CITY_IDS, OPEN, originLabel, originOf, stateGroupOf, store, useStore, type DrawerTab, type FilterKey, type Opp,
 } from "./store.ts";
+import { firstNameOf } from "./member-first-name.ts";
 import { dur, humanize, MemberLink, num, pct, ScoreParts, shortDate, stamp } from "./ui.tsx";
 
 /** The generated drawer tab of each stored tab. */
@@ -114,7 +115,7 @@ function Linked({ x }: { x: ObsFeedItem }) {
   const byName = new Map<string, string | null>();
   for (const id of ids) {
     const name = store.members.get(id)!.name;
-    for (const label of [name, name.split(" ")[0]!]) {
+    for (const label of [name.trim(), firstNameOf(name, "")]) {
       if (label) byName.set(label, !byName.has(label) || byName.get(label) === id ? id : null);
     }
   }
