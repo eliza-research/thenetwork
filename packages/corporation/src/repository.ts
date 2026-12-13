@@ -270,7 +270,12 @@ export class MemoryCorpRepository implements CorpRepository {
   private flywheelExports = new Map<string, FlywheelExportRow>();
   private costPerMauDaily = new Map<string, CostPerMauDailyRow>();
 
-  async insertTreasuryLedger(row: TreasuryLedgerRow): Promise<void> {
+  async insertTreasuryLedger(rawRow: TreasuryLedgerRow): Promise<void> {
+    const row: TreasuryLedgerRow = {
+      ...rawRow,
+      id: rawRow.id.trim(),
+      idempotencyKey: rawRow.idempotencyKey?.trim() || null,
+    };
     assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
     assertCheck(
       isFiniteTruncAtLeast(row.balanceAfterCents, 0),
