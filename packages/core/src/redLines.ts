@@ -32,6 +32,8 @@ export const STRICT_SOBER_TOKENS: ReadonlySet<string> = new Set([
 export const NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
   "non_drinker",
   "nondrinker",
+  "teetotaler",
+  "teetotaller",
   "slop:drinking:never",
   "slop:drinking:none",
   "dating:drinking:never",
@@ -76,6 +78,7 @@ export const KOSHER_TOKENS: ReadonlySet<string> = new Set([
 export const GLUTEN_FREE_TOKENS: ReadonlySet<string> = new Set([
   "gluten_free",
   "celiac",
+  "coeliac",
 ]);
 
 export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
@@ -188,7 +191,7 @@ for (const [tokens, bit] of [
 }
 
 function tokenBits(raw: string): number {
-  const low = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const low = raw.trim().toLowerCase().replace(/^[#@]+/, "").replace(/[.!]+$/, "").replace(/[\s-]+/g, "_");
   if (!low) return 0;
   let bits = RED_LINE_TOKEN_BITS.get(low) ?? 0;
   const colon = low.lastIndexOf(":");
