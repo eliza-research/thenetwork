@@ -54,6 +54,17 @@ export const SLOP_DEFAULT_OPTIONS: SlopPackOptions = {
 };
 
 export function datingOptions(over: DeepPartial<SlopPackOptions> = {}): SlopPackOptions {
+for (const value of Object.values(SLOP_DEFAULT_OPTIONS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(SLOP_DEFAULT_OPTIONS);
+
+export function datingOptions(over: DeepPartial<SlopPackOptions> = {}): SlopPackOptions {
   const merge = (b: any, o: any): any => {
     if (o === undefined) return b;
     if (Array.isArray(b) || typeof b !== "object" || b === null) return o;
