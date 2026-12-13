@@ -46,6 +46,8 @@ export async function readForm(req: Request, options?: { repeatableField: string
 
 /** A JSON object body of at most 16 KiB, or undefined. */
 export async function readJson(req: Request): Promise<Record<string, unknown> | undefined> {
+  const mediaType = (req.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mediaType !== "application/json" && !mediaType.endsWith("+json")) return undefined;
   const text = await readCappedText(req, 16_384);
   if (text === "too_large") return undefined;
   try {
@@ -68,6 +70,8 @@ export function cookieValue(header: string | null, name: string): string | undef
 
 export const isLoopbackHost = (hostname: string) => {
   const host = hostname.toLowerCase().replace(/\.$/, "");
+  const v6 = host.replace(/^\[|\]$/g, "");
   return host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes(".."))
-    || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+    || host === "127.0.0.1" || v6 === "::1" || v6 === "0:0:0:0:0:0:0:1"
+    || v6 === "::ffff:127.0.0.1" || v6 === "0:0:0:0:0:ffff:127.0.0.1";
 };
