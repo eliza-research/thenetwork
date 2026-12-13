@@ -2812,6 +2812,7 @@ export class MemoryMarketingStore implements MarketingStore {
     const proof: ProofSubmission = {
       id: input.id ?? this.idGen(),
       taskId: input.taskId,
+      humanId: task.assigneeHumanId,
       proofKind: input.proofKind,
       evidenceUrl: input.evidenceUrl ?? null,
       checkinMediaHashes: [...(input.checkinMediaHashes ?? [])],
@@ -5810,6 +5811,7 @@ export class PgMarketingStore implements MarketingStore {
     return {
       id: asStr(r.id),
       taskId: asStr(r.task_id),
+      humanId: asOptStr(r.human_id),
       proofKind: (rawKind === "agency_recap" ? "street_shift" : rawKind) as ProofKind,
       evidenceUrl: asOptStr(r.evidence_url),
       checkinMediaHashes: toStringArray(r.checkin_media_hashes),

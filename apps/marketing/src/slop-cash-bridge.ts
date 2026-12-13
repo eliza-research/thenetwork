@@ -168,6 +168,14 @@ function scoreBandForCents(amountCents: number): SlopCashScoreBand {
   return { band: "Exceptional", points: 750 };
 }
 
+function boundProof(
+  task: MarketingTask,
+  proof: ProofSubmission | null | undefined,
+): ProofSubmission | null {
+  return proof && proof.taskId === task.id && task.assigneeHumanId && proof.humanId === task.assigneeHumanId
+    ? proof : null;
+}
+
 export class SlopCashBridge {
   private readonly env: Record<string, string | undefined>;
   private readonly configEnabled: boolean;
@@ -229,6 +237,7 @@ export class SlopCashBridge {
     const vaultChain = opts.vaultChain ?? this.defaultVaultChain;
     const issueNumber = opts.issueNumber ?? null;
     const enabled = this.isEnabled();
+    const bound = boundProof(task, proof);
     const eligible = task.taskKind === "oss_dev_bounty";
     const ineligibilityReason = eligible
       ? null
@@ -262,8 +271,8 @@ export class SlopCashBridge {
       protocolFeeCents,
       netPayoutCents,
       scoreBand,
-      proofEvidenceUrl: proof?.evidenceUrl ?? null,
-      proofVerified: Boolean(task.proofVerified && proof?.verdict === "verified"),
+      proofEvidenceUrl: bound?.evidenceUrl ?? null,
+      proofVerified: Boolean(task.proofVerified && bound?.verdict === "verified"),
       eligibleForSlopCash: eligible,
       ineligibilityReason,
     };
@@ -314,7 +323,7 @@ export class SlopCashBridge {
       );
     }
 
-    const proof = input.proof ?? null;
+    const proof = boundProof(input.task, input.proof);
     const proofDecision =
       input.task.proofVerified && proof !== null && proof.verdict === "verified"
         ? evaluateProofPolicy({
