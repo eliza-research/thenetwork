@@ -147,6 +147,7 @@ export function findTier2ProtectedPaths(changedPaths: readonly string[]): string
   });
 }
 
+const flagTrue = (v: unknown): boolean => v === true || (typeof v === "string" && v.trim().toLowerCase() === "true");
 export function summarizeCorpEvolutionState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.evolution;
   return {
@@ -417,6 +418,11 @@ export async function handleCorpEvolutionRequest(
         response: jsonResponse(errBody, 409),
       };
     }
+    if (proposal.humanSignoff) {
+      const errBody = { ok: false, code: "SIGNOFF_ALREADY_RECORDED", error: "Proposal already has a recorded human sign-off." };
+      idem.save(409, errBody);
+      return { service: "corp_evolution", response: jsonResponse(errBody, 409) };
+    }
     const reviewer = strField(body, "reviewer").trim();
     if (!reviewer) {
       const errBody = { ok: false, code: "REVIEWER_REQUIRED", error: "reviewer is required for signoff" };
@@ -482,7 +488,7 @@ export async function handleCorpEvolutionRequest(
 
     // 2. Tier-2 immutable protected path auto-merge blocker.
     // Block if humanSignoff is absent OR if caller explicitly requested autoMerge: true on a protected path.
-    const explicitAutoMerge = body.autoMerge === true;
+    const explicitAutoMerge = flagTrue(body.autoMerge);
     if (proposal.touchesProtectedPaths.length > 0 && (!proposal.humanSignoff || explicitAutoMerge)) {
       const reason = `Tier-2 immutable protected path(s) cannot be auto-merged without explicit human sign-off: ${proposal.touchesProtectedPaths.join(", ")}`;
       st.blockedAttempts.push({ code: "HUMAN_SIGNOFF_REQUIRED", reason, atMs: nowMs });
