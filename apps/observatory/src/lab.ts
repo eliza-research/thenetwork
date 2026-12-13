@@ -18,6 +18,9 @@ export const LAB_ARMS: readonly LabArm[] = ["push_baseline", "push_v2", "consent
 /** maxQueued: seeds that may wait at once (a full queue answers 429; audit observatory-14). */
 export const LAB_LIMITS = { maxSeeds: 5, maxDays: 60, concurrency: 2, maxQueued: 20 } as const;
 
+Object.freeze(LAB_ARMS);
+Object.freeze(LAB_LIMITS);
+
 export class LabQueueFullError extends Error {
   constructor() {
     super(`The lab queue is full (${LAB_LIMITS.maxQueued} seeds)`);
@@ -29,6 +32,8 @@ export class LabQueueFullError extends Error {
  * stay in the server (a run is offline and deterministic; LIVE_TESTS is never passed).
  */
 export const LAB_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "TZ", "USER", "SHELL", "NODE_ENV"] as const;
+Object.freeze(LAB_ENV_KEYS);
+
 export function labEnv(env: Record<string, string | undefined> = process.env): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of LAB_ENV_KEYS) if (env[k] !== undefined) out[k] = env[k]!;
