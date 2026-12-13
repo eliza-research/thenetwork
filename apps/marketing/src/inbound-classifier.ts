@@ -100,7 +100,7 @@ const INTERROGATIVE_START_RE =
 const POSITIVE_INTENT_RE =
   /\b(?:sounds\s+(?:great|good|interesting|awesome|cool|fun)|let'?s\s+(?:chat|talk|connect|do\s+it|meet)|love\s+to|happy\s+to|count\s+me\s+in|send\s+(?:me\s+)?(?:the\s+)?(?:link|details|invite)|sign\s+me\s+up|open\s+to\s+(?:chatting|hearing|connecting|meeting)|yes\b|i(?:'m|\s+am)\s+(?:in|down|interested)|can\s+we\s+talk|tell\s+me\s+more)\b/i;
 const READY_TO_JOIN_RE =
-  /\b(?:send\s+(?:me\s+)?(?:the\s+)?link|sign\s+me\s+up|where\s+do\s+i\s+join|count\s+me\s+in|i(?:'m|\s+am)\s+(?:in|down)|ready\s+to\s+join|let'?s\s+do\s+it)\b/i;
+  /\b(?:send\s+(?:me\s+)?(?:the\s+)?link|sign\s+me\s+up|where\s+do\s+i\s+join|where\s+do\s+i\s+sign\s+up|count\s+me\s+in|i(?:'m|\s+am)\s+(?:in|down)|ready\s+to\s+join|let'?s\s+do\s+it)\b/i;
 
 const SKEPTICAL_OBJECTION_KEYS = new Set<SocialObjectionKey>([
   "are_you_ai",
