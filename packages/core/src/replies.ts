@@ -284,6 +284,8 @@ const RULES: Rule[] = [
   r("cond", "\\b(?:only if|if|as long as|provided|assuming|unless|only with|only on|only after|only before|only|solo si|solo con|siempre que|siempre y cuando|con tal (?:de )?que)\\b"),
   // Yes.
   r("yes", SHARED_YES_SRC),
+  // "I'm up for it" is a yes in consentOf's affirm set; the shared reader must agree.
+  r("yes", "\\b(?:i'm|i am|im) (?:so |totally |really |definitely )?up for (?:it|that|this)\\b"),
   // Weak yes words count only at the start of a sentence or comma part, after at most two filler
   // words ("Great!", "oh perfect", "but friday works"), not inside a statement ("it was nice",
   // "honestly this is great timing").
