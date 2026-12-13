@@ -52,6 +52,9 @@ export function localMinutes(ms: number, tz: string): number {
 }
 
 export function isQuietAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET): boolean {
+  for (const h of [w.startHour, w.endHour]) {
+    if (!Number.isInteger(h) || h < 0 || h > 23) throw new RangeError(`quiet hour must be a whole hour 0-23, got ${h}`);
+  }
   if (w.startHour === w.endHour) return false;
   return withinQuietHours(localMinutes(ms, tz), w.startHour * 60, w.endHour * 60);
 }
