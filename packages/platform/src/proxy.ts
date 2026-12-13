@@ -57,6 +57,10 @@ export async function signProxyHeaders(
   secret: string,
   f: Omit<ProxyFacts, "ts"> & ({ ts: number; clock?: never } | { ts?: undefined; clock: { now(): number } }),
 ): Promise<Record<string, string>> {
+  const factsIn = [secret, f.method, f.path, f.host, f.ip];
+  if (factsIn.some((v) => !v || /[\s\u0000-\u001f\u007f]/.test(v))) {
+    throw new Error("proxy facts must be non-blank without whitespace");
+  }
   const facts: ProxyFacts = {
     method: f.method,
     path: f.path,
