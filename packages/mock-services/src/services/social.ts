@@ -291,7 +291,7 @@ export async function handleSocialRequest(
   const nowMs = ctx.registry.clock.now();
 
   if (platform === "tiktok" && req.method === "PUT" && /^\/upload\/[^/]+$/.test(subPath)) {
-    const uploadId = decodeURIComponent(subPath.slice("/upload/".length));
+    const uploadId = decodeURIComponent(subPath.slice("/upload/".length)).trim();
     const buf = new Uint8Array(await req.arrayBuffer());
     const post = ctx.state.socialPosts.get(uploadId);
     if (post && post.platform === "tiktok") {
@@ -370,7 +370,7 @@ export async function handleSocialRequest(
   }
 
   if (req.method === "POST" && subPath === "/follow") {
-    const target = (strField(body, "targetHandle") || strField(body, "handle") || strField(body, "target_user_id")).replace(/^@/, "").toLowerCase();
+    const target = (strField(body, "targetHandle") || strField(body, "handle") || strField(body, "target_user_id")).trim().replace(/^@/, "").trim().toLowerCase();
     if (!target) {
       return { service: platform, response: jsonResponse({ error: "targetHandle is required" }, 400, rateHeaders), rateLimit: rateMeta };
     }
@@ -391,7 +391,7 @@ export async function handleSocialRequest(
 
   const unfollowMatch = /^\/follow\/([^/]+)$/.exec(subPath);
   if (req.method === "DELETE" && unfollowMatch) {
-    const target = decodeURIComponent(unfollowMatch[1]!).replace(/^@/, "").toLowerCase();
+    const target = decodeURIComponent(unfollowMatch[1]!).trim().replace(/^@/, "").trim().toLowerCase();
     const key = `${platform}:${acc.handle}:${target}`;
     const existed = ctx.state.socialFollows.delete(key);
     return {
@@ -402,7 +402,7 @@ export async function handleSocialRequest(
   }
 
   if (req.method === "POST" && subPath === "/block") {
-    const target = (strField(body, "targetHandle") || strField(body, "handle") || strField(body, "target_user_id")).replace(/^@/, "").toLowerCase();
+    const target = (strField(body, "targetHandle") || strField(body, "handle") || strField(body, "target_user_id")).trim().replace(/^@/, "").trim().toLowerCase();
     if (!target) {
       return { service: platform, response: jsonResponse({ error: "targetHandle is required" }, 400, rateHeaders), rateLimit: rateMeta };
     }
@@ -553,7 +553,7 @@ export async function handleSocialRequest(
     }
     const dmMatch = /^\/2\/dm_conversations\/with\/([^/]+)\/messages$/.exec(subPath);
     if (req.method === "POST" && dmMatch) {
-      const toHandle = decodeURIComponent(dmMatch[1]!);
+      const toHandle = decodeURIComponent(dmMatch[1]!).trim().replace(/^@/, "").trim();
       const text = strField(body, "text");
       const dmId = ctx.registry.nextId(ctx.state, "x_dm");
       const targetCitizen = resolveCitizen(ctx.state, { platform: "x", handle: toHandle });
@@ -613,7 +613,7 @@ export async function handleSocialRequest(
     const xFollowMatch = /^\/2\/users\/([^/]+)\/following(?:\/([^/]+))?$/.exec(subPath);
     if (xFollowMatch) {
       if (req.method === "POST") {
-        const target = (strField(body, "target_user_id") || strField(body, "handle")).replace(/^@/, "").toLowerCase();
+        const target = (strField(body, "target_user_id") || strField(body, "handle")).trim().replace(/^@/, "").trim().toLowerCase();
         ctx.state.socialFollows.set(`x:${acc.handle}:${target}`, {
           platform: "x",
           followerHandle: acc.handle,
@@ -624,7 +624,7 @@ export async function handleSocialRequest(
         return { service: "x", response: jsonResponse({ data: { following: true, pending_follow: false } }, 200, rateHeaders), rateLimit: rateMeta };
       }
       if (req.method === "DELETE" && xFollowMatch[2]) {
-        const target = decodeURIComponent(xFollowMatch[2]).replace(/^@/, "").toLowerCase();
+        const target = decodeURIComponent(xFollowMatch[2]).trim().replace(/^@/, "").trim().toLowerCase();
         ctx.state.socialFollows.delete(`x:${acc.handle}:${target}`);
         return { service: "x", response: jsonResponse({ data: { following: false } }, 200, rateHeaders), rateLimit: rateMeta };
       }
@@ -649,8 +649,8 @@ export async function handleSocialRequest(
   if (platform === "instagram") {
     const mediaMatch = /^\/v\d+\.\d+\/([^/]+)\/media$/.exec(subPath);
     if (req.method === "POST" && mediaMatch) {
-      const caption = strField(body, "caption");
-      const mediaType = strField(body, "media_type", "IMAGE");
+      const caption = strField(body, "caption").trim();
+      const mediaType = strField(body, "media_type", "IMAGE").trim().toUpperCase() || "IMAGE";
       const post = createPost(ctx, "instagram", acc, caption, accountGuard.shadowbanned, accountGuard.reachMultiplier);
       ctx.state.socialMediaContainers.set(post.id, {
         id: post.id,
@@ -658,8 +658,8 @@ export async function handleSocialRequest(
         authorHandle: acc.handle,
         caption,
         mediaType,
-        imageUrl: strField(body, "image_url") || undefined,
-        videoUrl: strField(body, "video_url") || undefined,
+        imageUrl: strField(body, "image_url").trim() || undefined,
+        videoUrl: strField(body, "video_url").trim() || undefined,
         createdAtMs: nowMs,
       });
       return {
@@ -717,10 +717,10 @@ export async function handleSocialRequest(
     const msgMatch = /^\/v\d+\.\d+\/([^/]+)\/messages$/.exec(subPath);
     if (req.method === "POST" && msgMatch) {
       const recipient = (body.recipient as Record<string, unknown> | undefined)?.id;
-      const recipientStr = typeof recipient === "string" ? recipient : "ig_recipient";
+      const recipientStr = typeof recipient === "string" && recipient.trim() ? recipient.trim() : "ig_recipient";
       const msgObj = body.message as Record<string, unknown> | undefined;
       const text = strField(msgObj ?? body, "text");
-      const toHandle = typeof recipient === "string" ? recipient : "ig_recipient";
+      const toHandle = recipientStr;
       const dmId = ctx.registry.nextId(ctx.state, "ig_dm");
       const citizen = resolveCitizen(ctx.state, { platform: "instagram", handle: recipientStr, citizenId: recipientStr });
       ctx.state.socialDms.push({
@@ -752,7 +752,7 @@ export async function handleSocialRequest(
       }
       return {
         service: "instagram",
-        response: jsonResponse({ recipient_id: recipient ?? "ig_recipient", message_id: dmId }, 200, rateHeaders),
+        response: jsonResponse({ recipient_id: recipientStr, message_id: dmId }, 200, rateHeaders),
         responseSummary: { message_id: dmId },
         rateLimit: rateMeta,
         chaosApplied: accountGuard.chaosRuleId,
@@ -871,7 +871,7 @@ export async function handleSocialRequest(
       return { service: "tiktok", response: jsonResponse({ data: { comment_id: replyId }, error: { code: "ok", message: "" } }, 200, rateHeaders), rateLimit: rateMeta };
     }
     if (req.method === "POST" && (subPath === "/v2/direct/message/send" || subPath === "/v2/dm/send")) {
-      const toHandle = strField(body, "recipient_open_id") || strField(body, "to_handle") || strField(body, "to", "tt_recipient");
+      const toHandle = (strField(body, "recipient_open_id") || strField(body, "to_handle") || strField(body, "to", "tt_recipient")).trim().replace(/^@/, "").trim() || "tt_recipient";
       const text = strField(body, "text") || strField(body, "message");
       const dmId = ctx.registry.nextId(ctx.state, "tt_dm");
       ctx.state.socialDms.push({
@@ -919,9 +919,9 @@ export async function handleSocialRequest(
       return { service: "reddit", response: jsonResponse({ kind: "Listing", data: { children } }, 200, rateHeaders), rateLimit: rateMeta };
     }
     if (req.method === "POST" && subPath === "/api/submit") {
-      const sr = strField(body, "sr", "nyc");
-      const title = strField(body, "title") || strField(body, "text");
-      const apiType = strField(body, "api_type", "json");
+      const sr = strField(body, "sr", "nyc").trim().replace(/^r\//i, "").trim() || "nyc";
+      const title = (strField(body, "title") || strField(body, "text")).trim();
+      const apiType = strField(body, "api_type", "json").trim() || "json";
       const post = createPost(ctx, "reddit", acc, title, accountGuard.shadowbanned, accountGuard.reachMultiplier, sr);
       return {
         service: "reddit",
@@ -954,7 +954,7 @@ export async function handleSocialRequest(
       return { service: "reddit", response: jsonResponse({ json: { errors: [], data: { things: [{ data: { id: commentId, body: text } }] } } }, 200, rateHeaders), rateLimit: rateMeta };
     }
     if (req.method === "POST" && subPath === "/api/compose") {
-      const to = strField(body, "to");
+      const to = strField(body, "to").trim().replace(/^u\//i, "").trim();
       const text = strField(body, "text");
       const dmId = ctx.registry.nextId(ctx.state, "rd_dm");
       const citizen = resolveCitizen(ctx.state, { platform: "reddit", handle: to, citizenId: to });
@@ -1212,7 +1212,7 @@ export async function handleSocialRequest(
     }
     const invDeleteMatch = /^\/v2\/invitations\/([^/]+)$/.exec(subPath);
     if (req.method === "DELETE" && invDeleteMatch) {
-      const invId = decodeURIComponent(invDeleteMatch[1]!);
+      const invId = decodeURIComponent(invDeleteMatch[1]!).trim();
       const inv = ctx.state.linkedinInvitations.get(invId);
       if (!inv) {
         return { service: "linkedin", response: jsonResponse({ error: "invitation_not_found", id: invId }, 404, rateHeaders), rateLimit: rateMeta };
@@ -1236,7 +1236,7 @@ export async function handleSocialRequest(
     }
     const invActionMatch = /^\/v2\/invitations\/([^/]+)\/(accept|decline|withdraw)$/.exec(subPath);
     if (req.method === "POST" && invActionMatch) {
-      const invId = decodeURIComponent(invActionMatch[1]!);
+      const invId = decodeURIComponent(invActionMatch[1]!).trim();
       const verb = invActionMatch[2] as "accept" | "decline" | "withdraw";
       const inv = ctx.state.linkedinInvitations.get(invId);
       if (!inv) {
