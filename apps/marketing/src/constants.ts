@@ -492,7 +492,7 @@ const PERSON_CITY_OR_ROLE_LEAD_RE =
   /^(?:new\s+york|san\s+francisco|los\s+angeles|west\s+village|east\s+village|soho|nolita|williamsburg|tribeca|chelsea|manhattan|brooklyn|chicago|miami|austin|london|shoreditch|mission|downtown|midtown|seed\/|series-|frontier|independent|executive|principal|managing|general|staff|senior|lead|founder|director|host|prospect|partner|venue|bar|cafe|bistro|salon|club|restaurant)\b/i;
 const PERSON_NON_NAME_SINGLE_TOKEN_RE =
   /^(?:there|new|west|east|north|south|san|los|soho|nyc|sf|la|uk|us|founder|director|host|chef|doctor|dr|prof|professor|creator|partner|team|guest|vip|member|admin|unknown|anonymous|prospect|user)$/i;
-const PERSON_NAME_TOKEN_RE = /^[A-Za-z][A-Za-z'’-]{1,28}$/;
+const PERSON_NAME_TOKEN_RE = /^\p{L}[\p{L}\p{M}'’-]{1,28}$/u;
 const PERSON_INITIAL_TOKEN_RE = /^[A-Z]\.?$/;
 
 export function extractVipSalutation(
