@@ -587,6 +587,13 @@ export class SponsorshipEngine {
       return { ok: false, code: "DEAL_CLOSED", reason: `Deal is locked in phase ${deal.state.phase}.` };
     }
 
+    if (!msg.text?.trim()) {
+      return { ok: false, code: "INVALID_MESSAGE", reason: "Negotiation message text must be non-empty." };
+    }
+    if (msg.amountCents !== undefined && (!Number.isFinite(msg.amountCents) || Math.trunc(msg.amountCents) < 0)) {
+      return { ok: false, code: "INVALID_AMOUNT", reason: "Negotiation amountCents must be a non-negative finite number." };
+    }
+
     // Run LeakGuard on EVERY outbound negotiation message.
     if (msg.from === "agent") {
       const leakReasons = this.leakGuard.check(msg.text);
