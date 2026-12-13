@@ -6,7 +6,7 @@ export function h01(...parts: (string | number)[]): number {
   return (h >>> 0) / 4294967296;
 }
 
-export const signature = (ids: readonly string[]): string => [...ids].sort().join(",");
+export const signature = (ids: readonly string[]): string => JSON.stringify([...ids].sort());
 
 export class Coins {
   private readonly byInstance = new Map<string, string>();
