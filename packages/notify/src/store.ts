@@ -10,8 +10,12 @@ import type { Assistant, InboxItem, InboxItemInput, Surface } from "./types.ts";
 
 export const WEEK_MS = 7 * 24 * 3600_000;
 
+// Escape the separator (and the escape character) inside each part: joining raw parts with "|"
+// makes ("a|b", "c") and ("a", "b|c") the same key, so one person's item dedupes against
+// another's and is never inserted (the Postgres store keys its unique index on this string too).
+// Parts without "%" or "|" keep their existing key, so stored keys for ordinary ids do not change.
 export const dedupeKey = (i: Pick<InboxItemInput, "personId" | "app" | "eventType" | "subjectId">) =>
-  [i.personId, i.app, i.eventType, i.subjectId].join("|");
+  [i.personId, i.app, i.eventType, i.subjectId].map(part => part.replaceAll("%", "%25").replaceAll("|", "%7C")).join("|");
 
 export interface DigestAssistantLink {
   app: string;
