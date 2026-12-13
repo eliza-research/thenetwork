@@ -1073,7 +1073,7 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
   const isBusiness = isBusinessDomain(input.app);
   const appKind = isDating ? "slop" : isFriends ? "friends" : isBusiness ? "peon" : "ntwrk";
 
-  const nQ = Math.max(0, Math.floor(input.qualifiedLocalCount));
+  const nQ = Number.isFinite(input.qualifiedLocalCount) ? Math.max(0, Math.floor(input.qualifiedLocalCount)) : 0;
   const densityTier = computeDensityTier(appKind, nQ) as "sparse" | "medium" | "dense";
   const strongThreshold = clamp1000(input.strongThreshold ?? defaultStrongThresholdFor(input.app, input.lane));
   const utilityFloor = clamp1000(input.utilityFloor ?? defaultUtilityFloorFor(input.app, input.lane));
