@@ -432,16 +432,19 @@ export class SponsorshipEngine {
       };
     }
 
+    if (!input.city.trim() || !input.summary.trim()) {
+      return { ok: false, code: "INVALID_COHORT_CARD", reason: "Cohort card requires a non-empty city and summary." };
+    }
     const cohortId = input.cohortId ?? this.nextId("coh");
     const cohort: SponsorCohortCard = {
       cohortId,
-      city: input.city,
+      city: input.city.trim(),
       category: input.category,
       venueTier: input.venueTier,
       cohortSize: k,
       hasMinorAttendees: minorDetected,
-      summary: input.summary,
-      tags: [...(input.tags ?? [])],
+      summary: input.summary.trim(),
+      tags: [...new Set((input.tags ?? []).map((t) => t.trim()).filter(Boolean))],
       createdAtMs: this.clock.now(),
     };
     this.cohorts.set(cohortId, cohort);
