@@ -879,7 +879,7 @@ export function rankExternalRecs(
       const dayPart = lp.hour < 12 ? 0 : lp.hour < 17 ? 1 : 2;
       const bit = 1 << (jsDay * 3 + dayPart);
       const dayMask = 7 << (jsDay * 3);
-      const win = memberCtx.requestedWindow;
+      const win = memberCtx.requestedWindow && Number.isFinite(memberCtx.requestedWindow.start) && Number.isFinite(memberCtx.requestedWindow.end) && memberCtx.requestedWindow.start <= memberCtx.requestedWindow.end ? memberCtx.requestedWindow : undefined;
       if (win) {
         const inWin = rec.startsAt >= win.start && rec.startsAt <= win.end;
         if (inWin) scheduleOverlap = 1000;
