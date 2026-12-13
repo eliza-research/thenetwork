@@ -221,9 +221,12 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   /** A block by a name that is not someone they met through the Network: the same words whether or not the name is a member's (no membership oracle). */
   blockUnmatched: "I couldn't match that name to someone you met through me. If they're a member, they won't be matched with you, and they won't be told.",
   /** "block him" or a name two of their counterparts share: which one. Only names of people the member was introduced to. */
-  whoDoYouMean: (names: string[]) => names.length
-    ? `Who do you mean: ${names.join(" or ")}? Reply with the name and I'll take care of it.`
-    : "Who do you mean? Reply with their first name and I'll take care of it.",
+  whoDoYouMean: (names: string[]) => {
+    const unique = [...new Set(names.map(name => name.trim()).filter(Boolean))];
+    return unique.length
+      ? `Who do you mean: ${unique.join(" or ")}? Reply with the name and I'll take care of it.`
+      : "Who do you mean? Reply with their first name and I'll take care of it.";
+  },
   /** The answer to "Who do you mean?" still named nobody they met: nothing was applied. */
   whoUnresolved: "I couldn't tell who you mean, so nothing has changed yet. Reply block or report with their first name anytime.",
   safetyNoAction: "Okay.",
