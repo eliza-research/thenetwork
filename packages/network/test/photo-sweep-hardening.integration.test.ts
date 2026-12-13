@@ -247,6 +247,8 @@ describe.skipIf(!pgAvailable)("sweepPhotos PostgreSQL 16 hardening", () => {
         values
           ('slop', ${`${clearedLater.memberId}:verify:age`}, ${clearedLater.memberId}, 'fact', 'Initial age fail', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(baseNow - 60_000)}),
           ('slop', ${`recheck:${clearedLater.memberId}`}, ${clearedLater.memberId}, 'fact', 'Recheck passed', ${tx.array(["verify:age:pass"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.99, 'confirmed', ${new Date(baseNow)}),
+          ('slop', ${`gmail:${clearedLater.memberId}`}, ${clearedLater.memberId}, 'fact', 'Imported mail mention', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'connected_source', 'gmail', 0.4, 'proposed', ${new Date(baseNow + 60_000)}),
+          ('slop', ${`source-suggestion:${clearedLater.memberId}`}, ${clearedLater.memberId}, 'fact', 'Suggested draft', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'inferred', 'staff', 0.4, 'proposed', ${new Date(baseNow + 120_000)}),
           ('slop', ${`${failedLater.memberId}:verify:age`}, ${failedLater.memberId}, 'fact', 'Initial age pass', ${tx.array(["verify:age:pass"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(baseNow - 60_000)}),
           ('slop', ${`recheck:${failedLater.memberId}`}, ${failedLater.memberId}, 'fact', 'Recheck failed', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.99, 'confirmed', ${new Date(baseNow)})`;
     });
