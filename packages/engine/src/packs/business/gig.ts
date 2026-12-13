@@ -244,12 +244,13 @@ function buildGigCache(w: World): GigCache {
           else if ((v = stripBusinessTag(t, "market")) !== undefined) g.market = v as City;
           else if ((v = stripBusinessTag(t, "area")) !== undefined) g.area = v;
           else if ((v = stripBusinessTag(t, "must")) !== undefined) {
-            const [skill] = v.split(":");
+            const skill = v.split(":")[0]?.trim().toLowerCase();
             if (skill && !g.skills.includes(skill)) g.skills.push(skill);
           } else if ((v = stripBusinessTag(t, "nice")) !== undefined) {
-            if (v && !g.skills.includes(v)) g.skills.push(v);
+            const skill = v.trim().toLowerCase();
+            if (skill && !g.skills.includes(skill)) g.skills.push(skill);
           } else if ((v = stripBusinessTag(t, "skill")) !== undefined) {
-            const [skill] = v.split(":");
+            const skill = v.split(":")[0]?.trim().toLowerCase();
             if (skill && !g.skills.includes(skill)) g.skills.push(skill);
           } else if ((v = stripBusinessTag(t, "openings")) !== undefined) g.slots = Number(v);
           else if ((v = stripBusinessTag(t, "seatCap")) !== undefined) g.seatCap = Number(v);
@@ -285,8 +286,10 @@ function buildGigCache(w: World): GigCache {
         let v: string | undefined;
         if ((v = stripBusinessTag(t, "gigCategory")) !== undefined) { if (isGigCategory(v)) wk.categories.add(v); }
         else if ((v = stripBusinessTag(t, "skill")) !== undefined) {
-          const [skill, lvl] = v.split(":");
-          if (skill) wk.skills.set(skill, Math.max(wk.skills.get(skill) ?? 0, Number(lvl ?? 2)));
+          const [rawSkill, lvl] = v.split(":");
+          const skill = rawSkill?.trim().toLowerCase();
+          const level = lvl === undefined ? 2 : lvl.trim() === "" ? NaN : Number(lvl);
+          if (skill && Number.isFinite(level) && level >= 0 && level <= 5) wk.skills.set(skill, Math.max(wk.skills.get(skill) ?? 0, level));
         } else if ((v = stripBusinessTag(t, "gigFloor")) !== undefined) {
           const parsed = parseFloorSpec(v);
           if (parsed) wk.floors[parsed.unit] = parsed.minCents;
