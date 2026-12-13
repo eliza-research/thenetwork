@@ -369,6 +369,7 @@ export const BANDIT_MAX_CPA_CENTS_BY_PHASE = {
   q3_q4_growth: 3_500,
   q5_plus_steady: banditSteadyStateMaxCpaCents,
 } as const;
+Object.freeze(BANDIT_MAX_CPA_CENTS_BY_PHASE);
 
 export type BanditCpaPhase = keyof typeof BANDIT_MAX_CPA_CENTS_BY_PHASE;
 
