@@ -873,12 +873,18 @@ export class ModelFlywheelEngine {
       if (r.ingestedAtMs > maxMs) maxMs = r.ingestedAtMs;
       inferredSources.add(`${r.sourceKind}:${r.domainKind}`);
     }
-    const sources = (input.sources && input.sources.length > 0 ? input.sources : [...inferredSources])
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0)
-      .sort();
+    const supplied = [...new Set((input.sources ?? []).map((s) => s.trim()).filter((s) => s.length > 0))].sort();
+    const sources = supplied.length > 0 ? supplied : [...inferredSources].sort();
 
     const manifestId = input.manifestId?.trim() || this.nextId("ab2013");
+    if (this.manifests.has(manifestId)) {
+      return {
+        ok: false,
+        code: "INVALID_AB2013_MANIFEST",
+        reason: `CA AB 2013 manifest id ${manifestId} already exists.`,
+        state: this.getState(),
+      };
+    }
     const baseManifest = {
       schemaVersion: "ca-ab-2013-v1" as const,
       manifestId,
