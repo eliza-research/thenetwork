@@ -2170,12 +2170,14 @@ export function scoreExternalProspectForMember(
 // ---------------------------------------------------------------------------
 
 // The spaced-letter fold joins words (h i g h s c h o o l -> highschool),
-// so multi-word cues accept the joined spelling too.
+// so multi-word cues accept the joined spelling too. A two-letter token
+// spaced on its own (d m  f o r  c o l l a b) is not collapsed by the
+// fold, so the dm cue also accepts the spaced token.
 const PRE_CONTACT_MINOR_CUE_RE =
   /\b(high\s*school|hs\s*'\d{2}|class\s*of\s*20(?:2[7-9]|3\d)|(?:1[3-7])\s*(?:yo|y\/o|yrs?\s*old)|prom|ap\s*(?:calc|bio|chem|lit|ush)|teenager|under\s*18)\b/i;
 
 const PRE_CONTACT_SPAM_SCAM_RE =
-  /\b(onlyfans|linktr\.ee|t\.me\/|telegram\s*@|whatsapp\s*me|crypto\s*(?:signals?|fx|trading)|guaranteed\s*returns|dm\s*for\s*collab|mlm|forex\s*mentor|sugar\s*(?:daddy|baby)|cashapp\s*flip)\b/i;
+  /\b(onlyfans|linktr\.ee|t\.me\/|telegram\s*@|whatsapp\s*me|crypto\s*(?:signals?|fx|trading)|guaranteed\s*returns|d\s*m\s*for\s*collab|mlm|forex\s*mentor|sugar\s*(?:daddy|baby)|cashapp\s*flip)\b/i;
 
 export interface ExternalProspectScoringInput {
   readonly app?: "slop" | "friends" | "ntwrk" | "peon" | "dating" | "friendship" | "business";

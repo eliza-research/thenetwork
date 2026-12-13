@@ -42,7 +42,16 @@ describe("scoreExternalProspect (6-dimension PPS) & scoreVipProspect demand cont
       expect(r.eligible, bioText).toBe(false);
       expect(r.blockReasons, bioText).toContain("minor_cue_detected");
     }
-    for (const bioText of ["ＤＭ ｆｏｒ ｃｏｌｌａｂ", "0nlyfans link in bio", "crypt0 signals"]) {
+    for (const bioText of [
+      "ＤＭ ｆｏｒ ｃｏｌｌａｂ",
+      // Spaced letters fold to the joined spelling dmforcollab; the
+      // per-word spaced form keeps "d m" as a two-letter token the fold
+      // does not collapse, so the cue must accept it too.
+      "d m f o r c o l l a b",
+      "d m  f o r  c o l l a b",
+      "0nlyfans link in bio",
+      "crypt0 signals",
+    ]) {
       const r = scoreExternalProspect({ bioText, estimatedFitProb: 0.9 });
       expect(r.eligible, bioText).toBe(false);
       expect(r.blockReasons, bioText).toContain("spam_or_scam_bio");
