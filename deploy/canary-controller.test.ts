@@ -23,7 +23,7 @@ describe("canary fail closed", () => {
     expect(evaluateWindowBreaches(metrics, thresholds)).toEqual([]);
     expect(evaluateWindowBreaches({ ...metrics, error5xxRate: Number.NaN }, thresholds)).toContain("unreadable_error_rate");
     expect(evaluateWindowBreaches(metrics, { ...thresholds, maxP95LatencyMs: Number.NaN })).toContain("unreadable_p95_latency");
-    expect(evaluateWindowBreaches({ ...metrics, heldForStaffRate: -1 }, thresholds)).toContain("unreadable_held_outbound");
+    expect(evaluateWindowBreaches({ ...metrics, heldForStaffRate: -1 }, thresholds)).toContain("unreadable_held_outbound"); expect(evaluateWindowBreaches({ ...metrics, error5xxRate: undefined } as never, thresholds)).toContain("unreadable_error_rate"); expect(evaluateWindowBreaches({ ...metrics, http429Rate: undefined }, thresholds)).toEqual([]);
   });
 
   it("requires an integer approval count at or above the tier", () => {
