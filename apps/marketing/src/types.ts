@@ -77,6 +77,7 @@ export const CANONICAL_OUTREACH_PLATFORMS = [
 ] as const;
 
 export type CanonicalOutreachPlatform = (typeof CANONICAL_OUTREACH_PLATFORMS)[number];
+Object.freeze(CANONICAL_OUTREACH_PLATFORMS);
 
 export type LlmTrajectoryStatus =
   | "ok"
@@ -184,6 +185,7 @@ export type OutreachDirection = "outbound" | "inbound";
 
 export const GMAIL_DRAFT_STATUSES = ["gmail_pending", "gmail_opening", "gmail_review", "gmail_uncertain"] as const;
 export type GmailDraftStatus = (typeof GMAIL_DRAFT_STATUSES)[number];
+Object.freeze(GMAIL_DRAFT_STATUSES);
 
 export type OutreachStatus =
   | GmailDraftStatus
