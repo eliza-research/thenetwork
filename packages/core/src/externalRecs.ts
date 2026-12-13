@@ -767,10 +767,11 @@ export function rankExternalRecs(
   const minor = memberCtx.isMinor === true || isMinor(memberCtx.age);
   const dedup = new Set<string>(memberCtx.excludedRecIds ?? []);
   for (const fb of memberCtx.feedbackHistory ?? []) {
-    if (fb.action === "dismissed" || fb.action === "reported_scam" || fb.action === "went") {
-      dedup.add(fb.recId);
-    } else if (fb.action === "shown" && nowMs - fb.createdAt < 14 * DAY) {
-      dedup.add(fb.recId);
+    const action = fb.action.trim().toLowerCase();
+    if (action === "dismissed" || action === "reported_scam" || action === "went") {
+      dedup.add(fb.recId.trim());
+    } else if (action === "shown" && nowMs - fb.createdAt < 14 * DAY) {
+      dedup.add(fb.recId.trim());
     }
   }
 
