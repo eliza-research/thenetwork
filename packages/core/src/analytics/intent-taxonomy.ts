@@ -24,6 +24,9 @@ export const EXTENSIBLE_INTENT_LANES = [
   "bespoke_irl_experience",
 ] as const;
 
+Object.freeze(CORE_INTENT_LANES);
+Object.freeze(EXTENSIBLE_INTENT_LANES);
+
 export type CoreIntentLaneId = (typeof CORE_INTENT_LANES)[number];
 export type ExtensibleIntentLaneId = (typeof EXTENSIBLE_INTENT_LANES)[number];
 export type AnalyticsDesireLaneId = CoreIntentLaneId | ExtensibleIntentLaneId;
