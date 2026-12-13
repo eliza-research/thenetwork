@@ -49,6 +49,11 @@ export class SimChannel {
   /** Subscribe to inbound messages reaching the Network webhook. */
   onInboundToNetwork(cb: (m: SimMessage) => void) { this.networkListeners.push(cb); }
 
+  private emit(listeners: ((m: SimMessage) => void)[], m: SimMessage) {
+    for (const cb of listeners) {
+      try { cb(m); } catch { }
+    }
+  }
   private record(m: SimMessage) {
     this.log.push(m);
     const arr = this.byMember.get(m.memberId) ?? [];
@@ -72,7 +77,7 @@ export class SimChannel {
     };
     this.record(m);
     if (opts.idempotencyKey) this.sentKeys.set(opts.idempotencyKey, m);
-    if (status === "delivered") for (const cb of this.memberListeners) cb(m);
+    if (status === "delivered") this.emit(this.memberListeners, m);
     return m;
   }
 
@@ -98,7 +103,7 @@ export class SimChannel {
       this.systemReply(from, HELP_TEXT);
     }
     // The Network still sees keyword messages (to update state), like a real webhook.
-    for (const cb of this.networkListeners) cb(m);
+    this.emit(this.networkListeners, m);
     return m;
   }
 
@@ -108,7 +113,7 @@ export class SimChannel {
       from: "carrier", to, memberId: to, body, status: "delivered", system: true, meta: { type: "system" },
     };
     this.record(m);
-    for (const cb of this.memberListeners) cb(m);
+    this.emit(this.memberListeners, m);
   }
 
   messagesFor(memberId: MemberId): SimMessage[] { return this.byMember.get(memberId)?.slice() ?? []; }
