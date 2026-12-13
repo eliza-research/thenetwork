@@ -52,6 +52,7 @@ export class SeedInvitations {
   private readonly encryptionKey;
 
   constructor(private readonly secret: string, private readonly now: () => number) {
+    if (!secret.trim()) throw new Error("seed invitations require a non-blank secret");
     const material = Buffer.from(hkdfSync("sha256", secret, "thenetwork", "seed-invitation-vouch-v1", 32));
     try { this.encryptionKey = createSecretKey(material); } finally { material.fill(0); }
   }
