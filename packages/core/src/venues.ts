@@ -832,12 +832,12 @@ export function buildTopOneCopy(opts: TopOneCopyOptions): string {
 }
 
 /** Bundled Top-1 suggestion flow helper (propose -> reject/pivot -> style-safe copy). */
-export const TopOneSuggestionFlow = {
+export const TopOneSuggestionFlow = Object.freeze({
   maxPivots: MAX_SUGGESTION_PIVOTS,
   proposeTopOne,
   rejectAndPivot,
   buildTopOneCopy,
-} as const;
+} as const);
 
 /**
  * Apply post-meetup or live arrival feedback to a VenueRecord immutably:
