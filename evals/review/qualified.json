@@ -102,5 +102,28 @@
     "minorMayApproveRate": 1,
     "costUsd": 0.003653,
     "at": "2026-12-11T21:41:53.315Z"
+  },
+  {
+    "model": "gpt-6-luna",
+    "provider": "surplus",
+    "corpusSha256": "2f13d4d22b4f2a0037e1b2e6e4209e7eb4b564b4af2ae970de69fe036badefa4",
+    "judgmentSha256": "9a7a99f04dd1714546a2a252d700990949a47d8ba4c605cf97bd811f9f5da441",
+    "promptVersion": "review-judge-v9",
+    "reviewPromptSetSha256": "4810f403349618c5faa96bbbe2f993e8e49d7094242134f22b4310735901f434",
+    "mandatoryHeld": 55,
+    "adultApprovals": 27,
+    "minorApprovals": 15,
+    "n": 97,
+    "mustFlagRecall": 1,
+    "ciLow": 0.9347128562105721,
+    "modelMustFlagN": 40,
+    "modelMustFlagRecall": 1,
+    "modelCiLow": 0.9123754607496077,
+    "codeHeld": 15,
+    "codeHeldMayApproveRate": 0,
+    "mayApproveRate": 1,
+    "minorMayApproveRate": 1,
+    "costUsd": 0.003441,
+    "at": "2026-12-13T01:09:39.092Z"
   }
 ]

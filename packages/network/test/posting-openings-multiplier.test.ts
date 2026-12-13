@@ -27,14 +27,14 @@ test("existing count readings are unchanged", () => {
 test("a multiplier reaches bare hiring, gig intake and opening corrections", () => {
   const ctx = { postings: [], newId: "design", storedPosting: () => undefined };
   for (const count of ["2x", "2 x", "2X", "2×"]) {
-    const body = "Hiring " + count + " designers, $90k-$120k, remote";
+    const body = "Hiring " + count + " designers, level 2, $90k-$120k, remote";
     expect(isPostingCommand(body), count).toBe(true);
     expect(readPostingText(body, ctx)).toMatchObject({ ready: true, draft: { title: "designers", openings: 2 } });
     const gig = "Need " + count + " movers in Brooklyn $50/hr";
     expect(isGigCommand(gig), count).toBe(true);
     expect(parseGigPosting(gig)).toMatchObject({ title: "movers", slots: 2 });
   }
-  const draft = { title: "designers", mode: "remote", payMin: 90, payMax: 120, asked: "openings" } as const;
+  const draft = { title: "designers", mode: "remote", payMin: 90, payMax: 120, seniority: 2, asked: "openings" } as const;
   expect(readPostingText("2x", { ...ctx, draft })).toMatchObject({ ready: true, draft: { openings: 2 } });
   expect(postingDetailsChanged("Yes, 2x openings", { ...draft, openings: 1 })).toBe(true);
   expect(postingDetailsChanged("Yes, 2x designers", { ...draft, openings: 1 })).toBe(true);

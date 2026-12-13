@@ -30,7 +30,7 @@ describe("posting questions: progress reaches the read-back", () => {
   ] as const)("a sponsorship correction needs a fresh confirmation: %s → %s", async (initial, correction, sponsors) => {
     const { w, postings, last } = world();
     await w.onboard("mgr");
-    await w.say("mgr", "We're hiring a data analyst, $90k-$120k, remote, " + initial);
+    await w.say("mgr", "We're hiring a data analyst, level 2, $90k-$120k, remote, " + initial);
     expect(last()).toContain(sponsors ? "Visa sponsorship: no." : "Visa sponsorship: yes.");
     await w.say("mgr", correction);
     expect(postings).toHaveLength(0);
@@ -42,7 +42,7 @@ describe("posting questions: progress reaches the read-back", () => {
   test("a mixed sponsorship reply cannot confirm the old refusal", async () => {
     const { w, postings, last } = world();
     await w.onboard("mgr");
-    await w.say("mgr", "We're hiring a data analyst, $90k-$120k, remote, no sponsorship");
+    await w.say("mgr", "We're hiring a data analyst, level 2, $90k-$120k, remote, no sponsorship");
     await w.say("mgr", "Yes, we are not providing sponsorship for interns. We offer sponsorship for this role.");
     expect(postings).toHaveLength(0);
     expect(last()).toContain("Reply yes to post it");

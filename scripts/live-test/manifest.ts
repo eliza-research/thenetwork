@@ -187,7 +187,7 @@ export const FRIENDS_SIGNED_PLAN_TITLES = [
   "a reviewed Friends group keeps current admission (group to pair opt-in)",
   "a reviewed Friends group keeps current admission (open table seat cap)",
 ] as const;
-export const FRIENDS_SIGNED_PLAN_LIVE_RECEIPT = "https://github.com/lalalune/thenetwork-1/blob/83e8c44f95e3879aeed0f1971ed3a7c61583e4fd/docs/results/2026-12-03-peon-friends-review-qualification.md#signed-friends-journeys";
+export const FRIENDS_SIGNED_PLAN_LIVE_RECEIPT = "https://github.com/lalalune/thenetwork-license-work/blob/fd304d815953c4cf630c9d2b52d62ce59d5d9639/docs/results/2026-12-11-network-review/review-judge.md#signed-friends-journeys";
 
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================

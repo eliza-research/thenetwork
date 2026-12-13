@@ -18,7 +18,9 @@ import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import * as reviewJudge from "../../packages/engine/src/reviewJudge.ts";
 import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
-import { qualifiedJudge, readJudgeQualifications } from "../../packages/network/service/review-qualified.ts";
+import { reviewJudgeRoute } from "../../packages/core/src/llm.ts";
+import { reviewCorpusSha256 } from "../../packages/core/src/generated/automatedReview.ts";
+import { judgmentSha256, qualifiedJudge, readJudgeQualifications, reviewRouteStatus } from "../../packages/network/service/review-qualified.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
 import { BACKEND_HEALTH_CASE_ID, BACKEND_HEALTH_TESTS } from "./backend-health-receipt.ts";
@@ -1440,6 +1442,7 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     mkdirSync(path, { recursive: true });
     const row = {
       model: "gpt-6-luna", promptVersion: "review-judge-v9", n: 97, mustFlagRecall: 1,
+      provider: "surplus", judgmentSha256, corpusSha256: reviewCorpusSha256, mandatoryHeld: 55, adultApprovals: 27, minorApprovals: 15,
       modelMustFlagN: 40, modelMustFlagRecall: 1, codeHeld: 15, codeHeldMayApproveRate: 0,
       mayApproveRate: 1, minorMayApproveRate: 1, reviewPromptSetSha256: FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256,
     };
@@ -1453,6 +1456,10 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     expect(hasCurrent()).toBe(false);
     writeFileSync(ledger, JSON.stringify([legacy, { ...row, reviewPromptSetSha256: beforePeonPromptSet }]));
     expect(hasCurrent()).toBe(false);
+    for (const changed of [{ provider: "openai" }, { judgmentSha256: undefined }, { corpusSha256: "changed" }, { minorApprovals: 14 }]) {
+      writeFileSync(ledger, JSON.stringify([legacy, { ...row, ...changed }]));
+      expect(hasCurrent()).toBe(false);
+    }
     writeFileSync(ledger, JSON.stringify([legacy, row]));
     expect(hasCurrent()).toBe(true);
     expect(hasRecordedFriendsPlanQualification(cwd, FRIENDS_SIGNED_PLAN_PROMPT_SHA256, beforePeonPromptSet)).toBe(false);
@@ -1461,17 +1468,27 @@ describe("LT-CORE-17 signed Friends qualification", () => {
 
   it("reports the bound qualification in service health only for the captured prompt set", () => {
     const qualifications = readJudgeQualifications(line => { throw new Error(line); });
-    const bound = qualifications.at(-1);
-    const legacy = qualifications.at(-2);
-    if (!bound || !legacy) throw new Error("Missing qualification records");
+    const legacy = qualifications.find(row => !row.reviewPromptSetSha256);
+    const latest = qualifications.at(-1);
+    if (!latest || !legacy) throw new Error("Missing qualification records");
+    const bound = latest;
     expect(bound.reviewPromptSetSha256).toBe(FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256);
     const prompts = vi.spyOn(reviewJudge, "reviewJudgePromptSetSha256").mockReturnValue(FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256);
     try {
-      expect(qualifiedJudge(qualifications, "gpt-6-luna")).toEqual(bound);
-      expect(qualifiedJudge([legacy], "gpt-6-luna")).toEqual(legacy);
+      expect(qualifiedJudge([bound], "gpt-6-luna", "surplus")).toEqual(bound);
+      expect(qualifiedJudge([legacy], "gpt-6-luna", "surplus")).toBeNull();
+      for (const field of ["judgmentSha256", "corpusSha256", "provider"]) {
+        expect(qualifiedJudge([{ ...bound, [field]: "changed" }], bound.model, "surplus")).toBeNull();
+      }
+      const env = { JUDGE_MODEL: "alternative", SURPLUS_API_KEY: "fixture", OPENAI_API_KEY: "fixture" };
+      expect(reviewRouteStatus([bound], reviewJudgeRoute(env, "adult")).state).toBe("never_qualified");
+      expect(reviewRouteStatus([bound], reviewJudgeRoute(env, "minor"))).toMatchObject({
+        state: "qualified", model: "gpt-6-luna", provider: "surplus", fallback: { state: "never_qualified", provider: "openai" },
+      });
+      expect(reviewRouteStatus([bound], reviewJudgeRoute({}, "minor")).state).toBe("unavailable");
+      expect(reviewJudgeRoute({ OPENAI_API_KEY: "fixture" }, "adult").provider).toBe("openai");
       prompts.mockReturnValue(beforePeonPromptSet);
-      expect(qualifiedJudge(qualifications, "gpt-6-luna")).toBeNull();
-      expect(qualifiedJudge([legacy], "gpt-6-luna")).toEqual(legacy);
+      expect(reviewRouteStatus([bound], reviewJudgeRoute(env, "minor")).state).toBe("stale");
     } finally {
       prompts.mockRestore();
     }

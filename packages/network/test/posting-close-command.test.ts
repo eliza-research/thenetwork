@@ -214,10 +214,11 @@ describe("posting close command", () => {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
   });
-  test("a posting with no stated seniority still saves a level the matcher can use", () => {
+  test("a posting needs a stated level before it can supply a seniority fact", () => {
     const draft = { ...parsePosting("We're hiring a data analyst, 2 openings, $90k-$120k, hybrid in Brooklyn, must have SQL"), id: "job-2" };
-    const posting = postingFromDraft(draft, "mgr", 2);
-    expect(posting?.seniority).toBeDefined();
+    expect(postingFromDraft(draft, "mgr", 2)).toBeUndefined();
+    const posting = postingFromDraft({ ...draft, seniority: 2 }, "mgr", 2);
+    expect(posting?.seniority).toBe(2);
     const tags = postingFacts(posting!).facets.flatMap(f => f.tags);
     expect(tags.some(t => t.includes("seniority"))).toBe(true);
   });

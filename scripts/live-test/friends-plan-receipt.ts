@@ -13,7 +13,7 @@ export function matchesRecordedFriendsPlanPrompts(
   promptSha256 = friendsPlanReviewPromptSha256(),
   promptSetSha256 = reviewJudgePromptSetSha256(),
 ): boolean {
-  return judgmentSha256 === "4f16808623b8107203bfdff9e47853dcf59f29751da4a9ba406af2317b9ca526"
+  return judgmentSha256 === "9a7a99f04dd1714546a2a252d700990949a47d8ba4c605cf97bd811f9f5da441"
     && REVIEW_JUDGE_PROMPT_VERSION === "review-judge-v9" && promptSha256 === FRIENDS_SIGNED_PLAN_PROMPT_SHA256
     && promptSetSha256 === FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256;
 }

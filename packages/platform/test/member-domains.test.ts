@@ -256,7 +256,7 @@ for (const s of stores) {
       const start = await store.recordCarrierStart({
         e164: phone, app: "slop", line: null, state: "opted_in",
         source: "keyword:start", wording: "START keyword", ref: "test-start", at: c.clock.t,
-      }, c.api.accounts.phoneHash(phone));
+      }, c.api.accounts.phoneHash(phone), false);
       expect(start).toBe("recorded");
       expect((await store.getMembership(person.id, "slop"))?.state).toBe("paused");
       expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
