@@ -106,11 +106,33 @@ const CALIFORNIA_CITY_CODES = new Set([
   "santa monica",
   "ca",
   "california",
+  "anaheim", "antioch", "bakersfield", "beverly hills", "burbank", "carlsbad", "carson", "chula vista",
+  "citrus heights", "clovis", "concord", "corona", "costa mesa", "daly city", "downey", "el cajon",
+  "el monte", "elk grove", "escondido", "fairfield", "fontana", "fremont", "fresno", "fullerton",
+  "garden grove", "glendale", "hayward", "hesperia", "huntington beach", "inglewood", "irvine", "lancaster",
+  "long beach", "mission viejo", "modesto", "monterey", "moreno valley", "murrieta", "napa", "norwalk",
+  "oceanside", "ontario", "orange", "oxnard", "palm springs", "palmdale", "pasadena", "pomona",
+  "rancho cucamonga", "redding", "rialto", "richmond", "riverside", "roseville", "salinas",
+  "san bernardino", "san luis obispo", "santa ana", "santa barbara", "santa clara", "santa clarita",
+  "santa cruz", "santa maria", "santa rosa", "simi valley", "south gate", "stockton", "sunnyvale",
+  "temecula", "torrance", "vacaville", "vallejo", "ventura", "victorville", "visalia", "vista",
+  "west covina", "westminster",
 ]);
+
+const US_STATE_CODES = new Set(
+  "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc".split(" "),
+);
+const US_STATE_NAMES = new Set(
+  ("alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming").split("|"),
+);
 
 export function isCaliforniaCity(city: string): boolean {
   const normalized = city.trim().toLowerCase();
   if (!normalized) return false;
+  for (const part of normalized.split(",").slice(1).reverse()) {
+    const state = part.trim().replace(/\s+\d{5}(?:-\d{4})?$/, "");
+    if (US_STATE_CODES.has(state) || US_STATE_NAMES.has(state)) return state === "ca" || state === "california";
+  }
   if (CALIFORNIA_CITY_CODES.has(normalized)) return true;
   return /,\s*ca\b|\bcalifornia\b/.test(normalized);
 }
