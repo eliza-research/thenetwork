@@ -640,14 +640,16 @@ export function addToHold(queue: readonly HeldItem[], item: AttentionItem, prefs
   if ((o.dismissed?.get(item.key) ?? -Infinity) > now) return { queue: q, added: false, evicted: [], reason: "dismissed" };
   const held: HeldItem = { ...item, heldReason: o.reason ?? "digest_wait", heldAt: now, revalidateAt: now + cfg.hold.revalidateHours * HOUR };
   const evicted: HeldItem[] = [];
-  const same = q.findIndex(x => x.key === item.key);
-  if (same >= 0) {
-    const old = q[same]!;
+  const sameIndexes = q.map((x, i) => (x.key === item.key ? i : -1)).filter(i => i >= 0);
+  if (sameIndexes.length > 0) {
+    const old = q[sameIndexes[0]!]!;
     // A partner probe (the first member already said yes) always supersedes a cold one.
     const promote = item.stage === "partner" && old.stage !== "partner";
     if (!promote && holdValue(item, prefs, cfg) < holdValue(old, prefs, cfg) + cfg.hold.replaceMargin) return { queue: q, added: false, evicted: [], reason: "duplicate" };
-    evicted.push(old);
-    q.splice(same, 1);
+    for (const i of [...sameIndexes].reverse()) {
+      evicted.push(q[i]!);
+      q.splice(i, 1);
+    }
   }
   q.push(held);
   if (q.length > cfg.hold.capacity) {
@@ -673,8 +675,12 @@ export function addToHold(queue: readonly HeldItem[], item: AttentionItem, prefs
 export function revalidateHold(queue: readonly HeldItem[], now: number, eligible?: EligibilityCheck, extra?: (it: HeldItem) => string | null, cfg: AttentionConfig = DEFAULT_ATTENTION):
   { kept: HeldItem[]; dropped: { item: HeldItem; reason: string }[] } {
   const kept: HeldItem[] = [], dropped: { item: HeldItem; reason: string }[] = [];
+  const seenIds = new Set<string>(), seenKeys = new Set<string>();
   for (const it of queue) {
     let reason: string | null = null;
+    if (seenIds.has(it.id) || seenKeys.has(it.key)) reason = "duplicate";
+    seenIds.add(it.id);
+    seenKeys.add(it.key);
     if (it.urgency.expiresAt <= now) reason = "expired";
     else if (it.reviewState === "rejected") reason = "review_rejected";
     if (!reason && eligible) {
