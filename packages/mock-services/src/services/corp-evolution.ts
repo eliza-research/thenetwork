@@ -585,8 +585,8 @@ export async function handleCorpEvolutionRequest(
       };
     }
     const errorRate = numField(body, "errorRate", 0);
-    const invariantViolations = Math.floor(numField(body, "invariantViolations", 0));
-    const regressionDetected = body.regressionDetected === true || invariantViolations > 0 || errorRate > 0.02;
+    const invariantViolations = numField(body, "invariantViolations", 0);
+    const regressionDetected = body.regressionDetected === true || (typeof body.regressionDetected === "string" && body.regressionDetected.trim().toLowerCase() === "true") || invariantViolations > 0 || errorRate > 0.02;
 
     if (regressionDetected) {
       canary.trafficPct = 0;
