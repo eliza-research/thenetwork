@@ -175,10 +175,12 @@ const EXCHANGE_TITLE_STOPWORDS = new Set([
 
 function specificExchangeTags(item: ExchangeItem): string[] {
   const out: string[] = [];
+  const seen = new Set<string>();
   for (const raw of item.tags) {
     const t = cleanToken(raw);
-    if (!t) continue;
+    if (!t || seen.has(t)) continue;
     if (EXCHANGE_GENERIC_TAG_PREFIXES.some(p => t.startsWith(p))) continue;
+    seen.add(t);
     out.push(t);
   }
   return out;

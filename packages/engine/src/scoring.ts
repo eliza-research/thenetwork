@@ -48,7 +48,13 @@ function parseSlotTokenMask(raw: string): number {
       break;
     }
   }
-  const parts = token.split(/[\s_:,\/-]+/).filter(Boolean);
+  const parts: string[] = [];
+  const seps: string[] = [];
+  let sep = "";
+  for (const m of token.matchAll(/[\s_:,.\/–—-]+|[^\s_:,.\/–—-]+/g)) {
+    if (/^[\s_:,.\/–—-]+$/.test(m[0])) sep = m[0];
+    else { parts.push(m[0]); seps.push(sep); sep = ""; }
+  }
   let mask = 0;
   let leading: readonly number[] | undefined;
   for (let i = 0; i < parts.length; i++) {
@@ -59,11 +65,27 @@ function parseSlotTokenMask(raw: string): number {
     }
     if (!SLOT_DAYS[word]) continue;
     const run: number[] = [];
+    let lastDay: number | undefined;
+    let rangeOpen = false;
+    const expandTo = (to: number) => {
+      if (lastDay === undefined || to === lastDay) return;
+      for (let d = (lastDay + 1) % 7; ; d = (d + 1) % 7) { run.push(d); if (d === to) break; }
+    };
     while (i < parts.length) {
       const days = SLOT_DAYS[parts[i]!];
+      const rangeWord = parts[i] === "to" || parts[i] === "through" || parts[i] === "thru" ? SLOT_DAYS[parts[i + 1] ?? ""] : undefined;
       if (days) {
-        run.push(...days);
+        if (lastDay !== undefined && days.length === 1 && /[-–—]/.test(seps[i] ?? "")) {
+          if (rangeOpen) { run.push(days[0]!); rangeOpen = false; }
+          else { expandTo(days[0]!); rangeOpen = true; }
+        } else { run.push(...days); rangeOpen = false; }
+        lastDay = days.length === 1 ? days[0] : undefined;
         i++;
+      } else if (rangeWord && rangeWord.length === 1 && lastDay !== undefined) {
+        if (rangeOpen) { run.push(rangeWord[0]!); rangeOpen = false; }
+        else { expandTo(rangeWord[0]!); rangeOpen = true; }
+        lastDay = rangeWord[0];
+        i += 2;
       } else if (parts[i] === "and" && parts[i + 1] && SLOT_DAYS[parts[i + 1]!]) {
         i++;
       } else break;
