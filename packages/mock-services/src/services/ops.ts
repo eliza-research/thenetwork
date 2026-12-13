@@ -646,19 +646,20 @@ export async function handleOpsRequest(
     const guestId = ctx.registry.nextId(ctx.state, "gst");
     const l2 = getLayer2State(ctx.state);
     const ev = l2.events.get(eventId);
-    if (ev) {
-      ev.guests.push({
-        id: guestId,
-        eventId: ev.id,
-        firstName: guestName.split(/\s+/)[0] || guestName,
-        fullName: guestName,
-        email: guestEmail,
-        phone: guestPhone,
-        status: guestStatus,
-        registrationAnswers: [],
-        registeredAtMs: nowMs,
-      });
+    if (!ev || ev.site !== "luma") {
+      return { service: "luma", response: jsonResponse({ error: "event_not_found" }, 404) };
     }
+    ev.guests.push({
+      id: guestId,
+      eventId: ev.id,
+      firstName: guestName.split(/\s+/)[0] || guestName,
+      fullName: guestName,
+      email: guestEmail,
+      phone: guestPhone,
+      status: guestStatus,
+      registrationAnswers: [],
+      registeredAtMs: nowMs,
+    });
     const webhookPayload = {
       type: "guest.registered",
       data: {
