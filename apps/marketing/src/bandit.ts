@@ -1429,10 +1429,15 @@ export async function applyAttributionToBandit(
     if (storedArms.length === 0) return null;
     const target = selectTarget(storedArms);
     if (!target) return null;
+    const alreadyCountedByStore =
+      event.banditApplied === true && Boolean(event.armId && target.id === event.armId);
+    const preEventSignups = alreadyCountedByStore
+      ? Math.max(0, target.signups - count)
+      : target.signups;
     const exposureIncrement = isExposureEvent
       ? count
       : isT2JoinEvent
-        ? Math.max(0, target.signups + count - target.totalContacts)
+        ? Math.max(0, preEventSignups + count - target.totalContacts)
         : 0;
     const obs: BanditObservation = {
       exposures: exposureIncrement,
@@ -1468,8 +1473,6 @@ export async function applyAttributionToBandit(
         : updated.state === "paused_low_roi"
           ? "paused"
           : "active";
-    const alreadyCountedByStore =
-      event.banditApplied === true && Boolean(event.armId && target.id === event.armId);
     return {
       target,
       upsertInput: {
