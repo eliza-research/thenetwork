@@ -368,6 +368,13 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
   },
 };
 
+for (const bible of Object.values(PERSONA_VIDEO_BIBLES)) {
+  Object.freeze(bible.forbiddenPatterns);
+  Object.freeze(bible.safetyRules);
+  Object.freeze(bible);
+}
+Object.freeze(PERSONA_VIDEO_BIBLES);
+
 export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
   {
     id: "script-chadwick-01",
