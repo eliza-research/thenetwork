@@ -202,36 +202,27 @@ export type HiringResult<T> =
 export function computeFourFifthsImpact(
   samples: readonly GroupSelectionSample[],
 ): { readonly minImpactRatioBps: number; readonly groupRates: readonly Ll144GroupRate[] } {
-  const eligible = samples.filter((s) => s.assessedCount > 0 && s.selectedCount >= 0 && s.selectedCount <= s.assessedCount);
+  const eligible = samples.filter(({ assessedCount, selectedCount }) =>
+    Number.isSafeInteger(assessedCount) && assessedCount > 0 &&
+    Number.isSafeInteger(selectedCount) && selectedCount >= 0 && selectedCount <= assessedCount,
+  );
   if (eligible.length === 0) {
     return { minImpactRatioBps: 0, groupRates: [] };
   }
-  const rawRates = eligible.map((s) => ({
-    ...s,
-    rate: s.selectedCount / s.assessedCount,
-    selectionRateBps: Math.round((s.selectedCount / s.assessedCount) * 10_000),
+  const best = eligible.reduce((a, b) =>
+    BigInt(b.selectedCount) * BigInt(a.assessedCount) > BigInt(a.selectedCount) * BigInt(b.assessedCount) ? b : a,
+  );
+  const groupRates = eligible.map(({ groupLabel, assessedCount, selectedCount }) => ({
+    groupLabel,
+    assessedCount,
+    selectedCount,
+    selectionRateBps: Math.round((selectedCount / assessedCount) * 10_000),
+    impactRatioBps: best.selectedCount === 0 ? 10_000 : Number(
+      (BigInt(selectedCount) * BigInt(best.assessedCount) * 10_000n) /
+      (BigInt(assessedCount) * BigInt(best.selectedCount)),
+    ),
   }));
-  const maxRate = Math.max(...rawRates.map((r) => r.rate));
-  if (maxRate <= 0) {
-    return {
-      minImpactRatioBps: 10_000,
-      groupRates: rawRates.map((r) => ({
-        groupLabel: r.groupLabel,
-        assessedCount: r.assessedCount,
-        selectedCount: r.selectedCount,
-        selectionRateBps: 0,
-        impactRatioBps: 10_000,
-      })),
-    };
-  }
-  const groupRates: Ll144GroupRate[] = rawRates.map((r) => ({
-    groupLabel: r.groupLabel,
-    assessedCount: r.assessedCount,
-    selectedCount: r.selectedCount,
-    selectionRateBps: r.selectionRateBps,
-    impactRatioBps: Math.max(0, Math.min(10_000, Math.round((r.rate / maxRate) * 10_000))),
-  }));
-  const minImpactRatioBps = Math.min(...groupRates.map((g) => g.impactRatioBps));
+  const minImpactRatioBps = groupRates.reduce((min, group) => Math.min(min, group.impactRatioBps), 10_000);
   return { minImpactRatioBps, groupRates };
 }
 
