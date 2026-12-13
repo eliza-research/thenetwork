@@ -43,12 +43,17 @@ const LATE_WORD_NUMBERS: Record<string, number> = (() => {
 })();
 const LATE_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?(?:half|quarter)))/gi;
 const LATE_QUARTER_HOURS_RX = /(?<![\d.])\b(\d{1,3}(?:\.\d+)?)\s+and\s+(?:a\s+)?quarter(?=\s*(?:hours?|hrs?)\b)/gi;
+/** Hundreds ("one hundred and twenty minutes") read as their digits too, like the amounts under a hundred. Only a hundred directly before a time unit (or "and a half") is rewritten, so a hundred people or dollars stays words. */
+const LATE_HUNDRED_RX = /\b(a|an|one|two|three|four|five|six|seven|eight|nine)\s+hundred(?:\s+(?:and\s+)?((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen))?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b|\s+and\s+(?:a\s+)?(?:half|quarter)\b)/gi;
 
 function normalizeLateArrivalWords(body: string): string {
   return body.replace(/\bthree\s+quarters?\s+of\s+an?\s+hour\b/gi, "45 minutes")
     .replace(/\b(?:a\s+)?quarter\s+of\s+an?\s+hour\b/gi, "15 minutes")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
+    .replace(LATE_HUNDRED_RX, (_match, multiplier: string, rest?: string) => String(
+      (multiplier.toLowerCase() === "a" || multiplier.toLowerCase() === "an" ? 1 : LATE_WORD_NUMBERS[multiplier.toLowerCase()]!) * 100
+      + (rest ? LATE_WORD_NUMBERS[rest.toLowerCase()]! : 0)))
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
     // "I'll arrive 20 minutes late" / "arriving half an hour late" state the same
