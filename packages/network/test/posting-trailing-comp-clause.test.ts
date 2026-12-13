@@ -7,6 +7,7 @@ test("a trailing benefits or equity clause is not a must-have skill", () => {
   expect(post("benefits included").must).toEqual([{ skill: "sql", level: 2 }]);
   expect(post("benefits: health and dental").must).toEqual([{ skill: "sql", level: 2 }]);
   expect(post("equity: 0.1%").must).toEqual([{ skill: "sql", level: 2 }]);
+  expect(post("benefits: health, dental").must).toEqual([{ skill: "sql", level: 2 }]);
 });
 
 test("a trailing PTO or bonus clause is not a must-have skill", () => {
