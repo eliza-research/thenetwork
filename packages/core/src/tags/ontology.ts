@@ -516,11 +516,11 @@ for (const node of TAG_ONTOLOGY) {
 }
 
 export function isKnownTagId(tagId: string): boolean {
-  return TAG_BY_ID.has(tagId);
+  return TAG_BY_ID.has(tagId.trim().toLowerCase());
 }
 
 export function getTagNode(tagId: string): TagNode | undefined {
-  return TAG_BY_ID.get(tagId);
+  return TAG_BY_ID.get(tagId.trim().toLowerCase());
 }
 
 export function listTagsByFacet(facet: TagFacetSlug): readonly TagNode[] {
