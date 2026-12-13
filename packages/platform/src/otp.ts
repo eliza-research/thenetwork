@@ -235,6 +235,10 @@ export function ipBucket(ip: string): string {
     const hi = v6[6]!, lo = v6[7]!;
     return `${(hi >>> 8) & 0xff}.${hi & 0xff}.${(lo >>> 8) & 0xff}.${lo & 0xff}`;
   }
+    if (v6[0] === 0x64 && v6[1] === 0xff9b && v6[2] === 0 && v6[3] === 0 && v6[4] === 0 && v6[5] === 0) {
+      const hi = v6[6]!, lo = v6[7]!;
+      return `${(hi >>> 8) & 0xff}.${hi & 0xff}.${(lo >>> 8) & 0xff}.${lo & 0xff}`;
+  }
   return `${v6.slice(0, 4).map(g => g.toString(16)).join(":")}::/64`;
 }
 
