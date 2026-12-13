@@ -1105,7 +1105,7 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
     return decide("in_network", uIn, "dense_market_in_network_priority");
   }
 
-  const potentialCount = Math.max(nQ, Math.floor(input.potentialLocalCount ?? nQ));
+  const potentialCount = Math.max(nQ, Number.isFinite(input.potentialLocalCount) ? Math.floor(input.potentialLocalCount as number) : nQ);
   if (adult && input.canAskClarifying === true && input.missingCriticalFacts === true && potentialCount > 0) {
     return decide("clarifying_ask", Math.max(uIn, utilityFloor), "clarify_before_external");
   }
