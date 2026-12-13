@@ -78,9 +78,8 @@ export function bridgeSupplyDemandToCorporation(
   );
   const category: SponsorCategory = opts.sponsorshipCategory ?? "SponsorAdultGeneral";
   const venueTier: SponsorVenueTier = opts.sponsorshipVenueTier ?? "VenueAdult18";
-  const changedPaths = opts.defaultChangedPaths?.length
-    ? [...opts.defaultChangedPaths]
-    : [...DEFAULT_EVOLUTION_CHANGED_PATHS];
+  const cleanedPaths = [...new Set((opts.defaultChangedPaths ?? []).map((p) => p.trim()).filter(Boolean))];
+  const changedPaths = cleanedPaths.length ? cleanedPaths : [...DEFAULT_EVOLUTION_CHANGED_PATHS];
 
   const sponsorshipCohorts: SponsorCohortCard[] = [];
   const sponsorshipOpportunities: BridgedSponsorshipOpportunity[] = [];
@@ -88,7 +87,13 @@ export function bridgeSupplyDemandToCorporation(
   const evolutionProposals: ManagedEvolutionProposal[] = [];
   const skippedEvolutionClusters: SkippedEvolutionCluster[] = [];
 
+  const seenCities = new Set<string>();
+  let processedCities = 0;
   for (const signal of supplyDemand) {
+    const cityKey = signal.city.trim().toLowerCase();
+    if (!cityKey || seenCities.has(cityKey)) continue;
+    seenCities.add(cityKey);
+    processedCities += 1;
     const unmatched = Math.max(0, Math.trunc(signal.unmatchedIntents));
     const belowThreshold = Math.max(0, Math.trunc(signal.belowThresholdIntents));
     const unmetGap = unmatched + belowThreshold;
@@ -152,7 +157,7 @@ export function bridgeSupplyDemandToCorporation(
   }
 
   return {
-    processedCities: supplyDemand.length,
+    processedCities,
     sponsorshipCohorts,
     sponsorshipOpportunities,
     skippedSponsorshipGaps,
