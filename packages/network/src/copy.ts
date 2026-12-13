@@ -191,9 +191,9 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   feedbackThanks: "Thanks, that's really helpful.",
   growthAsk: `Glad that went well. If you know someone who'd enjoy ${b.name}, reply with their first name and I'll send you an invite link to pass on.`,
   /** A member names a friend to invite where no invite link can be sent: nothing is promised. */
-  invitesNotOpen: (friend: string) => `Thanks! I can't send invite links yet, so nothing went to ${friend}. They're welcome to sign up for ${b.name} themselves.`,
-  inviteSent: (friend: string) => `Done: here's an invite link for ${friend}. I'll welcome them when they join.`,
-  forwardInvite: (url: string) => `You can forward this invite link:\n${url}`,
+  invitesNotOpen: (friend: string) => `Thanks! I can't send invite links yet, so nothing went to ${friend.trim() || "your friend"}. They're welcome to sign up for ${b.name} themselves.`,
+  inviteSent: (friend: string) => `Done: here's an invite link for ${friend.trim() || "your friend"}. I'll welcome them when they join.`,
+  forwardInvite: (url: string) => url.trim() ? `You can forward this invite link:\n${url.trim()}` : "I couldn't make an invite link right now.",
   inviteVouchQuestion: (first: string) => `How long and how well have you known ${first}? For example, “2 years, well” or “3 weeks, met once”.`,
   inviteVouchReadback: (first: string, relationship: string, durationMonths: number, depth: "met_once" | "somewhat" | "well") => {
     const duration = durationMonths === 0 ? "less than a month" : durationMonths === 1 ? "1 month" : `${durationMonths} months`;
@@ -203,9 +203,9 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   inviteVouchConfirm: "Reply CONFIRM INVITE to request the link, or CANCEL INVITE to stop.",
   inviteCancelled: "I cleared your invitation request.",
   inviteNothingPending: "There's no pending invitation request to clear.",
-  inviteInReview: (reference?: string) => reference ? `Your invite is waiting for review. To check it, reply CHECK INVITE ${reference}.` : "Your invite is waiting for review.",
+  inviteInReview: (reference?: string) => reference?.trim() ? `Your invite is waiting for review. To check it, reply CHECK INVITE ${reference.trim()}.` : "Your invite is waiting for review.",
   inviteUnavailable: "I couldn't make an invite link right now.",
-  inviteeJoined: (friend: string) => `${friend} just joined. Thanks for bringing them in.`,
+  inviteeJoined: (friend: string) => `${friend.trim() || "Your friend"} just joined. Thanks for bringing them in.`,
   secondEncounter: (others: string) => `You and ${others} both said you'd meet again. Want me to find a time?`,
   // Safety and boundaries.
   noContactDetails: "I can't share other members' contact details or private info. If you both want to after meeting, I can swap numbers.",
