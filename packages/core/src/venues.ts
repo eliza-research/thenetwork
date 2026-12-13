@@ -439,7 +439,8 @@ export function isVenueOpenAt(
     }
   }
   const remainingMinutes = bestRemaining < 0 ? 0 : bestRemaining;
-  return { open: bestRemaining >= bufferMin, remainingMinutes };
+  const buffer = Number.isFinite(bufferMin) ? Math.max(0, bufferMin) : 0;
+  return { open: bestRemaining >= 0 && bestRemaining >= buffer, remainingMinutes };
 }
 
 /** Compute a 0..100 Bayesian Beta mean taste score for the venue across member archetypes. */
