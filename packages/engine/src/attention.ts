@@ -196,22 +196,26 @@ export function interpolate(knots: [number, number][], x: number): number {
 }
 
 /** w_kind; profiling questions and re-confirmations are worth their expected value of information, capped. */
+const finite01 = (x: number): number => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
+
 export function kindWeight(item: Pick<AttentionItem, "kind" | "evi">, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const w = cfg.kindWeight[item.kind];
-  return item.kind === "profiling_question" || item.kind === "reconfirm" ? Math.min(w, item.evi ?? w) : w;
+  return item.kind === "profiling_question" || item.kind === "reconfirm"
+    ? Math.min(w, item.evi !== undefined && Number.isFinite(item.evi) ? item.evi : w) : w;
 }
 
 /** V_i = Ê x P̂acc^0.5 x w_kind x w_m(category) x u(t). `nextSlot`: items expiring before it get the urgency boost. */
 export function itemValue(item: AttentionItem, prefs: Pick<CadencePrefs, "categoryWeight">, cfg: AttentionConfig = DEFAULT_ATTENTION, nextSlot?: number): number {
-  const acc = Math.pow(Math.max(0, Math.min(1, item.accept)), cfg.acceptanceExponent);
-  const wm = prefs.categoryWeight[item.category] ?? 1;
+  const acc = Math.pow(finite01(item.accept), cfg.acceptanceExponent);
+  const rawWm = prefs.categoryWeight[item.category] ?? 1;
+  const wm = Number.isFinite(rawWm) ? Math.max(0, rawWm) : 0;
   const u = nextSlot !== undefined && item.urgency.expiresAt < nextSlot ? cfg.urgencyBoost : 1;
-  return Math.max(0, item.enjoy) * acc * kindWeight(item, cfg) * wm * u;
+  return finite01(item.enjoy) * acc * kindWeight(item, cfg) * wm * u;
 }
 
 /** A(M) = 1 + Σ e_i (1 - Ê_i): the buzz in the pocket plus effort weighted by the chance it is wasted. */
 export function attentionCost(items: readonly Pick<AttentionItem, "effort" | "enjoy">[], cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  return 1 + items.reduce((s, i) => s + cfg.effortCost[i.effort] * (1 - Math.max(0, Math.min(1, i.enjoy))), 0);
+  return 1 + items.reduce((s, i) => s + cfg.effortCost[i.effort] * (1 - finite01(i.enjoy)), 0);
 }
 
 /** λ_m = λ_state x (1 + used/cap)^2 x r_m. Infinity when the cap is 0 or the state is paused. */
@@ -439,6 +443,7 @@ const MINOR_SAFE = (it: AttentionItem, cfg: AttentionConfig) => cfg.minors.allow
 /** Why an item may not go to this member at all right now (null = eligible). */
 export function itemGate(m: MemberAttention, it: AttentionItem, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION, pack: AppPack = networkPack): string | null {
   if (it.memberId !== m.memberId) return "wrong_member";
+  if (!Number.isFinite(it.enjoy) || !Number.isFinite(it.urgency.expiresAt)) return "invalid_item";
   if (it.urgency.expiresAt <= now) return "expired";
   if (it.reviewState === "rejected") return "review_rejected";
   if (it.involvesMember && it.reviewState !== "approved") return "awaiting_review";
@@ -447,7 +452,7 @@ export function itemGate(m: MemberAttention, it: AttentionItem, now: number, cfg
   const laneGate = pack.attention.itemGate?.(m, it);
   if (laneGate) return laneGate;
   if (m.categoriesOptIn && !m.categoriesOptIn.includes(it.category) && it.involvesMember) return "category_opt_out";
-  if ((m.prefs.categoryWeight[it.category] ?? 1) <= 0) return "category_off";
+  if (!((m.prefs.categoryWeight[it.category] ?? 1) > 0)) return "category_off";
   if (m.state === "receiving" && it.effort === "contribute") return "receiving_no_contribute";
   if (m.state === "quiet" && it.enjoy < cfg.quietMinEnjoy) return "below_quiet_bar";
   if (m.prefs.mode === "only_when_great" && it.enjoy < cfg.onlyWhenGreatMinEnjoy) return "below_great_bar";
@@ -507,7 +512,7 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   }
   eligible.sort((a, b) => (b.v - a.v) || (a.it.urgency.expiresAt - b.it.urgency.expiresAt) || (a.it.id < b.it.id ? -1 : 1));
   const maxItems = maxItemsFor(m, cfg);
-  const marginal = (x: { it: AttentionItem; v: number }) => x.v - price * cfg.effortCost[x.it.effort] * (1 - x.it.enjoy);
+  const marginal = (x: { it: AttentionItem; v: number }) => x.v - price * cfg.effortCost[x.it.effort] * (1 - finite01(x.it.enjoy));
 
   const pack = (pool: { it: AttentionItem; v: number }[], limit: number) => {
     const out: { it: AttentionItem; v: number }[] = [];
