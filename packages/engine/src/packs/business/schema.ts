@@ -122,24 +122,27 @@ export const BT = {
 
 export type BusinessTagKey = keyof typeof T;
 
+/** Prefix match is canonical (trimmed, case-insensitive); the value keeps its case (tz/company ids). */
+function stripPrefix(tag: string, prefix: string): string | undefined {
+  const t = tag.trim();
+  return t.slice(0, prefix.length).toLowerCase() === prefix ? t.slice(prefix.length) : undefined;
+}
+
 export function stripBusinessTag(tag: string, key: BusinessTagKey): string | undefined {
-  const b = BT[key];
-  if (tag.startsWith(b)) return tag.slice(b.length);
-  const p = T[key];
-  if (tag.startsWith(p)) return tag.slice(p.length);
-  return undefined;
+  return stripPrefix(tag, BT[key]) ?? stripPrefix(tag, T[key]);
 }
 
 export function hasBusinessTagPrefix(tag: string, key: BusinessTagKey): boolean {
-  return tag.startsWith(BT[key]) || tag.startsWith(T[key]);
+  return stripBusinessTag(tag, key) !== undefined;
 }
 
 export function isBusinessTagExact(tag: string, key: BusinessTagKey): boolean {
-  return tag === BT[key] || tag === T[key];
+  const t = tag.trim().toLowerCase();
+  return t === BT[key] || t === T[key];
 }
 
 export function isBusinessProxyTag(tag: string): boolean {
-  return tag.startsWith(BT.proxy) || tag.startsWith(T.proxy);
+  return hasBusinessTagPrefix(tag, "proxy");
 }
 
 const BUSINESS_FIREWALL_BLOCKED_PREFIXES = [
