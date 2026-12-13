@@ -494,7 +494,7 @@ export class SuppressionSync {
       isMinor: existing?.isMinor === true || record.isMinor,
     };
     byScope.set(input.scope, merged);
-    return merged;
+    return { ...merged };
   }
 
   check(input: {
@@ -520,7 +520,7 @@ export class SuppressionSync {
           input.scope === undefined ||
           record.scope === input.scope
         ) {
-          return { suppressed: true, failClosed: false, record };
+          return { suppressed: true, failClosed: false, record: { ...record } };
         }
       }
     }
@@ -531,7 +531,7 @@ export class SuppressionSync {
     const out: SuppressionRecord[] = [];
     for (const byScope of this.records.values()) {
       for (const r of byScope.values()) {
-        if (r.recordedAtMs >= sinceMs) out.push(r);
+        if (r.recordedAtMs >= sinceMs) out.push({ ...r });
       }
     }
     return out.sort(
