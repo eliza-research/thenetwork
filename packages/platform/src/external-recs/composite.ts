@@ -457,7 +457,7 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
-      const gcraSpecs = buildHierarchySpecs({
+      const breakerPeek = this.breakers.get(provider.id)!.peekDispatch(); if (!breakerPeek.allowed) { blockedReason ??= breakerPeek.reason ?? "circuit_open"; continue; } const gcraSpecs = buildHierarchySpecs({
         platform: {
           key: `ext:${provider.id}`,
           limit: provider.pacing.providerLimitPerHour,
