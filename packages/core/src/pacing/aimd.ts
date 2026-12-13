@@ -58,7 +58,7 @@ export function parseRetryAfterHeader(
   if (!value || !Number.isFinite(nowMs)) return undefined;
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+  if (/^\d+$/.test(trimmed)) {
     const seconds = Number(trimmed);
     const delayMs = seconds * 1000;
     return Number.isFinite(delayMs) && delayMs >= 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.ceil(delayMs)) : undefined;
@@ -67,12 +67,14 @@ export function parseRetryAfterHeader(
   const asctime = dated ? null : ASCTIME_DATE_RE.exec(trimmed);
   if (!dated && !asctime) return undefined;
   const [, day, month, hour, minute, second] = dated ?? ["", asctime![2], asctime![1], asctime![3], asctime![4], asctime![5]];
+  const weekdayName = trimmed.split(/[ ,]/)[0]!;
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].findIndex(d => weekdayName.startsWith(d));
   const parsedMs = Date.parse(asctime ? `${trimmed} GMT` : trimmed);
   if (!Number.isFinite(parsedMs)) return undefined;
   const parsed = new Date(parsedMs);
   const rolledOver = parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
     || parsed.getUTCHours() !== Number(hour) || parsed.getUTCMinutes() !== Number(minute)
-    || parsed.getUTCSeconds() !== Number(second);
+    || parsed.getUTCSeconds() !== Number(second) || parsed.getUTCDay() !== weekday;
   if (rolledOver) return undefined;
   return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, parsedMs - nowMs));
 }
