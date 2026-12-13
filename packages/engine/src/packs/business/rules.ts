@@ -341,6 +341,8 @@ export const peonGeo: GeoModel = {
     return locationOk(s.cand, s.job) ? null : "location_incompatible";
   },
 };
+Object.freeze(peonGeo);
+
 export const BUSINESS_MEMBER_RULES = PEON_MEMBER_RULES;
 export const BUSINESS_PAIR_RULES = PEON_PAIR_RULES;
 export const BUSINESS_CANDIDATE_PRE_RULES = PEON_CANDIDATE_PRE_RULES;
