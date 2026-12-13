@@ -15,13 +15,21 @@ export interface CapitalStore {
   appendRead(r: StaffRead): void;
 }
 
+const plainPayload = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
+
 /** In-memory store (tests, simulations). */
 export class MemoryCapitalStore implements CapitalStore {
   private readonly events: CapitalEvent[] = [];
   private readonly reads: StaffRead[] = [];
   load() { return { events: this.events.map(e => structuredClone(e)), reads: this.reads.map(r => ({ ...r })) }; }
-  appendEvent(e: CapitalEvent) { this.events.push(structuredClone(e)); }
-  appendRead(r: StaffRead) { this.reads.push({ ...r }); }
+  appendEvent(e: CapitalEvent) {
+    if (!plainPayload(e)) throw new Error("capital store: event payload must be an object");
+    this.events.push(structuredClone(e));
+  }
+  appendRead(r: StaffRead) {
+    if (!plainPayload(r)) throw new Error("capital store: read payload must be an object");
+    this.reads.push({ ...r });
+  }
 }
 
 /**
@@ -58,8 +66,14 @@ export class JsonlCapitalStore implements CapitalStore {
     return { events, reads };
   }
 
-  appendEvent(e: CapitalEvent) { this.append({ event: e }); }
-  appendRead(r: StaffRead) { this.append({ read: r }); }
+  appendEvent(e: CapitalEvent) {
+    if (!plainPayload(e)) throw new Error("capital store: event payload must be an object");
+    this.append({ event: e });
+  }
+  appendRead(r: StaffRead) {
+    if (!plainPayload(r)) throw new Error("capital store: read payload must be an object");
+    this.append({ read: r });
+  }
 
   private append(rec: object) {
     mkdirSync(dirname(this.path), { recursive: true });
