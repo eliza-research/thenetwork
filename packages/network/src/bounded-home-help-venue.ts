@@ -32,7 +32,7 @@ const ALGORITHM = "aes-256-gcm";
 const TAG_BYTES = 16;
 const NONCE_BYTES = 12;
 const ADDRESS_BYTES = 300;
-const PLAN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const PLAN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function validVersion({ id, revision }: HomeHelpVenueVersion): boolean {
   return typeof id === "string" && PLAN_ID.test(id) && Number.isInteger(revision) && revision > 0 && revision <= 2_147_483_647;

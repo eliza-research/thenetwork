@@ -72,7 +72,7 @@ function exactRoster(input: unknown, owner: string): string[] | undefined {
 
 const rosterKey = (ids: readonly string[]): string => ids.length ? JSON.stringify(ids) : "";
 const date = (time: number) => new Date(time);
-const requestIdValid = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+const requestIdValid = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const planIdentityValid = (key: PlanId) => requestIdValid(key.id);
 
 interface StoredHomeHelp {
