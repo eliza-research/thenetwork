@@ -84,7 +84,19 @@ function safeHexEqual(a: string, b: string): boolean {
 function parseAmzDateMs(amzDate: string): number | undefined {
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(amzDate);
   if (!m) return undefined;
-  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+  // Date.UTC rolls out-of-range fields over (month 13 becomes next January),
+  // so a stamp like 20261340T999999Z would otherwise parse as a real time.
+  const d = new Date(ms);
+  const roundTrips =
+    d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) &&
+    d.getUTCHours() === Number(m[4]) && d.getUTCMinutes() === Number(m[5]) && d.getUTCSeconds() === Number(m[6]);
+  return roundTrips ? ms : undefined;
+}
+
+/** The credential-scope date is the signing date: it must be the x-amz-date day. */
+function scopeDateMatches(amzDate: string, date: string): boolean {
+  return parseAmzDateMs(amzDate) !== undefined && amzDate.slice(0, 8) === date;
 }
 
 const STREAMING_PAYLOAD_MARKERS = new Set([
@@ -217,6 +229,7 @@ function verifyHeaderSigV4(
 
   const amzDate = req.headers.get("x-amz-date");
   if (!amzDate) return { ok: false, reason: "missing_amz_date" };
+  if (!scopeDateMatches(amzDate, date)) return { ok: false, reason: "malformed_auth" };
 
   const payloadHeader = req.headers.get("x-amz-content-sha256") ?? "";
   if (!payloadHeader) return { ok: false, reason: "payload_hash_mismatch" };
@@ -288,6 +301,7 @@ function verifyQuerySigV4(
   if (!cred) return { ok: false, reason: "unknown_access_key" };
   if (!regionMatches(region, expectedRegion)) return { ok: false, reason: "region_mismatch" };
   if (service !== expectedService) return { ok: false, reason: "service_mismatch" };
+  if (!scopeDateMatches(amzDate, date)) return { ok: false, reason: "malformed_auth" };
 
   if (expiresRaw !== null && nowMs !== undefined) {
     const expiresSec = Number(expiresRaw);
