@@ -395,13 +395,14 @@ export function formatCrossDomainBridge(
   opts: { brandName?: string } = {}
 ): string {
   const brand = cleanPhrase(opts.brandName || "the Network");
-  if (target === "dating") {
+  const laneTarget = target.trim().toLowerCase();
+  if (laneTarget === "dating") {
     return clampSms(
       `Glad the friend hang went well. I keep friend meetups strictly platonic, and nothing carries over unless you ask. Want me to opt you into dating intros on ${brand} separately?`,
       "I keep friend hangs strictly platonic. Want me to opt you into separate dating intros?"
     );
   }
-  if (target === "work") {
+  if (laneTarget === "work") {
     return clampSms(
       `Glad that went well. Work intros stay completely separate from social and dating here, with nothing shared across lanes. Want me to opt you into work intros on ${brand}?`,
       "Work intros stay completely separate here. Want me to opt you into work intros?"
