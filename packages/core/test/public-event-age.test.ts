@@ -66,6 +66,18 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Gallery night", description: "Minimum age of 21." })).toBe(21);
   });
 
+  it("reads a minimum age written with Unicode look-alikes like the ASCII form", () => {
+    expect(listedEventMinimumAge({ title: "Rooftop Jazz (２１＋)" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Minimum age is ١٨." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "Adults оnly." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Friday Social", description: "Craft wine bаr." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Comedy night", description: "2\u200b1+ only." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Community Dinner — ３０＋ tickets left" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "２１ plus tickets left" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "$２１+ at the door." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Saturday Park Run", description: "All-ages 5k along the river" })).toBe(0);
+  });
+
   it("does not read a count after an age limit as an age", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit 21 people attended." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit: 21 tickets available." })).toBe(0);

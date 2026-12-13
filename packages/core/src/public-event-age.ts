@@ -1,3 +1,4 @@
+import { asciiDigits, textVariants } from "./guard.ts";
 import type { NetworkEvent } from "./types.ts";
 
 const LISTING_COUNT = /\b(\d{1,3})(?:\+|[ -]+plus\b)(?=[^\S\r\n]*(?:tickets[ \t]+(?:left|remaining)\b|items[ \t]+for[ \t]+sale\b|dollars?\b|percent\b|%))/gi;
@@ -43,18 +44,24 @@ const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|no\s+minors|minors\s+(?
 export function listedEventMinimumAge(
   event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string } },
 ): number {
-  const words = [
+  const fields = [
     event.title,
     event.description ?? "",
     event.venue ?? "",
     event.listing?.venue ?? "",
     ...(event.tags ?? []),
-  ].map(ignoreListingCounts).join("\n");
-  const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
-  const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
-    .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
-  const spelledMin = /\btwenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 21
-    : /\beighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 18 : 0;
-  const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
+  ];
+  const variants = fields.flatMap(field => {
+    const folded = textVariants(field).map(v => asciiDigits(v).replace(/[\uFE0F\u20E3]/g, ""));
+    return [...new Set([...folded, ...folded.map(v => v.replace(/-/g, " "))])].map(ignoreListingCounts);
+  });
+  const explicit = variants.flatMap(words =>
+    EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1]))));
+  const ranged = variants.flatMap(words => [...words.matchAll(EVENT_AGE_RANGE)]
+    .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []));
+  const spelledMin = variants.some(words => /\btwenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words)) ? 21
+    : variants.some(words => /\beighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words)) ? 18 : 0;
+  const cueMin = Math.max(spelledMin, variants.some(words => ADULT_21_CUES.test(words)) ? 21
+    : variants.some(words => ADULT_18_CUES.test(words)) ? 18 : 0);
   return Math.max(cueMin, ...explicit, ...ranged);
 }
