@@ -389,6 +389,7 @@ describe("Crowdsourcing applicant screening, task assignment, and proof worker-s
 
     const fencedMinorHash = mustHash("email", "bridge.minor@example.test", env);
     const fencedBannedHash = mustHash("email", "bridge.banned@example.test", env);
+    const fencedNonBanHash = mustHash("email", "bridge.member@example.test", env);
     const baseBridge = new MockNetworkCoreBridge({ clock, env });
     const bridge: NetworkCoreBridge = {
       checkContactFence: (query) => {
@@ -411,6 +412,18 @@ describe("Crowdsourcing applicant screening, task assignment, and proof worker-s
             banned: true,
             recycledHold: false,
             reason: "platform_banned_member",
+            source: "platform_pg",
+          });
+        }
+        if (query.contactHash === fencedNonBanHash || query.email === "bridge.member@example.test") {
+          return Promise.resolve({
+            allowed: false,
+            globallyStopped: false,
+            knownMinor: false,
+            banned: false,
+            recycledHold: false,
+            alreadyMember: true,
+            reason: "contact_fence_blocked",
             source: "platform_pg",
           });
         }
@@ -649,6 +662,173 @@ describe("Crowdsourcing applicant screening, task assignment, and proof worker-s
       approved: true,
       payoutAuthorized: true,
       task: { id: stoppedAdultTask.id, status: "paid" },
+    });
+
+    // 5. Adult workers with non-ban suppressions ("opted_out", "social_polite_refusal", "hard_bounce_webhook")
+    //    or non-ban bridge blocks ("contact_fence_blocked") stay contact-blocked on screening but remain payable on proof.
+    for (const [idx, reason] of [
+      "opted_out",
+      "social_polite_refusal",
+      "hard_bounce_webhook",
+    ].entries()) {
+      const email = `nonban.${idx}@example.test`;
+      const worker = await store.upsertHuman({
+        handleOrEmailHmac: mustHash("email", email, env),
+        displayLabel: `Non-Ban Suppressed Worker ${idx}`,
+        contactEmail: email,
+        channel: "email",
+        role: "street_worker",
+        city: "nyc",
+        lowestAge: 27,
+      });
+      await store.recordContactSuppression({
+        contactHash: mustHash("email", email, env),
+        reason,
+        sourceChannel: "email",
+        isMinor: false,
+      });
+      const screenRes = await fetch(`${srv.url}/api/humans/${worker.id}/screen`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          replyText: QUALIFIED_NYC_REPLY,
+          statedAge: 27,
+        }),
+      });
+      expect(screenRes.status).toBe(400);
+      expect(await screenRes.json()).toMatchObject({
+        screen: { passed: false, optedOut: true, decision: "rejected_opt_out" },
+      });
+
+      const task = await store.createTask({
+        campaignId: campaign.id,
+        tier: 4,
+        taskKind: "street_fliering",
+        city: "nyc",
+        title: `Completed Shift (${reason})`,
+        briefText: "Street shift",
+        vendorChannel: "internal",
+        assigneeHumanId: worker.id,
+        assigneeAgeYears: 27,
+        amountCents: 2_500,
+        payoutRail: "fiat_stripe",
+        status: "hired",
+      });
+      const proofRes = await fetch(`${srv.url}/api/proofs`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          taskId: task.id,
+          proofKind: "street_shift",
+          evidenceUrl: `https://example.com/proof-nonban-${idx}`,
+          checkinMediaHashes: [`sha256:nb-${idx}-1`, `sha256:nb-${idx}-2`],
+          ftcDisclosed: true,
+          geoTimeValid: true,
+          shiftDone: true,
+          phoneLineType: "mobile",
+        }),
+      });
+      expect(proofRes.status).toBe(201);
+      expect(await proofRes.json()).toMatchObject({
+        approved: true,
+        payoutAuthorized: true,
+        task: { id: task.id, status: "paid" },
+      });
+    }
+
+    const fencedMemberWorker = await store.upsertHuman({
+      handleOrEmailHmac: fencedNonBanHash,
+      displayLabel: "Bridge Non-Ban Fenced Worker",
+      contactEmail: "bridge.member@example.test",
+      channel: "email",
+      role: "street_worker",
+      city: "nyc",
+      lowestAge: 29,
+    });
+    const fencedMemberTask = await store.createTask({
+      campaignId: campaign.id,
+      tier: 4,
+      taskKind: "street_fliering",
+      city: "nyc",
+      title: "Completed Shift (Bridge Non-Ban Fence)",
+      briefText: "Street shift",
+      vendorChannel: "internal",
+      assigneeHumanId: fencedMemberWorker.id,
+      assigneeAgeYears: 29,
+      amountCents: 2_500,
+      payoutRail: "fiat_stripe",
+      status: "hired",
+    });
+    const fencedMemberProofRes = await fetch(`${srv.url}/api/proofs`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        taskId: fencedMemberTask.id,
+        proofKind: "street_shift",
+        evidenceUrl: "https://example.com/proof-fenced-member",
+        checkinMediaHashes: ["sha256:fm-1", "sha256:fm-2"],
+        ftcDisclosed: true,
+        geoTimeValid: true,
+        shiftDone: true,
+        phoneLineType: "mobile",
+      }),
+    });
+    expect(fencedMemberProofRes.status).toBe(201);
+    expect(await fencedMemberProofRes.json()).toMatchObject({
+      approved: true,
+      payoutAuthorized: true,
+      task: { id: fencedMemberTask.id, status: "paid" },
+    });
+
+    // 6. Cross-surface explicit ban suppression ("fraudulent_proof_history") still denies payout with worker_banned.
+    const explicitBanSuppressionWorker = await store.upsertHuman({
+      handleOrEmailHmac: mustHash("handle", "fraud-suppressed-handle", env),
+      displayLabel: "Cross-Surface Fraud Worker",
+      contactEmail: "fraud.suppressed@example.test",
+      channel: "email",
+      role: "street_worker",
+      city: "nyc",
+      lowestAge: 26,
+    });
+    await store.recordContactSuppression({
+      contactHash: mustHash("email", "fraud.suppressed@example.test", env),
+      reason: "fraudulent_proof_history",
+      sourceChannel: "operator_api",
+      isMinor: false,
+    });
+    const explicitBanTask = await store.createTask({
+      campaignId: campaign.id,
+      tier: 4,
+      taskKind: "street_fliering",
+      city: "nyc",
+      title: "Explicit Ban Suppression Shift",
+      briefText: "Street shift",
+      vendorChannel: "internal",
+      assigneeHumanId: explicitBanSuppressionWorker.id,
+      assigneeAgeYears: 26,
+      amountCents: 2_500,
+      payoutRail: "fiat_stripe",
+      status: "hired",
+    });
+    const explicitBanProofRes = await fetch(`${srv.url}/api/proofs`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        taskId: explicitBanTask.id,
+        proofKind: "street_shift",
+        evidenceUrl: "https://example.com/proof-fraud-suppressed",
+        checkinMediaHashes: ["sha256:fs-1", "sha256:fs-2"],
+        ftcDisclosed: true,
+        geoTimeValid: true,
+        shiftDone: true,
+        phoneLineType: "mobile",
+      }),
+    });
+    expect(explicitBanProofRes.status).toBe(400);
+    expect(await explicitBanProofRes.json()).toMatchObject({
+      approved: false,
+      payoutAuthorized: false,
+      rejectionReason: "worker_banned",
     });
   });
 });

@@ -107,8 +107,13 @@ const ASSIGNABLE_PRE_HIRE_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
   "contract_sent",
 ]);
 
-function isStopSuppressionReason(reason: string | undefined): boolean {
-  return Boolean(reason && /(?:stop|opt[._-]?out|unsubscrib)/i.test(reason));
+function isExplicitBanSuppressionReason(reason: string | undefined): boolean {
+  return Boolean(
+    reason &&
+      /(?:^|[^a-z0-9])(?:ban(?:ned)?|fraud(?:ulent)?|sybil|hostile|abus(?:e|ive)|harass(?:ment)?|scam)(?:$|[^a-z0-9])/i.test(
+        reason,
+      ),
+  );
 }
 
 export type HiringRole =
@@ -878,6 +883,19 @@ export class CrowdsourcingEngine {
     }
 
     if (safety && (safety.bridgeBlockedNonMinor || safety.isBanned || safety.isStopped)) {
+      if (safety.isBanned) {
+        return {
+          passed: false,
+          optedOut: false,
+          score: 0,
+          decision: "rejected_opt_out",
+          reasons: [
+            persistedHuman?.banned
+              ? "human_banned"
+              : (safety.nonMinorSuppression?.reason ?? safety.fenceReason ?? "human_banned"),
+          ],
+        };
+      }
       if (safety.bridgeBlockedNonMinor && persistedHuman) {
         const fenceReason = safety.fenceReason ?? "platform_fence_blocked";
         await this.store.markHumanStopped(persistedHuman.id, fenceReason);
@@ -887,15 +905,6 @@ export class CrowdsourcingEngine {
           score: 0,
           decision: "rejected_opt_out",
           reasons: [fenceReason],
-        };
-      }
-      if (safety.isBanned) {
-        return {
-          passed: false,
-          optedOut: false,
-          score: 0,
-          decision: "rejected_opt_out",
-          reasons: [persistedHuman?.banned ? "human_banned" : (safety.nonMinorSuppression?.reason ?? "human_banned")],
         };
       }
       return {
@@ -1070,18 +1079,22 @@ export class CrowdsourcingEngine {
       bridgeMinor;
     const nonMinorSuppression = suppressions.find((s) => !s.isMinor) ?? null;
     const bridgeBlockedNonMinor = Boolean(fence && !fence.allowed && !fence.knownMinor);
-    const bridgeStopped = Boolean(fence && !fence.allowed && fence.globallyStopped);
     const bridgeBanned = Boolean(
       fence &&
         !fence.allowed &&
-        (fence.banned || fence.recycledHold || (!fence.globallyStopped && !fence.knownMinor)),
+        (fence.banned || fence.recycledHold || isExplicitBanSuppressionReason(fence.reason)),
     );
-    const hasStopSuppression =
-      suppressions.some((s) => !s.isMinor && isStopSuppressionReason(s.reason)) ||
-      (isRuntimeSuppressed && isStopSuppressionReason(runtimeReason));
+    const bridgeStopped = Boolean(bridgeBlockedNonMinor && !bridgeBanned);
     const hasBanSuppression =
-      suppressions.some((s) => !s.isMinor && !isStopSuppressionReason(s.reason)) ||
-      (isRuntimeSuppressed && !runtimeSuppressed?.record?.isMinor && !isStopSuppressionReason(runtimeReason));
+      suppressions.some((s) => !s.isMinor && isExplicitBanSuppressionReason(s.reason)) ||
+      (isRuntimeSuppressed &&
+        !runtimeSuppressed?.record?.isMinor &&
+        isExplicitBanSuppressionReason(runtimeReason));
+    const hasStopSuppression =
+      suppressions.some((s) => !s.isMinor && !isExplicitBanSuppressionReason(s.reason)) ||
+      (isRuntimeSuppressed &&
+        !runtimeSuppressed?.record?.isMinor &&
+        !isExplicitBanSuppressionReason(runtimeReason));
     const isStopped = human.stopped || phoneStopped || bridgeStopped || hasStopSuppression;
     const isBanned = human.banned || bridgeBanned || hasBanSuppression;
     return {
