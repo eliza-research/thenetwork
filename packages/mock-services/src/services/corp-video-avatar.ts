@@ -118,11 +118,8 @@ export async function handleCorpVideoAvatarRequest(
     const purpose = parsePurpose(strField(body, "purpose", "sales"));
     const offeringMode = parseOfferingMode(strField(body, "offeringMode") || strField(body, "regDMode", "none"));
     const disclosed = body.disclosed === true;
-    const disclosureText = strField(
-      body,
-      "disclosureText",
-      "You are speaking with an autonomous AI representative of The Network.",
-    );
+    const disclosureText = strField(body, "disclosureText").trim()
+      || "You are speaking with an autonomous AI representative of The Network.";
     const recordingRequested = body.recordingRequested === true || body.record === true;
     const recordingConsent = body.recordingConsent === true;
     const priorSubstantiveRelationship = body.priorSubstantiveRelationship === true;
@@ -236,7 +233,7 @@ export async function handleCorpVideoAvatarRequest(
       id,
       provider,
       purpose,
-      counterpartyName: strField(body, "counterpartyName", "Prospect"),
+      counterpartyName: strField(body, "counterpartyName").trim() || "Prospect",
       offeringMode,
       priorSubstantiveRelationship,
       disclosed: true,
