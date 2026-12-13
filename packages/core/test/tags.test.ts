@@ -458,6 +458,22 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     // A negated dealbreaker stays soft however the negation is spelled.
     expect(byId("monogamy is n\u043et a dealbreaker").get("dating_preference:monogamous")?.filterMode).toBe("soft");
     expect(byId("monogamy is not a dealbreaker").get("dating_preference:monogamous")?.filterMode).toBe("soft");
+    // The spaced-letter collapse must not swallow the standalone "a"/"i" after the
+    // cue: "n o t a dealbreaker" is "not a dealbreaker", not "nota dealbreaker".
+    for (const text of [
+      "monogamy is n o t a dealbreaker",
+      "monogamy is n e v e r a dealbreaker",
+      "monogamy is n o a dealbreaker",
+    ]) {
+      expect(byId(text).get("dating_preference:monogamous")?.filterMode).toBe("soft");
+    }
+    expect(byId("n e v e r i drink wine").get("interest:wine")?.polarity).toBe("avoids");
+    expect(byId("n e v e r i drink wine").get("interest:wine")?.filterMode).toBe("hard");
+    // Genuine hard mentions beside the bounded run stay hard.
+    expect(byId("monogamy is a dealbreaker").get("dating_preference:monogamous")?.filterMode).toBe("hard");
+    expect(byId("monogamy i s a dealbreaker").get("dating_preference:monogamous")?.filterMode).toBe("hard");
+    expect(byId("monogamy dealbreaker not a dealbreaker").get("dating_preference:monogamous")?.filterMode).toBe("hard");
+    expect(byId("strictly monogamy is n o t a dealbreaker").get("dating_preference:monogamous")?.filterMode).toBe("hard");
 
     // Benign controls stay soft/has and do not leak across a comma.
     expect(byId("love wine").get("interest:wine")?.polarity).toBe("has");

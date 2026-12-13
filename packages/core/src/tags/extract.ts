@@ -86,7 +86,14 @@ function cueVariants(text: string): string[] {
   for (const v of textVariants(text)) {
     out.add(v);
     // Only runs of standalone single-letter tokens: "n o" collapses, "isn't a" does not.
-    out.add(v.replace(/(^|\s)((?:[a-z] ){1,}[a-z])(?=\s|$|[,.:;!?])/g, (_m, pre: string, run: string) => pre + run.replace(/ /g, "")));
+    // A trailing standalone "a"/"i" is a whole word, not part of the spaced cue:
+    // "n o t a dealbreaker" collapses to "not a dealbreaker", never "nota dealbreaker".
+    out.add(v.replace(/(^|\s)((?:[a-z] ){1,}[a-z])(?=\s|$|[,.:;!?])/g, (_m, pre: string, run: string) => {
+      const letters = run.split(" ");
+      const last = letters[letters.length - 1]!;
+      if (letters.length >= 3 && (last === "a" || last === "i")) return pre + letters.slice(0, -1).join("") + " " + last;
+      return pre + letters.join("");
+    }));
   }
   return [...out];
 }
@@ -113,7 +120,16 @@ function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText
 
 function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clauseText: string, afterTag: string): TagFilterMode {
   if (target.defaultFilter) return target.defaultFilter;
-  if (cueVariants(clauseText).some(v => HARD_FILTER_RE.test(v.replace(NEGATED_DEALBREAKER_RE, ""))) || matchesCue(DEALBREAKER_AFTER_TAG_RE, afterTag)) return "hard";
+  const variants = cueVariants(clauseText);
+  // A negated dealbreaker seen in one folded variant ("not a dealbreaker" from
+  // "n o t a dealbreaker") is the same mention the unfolded variants still show
+  // bare, so it must not re-trigger hard there. Only when every dealbreaker
+  // mention is negated: a genuine mention beside a negated one stays hard.
+  const countIn = (re: RegExp, v: string) => v.match(new RegExp(re.source, "gi"))?.length ?? 0;
+  const negatedDealbreakers = Math.max(0, ...variants.map(v => countIn(NEGATED_DEALBREAKER_RE, v)));
+  const dealbreakers = Math.max(0, ...variants.map(v => countIn(/deal[ -]?breaker/, v)));
+  const stripDealbreakers = negatedDealbreakers > 0 && negatedDealbreakers >= dealbreakers;
+  if (variants.some(v => HARD_FILTER_RE.test(v.replace(NEGATED_DEALBREAKER_RE, "").replace(stripDealbreakers ? /deal[ -]?breaker/gi : /$^/, ""))) || matchesCue(DEALBREAKER_AFTER_TAG_RE, afterTag)) return "hard";
   if (polarity === "avoids") return "hard";
   return "soft";
 }
