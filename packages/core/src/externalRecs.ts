@@ -513,7 +513,7 @@ export function screenExternalRecommendation(
   const now = clock.now();
   const title = raw.title.trim();
   const summary = raw.summary.trim();
-  if (!raw.id.trim() || !title) {
+  if (!raw.id.trim() || !title || !summary) {
     return { ok: false, stage: 1, reason: "empty_candidate" };
   }
   if (opts.quarantinedIds?.has(raw.id)) {
