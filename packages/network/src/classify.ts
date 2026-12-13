@@ -159,7 +159,7 @@ const COFOUNDER_ASK = new RegExp(`^(?:(?:can|could|would)\\s+you\\s+)?(?:please\
 const COFOUNDER_CONDITIONAL = /\b(?:if|unless|whether)\b/;
 
 const RX = {
-  link: /(https?:\/\/|www\.|bit\.ly|\b[a-z0-9-]+\.(co|com|io|ly|biz|net)\b)/i,
+  link: /(https?:\/\/|www\.|bit\.ly|linktr\.ee|discord\.gg|t\.me|beacons\.ai|forms\.gle|\b[a-z0-9-]+\.(co|com|io|ly|biz|net)\b)/i,
   // Promotion is an offer or a push to the speaker's own thing, never "I work at my startup".
   sales: /\b(\d+% off|promo code|discount code|use (my )?code|free (consult(ation)?|trial|session|webinar)|coaching business|mastermind|only \$\d+|sign ?up (now|today)|join (now|today) for (half|\d+%) off|book a call|dm me (for|to)|limited (spots|time offer)|special offer|insurance plan|(check out|join|buy|subscribe to|follow|promote|share|send people to|pass along) my (business|company|agency|brand|course|newsletter|channel|page|link|program|product|app|community|startup)|my (course|newsletter|mastermind|coaching program|agency) (is|has) (free|only|half|on sale|\d+%|launching|open for)\b)/i,
   blast: /\b(blast|send (this|my link) to (all|everyone|your matches)|all members|everyone in (the network|sf|nyc|new york)|share my link)\b/i,
