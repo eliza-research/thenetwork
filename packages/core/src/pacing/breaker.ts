@@ -235,17 +235,19 @@ export class MultiSignalCircuitBreaker {
     return { allowed: true, state: "half_open", throttled: true, waitMs: 0, probeGrant: this.halfOpenProbeGrant };
   }
 
+  releaseProbe(grant: number): void {
+    if (this.state !== "half_open" || this.halfOpenProbeGrant !== grant) return;
+    this.halfOpenProbeInFlight = false;
+    this.halfOpenProbeGrantedAtMs = null;
+    this.halfOpenProbeGrant = null;
+  }
+
   recordDelivery(outcome: BreakerDeliveryOutcome): BreakerSnapshot {
-    // Only the outcome carrying the in-flight probe grant settles the probe. A
-    // grant-less outcome (e.g. a call dispatched while closed that completes during
-    // half_open) still counts toward the window/safety latches below, but must not
-    // clear the probe lease or count as the probe's success/failure.
-    const settlesProbe =
-      this.state !== "half_open" ||
-      (outcome.probeGrant !== undefined &&
-        this.halfOpenProbeInFlight &&
-        outcome.probeGrant === this.halfOpenProbeGrant);
-    if (this.state === "half_open" && outcome.probeGrant !== undefined && !settlesProbe) {
+    if (
+      this.state === "half_open" &&
+      outcome.probeGrant !== undefined &&
+      (!this.halfOpenProbeInFlight || outcome.probeGrant !== this.halfOpenProbeGrant)
+    ) {
       return this.snapshot();
     }
 
@@ -317,10 +319,8 @@ export class MultiSignalCircuitBreaker {
     }
 
     if (this.state === "half_open") {
-      if (!settlesProbe) return this.snapshot();
-      this.halfOpenProbeInFlight = false;
-      this.halfOpenProbeGrantedAtMs = null;
-      this.halfOpenProbeGrant = null;
+      if (outcome.probeGrant === undefined) return this.snapshot();
+      this.releaseProbe(outcome.probeGrant);
       if (isHttpFailure || outcome.hardBounce || outcome.spamComplaint) {
         this.trip("http_error", "half_open_probe_failed", false);
         return this.snapshot();

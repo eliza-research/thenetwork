@@ -6,6 +6,7 @@ import {
 } from "../../../packages/core/src/pacing/aimd.ts";
 import {
   MultiSignalCircuitBreaker,
+  type BreakerDeliveryOutcome,
   type BreakerSnapshot,
 } from "../../../packages/core/src/pacing/breaker.ts";
 import {
@@ -195,6 +196,13 @@ export function checkLiveSendAllowlist(
     };
   }
   return { allowed: true };
+}
+
+interface HttpOutcome extends BreakerDeliveryOutcome {
+  readonly latencyMs?: number;
+  readonly retryAfterHeader?: string | null;
+  readonly rateLimitRemaining?: number;
+  readonly rateLimitLimit?: number;
 }
 
 export interface ComplianceStatusSnapshot {
@@ -536,19 +544,22 @@ export class MarketingComplianceRuntime {
     ]);
   }
 
+  acquireDispatch(provider: string) {
+    const breaker = this.getBreaker(provider);
+    const check = breaker.canDispatch();
+    return {
+      ...check,
+      recordHttpOutcome: (outcome: Omit<HttpOutcome, "probeGrant">) =>
+        this.recordHttpOutcome(provider, { ...outcome, probeGrant: check.probeGrant }),
+      [Symbol.dispose]: () => {
+        if (check.probeGrant !== undefined) breaker.releaseProbe(check.probeGrant);
+      },
+    };
+  }
+
   recordHttpOutcome(
     provider: string,
-    outcome: {
-      ok: boolean;
-      status?: number;
-      latencyMs?: number;
-      retryAfterHeader?: string | null;
-      rateLimitRemaining?: number;
-      rateLimitLimit?: number;
-      hardBounce?: boolean;
-      spamComplaint?: boolean;
-      stopped?: boolean;
-    },
+    outcome: HttpOutcome,
   ): { aimd: AimdSnapshot; breaker: BreakerSnapshot } {
     const aimd = this.getAimd(provider).record({
       ok: outcome.ok,
@@ -558,13 +569,7 @@ export class MarketingComplianceRuntime {
       rateLimitRemaining: outcome.rateLimitRemaining,
       rateLimitLimit: outcome.rateLimitLimit,
     });
-    const breaker = this.getBreaker(provider).recordDelivery({
-      ok: outcome.ok,
-      status: outcome.status,
-      hardBounce: outcome.hardBounce,
-      spamComplaint: outcome.spamComplaint,
-      stopped: outcome.stopped,
-    });
+    const breaker = this.getBreaker(provider).recordDelivery(outcome);
     return { aimd, breaker };
   }
 
