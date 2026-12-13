@@ -194,7 +194,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   invitesNotOpen: (friend: string) => `Thanks! I can't send invite links yet, so nothing went to ${friend}. They're welcome to sign up for ${b.name} themselves.`,
   inviteSent: (friend: string) => `Done: here's an invite link for ${friend}. I'll welcome them when they join.`,
   forwardInvite: (url: string) => `You can forward this invite link:\n${url}`,
-  inviteVouchQuestion: (first: string) => `How long and how well have you known ${first}? For example, “2 years, well” or “3 weeks, met once”.`,
+  inviteVouchQuestion: (first: string) => `How long and how well have you known ${first.trim() || "them"}? For example, “2 years, well” or “3 weeks, met once”.`,
   inviteVouchReadback: (first: string, relationship: string, durationMonths: number, depth: "met_once" | "somewhat" | "well") => {
     const duration = durationMonths === 0 ? "less than a month" : durationMonths === 1 ? "1 month" : `${durationMonths} months`;
     const level = { met_once: "met once", somewhat: "know somewhat", well: "know well" }[depth];
@@ -227,7 +227,10 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   /** The answer to "Who do you mean?" still named nobody they met: nothing was applied. */
   whoUnresolved: "I couldn't tell who you mean, so nothing has changed yet. Reply block or report with their first name anytime.",
   safetyNoAction: "Okay.",
-  checkInSafetyAsk: (first: string) => `I'm sorry it went that way. Do you want me to report ${first} to the safety team, block ${first}, or neither? Reply REPORT, BLOCK or NO. A report also blocks them.`,
+  checkInSafetyAsk: (first: string) => {
+    const name = first.trim() || "them";
+    return `I'm sorry it went that way. Do you want me to report ${name} to the safety team, block ${name}, or neither? Reply REPORT, BLOCK or NO. A report also blocks them.`;
+  },
   hold: "Your account is paused while our team takes a look. You'll hear from a person soon.",
   minorNotice: MINOR_NOTICE,
   minorScopeNotice: (notice: MinorNotice) => minorScope(notice, MINOR_NOTICE),
@@ -235,8 +238,14 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   minorTeenFriends: MINOR_TEEN_FRIENDS,
   minorSlop: MINOR_SLOP,
   minorPeon: MINOR_PEON,
-  birthdayWhich: (monthFirst: string, dayFirst: string) => `Just to check: is your birthday ${monthFirst} or ${dayFirst}? Reply with the month as a word, like ${monthFirst}.`,
-  minorConcierge: (topic: string, ideas: string) => `For ${topic}, ${ideas}. Happy to suggest more anytime.`,
+  birthdayWhich: (monthFirst: string, dayFirst: string) => {
+    const month = monthFirst.trim();
+    const day = dayFirst.trim();
+    return month && day
+      ? `Just to check: is your birthday ${month} or ${day}? Reply with the month as a word, like ${month}.`
+      : `Just to check: what's your birthday? Reply with the month as a word, like ${month || day || "June 5"}.`;
+  },
+  minorConcierge: (topic: string, ideas: string) => `For ${topic.trim() || "that"}, ${ideas.trim() || "I can suggest some public places and events"}. Happy to suggest more anytime.`,
   emptyIntentFollowup: "I haven't found a match I can offer yet. Text “Show me public events” for ideas you can try on your own.",
   stopWelcomeBack: "Welcome back. I'll only reach out when something looks worth it.",
   // Plans (plans v1.1). The probe itself is the engine's buildPlanProbe (no names, leak-checked).
