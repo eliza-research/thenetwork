@@ -398,7 +398,8 @@ export class TreasuryEngine {
   }
 
   getAssemblyVotes(proposalId?: string): readonly AssemblyVoteRecord[] {
-    return proposalId ? this.assemblyVotes.filter((v) => v.proposalId === proposalId) : this.assemblyVotes;
+    const wanted = proposalId?.trim();
+    return wanted ? this.assemblyVotes.filter((v) => v.proposalId === wanted) : this.assemblyVotes;
   }
 
   getLedgerEntries(): readonly DoubleEntryLedgerItem[] {
