@@ -429,12 +429,14 @@ export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {
   if (opts.canInvite === false) {
     return "You don't have an open invite spot right now, so I can't issue a +1 invite link yet.";
   }
-  const plan = opts.planLabel ? ` for ${cleanPhrase(opts.planLabel)}` : "";
+  const planText = opts.planLabel ? cleanPhrase(opts.planLabel) : "";
+  const plan = planText ? ` for ${planText}` : "";
   const friend = opts.friendName ? cleanPhrase(opts.friendName) : undefined;
-  if (friend && opts.inviteLink) {
+  const link = opts.inviteLink?.trim();
+  if (friend && link) {
     return clampSms(
-      `Here is a personal +1 invite link for ${friend}${plan}: ${opts.inviteLink}`,
-      `Here is a +1 invite link for ${friend}: ${opts.inviteLink}`,
+      `Here is a personal +1 invite link for ${friend}${plan}: ${link}`,
+      `Here is a +1 invite link for ${friend}: ${link}`,
     );
   }
   if (friend) {
