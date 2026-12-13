@@ -30,6 +30,7 @@ export const VESTING_HOLD_MS = {
   tier2DefaultOrPrepaid: 14 * 86_400_000,
   tier3OrganicAnchor: 48 * 3_600_000,
 } as const;
+Object.freeze(VESTING_HOLD_MS);
 
 export const NY_FIFA_PAYOUT_SLA_MS = 15 * 86_400_000;
 export const OP_Q_ADJUDICATION_SLA_MS = 14 * 86_400_000;
