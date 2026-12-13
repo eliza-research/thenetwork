@@ -70,19 +70,20 @@ export const BRAND_DEFAULT_DOMAINS: Record<AppId, readonly DomainId[]> = {
   ntwrk: ["dating", "friendship", "business"],
 };
 export function toDomainId(value: string): DomainId | undefined {
-  if (value === "dating" || value === "slop") return "dating";
-  if (value === "friendship" || value === "friends") return "friendship";
-  if (value === "business" || value === "peon") return "business";
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "dating" || normalized === "slop") return "dating";
+  if (normalized === "friendship" || normalized === "friends") return "friendship";
+  if (normalized === "business" || normalized === "peon") return "business";
   return undefined;
 }
 export function isDatingDomain(value: string): boolean {
-  return value === "dating" || value === "slop";
+  return toDomainId(value) === "dating";
 }
 export function isBusinessDomain(value: string): boolean {
-  return value === "business" || value === "peon";
+  return toDomainId(value) === "business";
 }
 export function isFriendshipDomain(value: string): boolean {
-  return value === "friendship" || value === "friends";
+  return toDomainId(value) === "friendship";
 }
 export type PrivacyScope = "agent_private" | "matchable" | "shareable" | "opportunity_specific";
 export type Provenance = "said" | "connected_source" | "inferred" | "vouched";
