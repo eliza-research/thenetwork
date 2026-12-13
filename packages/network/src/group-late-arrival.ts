@@ -94,7 +94,9 @@ export function isLateArrivalReport(body: string): boolean {
 }
 
 export function lateArrivalDeliveryId(delivery: LateArrivalDelivery): string {
-  const { app, oppId, meetingAt, revision, from, to } = delivery;
+  const { app, oppId, from, to } = delivery;
+  const whole = (value: number): number => Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  const meetingAt = whole(delivery.meetingAt), revision = whole(delivery.revision);
   return lateArrivalDeliveryPrefix + [app, oppId, meetingAt, revision, from, to].map(part => encodeURIComponent(part)).join(":");
 }
 
