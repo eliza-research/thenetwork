@@ -50,7 +50,7 @@ export function parseScreenVerdict(raw: unknown, attending: string[]): ScreenVer
   const verdict = f.verdict(false);
   const mp = f.prob("match_probability");
   f.bool("dealbreaker");
-  const acc: Record<string, number> = {};
+  const acc: Record<string, number> = Object.create(null);
   for (const r of attending) { const p = f.prob(`accept_probability.${r}`, o.accept_probability?.[r]); if (p !== undefined) acc[r] = p; }
   const reasoningFirst = f.reasoningFirst();
   if (reasoning && verdict && !reasoningFirst) f.errs.push("reasoning must appear before verdict");
