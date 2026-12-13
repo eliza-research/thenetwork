@@ -73,7 +73,8 @@ export function spendTierRank(tier: SpendComfortTier): number {
   if (tier === "low") return 1;
   if (tier === "moderate") return 2;
   if (tier === "high") return 3;
-  return 4;
+  if (tier === "unconstrained") return 4;
+  return -1;
 }
 
 export function spendTierCompatible(
