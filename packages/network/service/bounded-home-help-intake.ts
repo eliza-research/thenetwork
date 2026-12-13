@@ -49,7 +49,7 @@ function positiveInteger(text: string): number | undefined {
 
 /** Accept only an explicit instant and reject calendar dates that Date.parse would roll forward. */
 function zonedInstant(text: string): number | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-](\d{2}):(\d{2}))$/i.exec(text);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-](\d{2}):(\d{2}))$/i.exec(text);
   if (!match) return;
   const [, yearText, monthText, dayText, hourText, minuteText, secondText, zone, offsetHours, offsetMinutes] = match;
   const [year, month, day] = [Number(yearText), Number(monthText), Number(dayText)];
