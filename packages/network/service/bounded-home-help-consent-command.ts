@@ -39,7 +39,7 @@ function homeHelpAddressCommand(key: { id: string; revision: number }): string {
 
 /** Decode text from the signed member turn. The app, member, and phone come from the authenticated turn. */
 export function boundedHomeHelpConsentCommand(text: string): BoundedHomeHelpConsentCommand | undefined {
-  const line = text.trim().replace(/[.!]$/, "").trim();
+  const line = text.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ").trim().replace(/[.!]$/, "").trim();
   if (ADDRESS_PREFIX.test(line)) {
     const [, code, rawRevision] = ADDRESS.exec(line) ?? [];
     const id = code && homeHelpPlanId(code), revision = Number(rawRevision);
