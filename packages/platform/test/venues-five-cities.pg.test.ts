@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { seedCity } from "../../../scripts/city-seed.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   ALL_SEED_VENUES,
@@ -841,28 +842,35 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     }
   }, T);
 
-  test("meetup-store upsertVenue never resurrects a closed_permanent venue (admin re-save / city re-seed)", async () => {
+  test("a venue save and city reseed preserve permanent closures and temporary quarantine", async () => {
     await seedCuratedVenues(sql);
-    // A venue that ships closed_permanent stays closed when an admin re-saves it
-    // (POST /venues builds status "active" with closureReports 0).
     const shippedClosed = (await getVenue(sql, "la-citizens-public-market"))!;
     expect(shippedClosed.status).toBe("closed_permanent");
     const reSaved = await upsertMeetupVenue(sql, { ...shippedClosed, status: "active", closureReports: 0 });
-    expect(reSaved.status).toBe("closed_permanent");
-    expect(reSaved.closureReports).toBe(0);
+    expect(reSaved).toMatchObject({ status: "closed_permanent", closureReports: 0 });
 
-    // A live venue closed permanently through the staff status endpoint also
-    // stays closed, keeps its closure count, and stays out of the active catalog.
-    const targetId = "chi-timeout-market";
-    await sql`update platform.venues set status = 'active', closure_reports = 0 where id = ${targetId}`;
-    const seed = (await getVenue(sql, targetId))!;
-    const closed = await updateVenueStatus(sql, targetId, "closed_permanent", "gone for good");
-    expect(closed?.venue.status).toBe("closed_permanent");
-    expect(closed?.venue.closureReports).toBe(1);
-    const stale = await upsertMeetupVenue(sql, { ...seed, status: "active", closureReports: 0 });
-    expect(stale.status).toBe("closed_permanent");
-    expect(stale.closureReports).toBe(1);
+    const targetId = "chi-wormhole-coffee";
+    const held = await applyVenueFeedbackPg(sql, "friends", targetId, [], {
+      venueId: targetId, memberId: "m1", at: WED_14_CHI, outcome: "closed",
+      reportedClosed: true, providerConfirmedStatus: "closed_temporary",
+    }, WED_14_CHI);
+    const quarantine = {
+      status: "closed_temporary", closureReports: 1, lastVerifiedAt: WED_14_CHI, quarantinedUntil: WED_14_CHI + 30 * DAY,
+    };
+    expect(held).toMatchObject(quarantine);
+    await seedCity(sql, "chicago");
+    expect.soft(await getVenue(sql, targetId)).toMatchObject(quarantine);
+    expect.soft((await venueCatalogSnapshot(sql, "chicago", [targetId])).get(targetId)).toBeNull();
+
+    await updateVenueStatus(sql, targetId, "closed_permanent", "gone for good");
+    await seedCity(sql, "chicago");
+    expect(await getVenue(sql, targetId)).toMatchObject({ status: "closed_permanent", closureReports: 2 });
     expect((await listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(false);
+
+    const restored = await updateVenueStatus(sql, targetId, "active", "re-verified open");
+    expect(restored?.venue).toMatchObject({ status: "active", closureReports: 2 });
+    expect(restored?.venue.quarantinedUntil).toBeUndefined();
+    expect((await listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(true);
   }, T);
 
   test("a venue check stores no provider payload and respects current venue status, slot, and expiry", async () => {
