@@ -528,9 +528,9 @@ export function buildLumaEventPayload(input: {
     timezone: input.timezone,
     description_md: input.description,
     geo_address_json: input.location,
-    ...(input.privateArrivalDetails === undefined ? {} : {
+    ...(!input.privateArrivalDetails?.trim() ? {} : {
       location_visibility: "guests-only",
-      confirmation_email_md: input.privateArrivalDetails,
+      confirmation_email_md: input.privateArrivalDetails.trim(),
     }),
     can_register_for_multiple_tickets: false,
     show_guest_list: false,
