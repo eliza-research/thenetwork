@@ -329,7 +329,7 @@ export class MissionsEngine {
   }
 
   getAgencyActivation(activationId: string): AgencyActivationRecord | undefined {
-    const rec = this.agencyActivations.get(activationId);
+    const rec = this.agencyActivations.get(activationId.trim());
     return rec ? { ...rec } : undefined;
   }
 
@@ -964,20 +964,21 @@ export class MissionsEngine {
         reason: `California field activation in '${input.city}' requires a vetted W-2 staffing agency (CA AB 5).`,
       };
     }
-    if (input.activationId !== undefined && this.agencyActivations.has(input.activationId)) {
+    const explicitActivationId = input.activationId?.trim() || undefined;
+    if (explicitActivationId !== undefined && this.agencyActivations.has(explicitActivationId)) {
       return {
         ok: false,
         code: "DUPLICATE_ACTIVATION_ID",
-        reason: `Agency activation '${input.activationId}' already exists.`,
+        reason: `Agency activation '${explicitActivationId}' already exists.`,
       };
     }
 
-    const activationId = input.activationId ?? this.nextFreeId("msn_ag", (id) => this.agencyActivations.has(id));
+    const activationId = explicitActivationId ?? this.nextFreeId("msn_ag", (id) => this.agencyActivations.has(id));
     const initialPayCents = agencyInitialPayCents(totalFeeCents);
     const holdbackCents = agencyHoldbackCents(totalFeeCents);
     const activation: AgencyActivationRecord = {
       activationId,
-      agencyId: input.agencyId,
+      agencyId: input.agencyId.trim(),
       city: input.city,
       w2AgencyVerified: input.w2AgencyVerified,
       totalFeeCents,
@@ -1006,7 +1007,7 @@ export class MissionsEngine {
     noShowRateBps: number;
     daysSinceActivation: number;
   }> {
-    const rec = this.agencyActivations.get(activationId);
+    const rec = this.agencyActivations.get(activationId.trim());
     if (!rec) {
       return { ok: false, code: "ACTIVATION_NOT_FOUND", reason: `Unknown agency activation '${activationId}'.` };
     }
