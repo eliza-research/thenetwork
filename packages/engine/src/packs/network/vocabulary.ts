@@ -312,7 +312,23 @@ export const EXTENDED_INTERESTS: readonly InterestDef[] = [
 ];
 
 export const ALL_INTERESTS: readonly InterestDef[] = [...INTERESTS, ...EXTENDED_INTERESTS];
-export const interestClusterByTag: ReadonlyMap<string, string> = new Map(ALL_INTERESTS.map(i => [i.tag, i.cluster]));
+class ImmutableInterestClusterByTag extends Map<string, string> {
+  constructor(values: Iterable<readonly [string, string]>) {
+    super();
+    for (const [key, value] of values) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("interestClusterByTag is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("interestClusterByTag is immutable");
+  }
+  clear(): void {
+    throw new TypeError("interestClusterByTag is immutable");
+  }
+}
+
+export const interestClusterByTag: ReadonlyMap<string, string> = new ImmutableInterestClusterByTag(ALL_INTERESTS.map(i => [i.tag, i.cluster] as const));
 
 export interface SkillDef { tag: string; label: string; teaches?: string }
 export const SKILLS: SkillDef[] = [
@@ -367,7 +383,23 @@ export const EXTENDED_SKILLS: readonly SkillDef[] = [
 ];
 
 export const ALL_SKILLS: readonly SkillDef[] = [...SKILLS, ...EXTENDED_SKILLS];
-export const skillDefByTag: ReadonlyMap<string, SkillDef> = new Map(ALL_SKILLS.map(s => [s.tag, s]));
+class ImmutableSkillDefByTag extends Map<string, SkillDef> {
+  constructor(values: Iterable<readonly [string, SkillDef]>) {
+    super();
+    for (const [key, value] of values) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("skillDefByTag is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("skillDefByTag is immutable");
+  }
+  clear(): void {
+    throw new TypeError("skillDefByTag is immutable");
+  }
+}
+
+export const skillDefByTag: ReadonlyMap<string, SkillDef> = new ImmutableSkillDefByTag(ALL_SKILLS.map(s => [s.tag, s] as const));
 
 export interface DesireDef {
   id: string; text: string; category: Category;
