@@ -94,12 +94,22 @@ describe.skipIf(!pgAvailable)("staff invitation review hardening (Postgres)", ()
     const held = makeHeld("actor-and-role-hygiene");
     await scoped(app, tx => holdMemberInvitation(tx, app, held));
 
+    const [beforeAudits] = await sql<{ n: number }[]>`select count(*)::int as n from network.staff_audit`;
+    const sparseRoles = new Array<StaffRole>(1);
+    const sparseGrants = new Array<NonNullable<StaffUser["grants"]>[number]>(1);
     const badUsers: StaffUser[] = [
       { ...reviewer, id: "" },
       { ...reviewer, id: "   " },
       { ...reviewer, id: ` ${reviewer.id} ` },
       { ...reviewer, id: `${reviewer.id}\u0000` },
       { ...reviewer, id: "reviewer\n@example.test" },
+      { ...reviewer, grants: [null as unknown as NonNullable<StaffUser["grants"]>[number]] },
+      { ...reviewer, grants: [{ role: "reviewer" } as unknown as NonNullable<StaffUser["grants"]>[number]] },
+      { ...reviewer, grants: [{ app } as unknown as NonNullable<StaffUser["grants"]>[number]] },
+      { ...reviewer, grants: sparseGrants },
+      { ...reviewer, roles: [null as unknown as StaffRole], grants: undefined as unknown as StaffUser["grants"] },
+      { ...reviewer, roles: [null as unknown as StaffRole] },
+      { ...reviewer, roles: sparseRoles },
     ];
 
     await scoped(app, async tx => {
@@ -109,6 +119,9 @@ describe.skipIf(!pgAvailable)("staff invitation review hardening (Postgres)", ()
       }
       expect(await memberInvitationReviewStatus(tx, app, held.id, inviter, at)).toBe("pending");
     });
+
+    const [afterRejectedAudits] = await sql<{ n: number }[]>`select count(*)::int as n from network.staff_audit`;
+    expect(afterRejectedAudits?.n).toBe(beforeAudits?.n);
 
     const extraRoleUser: StaffUser = {
       id: "clean.reviewer@example.test",

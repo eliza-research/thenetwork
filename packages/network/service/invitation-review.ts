@@ -17,9 +17,30 @@ function assertValidTimestamp(at: number): void {
   }
 }
 
+function validRoleList(roles: unknown): roles is StaffRole[] {
+  if (!Array.isArray(roles)) return false;
+  for (let i = 0; i < roles.length; i++) {
+    if (!(i in roles) || typeof roles[i] !== "string") return false;
+  }
+  return true;
+}
+
+function validGrantList(grants: unknown): boolean {
+  if (grants === undefined) return true;
+  if (!Array.isArray(grants)) return false;
+  for (let i = 0; i < grants.length; i++) {
+    if (!(i in grants)) return false;
+    const entry = grants[i];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const grant = entry as { role?: unknown; app?: unknown };
+    if (typeof grant.role !== "string" || typeof grant.app !== "string") return false;
+  }
+  return true;
+}
+
 function validStaffActor(user: StaffUser): boolean {
-  if (!user || typeof user !== "object" || !Array.isArray(user.roles)) return false;
-  if (user.grants !== undefined && !Array.isArray(user.grants)) return false;
+  if (!user || typeof user !== "object" || Array.isArray(user)) return false;
+  if (!validRoleList(user.roles) || !validGrantList(user.grants)) return false;
   return (
     typeof user.id === "string" &&
     user.id.length > 0 &&
