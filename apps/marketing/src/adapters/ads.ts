@@ -10,10 +10,10 @@ import type { SpendAuthInput } from "./paid.ts";
 export type AdPlatform = "meta_ads" | "google_ads" | "tiktok_ads" | "reddit_ads" | "x_ads";
 
 export function normalizeAdPlatform(raw: string): AdPlatform | null {
-  const s = raw.trim().toLowerCase();
+  const s = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (s === "meta" || s === "meta_ads") return "meta_ads";
   if (s === "google" || s === "google_ads") return "google_ads";
-  if (s === "tiktok" || s === "tiktok_ads") return "tiktok_ads";
+  if (s === "tiktok" || s === "tik_tok" || s === "tiktok_ads" || s === "tik_tok_ads") return "tiktok_ads";
   if (s === "reddit" || s === "reddit_ads") return "reddit_ads";
   if (s === "x" || s === "x_ads") return "x_ads";
   return null;
