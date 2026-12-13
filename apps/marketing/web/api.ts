@@ -416,6 +416,7 @@ export function createApiClient(getToken: () => string) {
       title: string;
       hookText: string;
       dialogue: string;
+      sponsored?: boolean;
       ftcDisclosureText?: string | null;
     }): Promise<{ lint: VideoLintResult }> => {
       const { res, rec } = await rawFetch("POST", "/api/videos/lint", payload);

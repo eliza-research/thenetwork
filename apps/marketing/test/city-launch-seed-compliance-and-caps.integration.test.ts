@@ -1,4 +1,3 @@
-// spec/marketingPolicy.md, "Story: Hire and pay only verified adult participants within campaign limits"; spec/marketingPolicy.md, "Story: Enforce agent subscription caps and the global STOP fence"
 import { describe, expect, onTestFinished, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test/pg.ts";
@@ -34,8 +33,8 @@ async function makeStore(
   return new MemoryMarketingStore({ clock, hashKey });
 }
 
-describe("City launch seeding: organic video FTC flag fidelity, agency email HMAC STOP safety, and custom task budget caps", () => {
-  test("POST /api/seed/:city persists organic starter videos with sponsored=false so stage transitions do not fail false FTC checks", async () => {
+describe("spec/marketingPolicy.md — city launch seeding: organic video FTC flag fidelity, agency email HMAC STOP safety, and custom task budget caps", () => {
+  test("POST /api/seed/:city persists organic starter videos with sponsored=false so UI lint and stage transitions do not fail false FTC checks", async () => {
     if (process.env.REQUIRE_PG === "1") {
       expect(pgAvailable).toBe(true);
     }
@@ -75,9 +74,25 @@ describe("City launch seeding: organic video FTC flag fidelity, agency email HMA
 
     const organicVideoId = seedJson.videoAssets[1].id;
     const storedVideo = await store.getVideoAsset(organicVideoId);
-    if (storedVideo?.ftcDisclosed) {
-      await store.updateVideoAsset(organicVideoId, { ftcDisclosed: false });
-    }
+    expect(storedVideo?.sponsored).toBe(false);
+    expect(storedVideo?.ftcDisclosed).toBe(false);
+
+    const lintRes = await fetch(`${srv.url}/api/videos/lint`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        id: organicVideoId,
+        title: storedVideo?.title ?? "",
+        hookText: storedVideo?.hook ?? "",
+        dialogue: storedVideo?.script ?? "",
+        sponsored: storedVideo?.sponsored ?? true,
+        ftcDisclosureText: storedVideo?.ftcDisclosed ? "#Ad" : null,
+      }),
+    });
+    expect(lintRes.status).toBe(200);
+    const lintJson = (await lintRes.json()) as { lint: { pass: boolean; errors: unknown[] } };
+    expect(lintJson.lint.pass).toBe(true);
+    expect(lintJson.lint.errors).toEqual([]);
 
     const stageRes = await fetch(`${srv.url}/api/videos/${organicVideoId}/stage`, {
       method: "POST",
@@ -89,8 +104,6 @@ describe("City launch seeding: organic video FTC flag fidelity, agency email HMA
       asset: { stage: string };
     };
     expect(stageJson.asset.stage).toBe("voice_render");
-    expect(storedVideo?.sponsored).toBe(false);
-    expect(storedVideo?.ftcDisclosed).toBe(false);
   });
 
   test("POST /api/seed/:city keys agency HumanPartners by canonical email HMAC and preserves prior STOP suppressions", async () => {
@@ -123,15 +136,20 @@ describe("City launch seeding: organic video FTC flag fidelity, agency email HMA
 
     const agency2Email = extractEmail(agenciesWithEmail[1].contactEmailOrIntake);
     const agency2Hash = mustEmailHash(agency2Email, env);
-    const preExistingStopped = await store.upsertHuman({
+    const preExistingUnstopped = await store.upsertHuman({
       handleOrEmailHmac: agency2Hash,
       contactEmail: agency2Email,
-      displayLabel: "Pre-Stopped Agency",
+      displayLabel: "Pre-Seeded Unstopped Agency",
       channel: "email",
       role: "agency",
       city: "nyc",
     });
-    await store.markHumanStopped(preExistingStopped.id, "operator_stop");
+    await store.recordContactSuppression({
+      contactHash: agency2Hash,
+      reason: "inbound_unsubscribe",
+      sourceChannel: "postmark_inbound",
+      isMinor: false,
+    });
 
     const srv = await createMarketingServer({
       store,
@@ -156,10 +174,15 @@ describe("City launch seeding: organic video FTC flag fidelity, agency email HMA
     expect(lookedUp1).not.toBeNull();
     expect(lookedUp1?.stopped).toBe(true);
     expect(lookedUp1?.stopReason).toBe("agency_opt_out");
+    const sup1 = await store.isContactSuppressed(agency1Hash);
+    expect(sup1?.sourceChannel).toBe("postmark_inbound");
 
     const lookedUp2 = await store.getHumanByHmac(agency2Hash);
-    expect(lookedUp2?.id).toBe(preExistingStopped.id);
+    expect(lookedUp2?.id).toBe(preExistingUnstopped.id);
     expect(lookedUp2?.stopped).toBe(true);
+    expect(lookedUp2?.stopReason).toBe("inbound_unsubscribe");
+    const sup2 = await store.isContactSuppressed(agency2Hash);
+    expect(sup2?.sourceChannel).toBe("postmark_inbound");
 
     const allHumans = await store.listHumans({ city: "nyc", limit: 100 });
     const agency2Rows = allHumans.filter((h) => h.contactEmail === agency2Email);

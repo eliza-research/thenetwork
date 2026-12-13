@@ -574,6 +574,7 @@ export interface VideoAsset {
   retention3sPct: number;
   signups: number;
   ftcDisclosed: boolean;
+  sponsored?: boolean;
   createdAt: string;
   updatedAt: string;
 }

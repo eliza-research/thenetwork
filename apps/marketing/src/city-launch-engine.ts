@@ -493,13 +493,21 @@ function buildCityWeeklyRollout(pack: CityPack, monthlyBudgetCents: number): Wee
   ];
 }
 
+function resolveTaskCeilingCents(...caps: Array<number | undefined>): number | undefined {
+  const finiteCaps = caps.filter((c): c is number => typeof c === "number" && Number.isFinite(c));
+  if (finiteCaps.length === 0) return undefined;
+  return Math.max(0, Math.min(...finiteCaps));
+}
+
 function buildCityStarterTasks(
   pack: CityPack,
   campaignId: string,
   taskCeilingCents?: number,
 ): SeedStarterTask[] {
   const clampPaidTaskCents = (rawCents: number): number => {
-    if (rawCents <= 0 || taskCeilingCents === undefined) return rawCents;
+    if (rawCents <= 0 || taskCeilingCents === undefined || !Number.isFinite(taskCeilingCents)) {
+      return rawCents;
+    }
     return Math.max(0, Math.min(rawCents, taskCeilingCents));
   };
   const code = pack.code;
@@ -809,9 +817,10 @@ export function buildCityLaunchSeed(
     corridors,
   };
 
-  const effectiveTaskCeiling = Math.max(
-    0,
-    Math.min(maxTaskCents, dailyCapCents, monthlyBudgetCents),
+  const effectiveTaskCeiling = resolveTaskCeilingCents(
+    maxTaskCents,
+    dailyCapCents,
+    monthlyBudgetCents,
   );
   const starterTasks = buildCityStarterTasks(pack, campaignId, effectiveTaskCeiling);
   const banditArms: SeedBanditArm[] = tracks.map((track) => ({
@@ -976,12 +985,23 @@ export async function seedCityLaunch(
       (await store.getHumanByHmac(legacyHmac));
     if (existing) {
       if (suppression && !existing.stopped) {
-        await store.markHumanStopped(existing.id, suppression.reason);
-        agenciesPersisted.push({
-          ...existing,
-          stopped: true,
-          stopReason: suppression.reason,
-        });
+        if (emailHmac && existing.handleOrEmailHmac === emailHmac) {
+          agenciesPersisted.push(
+            await store.upsertHuman({
+              handleOrEmailHmac: emailHmac,
+              displayLabel: existing.displayLabel,
+              channel: existing.channel,
+              role: existing.role,
+              city: existing.city,
+              contactEmail: existing.contactEmail ?? agencyEmail,
+              stopped: true,
+              stopReason: suppression.reason,
+            }),
+          );
+        } else {
+          const stoppedRes = await store.markHumanStopped(existing.id, suppression.reason);
+          agenciesPersisted.push(stoppedRes.human);
+        }
       } else {
         agenciesPersisted.push(existing);
       }
@@ -995,24 +1015,17 @@ export async function seedCityLaunch(
         contactEmail: agencyEmail,
         lowestAge: null,
         stopped: Boolean(suppression),
+        stopReason: suppression?.reason ?? null,
         banned: false,
       });
-      if (suppression) {
-        await store.markHumanStopped(created.id, suppression.reason);
-        agenciesPersisted.push({
-          ...created,
-          stopped: true,
-          stopReason: suppression.reason,
-        });
-      } else {
-        agenciesPersisted.push(created);
-      }
+      agenciesPersisted.push(created);
     }
   }
 
-  const campaignTaskCeiling = Math.max(
-    0,
-    Math.min(campaign.maxTaskCents, campaign.dailyCapCents, campaign.monthlyBudgetCents),
+  const campaignTaskCeiling = resolveTaskCeilingCents(
+    campaign.maxTaskCents,
+    campaign.dailyCapCents,
+    campaign.monthlyBudgetCents,
   );
   const existingTasks = await store.listTasks({ campaignId: campaign.id, limit: 500 });
   const existingBatch = new Set(existingTasks.map((t) => t.qrBatchCode).filter(Boolean));
@@ -1042,7 +1055,7 @@ export async function seedCityLaunch(
         briefText: starter.briefText,
         vendorChannel,
         amountCents:
-          starter.amountCents > 0
+          starter.amountCents > 0 && campaignTaskCeiling !== undefined
             ? Math.min(starter.amountCents, campaignTaskCeiling)
             : starter.amountCents,
         qrBatchCode: starter.qrBatchCode,

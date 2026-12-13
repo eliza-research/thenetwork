@@ -667,7 +667,7 @@ export function OutreachPipelinesWorkspace() {
     setVidScript(asset.script);
     setVidPlatform(asset.platform ?? "tiktok");
     setVidFtc(asset.ftcDisclosed);
-    setVidSponsored(Reflect.get(asset, "sponsored") !== false);
+    setVidSponsored(asset.sponsored !== false);
     setVideoDialogOpen(true);
   };
 
@@ -754,6 +754,7 @@ export function OutreachPipelinesWorkspace() {
         title: asset.title,
         hookText: asset.hook,
         dialogue: asset.script,
+        sponsored: asset.sponsored ?? true,
         ftcDisclosureText: asset.ftcDisclosed ? "#Ad" : null,
       });
       setVideoLints((prev) => ({ ...prev, [asset.id]: res.lint }));
@@ -1562,7 +1563,11 @@ export function OutreachPipelinesWorkspace() {
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-xs tabular-nums text-muted-foreground">{`${asset.views.toLocaleString("en-US")} views · ${asset.retention3sPct}% 3s · ${asset.signups} signups`}</span>
-                      <StatusMark tone={asset.ftcDisclosed ? "ok" : "warn"} label={asset.ftcDisclosed ? "FTC #Ad" : "Missing FTC"} showLabel />
+                      <StatusMark
+                        tone={asset.ftcDisclosed || asset.sponsored === false ? "ok" : "warn"}
+                        label={asset.ftcDisclosed ? "FTC #Ad" : asset.sponsored === false ? "Organic" : "Missing FTC"}
+                        showLabel
+                      />
                       <Button variant="outline" size="sm" onClick={() => openEditVideo(asset)}>
                         Edit
                       </Button>
