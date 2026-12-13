@@ -22,9 +22,10 @@ export function networkLeadBits(c: { kind: string; anchor?: { label?: string } }
 /** Per-kind sentences after the intent / event bits (was explain.ts). */
 export function networkKindBits(c: { kind: string; generator?: string; lane?: string; roles: Record<string, string> }, me: string): string[] {
   const bits: string[] = [];
-  if (c.kind === "newcomer_welcome") bits.push(c.roles[me] === "newcomer" ? "A low-key way to meet a few friendly members in your first weeks." : "A newer member could use a warm welcome.");
-  if (c.kind === "second_encounter") bits.push("You both enjoyed meeting last time.");
-  if (c.generator === "local_exchange" || c.lane === "Exchange") bits.push("Both listings line up in the same city. Meet in a public place and confirm details directly once connected.");
+  const kind = c.kind.trim().toLowerCase();
+  if (kind === "newcomer_welcome") bits.push(c.roles[me]?.trim().toLowerCase() === "newcomer" ? "A low-key way to meet a few friendly members in your first weeks." : "A newer member could use a warm welcome.");
+  if (kind === "second_encounter") bits.push("You both enjoyed meeting last time.");
+  if (c.generator?.trim().toLowerCase() === "local_exchange" || c.lane?.trim().toLowerCase() === "exchange") bits.push("Both listings line up in the same city. Meet in a public place and confirm details directly once connected.");
   return bits;
 }
 
