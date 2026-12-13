@@ -120,7 +120,7 @@ export async function handleAgeAssuranceRequest(
     const claimedBirthDate = strField(body, "claimedBirthDate").trim() || undefined;
     const rawBand = strField(body, "claimedAgeBand").trim() as VerifiedAgeBand;
     const derivedBand = claimedBirthDate ? ageBandFromBirthDate(claimedBirthDate, nowMs) : null;
-    const ageBand = derivedBand ?? (ALLOWED_BANDS.has(rawBand) ? rawBand : null);
+    const ageBand = claimedBirthDate ? derivedBand : (ALLOWED_BANDS.has(rawBand) ? rawBand : null);
     if (!ageBand) {
       return {
         service: "age_assurance",
