@@ -101,20 +101,23 @@ export function buildC2paProvenance(input: {
   badgeLabel?: string;
 }): C2paProvenanceMetadata {
   const streamBinding = input.streamBinding ?? "live_avatar_stream";
-  const badgeLabel = input.badgeLabel ?? DEFAULT_AI_VISIBLE_BADGE;
+  const badgeLabel = input.badgeLabel?.trim() || DEFAULT_AI_VISIBLE_BADGE;
+  const callId = input.callId.trim();
+  const provider = input.provider.trim() as VideoAvatarProvider;
+  const disclosureText = input.disclosureText.trim();
   const syntheticDisclosureAssertion =
     streamBinding === "consented_recording"
       ? C2PA_SYNTHETIC_RECORDING_ASSERTION
       : C2PA_SYNTHETIC_STREAM_ASSERTION;
-  const claimGenerator = `thenetwork/corp-video-outreach (${input.provider})`;
+  const claimGenerator = `thenetwork/corp-video-outreach (${provider})`;
   const payload = JSON.stringify({
     specVersion: "c2pa-2.1",
     claimGenerator,
-    callId: input.callId,
-    provider: input.provider,
+    callId,
+    provider,
     badgeLabel,
     syntheticDisclosureAssertion,
-    disclosureText: input.disclosureText,
+    disclosureText,
     streamBinding,
     signedAtMs: Math.trunc(input.atMs),
   });
