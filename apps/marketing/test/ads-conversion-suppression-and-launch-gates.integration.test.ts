@@ -127,7 +127,7 @@ describe("AdAdapterRegistry CAPI minor/STOP suppression, dry-run half-open break
     expect(minorJson.result.reason).toContain("minor_outreach_prohibited");
     expect(capiNetworkCalls).toBe(0);
 
-    // 2. Globally STOPped contact (matched via contactHash or runtime-suppressed hashedPhone) -> HTTP 403 blocked_policy, 0 CAPI calls
+    // 2. Globally STOPped contact (matched via contactHash, hashedEmail-only, or hashedPhone-only) -> HTTP 403 blocked_policy, 0 CAPI calls
     const stoppedRes = await fetch(`${srv.url}/api/ads/conversions`, {
       method: "POST",
       headers: {
@@ -150,6 +150,41 @@ describe("AdAdapterRegistry CAPI minor/STOP suppression, dry-run half-open break
     expect(stoppedJson.ok).toBe(false);
     expect(stoppedJson.result.mode).toBe("blocked_policy");
     expect(stoppedJson.result.reason).toContain("contact_suppressed");
+    expect(capiNetworkCalls).toBe(0);
+
+    // 2b. hashedEmail-only (no contactHash) for minor email digest and hashedPhone-only (no contactHash) for STOP phone digest also fail closed
+    const minorEmailOnlyRes = await fetch(`${srv.url}/api/ads/conversions`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        platform: "meta",
+        eventName: "CompleteRegistration",
+        eventId: "ev-minor-email-only-1",
+        valueCents: 1500,
+        hashedEmail: minorContactHash.replace(/^v\d+s?:/, ""),
+      }),
+    });
+    expect(minorEmailOnlyRes.status).toBe(403);
+    expect(capiNetworkCalls).toBe(0);
+
+    const phoneOnlyRes = await fetch(`${srv.url}/api/ads/conversions`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        platform: "meta",
+        eventName: "Lead",
+        eventId: "ev-stopped-phone-only-1",
+        valueCents: 900,
+        hashedPhone: stoppedPhoneHash.replace(/^v\d+s?:/, ""),
+      }),
+    });
+    expect(phoneOnlyRes.status).toBe(403);
     expect(capiNetworkCalls).toBe(0);
 
     // 3. Unsuppressed adult conversion still succeeds normally
@@ -357,5 +392,160 @@ describe("AdAdapterRegistry CAPI minor/STOP suppression, dry-run half-open break
     expect(convJson.ok).toBe(false);
     expect(convJson.result.ok).toBe(false);
     expect(convJson.result.reason).toContain("google_ads partialFailureError");
+  });
+
+  test("Google Ads partialFailureError fails closed when code is 0 or string alongside error message/details across conversions, launchCampaign, and setCampaignStatus", async () => {
+    if (process.env.REQUIRE_PG === "1") {
+      expect(pgAvailable).toBe(true);
+    }
+    const clock = new SimClock(Date.parse("2026-12-13T18:15:00.000Z"));
+    const hashKey = "ads-google-code0-hash-key-0123456789abcd";
+    const token = "ads-google-code0-op-token-0123456789abcd";
+    const env: Record<string, string | undefined> = {
+      NODE_ENV: "test",
+      MARKETING_ENV: "dev",
+      MARKETING_LIVE_BILLING: "1",
+      GOOGLE_ADS_ACCESS_TOKEN: "google-live-token",
+      GOOGLE_ADS_DEVELOPER_TOKEN: "google-dev-token",
+      GOOGLE_ADS_CUSTOMER_ID: "123-456-7890",
+      PLATFORM_HASH_KEY: hashKey,
+      MARKETING_HASH_KEY: hashKey,
+      MARKETING_UNSUBSCRIBE_SECRET: "ads-google-code0-unsub-0123456789ab",
+    };
+
+    const store = await makeStore("ads_google_partial_code0_4", clock, hashKey);
+    let nextResponsePayload: Record<string, unknown> = {
+      partialFailureError: {
+        code: 0,
+        message: "Partial failure occurred: invalid conversion action.",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.ads.googleads.v23.errors.GoogleAdsFailure",
+            errors: [{ message: "Invalid conversion action" }],
+          },
+        ],
+      },
+      results: [{}],
+    };
+
+    const compliance = new MarketingComplianceRuntime({ env, clock });
+    const adAdapters = new AdAdapterRegistry({
+      env,
+      clock,
+      compliance,
+      fetchFn: () =>
+        Promise.resolve(
+          new Response(JSON.stringify(nextResponsePayload), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+    });
+
+    const srv = await createMarketingServer({
+      store,
+      clock,
+      compliance,
+      adAdapters,
+      port: 0,
+      hostname: "127.0.0.1",
+      token,
+      env,
+    });
+    onTestFinished(() => srv.stop());
+
+    // 1. Numeric code: 0 with non-empty message + details on POST /api/ads/conversions MUST fail closed (502)
+    const convCode0Res = await fetch(`${srv.url}/api/ads/conversions`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        platform: "google",
+        eventName: "CompleteRegistration",
+        eventId: "gclid-code0-payload-1",
+        valueCents: 2_000,
+        gclid: "EAIaIQobChMI_code0_error_payload",
+      }),
+    });
+    expect(convCode0Res.status).toBe(502);
+    const convCode0Json = (await convCode0Res.json()) as {
+      ok: boolean;
+      result: { ok: boolean; reason: string };
+    };
+    expect(convCode0Json.ok).toBe(false);
+    expect(convCode0Json.result.ok).toBe(false);
+    expect(convCode0Json.result.reason).toContain("google_ads partialFailureError");
+
+    // 2. String code with details (no top-level message) on launchCampaign MUST fail closed
+    nextResponsePayload = {
+      partialFailureError: {
+        code: "INVALID_ARGUMENT",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.ads.googleads.v23.errors.GoogleAdsFailure",
+            errors: [{ message: "Budget below minimum" }],
+          },
+        ],
+      },
+      results: [{}],
+    };
+    const launchRes = await adAdapters.launchCampaign({
+      platform: "google_ads",
+      accountId: "123-456-7890",
+      campaignName: "NYC Search Launch",
+      city: "nyc",
+      objective: "LEADS",
+      dailyBudgetCents: 2_000,
+      destinationUrl: "https://ntwrk.party/nyc",
+      adCopy: "NYC private builder intros.",
+      idempotencyKey: "google-launch-partial-str-1",
+      spend: {
+        tier: 3,
+        amountCents: 2_500,
+        perTaskCapCents: 5_000,
+        dailySpentCents: 0,
+        dailyCapCents: 20_000,
+        monthlySpentCents: 0,
+        monthlyCapCents: 100_000,
+        billingArmed: true,
+        lockdown: false,
+        useSlopCash: false,
+        slopCashEnabled: false,
+      },
+    });
+    expect(launchRes.ok).toBe(false);
+    expect(launchRes.reason).toContain("google_ads partialFailureError");
+
+    // 3. Numeric code: 0 with details on setCampaignStatus MUST fail closed
+    nextResponsePayload = {
+      partialFailureError: {
+        code: 0,
+        details: [{ errors: [{ message: "Mutate rejected" }] }],
+      },
+      results: [{}],
+    };
+    const statusRes = await adAdapters.setCampaignStatus({
+      platform: "google_ads",
+      accountId: "123-456-7890",
+      externalCampaignId: "998877",
+      status: "PAUSED",
+    });
+    expect(statusRes.ok).toBe(false);
+    expect(statusRes.reason).toContain("google_ads partialFailureError");
+
+    // 4. Genuinely empty partialFailureError ({}) still succeeds cleanly
+    nextResponsePayload = {
+      partialFailureError: {},
+      results: [{ resourceName: "customers/1234567890/campaigns/998877" }],
+    };
+    const okStatusRes = await adAdapters.setCampaignStatus({
+      platform: "google_ads",
+      accountId: "123-456-7890",
+      externalCampaignId: "998877",
+      status: "ACTIVE",
+    });
+    expect(okStatusRes.ok).toBe(true);
   });
 });

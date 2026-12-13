@@ -99,23 +99,67 @@ function tikTokErrorReason(json: Record<string, unknown>): string {
 
 function isGoogleAdsPartialFailure(platform: AdPlatform, json: Record<string, unknown>): boolean {
   if (platform !== "google_ads") return false;
-  const pfe = json.partialFailureError;
-  if (!pfe || typeof pfe !== "object" || Array.isArray(pfe)) return false;
+  const pfe = json.partialFailureError ?? json.partial_failure_error;
+  if (pfe === null || pfe === undefined) return false;
+  if (typeof pfe === "string") return pfe.trim().length > 0;
+  if (Array.isArray(pfe)) return pfe.length > 0;
+  if (typeof pfe !== "object") return Boolean(pfe);
   const obj = pfe as Record<string, unknown>;
-  if (typeof obj.code === "number") return obj.code !== 0;
-  return (
-    (typeof obj.message === "string" && obj.message.trim().length > 0) ||
-    (Array.isArray(obj.details) && obj.details.length > 0)
-  );
+  const entries = Object.entries(obj);
+  if (entries.length === 0) return false;
+  for (const [key, val] of entries) {
+    if (val === undefined || val === null) continue;
+    if (key === "code") {
+      if (typeof val === "number") {
+        if (val !== 0) return true;
+        continue;
+      }
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        if (trimmed.length > 0 && trimmed !== "0" && trimmed.toUpperCase() !== "OK") {
+          return true;
+        }
+        continue;
+      }
+      return true;
+    }
+    if (key === "message") {
+      if (typeof val === "string") {
+        if (val.trim().length > 0) return true;
+        continue;
+      }
+      return true;
+    }
+    if (key === "details") {
+      if (Array.isArray(val)) {
+        if (val.length > 0) return true;
+        continue;
+      }
+      return true;
+    }
+    if (val !== "" && !(Array.isArray(val) && val.length === 0)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function googleAdsPartialFailureReason(json: Record<string, unknown>): string {
-  const obj = (json.partialFailureError ?? {}) as Record<string, unknown>;
-  const codePart = typeof obj.code === "number" ? ` code ${String(obj.code)}` : "";
+  const raw = json.partialFailureError ?? json.partial_failure_error;
+  const obj =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  const hasCode =
+    (typeof obj.code === "number" && Number.isFinite(obj.code)) ||
+    (typeof obj.code === "string" && obj.code.trim().length > 0);
+  const codePart = hasCode ? ` code ${String(obj.code).trim()}` : "";
   const msgPart =
     typeof obj.message === "string" && obj.message.trim().length > 0
       ? `: ${obj.message.trim()}`
-      : "";
+      : Array.isArray(obj.details) && obj.details.length > 0
+        ? `: ${obj.details.length} error detail(s)`
+        : "";
   return `google_ads partialFailureError${codePart}${msgPart}`;
 }
 
