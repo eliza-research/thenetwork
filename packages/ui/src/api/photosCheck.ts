@@ -113,7 +113,7 @@ const statesShown: Readonly<Record<string, CheckAnswerKind>> = {
 const answerKindOf = (answer: StepAnswer): CheckAnswerKind => {
   if (!answer.reached) return "CheckUnreachable";
   const { status, code, data } = answer;
-  if (status === 200) return (typeof data.state === "string" ? statesShown[data.state] : undefined) ?? "CheckInvalid";
+  if (status === 200) return (typeof data.state === "string" && Object.hasOwn(statesShown, data.state) ? statesShown[data.state] : undefined) ?? "CheckInvalid";
   if (status === 404 && code === "link_unavailable") return "CheckClosed";
   if (status === 410 && code === "link_expired") return "CheckLapsed";
   if (status === 403 && code === "other_device") return "CheckOtherDevice";
