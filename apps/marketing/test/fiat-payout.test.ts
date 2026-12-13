@@ -183,7 +183,7 @@ describe("createLiveFiatPayoutTransport", () => {
         },
       });
       expect((await transport.dispatch(tremendousClaim)).kind).toBe("no_effect");
-      expect((await transport.lookup(tremendousClaim)).kind).toBe("unknown");
+      expect((await transport.lookup(tremendousClaim)).kind).toBe("no_effect");
     }
   });
 
@@ -443,4 +443,27 @@ describe("createLiveFiatPayoutTransport", () => {
       await srvOn.stop();
     }
   });
+});
+test("lookup resolves a fully reversed Stripe transfer as no_effect", async () => {
+  const transport = createLiveFiatPayoutTransport({
+    env: { STRIPE_SECRET_KEY: "sk_test_x" },
+    fetchFn: async () =>
+      new Response(JSON.stringify({ data: [{ ...stripeTransfer, reversed: true, amount_reversed: 2500 }] }), { status: 200 }),
+  });
+  expect((await transport.lookup(stripeClaim)).kind).toBe("no_effect");
+});
+
+test("lookup stays unknown when a cached settled payout later reads no_effect", async () => {
+  let reversed = false;
+  const transport = createLiveFiatPayoutTransport({
+    env: { STRIPE_SECRET_KEY: "sk_test_x" },
+    fetchFn: async () =>
+      new Response(
+        JSON.stringify({ data: [{ ...stripeTransfer, reversed, amount_reversed: reversed ? 2500 : 0 }] }),
+        { status: 200 },
+      ),
+  });
+  expect((await transport.lookup(stripeClaim)).kind).toBe("settled");
+  reversed = true;
+  expect((await transport.lookup(stripeClaim)).kind).toBe("unknown");
 });
