@@ -37,7 +37,7 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   if (kept.some(e => e.category === "review")) parts.push("you helped review things for the Network");
 
   if (opts.includeMisses) {
-    const missed = entries.filter(e => e.category === "no_show" && !e.provenance.forgiven).length;
+    const missed = new Set(entries.filter(e => e.category === "no_show" && !e.provenance.forgiven).map(e => e.provenance.planId ?? e.id)).size;
     if (missed) parts.push(`${n(missed, "one plan was", "plans were")} missed after confirming`);
   }
 
