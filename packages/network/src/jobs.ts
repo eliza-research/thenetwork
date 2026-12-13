@@ -300,7 +300,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:(?:no\s+)?(?:visa\s+)?sponsorship(?:\s*:.*|\s+(?:yes|no|available|not)\b.*)?$|(?:we|can|will)\s+sponsor\b|(?:\w+\s+)?sponsors?\s+visas?\b|time\s?zone\b|(?:us\s+)?(?:eastern|central|mountain|pacific)(?:\s+(?:time|hours?))?$|central\s+european\s+time$|(?:est|edt|cst|cdt|mst|mdt|pst|pdt|gmt|utc(?:[+-]\d{1,2})?|et|ct|mt|pt)(?:\s+(?:time|hours?))?$)/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:(?:no\s+)?(?:visa\s+)?sponsorship(?:\s*:.*|\s+(?:yes|no|available|not)\b.*)?$|(?:we|can|will)\s+sponsor(?:\s+visas?)?$|(?:[\w']+\s+){0,3}sponsors?\s+visas?$|time\s?zone(?:\s*:.*)?$|(?:us\s+)?(?:eastern|central|mountain|pacific)(?:\s+(?:time|hours?))?$|central\s+european\s+time$|(?:est|edt|cst|cdt|mst|mdt|pst|pdt|gmt|utc(?:[+-]\d{1,2})?|et|ct|mt|pt)(?:\s+(?:time|hours?))?$)/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {

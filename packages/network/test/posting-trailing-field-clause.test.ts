@@ -31,3 +31,17 @@ test("a plain skill list is unchanged", () => {
   expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, must have SQL, Python").must)
     .toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
 });
+
+test("items merely starting with timezone or sponsor words survive", () => {
+  expect(post("timezone handling").must)
+    .toEqual([{ skill: "sql", level: 2 }, { skill: "timezone_handling", level: 2 }]);
+  expect(post("we sponsor community events").must)
+    .toEqual([{ skill: "sql", level: 2 }, { skill: "we_sponsor_community_events", level: 2 }]);
+  expect(post("company sponsors community events").must)
+    .toEqual([{ skill: "sql", level: 2 }, { skill: "company_sponsors_community_events", level: 2 }]);
+});
+
+test("a negated sponsor clause is not a skill and negation wins", () => {
+  expect(post("we do not sponsor visas")).toMatchObject({ must: [{ skill: "sql", level: 2 }], sponsors: false });
+  expect(post("Central").must).toEqual([{ skill: "sql", level: 2 }]);
+});
