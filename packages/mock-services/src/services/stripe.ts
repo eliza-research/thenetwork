@@ -332,9 +332,9 @@ export async function handleStripeRequest(
       const acct: StripeAccountRecord = {
         id,
         object: "account",
-        type: (strField(body, "type", "express") as StripeAccountRecord["type"]),
-        country: strField(body, "country", "US").toUpperCase(),
-        email: strField(body, "email", `${id}@ntwrk.test`),
+        type: (strField(body, "type", "express").trim().toLowerCase() as StripeAccountRecord["type"]),
+        country: strField(body, "country", "US").trim().toUpperCase() || "US",
+        email: strField(body, "email", `${id}@ntwrk.test`).trim(),
         charges_enabled: true,
         payouts_enabled: true,
         created,
@@ -355,7 +355,7 @@ export async function handleStripeRequest(
 
   const acctGet = /^\/accounts\/([^/]+)$/.exec(subPath);
   if (acctGet && req.method === "GET") {
-    const acct = st.accounts.get(decodeURIComponent(acctGet[1]!));
+    const acct = st.accounts.get(decodeURIComponent(acctGet[1]!).trim());
     if (!acct) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "No such account" } }, 404, headers), rateLimit: rateMeta };
     }
@@ -372,8 +372,8 @@ export async function handleStripeRequest(
       const customer = {
         id,
         object: "customer",
-        email: strField(body, "email", `${id}@ntwrk.test`),
-        name: strField(body, "name", "Customer"),
+        email: strField(body, "email", `${id}@ntwrk.test`).trim(),
+        name: strField(body, "name", "Customer").trim() || "Customer",
         created,
       };
       st.customers.set(id, customer);
@@ -400,7 +400,7 @@ export async function handleStripeRequest(
       id,
       object: "payment_intent",
       amount,
-      currency: strField(body, "currency", "usd"),
+      currency: strField(body, "currency", "usd").trim().toLowerCase() || "usd",
       status: body.confirm === "true" || body.confirm === true ? "succeeded" : "requires_confirmation",
       created,
     };
@@ -418,7 +418,7 @@ export async function handleStripeRequest(
 
   const piGetMatch = /^\/payment_intents\/([^/]+)$/.exec(subPath);
   if (piGetMatch && req.method === "GET") {
-    const pi = st.paymentIntents.get(decodeURIComponent(piGetMatch[1]!));
+    const pi = st.paymentIntents.get(decodeURIComponent(piGetMatch[1]!).trim());
     if (!pi) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "No such payment_intent" } }, 404, headers), rateLimit: rateMeta };
     }
@@ -427,7 +427,7 @@ export async function handleStripeRequest(
 
   const piConfirmMatch = /^\/payment_intents\/([^/]+)\/confirm$/.exec(subPath);
   if (piConfirmMatch && req.method === "POST") {
-    const id = decodeURIComponent(piConfirmMatch[1]!);
+    const id = decodeURIComponent(piConfirmMatch[1]!).trim();
     const pi = st.paymentIntents.get(id);
     if (!pi) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: `No such payment_intent: ${id}` } }, 404, headers), rateLimit: rateMeta };
@@ -453,7 +453,7 @@ export async function handleStripeRequest(
       };
     }
     if (req.method === "POST") {
-      const piId = strField(body, "payment_intent");
+      const piId = strField(body, "payment_intent").trim();
       const pi = piId ? st.paymentIntents.get(piId) : undefined;
       const defaultAmount = typeof pi?.amount === "number" ? pi.amount : 0;
       const amount = Math.round(numField(body, "amount", defaultAmount));
@@ -465,7 +465,7 @@ export async function handleStripeRequest(
         id,
         object: "refund",
         amount,
-        currency: strField(body, "currency", typeof pi?.currency === "string" ? pi.currency : "usd"),
+        currency: strField(body, "currency", typeof pi?.currency === "string" ? pi.currency : "usd").trim().toLowerCase() || "usd",
         payment_intent: piId || null,
         reason: strField(body, "reason", "requested_by_customer"),
         status: "succeeded",
@@ -510,8 +510,8 @@ export async function handleStripeRequest(
         id,
         object: "payout",
         amount,
-        currency: strField(body, "currency", "usd").toLowerCase(),
-        destination: strField(body, "destination", "ba_mock"),
+        currency: strField(body, "currency", "usd").trim().toLowerCase() || "usd",
+        destination: strField(body, "destination", "ba_mock").trim() || "ba_mock",
         description: strField(body, "description", ""),
         status: "paid",
         created,
@@ -548,7 +548,7 @@ export async function handleStripeRequest(
     if (req.method === "POST") {
       const id = ctx.registry.nextId(ctx.state, "fa");
       const balanceCents = Math.max(0, Math.round(numField(body, "initial_balance_cents", 0)));
-      const currency = strField(body, "currency", "usd");
+      const currency = strField(body, "currency", "usd").trim().toLowerCase() || "usd";
       const fa: StripeTreasuryAccountRecord = {
         id,
         object: "treasury.financial_account",
@@ -573,7 +573,7 @@ export async function handleStripeRequest(
 
   // ---- Treasury Inbound Transfers (Top-Up) ----
   if (subPath === "/treasury/inbound_transfers" && req.method === "POST") {
-    const faId = strField(body, "financial_account", "fa_default_ops");
+    const faId = strField(body, "financial_account", "fa_default_ops").trim() || "fa_default_ops";
     const amount = Math.round(numField(body, "amount", 0));
     const fa = st.financialAccounts.get(faId);
     if (!fa) {
@@ -602,10 +602,10 @@ export async function handleStripeRequest(
       return { service: "stripe", response: jsonResponse({ object: "list", data: [...st.outboundPayments.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
     }
     if (req.method === "POST") {
-      const faId = strField(body, "financial_account", "fa_default_ops");
+      const faId = strField(body, "financial_account", "fa_default_ops").trim() || "fa_default_ops";
       const amount = Math.round(numField(body, "amount", 0));
-      const currency = strField(body, "currency", "usd");
-      const destination = strField(body, "destination_payment_method", "pm_us_bank_mock");
+      const currency = strField(body, "currency", "usd").trim().toLowerCase() || "usd";
+      const destination = strField(body, "destination_payment_method", "pm_us_bank_mock").trim() || "pm_us_bank_mock";
       const description = strField(body, "description", "");
       const fa = st.financialAccounts.get(faId);
       if (!fa) {
@@ -738,10 +738,10 @@ export async function handleStripeRequest(
         };
       }
       const id = ctx.registry.nextId(ctx.state, "tr");
-      const currency = strField(body, "currency", "usd").toLowerCase();
-      const destination = strField(body, "destination", "acct_mock");
+      const currency = strField(body, "currency", "usd").trim().toLowerCase() || "usd";
+      const destination = strField(body, "destination", "acct_mock").trim() || "acct_mock";
       const description = strField(body, "description") || undefined;
-      const transferGroup = strField(body, "transfer_group") || undefined;
+      const transferGroup = strField(body, "transfer_group").trim() || undefined;
       const metadata: Record<string, string> = {};
       if (body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)) {
         for (const [k, v] of Object.entries(body.metadata as Record<string, unknown>)) {
@@ -811,7 +811,7 @@ export async function handleStripeRequest(
 
   const transferGetMatch = /^\/transfers\/([^/]+)$/.exec(subPath);
   if (transferGetMatch && req.method === "GET") {
-    const id = decodeURIComponent(transferGetMatch[1]!);
+    const id = decodeURIComponent(transferGetMatch[1]!).trim();
     const transfer = st.transfers.get(id) ?? ctx.state.stripeTransfers.get(id);
     if (!transfer) {
       return {
@@ -840,7 +840,7 @@ export async function handleStripeRequest(
 
   const transferRevMatch = /^\/transfers\/([^/]+)\/reversals$/.exec(subPath);
   if (transferRevMatch && req.method === "POST") {
-    const id = decodeURIComponent(transferRevMatch[1]!);
+    const id = decodeURIComponent(transferRevMatch[1]!).trim();
     const transfer = st.transfers.get(id) ?? ctx.state.stripeTransfers.get(id);
     if (!transfer) {
       return {
