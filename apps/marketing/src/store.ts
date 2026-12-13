@@ -4030,7 +4030,7 @@ export class MemoryMarketingStore implements MarketingStore {
       duplicate: !!mediaHash && this.mediaAlreadyUsed(mediaHash, existing.taskId ?? undefined, id),
     });
     this.antifraudClaims.set(id, next);
-    return { ...next };
+    return Promise.resolve({ ...next });
   }
 
   private annualPaidCentsNow(workerId: string, year: number): number {

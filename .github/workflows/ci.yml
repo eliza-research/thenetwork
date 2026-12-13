@@ -267,7 +267,7 @@ jobs:
           DEPLOY_TARGET: production
           BACKEND_ORIGIN: ${{ vars.BACKEND_ORIGIN }}
           MCP_URL: "https://{domain}/mcp"
-          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
         run: |
           set -uo pipefail
           logdir="$RUNNER_TEMP/fast-logs"

@@ -1566,7 +1566,8 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
           const response = await fetch(server.url + path, {
             method: "POST", headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
           });
-          return { status: response.status, body: await response.json() };
+          const result: unknown = await response.json();
+          return { status: response.status, body: result };
         };
         const review = (id: string, verdict: string) => post(`/api/proofs/${id}/review`, { verdict });
         const valid = await proof((await task("Confirm")).id, 1);

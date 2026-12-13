@@ -765,12 +765,12 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     });
     const responses = ["empty", "missing", "corrected"];
     const llm: LLM = {
-      async chat() {
+      chat() {
         const outcome = responses.shift();
-        return JSON.stringify({ actions: outcome === "empty" ? [] : [{
+        return Promise.resolve(JSON.stringify({ actions: outcome === "empty" ? [] : [{
           action: "draft_bd_pitch", dealId: outcome === "missing" ? "unknown" : deal.id,
           subject: "A quiet neighborhood table", body: "Can we book a small table on Tuesday?",
-        }] });
+        }] }));
       },
     };
     const manager = () => new AgentLifecycleManager({

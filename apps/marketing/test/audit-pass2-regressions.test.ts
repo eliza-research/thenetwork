@@ -734,9 +734,12 @@ describe("audit pass2 marketing regressions", () => {
     const start = () => createMarketingServer({
       store, clock, port: 0, hostname: "127.0.0.1", env, token: "local-only-test-send-token-2026",
       gmailAdapter: new GmailLocalAdapter({ env, clock, store, driver: {
-        kind: "playwright_cdp", detectDebugEndpoint: async () => "http://127.0.0.1:9222",
-        run: async () => { calls++; return { status: "sent", cdpConnected: true,
-          activeAccount: env.MARKETING_GMAIL_ACCOUNT, threadId: "local-accepted" }; },
+        kind: "playwright_cdp", detectDebugEndpoint: () => Promise.resolve("http://127.0.0.1:9222"),
+        run: () => {
+          calls++;
+          return Promise.resolve({ status: "sent" as const, cdpConnected: true,
+            activeAccount: env.MARKETING_GMAIL_ACCOUNT, threadId: "local-accepted" });
+        },
       } }),
     });
     let server = await start();
@@ -758,7 +761,7 @@ describe("audit pass2 marketing regressions", () => {
       const rows = await store.listOutreachMessages({ campaignId: campaign.id });
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ status: "sent", externalRef: "gmail:thread:local-accepted" });
-      const contact = await store.getHuman(rows[0]!.humanId);
+      const contact = await store.getHuman(rows[0].humanId);
       expect(contact?.dailySendsToday).toBe(1);
       expect(await store.getContactTouchpointStats(contact!.handleOrEmailHmac, clock.now())).toMatchObject({ opTouchesToday: 1 });
     } finally {
@@ -775,8 +778,9 @@ describe("audit pass2 marketing regressions", () => {
     const env = { NODE_ENV: "test", PLATFORM_HASH_KEY: MARKETING_HASH_KEY, TIKTOK_ACCESS_TOKEN: "local-only", MARKETING_LIVE_SEND: "1" };
     const calls: unknown[] = [];
     const socialAdapters = new SocialAdapterRegistry({ clock, env, fetchFn: async (input, init) => {
-      calls.push(JSON.parse(String(init?.body)));
-      return Response.json({ data: String(input).includes("/init")
+      const request = new Request(input, init);
+      calls.push(await request.json());
+      return Response.json({ data: request.url.includes("/init")
         ? { publish_id: "matching-post" }
         : { status: calls.length < 3 ? "PROCESSING_DOWNLOAD" : "PUBLISH_COMPLETE" }, error: { code: "ok" } });
     } });
@@ -2151,9 +2155,6 @@ describe("audit pass2 marketing regressions", () => {
       expect(overCap.status).toBe(403);
       expect(await overCap.json()).toMatchObject({ code: "BD_OFFER_CAP_EXCEEDED" });
 
-      // Fabricated provenance: claiming live + verified + contract + QR
-      // batch at create must not persist those facts; they are earned
-      // through the callback / contract / stage endpoints.
       const fabricatedLive = await fetch(`${server.url}/api/bd`, {
         method: "POST",
         headers,
@@ -2169,16 +2170,9 @@ describe("audit pass2 marketing regressions", () => {
           offeredCents: 5_000,
         }),
       });
-      expect(fabricatedLive.status).toBe(201);
-      const fabricatedDeal = ((await fabricatedLive.json()) as { deal: Record<string, unknown> }).deal;
-      expect(fabricatedDeal.stage).toBe("prospect");
-      expect(fabricatedDeal.phoneCallbackVerified).toBe(false);
-      expect(fabricatedDeal.contractHash ?? null).toBeNull();
-      expect(fabricatedDeal.qrBatchId ?? null).toBeNull();
-
-      const persisted = await store.listBdDeals({ campaignId: camp.id });
-      expect(persisted).toHaveLength(1);
-      expect(persisted[0]?.venueName).toBe("Fabricated Live Venue");
+      expect(fabricatedLive.status).toBe(400);
+      expect(await fabricatedLive.json()).toMatchObject({ code: "BD_VERIFICATION_REQUIRED" });
+      expect(await store.listBdDeals({ campaignId: camp.id })).toHaveLength(0);
 
       const inBounds = await fetch(`${server.url}/api/bd`, {
         method: "POST",
@@ -2192,6 +2186,11 @@ describe("audit pass2 marketing regressions", () => {
         }),
       });
       expect(inBounds.status).toBe(201);
+      const persisted = await store.listBdDeals({ campaignId: camp.id });
+      expect(persisted).toHaveLength(1);
+      expect(persisted[0]).toMatchObject({ venueName: "In Bounds Venue", stage: "prospect", phoneCallbackVerified: false });
+      expect(persisted[0].contractHash ?? null).toBeNull();
+      expect(persisted[0].qrBatchId ?? null).toBeNull();
     } finally {
       await server.stop();
     }

@@ -3455,7 +3455,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               const receiptOnly = delivered || isClick || eventType === "email.sent" || eventType === "email.opened" || eventType === "open";
               const from = dataObj.from ?? dataObj.From ?? dataObj.fromEmail ?? dataObj.sender;
               const senderEmail = singleEmailMailbox(from) ?? null;
-              const to = Array.isArray(dataObj.to) ? dataObj.to[0] : dataObj.to;
+              const to: unknown = Array.isArray(dataObj.to) ? dataObj.to[0] : dataObj.to;
               const deliveryRecipient = singleEmailMailbox(to ?? dataObj.Recipient ?? dataObj.Email ?? dataObj.email) ?? null;
               const emailSubject = typeof dataObj.subject === "string" ? dataObj.subject : "";
               const emailText =
@@ -5169,7 +5169,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               itemIdx += 1;
               const city = typeof item.city === "string" ? item.city.trim().toLowerCase() : "nyc";
               const appId = parseBrandAppId(item.appId, "ntwrk");
-              const eventKind = resolvedKinds[idx]!;
+              const eventKind = resolvedKinds[idx];
               const campaignId =
                 typeof item.campaignId === "string" && item.campaignId.trim()
                   ? item.campaignId.trim()

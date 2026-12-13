@@ -40,7 +40,6 @@ import {
 } from "../../../packages/core/src/trajectory/keyring.ts";
 import type {
   DecryptedTrajectorySpan,
-  TrajectoryApp,
   TrajectoryBlobStore,
   TrajectoryKeyRing,
   TrajectoryManifestRow,
@@ -1214,7 +1213,7 @@ export class MarketingAnalyticsRuntime {
         const raw = persisted.manifest as Partial<TrajectoryManifestRow>;
         manifest = {
           traceId: persisted.traceId,
-          appId: (raw.appId ?? persisted.appId) as TrajectoryManifestRow["appId"],
+          appId: raw.appId ?? persisted.appId,
           city: raw.city ?? null,
           kind: (raw.kind ?? persisted.kind) as TrajectoryManifestRow["kind"],
           entityType: raw.entityType ?? null,

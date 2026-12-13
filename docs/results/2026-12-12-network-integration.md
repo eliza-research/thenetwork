@@ -60,3 +60,47 @@ REQUIRE_PG=1 pnpm exec vitest run --maxWorkers=1 --no-isolate \
   scripts/live-test/live-test.test.ts apps/marketing/test/inbound-classifier-webhooks.integration.test.ts \
   packages/platform/test/member-domains.test.ts
 ```
+
+## December 13 follow-up
+
+This pass used Node 26.13.0 and pnpm 10.24.0. It used synthetic members, a simulated clock, local message delivery and redacted service captures. No member received a message. The offline journey run uses a deterministic judge. The live qualification above used the model on the synthetic corpus.
+
+### Teen friendship and review
+
+The owner requires a current confirmed age pass for everyone in an introduction that includes a minor. An exact birth date alone cannot qualify a member. The 18-year-old peer, a host and an alternate must also qualify. A failure on either app pauses teen introductions until the failed check passes. Single-player help remains available. The narrower closure rule releases eligible accepted members on ordinary system and partial proposals or requester cancellation. It keeps safety reports and blocks private.
+
+The offline journey suite reported two violations. In both cases the suite expected a valid introduction but supplied only dates of birth. The transcript showed a private concierge reply and no proposal. The corrected fixture assigns each member to the app under test and records a confirmed pass for the positive controls. The negative control withholds a peer pass and checks both the absence of a probe and the absence of a proposal. The staff stop and restart checks run separately.
+
+| Check | Before | After |
+| --- | --- | --- |
+| Journey gates on both review branches, seed 42, 28 personas, 12 traces | 14 of 15, two missing introductions | 15 of 15, zero teen violations |
+| Eligible 17-year-old and 18-year-old | No probe | Two probes, two yes replies and an all-ages booking |
+| Peer lacks a pass | No independent control in this trace | No probe and no open opportunity |
+| Review desk after remount | Old queue answer witness missed in 20,000 samples of up to 30 steps | Witness reached. Four models passed with zero failures |
+
+The review desk now samples two existing actions more often when a remount or a delayed reply is possible. The deterministic test also checks the witness predicate. The safety invariant still runs separately. Three unchanged models used cached results. These are bounded checks. The spec acceptance command separately checked the rule proofs and traces. Reading the generated review ledger after approval found 214 application specs, zero pending entries, zero pending contracts, zero removed specs awaiting review and zero unproved entries.
+
+### Integration checks
+
+| Surface | Failure | Change and result |
+| --- | --- | --- |
+| Four public sites | A production-mode CI build without a public challenge key failed for all four brands. | The CI build uses the existing test site key. The production build still refuses a missing key. All four sites built and all 11 router tests passed. |
+| Venue deal creation | A stale test expected the service to normalize a fabricated live deal. The service returned 400. | The test checks the error code and an empty store, then confirms that a valid offer creates an unverified prospect. All 55 marketing tests in the three affected files passed. |
+| Mock services | Changes to the shared operations module invalidated two product receipts. | Both saved Luma routes and the Turnstile route replayed against loopback. The registry has 23 verified, 52 unverified and zero stale services. All 25 contract tests passed. This checks the saved response shapes only. |
+| Types | The integrated code contained mismatched test fixtures and duplicate imports. | All nine typecheck tasks passed on the safety and product branches. |
+
+### Commands
+
+Run the checks with local Postgres on port 54339 and live messaging disabled. Do not supply provider keys to the offline suite.
+
+```sh
+pnpm run journey-eval --offline --json runs/teen-journeys.json
+pnpm run quint:check --jobs 4 --cache engine_rules join_age review_desk safety_trust
+pnpm run typecheck
+DEPLOY_TARGET=production TURNSTILE_SITE_KEY=1x00000000000000000000AA MCP_URL='https://{domain}/mcp' node --import tsx sites/sites.ts
+pnpm exec vitest run --config deploy/vitest.config.ts
+REQUIRE_PG=1 pnpm exec vitest run --maxWorkers=2 apps/marketing/test/audit-pass2-regressions.test.ts apps/marketing/test/gtm-growth-upgrades.test.ts apps/marketing/test/store-parity.integration.test.ts
+pnpm exec vitest run test/twins/contract.test.ts
+```
+
+The publishing branches also contain separate follow-up changes to the meeting, payment, hiring, message, and mock-service paths. Their pull requests record their specific before and after results. Passing a focused test does not establish full release readiness.
