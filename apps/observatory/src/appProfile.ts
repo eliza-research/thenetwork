@@ -77,14 +77,15 @@ export function photosAllowed(d: MemberDetail): "ok" | "never_minor" | "needs_ve
 export function datingPrefs(facets: Facet[]): DatingPrefs {
   const t = tagsOf(facets);
   const one = (p: string) => after(t, p)[0];
-  const age = one("romance:age:")?.split("-").map(Number);
+  const ageParts = one("romance:age:")?.split("-");
+  const age = ageParts?.length === 2 && ageParts.every(part => part.trim() !== "" && Number.isFinite(Number(part))) ? ageParts.map(Number) : undefined;
   const values: Record<string, string> = {};
   for (const k of ["smoking", "drinking", "has_kids", "wants_kids", "religion", "religion_importance", "politics"]) { const v = one(`slop:${k}:`); if (v !== undefined) values[k] = v; }
   const miles = one("slop:max_miles:");
   return {
     ...(one("romance:is:") ? { is: one("romance:is:") } : {}), seeks: after(t, "romance:seeks:"),
-    ...(age?.length === 2 && age.every(Number.isFinite) ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
-    ...(one("slop:scope:") ? { scope: one("slop:scope:") } : {}), ...(miles !== undefined && Number.isFinite(Number(miles)) ? { maxMiles: Number(miles) } : {}),
+    ...(age && age[0]! > 0 && age[1]! >= age[0]! ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
+    ...(one("slop:scope:") ? { scope: one("slop:scope:") } : {}), ...(miles !== undefined && miles.trim() !== "" && Number.isFinite(Number(miles)) && Number(miles) > 0 ? { maxMiles: Number(miles) } : {}),
     ...(one("slop:goal:") ? { goal: one("slop:goal:") } : {}),
     values, dealbreakers: after(t, "slop:dealbreaker:"), activities: after(t, "slop:activity:"), free: after(t, "slop:free:"),
     verification: t.filter(x => x.startsWith("verify:")), safety: t.filter(x => x.startsWith("safety:")),
@@ -121,16 +122,21 @@ export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon")
   const t = tagsOf(d.facets).filter(x => !x.startsWith("peon:proxy:"));
   const one = (p: string) => after(t, p)[0];
   const entity = one("peon:entity:");
-  const num = (p: string) => { const v = one(p); return v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined; };
+  const num = (p: string, min = -Infinity, max = Infinity, integer = false) => {
+    const v = one(p);
+    if (v === undefined || v.trim() === "") return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= min && n <= max && (!integer || Number.isInteger(n)) ? n : undefined;
+  };
   const job = d.intents.find(i => i.details === "peon:job" || /^hire:/i.test(i.objective));
   const roles: BusinessProfile360["roles"] = entity === "job"
     ? [{
       ...(job ? { title: job.objective.replace(/^hire:\s*/i, "") } : {}), ...(one("peon:family:") ? { family: one("peon:family:") } : {}),
-      ...(num("peon:seniority:") !== undefined ? { seniority: num("peon:seniority:") } : {}), ...(one("peon:pay:") ? { pay: `$${one("peon:pay:")}k` } : {}),
+      ...(num("peon:seniority:", 1, 5) !== undefined ? { seniority: num("peon:seniority:", 1, 5) } : {}), ...(one("peon:pay:") ? { pay: `$${one("peon:pay:")}k` } : {}),
       ...(one("peon:mode:") ? { mode: one("peon:mode:") } : {}), ...(one("peon:market:") ? { market: one("peon:market:") } : {}),
-      ...(num("peon:openings:") !== undefined ? { openings: num("peon:openings:") } : {}), verified: t.includes("peon:verified"),
+      ...(num("peon:openings:", 0, Infinity, true) !== undefined ? { openings: num("peon:openings:", 0, Infinity, true) } : {}), verified: t.includes("peon:verified"),
     }]
-    : after(t, "peon:family:").map(family => ({ family, ...(num("peon:seniority:") !== undefined ? { seniority: num("peon:seniority:") } : {}), ...(after(t, "peon:mode:").length ? { mode: after(t, "peon:mode:").join("/") } : {}) }));
+    : after(t, "peon:family:").map(family => ({ family, ...(num("peon:seniority:", 1, 5) !== undefined ? { seniority: num("peon:seniority:", 1, 5) } : {}), ...(after(t, "peon:mode:").length ? { mode: after(t, "peon:mode:").join("/") } : {}) }));
   const appsOpps = d.opportunities.filter(o =>
     o.source !== "shadow" && (app === "peon" || o.domain === "business" || o.category === "professional" || o.workIntroChannel !== undefined),
   );
