@@ -188,6 +188,7 @@ export class PgPeopleStore implements PeopleStore {
     return r ? person(r) : undefined;
   }
   async createPerson(p: { id: string; e164: string; method: PhoneMethod; at: number; lowestAge: number | null; phoneHash?: string; joiningSession?: string | null }) {
+    p = { ...p, id: p.id.trim(), e164: p.e164.trim(), phoneHash: p.phoneHash?.trim() || undefined, joiningSession: p.joiningSession?.trim() || null };
     return this.sql.begin(async tx => {
       await lockPhoneBinding(tx, p.e164);
       if (p.phoneHash) await lockAgeFloor(tx, p.phoneHash);
@@ -208,12 +209,12 @@ export class PgPeopleStore implements PeopleStore {
     });
   }
   async touchPhone(e164: string, at: number) {
-    await this.sql`update platform.phone_identities set last_seen_at = ${ts(at)} where e164 = ${e164}`;
+    await this.sql`update platform.phone_identities set last_seen_at = ${ts(at)} where e164 = ${e164.trim()}`;
   }
   async setPhoneHold(e164: string, hold: PhoneHold | null, at: number) {
     // Lifting a hold also marks the number seen, in the same statement: a text read in between never finds it unheld and stale.
-    if (hold === null) await this.sql`update platform.phone_identities set hold = null, hold_at = null, last_seen_at = ${ts(at)} where e164 = ${e164}`;
-    else await this.sql`update platform.phone_identities set hold = ${hold}, hold_at = ${ts(at)} where e164 = ${e164}`;
+    if (hold === null) await this.sql`update platform.phone_identities set hold = null, hold_at = null, last_seen_at = ${ts(at)} where e164 = ${e164.trim()}`;
+    else await this.sql`update platform.phone_identities set hold = ${hold}, hold_at = ${ts(at)} where e164 = ${e164.trim()}`;
   }
   async heldPhones() {
     return (await this.sql`select * from platform.phone_identities where hold is not null order by hold_at`).map(phone);
@@ -351,7 +352,7 @@ export class PgPeopleStore implements PeopleStore {
   }
   async putMembership(m: Membership, db = this.sql) {
     await db`insert into platform.memberships (app_id, person_id, member_id, state, review, first_name, profile, joined_at, left_at)
-      values (${m.app}, ${m.personId}, ${m.memberId}, ${m.state}, ${m.review}, ${m.firstName}, ${m.profile}::jsonb, ${ts(m.joinedAt)}, ${ts(m.leftAt)})
+      values (${m.app}, ${m.personId.trim()}, ${m.memberId.trim()}, ${m.state}, ${m.review}, ${m.firstName}, ${m.profile}::jsonb, ${ts(m.joinedAt)}, ${ts(m.leftAt)})
       on conflict (app_id, person_id) do update set member_id = excluded.member_id, state = excluded.state, review = excluded.review,
         first_name = excluded.first_name, profile = excluded.profile, joined_at = excluded.joined_at, left_at = excluded.left_at`;
   }
@@ -728,7 +729,7 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async block(from: string, to: string, originApp: AppId, at: number) {
-    await this.sql`insert into platform.person_blocks (from_person, to_person, origin_app, at) values (${from}, ${to}, ${originApp}, ${ts(at)}) on conflict do nothing`;
+    await this.sql`insert into platform.person_blocks (from_person, to_person, origin_app, at) values (${from.trim()}, ${to.trim()}, ${originApp}, ${ts(at)}) on conflict do nothing`;
   }
   async isBlocked(a: string, b: string) {
     const [r] = await this.sql`select exists (select 1 from platform.person_blocks where (from_person = ${a} and to_person = ${b}) or (from_person = ${b} and to_person = ${a})) as x`;
@@ -781,7 +782,7 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async suppress(phoneHash: string, reason: string, at: number) {
-    await this.sql`insert into platform.suppression (phone_hash, reason, at) values (${phoneHash}, ${reason}, ${ts(at)}) on conflict do nothing`;
+    await this.sql`insert into platform.suppression (phone_hash, reason, at) values (${phoneHash.trim()}, ${reason}, ${ts(at)}) on conflict do nothing`;
   }
   async isSuppressed(phoneHash: string) {
     const [r] = await this.sql`select 1 from platform.suppression where phone_hash = ${phoneHash}`;
@@ -789,7 +790,7 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async unsuppress(phoneHash: string) {
-    await this.sql.begin(tx => clearPhoneSuppression(tx, phoneHash));
+    await this.sql.begin(tx => clearPhoneSuppression(tx, phoneHash.trim()));
   }
 
   async putChallenge(c: Omit<OtpChallenge, "id">) {
