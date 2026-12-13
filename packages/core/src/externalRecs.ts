@@ -151,7 +151,8 @@ export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): San
     if (publicTags.length >= 6) break;
   }
 
-  const category = input.category && SAFE_CATEGORY_RE.test(input.category) ? input.category : undefined;
+  const rawCategory = input.category?.trim().toLowerCase();
+  const category = rawCategory && SAFE_CATEGORY_RE.test(rawCategory) ? rawCategory : undefined;
   const serialized = [input.city, input.domain, category ?? "", ...publicTags].join(" ");
 
   const forbidden: string[] = [
