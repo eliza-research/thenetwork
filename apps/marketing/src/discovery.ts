@@ -186,6 +186,8 @@ export const PUBLIC_DISCOVERY_ENDPOINTS = {
   clinicalTrialsBase: "https://clinicaltrials.gov/api/v2/studies",
 } as const;
 
+Object.freeze(PUBLIC_DISCOVERY_ENDPOINTS);
+
 export const DEFAULT_NYC_SUBREDDITS: readonly string[] = [
   "nyc",
   "AskNYC",
