@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isLoopbackHost, pkceS256, readForm, validChallenge } from "../src/util.ts";
+import { isLoopbackHost, pkceS256, readForm, readJson, validChallenge } from "../src/util.ts";
 
 describe("mcp util security guards", () => {
   test("readForm requires exact application/x-www-form-urlencoded media type", async () => {
@@ -16,6 +16,26 @@ describe("mcp util security guards", () => {
       body: "grant_type=authorization_code",
     });
     expect(await readForm(spoofed)).toBeUndefined();
+  });
+
+  test("readJson requires exact application/json media type", async () => {
+    const valid = new Request("https://example.com/oauth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ redirect_uris: ["https://example.com/cb"] }),
+    });
+    expect((await readJson(valid))?.redirect_uris).toEqual(["https://example.com/cb"]);
+
+    // A text/plain body is a CORS simple request: a cross-site page can send it
+    // without preflight, so it must not be read as a JSON registration.
+    for (const contentType of ["text/plain", "application/x-www-form-urlencoded", "application/json-evil"]) {
+      const spoofed = new Request("https://example.com/oauth/register", {
+        method: "POST",
+        headers: { "content-type": contentType },
+        body: JSON.stringify({ redirect_uris: ["https://example.com/cb"] }),
+      });
+      expect(await readJson(spoofed)).toBeUndefined();
+    }
   });
 
   test("validChallenge enforces canonical 32-byte base64url trailing zero bits", () => {

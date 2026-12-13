@@ -44,8 +44,12 @@ export async function readForm(req: Request, options?: { repeatableField: string
   return form;
 }
 
-/** A JSON object body of at most 16 KiB, or undefined. */
+/** A JSON object body of at most 16 KiB, or undefined. The media type must be exactly
+ * application/json (parameters allowed): a text/plain body is a CORS simple request a
+ * cross-site page can send without preflight, so it is never read as JSON. */
 export async function readJson(req: Request): Promise<Record<string, unknown> | undefined> {
+  const mediaType = (req.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mediaType !== "application/json") return undefined;
   const text = await readCappedText(req, 16_384);
   if (text === "too_large") return undefined;
   try {
