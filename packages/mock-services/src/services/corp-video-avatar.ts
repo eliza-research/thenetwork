@@ -277,7 +277,7 @@ export async function handleCorpVideoAvatarRequest(
 
   const sessionGet = /^\/sessions\/([^/]+)$/.exec(sub);
   if (sessionGet && method === "GET") {
-    const id = decodeURIComponent(sessionGet[1]!);
+    const id = decodeURIComponent(sessionGet[1]!).trim();
     const session = st.sessions.get(id);
     if (!session) {
       return {
@@ -293,7 +293,7 @@ export async function handleCorpVideoAvatarRequest(
 
   const recordingMatch = /^\/sessions\/([^/]+)\/recording$/.exec(sub);
   if (recordingMatch && method === "POST") {
-    const id = decodeURIComponent(recordingMatch[1]!);
+    const id = decodeURIComponent(recordingMatch[1]!).trim();
     const session = st.sessions.get(id);
     if (!session) {
       return {
@@ -326,7 +326,7 @@ export async function handleCorpVideoAvatarRequest(
     }
     session.recordingConsent = true;
     session.recordingActive = true;
-    session.recordingStartedAtMs = nowMs;
+    session.recordingStartedAtMs ??= nowMs;
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_video_avatar", "recording.started", {
       sessionId: id,
       recordingStartedAtMs: nowMs,
@@ -343,7 +343,7 @@ export async function handleCorpVideoAvatarRequest(
 
   const transcriptMatch = /^\/sessions\/([^/]+)\/transcript$/.exec(sub);
   if (transcriptMatch && method === "POST") {
-    const id = decodeURIComponent(transcriptMatch[1]!);
+    const id = decodeURIComponent(transcriptMatch[1]!).trim();
     const session = st.sessions.get(id);
     if (!session) {
       return {
@@ -391,7 +391,7 @@ export async function handleCorpVideoAvatarRequest(
 
   const toolCallMatch = /^\/sessions\/([^/]+)\/tool-calls$/.exec(sub);
   if (toolCallMatch && method === "POST") {
-    const id = decodeURIComponent(toolCallMatch[1]!);
+    const id = decodeURIComponent(toolCallMatch[1]!).trim();
     const session = st.sessions.get(id);
     if (!session) {
       return {
@@ -445,7 +445,7 @@ export async function handleCorpVideoAvatarRequest(
 
   const meterOrEndMatch = /^\/sessions\/([^/]+)\/(meter|end)$/.exec(sub);
   if (meterOrEndMatch && method === "POST") {
-    const id = decodeURIComponent(meterOrEndMatch[1]!);
+    const id = decodeURIComponent(meterOrEndMatch[1]!).trim();
     const action = meterOrEndMatch[2]!;
     const session = st.sessions.get(id);
     if (!session) {
