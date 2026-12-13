@@ -300,7 +300,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:(?:bachelor'?s|master'?s|associate'?s?|college|doctoral)\s+degree\s+(?:required|preferred)|degree\s+(?:required|preferred)|ph\.?d\.?\s+(?:required|preferred)|\d+\+?\s+years?\s+(?:of\s+)?experience(?:\s+required)?|(?:entry|senior|mid|junior)[- ]level|no\s+experience\s+(?:required|necessary)|experience\s+(?:required|preferred))$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:(?:bachelor'?s?|master'?s?|associate'?s?|college|doctoral)\s+degree\s+(?:required|preferred)|degree\s+(?:required|preferred)|ph\.?d\.?\s+(?:required|preferred)|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\+?\s+years?\s+(?:of\s+)?experience(?:\s+required)?|(?:entry|senior|mid|junior)[- ]level|no\s+experience\s+(?:required|necessary)|experience\s+(?:required|preferred))$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {

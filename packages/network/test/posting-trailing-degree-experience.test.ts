@@ -5,13 +5,13 @@ const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, 
 const onlySql = [{ skill: "sql", level: 2 }];
 
 test("a trailing degree-required clause is not a must-have skill", () => {
-  for (const tail of ["bachelor's degree required", "master's degree required", "bachelor's degree preferred", "college degree required", "degree required", "phd required"]) {
+  for (const tail of ["bachelor's degree required", "master's degree required", "bachelor's degree preferred", "college degree required", "degree required", "phd required", "master degree required", "bachelor degree required"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
 
 test("a trailing experience clause is not a must-have skill", () => {
-  for (const tail of ["5+ years experience", "5 years of experience", "3+ years of experience required", "entry level", "senior level", "mid-level", "no experience required", "experience preferred"]) {
+  for (const tail of ["5+ years experience", "5 years of experience", "3+ years of experience required", "entry level", "senior level", "mid-level", "no experience required", "experience preferred", "five years of experience", "ten years experience"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
