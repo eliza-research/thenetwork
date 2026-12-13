@@ -35,6 +35,11 @@ export type CostLedgerKind =
   | "otp_verify"
   | "blooio_line"
   | "sms_fallback"
+  | "video_avatar"
+  | "meeting_bot"
+  | "gpu_cluster"
+  | "channel_rcs"
+  | "ts_human_escalation"
   | "other";
 
 export interface CostLedgerWriteInput {

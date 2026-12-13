@@ -148,8 +148,22 @@ function selfLetterAge(text: string, match: RegExpExecArray): boolean {
   return slopSelfShorthandAllowed(
     SEEK_BEFORE_SHORTHAND.test(text.slice(0, match.index + 1)),
     AGE_RANGE_TAIL.test(text.slice(match.index + match[0].length)),
+  );  
+}
+// Same seek phrases, but a gender word usually follows an article
+// ("looking for a woman 29", "seeking a man 30"), and the gender-word
+// match starts on the gender word itself, so the check looks at the text
+// strictly before the match.
+const SEEK_BEFORE_GENDER_WORD = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to)(?:\s+(?:a|an))?[\s,(]*$/;
+
+function selfGenderWordAge(text: string, match: RegExpExecArray): boolean {
+  return slopSelfShorthandAllowed(
+    SEEK_BEFORE_GENDER_WORD.test(text.slice(0, match.index)),
+    AGE_RANGE_TAIL.test(text.slice(match.index + match[0].length)),
   );
 }
+
+const GENDER_WORD_AGE = new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`);
 
 const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: boolean; reading?: "part" | "conjunction" }[] = [
   { rx: new RegExp(`${SELF_AGE}(?!')(${AGE_PART})`), age: m => readNumericPhrase(m[1] ?? ""), strict: true, reading: "part" },
@@ -170,7 +184,7 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   { rx: DIGIT_FIRST_AGE, age: m => Number(m[1]), strict: false },
   { rx: LETTER_FIRST_AGE, age: m => Number(m[2]), strict: false },
   // "straight guy here, 34", "woman, 29", "29, woman", "m4w 31".
-  { rx: new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`), age: m => Number(m[1]), strict: false },
+  { rx: GENDER_WORD_AGE, age: m => Number(m[1]), strict: false },
   { rx: new RegExp(`^\\W*(\\d{2})\\s*[,\\/]\\s*(?:(?:${ADJ_LITE})\\s+)?(?:${G_WOMAN}|${G_MAN}|${G_NB})\\b`), age: m => Number(m[1]), strict: false },
   // Spanish self-age ("tengo 11 años", "tengo 68 años", "cumplo 18 en mayo").
   { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },
@@ -194,6 +208,7 @@ function readAge(t: string): { age?: Cand<number>; strict?: boolean; minor?: Can
   for (const s of sentences(normalizeAgeInitialism(t))) {
     for (const r of AGE_RULES) for (const m of all(r.rx, s.text)) {
       if ((r.rx === LETTER_FIRST_AGE || r.rx === DIGIT_FIRST_AGE) && !selfLetterAge(s.text, m)) continue;
+      if (r.rx === GENDER_WORD_AGE && !selfGenderWordAge(s.text, m)) continue;
       const lead = m[0].length - m[0].trimStart().length;
       const start = s.start + m.index;
       if (!unquotedOwnAgeEvidence(t, start + lead, start + m[0].length)
@@ -885,21 +900,88 @@ const WEEKNIGHTS: Slot[] = ["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fri_eve
 const WEEKEND: Slot[] = ["sat_day", "sat_eve", "sun_day", "sun_eve"];
 const FREE_CTX = /\b(?:free|available|open|work(?:s)? for me|good for me|can do|best|usually|generally|mostly|easiest|prefer|off)\b/;
 
+const PART_SEP = String.raw`(?:\s*,\s*and\s+|\s+and\s+|\s*\/\s*|\s*&\s*)`;
+const DAY_PART = String.raw`(?:days|afternoons?|mornings?|daytime|brunch)`;
+const EVE_PART = String.raw`(?:evenings?|nights?|eves?)`;
+
+function namedDaySlots(text: string): Slot[] {
+  const blanked = text
+    .replace(new RegExp(String.raw`\b(?:weekdays?|weekends?|week ?nights?)(?:[\s,]+(?:${DAY_PART}|${EVE_PART})(?:${PART_SEP}(?:${DAY_PART}|${EVE_PART}))?)?\b`, "g"), m => " ".repeat(m.length))
+    .replace(new RegExp(String.raw`\b(?:${DAY_PART}|${EVE_PART})(?:${PART_SEP}(?:${DAY_PART}|${EVE_PART}))?\s+on\s+(?:the\s+)?(?:weekdays?|weekends?)\b`, "g"), m => " ".repeat(m.length));
+  type Tok = { at: number; end: number; day?: number; part?: string };
+  const toks: Tok[] = [];
+  DAY_SLOTS.forEach(([rx], day) => {
+    for (const m of blanked.matchAll(new RegExp(rx.source, "g"))) toks.push({ at: m.index, end: m.index + m[0].length, day });
+  });
+  for (const [rx, part] of [[/\b(?:day|days|daytime|afternoons?|mornings?|brunch)\b/g, "day"], [/\b(?:nights?|evenings?|eves?|after work|after 6|after 7)\b/g, "eve"]] as const) {
+    for (const m of blanked.matchAll(rx)) toks.push({ at: m.index, end: m.index + m[0].length, part });
+  }
+  toks.sort((a, b) => a.at - b.at);
+  const partsByDay = new Map<number, Set<string>>();
+  const bare = new Set<number>();
+  const apply = (days: number[], part: string) => days.forEach(d => (partsByDay.get(d) ?? partsByDay.set(d, new Set()).get(d)!).add(part));
+  let pending: number[] = [], group: number[] = [], lead: string[] = [], prevPart = false;
+  toks.forEach((k, i) => {
+    if (k.day !== undefined) {
+      if (prevPart) group = [];
+      pending.push(k.day);
+      prevPart = false;
+      return;
+    }
+    const nextDay = toks.slice(i + 1).find(x => x.day !== undefined);
+    const leading = nextDay !== undefined
+      && new RegExp(String.raw`^\s*(?:(?:,|and|&|\/)\s*(?:${DAY_PART}|${EVE_PART})\s*)?on\s+(?:the\s+)?$`).test(blanked.slice(k.end, nextDay.at));
+    if (pending.length && (leading || (lead.length && nextDay !== undefined))) {
+      if (lead.length) lead.forEach(p => apply(pending, p));
+      else pending.forEach(d => bare.add(d));
+      pending = [];
+      group = [];
+      lead = [k.part!];
+    } else if (pending.length) {
+      apply(pending, k.part!);
+      lead.forEach(p => apply(pending, p));
+      group = pending;
+      pending = [];
+      lead = [];
+    } else if (prevPart && group.length && !leading) {
+      apply(group, k.part!);
+    } else {
+      if (leading) group = [];
+      lead.push(k.part!);
+    }
+    prevPart = true;
+  });
+  if (pending.length) {
+    if (lead.length) lead.forEach(p => apply(pending, p));
+    else pending.forEach(d => bare.add(d));
+  }
+  const out: Slot[] = [];
+  DAY_SLOTS.forEach(([, slots], d) => {
+    const parts = partsByDay.get(d);
+    if (slots.length === 1) {
+      if (bare.has(d) || parts?.has("eve")) out.push(slots[0]!);
+    } else if (bare.has(d)) out.push(...slots);
+    else {
+      if (parts?.has("day")) out.push(slots[0]!);
+      if (parts?.has("eve")) out.push(slots[1]!);
+    }
+  });
+  return out;
+}
+
 function slotsIn(text: string): Slot[] {
   const out = new Set<Slot>();
-  const day = /\b(?:day|days|daytime|afternoons?|mornings?|brunch)\b/.test(text), eve = /\b(?:nights?|evenings?|eves?|after work|after 6|after 7)\b/.test(text);
-  if (/\bweek ?nights?\b|\bweekday (?:evenings|nights)\b|\bafter work\b|\bweekdays?\b/.test(text)) WEEKNIGHTS.forEach(s => out.add(s));
+  const weekdayDay = new RegExp(String.raw`\bweekdays?[\s,]+(?:mornings?|afternoons?|daytime)\b|\b(?:mornings?|afternoons?|daytime)\s+on\s+weekdays?\b`).test(text);
+  const weekdayEve = new RegExp(String.raw`\bweek ?nights?\b|\bweekdays?[\s,]+(?:evenings?|nights?)\b|\bweekdays?[\s,]+(?:mornings?|afternoons?)${PART_SEP}(?:evenings?|nights?)\b|\b(?:evenings?|nights?)\s+on\s+weekdays?\b|\b(?:mornings?|afternoons?)${PART_SEP}(?:evenings?|nights?)\s+on\s+weekdays?\b|\b(?:evenings?|nights?)${PART_SEP}(?:mornings?|afternoons?)\s+on\s+weekdays?\b|\bafter work\b`).test(text);
+  if (weekdayEve || (/\bweekdays?\b/.test(text) && !weekdayDay)) WEEKNIGHTS.forEach(s => out.add(s));
   if (/\bweekends?\b/.test(text)) {
-    if (/\bweekend (?:days|afternoons|mornings)\b/.test(text)) { out.add("sat_day"); out.add("sun_day"); }
-    else if (/\bweekend (?:nights|evenings)\b/.test(text)) { out.add("sat_eve"); out.add("sun_eve"); }
-    else WEEKEND.forEach(s => out.add(s));
+    const weekendDay = new RegExp(String.raw`\bweekends?[\s,]+${DAY_PART}\b|\bweekends?[\s,]+${EVE_PART}${PART_SEP}${DAY_PART}\b|\b${DAY_PART}\s+on\s+(?:the\s+)?weekends?\b|\b${DAY_PART}${PART_SEP}${EVE_PART}\s+on\s+(?:the\s+)?weekends?\b|\b${EVE_PART}${PART_SEP}${DAY_PART}\s+on\s+(?:the\s+)?weekends?\b`).test(text);
+    const weekendEve = new RegExp(String.raw`\bweekends?[\s,]+${EVE_PART}\b|\bweekends?[\s,]+${DAY_PART}${PART_SEP}${EVE_PART}\b|\b${EVE_PART}\s+on\s+(?:the\s+)?weekends?\b|\b${DAY_PART}${PART_SEP}${EVE_PART}\s+on\s+(?:the\s+)?weekends?\b|\b${EVE_PART}${PART_SEP}${DAY_PART}\s+on\s+(?:the\s+)?weekends?\b`).test(text);
+    if (weekendDay) { out.add("sat_day"); out.add("sun_day"); }
+    if (weekendEve) { out.add("sat_eve"); out.add("sun_eve"); }
+    if (!weekendDay && !weekendEve) WEEKEND.forEach(s => out.add(s));
   }
-  for (const [rx, slots] of DAY_SLOTS) if (rx.test(text)) {
-    if (slots.length === 1) out.add(slots[0]!);
-    else if (day && !eve) out.add(slots[0]!);
-    else if (eve && !day) out.add(slots[1]!);
-    else slots.forEach(s => out.add(s));
-  }
+  namedDaySlots(text).forEach(s => out.add(s));
   if (!out.size && /\b(?:any ?(?:night|evening)|most (?:nights|evenings)|evenings|nights)\b/.test(text)) [...WEEKNIGHTS, "sat_eve", "sun_eve"].forEach(s => out.add(s as Slot));
   if (/\b(?:any ?time|whenever|always free|anytime really|wide open)\b/.test(text)) SLOTS.forEach(s => out.add(s));
   return SLOTS.filter(s => out.has(s));

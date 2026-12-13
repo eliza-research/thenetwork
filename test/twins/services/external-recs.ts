@@ -1,5 +1,11 @@
 import { DAY, HOUR, SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
+  ashbyJob,
+  buildHnAlgoliaSearchPayload,
+  greenhouseJob,
+  leverPosting,
+} from "../../../packages/mock-services/src/services/jobs-wire.ts";
+import {
   createTwinServer,
   jsonResponse,
   NamespaceStore,
@@ -388,9 +394,9 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
       const startIso = new Date(clock.now() + 2 * DAY).toISOString();
       const endIso = new Date(clock.now() + 2 * DAY + 2 * HOUR).toISOString();
 
-      const lumaWebMatch = /^\/web\/luma\/([^/]+)$/.exec(url.pathname);
+      const lumaWebMatch = /^\/web\/luma(?:\/([^/]+))?\/?$/.exec(url.pathname);
       if (req.method === "GET" && lumaWebMatch) {
-        const slug = decodeURIComponent(lumaWebMatch[1]!).toLowerCase();
+        const slug = decodeURIComponent(lumaWebMatch[1] ?? "nyc").toLowerCase();
         const city = CITY_INFO[slug] ?? CITY_INFO.nyc!;
         return htmlJsonLdPage(`Luma ${city.label}`, [
           {
@@ -437,10 +443,10 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         return jsonResponse({ events, pagination: { object_count: events.length, page_number: 1, page_count: 1 } });
       }
 
-      const ebWebMatch = /^\/web\/eventbrite\/d\/([^/]+)\/(events|singles)\/?$/.exec(url.pathname);
+      const ebWebMatch = /^\/web\/eventbrite(?:\/d\/([^/]+)\/(events|singles))?\/?$/.exec(url.pathname);
       if (req.method === "GET" && ebWebMatch) {
-        const ebSlug = decodeURIComponent(ebWebMatch[1]!).toLowerCase();
-        const kind = ebWebMatch[2]!;
+        const ebSlug = decodeURIComponent(ebWebMatch[1] ?? "ny--new-york").toLowerCase();
+        const kind = ebWebMatch[2] ?? "events";
         const cityId = EB_SLUG_TO_CITY[ebSlug] ?? "nyc";
         const info = CITY_INFO[cityId] ?? CITY_INFO.nyc!;
         const isSingles = kind === "singles";
@@ -465,103 +471,74 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         ]);
       }
 
-      const partifulMatch = /^\/web\/partiful\/e\/([A-Za-z0-9_-]{4,64})\/?$/.exec(url.pathname);
+      const partifulMatch = /^\/web\/partiful(?:\/e\/([A-Za-z0-9_-]{4,64}))?\/?$/.exec(url.pathname);
       if (req.method === "GET" && partifulMatch) {
-        const slug = partifulMatch[1]!;
-        const stored = st.partifulEvents.get(slug);
-        if (!stored) {
-          return new Response("Not Found", { status: 404 });
-        }
-        return htmlJsonLdPage(stored.name, [
-          {
-            "@type": "Event",
-            name: stored.name,
-            description: stored.description,
-            url: `https://partiful.com/e/${stored.slug}`,
-            startDate: stored.startDate ?? startIso,
-          },
-        ]);
+        const slug = partifulMatch[1];
+        const stored = slug ? st.partifulEvents.get(slug) : undefined;
+        if (slug && !stored) return new Response("Not Found", { status: 404 });
+        const events = stored ? [stored] : [...st.partifulEvents.values()];
+        return htmlJsonLdPage(stored?.name ?? "Partiful", events.map(event => ({
+          "@type": "Event",
+          name: event.name,
+          description: event.description,
+          url: `https://partiful.com/e/${event.slug}`,
+          startDate: event.startDate ?? startIso,
+        })));
       }
 
       const ghMatch = /^\/ats\/greenhouse\/v1\/boards\/([^/]+)\/jobs$/.exec(url.pathname);
       if (req.method === "GET" && ghMatch) {
         const slug = decodeURIComponent(ghMatch[1]!);
         const includeContent = url.searchParams.get("content") === "true";
-        const updatedIso = new Date(clock.now() - DAY).toISOString();
-        return jsonResponse({
-          jobs: [
-            {
-              id: `gh-${slug}-101`,
-              internal_job_id: 90101,
-              title: "Senior Backend Engineer",
-              location: { name: "New York, NY / San Francisco, CA / Hybrid" },
-              absolute_url: `https://boards.greenhouse.io/${slug}/jobs/gh-${slug}-101`,
-              updated_at: updatedIso,
-              first_published: updatedIso,
-              company_name: slug,
-              descriptionPlain: `Build distributed TypeScript and Postgres systems at ${slug}.`,
-              ...(includeContent
-                ? {
-                    content: `&lt;p&gt;Build distributed TypeScript and Postgres systems at ${slug}.&lt;/p&gt;`,
-                    departments: [{ id: 1, name: "Engineering", parent_id: null, child_ids: [] }],
-                    offices: [{ id: 1, name: "New York", location: "New York, NY", parent_id: null, child_ids: [] }],
-                  }
-                : {}),
-            },
-          ],
-          meta: { total: 1 },
-        });
+        const job = greenhouseJob({
+          id: "101",
+          title: "Senior Backend Engineer",
+          company: slug,
+          team: "Engineering",
+          location: "New York, NY / San Francisco, CA / Hybrid",
+          url: `https://boards.greenhouse.io/${slug}/jobs/gh-${slug}-101`,
+          description: `Build distributed TypeScript and Postgres systems at ${slug}.`,
+          postedAtMs: clock.now() - DAY,
+        }, includeContent, 0);
+        return jsonResponse({ jobs: [job], meta: { total: 1 } });
       }
 
       const leverMatch = /^\/ats\/lever\/v0\/postings\/([^/]+)$/.exec(url.pathname);
       if (req.method === "GET" && leverMatch) {
         const slug = decodeURIComponent(leverMatch[1]!);
-        return jsonResponse([
-          {
-            id: `lv-${slug}-202`,
-            text: "Staff Product Designer",
-            categories: {
-              location: "San Francisco / New York / Remote",
-              allLocations: ["San Francisco, CA", "New York, NY"],
-              team: "Design Systems",
-              commitment: "Full-time",
-            },
-            country: "US",
-            workplaceType: "hybrid",
-            hostedUrl: `https://jobs.lever.co/${slug}/lv-${slug}-202`,
-            applyUrl: `https://jobs.lever.co/${slug}/lv-${slug}-202/apply`,
-            createdAt: clock.now() - DAY,
-            description: `<p>Lead core product design systems and craft at ${slug}.</p>`,
-            descriptionPlain: `Lead core product design systems and craft at ${slug}.`,
-            lists: [],
-          },
-        ]);
+        const job = leverPosting({
+          id: `lv-${slug}-202`,
+          title: "Staff Product Designer",
+          location: "San Francisco / New York / Remote",
+          team: "Design Systems",
+          remote: false,
+          url: `https://jobs.lever.co/${slug}/lv-${slug}-202`,
+          description: `Lead core product design systems and craft at ${slug}.`,
+          postedAtMs: clock.now() - DAY,
+        }, ["San Francisco, CA", "New York, NY"]);
+        return jsonResponse([job]);
       }
 
       const ashbyMatch = /^\/ats\/ashby\/posting-api\/job-board\/([^/]+)$/.exec(url.pathname);
       if (req.method === "GET" && ashbyMatch) {
         const slug = decodeURIComponent(ashbyMatch[1]!);
         const includeComp = url.searchParams.get("includeCompensation") === "true";
-        const publishedAt = new Date(clock.now() - DAY).toISOString();
+        const job = ashbyJob({
+          id: `ash-${slug}-303`,
+          title: "Founding Infrastructure Engineer",
+          team: "Infrastructure",
+          location: "New York, NY (Hybrid)",
+          remote: false,
+          url: `https://jobs.ashbyhq.com/${slug}/ash-${slug}-303`,
+          description: `Scale core infrastructure and reliability at ${slug}.`,
+          postedAtMs: clock.now() - DAY,
+        }, includeComp);
         return jsonResponse({
           apiVersion: "1",
           jobs: [
             {
-              id: `ash-${slug}-303`,
-              title: "Founding Infrastructure Engineer",
+              ...job,
               department: "Engineering",
-              team: "Infrastructure",
-              employmentType: "FullTime",
-              location: "New York, NY (Hybrid)",
-              secondaryLocations: [],
-              publishedAt,
-              isListed: true,
-              isRemote: false,
-              workplaceType: "Hybrid",
-              jobUrl: `https://jobs.ashbyhq.com/${slug}/ash-${slug}-303`,
-              applyUrl: `https://jobs.ashbyhq.com/${slug}/ash-${slug}-303/application`,
-              descriptionHtml: `<p>Scale core infrastructure and reliability at ${slug}.</p>`,
-              descriptionPlain: `Scale core infrastructure and reliability at ${slug}.`,
               ...(includeComp
                 ? {
                     compensation: {
@@ -812,165 +789,36 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
           url.pathname === "/jobs/hn/api/v1/search" ||
           url.pathname === "/jobs/hn/api/v1/search_by_date")
       ) {
-        const q = url.searchParams.get("query") ?? "";
-        const qLower = q.toLowerCase();
-        const tagsParam = (url.searchParams.get("tags") ?? "").trim().toLowerCase();
-        const numericFiltersParam = (url.searchParams.get("numericFilters") ?? "").trim();
-        const hitsPerPageRaw = Number(url.searchParams.get("hitsPerPage") ?? "20");
-        const hitsPerPage = Number.isFinite(hitsPerPageRaw) && hitsPerPageRaw > 0 ? Math.min(100, Math.floor(hitsPerPageRaw)) : 20;
-        const pageRaw = Number(url.searchParams.get("page") ?? "0");
-        const page = Number.isFinite(pageRaw) && pageRaw >= 0 ? Math.floor(pageRaw) : 0;
-
-        const createdAtI = Math.floor(clock.now() / 1000) - 86_400;
-        const createdAtIso = new Date(createdAtI * 1000).toISOString();
-        const labelQ = q || "NYC";
-
-        const storyHits = [
-          {
-            objectID: "43001000",
-            story_id: 43001000,
-            title: "Ask HN: Who is hiring? (November 2026)",
-            author: "whoishiring",
-            url: null,
-            points: 312,
-            num_comments: 420,
-            children: [43001988],
-            created_at_i: createdAtI,
-            created_at: createdAtIso,
-            updated_at: createdAtIso,
-            _tags: ["story", "ask_hn", "author_whoishiring", "story_43001000"],
-            _highlightResult: {
-              title: { value: "Ask HN: Who is hiring? (November 2026)", matchLevel: "full", matchedWords: ["hiring"] },
-              author: { value: "whoishiring", matchLevel: "none", matchedWords: [] },
-            },
-          },
-          {
-            objectID: "43001001",
-            story_id: 43001001,
-            title: "Ask HN: Who wants to be hired? (November 2026)",
-            author: "whoishiring",
-            url: null,
-            points: 184,
-            num_comments: 210,
-            children: [43001989],
-            created_at_i: createdAtI,
-            created_at: createdAtIso,
-            updated_at: createdAtIso,
-            _tags: ["story", "ask_hn", "author_whoishiring", "story_43001001"],
-            _highlightResult: {
-              title: { value: "Ask HN: Who wants to be hired? (November 2026)", matchLevel: "full", matchedWords: ["hired"] },
-              author: { value: "whoishiring", matchLevel: "none", matchedWords: [] },
-            },
-          },
-        ];
-
-        const commentHits = [
+        const location = url.searchParams.get("query") || "NYC";
+        const createdAtMs = clock.now() - DAY;
+        return jsonResponse(buildHnAlgoliaSearchPayload([
           {
             objectID: "43001988",
-            story_id: 43001000,
-            story_title: "Ask HN: Who is hiring?",
-            title: null,
+            storyId: 43001000,
+            storyTitle: "Ask HN: Who is hiring? (November 2026)",
+            threadKind: "hiring",
+            city: "nyc",
             author: "hn_hiring_1",
-            url: null,
-            story_url: "https://news.ycombinator.com/item?id=43001000",
+            title: "Staff Systems Engineer",
+            commentText: `Meridian Labs | Staff Systems Engineer | ${location} | Building verifiable software tools in TypeScript and Postgres.`,
+            url: "https://news.ycombinator.com/item?id=43001988",
             points: 48,
-            num_comments: null,
-            children: [],
-            created_at_i: createdAtI,
-            created_at: createdAtIso,
-            updated_at: createdAtIso,
-            comment_text: `Meridian Labs | Staff Systems Engineer | ${labelQ} | Building verifiable software tools in TypeScript and Postgres.`,
-            _tags: ["comment", "author_hn_hiring_1", "story_43001000"],
-            _highlightResult: {
-              comment_text: {
-                value: `Meridian Labs | Staff Systems Engineer | ${labelQ} | Building verifiable software tools in TypeScript and Postgres.`,
-                matchLevel: "full",
-                matchedWords: [],
-              },
-              author: { value: "hn_hiring_1", matchLevel: "none", matchedWords: [] },
-            },
+            createdAtMs,
           },
           {
             objectID: "43001989",
-            story_id: 43001001,
-            story_title: "Ask HN: Who wants to be hired?",
-            title: null,
+            storyId: 43001001,
+            storyTitle: "Ask HN: Who wants to be hired? (November 2026)",
+            threadKind: "seeking",
+            city: "nyc",
             author: "hn_seeker_1",
-            url: null,
-            story_url: "https://news.ycombinator.com/item?id=43001001",
+            title: "Founding engineer or cofounder",
+            commentText: `Location: ${location} | Remote: Hybrid | Technologies: React, TypeScript, Postgres | Seeking founding engineer or cofounder role.`,
+            url: "https://news.ycombinator.com/item?id=43001989",
             points: 24,
-            num_comments: null,
-            children: [],
-            created_at_i: createdAtI,
-            created_at: createdAtIso,
-            updated_at: createdAtIso,
-            comment_text: `Location: ${labelQ} | Remote: Hybrid | Technologies: React, TypeScript, Postgres | Seeking founding engineer or cofounder role.`,
-            _tags: ["comment", "author_hn_seeker_1", "story_43001001"],
-            _highlightResult: {
-              comment_text: {
-                value: `Location: ${labelQ} | Remote: Hybrid | Technologies: React, TypeScript, Postgres | Seeking founding engineer or cofounder role.`,
-                matchLevel: "full",
-                matchedWords: [],
-              },
-              author: { value: "hn_seeker_1", matchLevel: "none", matchedWords: [] },
-            },
+            createdAtMs,
           },
-        ];
-
-        const wantsStory = tagsParam.includes("story") && !tagsParam.includes("comment") && !/story_\d+/.test(tagsParam);
-        const storyIdTagMatch = /story_(\d+)/.exec(tagsParam);
-        const seeking =
-          storyIdTagMatch?.[1] === "43001001" ||
-          qLower.includes("wants to be hired") ||
-          qLower.includes("seeking");
-        const hiring =
-          storyIdTagMatch?.[1] === "43001000" ||
-          (qLower.includes("who is hiring") && !qLower.includes("wants to be hired"));
-
-        let pool: Array<Record<string, unknown>>;
-        if (wantsStory) {
-          pool = seeking ? [storyHits[1]!] : hiring ? [storyHits[0]!] : storyHits;
-        } else if (storyIdTagMatch) {
-          const targetStoryId = Number(storyIdTagMatch[1]);
-          pool = commentHits.filter((h) => h.story_id === targetStoryId);
-        } else {
-          pool = seeking ? [commentHits[1]!] : [commentHits[0]!];
-        }
-
-        if (numericFiltersParam) {
-          for (const clause of numericFiltersParam.split(",").map((c) => c.trim()).filter(Boolean)) {
-            const m = /^created_at_i(>=|<=|>|<|=)(\d+)$/.exec(clause);
-            if (!m) continue;
-            const op = m[1]!;
-            const rhs = Number(m[2]!);
-            pool = pool.filter((h) => {
-              const lhs = typeof h.created_at_i === "number" ? h.created_at_i : 0;
-              if (op === ">") return lhs > rhs;
-              if (op === ">=") return lhs >= rhs;
-              if (op === "<") return lhs < rhs;
-              if (op === "<=") return lhs <= rhs;
-              return lhs === rhs;
-            });
-          }
-        }
-
-        const start = page * hitsPerPage;
-        const pageHits = pool.slice(start, start + hitsPerPage);
-        return jsonResponse({
-          exhaustive: { nbHits: true, typo: true },
-          exhaustiveNbHits: true,
-          exhaustiveTypo: true,
-          hits: pageHits,
-          hitsPerPage,
-          nbHits: pool.length,
-          nbPages: pool.length === 0 ? 0 : Math.ceil(pool.length / hitsPerPage),
-          page,
-          params: url.search.replace(/^\?/, ""),
-          processingTimeMS: 1,
-          processingTimingsMS: { _request: { roundTrip: 1 }, total: 1 },
-          query: q,
-          serverTimeMS: 1,
-        });
+        ], url, 20));
       }
 
       if (req.method === "POST" && url.pathname === "/exchange/taskrabbit/v1/tasks") {

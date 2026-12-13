@@ -1,7 +1,7 @@
 // Hard filters (Section 33.5). Hard constraints are never traded for score (33.1): a candidate
 // failing any of these is dropped before scoring, and the reason is counted in the run funnel.
 import type { Category, Member, MemberId } from "@thenetwork/core";
-import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isBusinessDomain, isDatingDomain, isFriendshipDomain, latestDayKeyOf, type AgeSide } from "@thenetwork/core";
+import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isBusinessDomain, isDatingDomain, isFriendshipDomain, latestDayKeyOf, plainVariants, type AgeSide } from "@thenetwork/core";
 import { candidateBackfillAllowed, initial, step, type CheckPhase } from "../../core/src/generated/candidateScreening.ts";
 import {
   groupAgeAllowed, rosterHasMinor, teenFriendCandidate, teenFriendFormat, teenFriendRole, teenIntroShape, teenRosterSizeAllowed, viaAllowedForRoster,
@@ -470,7 +470,12 @@ const CHILD_TASK_RES = [
   `${REQUEST_FOR_OTHER}(?:pick\\s+${CHILD_PICKUP}(?!')\\s+up|drop\\s+${CHILD_PICKUP}(?!')\\s+off)\\b`,
   `\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|need(?:ing)?|want(?:ing)?)\\s+(?:a\\s+)?(?:baby[\\s-]?sitters?|nann(?:y|ies)|(?<!(?:dog|pet|cat|plant|house|bird|rabbit)\\s+)sitters?)\\b`,
 ].map(p => new RegExp(p));
-const normalized = (text: string) => text.toLowerCase().replace(/_/g, " ").replace(/[\u2018\u2019]/g, "'");
+// Fold like the leak guard (packages/core/src/guard.ts plainVariants: NFKC, lowercase, diacritics
+// removed, homoglyphs mapped to a Latin skeleton, format characters removed or read as a space),
+// so a Cyrillic "а", a zero-width space, or an accent cannot switch a safety term off. "_" reads
+// as a space and curly apostrophes as "'", as before.
+const normalizedVariants = (text: string): string[] =>
+  [...new Set(plainVariants(text).map(v => v.replace(/_/g, " ").replace(/[\u2018\u2019]/g, "'")))];
 const riskCache = new WeakMap<EngineConfig, RegExp[]>();
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function riskMatchers(cfg: EngineConfig): RegExp[] {
@@ -478,7 +483,7 @@ function riskMatchers(cfg: EngineConfig): RegExp[] {
   if (!rs) {
     rs = [
       // Whole words / phrases only (plural allowed; "-" or "_" may stand for a space).
-      ...cfg.highRiskTerms.map(t => new RegExp(`\\b${escapeRe(t.toLowerCase().replace(/_/g, " ")).replace(/ /g, "[\\s-]+")}(s|es)?\\b`)),
+      ...cfg.highRiskTerms.map(t => new RegExp(`\\b${escapeRe(normalizedVariants(t)[0] ?? "").replace(/ /g, "[\\s-]+")}(s|es)?\\b`)),
       ...(cfg.highRiskPatterns ?? []).map(p => new RegExp(p)),
       ...SAFETY_RES,
     ];
@@ -493,23 +498,26 @@ function riskMatchers(cfg: EngineConfig): RegExp[] {
  */
 const STRUCTURED_420_TAG_RE = /\blifestyle:(?:420_friendly|no_420)\b/gi;
 export function riskTerms(cfg: EngineConfig, text: string): string[] {
-  const norm = normalized(text.replace(STRUCTURED_420_TAG_RE, " "));
-  const out: string[] = [];
-  for (const re of riskMatchers(cfg)) {
-    const m = norm.match(re);
-    if (m) out.push(m[0].trim());
+  const out = new Set<string>();
+  for (const norm of normalizedVariants(text.replace(STRUCTURED_420_TAG_RE, " "))) {
+    for (const re of riskMatchers(cfg)) {
+      const m = norm.match(re);
+      if (m) out.add(m[0].trim());
+    }
   }
-  return out;
+  return [...out];
 }
 export function asksChildCare(text: string): boolean {
-  const norm = normalized(text);
-  return CHILD_TASK_RES.some(re => re.test(norm));
+  return normalizedVariants(text).some(norm => CHILD_TASK_RES.some(re => re.test(norm)));
 }
 const HOME_RES = HOME_ENTRY_PATTERNS.map(p => new RegExp(p));
 export function isHomeEntry(cfg: EngineConfig, text: string): boolean {
-  const low = ` ${normalized(text)} `;
-  if (cfg.homeEntryTerms.some(t => low.includes(` ${t} `) || low.includes(` ${t}.`) || low.includes(` ${t},`))) return true;
-  return HOME_RES.some(re => re.test(low));
+  const terms = cfg.homeEntryTerms.map(t => normalizedVariants(t)[0] ?? t);
+  return normalizedVariants(text).some(norm => {
+    const low = ` ${norm} `;
+    return terms.some(t => low.includes(` ${t} `) || low.includes(` ${t}.`) || low.includes(` ${t},`))
+      || HOME_RES.some(re => re.test(low));
+  });
 }
 
 export interface RunUsage { proactive: Map<MemberId, number>; contribution: Map<MemberId, number> }

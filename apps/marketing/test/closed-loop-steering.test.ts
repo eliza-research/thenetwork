@@ -81,6 +81,102 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
     expect(steeredCreator.allocatedCents).toBeGreaterThan(baseCreator.allocatedCents);
   });
 
+  it("wires evaluateCashflowThrottle hard kill-switch into bandit allocation (NORMAL -> CAUTIOUS -> CONSERVE -> FREEZE_PAID_GROWTH)", () => {
+    const nowIso = new Date(EPOCH_MS).toISOString();
+    const arms = createDefaultCityBanditArms("camp-nyc-throttle", "nyc", nowIso);
+
+    const normal = computeBanditAllocations({
+      campaignId: "camp-nyc-throttle",
+      arms,
+      availableCents: 200_000,
+      seed: 42,
+      nowIso,
+      riskDial: "balanced",
+      billingArmed: true,
+      cashflowThrottle: {
+        dailySpendUsd: 40,
+        dailyRevenueUsd: 120,
+        activeMau: 1_000,
+        rolling30dCogsPerMauUsd: 1.2,
+        runwayMonths: 18,
+        tsEscalationRatio: 0.06,
+      },
+    });
+    expect(normal.cashflowThrottle?.state).toBe("NORMAL");
+    expect(normal.paidGrowthFrozen).toBe(false);
+    expect(normal.totalAllocatedCents).toBe(200_000);
+    expect(normal.cashflowThrottle?.allowMinorSafetyReviewJudge).toBe(true);
+
+    const cautious = computeBanditAllocations({
+      campaignId: "camp-nyc-throttle",
+      arms,
+      availableCents: 200_000,
+      seed: 42,
+      nowIso,
+      riskDial: "balanced",
+      billingArmed: true,
+      cashflowThrottle: {
+        dailySpendUsd: 40,
+        dailyRevenueUsd: 120,
+        activeMau: 1_000,
+        rolling30dCogsPerMauUsd: 1.95,
+        runwayMonths: 14,
+        tsEscalationRatio: 0.08,
+      },
+    });
+    expect(cautious.cashflowThrottle?.state).toBe("CAUTIOUS");
+    expect(cautious.paidGrowthFrozen).toBe(false);
+    expect(cautious.totalAllocatedCents).toBe(150_000);
+
+    const conserve = computeBanditAllocations({
+      campaignId: "camp-nyc-throttle",
+      arms,
+      availableCents: 200_000,
+      seed: 42,
+      nowIso,
+      riskDial: "balanced",
+      billingArmed: true,
+      cashflowThrottle: {
+        dailySpendUsd: 40,
+        dailyRevenueUsd: 120,
+        activeMau: 1_000,
+        rolling30dCogsPerMauUsd: 2.3,
+        runwayMonths: 8,
+        tsEscalationRatio: 0.1,
+      },
+    });
+    expect(conserve.cashflowThrottle?.state).toBe("CONSERVE");
+    expect(conserve.paidGrowthFrozen).toBe(false);
+    expect(conserve.totalAllocatedCents).toBe(70_000);
+
+    // Triggering FREEZE_PAID_GROWTH (rolling 30d COGS > $2.50 OR runway < 3mo OR T&S > 15%) freezes paid spend at 0
+    // while minor safety review judge remains unrestricted.
+    const frozen = computeBanditAllocations({
+      campaignId: "camp-nyc-throttle",
+      arms,
+      availableCents: 200_000,
+      seed: 42,
+      nowIso,
+      riskDial: "balanced",
+      billingArmed: true,
+      cashflowThrottle: {
+        dailySpendUsd: 40,
+        dailyRevenueUsd: 120,
+        activeMau: 1_000,
+        rolling30dCogsPerMauUsd: 2.75,
+        runwayMonths: 10,
+        tsEscalationRatio: 0.16,
+      },
+    });
+    expect(frozen.cashflowThrottle?.state).toBe("FREEZE_PAID_GROWTH");
+    expect(frozen.cashflowThrottle?.allowPaidGrowth).toBe(false);
+    expect(frozen.cashflowThrottle?.allowMinorSafetyReviewJudge).toBe(true);
+    expect(frozen.paidGrowthFrozen).toBe(true);
+    expect(frozen.totalAllocatedCents).toBe(0);
+    expect(frozen.arms.every((a) => a.allocatedCents === 0 && a.allocatedShareBps === 0)).toBe(true);
+    expect(frozen.decisions.every((d) => d.bucket === "locked" && d.killReason === "cashflow_throttle_freeze_paid_growth")).toBe(true);
+  });
+
   it("ranks external prospects with Wave 1B PPS informed by supply deficits and fail-closes minors/peon/scam", () => {
     const deficits: SupplyDeficitSignal[] = [
       {

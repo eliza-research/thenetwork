@@ -37,6 +37,12 @@ const DEFAULT_MICRO_BOOST_CAP_CENTS = 5_000;
 const MS_PER_UTC_DAY = 86_400_000;
 const VOIP_LINE_TYPES = new Set(["voip", "virtual", "google_voice", "burner", "toll_free"]);
 const FTC_SENTIMENT_RE = /(must be positive|only 5[- ]?star|positive review required|favorable sentiment required|no negative reviews)/i;
+const CA_CITIES = new Set(["sf", "san francisco", "la", "los angeles", "sd", "san diego", "sj", "san jose", "oakland", "sacramento", "ca", "california"]);
+
+function isCaCity(city: string): boolean {
+  const n = city.trim().toLowerCase();
+  return CA_CITIES.has(n) || /,\s*ca\b|\bcalifornia\b/.test(n);
+}
 
 function violatesFtcPart465(body: Record<string, unknown>): string | null {
   if (body.requirePositiveSentiment === true) {
@@ -126,6 +132,34 @@ export async function handleCorpMissionsRequest(
         service: "corp_missions",
         response: jsonResponse(errBody, 400),
         responseSummary: { code: "FTC_PART_465" },
+      };
+    }
+
+    const campaignCity = strField(body, "city", "nyc");
+    const payoutRail = strField(body, "payoutRail", "stripe_connect_usd").trim().toLowerCase();
+    if (payoutRail === "slop_cash" || payoutRail === "slopcashrail") {
+      const errBody = {
+        ok: false,
+        code: "SLOP_CASH_FORBIDDEN",
+        error: "Consumer growth missions must use Stripe Connect USD and never slop.cash.",
+      };
+      idem.save(400, errBody);
+      return {
+        service: "corp_missions",
+        response: jsonResponse(errBody, 400),
+      };
+    }
+
+    if (isCaCity(campaignCity) && body.w2AgencyRouted !== true) {
+      const errBody = {
+        ok: false,
+        code: "CA_AB5_W2_AGENCY_REQUIRED",
+        error: `California mission in '${campaignCity}' requires W-2 agency routing (CA AB 5).`,
+      };
+      idem.save(400, errBody);
+      return {
+        service: "corp_missions",
+        response: jsonResponse(errBody, 400),
       };
     }
 
@@ -251,7 +285,51 @@ export async function handleCorpMissionsRequest(
       };
     }
 
-    // 4. Tier 1 payout invariant check.
+    // 4. Tier 1 payout & photo-only invariant check.
+    const proofKind = strField(body, "proofKind", "irl_checkin").trim().toLowerCase();
+    if (proofKind === "photo_only" || proofKind === "proofphotoonly") {
+      const errBody = {
+        ok: false,
+        code: "PHOTO_ONLY_ZERO_PAYOUT",
+        payoutCents: 0,
+        error: "Photo-only placement proofs yield $0 cash payout; verified T2 IRL check-in or T3 cleared invoice + DTMF callback is required.",
+      };
+      idem.save(400, errBody);
+      return {
+        service: "corp_missions",
+        response: jsonResponse(errBody, 400),
+        responseSummary: { code: "PHOTO_ONLY_ZERO_PAYOUT", payoutCents: 0 },
+      };
+    }
+
+    const campaignCity = strField(body, "city", "nyc");
+    const payoutRail = strField(body, "payoutRail", "stripe_connect_usd").trim().toLowerCase();
+    if (payoutRail === "slop_cash" || payoutRail === "slopcashrail") {
+      const errBody = {
+        ok: false,
+        code: "SLOP_CASH_FORBIDDEN",
+        error: "Consumer growth missions must use Stripe Connect USD and never slop.cash.",
+      };
+      idem.save(400, errBody);
+      return {
+        service: "corp_missions",
+        response: jsonResponse(errBody, 400),
+      };
+    }
+
+    if (isCaCity(campaignCity) && body.w2AgencyRouted !== true) {
+      const errBody = {
+        ok: false,
+        code: "CA_AB5_W2_AGENCY_REQUIRED",
+        error: `California mission in '${campaignCity}' requires W-2 agency routing (CA AB 5).`,
+      };
+      idem.save(400, errBody);
+      return {
+        service: "corp_missions",
+        response: jsonResponse(errBody, 400),
+      };
+    }
+
     const requestedTier1 = numField(body, "tier1_payout_cents", numField(body, "tier1PayoutCents", 0));
     if (requestedTier1 !== 0) {
       const errBody = {

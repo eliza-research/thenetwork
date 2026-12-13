@@ -8,6 +8,11 @@ import {
   shouldLockAgencyReserve,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { Rng } from "../../../packages/core/src/rng.ts";
+import {
+  evaluateCashflowThrottle,
+  type CashflowThrottleDecision,
+  type CashflowThrottleInput,
+} from "../../../packages/network/service/cost.ts";
 import { getCityPack } from "./city-registry.ts";
 import {
   AGENCY_PAYOUT_HOLDBACK_RATE,
@@ -243,6 +248,24 @@ export interface BanditRebalanceInput {
   readonly directNoShowRate?: number;
   readonly demandMultipliers?: Readonly<Record<string, number>>;
   readonly policy?: Partial<BanditPolicyParams>;
+  /**
+   * Optional autonomous treasury cashflow throttle input or precomputed decision.
+   * When this evaluates to `FREEZE_PAID_GROWTH` (`allowPaidGrowth === false`), paid acquisition
+   * spend is hard-frozen at 0 cents while minor safety review judging remains untouched.
+   */
+  readonly cashflowThrottle?: CashflowThrottleInput | CashflowThrottleDecision;
+}
+
+function isCashflowThrottleDecision(
+  value: CashflowThrottleInput | CashflowThrottleDecision,
+): value is CashflowThrottleDecision {
+  return "state" in value && "allowPaidGrowth" in value && "allowMinorSafetyReviewJudge" in value;
+}
+
+export function resolveBanditCashflowThrottle(
+  input: CashflowThrottleInput | CashflowThrottleDecision,
+): CashflowThrottleDecision {
+  return isCashflowThrottleDecision(input) ? input : evaluateCashflowThrottle(input);
 }
 
 /**
@@ -300,6 +323,8 @@ export interface BanditRebalanceResult {
   readonly exploreAllocatedCents: number;
   readonly agencySurgeTriggered: boolean;
   readonly agencyReserveReallocatedTo: string | null;
+  readonly cashflowThrottle?: CashflowThrottleDecision;
+  readonly paidGrowthFrozen?: boolean;
   readonly arms: readonly BanditArm[];
   readonly decisions: readonly BanditArmDecision[];
 }
@@ -800,16 +825,31 @@ export function computeBanditAllocations(
     ...DEFAULT_BANDIT_POLICY,
     ...input.policy,
   };
-  const safeAvailableCents = Math.max(0, Math.floor(input.availableCents));
+  const throttleDecision = input.cashflowThrottle
+    ? resolveBanditCashflowThrottle(input.cashflowThrottle)
+    : undefined;
+  const paidGrowthFrozen = throttleDecision ? !throttleDecision.allowPaidGrowth : false;
+  const rawAvailableCents = Math.max(0, Math.floor(input.availableCents));
+  const safeAvailableCents = throttleDecision
+    ? paidGrowthFrozen
+      ? 0
+      : Math.max(0, Math.floor(rawAvailableCents * throttleDecision.paidGrowthMultiplier))
+    : rawAvailableCents;
   const rootRng = new Rng(input.seed).fork("bandit", input.campaignId);
 
-  if (input.riskDial === "lockdown" || safeAvailableCents === 0) {
+  if (input.riskDial === "lockdown" || paidGrowthFrozen || safeAvailableCents === 0) {
     const lockedArms: BanditArm[] = input.arms.map((arm) => ({
       ...arm,
       allocatedShareBps: 0,
       allocatedCents: 0,
       updatedAt: input.nowIso,
     }));
+    const lockReason =
+      input.riskDial === "lockdown"
+        ? "campaign_lockdown"
+        : paidGrowthFrozen
+          ? "cashflow_throttle_freeze_paid_growth"
+          : null;
     const decisions: BanditArmDecision[] = input.arms.map((origArm) => ({
       armId: origArm.id,
       armKey: origArm.armKey,
@@ -825,7 +865,7 @@ export function computeBanditAllocations(
       stopRate: observedStopRate(origArm),
       bucket: "locked",
       state: origArm.state,
-      killReason: input.riskDial === "lockdown" ? "campaign_lockdown" : origArm.killReason,
+      killReason: lockReason ?? origArm.killReason,
     }));
     return {
       campaignId: input.campaignId,
@@ -837,6 +877,7 @@ export function computeBanditAllocations(
       exploreAllocatedCents: 0,
       agencySurgeTriggered: false,
       agencyReserveReallocatedTo: null,
+      ...(throttleDecision ? { cashflowThrottle: throttleDecision, paidGrowthFrozen } : {}),
       arms: lockedArms,
       decisions,
     };
@@ -1187,6 +1228,7 @@ export function computeBanditAllocations(
     exploreAllocatedCents: explorePoolCents,
     agencySurgeTriggered,
     agencyReserveReallocatedTo,
+    ...(throttleDecision ? { cashflowThrottle: throttleDecision, paidGrowthFrozen } : {}),
     arms: updatedArms,
     decisions,
   };

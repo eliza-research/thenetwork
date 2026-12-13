@@ -300,8 +300,10 @@ jobs:
           p_journey=$!
           run_task emulate-audit pnpm run spec:emulate audit --json &
           p_emulate=$!
+          run_task ci-tier-guard node --import tsx scripts/ci-tier-guard.ts &
+          p_tier=$!
           failed=0
-          for entry in "typecheck:$p_tc" "lint-ui:$p_lint" "mirror-design-plugins:$p_meta" "ui-test:$p_ui" "sites-and-router:$p_sites" "journey-eval:$p_journey" "emulate-audit:$p_emulate"; do
+          for entry in "typecheck:$p_tc" "lint-ui:$p_lint" "mirror-design-plugins:$p_meta" "ui-test:$p_ui" "sites-and-router:$p_sites" "journey-eval:$p_journey" "emulate-audit:$p_emulate" "ci-tier-guard:$p_tier"; do
             name="${entry%%:*}"
             pid="${entry##*:}"
             if ! wait "$pid"; then

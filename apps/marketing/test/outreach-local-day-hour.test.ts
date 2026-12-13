@@ -59,8 +59,8 @@ describe("ingestSimFunnelEvent outreach heatmap and GrowthAnalytics grid", () =>
 
     // HeatmapGrid renders row 0 = Mon .. row 6 = Sun.
     const grid = buildHeatmapGrid(heatmap.cells.map((c) => ({ dayOfWeek: c.dayOfWeek, hour: c.hour, value: c.sent })));
-    expect(grid[0]![19]).toBe(2); // Mon row, 19:00
-    expect(grid[6]![22]).toBe(1); // Sun row, 22:00
-    expect(grid[1]![0]).toBe(0);
+    expect(grid[0][19]).toBe(2); // Mon row, 19:00
+    expect(grid[6][22]).toBe(1); // Sun row, 22:00
+    expect(grid[1][0]).toBe(0);
   });
 });

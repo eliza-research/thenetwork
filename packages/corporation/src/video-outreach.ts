@@ -67,7 +67,7 @@ const AI_DISCLOSURE_REQUIREMENT_RE =
   /\b(?:ai|artificial intelligence|autonomous|automated)\b.*\b(?:representative|agent|assistant|avatar|system|bot)\b|\b(?:speaking|interacting|talking)\s+with\s+(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated)\b/i;
 
 const AI_DISCLOSURE_NEGATION_RE =
-  /\b(?:not|never|no\s+longer)\s+(?:speaking\s+with\s+|talking\s+with\s+|interacting\s+with\s+)?(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated|bot|avatar)\b|\bhuman\s*,?\s*not\s+(?:an?\s+)?(?:ai|bot|avatar)\b/i;
+  /\b(?:not|never|no\s+longer|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|ain['’]t)\s+(?:(?!only\b)\w+ly\s+)?(?:speaking\s+with\s+|talking\s+with\s+|interacting\s+with\s+)?(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated|bot|avatar)\b|\bhuman\s*,?\s*not\s+(?:an?\s+)?(?:ai|bot|avatar)\b/i;
 
 const SHA256_HEX_RE = /^(?:sha256:)?[a-f0-9]{64}$/i;
 

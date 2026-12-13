@@ -148,6 +148,15 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     expect(Object.keys(exported.body.exports!)).toEqual(["slop"]);
     expect(exported.body.exports!.slop).toMatchObject({ app: "slop", phone: other, membership: { state: "active", firstName: "Bea" } });
     expect(exported.body.exports!.slop!.network).toMatchObject({ member: { name: "Bea" } });
+
+    await sql`insert into platform.bans (id, scope, person_id, phone_hash, reason, banned_by, at)
+      values ('ban_other_person', 'person', ${otherPerson.id}::uuid, null, 'confirmed by staff', 'staff:adm', ${new Date(clock.now())})`;
+    expect(await s.accounts.banned(other)).toBe(true);
+    clock.advance(MINUTE);
+    const bannedStart = await staff(s, "adm-tok", "/privacy/requests", { phone: other, operation: "export", app: "slop", scope: "app", reason: REASON });
+    expect(bannedStart.body).toMatchObject({ ok: true, personId: otherPerson.id, codeSent: true });
+    const bannedExported = await staff(s, "adm-tok", `/privacy/requests/${bannedStart.body.requestId}/confirm`, { phone: other, personId: otherPerson.id, code: otp.codes.get(other), reason: REASON });
+    expect(bannedExported.body).toMatchObject({ ok: true, outcome: "exported", personId: otherPerson.id });
   }, T);
 
   test("encrypted backup and restore CLIs keep post-backup erasure, STOP, leave and ban at backend start", async () => {

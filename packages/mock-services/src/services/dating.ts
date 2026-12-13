@@ -566,6 +566,12 @@ export async function handleDatingRequest(
         response: jsonResponse({ error: "match_not_found", app, matchId }, 404),
       };
     }
+    if (action === "unmatch" && match.unmatched) {
+      return {
+        service: "dating",
+        response: jsonResponse({ error: "match_unmatched", matchId }, 410),
+      };
+    }
     const updated: SeedDatingMatch = {
       ...match,
       unmatched: action === "unmatch" ? true : match.unmatched,

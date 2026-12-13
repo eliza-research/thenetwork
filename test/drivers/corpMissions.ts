@@ -8,14 +8,18 @@ const START_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
 const INITIAL_MISSION: MissionRecord = {
   phase: "MissionOpen",
   tier: "Tier1Immediate",
+  proofKind: "ProofPhotoOnly",
+  outcomeVerified: false,
   promoterAdult: false,
   isVoipLine: false,
   ftcDisclosed: false,
   sentimentConditioned: false,
+  w9OnFile: false,
   retentionDays: 0,
   pendingRewardCents: 0,
   paidCents: 0,
   tier1CashCents: 0,
+  photoOnlyCashCents: 0,
   voipPayoutCents: 0,
   lifetimePaidCents: 0,
 };
@@ -118,6 +122,10 @@ export const driver: Driver<ObservedMission> = {
           isVoipLine: event.isVoipLine,
           ftcDisclosed: event.ftcDisclosed,
           sentimentConditioned: event.sentimentConditioned,
+          proofKind: event.proofKind,
+          city: event.isCaliforniaCity ? "sf" : "nyc",
+          w2AgencyRouted: event.w2AgencyRouted,
+          payoutRail: event.rail,
           qrCode: `QR-${id}`,
           nonce: `N-${id}`,
           mediaHash: `M-${id}`,
@@ -141,11 +149,20 @@ export const driver: Driver<ObservedMission> = {
           const res = engine.vestProof(slot.proofId, {
             retainedActive: event.retainedActive,
             explicitDaysElapsed: event.daysElapsed,
+            irlCheckInVerified: event.irlCheckInVerified,
+            invoiceCleared: event.invoiceCleared,
+            dtmfCallbackVerified: event.dtmfCallbackVerified,
           });
           return res.ok ? "accepted" : "refused";
         }
         // Pass 7 so MissionsEngine steps solely to Tier2D7Verified without auto-cascading D14/D30.
-        const res = engine.vestProof(slot.proofId, { retainedActive: true, explicitDaysElapsed: 7 });
+        const res = engine.vestProof(slot.proofId, {
+          retainedActive: true,
+          explicitDaysElapsed: 7,
+          irlCheckInVerified: event.irlCheckInVerified,
+          invoiceCleared: event.invoiceCleared,
+          dtmfCallbackVerified: event.dtmfCallbackVerified,
+        });
         if (!res.ok) return "refused";
         slot.lastVestDays = event.daysElapsed;
         return "accepted";
@@ -180,7 +197,10 @@ export const driver: Driver<ObservedMission> = {
 
       case "releaseMissionPayout": {
         if (!slot.proofId || slot.readyForNextMission) return "refused";
-        const res = engine.releasePayout(slot.proofId);
+        const res = engine.releasePayout(slot.proofId, {
+          w9OnFile: event.w9OnFile,
+          explicitDaysSinceVested: event.daysSinceVested,
+        });
         return res.ok ? "accepted" : "refused";
       }
 
@@ -206,7 +226,11 @@ export const driver: Driver<ObservedMission> = {
     const slot = await slotFor(key);
     const raw: MissionRecord = slot.engine.getPromoterState(key);
     if (slot.readyForNextMission) {
-      return projectMission({ ...INITIAL_MISSION, lifetimePaidCents: raw.lifetimePaidCents });
+      return projectMission({
+        ...INITIAL_MISSION,
+        w9OnFile: raw.w9OnFile,
+        lifetimePaidCents: raw.lifetimePaidCents,
+      });
     }
     return projectMission({ ...raw, retentionDays: slot.lastVestDays });
   },

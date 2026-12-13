@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { HOUR, SimClock, foursquareOsSeedCatalog, fromLocal } from "@thenetwork/core";
+import { NETWORK_LOGIN_PATH, networkTarget } from "../../core/src/svc/network-delegation.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { productionCloudDelegation } from "../../platform/src/cloud-delegation.ts";
+import { DEFAULT_CLOUD_SERVICE_SECRET, DEFAULT_CLOUD_STAGING_TOKEN } from "../src/services/cloud-auth.ts";
 import {
   GooglePlacesNewVenueProvider,
   YelpMcpVenueProvider,
@@ -60,6 +64,106 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     const health = await twinFetch(`${server.url}/_mock/health`);
     expect(health.status).toBe(200);
     expect((await health.json() as { ok: boolean }).ok).toBe(true);
+  });
+
+  test("Cloud sign-in keeps the same account and assistant on return and binds each grant to its site", async () => {
+    const realm = "fresh-person-20261015";
+    const target = networkTarget("friends", realm);
+    const verifier = "a".repeat(64);
+    const challenge = createHash("sha256").update(verifier).digest("hex");
+    const clock = server.registry.clock;
+    const delegation = productionCloudDelegation({
+      secret: DEFAULT_CLOUD_SERVICE_SECRET,
+      realm,
+      now: () => clock.now(),
+      apiOrigin: server.url,
+      env: { PLATFORM_ENV: "dev" },
+    });
+    async function authorize(phone: string) {
+      const url = new URL("/network/sign-in", server.url);
+      url.search = new URLSearchParams({
+        auto: "1", app: "friends", realm, state: "b".repeat(64), challenge, phone,
+      }).toString();
+      const response = await fetch(url, { redirect: "manual" });
+      expect(response.status).toBe(303);
+      const callback = new URL(response.headers.get("location")!);
+      expect(callback.origin + callback.pathname).toBe(target.callback);
+      return callback.searchParams.get("code")!;
+    }
+    const phone = "+12125550172";
+    const code = await authorize(phone);
+    const path = `${NETWORK_LOGIN_PATH}/exchange`;
+    const body = JSON.stringify({ target, code, codeVerifier: verifier });
+    const request = { method: "POST", path, body, id: "9259b019-f962-43d4-8a38-708b4dcc25b6" };
+    const nowS = Math.floor(clock.now() / 1000);
+    for (const headers of [
+      {},
+      await svcSign("wrong".repeat(8), { ...request, nowS }),
+      await svcSign(DEFAULT_CLOUD_SERVICE_SECRET, { ...request, nowS: nowS - 61 }),
+    ]) {
+      const invalid = await fetch(server.url + path, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body,
+      });
+      expect(invalid.status).toBe(401);
+    }
+    const first = await delegation.exchange("friends", code, verifier);
+    const returning = await delegation.exchange("friends", await authorize(phone), verifier);
+    const other = await delegation.exchange("friends", await authorize("+12125550173"), verifier);
+    if (!first || !returning || !other) throw new Error("Expected three signed Cloud exchanges");
+    expect(returning.userId).toBe(first.userId);
+    expect(returning.organizationId).toBe(first.organizationId);
+    expect(returning.agentId).toBe(first.agentId);
+    expect(other.userId).not.toBe(first.userId);
+    expect(other.agentId).not.toBe(first.agentId);
+    const { proof, ...identity } = returning;
+    expect(await delegation.validate("friends", { proof, identity })).toBe("valid");
+    const wrongSiteCode = await authorize(phone);
+    expect(Boolean(await delegation.exchange("peon", wrongSiteCode, verifier))).toBe(false);
+    expect(Boolean(await delegation.exchange("friends", wrongSiteCode, verifier))).toBe(false);
+    const mismatch = await authorize(phone);
+    expect(Boolean(await delegation.exchange("friends", mismatch, "c".repeat(64)))).toBe(false);
+    expect(Boolean(await delegation.exchange("friends", mismatch, verifier))).toBe(false);
+    const expired = await authorize(phone);
+    clock.advance(60_000);
+    expect(Boolean(await delegation.exchange("friends", expired, verifier))).toBe(false);
+  });
+
+  test("Cloud sign-in in another namespace cannot consume a local code or validate a foreign proof", async () => {
+    const verifier = "a".repeat(64);
+    const challenge = createHash("sha256").update(verifier).digest("hex");
+    const env = { PLATFORM_ENV: "dev" };
+    async function signIn(namespace: string, phone: string) {
+      const request = createTwinFetch({ namespace, mockBaseUrl: server.url, strict: true, env });
+      const url = new URL("/network/sign-in", server.url);
+      url.search = new URLSearchParams({
+        auto: "1", app: "friends", realm: "canonical", state: "b".repeat(64), challenge, phone,
+      }).toString();
+      const response = await request(url, { redirect: "manual" });
+      expect(response.status).toBe(303);
+      const code = new URL(response.headers.get("location")!).searchParams.get("code")!;
+      const client = productionCloudDelegation({
+        secret: DEFAULT_CLOUD_SERVICE_SECRET,
+        now: () => server.registry.clock.now(),
+        apiOrigin: server.url,
+        fetch: request,
+        env,
+      });
+      return { code, client };
+    }
+
+    const alpha = await signIn("alpha", "+12125550172");
+    const beta = await signIn("beta", "+12125550173");
+    expect(Boolean(await beta.client.exchange("friends", alpha.code, verifier))).toBe(false);
+    const first = await alpha.client.exchange("friends", alpha.code, verifier);
+    const second = await beta.client.exchange("friends", beta.code, verifier);
+    if (!first || !second) throw new Error("Expected both local grants to remain usable");
+    expect(first.e164).toBe("+12125550172");
+    expect(second.e164).toBe("+12125550173");
+    const { proof, ...identity } = second;
+    expect(await beta.client.validate("friends", { proof: first.proof, identity })).toBe("invalid");
+    expect(await beta.client.validate("friends", { proof, identity })).toBe("valid");
   });
 
   test("Additive Layer-1 services: Venues, Workers AI, Stripe Treasury + Issuing 404, RentAHuman, Cloud Auth PKCE, Devices", async () => {
@@ -181,9 +285,10 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     const code = new URL(authPost.headers.get("location")!).searchParams.get("code")!;
     expect(code).toMatch(/^enso_/);
 
+    const cloudHeaders = { ...headers, authorization: `Bearer ${DEFAULT_CLOUD_STAGING_TOKEN}` };
     const exchangeRes = await fetch(`${server.url}/cloud/api/auth/sso-bridge/network-exchange`, {
       method: "POST",
-      headers,
+      headers: cloudHeaders,
       body: JSON.stringify({ code, codeVerifier: verifier }),
     });
     expect(exchangeRes.status).toBe(200);
@@ -193,7 +298,7 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
 
     const replayRes = await fetch(`${server.url}/cloud/api/auth/sso-bridge/network-exchange`, {
       method: "POST",
-      headers,
+      headers: cloudHeaders,
       body: JSON.stringify({ code, codeVerifier: verifier }),
     });
     expect(replayRes.status).toBe(401);

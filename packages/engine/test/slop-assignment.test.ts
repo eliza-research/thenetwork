@@ -156,6 +156,13 @@ describe("slopAssignment rounds, inbox bounds, and backup degree gating", () => 
     // w1 receives 1 in base round + 1 backup round (m2 has degree 1 <= 1), within normal budget of 2
     expect(assignedPairs).toEqual(["w1|m1", "w1|m2"]);
 
+    const reserved = (id: MemberId, count: number) => slopAssign(opts, w, scored, {
+      rng: new EngineRng(1), debt: {}, extraProactive: new Map([[id, count]]),
+    }).selected.map(s => s.s.c.participants);
+    expect(reserved("w1", 2)).toEqual([]);
+    expect(reserved("w1", 1)).toEqual([["w1", "m1"]]);
+    expect(reserved("m1", 2)).toEqual([["w1", "m2"]]);
+
     // With backupMaxDegree: 0, only 1 round runs so w1 gets at most 1 proposal (no backup round)
     const noBackupOpts = slopOptions({ minValue: 0.4, congestion: { perMemberPerTick: 1, backupMaxDegree: 0, scarceDegree: 0 } });
     const singleRound = slopAssign(noBackupOpts, w, scored, { rng: new EngineRng(1), debt: {}, exclude: new Set() });

@@ -1,5 +1,5 @@
 import { parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
-import { getLayer2State, type SeedEvent } from "../seeds/index.ts";
+import { getLayer2State, type Layer2TwinState, type SeedEvent } from "../seeds/index.ts";
 import { registerLumaGuest } from "../services/events.ts";
 import {
   checkWebCaptcha,
@@ -10,7 +10,19 @@ import {
   renderPage,
 } from "./layout.ts";
 
-type EventSite = "luma" | "meetup" | "partiful" | "eventbrite" | "parks";
+type EventSite = SeedEvent["site"];
+type DirectoryEvent = Omit<SeedEvent, "city" | "guests"> & { city: string };
+type PartifulListing = DirectoryEvent & { site: "partiful"; guests: SeedEvent["guests"] };
+
+const partifulListings = new WeakMap<Layer2TwinState, Map<string, PartifulListing>>();
+
+export function findPartifulEvent(state: Layer2TwinState, id: string) {
+  const stored = state.events.get(id);
+  if (stored?.site === "partiful") return stored;
+  const url = `https://partiful.com/e/${id}`;
+  return [...state.events.values()].find(event => event.site === "partiful" && event.url === url)
+    ?? partifulListings.get(state)?.get(id);
+}
 
 function parseEventRoute(path: string): { site: EventSite; sub: string; basePath: string } | null {
   const m1 = /^\/web\/events\/(luma|meetup|partiful|eventbrite|parks)(?:\/(.*))?$/.exec(path);
@@ -69,23 +81,7 @@ function makeCitySupplementalEvents(
   nowMs: number,
   baseUrl: string,
   singles: boolean,
-): Array<{
-  id: string;
-  site: EventSite;
-  city: string;
-  title: string;
-  description: string;
-  venueName: string;
-  venueAddress: string;
-  neighborhood: string;
-  startsAtMs: number;
-  endsAtMs: number;
-  priceCents: number;
-  audienceCeiling: string;
-  vettedAllAges: boolean;
-  url: string;
-  tags: string[];
-}> {
+): DirectoryEvent[] {
   const info = LAUNCH_CITIES[city];
   if (!info) return [];
   const startMs = nowMs + 2 * 86_400_000;
@@ -126,7 +122,7 @@ function makeCitySupplementalEvents(
   ];
 }
 
-function eventToJsonLd(ev: {
+export function eventToJsonLd(ev: {
   id: string;
   title: string;
   description: string;
@@ -198,12 +194,7 @@ export async function handleEventsWeb(
   const detailMatch = /^(?:e|events)\/([^/]+)$/.exec(sub);
   if (detailMatch) {
     const id = decodeURIComponent(detailMatch[1]!);
-    let ev = l2.events.get(id);
-    if ((!ev || ev.site !== site) && site === "partiful" && !id.startsWith("missing")) {
-      ev =
-        [...l2.events.values()].find((item) => item.site === "partiful" && (item.url.endsWith(`/${id}`) || item.id === id)) ??
-        [...l2.events.values()].find((item) => item.site === "partiful");
-    }
+    const ev = site === "partiful" ? findPartifulEvent(l2, id) : l2.events.get(id);
     if (!ev || ev.site !== site) {
       return {
         service: serviceName,
@@ -221,7 +212,7 @@ export async function handleEventsWeb(
       const email = (form.email || "guest@ntwrk.local").trim();
       const phone = (form.phone || "").trim() || undefined;
 
-      if (site === "luma") {
+      if (ev.site === "luma") {
         const answers = [
           ...(form.adult_18_plus ? [{ id: "adult_18_plus", label: "Confirm 18+", answer: form.adult_18_plus }] : []),
           ...(form.interest_detail ? [{ id: "interest_detail", label: "What brings you here?", answer: form.interest_detail }] : []),
@@ -314,6 +305,13 @@ export async function handleEventsWeb(
   const supplemental = supplementalCities
     .flatMap((c) => makeCitySupplementalEvents(site, c, nowMs, ctx.baseUrl, isSinglesListing))
     .filter((e) => !q || `${e.title} ${e.description} ${e.neighborhood} ${e.tags.join(" ")}`.toLowerCase().includes(q));
+  if (site === "partiful" && supplemental.length > 0) {
+    const listings = partifulListings.get(l2) ?? new Map<string, PartifulListing>();
+    for (const event of supplemental) {
+      listings.set(event.id, { ...event, site, guests: listings.get(event.id)?.guests ?? [] });
+    }
+    partifulListings.set(l2, listings);
+  }
   const events = [...seeded, ...supplemental];
 
   const cards = events

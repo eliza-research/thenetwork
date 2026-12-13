@@ -86,7 +86,8 @@ async function startRequest(svc: NetworkService, user: StaffUser, reason: string
     const id = randomUUID();
     await svc.sql`insert into platform.privacy_requests (id, operation, app_id, scope, phone_hash, person_id, requested_by, created_at)
       values (${id}::uuid, ${operationName(operation)}, ${app}, ${scopeName(scope)}, ${phoneHash}, ${person?.id ?? null}::uuid, ${user.id}, ${new Date(svc.clock.now())})`;
-    const sent = await svc.publicApi.otp.start(svc.apps[app], e164, `staff:${user.id}`, await svc.accounts.banned(e164));
+    // Support identity confirmation: a banned holder still gets the code (spec/accountPrivacy.md).
+    const sent = await svc.publicApi.otp.start(svc.apps[app], e164, `staff:${user.id}`, false);
     if (!sent.ok) return { ok: false, detail: { request: id, refused: "rate_limited" }, response: json({ ok: false, error: "rate_limited", retryAfterMs: sent.retryAfterMs }, 429) };
     const memberships = person ? (await svc.people.memberships(person.id)).filter(m => m.state !== "removed").map(m => ({ app: m.app, state: m.state })) : [];
     return { ok: true, detail: { request: id }, response: json({ ok: true, requestId: id, personId: person?.id ?? null, phone: maskPhone(e164), memberships, codeSent: true }) };

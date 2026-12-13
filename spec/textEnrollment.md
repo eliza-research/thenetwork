@@ -56,10 +56,11 @@ pure def lawPreparedPeonTextRequiresExplicitHeader(header: str, profilePresent: 
 
 ### A pending join routes only a possible join answer
 
-After a safety claim, use a pending join for an app the sender has yet to join when the sender belongs to no app or the answer has an age. Otherwise use the newest opportunity item since the sender last wrote to that app, then the last app to contact the sender, then The Network. An item can supply this routing hint while its opportunity is proposed, scheduled or completed. An item with a closed or missing opportunity cannot supply the hint. Routing does not accept a probe or feedback answer. The receiving app applies its exact reply timing and receipt rules. The shell parses the answer for an age only when the sender has a pending join for an app they have yet to join and already belongs to an app, and it parses the answer before it asks for a safety claim, so that a join answer with an age is never taken as an answer to "Who do you mean?". Use only pending fields from the routed app. Changed (audit SD-250): the safety claim came before the age reading -> the age reading comes first and the claim is its own rule below, because a short join answer such as "Kit, 29" for a third app went to a waiting "Who do you mean?" question.
+After a safety claim, use a pending join for an app the sender has yet to join when the sender belongs to no app, the answer has an age, or the pending join already has an age and the answer is the first name it asked for. Otherwise use the newest opportunity item since the sender last wrote to that app, then the last app to contact the sender, then The Network. An item can supply this routing hint while its opportunity is proposed, scheduled or completed. An item with a closed or missing opportunity cannot supply the hint. Routing does not accept a probe or feedback answer. The receiving app applies its exact reply timing and receipt rules. The shell parses the answer for an age, and for the asked first name when the pending join already has an age and no name, only when the sender has a pending join for an app they have yet to join and already belongs to an app, and it parses the answer before it asks for a safety claim, so that a join answer with an age is never taken as an answer to "Who do you mean?". Use only pending fields from the routed app. Changed (audit SD-250): the safety claim came before the age reading -> the age reading comes first and the claim is its own rule below, because a short join answer such as "Kit, 29" for a third app went to a waiting "Who do you mean?" question.
 
 ```quint
-type FallbackFacts = { safetyClaim: bool, hasPendingJoin: bool, alreadyInPendingApp: bool, hasMembership: bool, answerHasAge: bool, hasOpenItem: bool }
+type FallbackFacts = { safetyClaim: bool, hasPendingJoin: bool, alreadyInPendingApp: bool, hasMembership: bool, answerHasAge: bool,
+  answerCompletesPendingJoin: bool, hasOpenItem: bool }
 pure val openRouteOpportunityStates = Set("PROPOSED", "SCHEDULED", "COMPLETED")
 
 pure def lawClosedOpportunityCannotSupplyRoute(opportunityState: str): bool =
@@ -71,7 +72,7 @@ pure def checkFallbackRoute(routing: TextRoute, fallbackFacts: FallbackFacts): T
   if (routing.phase != AwaitingFallbackRoute) routing
   else if (fallbackFacts.safetyClaim) { phase: SafetyRoute }
   else if (fallbackFacts.hasPendingJoin and not(fallbackFacts.alreadyInPendingApp) and
-           (not(fallbackFacts.hasMembership) or fallbackFacts.answerHasAge)) { phase: PendingJoinRoute }
+           (not(fallbackFacts.hasMembership) or fallbackFacts.answerHasAge or fallbackFacts.answerCompletesPendingJoin)) { phase: PendingJoinRoute }
   else if (fallbackFacts.hasOpenItem) { phase: OpenItemRoute }
   else if (fallbackFacts.hasMembership) { phase: RecentAppRoute }
   else { phase: DefaultNetworkRoute }
@@ -85,17 +86,17 @@ A block, a report or an answer to "Who do you mean?" that an app claims under th
 
 ```quint
 pure def lawSafetyClaimRoutesFirst(hasPendingJoin: bool, alreadyInPendingApp: bool, hasMembership: bool, answerHasAge: bool,
-    hasOpenItem: bool): bool =
+    answerCompletesPendingJoin: bool, hasOpenItem: bool): bool =
   checkFallbackRoute({ phase: AwaitingFallbackRoute }, { safetyClaim: true, hasPendingJoin: hasPendingJoin,
     alreadyInPendingApp: alreadyInPendingApp, hasMembership: hasMembership, answerHasAge: answerHasAge,
-    hasOpenItem: hasOpenItem }).phase == SafetyRoute
+    answerCompletesPendingJoin: answerCompletesPendingJoin, hasOpenItem: hasOpenItem }).phase == SafetyRoute
 
 pure def lawExplicitRouteKeepsSafetyClaimOut(dedicated: bool, profileApp: bool, surveyApp: bool, pendingEnrollmentAnswer: bool,
     appKeyword: bool): bool =
   (dedicated or profileApp or surveyApp or pendingEnrollmentAnswer or appKeyword) implies
     checkFallbackRoute(checkExplicitRoute(initialRoute, { dedicated: dedicated, profileApp: profileApp, surveyApp: surveyApp,
       pendingEnrollmentAnswer: pendingEnrollmentAnswer, appKeyword: appKeyword }), { safetyClaim: true, hasPendingJoin: false, alreadyInPendingApp: false, hasMembership: true,
-      answerHasAge: false, hasOpenItem: false }).phase != SafetyRoute
+      answerHasAge: false, answerCompletesPendingJoin: false, hasOpenItem: false }).phase != SafetyRoute
 ```
 
 ### A join needs permission to enter this app

@@ -7,7 +7,7 @@
 //
 // The rules were rebuilt against hand-written corpora (test/fixtures), not the simulator's own
 // sentences (audit 2026-10-08, network-consent-1, -2, -8, -9, -10, matching-e2e-1, -M1).
-import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
+import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, opposesRepeat, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
 import { ageOnDay, birthKeyUsable, precedingBirthdayAge } from "../../core/src/generated/memberAge.ts";
 import { absenceAboutDifferentPerson, attendanceAbsences, otherAgeStated } from "./reports.ts";
 import { hasOrElseThreat } from "../../core/src/abuse.ts";
@@ -79,45 +79,51 @@ export interface CofounderDetails {
 }
 
 const ROLE_PATTERNS: ReadonlyArray<readonly [CofounderRole, RegExp]> = [
-  ["technical", /\b(?:technical|eng(?:ineer(?:ing)?)?|cto|full[\s-]?stack|backend|frontend|systems|ml|ai\s+engineer|software|hardware|coder|developer)\b/i],
+  ["technical", /\b(?<!\bnon[\s-]?)(?:technical|eng(?:ineer(?:ing)?)?|cto|full[\s-]?stack|back[\s-]?end|front[\s-]?end|systems|ml|ai\s+engineer|software|hardware|coder|developer)\b/i],
   ["product", /\b(?:product|pm|cpo|product\s+manager|product\s+lead)\b/i],
   ["design", /\b(?:design(?:er)?|ux|ui|creative\s+director|brand)\b/i],
   ["gtm", /\b(?:gtm|go[\s-]?to[\s-]?market|sales|growth|marketing|biz[\s-]?dev|business\s+dev|commercial|distribution)\b/i],
   ["ops", /\b(?:ops|operations|coo|finance|legal|supply\s+chain)\b/i],
-  ["business", /\b(?:generalist|non[\s-]?technical|business\s+side|operator)\b/i],
+  ["business", /\b(?:generalist|non[\s-]?technical|business\s+(?:side|co[- ]?founder|founder)|operator)\b/i],
 ];
+
+function statedCofounderRole(text: string): CofounderRole | undefined {
+  const stated = text.replace(/\b(?:not(?! (?:only|just)\b)|never|without|no|isn'?t|don'?t)\b[^,.!?;]*?(?=\b(?:but|rather|instead|and)\b|[,.!?;]|$)/g, "");
+  return ROLE_PATTERNS.find(([, re]) => re.test(stated))?.[0];
+}
 
 export function extractCofounderDetails(body: string): CofounderDetails {
   const low = normText(body);
-  let role: CofounderRole | undefined;
+  const details = low.replace(/\s+/g, " ")
+    .replace(/\b(full[ -]?time|part[ -]?time|nights? (?:and|&) weekends?|launched|remote) (?:is not|isn't|not(?= (?:ok|possible|allowed|for me)))\b/g, "not $1");
+  const refusedRemote = /\b(?:no|not|never|can't|cannot|won't|don't|without) (?:(?:be|do|go|work|want|prefer|fully|open to) )?remote\b/.test(details);
+  const affirmed = details.replace(/\b(?:not(?! only\b)|no|never|can't|cannot|won't|don't|isn't|aren't|haven't|hasn't|didn't|without)\b[^,.!?;]*?(?=\b(?:but|instead|though|however|and (?:i|we))\b|[,.!?;]|$)/g, " ");
+  const roles = low.replace(/[‐‑‒–—−]/gu, "-").replace(/\s+/g, " ");
+  const markers = [...roles.matchAll(/\b(?:(?:(not|never|no longer|don'?t|won'?t|without) )?((?:looking|searching) for|(?:need|want|(?:i'd|i would) (?:like|love))(?: to find)?|seeking|find(?: me)?)|i'm|i am|i bring|my background is|as an?) /g)];
+  let role = markers.length ? undefined : statedCofounderRole(roles);
   let seekingRole: CofounderRole | undefined;
-  const seekingClause = /\b(?:looking\s+for|need|seeking|want|find(?:\s+me)?)\s+(?:a|an)?\s*([^.!?,;]{1,80})/i.exec(low)?.[1];
-  if (seekingClause) {
-    for (const [slug, re] of ROLE_PATTERNS) {
-      if (re.test(seekingClause)) { seekingRole = slug; break; }
-    }
-  }
-  const bringClause = /\b(?:i(?:'m|\s+am)|i\s+bring|my\s+background\s+is|as\s+(?:a|an))\s+([^.!?,;]{1,80})/i.exec(low)?.[1];
-  const roleSource = bringClause ?? (!seekingClause ? low : undefined);
-  if (roleSource) {
-    for (const [slug, re] of ROLE_PATTERNS) {
-      if (re.test(roleSource)) { role = slug; break; }
-    }
+  for (const [i, marker] of markers.entries()) {
+    const [prefix, negated, seeking] = marker;
+    if (negated) continue;
+    const start = marker.index + prefix.length;
+    const clause = roles.slice(start, Math.min(start + 80, markers[i + 1]?.index ?? roles.length)).split(/[.!?,;]/, 1)[0];
+    if (seeking) seekingRole ??= statedCofounderRole(clause);
+    else role ??= statedCofounderRole(clause);
   }
   let commitment: CofounderCommitment | undefined;
-  if (/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(low)) commitment = "full_time";
-  else if (/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?)\b/i.test(low)) commitment = "nights_and_weekends";
-  else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(low)) commitment = "exploring";
+  if (/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(affirmed)) commitment = "full_time";
+  else if (/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?|weekends?[\s-]?only)\b/i.test(affirmed)) commitment = "nights_and_weekends";
+  else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(affirmed)) commitment = "exploring";
 
   let stage: CofounderStage | undefined;
-  if (/\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(low)) stage = "revenue";
-  else if (/\b(?:launched|live\s+(?:product|users?|in\s+prod)|beta\s+users?|customers?)\b/i.test(low)) stage = "launched";
-  else if (/\b(?:prototype|mvp|demo|working\s+build|built\s+a\s+v1)\b/i.test(low)) stage = "prototype";
-  else if (/\b(?:idea\s+stage|just\s+an\s+idea|pre[\s-]?product|brainstorming|concept)\b/i.test(low)) stage = "idea";
+  if (/(?<!pre[-\s]?)\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(affirmed)) stage = "revenue";
+  else if (/\b(?:launched|live\s+(?:product|users?|in\s+prod)|beta\s+users?|customers?)\b/i.test(affirmed)) stage = "launched";
+  else if (/\b(?:prototype|mvp|demo|working\s+build|built\s+a\s+v1)\b/i.test(affirmed)) stage = "prototype";
+  else if (/\b(?:idea\s+stage|just\s+an\s+idea|pre[\s-]?product|brainstorming|concept)\b/i.test(affirmed)) stage = "idea";
 
   let remoteOk: boolean | undefined;
-  if (/\b(?:local[\s-]?only|in[\s-]?person\s+only|same\s+city|no\s+remote|must\s+be\s+in)\b/i.test(low)) remoteOk = false;
-  else if (/\b(?:remote[\s-]?ok|open\s+to\s+remote|remote[\s-]?friendly|anywhere|hybrid|remote)\b/i.test(low)) remoteOk = true;
+  if (refusedRemote || /\b(?:local[\s-]?only|in[\s-]?person\s+only|on[\s-]?site\s+only|same\s+city|no\s+remote|must\s+be\s+in)\b/i.test(affirmed)) remoteOk = false;
+  else if (/\b(?:remote[\s-]?ok|open\s+to\s+remote|remote[\s-]?friendly|anywhere|hybrid|remote)\b/i.test(affirmed)) remoteOk = true;
 
   return {
     ...(role ? { role } : {}),
@@ -145,7 +151,7 @@ export function classifyStructuredTags(
 export const normText = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, "\"");
 
 const COFOUNDER_WORD = /\bco[- ]?founders?\b/;
-const COFOUNDER_MOD = "(?:(?:technical|non[- ]?technical|engineering|design|product|business|ops|operations|growth|sales|gtm|ai|ml|hardware|software|biotech|fintech|climate|startup|founding|fullstack|full[- ]?stack|backend|frontend|senior|experienced|strong|great|good)\\s+){0,2}";
+const COFOUNDER_MOD = "(?:(?:technical|non[- ]?technical|engineering|design|product|business|ops|operations|growth|sales|gtm|ai|ml|hardware|software|biotech|fintech|climate|startup|founding|fullstack|full[- ]?stack|back[- ]?end|front[- ]?end|senior|experienced|strong|great|good)\\s+){0,2}";
 const COFOUNDER_TAIL = "(?:\\s+(?:for\\s+(?:my|our|a|an)\\s+[^.?!\"']{1,60}|in\\s+[a-z0-9][a-z0-9 /&-]{1,50}|with\\s+[^.?!\"']{1,60}|who\\s+[^.?!\"']{1,60}))?";
 const COFOUNDER_OBJECT = `(?:a|an)\\s+${COFOUNDER_MOD}co[- ]?founder${COFOUNDER_TAIL}`;
 const COFOUNDER_STATEMENT = new RegExp(`^(?:i\\s+(?:want|need)(?:\\s+to\\s+find)?|i(?:'d|\\s+would)\\s+(?:like|love)(?:\\s+to\\s+find)?|(?:i(?:'m|\\s+am)\\s+)?(?:looking|searching)\\s+for)\\s+${COFOUNDER_OBJECT}[.!]?$`);
@@ -273,6 +279,13 @@ const COUNTERPART_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+(my\s+(?:dat
 const DETERMINER_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+((?:the|this|that)\s+(?:guy|girl|person|dude|man|woman))\b(?:\s+(?:please|pls|(?:thanks|thank\s+you|thx)(?:\s+(?:so|very)\s+much|\s+a\s+lot)?|ty))?\s*(?:[.!?]*$|[,;:])/i;
 const SAFETY_REQUEST_CONDITION = /\b(?:if|unless|whenever|suppose|assuming|hypothetically|in case|in the event)\b/i;
 const SAFETY_REQUEST_DELAY = /(?:^[^,;:]*|[,;:]\s*)\b(?:when|after|later|tomorrow|maybe|possibly|perhaps)\b/i;
+// A direct no-match request names the same counterpart as a block ("Don't match me with them again",
+// "Don't set me up with them again", "Never introduce me to her again", "Stop matching me with them"):
+// it asks for the block outcome (copy.blocked: "You won't be matched with them"), so it resolves
+// through the same counterpart chooser. Generic targets name no person and stay out.
+const NO_MATCH_REQUEST = /^\s*(?:please\s+)?(?:don't|do not|never)\s+(?:match|pair)\s+me\s+with\s+(.+?)\s*[.!?]*$/i;
+const NO_MATCH_SETUP_REQUEST = /^\s*(?:please\s+)?(?:(?:don't|do not|never)\s+(?:set\s+me\s+up\s+with|introduce\s+me\s+to|put\s+me\s+with|ever\s+match\s+me\s+with)|stop\s+matching\s+me\s+with|I\s+don't\s+want\s+to\s+be\s+matched\s+with)\s+(.+?)\s*[.!?]*$/i;
+const NO_MATCH_GENERIC_TARGET = /^(?:anyone|anybody|everyone|everybody|someone|somebody|people|strangers|others|any|all|anybody else|anyone else)$/i;
 
 const PITCH_SLAP_RX = /\b(?:book\s+(?:a\s+)?(?:\d{1,2}[- ]?min(?:ute)?\s+)?(?:demo|discovery\s+call|sales\s+call|intro\s+call)|hop\s+on\s+a\s+(?:quick\s+)?(?:demo|discovery\s+call|sales\s+call)|here'?s\s+my\s+(?:calendly|cal\.com|pitch\s+deck|sales\s+deck)|(?:looking|hunting)\s+for\s+(?:b2b\s+)?(?:leads|clients|customers|buyers)|sign\s+up\s+for\s+my\s+(?:course|cohort|mastermind|coaching|newsletter|agency)|buy\s+my\s+(?:course|product|program|book|service)|use\s+(?:my\s+)?(?:promo|discount|referral)\s+code|\d+%\s+off\s+for\s+(?:network\s+)?members|pitch(?:ing)?\s+my\s+(?:agency|services|saas|coaching|product)|selling\s+(?:my|our)\s+(?:b2b|saas|agency|coaching|services?))\b/i;
 
@@ -360,6 +373,11 @@ export function classify(body: string): Classified {
   if (useNewForm && determinerSafety) {
     return { ...out, kind: /^block$/i.test(determinerSafety[1]!) ? "block" : "report", target: determinerSafety[2]!.replace(/\s+/g, " ") };
   }
+  const noMatch = NO_MATCH_REQUEST.exec(t) ?? NO_MATCH_SETUP_REQUEST.exec(t);
+  if (noMatch && !SAFETY_REQUEST_CONDITION.test(t) && !SAFETY_REQUEST_DELAY.test(t)) {
+    const target = noMatch[1]!.replace(/\s*,\s*(?:please|pls|thanks|thank\s+you|thx|ty)$/i, "").replace(/\s+(?:please|pls)$/i, "").replace(/\s+(?:again|anymore)$/i, "").replace(/\s+(?:please|pls)$/i, "").replace(/,+$/i, "").trim();
+    if (target && !NO_MATCH_GENERIC_TARGET.test(target)) return { ...out, kind: "block", target };
+  }
   const safetyText = useNewForm && polite ? command.replace(/\s+please[.!?]*$/i, "") : t;
   const blk = RX.block.exec(safetyText), rep = RX.report.exec(safetyText);
   if (blk) {
@@ -433,6 +451,8 @@ const ES_AGE_WORDS: Record<string, number> = {
   uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
   once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, "dieciséis": 16,
   diecisiete: 17, dieciocho: 18, diecinueve: 19, veinte: 20,
+  veintiuno: 21, veintidos: 22, "veintidós": 22, veintitres: 23, "veintitrés": 23, veinticuatro: 24,
+  veinticinco: 25, veintiseis: 26, "veintiséis": 26, veintisiete: 27, veintiocho: 28, veintinueve: 29,
 };
 const ES_AGE_WORD = Object.keys(ES_AGE_WORDS).sort((a, b) => b.length - a.length).join("|");
 const ORDINAL: Record<string, number> = { sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12 };
@@ -700,6 +720,11 @@ export type BirthChoice = { monthFirstKey: number; dayFirstKey: number };
 const CHOICE_MONTH_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(?:the\\s+)?(${MONTH_NAME})\\.?\\s*(\\d{1,2})?(?:st|nd|rd|th)?(?:\\s+one)?\\s*[.!]*\\s*$`, "i");
 const CHOICE_DAY_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:(?:of|de)\\s+)?(${MONTH_NAME})\\.?\\s*[.!]*\\s*$`, "i");
 
+export function isBirthChoiceReply(body: string): boolean {
+  const text = normText(body);
+  return CHOICE_MONTH_FIRST_RX.test(text) || CHOICE_DAY_FIRST_RX.test(text);
+}
+
 export function birthChoiceAnswer(body: string, choice: BirthChoice, dayKey: number): number | undefined {
   const t = normText(body);
   let month = 0, day: number | undefined;
@@ -947,7 +972,7 @@ function cityLocationsFor(city: CityId): { names: [string, string][]; aliases: [
   return entry;
 }
 
-const unspecifiedPlanPlace = /^(?:(?:a|one|two|three|four|few|couple|several|\d+)\s|(?:person|general|particular|advance|mind|the|my|our|your|their|town|nyc|new york(?: city)?|sf|san francisco|la|los angeles|chicago|miami|this|next|today|tomorrow|tonight|noon|midnight|morning|afternoon|evening|weekend|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)/;
+const unspecifiedPlanPlace = /^(?:(?:a|one|two|three|four|few|couple|several|\d+)\s|(?:person|general|particular|advance|mind|the|my|our|your|their|town|nyc|new york(?: city)?|sf|san francisco|la|los angeles|chicago|miami|this|next|today|tomorrow|tonight|noon|midnight|morning|afternoon|evening|weekend|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan|feb|apr|jun|jul|aug|sept?|oct|nov|dec|am|pm|christmas|xmas|thanksgiving|easter|halloween|hanukkah|new years?|nye|(?:memorial|labor) day|valentines?|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b)/;
 const knownUnsupportedPlace = /^(?:prospect lefferts gardens|prospect park south|sheepshead bay|far rockaway|city island|sea gate|sea cliff|times square|spring creek|country club|back of the yards|kensington|bensonhurst|elmhurst|east elmhurst|richmond hill|boerum hill|cobble hill|clinton hill|downtown brooklyn|gowanus|windsor terrace|ditmas park|midwood|flatlands|canarsie|east flatbush|brownsville|east new york|cypress hills|borough park|dyker heights|bath beach|gravesend|brighton beach|coney island|manhattan beach|mill basin|marine park|bergen beach|starrett city|east williamsburg|greenwood heights|south slope|corona|rego park|kew gardens|kew gardens hills|ozone park|woodhaven|glendale|maspeth|middle village|fresh meadows|bayside|whitestone|college point|douglaston|little neck|auburndale|jamaica|south jamaica|st albans|springfield gardens|rosedale|laurelton|cambria heights|queens village|hollis|bellerose|floral park|glen oaks|briarwood|jamaica hills|woodside|dutch kills|hunters point|blissville|steinway|ditmars|old astoria|battery park city|civic center|two bridges|alphabet city|noho|nolita|bowery|kips bay|turtle bay|sutton place|lenox hill|yorkville|carnegie hill|spanish harlem|central harlem|morningside heights|manhattanville|hamilton heights|sugar hill|hudson heights|fort george|marble hill|roosevelt island|south bronx|melrose|morrisania|hunts point|longwood|morris heights|fordham|belmont|tremont|west farms|bronx park|pelham parkway|morris park|van nest|westchester square|castle hill|soundview|clason point|parkchester|unionport|throgs neck|pelham bay|co op city|baychester|wakefield|williamsbridge|edenwald|eastchester|woodlawn|norwood|bedford park|kingsbridge|spuyten duyvil|fieldston|university heights|highbridge|concourse|mount eden|mount hope|tompkinsville|stapleton|clifton|rosebank|fort wadsworth|shore acres|south beach|midland beach|new dorp|oakwood|great kills|eltingville|annadale|huguenot|pleasant plains|tottenville|charleston|rossville|woodrow|arden heights|greenridge|richmondtown|new springville|bulls head|willowbrook|castleton corners|west brighton|new brighton|port richmond|mariners harbor)\b/;
 const vaguePlanArea = /^(?:the\s+)?(?:brooklyn|queens|manhattan|bronx|staten island|new jersey|jersey city|hoboken|forest hills)\b/;
 export const plansPlaceQuestion = "Which NYC neighborhood should I use? Ask again with the neighborhood name.";
@@ -1017,6 +1042,15 @@ function areaMatchRejected(sentence: string, matchIndex: number, matchLength: nu
   const after = sentence.slice(matchIndex + matchLength).split(/[,;:]/)[0] ?? "";
   return /\b(?:anymore|no longer|no more)\b|\bnot\s+(?:for me|anymore|where)\b|\bisn'?t\s+for me\b/i.test(after);
 }
+/** A third person stated as living at the place that follows ("my sister lives in …"), with no first-person subject sharing it. */
+const THIRD_PERSON_HOME = /\b(?:he|she|they|brothers?|sisters?|friends?|partners?|husbands?|wives|sons?|daughters?|moms?|dads?|mothers?|fathers?|parents?|kids?|child|children|coworkers?|colleagues?|roommates?|boyfriends?|girlfriends?)\b[^,;:]*\b(?:lives?|living|is based|based|stays?|home is|moved to)\b[^,;:]*$/;
+function thirdPersonHome(before: string): boolean {
+  // A first-person word earlier in the sentence ("I told my sister who lives
+  // in ...") does not share the living predicate; only a joint subject does
+  // ("my sister and I live in ...", "I and my sister live in ...").
+  return THIRD_PERSON_HOME.test(before)
+    && !/\b(?:(?:i|we)\s+and\s+[^,;:]*?|[^,;:]*?\band\s+(?:i|we)\s+)(?:are\s+|is\s+)?(?:lives?|living|is based|based|stays?|home is|moved to)\b[^,;:]*$/.test(before);
+}
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
@@ -1042,10 +1076,23 @@ function allergyClauseBefore(sentence: string, index: number): string {
   return sentence.slice(0, index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
 }
 
+/** The nearest subject before the match is someone else (or quoted speech), not the member. */
+function thirdPersonClause(before: string): boolean {
+  if (before.includes('"')) return true;
+  const lastIndex = (rx: RegExp): number => {
+    let last = -1;
+    for (const m of before.matchAll(new RegExp(rx.source, "gi"))) last = m.index;
+    return last;
+  };
+  const third = lastIndex(ALLERGY_THIRD_PERSON);
+  return third >= 0 && third > lastIndex(/\b(?:i|i'm|im|we|we're)\b/i);
+}
+
 function severeAllergenStated(sentence: string): boolean {
   const rx = new RegExp(SEVERE_ALLERGEN_RX.source, "gi");
   for (const m of sentence.matchAll(rx)) {
-    if (!ALLERGY_NEG_BEFORE.test(allergyClauseBefore(sentence, m.index))) return true;
+    const before = allergyClauseBefore(sentence, m.index);
+    if (!ALLERGY_NEG_BEFORE.test(before) && !thirdPersonClause(before)) return true;
   }
   return false;
 }
@@ -1063,12 +1110,14 @@ export function extractRedLineTags(body: string): string[] {
         if (severeAllergenStated(s.text)) tags.add(tag);
         continue;
       }
-      const m = rx.exec(s.text);
-      if (!m) continue;
-      const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
-      if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
-      if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
-      tags.add(tag);
+      for (const m of s.text.matchAll(new RegExp(rx.source, "gi"))) {
+        const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
+        if (thirdPersonClause(before)) continue;
+        if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
+        if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
+        tags.add(tag);
+        break;
+      }
     }
   }
   return [...tags];
@@ -1078,7 +1127,55 @@ const ALLERGY_EXCEPTION = /\b(?:except|other than|besides|apart from|unless)\b/i
 const ALLERGY_CONDITIONAL = /\b(?:if|wish|hypothetically|suppose|pretend|imagine)\b/i;
 
 const ALLERGY_TAKE_BACK = /\b(?:just kidding|kidding|jk|lol|said no one ever|scratch that|that was a lie|wrong chat)\b|^\s*not[.!]*$/i;
+const RED_LINE_PAST = /\b(?:used to|formerly|in the past|as a kid|when i was)\b/i;
+const RED_LINE_FIRST_PERSON = /\b(?:i|i'm|i've|i am|my|me|mine)\b/i;
+const RED_LINE_COPULA = /\b(?:i'?m|i am|i'?ve become|i became)\b/i;
+const RED_LINE_OWN_VERB = /\b(?:eat|eats|eating|keep|keeps|keeping|have|got|avoid|avoids|went|go|going|became|become)\b/i;
+const RED_LINE_NEED_VERB = /\b(?:need|needs|use|uses|require|requires)\b/i;
+const RED_LINE_INTRINSIC = /^(?:i\s+)?(?:don'?t|do\s+not|doesn'?t|never|no\s|allergic|keep|keeps|eat|eats|avoid|can'?t|not\s+around|in\s+recovery|recovering|strictly|gluten\s+(?:allergy|intoleran)|no\s+animal)/i;
+const RED_LINE_VENUE_AFTER = /^\s+(?:place|places|restaurant|restaurants|spot|spots|venue|venues|cafe|cafes|diner|bar|bars)\b/i;
+const RED_LINE_DIETARY = new Set(["vegetarian", "vegan", "halal", "kosher", "gluten_free"]);
+
+function redLineSelfPredicated(tag: string, clause: string, matchText: string, index: number): boolean {
+  const before = clause.slice(0, index);
+  const after = clause.slice(index + matchText.length);
+  const firstPerson = RED_LINE_FIRST_PERSON.test(before) || /^\s*(?:i|i'?m)\b/i.test(matchText);
+  if (firstPerson && RED_LINE_NEED_VERB.test(before)) return true;
+  if (RED_LINE_DIETARY.has(tag) && RED_LINE_VENUE_AFTER.test(after)) return false;
+  if (RED_LINE_COPULA.test(before)) return true;
+  if (/\bmy\s+(?:diet|food|eating|meals?|lifestyle|allergy|allergies)\b/i.test(before)) return true;
+  if (/\bmy\s*$/i.test(before) && /^\s+(?:diet|food|lifestyle)\b/i.test(after)) return true;
+  if (/\bmy\s*$/i.test(before) && tag === "severe_allergen") return true;
+  if (!firstPerson) return false;
+  return RED_LINE_OWN_VERB.test(before) || RED_LINE_INTRINSIC.test(matchText);
+}
+
+/** A direct first-person statement of the sender's own red line, fit to store from a chat turn. */
+export function redLineAdditionStated(body: string): boolean {
+  const t = normText(body);
+  if (!t.trim() || t.includes('"')) return false;
+  if (ALLERGY_CONDITIONAL.test(t) || ALLERGY_EXCEPTION.test(t) || ALLERGY_TAKE_BACK.test(t) || RED_LINE_PAST.test(t)) return false;
+  let stated = false;
+  for (const s of sentencesOf(t)) {
+    if (!extractRedLineTags(s.text).length) continue;
+    if (/\?\s*$/.test(s.text.trim())) return false;
+    if (ALLERGY_THIRD_PERSON.test(s.text)) return false;
+    for (const clause of s.text.split(/[,;:]|\b(?:but|though|however)\b/)) {
+      const tags = extractRedLineTags(clause);
+      if (!tags.length) continue;
+      for (const tag of tags) {
+        const rule = RED_LINE_RULES.find(([name]) => name === tag);
+        const match = rule?.[1].exec(clause);
+        if (!match || !redLineSelfPredicated(tag, clause, match[0], match.index)) return false;
+      }
+      stated = true;
+    }
+  }
+  return stated;
+}
 const ALLERGY_NEUTRAL_AFTER = /^(?:yes|yeah|yep|thanks|thank you)[.!]*$/i;
+
+const ALLERGY_RETRACTION_PHRASE = /\bno\s+(?:food\s+)?allerg(?:y|ies)\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not|no\s+longer)\s+have\s+(?:(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|an?\s+(?:food\s+)?allergy)\b|\b(?:not|no\s+longer)\s+allergic\s+to\s+anything\b/i;
 
 export function allergyRetracted(body: string): boolean {
   const t = normText(body);
@@ -1092,18 +1189,18 @@ export function allergyRetracted(body: string): boolean {
   for (let index = 0; index < sentences.length; index++) {
     const s = sentences[index]!;
     const sentenceThirdPerson = ALLERGY_THIRD_PERSON.test(s.text);
-    const hasPhrase = /\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b|\bno\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b/i.test(s.text);
+    const hasPhrase = ALLERGY_RETRACTION_PHRASE.test(s.text);
     if (!/\?\s*$/.test(s.text.trim()) && !ALLERGY_EXCEPTION.test(s.text) && !ALLERGY_CONDITIONAL.test(s.text) && !/\b(?:just kidding|kidding|jk|lol)\b/i.test(s.text)) {
       const clauses = s.text.split(/[,;:]|\b(?:but|though|however)\b/);
       for (let i = 0; i < clauses.length; i++) {
         const text = clauses[i]!.trim();
-        if (!/\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b|\bno\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b/i.test(text)) continue;
+        if (!ALLERGY_RETRACTION_PHRASE.test(text)) continue;
         if (ALLERGY_THIRD_PERSON.test(text)) continue;
         if (text.includes('"')) continue;
-        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?i\s+(?:(?:have|got)\s+no\s+(?:(?:food\s+)?allergies|dietary\s+restrictions)|(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|no\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))(?:\s+(?:or|and)\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))?(?:\s+anymore)?[.!]*$/i.exec(text);
+        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?(?:i\s+(?:(?:have|got)\s+no\s+(?:(?:food\s+)?allerg(?:y|ies)|dietary\s+restrictions)|(?:don'?t|do\s+not|no\s+longer)\s+have\s+(?:(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|an?\s+(?:food\s+)?allergy))(?:\s+(?:or|and)\s+(?:any\s+|no\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))?|i(?:'?m|\s+am)\s+(?:not|no\s+longer)\s+allergic\s+to\s+anything)(?:\s+anymore)?[.!]*$/i.exec(text);
         if (own && i === 0 && !sentenceThirdPerson && !seenThirdPerson) clearAt = index;
         if (i === 0 && !sentenceThirdPerson && !seenThirdPerson) {
-          if (/^(?:actually\s+)?no\s+(?:food\s+)?allergies(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
+          if (/^(?:actually\s+)?no\s+(?:food\s+)?allerg(?:y|ies)(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
           if (/^(?:actually\s+)?no\s+dietary\s+restrictions(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
         }
       }
@@ -1142,20 +1239,30 @@ const TARGET_CITY_STOP = new Set([
 
 /** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
 export function extractTargetCity(body: string): string | undefined {
+  const eventCity = /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:\p{Lu}[\p{Ll}\p{M}]+)?(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu;
   const patterns = [
-    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
-    /\b(?:new\s+to|new\s+in|visiting)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
-    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:\p{Lu}[\p{Ll}\p{M}]+)?(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu,
+    /\b(?:new\s+to|new\s+in|visiting)\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:\p{Lu}[\p{Ll}\p{M}]+)?(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu,
+    eventCity,
   ];
+  const lower = body.replace(/[\s\S]/gu, ch => { const l = ch.toLowerCase(); return l.length === ch.length ? l : ch; });
   for (const rx of patterns) {
-    const m = rx.exec(body);
-    if (!m) continue;
-    const candidate = m[1]!.trim();
-    const low = candidate.toLowerCase();
-    if (TARGET_CITY_STOP.has(low)) continue;
-    if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;
-    if (CITY_IDS.some(c => CITIES[c].name.toLowerCase() === low || CITIES[c].neighborhoods.some(n => n.name.toLowerCase() === low))) continue;
-    return candidate;
+    for (const m of body.matchAll(rx)) {
+      if (negatedAt(lower, m.index, m[0].length)) continue;
+      if (rx !== eventCity) {
+        const start = lastBoundaryEnd(textBoundaries(lower).clauseStart, m.index);
+        const before = lower.slice(start, m.index);
+        if (!authoredAt(lower, m.index) || thirdPersonClause(before) || /\b(?:my|our|your)\s+\p{L}+\s*$/u.test(before)) continue;
+        if (/\b(?:and|then)\s+(?!We\b|Then\b|Now\b|Just\b)\p{Lu}\p{Ll}+\s+$/u.test(body.slice(start, m.index))) continue;
+        if (/\b(?:never|(?:have|had|has)n['’]?t)\s+(?:(?:ever|really|actually|even)\s+)?$/.test(before)) continue;
+      }
+      const candidate = m[1]!.trim();
+      const low = candidate.toLowerCase();
+      if (TARGET_CITY_STOP.has(low)) continue;
+      if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;
+      if (CITY_IDS.some(c => CITIES[c].name.toLowerCase() === low || CITIES[c].neighborhoods.some(n => n.name.toLowerCase() === low))) continue;
+      return candidate;
+    }
   }
   return undefined;
 }
@@ -1170,14 +1277,14 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
       let best: { at: number; name: string } | undefined;
       for (const [rx, name] of cityAliases) {
         const m = rx.exec(s.text);
-        if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length)) continue;
+        if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length) || thirdPersonHome(s.text.slice(0, m.index))) continue;
         if (!best || m.index < best.at) best = { at: m.index, name };
       }
       if (best) return { area: best.name };
       const found = findNeighborhood(normalizedCity as City, s.text);
       if (found) {
         const idx = s.text.indexOf(found.name.toLowerCase());
-        if (idx < 0 || (!NOT_HOME.test(s.text.slice(0, idx)) && !areaMatchRejected(s.text, idx, found.name.length))) return { area: found.name };
+        if (idx < 0 || (!NOT_HOME.test(s.text.slice(0, idx)) && !areaMatchRejected(s.text, idx, found.name.length) && !thirdPersonHome(s.text.slice(0, idx)))) return { area: found.name };
       }
     }
   }
@@ -1187,7 +1294,7 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
     let best: { at: number; name: string } | undefined;
     for (const [rx, name] of ALL_AREA_ALIASES) {
       const m = rx.exec(s.text);
-      if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length) || !AREA_NAMES.has(name)) continue;
+      if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length) || thirdPersonHome(s.text.slice(0, m.index)) || !AREA_NAMES.has(name)) continue;
       // "Chelsea" is also a first name: only as a place ("in Chelsea", "near Chelsea").
       if (name === "Chelsea" && !/\b(in|near|around|by|from|to|of|at)\s*$/.test(s.text.slice(0, m.index)) && !(/^\W*$/.test(s.text.slice(0, m.index)) && /^\s*(?:$|[,.!]|area\b|near\b|by\b|side\b)/.test(s.text.slice(m.index + m[0].length)))) continue;
       if (!best || m.index < best.at) best = { at: m.index, name };
@@ -1310,15 +1417,15 @@ export interface VenueFeedbackExtracted {
 
 const VENUE_CLOSED_RX = /\b(?:(?:it'?s|it is|it was|the place|the spot|the venue|they(?:'re| are| were)|bar|cafe|coffee shop|restaurant|bakery|brewery)\s+(?:is\s+|was\s+|were\s+)?(?:permanently\s+|temporarily\s+)?(?:closed|shut\s*down|boarded\s*up|out\s+of\s+business|locked\s*up|gone|shuttered)|(?:permanently|temporarily)\s+closed|shut\s*down|boarded\s*up|out\s+of\s+business|lights\s+were\s+off|closed\s+for\s+(?:a\s+private\s+event|renovations?))\b/;
 const VENUE_ISSUE_RX: [RegExp, VenueIssue][] = [
-  [/\b(?:too\s+loud|way\s+too\s+loud|couldn'?t\s+hear|could\s+not\s+hear|deafening|blasting\s+music|super\s+loud|really\s+loud|too\s+noisy)\b/, "too_loud"],
+  [/\b(?:too\s+loud|way\s+too\s+loud|couldn'?t\s+hear|could\s+not\s+hear|deafening|blasting\s+music|super\s+loud|really\s+loud|too\s+noisy|really\s+noisy|super\s+noisy)\b/, "too_loud"],
   [/\b(?:too\s+crowded|way\s+too\s+crowded|super\s+crowded|crowded|packed|shoulder\s+to\s+shoulder|no\s+space|crazy\s+wait|hour\s+wait|long\s+line)\b/, "too_crowded"],
-  [/\b(?:too\s+expensive|overpriced|way\s+too\s+pricey|super\s+pricey|rip\s*-?\s*off|cost\s+a\s+fortune)\b/, "too_expensive"],
+  [/\b(?:too\s+expensive|overpriced|too\s+pricey|way\s+too\s+pricey|super\s+pricey|rip\s*-?\s*off|cost\s+a\s+fortune)\b/, "too_expensive"],
   [/\b(?:bad\s+seating|nowhere\s+to\s+sit|no\s+seating|no\s+tables|standing\s+room\s+only|couldn'?t\s+get\s+a\s+table|uncomfortable\s+chairs)\b/, "bad_seating"],
   [/\b(?:wrong\s+vibe|weird\s+vibe|bad\s+vibe|off\s+vibe|sketchy\s+(?:spot|place|area|bar)|dead\s+in\s+there|awkward\s+(?:spot|place|venue))\b/, "wrong_vibe"],
 ];
-const VENUE_REJECT_RX = /\b(?:not\s+interested(?:\s+in\s+(?:that|this)\s+(?:spot|place|venue|bar|cafe))?|don'?t\s+like\s+(?:that|this)\s+(?:spot|place|venue|bar|cafe)|skip\s+(?:that|this)\s+(?:spot|place|venue)|never\s+going\s+back|wouldn'?t\s+go\s+back|rather\s+go\s+somewhere\s+else|different\s+(?:spot|place|venue)\s+next\s+time)\b/;
-const VENUE_LIKED_RX = /\b(?:(?:loved|liked|great|amazing|awesome|cool|nice|good|cozy|solid)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|patio|coffee\s+shop|brewery|food\s+hall)|(?:the\s+)?(?:place|spot|venue|bar|cafe|patio|brewery)\s+(?:was|is)\s+(?:great|amazing|awesome|nice|cool|good|cozy|solid|lovely))\b/;
-const VENUE_DISLIKED_RX = /\b(?:(?:hated|terrible|awful|horrible|worst)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|restaurant)|(?:the\s+)?(?:place|spot|venue|bar|cafe|restaurant)\s+(?:was|is)\s+(?:terrible|awful|horrible|bad|rough|meh|not\s+great|wasn'?t\s+great))\b/;
+const VENUE_REJECT_RX = /\b(?:not\s+interested(?:\s+in\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park))?|don'?t\s+like\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|skip\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|never\s+going\s+back|wouldn'?t\s+go\s+back|rather\s+go\s+somewhere\s+else|different\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+next\s+time)\b/;
+const VENUE_LIKED_RX = /\b(?:(?:loved|liked|great|amazing|awesome|cool|nice|good|cozy|solid)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+(?:was|is)\s+(?:great|amazing|awesome|nice|cool|good|cozy|solid|lovely))\b/;
+const VENUE_DISLIKED_RX = /\b(?:(?:hated|terrible|awful|horrible|worst)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+(?:was|is)\s+(?:terrible|awful|horrible|bad|rough|meh|not\s+great|wasn'?t\s+great))\b/;
 const VENUE_MENTION_RX = /\b(?:went\s+to|checked\s+out|tried|met\s+at|loved|recommend)\s+([A-Z][A-Za-z0-9'&-]+(?:\s+[A-Z][A-Za-z0-9'&-]+){0,3})\b/;
 
 function unnegatedMatch(rx: RegExp, t: string): boolean {
@@ -1334,7 +1441,9 @@ function unnegatedMatch(rx: RegExp, t: string): boolean {
 
 export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
   const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
-  const venueClosed = VENUE_CLOSED_RX.test(t);
+  // "Closed on Mondays" is a regular-hours schedule, not a closed venue: drop the
+  // plural-weekday schedule before testing, so only a real closure counts.
+  const venueClosed = VENUE_CLOSED_RX.test(t.replace(/\bclosed\s+(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b/g, ""));
   const venueIssues: VenueIssue[] = [];
   for (const [rx, issue] of VENUE_ISSUE_RX) {
     if (unnegatedMatch(rx, t)) venueIssues.push(issue);
@@ -1378,7 +1487,9 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   const positive = POSITIVE_FEEDBACK.test(t) || /^we hit it off[.!]*$/.test(t.trim());
   const sentiment = negative ? "negative" : positive ? "positive" : "neutral";
   const gratitudeFree = t.replace(/\b(?:thanks|thank you|thx)(?: so much| a lot| very much)? again\b/g, " ");
-  const again = !negative && (/again|clicked/.test(gratitudeFree) || (gratitudeFree !== t && /\b(yes|yeah|yep|definitely|absolutely|for sure|count me in)\b/.test(gratitudeFree))) && !/\b(wouldn'?t|won'?t|not|never)\b[^.!?]*\bagain\b|\bno (?:plans?|need|desire|intentions?) (?:to|for|of)\b(?:(?!\b(?:but|so)\b)[^.!?,;])*\bagain\b/.test(t) && !againDecline(t);
+  const again = !negative && (/\b(?:again|clicked)\b/.test(gratitudeFree) || (gratitudeFree !== t && /\b(yes|yeah|yep|definitely|absolutely|for sure|count me in)\b/.test(gratitudeFree)))
+    && !/\b(wouldn'?t|won'?t|not|never)\b[^.!?]*\bagain\b|\bno (?:plans?|need|desire|intentions?) (?:to|for|of)\b(?:(?!\b(?:but|so)\b)[^.!?,;])*\bagain\b/.test(t)
+    && !opposesRepeat(t) && !againDecline(t);
   const venue = venueFeedbackOf(body);
   return {
     sentiment,
@@ -1432,6 +1543,23 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
       .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
   }
   return againDecline(t);
+}
+
+const BARE_YES_CORE = new Set(["yes", "yeah", "yep", "yup", "ya", "yea", "definitely", "absolutely", "sure"]);
+const BARE_YES_WORDS = new Set([...BARE_YES_CORE, "please", "for", "of", "course", "count", "me", "in", "i", "would", "thanks", "thank", "you"]);
+const BARE_NO_CORE = new Set(["no", "nope", "nah"]);
+const BARE_NO_WORDS = new Set([...BARE_NO_CORE, "thanks", "thank", "you", "please", "sorry"]);
+
+/** A whole reply that is only a yes or a no ("Yes", "Not really", "Yes please"): an answer to a yes-or-no question, not an acknowledgement. */
+export function bareYesNoAnswer(body: string): "yes" | "no" | undefined {
+  const t = body.trim().toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[.!?]+$/g, "").trim();
+  if (t === "of course" || t === "count me in" || t === "i would" || t === "sure thing") return "yes";
+  if (t === "not really" || t === "i wouldn't" || t === "i would not" || t === "definitely not" || t === "absolutely not" || t === "no way" || t === "not at all") return "no";
+  const words = t.replace(/,/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 3) return undefined;
+  if (words.some(w => BARE_NO_CORE.has(w)) && words.every(w => BARE_NO_WORDS.has(w))) return "no";
+  if (words.some(w => BARE_YES_CORE.has(w)) && words.every(w => BARE_YES_WORDS.has(w))) return "yes";
+  return undefined;
 }
 
 // ------------------------------------------------------------------ consent: yes, no or unclear
@@ -1628,9 +1756,9 @@ const exceptSpanIsOnlyExcludedTimes = (span: string) =>
   span.replace(EXCEPT_SPAN_TOKEN, "").trim() === "";
 const DAY_TOKEN = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
 export const EXACT_COUNTER_DAY = "sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?";
-const OFFERED_TIME_REJECTION = /\b(neither|none of (those|them|these|the times)|none (of those )?work|no(ne)? of those (times )?work|those (times )?(don'?t|do not|won'?t) work|can'?t do (those|either|any of)|not those times)\b/;
+const OFFERED_TIME_REJECTION = /\b(neither|none of (those|them|these|the (?:times|options|slots))|none (of those )?work|no(ne)? of those (?:times |options |slots )?work|(?:those|these) (?:times |options |slots )?(don'?t|do not|won'?t) work|can'?t do (those|either|any of)|not those times)\b/;
 const SINGULAR_TIME_REJECTION = /\b(?:the|that|this) time (?:is|'s|would be) (?:impossible(?!\s+to\b)|not possible|out(?: of the question)?(?=\s*(?:for (?:me|us)\b|[,;.!?\n]|$|\b(?:but|and|so|though|however)\b))|no good|bad)\b/;
-const BARE_GROUP_REJECTION = /\b(?:both|all) (?:days|times) (?:(?:don'?t|do not|won'?t|will not) work|(?:are|is) (?:out|bad|no good|unavailable))\b/;
+const BARE_GROUP_REJECTION = /\b(?:both|all) (?:days|times|options|slots) (?:(?:don'?t|do not|won'?t|will not) work|(?:are|is) (?:out|bad|no good|unavailable))\b/;
 const OTHER_TIMES = /\bother times?\b/;
 const NO_OTHER_TIMES = /\b(?:no|not) other times?\b/g;
 /** "Any of them", "whichever", "any time": every option. */
@@ -1669,7 +1797,7 @@ const EXPLICIT_PAIR_ALL = /^\s*(?:(?:yes|yeah|yep|sure|ok(?:ay)?)[,\s]+)?(?:eith
 const EXPLICIT_KEY = /^\s*(?:(?:yes|yeah|yep|sure|ok(?:ay)?)[,\s]+)?([abc])(?: (?:works?(?: for me)?|is (?:fine|good|perfect)|for me|please))?[\s.!,)]*$/;
 const EXPLICIT_KEY_LIST = /\b[abc]\b(?:\s*(?:,\s*(?:(?:or|and)\b)?|\b(?:or|and)\b|[&/])\s*(?:option\s+)?[abc]\b)+/g;
 const EXPLICIT_KEY_CLAUSE = /(^\s*|[,;.!\n]\s*|\b(?:and|or)\s+)([abc])\s+(?:works?(?: for me)?|is (?:fine|good|perfect)|for me|please)\b/g;
-const EXPLICIT_NO_OFFERED_TIMES = /^\s*(?:(?:sorry|thanks|thank you)[, ]+)?none of (?:(?:those|these)(?: times| options)?|them|the (?:times|options)) works?(?: for me)?(?:[, ]+(?:sorry|thanks|thank you))?[.!\s]*$/;
+const EXPLICIT_NO_OFFERED_TIMES = /^\s*(?:(?:sorry|thanks|thank you)[, ]+)?none of (?:(?:those|these)(?: times| options| slots)?|them|the (?:times|options|slots)) works?(?: for me)?(?:[, ]+(?:sorry|thanks|thank you))?[.!\s]*$/;
 // A day and clock label cannot establish consent to a relative or separately named date.
 const UNBOUND_OFFER_DATE = /\b(?:today|tonight|tomorrow|tmr|yesterday)\b|\b(?:next|last|following)\s+(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}(?:st|nd|rd|th)\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\b\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\bthe\s+(?:(?:[5-9]|[12]\d|3[01])(?:st|nd|rd|th)|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty[- ]first|twenty[- ]second|twenty[- ]third|twenty[- ]fourth|twenty[- ]fifth|twenty[- ]sixth|twenty[- ]seventh|twenty[- ]eighth|twenty[- ]ninth|thirtieth|thirty[- ]first)\b|\b\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?\b/;
 const PROBE_DURATION = String.raw`(?:\d+|a|an|one|two|three|four|a few|a couple(?: of)?|half an?)\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)\b`;
@@ -1801,7 +1929,7 @@ const ISH_CLOCK_MENTION = /\b(?:around\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:([ap]m)
 const PROBE_DAY_GROUP = /\b(?:weekdays?|weekends?|weeknights?|during the week)\b/g;
 const RELATIVE_DAY_GROUP = /\b(?:next|last|following)\s+weekends?\b/;
 const DAYPART_MENTION = /\b(mornings?|afternoons?|lunch|evenings?|nights?|after work)\b/g;
-const NAMED_EXCLUSION_RANGE = "(?:any(?: other)? (?:day(?: of the week)?|time)|anytime|(?:any|every)thing(?: else)?|(?:all|every|each) (?:days?|times?)|all|whichever|whatever)";
+const NAMED_EXCLUSION_RANGE = String.raw`(?:any(?: other)? (?:day(?: of the week)?|time)|anytime|(?:any|every)thing(?: else)?|(?:all|every|each) (?:days?|times?)|(?<!(?:n't|\bnot)\s+(?:[a-z']+\s+){0,2})(?:(?:any|all) of (?:them|those|these)|any(?: one)?)|all|whichever|whatever)`;
 const DAYPART_EXCLUSION = /\b(?:any|every|each)\s+(morning|afternoon|evening|night)s?\s+but\s+(?:(?:on|this|that)\s+)*/;
 const NAMED_EXCLUSION_HEAD = new RegExp(String.raw`\b(?:${NAMED_EXCLUSION_RANGE} but|${NAMED_TIME_EXCLUSION})$`);
 const NAMED_EXCLUSION_VERB_HEAD = new RegExp(String.raw`\b${NAMED_EXCLUSION_RANGE}\s+(?:works?|will work)\s+(?:but|${NAMED_TIME_EXCLUSION})$`);
@@ -2174,9 +2302,14 @@ function probeTimeIsRefused(text: string, at: number, end: number): boolean {
 
 function completeProbeTimeMentions(text: string, recoverTrailingPair: boolean, memberChoiceAt: (at: number) => boolean, dayLists: readonly ProbeSpan[]): TimeMention[] {
   const mentions = timeMentions(text, recoverTrailingPair);
+  const ordered = dayLists.length ? [...mentions].sort((a, b) => a.at - b.at) : [];
+  let cursor = 0, coveredUntil = 0;
   for (const list of dayLists) for (const token of text.slice(list.at, list.end).matchAll(PROBE_DAY_LIST_TOKEN)) {
     const at = list.at + token.index, end = at + token[0].length;
-    if (mentions.some(mention => mention.at <= at && end <= mention.end)) continue;
+    while (cursor < ordered.length && ordered[cursor]!.at <= at) {
+      coveredUntil = Math.max(coveredUntil, ordered[cursor++]!.end);
+    }
+    if (end <= coveredUntil) continue;
     const day = DAY_WORDS.find(([word]) => token[0].search(word) === 0)?.[1];
     if (day) mentions.push({ at, end, day });
   }
@@ -2300,7 +2433,7 @@ const PROBE_TIME_LABEL = /\boption\s+[abc]\b|^\s*[abc]\s+(?:was|were)\b|\bweeken
 
 const PROBE_CLAUSE_BOUNDARY = /([.,;!?\n]|\b(?:but|though|however)\b)/;
 const CURRENT_PROBE_CHOICE = /^\s+(?:works?|(?:will|would) work|(?:is|would be) (?:good|fine|great|best))(?: for me)?(?: (?:please|thanks))?\s*$/;
-const CURRENT_PROBE_REFUSAL = /^(?:no(?: (?:thanks|thank you))?|(?:neither|none of (?:those|these|them)(?: times| options)?) works?(?: for me)?)$/;
+const CURRENT_PROBE_REFUSAL = /^(?:no(?: (?:thanks|thank you))?|(?:neither|none of (?:those|these|them)(?: times| options| slots)?) works?(?: for me)?)$/;
 const DIRECT_MEETING_REFUSAL = new RegExp(
   String.raw`^(?:i|we)\s+(?:(?:don't|do not)\s+(?:want to|wanna)\s+meet(?:\s+(?:them|him|her|this person|that person))?|`
     + String.raw`(?:can't|cannot|won't|will not|couldn't)\s+(?:make it|come|attend))$`,
@@ -2721,7 +2854,7 @@ export function parseProbeReply(
   // "Sunday either" means Sunday does not work either, not that Sunday works. A bare
   // "either" ("either works for me") still means any of them, and "either X or Y" is a
   // choice between two days, so only an "either" glued to one named day joins the refusal.
-  const refusedElsewhere = mentions.some(m => memberChoiceAt(m.at)
+  const refusedElsewhere = t.includes("either") && mentions.some(m => memberChoiceAt(m.at)
     && (probeTimeIsRefused(t, m.at, m.end) || joinedRefusals.has(m)));
   const eitherRefusalAt = (m: TimeMention) => refusedElsewhere && (m.day || m.group)
     ? eitherProbeRefusalAt(t, m, mentions, other => matchingOffered(other).some(key => !neg.has(key)))
@@ -2861,9 +2994,10 @@ export function parseProbeReply(
     }
   }
   // A reply that is only time words ("sat 11am", "thursday or sunday") picks them all firmly.
-  let residue = t;
-  for (const list of dayLists) residue = residue.slice(0, list.at) + " ".repeat(list.end - list.at) + residue.slice(list.end);
-  for (const m of mentions) residue = residue.slice(0, m.at) + " ".repeat(m.end - m.at) + residue.slice(m.end);
+  const remainingText = t.split("");
+  for (const list of dayLists) remainingText.fill(" ", list.at, list.end);
+  for (const m of mentions) remainingText.fill(" ", m.at, m.end);
+  let residue = remainingText.join("");
   for (const [re] of DAY_WORDS) residue = residue.replace(re, " ");
   residue = residue.replace(PROBE_DAY_GROUP, " ");
   residue = residue.replace(/\b(?:after|around)\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?(?:-?ish)?\b|\b\d{1,2}(?::\d\d)?\s*(?:am|pm)?(?:-?ish)?\b|\b(?:the|one|option|or|and|either|works?|please|pls|lol|at|on|in the|morning|evening|afternoon|night|[abc])\b|[\W_]+/g, " ").trim();
@@ -2881,7 +3015,7 @@ export function parseProbeReply(
   const picked = all.filter(isPicked);
   const open = offered.filter(slot => probeExclusionAlternative(requiredPart !== undefined, requiredPart === slot.part,
     neg.has(slot.key) && !isPicked(slot.key), contradictedExclusion)).map(slot => slot.key);
-  const wholeMatch = /\b(?:none of (?:those|them|these|the times)|none (?:of those )?work|no(?:ne)? of those (?:times )?work|those (?:times )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those times)\b/.exec(t);
+  const wholeMatch = /\b(?:none of (?:those|them|these|the (?:times|options|slots))|none (?:of those )?work|no(?:ne)? of those (?:times |options |slots )?work|(?:those|these) (?:times |options |slots )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those times)\b/.exec(t);
   const wholeTimeRejection = wholeMatch !== null;
   const subsetNeither = rejectedTimes && !wholeTimeRejection && !bareGroupRejection && neg.size > 0 && open.length > 0;
   const unclear = { answer: "unclear" as const, keys: [], why: c.why === "none" && qualifiedTimeRefusals.size ? "slot" as const : c.why };
@@ -3069,8 +3203,8 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   const refusedDayParts = new Map<number, Set<string>>();
   const consumedPartSpans: [number, number][] = [];
   const refusedDayEnds: number[] = [];
-  const IMMEDIATE_DAYPART = /^\s+(mornings?|afternoons?|lunch|evenings?|nights?)\b/;
-  const partNameOf = (word: string) => /^morning/.test(word) ? "morning" : /^(?:afternoon|lunch)/.test(word) ? "afternoon" : "evening";
+  const IMMEDIATE_DAYPART = /^\s+(mornings?|breakfast|brunch|afternoons?|lunch|evenings?|dinner|nights?|after work)\b/;
+  const partNameOf = (word: string) => /^(?:morning|breakfast|brunch)/.test(word) ? "morning" : /^(?:afternoon|lunch)/.test(word) ? "afternoon" : "evening";
   const recordNegatedDay = (dayIdx: number, end: number) => {
     const dp = IMMEDIATE_DAYPART.exec(t.slice(end));
     if (dp) {
@@ -3139,7 +3273,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
       if (k.days && rangeSkippedSpans.some(([start, end]) => k.at >= start && k.at < end)) k.days = [];
     }
   }
-  for (const [re, part] of [[/\bmornings?\b/g, "morning"], [/\bafternoons?\b|\blunch\b/g, "afternoon"], [/\b(?:evenings?|nights?|after work)\b/g, "evening"]] as const) {
+  for (const [re, part] of [[/\bmornings?\b|\bbreakfast\b|\bbrunch\b/g, "morning"], [/\bafternoons?\b|\blunch\b/g, "afternoon"], [/\b(?:evenings?|dinner|nights?|after work)\b/g, "evening"]] as const) {
     for (const m of t.matchAll(re)) {
       const mStart = m.index!, mEnd = mStart + m[0].length;
       if (consumedPartSpans.some(([from, to]) => mStart >= from && mEnd <= to)) continue;
@@ -3168,13 +3302,26 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   const give = (ds: number[], p: string) => ds.forEach(d => (out.get(d) ?? out.set(d, new Set()).get(d)!).add(p));
   let pending: number[] = [], group: number[] = [], prevPart = false;
   const lead: string[] = [];
-  for (const k of toks) {
+  for (let i = 0; i < toks.length; i++) {
+    const k = toks[i]!;
     if (k.days) {
       if (prevPart) group = [];
       pending.push(...k.days);
       prevPart = false;
     } else if (k.part) {
-      const ds = pending.length ? pending : prevPart ? group : [];
+      const leading = /^(?:mornings?|afternoons?|lunch|evenings?|nights?|after work)(?:\s*(?:,|and|&|\/)\s*(?:mornings?|afternoons?|lunch|evenings?|nights?|after work))?\s+on\s+/.test(t.slice(k.at));
+      const dayAhead = toks.slice(i + 1).some(x => x.days?.length);
+      if (pending.length && lead.length && (leading || dayAhead)) {
+        lead.forEach(p => give(pending, p));
+        pending = [];
+        group = [];
+        lead.length = 0;
+        if (k.refused) refusedLead.add(k.part);
+        else lead.push(k.part);
+        prevPart = true;
+        continue;
+      }
+      const ds = pending.length ? pending : prevPart && !leading ? group : [];
       if (ds.length) {
         group = ds; pending = [];
         if (k.refused) for (const d of ds) {
@@ -3219,5 +3366,5 @@ export const NOBODY_CAME = /\b(nobody|no one) else (came|showed)\b/i;
 /** A clear answer that the member has no availability for the current week. */
 export function explicitlyBusyThisWeek(body: string): boolean {
   const text = body.trim().toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
-  return /^(?:sorry[,!.]? )?(?:(?:i'm |i am )?(?:(?:too )?busy|not free|(?:pretty |completely )?packed) this week|busy week,? nothing free|this week is full|(?:no free time|nothing free) this week)(?:[,!.]? (?:sorry|thanks))?[.!]?$/.test(text);
+  return /^(?:sorry[,!.]? )?(?:(?:i'm |i am )?(?:(?:too )?busy|not free|not available|(?:pretty |completely )?packed|booked(?: solid| up)?) this week|busy week,? nothing free|this week is full|(?:no free time|nothing free|no availability) this week)(?:[,!.]? (?:sorry|thanks))?[.!]?$/.test(text);
 }

@@ -6,7 +6,14 @@ import type { CostApp, CostLedger, CostSink } from "../../network/service/cost.t
 import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
 import { ComputePoolEngine, computeProofOfWorkDigest, type ComputeTier } from "./compute-pool.ts";
 import { DemandExchangeEngine } from "./demand-exchange.ts";
-import { MissionsEngine, type PhoneCarrierChecker } from "./missions.ts";
+import { HiringComplianceEngine } from "./hiring/engine.ts";
+import {
+  isCaliforniaCity,
+  MissionsEngine,
+  type MissionPayoutRail,
+  type MissionProofKind,
+  type PhoneCarrierChecker,
+} from "./missions.ts";
 import {
   ModelFlywheelEngine,
   selfHostingUnlocked,
@@ -44,7 +51,10 @@ export * from "./compute-pool.ts";
 export * from "./missions.ts";
 export * from "./video-outreach.ts";
 export * from "./self-evolution.ts";
+export * from "./self-evolution/index.ts";
+export * from "./ci-spine/index.ts";
 export * from "./model-flywheel.ts";
+export * from "./hiring/index.ts";
 export * from "./bridges.ts";
 
 export interface AutonomousCorporationOptions {
@@ -128,6 +138,12 @@ export interface DayMissionEvent {
   campaignId?: string;
   title: string;
   city?: string;
+  w2AgencyRouted?: boolean;
+  proofKind?: MissionProofKind;
+  payoutRail?: MissionPayoutRail;
+  irlCheckInVerified?: boolean;
+  invoiceCleared?: boolean;
+  dtmfCallbackVerified?: boolean;
   promoterId: string;
   promoterAge: number;
   ageEvidence?: AgeEvidence;
@@ -182,6 +198,8 @@ export interface DayEvolutionEvent {
   canaryInvariantViolations: number;
   humanReviewer?: string;
   reviewerAgeEvidence?: AgeEvidence;
+  tsOfficerReviewer?: string;
+  tsOfficerAgeEvidence?: AgeEvidence;
 }
 
 export interface DayFlywheelEvent {
@@ -318,6 +336,7 @@ export class AutonomousCorporation {
   readonly videoOutreach: VideoOutreachEngine;
   readonly selfEvolution: SelfEvolutionEngine;
   readonly modelFlywheel: ModelFlywheelEngine;
+  readonly hiring: HiringComplianceEngine;
   private cycleSeq = 0;
   private daySeq = 0;
   private persistenceSeq = 0;
@@ -375,6 +394,12 @@ export class AutonomousCorporation {
       keyRing: opts.keyRing,
       masterKey: opts.flywheelMasterKey,
     });
+    this.hiring = new HiringComplianceEngine({
+      clock: this.clock,
+      ageAuthority: this.ageAuthority,
+      leakGuard: this.leakGuard,
+      treasury: this.treasury,
+    });
   }
 
   private nextPersistId(prefix: string): string {
@@ -391,7 +416,8 @@ export class AutonomousCorporation {
       this.missions.verifyInvariants() &&
       this.videoOutreach.verifyInvariants() &&
       this.selfEvolution.verifyInvariants() &&
-      this.modelFlywheel.verifyInvariants()
+      this.modelFlywheel.verifyInvariants() &&
+      this.hiring.verifyInvariants()
     );
   }
 
@@ -629,10 +655,14 @@ export class AutonomousCorporation {
     // 4. F69: Growth Missions (4-tier vesting incl. D30 Tier4Sustained + Bandit micro-boost)
     let missionPaidCents = 0;
     for (const ms of input.missions ?? []) {
+      const missionCity = ms.city ?? input.city;
+      const w2AgencyRouted = ms.w2AgencyRouted ?? isCaliforniaCity(missionCity);
       const campRes = this.missions.createCampaign({
         campaignId: ms.campaignId,
         title: ms.title,
-        city: ms.city ?? input.city,
+        city: missionCity,
+        w2AgencyRouted,
+        payoutRail: ms.payoutRail,
         tier1PayoutCents: 0,
         tier2D7Cents: ms.tier2D7Cents ?? 500,
         tier3D14Cents: ms.tier3D14Cents ?? 1_000,
@@ -657,6 +687,10 @@ export class AutonomousCorporation {
         phoneLineType: ms.phoneLineType ?? "mobile",
         ftcDisclosed: true,
         sentimentConditioned: false,
+        proofKind: ms.proofKind,
+        city: missionCity,
+        w2AgencyRouted,
+        payoutRail: ms.payoutRail,
         qrCode: ms.qrCode,
         nonce: ms.nonce,
         mediaHash: ms.mediaHash,
@@ -667,6 +701,9 @@ export class AutonomousCorporation {
         const vestRes = this.missions.vestProof(proofRes.proof.proofId, {
           retainedActive: ms.retainedActive,
           explicitDaysElapsed: ms.retentionDays,
+          irlCheckInVerified: ms.irlCheckInVerified ?? true,
+          invoiceCleared: ms.invoiceCleared,
+          dtmfCallbackVerified: ms.dtmfCallbackVerified,
         });
         if (vestRes.ok) {
           const paidRes = this.missions.releasePayout(proofRes.proof.proofId);
@@ -770,6 +807,15 @@ export class AutonomousCorporation {
       });
       if (!clsRes.ok) continue;
 
+      const scopeRes = this.selfEvolution.approveHumanScope(clsRes.proposal.proposalId, {
+        threatModelComplete: true,
+        alternativeDesigns: [`${evo.topic}: minimal_extension`, `${evo.topic}: isolated_spec_module`],
+        ceoCtoApprover: "ceo_cto_steward",
+        complianceApprover: "compliance_steward",
+        priorHalfYearCount: 0,
+      });
+      if (!scopeRes.ok) continue;
+
       const synRes = this.selfEvolution.synthesizeSpecPatch(clsRes.proposal.proposalId, evo.diffSummary);
       if (!synRes.ok) continue;
 
@@ -791,29 +837,54 @@ export class AutonomousCorporation {
         }
       }
 
+      if (!rolledBack) {
+        this.selfEvolution.recordBountiedAdultQa(clsRes.proposal.proposalId, {
+          adultTestersVerified: true,
+          testerIds: ["qa_adult_01"],
+          stripeUsdFiatOnly: true,
+          totalBountyUsdCents: 5_000,
+          receiptsComplete: true,
+          specQaReceiptIds: [`qa_${clsRes.proposal.proposalId}`],
+          criticalDefects: 0,
+        });
+      }
+
       let dbStatus: "approved" | "applied" | "rolled_back" = "approved";
       if (rolledBack) {
         evolutionsRolledBack += 1;
         dbStatus = "rolled_back";
       } else if (clsRes.proposal.state.tier === "Tier2Protected") {
-        if (evo.humanReviewer) {
+        if (evo.humanReviewer && evo.tsOfficerReviewer) {
           const hm = this.selfEvolution.mergeWithHumanSignOff(
             clsRes.proposal.proposalId,
             evo.humanReviewer,
             true,
             evo.reviewerAgeEvidence,
+            {
+              reviewer: evo.tsOfficerReviewer,
+              role: "ts_compliance_officer",
+              reviewerAgeEvidence: evo.tsOfficerAgeEvidence,
+            },
           );
           if (hm.ok) {
             evolutionsMerged += 1;
             dbStatus = "applied";
           }
         }
-      } else {
-        const am = this.selfEvolution.autoMergeTier1(clsRes.proposal.proposalId);
-        if (am.ok) {
+      } else if (evo.humanReviewer) {
+        const hm = this.selfEvolution.mergeWithHumanSignOff(
+          clsRes.proposal.proposalId,
+          evo.humanReviewer,
+          true,
+          evo.reviewerAgeEvidence,
+        );
+        if (hm.ok) {
           evolutionsMerged += 1;
           dbStatus = "applied";
         }
+      } else {
+        // Zero unsupervised production auto-merge (#1686): Draft PR remains awaiting human sign-off.
+        this.selfEvolution.autoMergeTier1(clsRes.proposal.proposalId);
       }
 
       if (!clsRes.proposal.protectedCategories.includes("AgePolicy")) {

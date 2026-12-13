@@ -338,7 +338,7 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     method: "GET",
   },
   partiful_web: {
-    url: "https://partiful.com/e/demo-salon",
+    url: "https://partiful.com/e/nyc-supper-1",
     method: "GET",
   },
   nyc_parks_feed: {
@@ -608,6 +608,25 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(failures).toEqual([]);
   });
 
+  it("serves only the requested Partiful event through its slug and local detail links", async () => {
+    const response = await twinFetch("https://partiful.com/e/nyc-vinyl-tea-2");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('data-event-id="evt_nyc_partiful_02"');
+    const directory = await (await twinFetch("https://partiful.com/")).text();
+    const ids = Array.from(directory.matchAll(/data-event-id="([^"]+)"/g), match => match[1]);
+    expect(ids).toContain("evt_nyc_partiful_02");
+    for (const id of ids) {
+      const detail = await fetch(`${mock.url}/web/partiful/events/${id}`);
+      expect(detail.status).toBe(200);
+      expect(await detail.text()).toContain(`data-event-id="${id}"`);
+    }
+    for (const slug of ["unlisted-supper", "evt_nyc_luma_01"]) {
+      const unknown = await twinFetch(`https://partiful.com/e/${slug}`);
+      expect(unknown.status).toBe(404);
+      expect(await unknown.text()).not.toContain("application/ld+json");
+    }
+  });
+
   it("supports both Luma v1 calendar list-events and Luma public/v1/event/create through twinFetch", async () => {
     const listRes = await twinFetch("https://public-api.luma.com/v1/calendar/list-events?city=nyc");
     expect(listRes.status).toBe(200);
@@ -629,6 +648,44 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(directOpsRes.status).toBe(200);
     const directOpsJson = (await directOpsRes.json()) as { entries: unknown[] };
     expect(directOpsJson.entries.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    {
+      url: "https://api.twilio.com/2010-04-01/Accounts/AC_PARITY_01.json",
+      expected: { sid: "AC_PARITY_01", status: "active" },
+    },
+    {
+      url: "https://verify.twilio.com/v2/Services/VA_PARITY_01",
+      expected: { sid: "VA_PARITY_01", account_sid: "AC_PARITY_01" },
+    },
+  ])("reads the Twilio preflight binding at $url without changing a pending OTP", async ({ url, expected }) => {
+    const state = mock.registry.session("default");
+    configureTwilioVerify(state, {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid: "VA_PARITY_01",
+    });
+    const start = await twinFetch("https://verify.twilio.com/v2/Services/VA_PARITY_01/Verifications", {
+      method: "POST",
+      headers: { authorization: TWILIO_TEST_BASIC },
+      body: new URLSearchParams({ To: "+12125550188", Channel: "sms" }),
+    });
+    expect(start.status).toBe(201);
+    const pending = structuredClone(state.twilioVerify.records);
+    expect(pending).toMatchObject([{ status: "pending", attempts: 0 }]);
+    const read = (target: string, authorization: string, session = "default") =>
+      twinFetch(target, { redirect: "error", headers: { authorization, "x-mock-session": session } });
+    const response = await read(url, TWILIO_TEST_BASIC);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(expected);
+    expect((await read(url.replace(expected.sid, `${expected.sid}_OTHER`), TWILIO_TEST_BASIC)).status).toBe(404);
+    expect((await twinFetch(url, { redirect: "error" })).status).toBe(401);
+    expect((await read(url, TWILIO_TEST_BASIC, "unconfigured")).status).toBe(401);
+    for (const pair of ["AC_OTHER:parity-secret-token", "AC_PARITY_01:wrong"]) {
+      expect((await read(url, `Basic ${Buffer.from(pair).toString("base64")}`)).status).toBe(401);
+    }
+    expect(state.twilioVerify.records).toEqual(pending);
   });
 
   it("implements Twilio Verify v2 OTP lifecycle (201 create, /_mock/state/twilio OTP read, 5-attempt cap, 10m SimClock TTL)", async () => {
@@ -718,6 +775,18 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(badRes.status).toBe(200);
     expect(await badRes.json()).toMatchObject({ status: "pending", valid: false });
 
+    clock.advance(31_000);
+    const resent = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: new URLSearchParams({ To: phone, Channel: "sms" }).toString(),
+    });
+    expect(resent.status).toBe(201);
+    expect(await resent.json()).toMatchObject({
+      sid: started.sid,
+      send_code_attempts: [{ channel: "sms" }, { channel: "sms" }],
+    });
+
     const goodRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
       headers: verifyHeaders,
@@ -725,6 +794,13 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     });
     expect(goodRes.status).toBe(200);
     expect(await goodRes.json()).toMatchObject({ status: "approved", valid: true });
+
+    const replay = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: new URLSearchParams({ VerificationSid: started.sid, Code: otpRec!.code }).toString(),
+    });
+    expect(replay.status).toBe(404);
 
     const phoneCap = "+12125550189";
     const capStart = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
@@ -757,7 +833,7 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     });
     expect(ttlStart.status).toBe(201);
     const ttlOtp = getLastTwilioOtp(mock.registry.session("default"), phoneTtl)!;
-    clock.advance(11 * 60_000);
+    clock.advance(10 * 60_000);
     const expiredCheck = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
       headers: verifyHeaders,

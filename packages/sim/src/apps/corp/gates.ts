@@ -79,7 +79,7 @@ export function corpSimGates(runs: readonly CorpSimMetrics[]): GateResult[] {
     },
     {
       id: "corp_self_evolution_tier2_and_rollback",
-      gate: "F71 Self-Evolution Tier-1 auto-merge, Tier-2 human sign-off, canary auto-rollback, 0 Tier-2/injection breaches",
+      gate: "F71 Self-Evolution Tier-1 1-of-N human merge, Tier-2 2-of-N human sign-off, 3-window hysteresis canary rollback, 0 auto-merge/injection breaches",
       value: `t1=${sum((r) => r.evolutionsTier1AutoMerged)}, t2=${sum((r) => r.evolutionsTier2HumanMerged)}, rollbacks=${sum((r) => r.evolutionsCanaryRolledBack)}, breaches=${evoBreaches}`,
       pass:
         evoBreaches === 0 &&

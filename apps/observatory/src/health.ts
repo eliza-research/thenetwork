@@ -260,19 +260,27 @@ export { URGENT_REPORTS };
  * events (harassment, money scam), else "other".
  */
 export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportunity[]): NonNullable<SafetyInput["reports"]> {
-  const met = new Set<string>();
-  const dateOf = new Map<string, string>();
+  const datesOf = new Map<string, { at: number; id: string }[]>();
+   
   for (const o of opps) {
     if (o.source === "shadow" || o.meetingAt === undefined) continue;
-    for (const a of o.participants) for (const b of o.participants) if (a !== b) { met.add(`${a}|${b}`); dateOf.set(`${a}|${b}`, o.id); }
+    for (const a of o.participants) for (const b of o.participants) if (a !== b) {
+      const key = `${a}|${b}`;
+      const dates = datesOf.get(key) ?? [];
+      dates.push({ at: o.meetingAt, id: o.id });
+      datesOf.set(key, dates);
+    }
   }
   const out: NonNullable<SafetyInput["reports"]> = [];
   for (const c of cases) {
     const kinds = new Set(c.events.map(e => e.kind));
     const kind: ReportKind = kinds.has("harassment") ? "harassment" : kinds.has("scam_money") ? "scam" : "other";
     for (const e of c.events) {
-      if (e.kind !== "report_received" || !e.by || !met.has(`${e.by}|${c.memberId}`)) continue;
-      const opp = dateOf.get(`${e.by}|${c.memberId}`);
+      if (e.kind !== "report_received" || !e.by) continue;
+      const opp = (datesOf.get(`${e.by}|${c.memberId}`) ?? [])
+        .filter(d => d.at <= e.at)
+        .sort((x, y) => y.at - x.at)[0]?.id;
+      if (!opp) continue;
       out.push({
         id: `${c.id}:${e.by}:${e.at}`, kind, reporterId: e.by, subjectId: c.memberId, at: e.at, ...(opp ? { opportunityId: opp } : {}),
         status: c.status === "closed" ? "dismissed" : c.level === "hold" || c.status === "held" ? "held" : "open",

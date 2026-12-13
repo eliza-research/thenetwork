@@ -74,9 +74,7 @@ export function resolveRuntimeEnvironment(
     .filter(Boolean);
   if (candidates.some((value) => PROD_ENV_VALUES.has(value))) return "production";
   if (candidates.some((value) => STAGING_ENV_VALUES.has(value))) return "staging";
-  if (candidates.some((value) => TEST_ENV_VALUES.has(value))) return "test";
-  if (candidates.some((value) => DEV_ENV_VALUES.has(value))) return "dev";
-  const hasDeployMarker = Boolean(
+  const hasPlatformMarker = Boolean(
     env.RAILWAY_ENVIRONMENT?.trim() ||
     env.RAILWAY_PROJECT_ID?.trim() ||
     env.RAILWAY_SERVICE_ID?.trim() ||
@@ -89,7 +87,12 @@ export function resolveRuntimeEnvironment(
     env.KUBERNETES_SERVICE_HOST?.trim() ||
     env.AWS_EXECUTION_ENV?.trim() ||
     env.ECS_CONTAINER_METADATA_URI?.trim() ||
-    env.K_SERVICE?.trim() ||
+    env.K_SERVICE?.trim(),
+  );
+  if (hasPlatformMarker) return "production";
+  if (candidates.some((value) => TEST_ENV_VALUES.has(value))) return "test";
+  if (candidates.some((value) => DEV_ENV_VALUES.has(value))) return "dev";
+  const hasDeployMarker = Boolean(
     env.GOOGLE_CLOUD_PROJECT?.trim() ||
     env.MARKETING_LIVE_SEND?.trim() === "1" ||
     env.MARKETING_LIVE_BILLING?.trim() === "1" ||

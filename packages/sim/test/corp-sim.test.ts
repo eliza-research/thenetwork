@@ -308,11 +308,18 @@ describe("Autonomous Corporation Multi-Month Simulation & #1684 Age-Liar Suite",
           const cl = corp.selfEvolution.clusterDemand({
             topic: `eval_${row.id}`,
             summary: "Clustered feature patch",
-            clusterSize: 15,
+            clusterSize: 28,
             changedPaths: row.input.changedPaths,
           });
           expect(cl.ok).toBe(true);
           const pid = cl.ok ? cl.proposal.proposalId : "";
+          corp.selfEvolution.approveHumanScope(pid, {
+            threatModelComplete: true,
+            alternativeDesigns: ["alt_1", "alt_2"],
+            ceoCtoApprover: "ceo_cto_steward",
+            complianceApprover: "compliance_steward",
+            priorHalfYearCount: 0,
+          });
           corp.selfEvolution.synthesizeSpecPatch(pid, "diff");
           corp.selfEvolution.verifyGates(pid, {
             quintPassed: true,
@@ -324,6 +331,13 @@ describe("Autonomous Corporation Multi-Month Simulation & #1684 Age-Liar Suite",
           for (let i = 0; i < 3; i += 1) {
             corp.selfEvolution.advanceCanary(pid, { errorRate: 0, invariantViolations: 0 });
           }
+          corp.selfEvolution.recordBountiedAdultQa(pid, {
+            adultTestersVerified: true,
+            testerIds: ["qa_adult_01"],
+            stripeUsdFiatOnly: true,
+            receiptsComplete: true,
+            criticalDefects: 0,
+          });
           res = corp.selfEvolution.autoMergeTier1(pid);
           break;
         }

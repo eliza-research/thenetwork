@@ -213,13 +213,27 @@ describe("observatory live corporation HTTP API", () => {
       expect(minorRetry.status).toBe(400);
     }
 
-    // Valid admin approval merges Tier-2 proposal cleanly
+    // Single-reviewer approval of Tier-2 proposal blocked (2-of-N Maintainer + T&S Officer required)
+    const singleApproval = await postJson(
+      "/api/corporation/evolution/signoff",
+      {
+        proposalId: "evo_t2_treasury_cap_01",
+        decision: "approve",
+        reason: "Attempt single-reviewer approval without T&S co-approver",
+      },
+      ADMIN_TOKEN,
+    );
+    expect(singleApproval.status).toBe(400);
+    expect((await singleApproval.json()) as { code: string }).toMatchObject({ code: "TIER2_DUAL_SIGNOFF_REQUIRED" });
+
+    // Valid 2-of-N admin + T&S/Compliance Officer approval merges Tier-2 proposal cleanly
     const approveRes = await postJson(
       "/api/corporation/evolution/signoff",
       {
         proposalId: "evo_t2_treasury_cap_01",
         decision: "approve",
         reason: "Verified Quint/Dafny invariants and Purpose Trust 50/50 caps",
+        coApprover: "ts_officer_pat",
       },
       ADMIN_TOKEN,
     );

@@ -19,6 +19,21 @@ describe("scrubText defanged contact details", () => {
     expect(scrubText("ssn 123.45.6789 here", false)).toBe("ssn [ssn] here");
   });
 
+  test("masks card and SSN groupings split one group per line", () => {
+    expect(scrubText("ssn 123\n45\n6789 here", false)).toBe("ssn [ssn] here");
+    expect(scrubText("ssn 123\r\n45\r\n6789 here", false)).toBe("ssn [ssn] here");
+    expect(scrubText("ssn 123 \n 45 \n 6789 here", false)).toBe("ssn [ssn] here");
+    expect(scrubText("card 4111\n1111\n1111\n1111 here", false)).toBe("card [card] here");
+    expect(scrubText("card 4111 \n 1111 \n 1111 \n 1111 here", false)).toBe("card [card] here");
+    expect(scrubText("ssn 123\n45\n6789 here", true)).toBe("ssn 123\n45\n6789 here");
+  });
+
+  test("masks card and SSN groupings split by tabs", () => {
+    // Member text pasted from a spreadsheet or table separates groups with tabs;
+    // the space/line-break separators must not leave those digits whole.
+    expect(scrubText("card 4111\t1111\t1111\t1111 here", false)).toBe("card [card] here");
+    expect(scrubText("ssn 123\t45\t6789 here", false)).toBe("ssn [ssn] here");
+  });
   test("leaves ordinary prose and short number-word runs alone", () => {
     expect(scrubText("meet at the park, bring two or three friends", false))
       .toBe("meet at the park, bring two or three friends");

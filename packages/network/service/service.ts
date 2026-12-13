@@ -12,7 +12,7 @@ import {
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
-import { isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
+import { isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
 import { isValidWorkVideoLink, pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
@@ -37,7 +37,7 @@ import { standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
 import { homeHelpOfferChangeAllowed } from "../../core/src/generated/boundedHelp.ts";
 import { projectInvitationWelcome, projectRemoteInvitationNotice } from "../../core/src/generated/invitationJoinProjection.ts";
 import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
-import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, type BirthChoice, type UnclearBirthDate } from "../src/classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, isBirthChoiceReply, type UnclearBirthDate, unclearBirthDateAnswer } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { contributionHistoryReply, contributionHistoryRequest } from "./contribution-history.ts";
@@ -162,7 +162,7 @@ import { detectKeyword as platformKeyword, keywordEvent, leaveTarget, type Keywo
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "../../platform/src/env.ts";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "../../platform/src/phone.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
-import { ageOnDay, birthKeyUsable, confirmedUnderage, textUseAllowedAtAge } from "../../core/src/generated/memberAge.ts";
+import { ageOnDay, confirmedUnderage, textUseAllowedAtAge } from "../../core/src/generated/memberAge.ts";
 import type { Membership, PeopleStore, PendingText, Person, SignupBirth } from "../../platform/src/store.ts";
 import { createPublicApi, type HomeHelpVenueAnswer, type HomeHelpVenueRequest, type MemberParticipation, type PublicApi, type PublicApiOptions } from "../../platform/src/api.ts";
 import { otpProviderFromEnv } from "../../platform/src/otp.ts";
@@ -234,11 +234,11 @@ type Row = Record<string, unknown>;
 const MAX_BODY_BYTES = 256 * 1024;
 
 export type MemberTagCommand =
-  | { readonly kind: "list" }
+  | { readonly kind: "list"; readonly page?: number }
   | { readonly kind: "cli"; readonly action: "add" | "remove"; readonly phrase: string }
   | { readonly kind: "natural"; readonly add: readonly string[]; readonly remove: readonly string[] };
 
-const TAG_LIST_RE = /^(?:my|show|list)\s+(?:my\s+)?tags[.!?]*$/i;
+const TAG_LIST_RE = /^(?:my|show|list)\s+(?:my\s+)?tags(?:\s+([1-9]\d{0,2}))?[.!?]*$/i;
 const TAG_CLI_RE = /^(add|remove)\s+tag\s+(.+?)[.!?]*$/i;
 const TAG_NATURAL_REMOVE_RE = /^(?:(?:i(?:'ve|\s+have)?\s+)?(?:stopped|quit|dropped)|(?:i(?:'m|\s+am)?\s+)?(?:no\s+longer\s+into|not\s+into)|drop|remove)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:anymore|now|lately|from\s+my\s+(?:tags|interests|profile)))?$/i;
 const TAG_NATURAL_ADD_RE = /^(?:(?:i(?:'m|\s+am)?\s+)?(?:really\s+|super\s+|mostly\s+|now\s+)?(?:into|loving)|(?:i\s+)?(?:got\s+into|started)|add)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:now|lately|to\s+my\s+(?:tags|interests|profile)))?$/i;
@@ -247,7 +247,8 @@ const TAG_NATURAL_SPEAK_REMOVE_RE = /^(?:i\s+)?(?:don'?t|do\s+not|no\s+longer|ne
 export function parseMemberTagCommand(text: string): MemberTagCommand | undefined {
   const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
   if (!raw || raw.length > 120) return undefined;
-  if (TAG_LIST_RE.test(raw)) return { kind: "list" };
+  const list = TAG_LIST_RE.exec(raw);
+  if (list) return list[1] ? { kind: "list", page: Number(list[1]) } : { kind: "list" };
   const cli = TAG_CLI_RE.exec(raw);
   if (cli) {
     return { kind: "cli", action: cli[1]!.toLowerCase() as "add" | "remove", phrase: cli[2]!.trim() };
@@ -464,10 +465,10 @@ export interface RunNetworkExternalMatchmakerTickOptions
 
 export type InboundOutcome =
   | "open" | "handled" | "duplicate" | "unknown_sender" | "ignored" | "ignored_group" | "status" | "reaction" | "safety"
-  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason;
+  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
 
 const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
-  "participation_controls", "travel_presence", "solo_events", "contribution_history", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange",
+  "participation_controls", "travel_presence", "solo_events", "contribution_history", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "peon_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
 ]);
 
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
@@ -488,15 +489,13 @@ const JOIN_FILLER = new Set(["hi", "hey", "hello", "yo", "im", "i'm", "i", "am",
   "um", "uh", "yeah", "go", "by", "hola", "llamo", "soy", "mi", "nombre", "es"]);
 
 const TWO_DIGIT_DATE_RX = /(?<![\w/.-])(\d{1,2})[/-](\d{1,2})[/-](\d{2})(?![\w/-]|\.\d)/g;
-const TWO_DIGIT_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-function pendingBirthChoice(p: PendingText | undefined): BirthChoice | undefined {
+function pendingBirthChoice(p: PendingText | undefined, dayKey: number): UnclearBirthDate | undefined {
   if (!p || p.age !== null || p.birthDate == null) return undefined;
   const year = Math.floor(p.birthDate / 10000);
   const month = Math.floor(p.birthDate / 100) % 100;
   const day = p.birthDate % 100;
-  if (month < 1 || month > 12 || day < 1 || day > 12 || month === day) return undefined;
-  return { monthFirstKey: p.birthDate, dayFirstKey: year * 10000 + day * 100 + month };
+  return unclearBirthDateAnswer(`${month}/${day}/${year}`, dayKey);
 }
 
 function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number; birthAge?: number; unclear?: UnclearBirthDate; rest: string } {
@@ -509,14 +508,8 @@ function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number
   // Two-digit years <= currentYY (e.g. 3/15/10) are ambiguous between 19xx and 20xx/minors and require a 4-digit year.
   if (yy <= currentYear % 100) return { rest: text };
   const year = 1900 + yy;
-  const rest = `${text.slice(0, m.index ?? 0)} ${text.slice((m.index ?? 0) + m[0].length)}`.trim();
-  const keyFirst = first >= 1 && first <= 12 && second >= 1 && second <= 31 ? BirthDay.birthKeyOfParts(year, first, second) : undefined;
-  const keySecond = second >= 1 && second <= 12 && first >= 1 && first <= 31 ? BirthDay.birthKeyOfParts(year, second, first) : undefined;
-  const usableFirst = keyFirst !== undefined && birthKeyUsable(keyFirst, dayKey) ? keyFirst : undefined;
-  const usableSecond = keySecond !== undefined && birthKeyUsable(keySecond, dayKey) ? keySecond : undefined;
-  const chosen = usableFirst ?? usableSecond;
-  if (chosen === undefined) return { rest: text };
-  return { birthDate: chosen, birthAge: ageOnDay(chosen, dayKey), rest };
+  const expanded = first > 12 ? `${second}/${first}/${year}` : `${first}/${second}/${year}`;
+  return birthDateIn(text.replace(TWO_DIGIT_DATE_RX, expanded), dayKey);
 }
 
 const formatJoinName = (word: string) =>
@@ -581,16 +574,43 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   let age = stated.age ?? ageOnly;
   if (age === undefined) age = bareJoinAge(nameText, appWords);
   if (age !== undefined && !(age > 0 && age < 120)) age = undefined;
-  const birthKept = found.birthAge !== undefined && joinBirthDateKept(age !== undefined, age ?? 0, found.birthAge, /\d/.test(t));
-  const typedKept = age !== undefined && joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0);
+  const otherNumber = /\d/.test(t);
+  const typedAge = age;
+  const dateFits = (years: number) => joinBirthDateKept(typedAge !== undefined, typedAge ?? 0, years, otherNumber);
+  const birthKept = found.birthAge !== undefined && dateFits(found.birthAge);
+  const choice = found.unclear;
+  const askChoice = choice && [choice.monthFirstKey, choice.dayFirstKey].every(key => dateFits(ageOnDay(key, dayKey)));
+  const typedKept = age !== undefined && (found.unclear ? !canJoin(age) : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
   const birthDate = birthKept ? found.birthDate : undefined;
   age = lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : undefined);
-  const unclear = found.unclear && age === undefined ? { unclearDate: found.unclear } : {};
+  const unclear = askChoice && age === undefined ? { unclearDate: choice } : {};
   if (!nameOk && age === undefined) return { ...unclear, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
   const words = nameText.replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
   const name = ageOnly === undefined ? words.find(w => isJoinNameToken(w, appWords)) : undefined;
   return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...unclear, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
 }
+
+function pendingJoinAnswer(text: string, appWords: readonly string[], dayKey: number, pending: PendingText | undefined): ReturnType<typeof parseJoinText> {
+  const choice = pendingBirthChoice(pending, dayKey);
+  if (!choice) return parseJoinText(text, appWords, !!pending, dayKey);
+  const birthDate = birthChoiceAnswer(text, choice, dayKey);
+  if (birthDate !== undefined) return { birthDate, age: ageOnDay(birthDate, dayKey) };
+  return isBirthChoiceReply(text) ? { unclearDate: choice } : parseJoinText(text, appWords, true, dayKey);
+}
+
+const JOIN_NAME_COMMANDS = new Set(["cancel", "share", "unshare", "pause", "resume", "confirm", "decline", "block", "report", "leave", "delete", "quit", "unsubscribe", "settings", "menu"]);
+
+const joinNameAnswer = (text: string, appWords: readonly string[], dayKey: number): boolean => {
+  if (platformKeyword(text)) return false;
+  const said = parseJoinText(text, appWords, true, dayKey);
+  if (!said.name || JOIN_NAME_COMMANDS.has(lower(said.name)) || said.age !== undefined || said.birthDate !== undefined || said.unclearDate || said.invalidHome) return false;
+  const name = lower(said.name);
+  const words = text.normalize("NFKC").replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
+  return words.every(w => {
+    const word = lower(w);
+    return word === name || NOT_NAMES.has(word) || JOIN_FILLER.has(word) || appWords.includes(word);
+  });
+};
 
 const PARTICIPATION_CATEGORY_SUFFIX_RE = /\b(?:suggestions|offers|matches|introductions|intros|stuff|ones|plans)\s*[.!?]*$/i;
 const DOMAIN_COMMAND_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|let'?s)\s+)?(?:(disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)|enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/i;
@@ -3760,14 +3780,16 @@ export class NetworkService implements RuntimeHost {
     const alreadyInPendingApp = !!pending && mine.some(x => pendingMatchesApp(pending.app, x.app));
     const hasMembership = mine.length > 0;
     const pendingDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
-    const pendingChoice = pendingBirthChoice(pending);
-    const answerHasAge = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
-      && (parseJoinText(ev.text, this.appWords(), true, pendingDayKey).age !== undefined
-        || (pendingChoice !== undefined && birthChoiceAnswer(ev.text, pendingChoice, pendingDayKey) !== undefined));
+    const pendingAnswer = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
+      ? pendingJoinAnswer(ev.text, this.appWords(), pendingDayKey, pending) : undefined;
+    const answerHasAge = pendingAnswer?.age !== undefined || pendingAnswer?.unclearDate !== undefined;
+    const answerCompletesPendingJoin = pendingAnswer !== undefined
+      && pending !== undefined && pending.age !== null && !pending.name
+      && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
     const fallback = checkFallbackRoute(explicit, {
       safetyClaim: !!safetyApp, hasPendingJoin: !!pending, alreadyInPendingApp, hasMembership, answerHasAge,
-      hasOpenItem: mine.some(x => x.lastItem !== null),
+      answerCompletesPendingJoin, hasOpenItem: mine.some(x => x.lastItem !== null),
     });
     if (fallback.phase === "SafetyRoute" && safetyApp) return shared(safetyApp);
     if (fallback.phase === "PendingJoinRoute" && pending) return shared(pending.app);
@@ -3985,11 +4007,11 @@ export class NetworkService implements RuntimeHost {
     // Only an explicit YES PHOTOS / NO PHOTOS routed to slop: a bare yes or no goes on to the Network (a probe, a date ask, another app).
     const ownText = !banned && e164 && !kw && !profileRead && !intentCommand ? e164 : undefined;
     if (ownText && (await this.photoIntake.consentAnswer(ownText, ev.text, rowId, route.app))) return "handled";
-    if (ownText && !ev.mediaUrls?.length && (await this.photoIntake.addRequest(ownText, ev.text, rowId, route.app))) return "handled";
-    if (ownText && !ev.mediaUrls?.length && (await this.photoIntake.deleteRequest(ownText, ev.text, rowId))) return "handled";
+    if (ownText && !ev.mediaUrls?.length && (await this.photoIntake.addRequest(ownText, ev.text, rowId, route.app))) return "photo_add";
+    if (ownText && !ev.mediaUrls?.length && (await this.photoIntake.deleteRequest(ownText, ev.text, rowId))) return "photo_delete";
     if (!banned && e164 && memberId && !kw && !ev.mediaUrls?.length && phoneChangeLinkRequest(ev.text)) {
       await this.direct(rt, ev.from, phoneChangeLinkReply(this.siteOrigin(app)), `sys:${rowId}`, "reply");
-      return "handled";
+      return "phone_change_link";
     }
     if (!banned && e164 && ev.mediaUrls?.length && !profileRead && !intentCommand &&
         textPhotoLineAllowed(route.shared, route.app === PHOTO_APP)) {
@@ -4165,10 +4187,8 @@ export class NetworkService implements RuntimeHost {
     let pending = await this.pendingOf(e164, "join");
     if (pending && !pendingMatchesApp(pending.app, app.id)) pending = undefined;
     const noticeDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
-    const noticeSaid = parseJoinText(ev.text, this.appWords(), !!pending, noticeDayKey);
-    const noticeChoice = pendingBirthChoice(pending);
-    const noticeChosen = noticeSaid.age === undefined && noticeChoice ? birthChoiceAnswer(ev.text, noticeChoice, noticeDayKey) : undefined;
-    const age = noticeSaid.age ?? (noticeChosen === undefined ? undefined : ageOnDay(noticeChosen, noticeDayKey)) ?? pending?.age ?? undefined;
+    const noticeSaid = pendingJoinAnswer(ev.text, this.appWords(), noticeDayKey, pending);
+    const age = noticeSaid.age ?? pending?.age ?? undefined;
     const floor = await this.accounts.lowestAge(e164, person);
     if (!firstContactNoticeAllowed(true, nonMember, banned,
       age === undefined || joinAgeCheck(age, floor, app).ok, floor === undefined || canJoin(floor))) return;
@@ -4751,14 +4771,32 @@ export class NetworkService implements RuntimeHost {
           const minor = age === undefined || !canBeMatched(age);
           const lane: TagLaneContext = rt.app.id === "slop" ? "Date" : rt.app.id === "peon" ? "Hire" : "Friend";
           const nowDate = new Date(this.clock.now());
+          const capReply = `You already have ${maxActiveTagsPerMember} saved tags, the most you can keep. Remove one first, e.g. "remove tag <name>".`;
+          const saveChatTag = async (node: NonNullable<ReturnType<typeof TAG_BY_ID.get>>): Promise<boolean> => {
+            await tx`select id from network.members where app_id = ${rt.app.id} and id = ${memberId} for update`;
+            const [count] = await tx<{ total: number; present: boolean | null }[]>`select count(distinct tag_id)::int as total, bool_or(tag_id = ${node.id}) as present
+              from network.entity_tags
+              where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member'`;
+            if (!count?.present && (count?.total ?? 0) >= maxActiveTagsPerMember) return false;
+            await tx`insert into network.entity_tags
+                (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+              values (${rt.app.id}, ${memberId}, 'member', ${memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
+              on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
+                confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
+            return true;
+          };
           let body: string;
           if (tagCmd.kind === "list") {
-            const rows = await tx<{ tag_id: string }[]>`select tag_id from network.entity_tags
+            const page = tagCmd.page ?? 1;
+            const rows = await tx<{ tag_id: string }[]>`select distinct tag_id from network.entity_tags
               where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and privacy_scope <> 'agent_private'
-              order by tag_id limit 25`;
-            body = rows.length
-              ? `Your tags: ${rows.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id).join(", ")}. Reply naturally (e.g. "stopped climbing, into running") or "add tag <name>" / "remove tag <name>".`
-              : 'You have no saved tags yet. Tell me what you are into or reply "add tag <name>".';
+              order by tag_id limit ${maxActiveTagsPerMember + 1} offset ${(page - 1) * maxActiveTagsPerMember}`;
+            const shown = rows.slice(0, maxActiveTagsPerMember);
+            body = shown.length
+              ? `Your tags: ${shown.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id).join(", ")}.${rows.length > maxActiveTagsPerMember ? ` Reply "my tags ${page + 1}" to see the rest.` : ""} Reply naturally (e.g. "stopped climbing, into running") or "add tag <name>" / "remove tag <name>".`
+              : page > 1
+                ? 'No more saved tags to show. Reply "my tags" to see them from the start.'
+                : 'You have no saved tags yet. Tell me what you are into or reply "add tag <name>".';
           } else if (tagCmd.kind === "cli") {
             const resolved = canonicalizeTagInput(tagCmd.phrase);
             const node = resolved ? TAG_BY_ID.get(resolved.tagId) : undefined;
@@ -4774,12 +4812,7 @@ export class NetworkService implements RuntimeHost {
                 ? "That tag isn't available for teen accounts."
                 : "That tag isn't available in this lane.";
             } else {
-              await tx`insert into network.entity_tags
-                  (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
-                values (${rt.app.id}, ${memberId}, 'member', ${memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
-                on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
-                  confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
-              body = `Added tag: ${node.label}.`;
+              body = await saveChatTag(node) ? `Added tag: ${node.label}.` : capReply;
             }
           } else {
             const removedLabels: string[] = [];
@@ -4804,12 +4837,8 @@ export class NetworkService implements RuntimeHost {
                   : "That tag isn't available in this lane.";
                 continue;
               }
-              await tx`insert into network.entity_tags
-                  (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
-                values (${rt.app.id}, ${memberId}, 'member', ${memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
-                on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
-                  confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
-              addedLabels.push(node.label);
+              if (await saveChatTag(node)) addedLabels.push(node.label);
+              else blockedMsg = capReply;
             }
             const parts: string[] = [];
             if (removedLabels.length) parts.push(`removed ${removedLabels.join(", ")}`);
@@ -5055,10 +5084,13 @@ export class NetworkService implements RuntimeHost {
                 const items = await listMemberExchangeItems(tx, memberId, false);
                 const drafts = items.filter(i => i.status === "draft");
                 if (publishCmd.index !== undefined || publishCmd.query) {
-                  const resolved = resolveMemberExchangeTarget(drafts.slice(0, 10), {
-                    index: publishCmd.index,
-                    query: publishCmd.query,
-                  });
+                  const resolved = resolveMemberExchangeTarget(
+                    publishCmd.index !== undefined ? items.slice(0, 10) : drafts.slice(0, 10),
+                    {
+                      index: publishCmd.index,
+                      query: publishCmd.query,
+                    },
+                  );
                   if (!resolved.ok) {
                     if (resolved.reason === "ambiguous" && resolved.matches?.length) {
                       const opts = resolved.matches.slice(0, 4).map(m => {
@@ -5576,13 +5608,10 @@ export class NetworkService implements RuntimeHost {
     }
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
-    const said = parseJoinText(ev.text, this.appWords(), !!p, dayKey);
-    const choice = pendingBirthChoice(p);
-    const chosenBirth = said.age === undefined && choice ? birthChoiceAnswer(ev.text, choice, dayKey) : undefined;
-    const chosenAge = chosenBirth === undefined ? undefined : ageOnDay(chosenBirth, dayKey);
-    const age = lowestAge(said.age ?? chosenAge, p?.age);
-    const name = chosenBirth !== undefined ? (p?.name ?? undefined) : (said.name ?? p?.name ?? undefined);
-    const birthDate = said.birthDate ?? chosenBirth ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
+    const said = pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
+    const age = said.unclearDate ? undefined : lowestAge(said.age, p?.age);
+    const name = said.name ?? p?.name ?? undefined;
+    const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
     const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
     const floor = await this.accounts.lowestAge(e164, person);
@@ -6118,7 +6147,8 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
-  liftHold(user: StaffUser, memberId: MemberId, note?: string, rt = this.main) {
+  async liftHold(user: StaffUser, memberId: MemberId, note?: string, rt = this.main) {
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const everywhere = crossAppSafety(user);
     return this.audited(rt, user, { type: "member", id: memberId }, { safety: "lift_hold" }, async () => {
       try {
@@ -6298,7 +6328,20 @@ export class NetworkService implements RuntimeHost {
   }
 
   /** Reports about this app's members (the console's "Reports after a date"), newest first. Never the reporter's words. */
-  safetyReports(rt: NetworkRuntime) { return rt.readState(n => n.safetyReports()); }
+  async safetyReports(rt: NetworkRuntime) {
+    // The console sends ?app= without a city: reports from every city runtime of the app.
+    const seen = new Set<string>();
+    const reports = [];
+    for (const r of this.runtimes.values()) {
+      if (r.app.id !== rt.app.id) continue;
+      for (const report of await r.readState(n => n.safetyReports())) {
+        if (seen.has(report.id)) continue;
+        seen.add(report.id);
+        reports.push(report);
+      }
+    }
+    return reports.sort((a, b) => b.at - a.at);
+  }
 
   /** The runtimes and member ids of a person, on every app (live memberships). A member from before the platform: this app only. */
   private async membersOfPerson(rt: NetworkRuntime, memberId: MemberId, knownPersonId?: string): Promise<{ personId?: string; members: { rt: NetworkRuntime; memberId: MemberId }[] }> {
@@ -6314,6 +6357,8 @@ export class NetworkService implements RuntimeHost {
   }
 
   async hold(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, note: string, reportId?: string): Promise<ActionResult & { reach: string }> {
+    // The console sends ?app= without a city; the primary hold belongs in the member's runtime.
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const origin = { app: rt.app.id, runtime: rt.id };
     const currentPerson = await this.personOfMember(rt, memberId);
     const archivedPerson = !currentPerson && reportId !== undefined
@@ -6851,11 +6896,11 @@ export class NetworkService implements RuntimeHost {
       const onboarding = policyAllowed && age === undefined && outcome === "join_asked" && !turn.memberId;
       const rt = turn.app ? (turn.memberId ? await this.runtimeOfMember(turn.app, turn.memberId) : this.runtimeFor(turn.app)) : undefined;
       const binding = rt && turn.memberId ? await this.accounts.activeMembership(rt.app, {e164: input.from, personId: person?.id ?? null}) : undefined;
-      const gatheringPreference = outcome === "gathering_followup" && collected.length > 0 && gatheringFollowupCommand(input.text)?.kind === "preference";
-      if (gatheringPreference && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
+      const gatheringFollowup = outcome === "gathering_followup" && collected.length > 0 && gatheringFollowupCommand(input.text) !== undefined;
+      if (gatheringFollowup && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
         const memberId = turn.memberId;
         await rt.unitOfWork(net => net.noteGatheringFollowupReply(memberId))
-          .catch(() => this.log(`[gathering] preference engagement waits (${rt.id})`));
+          .catch(() => this.log(`[gathering] followup engagement waits (${rt.id})`));
         await this.lineAdapter()?.engaged?.(input.from);
       }
       if (SIGNED_COMMAND_REPLIES.has(outcome) && collected.length > 0 && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
@@ -6864,7 +6909,10 @@ export class NetworkService implements RuntimeHost {
           .catch(() => this.log(`[participation] settings engagement waits (${rt.id})`));
         await this.lineAdapter()?.engaged?.(input.from);
       }
-      if (outcome !== "standing_intents" && outcome !== "travel_presence" && outcome !== "solo_events" && outcome !== "contribution_history" && outcome !== "profile_fact_edit" && outcome !== "participation_controls" && outcome !== "calendar_invite" && outcome !== "gathering_rsvp" && outcome !== "gathering_followup" && outcome !== "peon_candidate_search" && outcome !== "member_tags" && outcome !== "exchange" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
+      // DELETE PHOTOS works on every line, even when no Slop runtime can answer.
+      // The inbound still resets the line once, without recording a collected reply.
+      const silentPhotoDelete = outcome === "photo_delete" && collected.length === 0;
+      if ((!SIGNED_COMMAND_REPLIES.has(outcome) || silentPhotoDelete) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
         await this.lineAdapter()?.engaged?.(input.from);
       }
       if (outcome === "open" && !collected.length && turn.app && turn.memberId) {
@@ -8344,7 +8392,7 @@ export class NetworkService implements RuntimeHost {
         targetType: "opportunity",
         targetId: enforcement.oppId ?? evt.oppId ?? evt.email ?? "unknown",
         mode: "real",
-        ok: true,
+        ok: enforcement.ok,
         app: "peon",
         detail: {
           kind: evt.kind,
@@ -8358,8 +8406,8 @@ export class NetworkService implements RuntimeHost {
         ok: true,
         kind: evt.kind,
         bounced: false,
-        suppressed: true,
-        stopped: true,
+        suppressed: enforcement.suppressedMembers > 0,
+        stopped: enforcement.suppressedMembers > 0,
         isMinor: evt.kind === "underage",
         suppressedMembers: enforcement.suppressedMembers,
         cancelledOpps: enforcement.cancelledOpps,

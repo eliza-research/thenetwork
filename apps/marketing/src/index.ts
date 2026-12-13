@@ -281,6 +281,7 @@ export {
   observedCpaCents,
   observedStopRate,
   recordBanditObservation,
+  resolveBanditCashflowThrottle,
   sampleBeta,
   sampleStandardGamma,
   toAllocatorBanditArm,

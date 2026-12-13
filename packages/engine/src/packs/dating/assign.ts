@@ -89,7 +89,10 @@ export function slopAssign(o: SlopPackOptions, w: World, scored: readonly Scored
   const degree = new Map<MemberId, number>();
   for (const x of pairs) for (const id of x.c.participants) degree.set(id, (degree.get(id) ?? 0) + 1);
   const capacity = (id: MemberId) => w.match.profileIn(id, SLOP_MATCH_LANE)?.capacity ?? 0;
-  const budgetLeft = (id: MemberId) => { const mi = w.get(id)!; return w.cfg.budgets[mi.m.state].limit - mi.recentProactive; };
+  const budgetLeft = (id: MemberId) => {
+    const mi = w.get(id)!;
+    return w.cfg.budgets[mi.m.state].limit - mi.recentProactive - (ctx.extraProactive?.get(id) ?? 0);
+  };
   const capLimit = new Map<MemberId, number>();
   const roomLimit = (id: MemberId) => {
     let lim = capLimit.get(id);

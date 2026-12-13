@@ -369,6 +369,14 @@
 {"text":"each day but Saturday works","label":"yes","keys":["a","c"]}
 {"text":"whatever but Saturday works","label":"yes","keys":["a","c"]}
 {"text":"any other time but Saturday works","label":"yes","keys":["a","c"]}
+{"text":"any but Saturday works","label":"yes","keys":["a","c"]}
+{"text":"yes, any but Saturday","label":"yes","keys":["a","c"]}
+{"text":"any one but Saturday works","label":"yes","keys":["a","c"]}
+{"text":"any of those but Saturday works","label":"yes","keys":["a","c"]}
+{"text":"all of them but Saturday work","label":"yes","keys":["a","c"]}
+{"text":"I don't have any but Saturday","label":"unclear"}
+{"text":"I'm not around any but Saturday","label":"unclear"}
+{"text":"any but Saturday, Saturday works","label":"unclear"}
 {"text":"Saturday is best, Sunday too","label":"yes","keys":["b","c"]}
 {"text":"Saturdays are best, Sunday too","label":"yes","keys":["b","c"]}
 {"text":"Thursdays are best, Saturday too","label":"yes","keys":["a","b"]}

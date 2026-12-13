@@ -21,8 +21,23 @@ interface VenueBooking {
 export const venueBookingNoticePrefix = "venue-booking:";
 const cofounderRevealPrefix = `${cofounderDeliveryIdPrefix}reveal:`;
 
-export function venueBookingNoticeKey(opportunity: string, member: string, venue: string): string {
-  return venueBookingNoticePrefix + [opportunity, member, venue].map(encodeURIComponent).join(":");
+export function venueBookingNoticeKey(opportunity: string, member: string, venue: string, revision = 0): string {
+  return venueBookingNoticePrefix + [opportunity, member, venue].map(encodeURIComponent).join(":")
+    + (revision > 0 ? `:r${revision}` : "");
+}
+
+export const bookingNoticePrefix = "booking-notice:";
+
+export function bookingNoticeKey(opportunity: string, member: string, revision: number, seq: number): string {
+  return bookingNoticePrefix + [opportunity, member].map(encodeURIComponent).join(":") + `:r${revision}:${seq}`;
+}
+
+export function bookingNoticeRevision(id: string): number {
+  const key = venueBookingNoticeBase(id) ?? (id.startsWith(cofounderRevealPrefix) ? id.slice(cofounderRevealPrefix.length) : id);
+  const match = key.startsWith(venueBookingNoticePrefix)
+    ? /:r(\d+)$/.exec(key)
+    : key.startsWith(bookingNoticePrefix) ? /:r(\d+):\d+$/.exec(key) : null;
+  return match ? Number(match[1]) : 0;
 }
 
 export function venueBookingNoticeBase(id: string): string | undefined {
@@ -54,7 +69,9 @@ export function venueBookingLink(
   if (typeof bookingOrVenueName === "string") {
     const query = bookingOrVenueName.trim().toLowerCase();
     if (!query) return undefined;
-    const nyc = VENUES.find(venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query);
+    const nyc = !recipientOrCity || recipientOrCity === "nyc"
+      ? VENUES.find(venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query)
+      : undefined;
     if (nyc?.bookingUrl) return nyc.bookingUrl;
     return seedBookingUrl(
       venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query,
@@ -63,18 +80,21 @@ export function venueBookingLink(
   }
   const booking = bookingOrVenueName;
   if (booking.publicEventRevision || booking.plan?.eventId || booking.seat) return;
-  const curated = VENUES.find(venue => venue.id === booking.venueId && venue.name === booking.venue && venue.neighborhood === booking.venueArea);
+  const bookingCity = city ?? booking.city;
+  const curated = !bookingCity || bookingCity === "nyc"
+    ? VENUES.find(venue => venue.id === booking.venueId && venue.name === booking.venue && venue.neighborhood === booking.venueArea)
+    : undefined;
   const link = curated?.bookingUrl ?? seedBookingUrl(
     venue => venue.id === booking.venueId && venue.name === booking.venue && venue.neighborhood === booking.venueArea,
-    city ?? booking.city,
+    bookingCity,
   );
   const reviewed = booking.review?.decision === "approve" && !booking.review.invalidated;
   const currentNow = now ?? 0;
   if (venueBookingLinkAllowed(reviewed, booking.stage === "scheduled", !!accepted && !!recipientOrCity && booking.participants.includes(recipientOrCity), !!link, (booking.meetingAt ?? currentNow) > currentNow)) return link;
 }
 
-export function approvedVenueBookingLink(booking: VenueBooking, recipient: string, accepted: boolean, now: number, text: string, exactMessage: boolean, city?: CityId): string | undefined {
+export function approvedVenueBookingLink(booking: VenueBooking, recipient: string, accepted: boolean, now: number, text: string, exactMessage: boolean, city?: CityId, noticeRevision = 0): string | undefined {
   const link = venueBookingLink(booking, recipient, accepted, now, city);
   const exactFinalLine = !!link && text.endsWith(`\n${link}`) && text.indexOf(link) === text.lastIndexOf(link);
-  if (venueBookingLinkMayDeliver(!!link, (booking.scheduleRevision ?? 0) === 0, exactMessage, exactFinalLine)) return link;
+  if (venueBookingLinkMayDeliver(!!link, (booking.scheduleRevision ?? 0) === noticeRevision, exactMessage, exactFinalLine)) return link;
 }

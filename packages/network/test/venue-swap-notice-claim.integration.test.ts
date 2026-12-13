@@ -12,8 +12,8 @@ import { formatSilentPartnerVenueSwap } from "../src/copy.ts";
 import { Mini, type Spec } from "./mini.ts";
 
 test.skipIf(!pgAvailable).each([
-  { outcome: "changes the booked place and sends only a neutral peer notice", replace: true, text: "Can we go somewhere else? I am strictly sober and only eat halal food." },
-  { outcome: "changes the booked place after a direct meeting question", replace: true, text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
+  { outcome: "sends only a neutral peer notice", replace: true, text: "Can we go somewhere else? I am strictly sober and only eat halal food." },
+  { outcome: "accepts a direct request to move", replace: true, text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
   { outcome: "remembers the rejected venue after asking for a place or pause", replace: false, text: "Can we go somewhere else? This place is too expensive." },
   { outcome: "swaps an unlisted booking only to a free venue and does not repeat either place", replace: true, recheck: "unlisted", text: "Can we go somewhere else? This place is too expensive." },
   { outcome: "skips a quarantined candidate on a second signed objection", replace: true, recheck: "quarantine", text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },

@@ -31,6 +31,9 @@ export function signBlooioPayload(secret: string, rawBody: string, timestampSeco
   return `t=${timestampSeconds},v1=${sig}`;
 }
 
+const CANONICAL_UNIX_SECONDS_RE = /^(?:0|[1-9]\d*)$/;
+const HEX_SHA256_RE = /^[0-9a-f]{64}$/i;
+
 export function verifyBlooioSignature(
   secret: string,
   header: string | null | undefined,
@@ -38,18 +41,33 @@ export function verifyBlooioSignature(
   nowSeconds: number,
   toleranceSeconds = SIGNATURE_TOLERANCE_SECONDS,
 ): SignatureResult {
-  if (!secret || !header) return { ok: false, reason: "missing" };
+  if (!secret || !header || !header.trim()) return { ok: false, reason: "missing" };
   const parts = header.split(",").map((p) => p.trim());
-  const t = parts.find((p) => p.startsWith("t="))?.slice(2);
+  const timestamps = parts.filter((p) => p.startsWith("t=")).map((p) => p.slice(2));
   // Several v1= entries may appear during a future rotation; accept if any matches.
   const sigs = parts.filter((p) => p.startsWith("v1=")).map((p) => p.slice(3));
-  if (!t || !/^\d+$/.test(t) || sigs.length === 0) return { ok: false, reason: "malformed" };
+  const t = timestamps[0];
+  if (
+    timestamps.length !== 1 ||
+    t === undefined ||
+    !CANONICAL_UNIX_SECONDS_RE.test(t) ||
+    sigs.length === 0 ||
+    !sigs.every((s) => HEX_SHA256_RE.test(s))
+  ) {
+    return { ok: false, reason: "malformed" };
+  }
   const ts = Number(t);
   if (!Number.isSafeInteger(ts)) return { ok: false, reason: "malformed" };
-  if (Math.abs(nowSeconds - ts) > toleranceSeconds) return { ok: false, reason: "stale" };
-  const expected = Buffer.from(createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex"), "hex");
+  if (
+    !Number.isFinite(nowSeconds) ||
+    !Number.isFinite(toleranceSeconds) ||
+    toleranceSeconds < 0 ||
+    Math.abs(nowSeconds - ts) > toleranceSeconds
+  ) {
+    return { ok: false, reason: "stale" };
+  }
+  const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest();
   for (const s of sigs) {
-    if (!/^[0-9a-f]{64}$/i.test(s)) continue;
     if (timingSafeEqual(Buffer.from(s, "hex"), expected)) return { ok: true, timestamp: ts };
   }
   return { ok: false, reason: "mismatch" };
@@ -75,6 +93,7 @@ export function isAllowedMediaUrl(value: string, env: DevLoopbackEnv = process.e
 }
 
 type Obj = Record<string, unknown>;
+const isPlainObject = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const toMs = (v: number | undefined, fallback: number): number =>
@@ -83,28 +102,28 @@ const toMs = (v: number | undefined, fallback: number): number =>
 function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
   if (!Array.isArray(attachments)) return [];
   return attachments
-    .map((a) => (typeof a === "string" ? a : a && typeof a === "object" ? str((a as Obj).url) : undefined))
+    .map((a) => (typeof a === "string" ? a : isPlainObject(a) ? str(a.url) : undefined))
     .filter((u): u is string => !!u && isAllowedMediaUrl(u, env));
 }
 
 export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
-  const body = JSON.parse(rawBody) as Obj;
-  if (!body || typeof body !== "object") return { kind: "ignored", type: "unknown", reason: "not an object" };
+  const body = JSON.parse(rawBody) as unknown;
+  if (!isPlainObject(body)) return { kind: "ignored", type: "unknown", reason: "not an object" };
 
   if (typeof body.event === "string" && !("data" in body)) return parseLegacyV2(body, nowMs, env);
 
   const type = str(body.type) ?? "unknown";
   const eventId = str(body.id);
   const at = toMs(num(body.created_at), nowMs);
-  const d = (body.data && typeof body.data === "object" ? body.data : {}) as Obj;
+  const d = isPlainObject(body.data) ? body.data : {};
 
   if (type === "message.received") {
     const messageId = str(d.message_id) ?? str(d.id);
-    const contact = (d.contact && typeof d.contact === "object" ? d.contact : {}) as Obj;
+    const contact = isPlainObject(d.contact) ? d.contact : {};
     const from = str(d.sender) ?? str(contact.identifier) ?? str(d.external_id);
     if (!messageId) return { kind: "ignored", eventId, type, reason: "missing message id" };
     if (!from) return { kind: "ignored", eventId, type, reason: "missing sender" };
-    const group = d.group && typeof d.group === "object" ? (d.group as Obj) : null;
+    const group = isPlainObject(d.group) ? d.group : null;
     const chatId = str(d.chat_id) ?? from;
     const text = typeof d.text === "string" ? d.text : "";
     const media = mediaUrls(d.attachments, env);
@@ -131,7 +150,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (type === "message.queued" || type === "message.sent" || type === "message.delivered" || type === "message.read" || type === "message.failed") {
     const providerMessageId = str(d.message_id) ?? str(d.id);
     if (!providerMessageId) return { kind: "ignored", eventId, type, reason: "missing message id" };
-    const err = (d.error && typeof d.error === "object" ? d.error : {}) as Obj;
+    const err = isPlainObject(d.error) ? d.error : {};
     return {
       kind: "status",
       channel: d.channel_type === "twilio" ? "twilio" : "blooio",
@@ -147,7 +166,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   }
 
   if (type === "message.reaction") {
-    const contact = (d.contact && typeof d.contact === "object" ? d.contact : {}) as Obj;
+    const contact = isPlainObject(d.contact) ? d.contact : {};
     const from = str(d.sender) ?? str(contact.identifier);
     if (d.direction === "outbound" || !from) return { kind: "ignored", eventId, type, reason: "own or anonymous reaction" };
     return {
@@ -157,7 +176,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   }
 
   if (type === "typing.started" || type === "typing.stopped") {
-    const contact = (d.contact && typeof d.contact === "object" ? d.contact : {}) as Obj;
+    const contact = isPlainObject(d.contact) ? d.contact : {};
     const from = str(d.sender) ?? str(contact.identifier);
     const chatId = str(d.chat_id);
     if (!from || !chatId) return { kind: "ignored", eventId, type, reason: "incomplete typing event" };
@@ -168,7 +187,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     return {
       kind: "safety", channel: "blooio", eventId, type,
       action: str(d.action), previousAction: str(d.previous_action),
-      reasons: d.reasons && typeof d.reasons === "object" ? (d.reasons as Obj) : undefined,
+      reasons: isPlainObject(d.reasons) ? d.reasons : undefined,
       line: str(d.phone_number) ?? str(d.channel_address), at,
     };
   }

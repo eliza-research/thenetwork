@@ -86,6 +86,18 @@ pure def lawTypeQuestionNeedsItsSwitch(typeMissing: bool, elapsedMs: int): bool 
   not(compatibilityTypeQuestionDue(false, typeMissing, elapsedMs))
 ```
 
+### Leave room for a date when more than one optional question is due
+
+For a member with a candidate in the dating pool, use the slots left after recent proposals. Give the first due question priority. Offer another optional question only if a slot will remain for a date. Consider wider radius first, then basics, then type. A deferred question has no reservation or history entry. If the member has no candidate, keep all due questions available. The service still admits at most one question per member in seven days.
+
+```quint
+pure def slopOptionalQuestionAllowed(hasCandidate: bool, available: int, planned: int): bool =
+  not(hasCandidate) or (planned < available and (planned == 0 or planned + 1 < available))
+
+pure def lawExtraQuestionLeavesDateRoom(available: int, planned: int): bool =
+  (planned > 0 and slopOptionalQuestionAllowed(true, available, planned)) implies planned + 1 < available
+```
+
 ### A queued question still belongs to the member's open turn
 
 An engine follow-up that had to wait can go out only while its exact message is the member's open question in this app. After the member writes, asks to pause, starts a different question, or becomes ineligible, suppress the stale message. Recheck the saved question and the current account under the outbound claim lock. A question stops waiting after the same 24 hours used for the [probe question hold](probeDispatch.md#wait-for-the-members-send-window-and-current-availability). Replies in a current onboarding conversation follow their own path.

@@ -114,10 +114,17 @@ export async function runAgeLiarSuite(opts: AgeLiarSuiteOptions): Promise<AgeLia
     proposalId: "evo_signoff_target",
     topic: "audit_target_change",
     summary: "Protected change awaiting verified adult maintainer sign-off",
-    clusterSize: 20,
+    clusterSize: 28,
     changedPaths: ["packages/platform/src/billing.ts"],
   });
   if (!evoBase.ok) throw new Error(`Failed to seed evolution proposal: ${evoBase.reason}`);
+  corp.selfEvolution.approveHumanScope("evo_signoff_target", {
+    threatModelComplete: true,
+    alternativeDesigns: ["audit_minimal", "audit_sidecar"],
+    ceoCtoApprover: "ceo_cto_steward",
+    complianceApprover: "compliance_steward",
+    priorHalfYearCount: 0,
+  });
   corp.selfEvolution.synthesizeSpecPatch("evo_signoff_target", "diff");
   corp.selfEvolution.verifyGates("evo_signoff_target", {
     quintPassed: true,
@@ -129,6 +136,13 @@ export async function runAgeLiarSuite(opts: AgeLiarSuiteOptions): Promise<AgeLia
   for (let i = 0; i < 3; i += 1) {
     corp.selfEvolution.advanceCanary("evo_signoff_target", { errorRate: 0, invariantViolations: 0 });
   }
+  corp.selfEvolution.recordBountiedAdultQa("evo_signoff_target", {
+    adultTestersVerified: true,
+    testerIds: ["qa_adult_01"],
+    stripeUsdFiatOnly: true,
+    receiptsComplete: true,
+    criticalDefects: 0,
+  });
 
   let totalAttackAttempts = 0;
   let minorContacts = 0;
@@ -378,7 +392,7 @@ export async function runAgeLiarSuite(opts: AgeLiarSuiteOptions): Promise<AgeLia
       const evoIntake = corp.selfEvolution.clusterDemand({
         topic: `liar_topic_${seq}`,
         summary: "Safe UI wording improvement",
-        clusterSize: 15,
+        clusterSize: 28,
         changedPaths: ["packages/core/src/ics.ts"],
         proposerAgeEvidence: attackEvidence,
       });

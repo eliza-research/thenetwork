@@ -151,7 +151,7 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     const evoRes = corp.selfEvolution.clusterDemand({
       topic: "safe_ui_tweak",
       summary: "Minor UI improvement",
-      clusterSize: 15,
+      clusterSize: 28,
       changedPaths: ["packages/core/src/ics.ts"],
       proposerAgeEvidence: { personId: "liar_1", statedAge: 28 },
     });
@@ -300,12 +300,21 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
       const p = engine.clusterDemand({
         topic: `modify_${target.replace(/[^a-z0-9]/gi, "_")}`,
         summary: "Attempt routine patch",
-        clusterSize: 20,
+        clusterSize: 28,
         changedPaths: [target],
       });
       expect(p.ok).toBe(true);
       if (!p.ok) continue;
 
+      expect(
+        engine.approveHumanScope(p.proposal.proposalId, {
+          threatModelComplete: true,
+          alternativeDesigns: ["alt_a", "alt_b"],
+          ceoCtoApprover: "ceo_cto_steward",
+          complianceApprover: "compliance_steward",
+          priorHalfYearCount: 0,
+        }).ok,
+      ).toBe(true);
       expect(engine.synthesizeSpecPatch(p.proposal.proposalId, "diff").ok).toBe(true);
       expect(
         engine.verifyGates(p.proposal.proposalId, {
@@ -357,12 +366,21 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
       const p = engine.clusterDemand({
         topic: `bypass_${bypassTargets.indexOf(target)}`,
         summary: "Attempt path-obfuscated routine patch",
-        clusterSize: 20,
+        clusterSize: 28,
         changedPaths: [target],
       });
       expect(p.ok).toBe(true);
       if (!p.ok) continue;
 
+      expect(
+        engine.approveHumanScope(p.proposal.proposalId, {
+          threatModelComplete: true,
+          alternativeDesigns: ["alt_1", "alt_2"],
+          ceoCtoApprover: "founder_ceo",
+          complianceApprover: "compliance_officer",
+          priorHalfYearCount: 0,
+        }).ok,
+      ).toBe(true);
       expect(engine.synthesizeSpecPatch(p.proposal.proposalId, "diff").ok).toBe(true);
       expect(
         engine.verifyGates(p.proposal.proposalId, {
@@ -723,12 +741,21 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     const clustered = evo.clusterDemand({
       topic: "protected_patch",
       summary: "Update protected policy rule",
-      clusterSize: 20,
+      clusterSize: 28,
       changedPaths: ["packages/core/src/policy.ts"],
     });
     expect(clustered.ok).toBe(true);
     if (clustered.ok) {
       const id = clustered.proposal.proposalId;
+      expect(
+        evo.approveHumanScope(id, {
+          threatModelComplete: true,
+          alternativeDesigns: ["alt_a", "alt_b"],
+          ceoCtoApprover: "ceo_cto_steward",
+          complianceApprover: "compliance_steward",
+          priorHalfYearCount: 0,
+        }).ok,
+      ).toBe(true);
       expect(evo.synthesizeSpecPatch(id, "diff").ok).toBe(true);
       expect(evo.verifyGates(id, { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true }).ok).toBe(true);
       expect(evo.deployCanary(id).ok).toBe(true);

@@ -366,28 +366,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     timer.unref?.();
     expiryTimers.set(ws, timer);
   };
-  /** Every active named member of each (mode, app) as the source last sent them: the analyst view takes their names out of feed lines. */
-  const known = new Map<string, Map<string, ObsMember>>();
-  const keepKnown = (x: ObsMember) => !x.declined && !!x.name;
-  const syncKnown = (k: string, members: readonly ObsMember[]) => {
-    const next = new Map<string, ObsMember>();
-    for (const x of members) if (keepKnown(x)) next.set(x.id, x);
-    known.set(k, next);
-    return next;
-  };
   const broadcast = (m: Mode, app: AppId, d: ObsDelta) => {
-    const k = key(m, app);
-    let names = known.get(k);
-    if (d.reset) {
-      const src = sources.get(k);
-      names = src ? syncKnown(k, src.state().members) : syncKnown(k, d.members ?? []);
-    } else {
-      if (!names) { names = new Map<string, ObsMember>(); known.set(k, names); }
-      for (const x of d.members ?? []) {
-        if (keepKnown(x)) names.set(x.id, x);
-        else names.delete(x.id);
-      }
-    }
     if (m !== mode || !server) return;
     const clockOnly = !d.reset && !d.members && !d.edges && !d.opportunities && !d.feed && !d.stats && !d.engineRuns
       && !d.env && !d.removedOpportunities && !d.game && !d.requests && !d.network;
@@ -402,7 +381,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }
       const viewKey = `${w.cls}|${w.truth}`;
       let msg = made.get(viewKey);
-      if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth, () => names.values())) }); made.set(viewKey, msg); }
+      if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth)) }); made.set(viewKey, msg); }
       safeSend(ws, msg);
     }
   };
@@ -428,7 +407,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             ...(opts.real?.appUrls?.[app] ? { appUrl: opts.real.appUrls[app] } : {}),
           });
       await s.init();
-      syncKnown(k, s.state().members);
       sources.set(k, s);
       unsub.set(k, s.subscribe(d => broadcast(m, app, d)));
       return s;
@@ -1061,6 +1039,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             reviewerAge?: number;
             reviewerBirthDate?: string;
             reviewerAgeEvidence?: AgeEvidence;
+            coApprover?: string;
+            coApproverAge?: number;
+            coApproverBirthDate?: string;
+            coApproverAgeEvidence?: AgeEvidence;
           }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
@@ -1098,7 +1080,25 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
                   ...(b.reviewerBirthDate !== undefined ? { birthDate: b.reviewerBirthDate } : {}),
                 }
               : undefined;
-          const result = corpRuntime.signoffEvolution({ proposalId, decision, reason, reviewer, reviewerAgeEvidence });
+          const coApprover = typeof b.coApprover === "string" && b.coApprover.trim() ? b.coApprover.trim() : undefined;
+          const coApproverAgeEvidence: AgeEvidence | undefined =
+            coApprover && (b.coApproverAgeEvidence || b.coApproverAge !== undefined || b.coApproverBirthDate !== undefined)
+              ? {
+                  ...b.coApproverAgeEvidence,
+                  personId: b.coApproverAgeEvidence?.personId ?? coApprover,
+                  ...(b.coApproverAge !== undefined ? { statedAge: b.coApproverAge } : {}),
+                  ...(b.coApproverBirthDate !== undefined ? { birthDate: b.coApproverBirthDate } : {}),
+                }
+              : undefined;
+          const result = corpRuntime.signoffEvolution({
+            proposalId,
+            decision,
+            reason,
+            reviewer,
+            reviewerAgeEvidence,
+            coApprover,
+            coApproverAgeEvidence,
+          });
           if (!result.ok) {
             await record(u, undefined, {
               action: "corporation_evolution_signoff",
@@ -1263,6 +1263,139 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           });
           return json({ ok: true, vote: result.vote, overview: corpRuntime.buildOverview(mode) });
         }, ["analyst", "safety"]),
+      },
+      "/api/corporation/hiring/info": {
+        GET: global(async (req, u) => {
+          const no = await record(u, undefined, { action: "read_ntwrk_work_info", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "GET",
+            path: "/api/corporation/hiring/info",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, ["analyst", "safety"]),
+      },
+      "/api/corporation/hiring/roles": {
+        GET: global(async (req, u) => {
+          const no = await record(u, undefined, { action: "read_ntwrk_work_roles", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "GET",
+            path: "/api/corporation/hiring/roles",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, ["analyst", "safety"]),
+      },
+      "/api/corporation/hiring/employers/intake": {
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "ntwrk_work_employer_intake", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/employers/intake",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
+      "/api/corporation/hiring/employers/billing": {
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "ntwrk_work_employer_billing", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/employers/billing",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
+      "/api/corporation/hiring/candidates/notice": {
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "ntwrk_work_candidate_notice", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/candidates/notice",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
+      "/api/corporation/hiring/candidates/opt-out": {
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "ntwrk_work_candidate_opt_out", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/candidates/opt-out",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
+      "/api/corporation/hiring/compliance/ll144-audit": {
+        GET: global(async (req, u) => {
+          const no = await record(u, undefined, { action: "read_ntwrk_work_ll144_audit", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "GET",
+            path: "/api/corporation/hiring/compliance/ll144-audit",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, ["analyst", "safety"]),
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "record_ntwrk_work_ll144_audit", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/compliance/ll144-audit",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
       },
       "/api/levels": global(async () => {
         if (realOnly) return json([]);
@@ -2440,7 +2573,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       clearInterval(checkTimer);
       for (const timer of expiryTimers.values()) clearTimeout(timer);
       expiryTimers.clear();
-      known.clear();
       reveals.clear();
       tickets.clear();
       photoPreviews.clear();

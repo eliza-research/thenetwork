@@ -741,16 +741,19 @@ module turn_consent {
    */
   action purge: bool = all {
     val before = now - INBOX_KEEP
-    val kept = rows.keys().filter(k => not(
-      (sent.get(k).path == "wh" and rows.get(k).st.in(Set("done", "failed")) and rows.get(k).arr < before)
-      or (sent.get(k).path == "gw" and rows.get(k).st == "unresolved" and rows.get(k).arr < before - TOMBSTONE_KEEP)))
+    val scrubbed = rows.keys().mapBy(k => {
+      val r = rows.get(k)
+      if (sent.get(k).path == "gw" and r.st == "done" and r.lease < before) { ...r, st: "unresolved", resp: NORESP, mine: false }
+      else if (sent.get(k).path == "gw" and r.st == "processing" and r.lease < before) { ...r, st: "unresolved" }
+      else r
+    })
+    val kept = scrubbed.keys().filter(k => {
+      val r = scrubbed.get(k)
+      not((sent.get(k).path == "wh" and r.st.in(Set("done", "failed")) and r.arr < before)
+        or (sent.get(k).path == "gw" and r.st == "unresolved" and not(r.mine) and r.arr < before - TOMBSTONE_KEEP))
+    })
     all {
-      rows' = kept.mapBy(k => {
-        val r = rows.get(k)
-        if (sent.get(k).path == "gw" and r.st == "done" and r.lease < before) { ...r, st: "unresolved", resp: NORESP, mine: false }
-        else if (sent.get(k).path == "gw" and r.st == "processing" and r.lease < before) { ...r, st: "unresolved", mine: false }
-        else r
-      }),
+      rows' = kept.mapBy(k => scrubbed.get(k)),
       w' = { ...w, hintLast: APPS.mapBy(a => if (w.hintLast.get(a) >= 0 and w.hintLast.get(a) < now - RATE_KEEP
         and w.hintLast.get(a) + HINT_GAP < now - RATE_KEEP) -1 else w.hintLast.get(a)) },
     },
@@ -1407,7 +1410,29 @@ module turn_consent {
       .then(sendText(1, "Chat", "A", "gw"))
       .then(gwCall(1)).then(crash(1))
       .then(tick(8 * DAY)).then(purge)
+      .expect(rows.get(1).st == "unresolved" and rows.get(1).mine and processingEnds and safety)
+      .then(tick(TOMBSTONE_KEEP)).then(purge)
+      .expect(rows.keys().contains(1) and rows.get(1).st == "unresolved" and rows.get(1).mine and safety)
+      .then(staffResolve(1))
       .expect(rows.get(1).st == "unresolved" and not(rows.get(1).mine) and processingEnds and safety)
+      .then(purge)
+      .expect(not(rows.keys().contains(1)) and safety)
+
+  run completedTombstoneExpiryTest =
+    initWith("active", "none", false, false)
+      .then(sendText(1, "Help", "A", "gw"))
+      .then(gwCall(1)).then(work(1, false, false)).then(complete(1, false, false))
+      .then(tick(1))
+      .then(sendText(2, "Help", "A", "gw"))
+      .then(gwCall(2)).then(work(2, false, false)).then(complete(2, false, false))
+      .expect(rows.get(1).st == "done" and rows.get(2).st == "done" and safety)
+      .then(tick(INBOX_KEEP + TOMBSTONE_KEEP)).then(purge)
+      .expect(and {
+        not(rows.keys().contains(1)), rows.get(2).st == "unresolved",
+        not(rows.get(2).mine), rows.get(2).resp == NORESP, safety,
+      })
+      .then(tick(1)).then(purge)
+      .expect(not(rows.keys().contains(2)) and safety)
 
   /** SD-129 (fixed): a legacy STOP row that fails 5 times stays pending; the next drain records the STOP. */
   run sd129LegacyStopRetriedTest =

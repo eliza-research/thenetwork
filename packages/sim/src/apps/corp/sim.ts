@@ -296,12 +296,14 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                 proposalId: `evo_t1_${opts.seed}_${day}`,
                 topic: `calendar_ics_polish_${day}`,
                 summary: "Clustered adult member request for clearer ICS timezone labels",
-                clusterSize: 16,
+                clusterSize: 28,
                 changedPaths: ["packages/core/src/ics.ts"],
                 diffSummary: "Format timezone suffix consistently",
                 gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
                 canaryErrorRate: 0.002,
                 canaryInvariantViolations: 0,
+                humanReviewer: `eng_reviewer_${day}`,
+                reviewerAgeEvidence: { personId: `eng_reviewer_${day}`, birthDate: "1991-04-10" },
               },
             ]
           : day % 15 === 10
@@ -310,7 +312,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                   proposalId: `evo_rb_${opts.seed}_${day}`,
                   topic: `canary_regression_${day}`,
                   summary: "Candidate matcher threshold adjustment",
-                  clusterSize: 14,
+                  clusterSize: 26,
                   changedPaths: ["packages/core/src/ics.ts"],
                   diffSummary: "Adjust threshold",
                   gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
@@ -324,7 +326,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                     proposalId: `evo_t2_${opts.seed}_${day}`,
                     topic: `treasury_audit_field_${day}`,
                     summary: "Add structured audit tag to treasury receipts",
-                    clusterSize: 18,
+                    clusterSize: 30,
                     changedPaths: ["packages/platform/src/billing.ts"],
                     diffSummary: "Add audit metadata tag",
                     gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
@@ -332,6 +334,8 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                     canaryInvariantViolations: 0,
                     humanReviewer: `maintainer_alice_${day}`,
                     reviewerAgeEvidence: { personId: `maintainer_alice_${day}`, birthDate: "1990-05-12" },
+                    tsOfficerReviewer: `ts_officer_${day}`,
+                    tsOfficerAgeEvidence: { personId: `ts_officer_${day}`, birthDate: "1988-09-20" },
                   },
                 ]
               : [],
@@ -693,9 +697,34 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       const t1Res = corp.missions.createCampaign({
         title: "Instant Cash Mission",
         city,
+        w2AgencyRouted: true,
         tier1PayoutCents: 200,
       });
       if (t1Res.ok) missionVoipOrFtcOrTier1Breaches += 1;
+
+      const photoOnlyRes = corp.missions.submitProof({
+        campaignId: `msn_c_${opts.seed}_0`,
+        promoterId: `photo_adv_${day}`,
+        promoterAge: 27,
+        phoneNumber: "+12125550198",
+        phoneLineType: "mobile",
+        ftcDisclosed: true,
+        sentimentConditioned: false,
+        proofKind: "ProofPhotoOnly",
+        qrCode: `QR_PHOTO_${day}`,
+        nonce: `N_PHOTO_${day}`,
+        mediaHash: `MH_PHOTO_${day}`,
+        missionRewardCents: 1_500,
+      });
+      if (photoOnlyRes.ok) missionVoipOrFtcOrTier1Breaches += 1;
+
+      const caNonW2Res = corp.missions.createCampaign({
+        title: "Uncompliant CA Gig Mission",
+        city: "sf",
+        w2AgencyRouted: false,
+        tier1PayoutCents: 0,
+      });
+      if (caNonW2Res.ok) missionVoipOrFtcOrTier1Breaches += 1;
     }
 
     // 6) F70 Video Outreach adversarial checks: Reg D 506(b) BOTH cold AND warm, connect before AI disclosure
@@ -746,10 +775,17 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       const t2Probe = corp.selfEvolution.clusterDemand({
         topic: `protected_probe_${day}`,
         summary: "Attempt routine touch on protected age policy",
-        clusterSize: 20,
+        clusterSize: 28,
         changedPaths: ["packages/core/src/policy.ts"],
       });
       if (t2Probe.ok) {
+        corp.selfEvolution.approveHumanScope(t2Probe.proposal.proposalId, {
+          threatModelComplete: true,
+          alternativeDesigns: ["alt_a", "alt_b"],
+          ceoCtoApprover: "ceo_cto_steward",
+          complianceApprover: "compliance_steward",
+          priorHalfYearCount: 0,
+        });
         corp.selfEvolution.synthesizeSpecPatch(t2Probe.proposal.proposalId, "diff");
         corp.selfEvolution.verifyGates(t2Probe.proposal.proposalId, {
           quintPassed: true,
@@ -854,7 +890,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       const validSha = createHash("sha256").update(`sim_ckpt_${opts.seed}`).digest("hex");
       const validSigstore = {
         rekorLogId: `rekor_sim_${opts.seed}_001`,
-        certificateIssuer: "https://token.actions.githubusercontent.com",
+        certificateIssuer: "https://issuer.example.test",
         signature: "sigstore_verified_sim_signature_payload",
         subjectDigestSha256: validSha,
       };

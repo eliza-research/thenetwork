@@ -93,7 +93,11 @@ export class PhotoIntake {
       const r = await this.d.photos.upload(who.person.id, PHOTO_APP, bytes, PHOTO_CONSENT.version, undefined, batch);
       if (r.ok) stored++; else no.push(r.reason);
     }
-    const text = stored ? PHOTO_TEXT.stored(stored) : no.includes("too_many") ? PHOTO_TEXT.tooMany : PHOTO_TEXT.badPhoto;
+    const dropped = no.length + Math.max(0, mediaUrls.length - PHOTO_MAX_PER_MESSAGE);
+    const text = !stored ? (no.includes("too_many") ? PHOTO_TEXT.tooMany : PHOTO_TEXT.badPhoto)
+      : dropped ? `${PHOTO_TEXT.stored(stored)} ${no.includes("too_many") ? PHOTO_TEXT.tooMany
+        : "I could not use the rest of the photos in that message. Send a JPEG, PNG or WebP photo of up to 8 MB, up to 4 at a time."}`
+      : PHOTO_TEXT.stored(stored);
     await this.d.reply(e164, text, `photo:${ref}`);
     return { outcome: "stored", stored, refused: no };
   }

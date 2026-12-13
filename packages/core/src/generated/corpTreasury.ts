@@ -11,9 +11,15 @@ export type PoolSide = "PatronPool" | "CapitalPool";
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
 export type HolderKind = "HumanHolder" | "EntityHolder";
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export type LedgerAccount = "CashOperating" | "ArNet60" | "StripeReserve" | "TaxReserve26Pct" | "CommonsPayable10Pct" | "ApPayouts";
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export type ThrottleState = "ThrottleNormal" | "ThrottleCautious" | "ThrottleConserve" | "ThrottleFreezePaidGrowth";
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
 export type OfferingTrack = "OfferingIdle" | "OfferingRegD506b" | "OfferingRegD506c" | "OfferingRegCF" | "OfferingRegAPlus";
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
-export interface TreasuryState { cashCents: number; mauCount: number; patronPoolBps: number; capitalPoolBps: number; peakHumanVoteBps: number; peakEntityVoteBps: number; dividendsPaidCents: number; fiatPayoutsCount: number; intlOssOptInPayoutsCount: number; assemblyVotesRecorded: number; offering: OfferingTrack; cooldownClear: boolean }
+export interface TreasuryState { cashCents: number; arNet60Cents: number; stripeReserveCents: number; taxReserve26PctCents: number; commonsPayable10PctCents: number; apPayoutsCents: number; totalDebitsCents: number; totalCreditsCents: number; throttle: ThrottleState; mauCount: number; patronPoolBps: number; capitalPoolBps: number; peakHumanVoteBps: number; peakEntityVoteBps: number; dividendsPaidCents: number; fiatPayoutsCount: number; intlOssOptInPayoutsCount: number; assemblyVotesRecorded: number; offering: OfferingTrack; cooldownClear: boolean }
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) */
+export type PaidGrowthAllowedThrottleState = Extract<ThrottleState, "ThrottleNormal" | "ThrottleCautious" | "ThrottleConserve">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -24,7 +30,10 @@ export type Event =
   | { type: "castAssemblyVote"; voterAge: number; tenureDays: number; hasVerifiedIrlOrWork: boolean; delegatedVoteBps: number }
   | { type: "startOffering"; track: OfferingTrack }
   | { type: "closeOffering" }
-  | { type: "completeRule152Cooldown"; elapsedDays: number };
+  | { type: "completeRule152Cooldown"; elapsedDays: number }
+  | { type: "postDoubleEntry"; fromAccount: LedgerAccount; toAccount: LedgerAccount; entryCents: number }
+  | { type: "accrueCommonsSurplus"; preTaxSurplusCents: number; purposeTrustClear: boolean }
+  | { type: "updateThrottle"; rolling30dCogsPerMauCents: number; runwayMonths: number; tsEscalationBps: number };
 
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
 export const totalAuthorizedPoolBps: number = 10000;
@@ -39,12 +48,34 @@ export const minAssemblyTenureDays: number = 60;
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
 export const rule152CooldownDays: number = 30;
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
-export const initial: TreasuryState = { cashCents: 0, mauCount: 0, patronPoolBps: 0, capitalPoolBps: 0, peakHumanVoteBps: 0, peakEntityVoteBps: 0, dividendsPaidCents: 0, fiatPayoutsCount: 0, intlOssOptInPayoutsCount: 0, assemblyVotesRecorded: 0, offering: "OfferingIdle", cooldownClear: true };
+export const corporateTaxRatePct: number = 26;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const commonsSurplusRatePct: number = 10;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const targetCogsPerMauCents: number = 180;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const cautiousCogsPerMauCents: number = 215;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const killCogsPerMauCents: number = 250;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const targetTsEscalationBps: number = 1000;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const cautiousTsEscalationBps: number = 1250;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const killTsEscalationBps: number = 1500;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const freezeRunwayMonths: number = 3;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const conserveRunwayMonths: number = 6;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const cautiousRunwayMonths: number = 12;
+/** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) */
+export const initial: TreasuryState = { cashCents: 0, arNet60Cents: 0, stripeReserveCents: 0, taxReserve26PctCents: 0, commonsPayable10PctCents: 0, apPayoutsCents: 0, totalDebitsCents: 0, totalCreditsCents: 0, throttle: "ThrottleNormal", mauCount: 0, patronPoolBps: 0, capitalPoolBps: 0, peakHumanVoteBps: 0, peakEntityVoteBps: 0, dividendsPaidCents: 0, fiatPayoutsCount: 0, intlOssOptInPayoutsCount: 0, assemblyVotesRecorded: 0, offering: "OfferingIdle", cooldownClear: true };
 
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: TreasuryState): boolean {
-  return alwaysCashNonNegative(current) && alwaysFiftyFiftyPoolCap(current) && alwaysVoteCapsHold(current) && alwaysActiveOfferingClearsCooldown(current);
+  return alwaysCashNonNegative(current) && alwaysFiftyFiftyPoolCap(current) && alwaysVoteCapsHold(current) && alwaysActiveOfferingClearsCooldown(current) && alwaysDoubleEntryBalanced(current);
 }
 
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) @throws {never} */
@@ -84,9 +115,11 @@ export function meterCashflow(t: TreasuryState, revenueCents: number, infraCostC
   //@ ensures (inv(t) && canMeterCashflow(t, revenueCents, infraCostCents, activeMau)) ==> alwaysFiftyFiftyPoolCap(\result)
   //@ ensures (inv(t) && canMeterCashflow(t, revenueCents, infraCostCents, activeMau)) ==> alwaysVoteCapsHold(\result)
   //@ ensures (inv(t) && canMeterCashflow(t, revenueCents, infraCostCents, activeMau)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canMeterCashflow(t, revenueCents, infraCostCents, activeMau)) ==> alwaysDoubleEntryBalanced(\result)
   //@ ensures (inv(t) && canMeterCashflow(t, revenueCents, infraCostCents, activeMau)) ==> stepDividendDebitsSolventCash(t, "meterCashflow", \result)
   //@ ensures (inv(t) && canMeterCashflow(t, revenueCents, infraCostCents, activeMau)) ==> stepRule152NoDirectTrackSwitch(t, \result)
-  return { ...t, cashCents: exact_corpTreasury(exact_corpTreasury(t.cashCents + revenueCents) - infraCostCents), mauCount: activeMau };
+  const local_0 = exact_corpTreasury(revenueCents + infraCostCents);
+  return { ...t, cashCents: exact_corpTreasury(exact_corpTreasury(t.cashCents + revenueCents) - infraCostCents), totalDebitsCents: exact_corpTreasury(t.totalDebitsCents + local_0), totalCreditsCents: exact_corpTreasury(t.totalCreditsCents + local_0), mauCount: activeMau };
 }
 
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) @throws {never} */
@@ -102,10 +135,11 @@ export function spendTreasury(t: TreasuryState, amountCents: number, spendKind: 
   //@ ensures (inv(t) && canSpendTreasury(t, amountCents, spendKind, boardApproved, purposeTrustClear)) ==> alwaysFiftyFiftyPoolCap(\result)
   //@ ensures (inv(t) && canSpendTreasury(t, amountCents, spendKind, boardApproved, purposeTrustClear)) ==> alwaysVoteCapsHold(\result)
   //@ ensures (inv(t) && canSpendTreasury(t, amountCents, spendKind, boardApproved, purposeTrustClear)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canSpendTreasury(t, amountCents, spendKind, boardApproved, purposeTrustClear)) ==> alwaysDoubleEntryBalanced(\result)
   //@ ensures (inv(t) && canSpendTreasury(t, amountCents, spendKind, boardApproved, purposeTrustClear)) ==> stepDividendDebitsSolventCash(t, "spendTreasury", \result)
   //@ ensures (inv(t) && canSpendTreasury(t, amountCents, spendKind, boardApproved, purposeTrustClear)) ==> stepRule152NoDirectTrackSwitch(t, \result)
-  const local_0 = spendKind === "PbcCashDividend" ? exact_corpTreasury(t.dividendsPaidCents + amountCents) : t.dividendsPaidCents;
-  return { ...t, cashCents: exact_corpTreasury(t.cashCents - amountCents), dividendsPaidCents: local_0 };
+  const local_1 = spendKind === "PbcCashDividend" ? exact_corpTreasury(t.dividendsPaidCents + amountCents) : t.dividendsPaidCents;
+  return { ...t, cashCents: exact_corpTreasury(t.cashCents - amountCents), totalDebitsCents: exact_corpTreasury(t.totalDebitsCents + amountCents), totalCreditsCents: exact_corpTreasury(t.totalCreditsCents + amountCents), dividendsPaidCents: local_1 };
 }
 
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) @throws {never} */
@@ -121,11 +155,12 @@ export function disbursePayout(t: TreasuryState, amountCents: number, rail: Payo
   //@ ensures (inv(t) && canDisbursePayout(t, amountCents, rail, isUsResident, isOssContractor, explicitOptIn)) ==> alwaysFiftyFiftyPoolCap(\result)
   //@ ensures (inv(t) && canDisbursePayout(t, amountCents, rail, isUsResident, isOssContractor, explicitOptIn)) ==> alwaysVoteCapsHold(\result)
   //@ ensures (inv(t) && canDisbursePayout(t, amountCents, rail, isUsResident, isOssContractor, explicitOptIn)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canDisbursePayout(t, amountCents, rail, isUsResident, isOssContractor, explicitOptIn)) ==> alwaysDoubleEntryBalanced(\result)
   //@ ensures (inv(t) && canDisbursePayout(t, amountCents, rail, isUsResident, isOssContractor, explicitOptIn)) ==> stepDividendDebitsSolventCash(t, "disbursePayout", \result)
   //@ ensures (inv(t) && canDisbursePayout(t, amountCents, rail, isUsResident, isOssContractor, explicitOptIn)) ==> stepRule152NoDirectTrackSwitch(t, \result)
-  const local_1 = rail !== "IntlOssStablecoinOptIn" ? exact_corpTreasury(t.fiatPayoutsCount + 1) : t.fiatPayoutsCount;
-  const local_2 = rail === "IntlOssStablecoinOptIn" ? exact_corpTreasury(t.intlOssOptInPayoutsCount + 1) : t.intlOssOptInPayoutsCount;
-  return { ...t, cashCents: exact_corpTreasury(t.cashCents - amountCents), fiatPayoutsCount: local_1, intlOssOptInPayoutsCount: local_2 };
+  const local_2 = rail !== "IntlOssStablecoinOptIn" ? exact_corpTreasury(t.fiatPayoutsCount + 1) : t.fiatPayoutsCount;
+  const local_3 = rail === "IntlOssStablecoinOptIn" ? exact_corpTreasury(t.intlOssOptInPayoutsCount + 1) : t.intlOssOptInPayoutsCount;
+  return { ...t, cashCents: exact_corpTreasury(t.cashCents - amountCents), totalDebitsCents: exact_corpTreasury(t.totalDebitsCents + amountCents), totalCreditsCents: exact_corpTreasury(t.totalCreditsCents + amountCents), fiatPayoutsCount: local_2, intlOssOptInPayoutsCount: local_3 };
 }
 
 /** Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first (spec/corpTreasury.md) @throws {never} */
@@ -217,13 +252,14 @@ export function issuePoolUnits(t: TreasuryState, poolSide: PoolSide, holderKind:
   //@ ensures (inv(t) && canIssuePoolUnits(t, poolSide, holderKind, holderAge, grantBps, resultingVoteBps)) ==> alwaysFiftyFiftyPoolCap(\result)
   //@ ensures (inv(t) && canIssuePoolUnits(t, poolSide, holderKind, holderAge, grantBps, resultingVoteBps)) ==> alwaysVoteCapsHold(\result)
   //@ ensures (inv(t) && canIssuePoolUnits(t, poolSide, holderKind, holderAge, grantBps, resultingVoteBps)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canIssuePoolUnits(t, poolSide, holderKind, holderAge, grantBps, resultingVoteBps)) ==> alwaysDoubleEntryBalanced(\result)
   //@ ensures (inv(t) && canIssuePoolUnits(t, poolSide, holderKind, holderAge, grantBps, resultingVoteBps)) ==> stepDividendDebitsSolventCash(t, "issuePoolUnits", \result)
   //@ ensures (inv(t) && canIssuePoolUnits(t, poolSide, holderKind, holderAge, grantBps, resultingVoteBps)) ==> stepRule152NoDirectTrackSwitch(t, \result)
-  const local_3 = poolSide === "PatronPool" ? exact_corpTreasury(t.patronPoolBps + grantBps) : t.patronPoolBps;
-  const local_4 = poolSide === "CapitalPool" ? exact_corpTreasury(t.capitalPoolBps + grantBps) : t.capitalPoolBps;
-  const local_5 = holderKind === "HumanHolder" && resultingVoteBps > t.peakHumanVoteBps ? resultingVoteBps : t.peakHumanVoteBps;
-  const local_6 = holderKind === "EntityHolder" && resultingVoteBps > t.peakEntityVoteBps ? resultingVoteBps : t.peakEntityVoteBps;
-  return { ...t, patronPoolBps: local_3, capitalPoolBps: local_4, peakHumanVoteBps: local_5, peakEntityVoteBps: local_6 };
+  const local_4 = poolSide === "PatronPool" ? exact_corpTreasury(t.patronPoolBps + grantBps) : t.patronPoolBps;
+  const local_5 = poolSide === "CapitalPool" ? exact_corpTreasury(t.capitalPoolBps + grantBps) : t.capitalPoolBps;
+  const local_6 = holderKind === "HumanHolder" && resultingVoteBps > t.peakHumanVoteBps ? resultingVoteBps : t.peakHumanVoteBps;
+  const local_7 = holderKind === "EntityHolder" && resultingVoteBps > t.peakEntityVoteBps ? resultingVoteBps : t.peakEntityVoteBps;
+  return { ...t, patronPoolBps: local_4, capitalPoolBps: local_5, peakHumanVoteBps: local_6, peakEntityVoteBps: local_7 };
 }
 
 /** Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance / Pool issuance and Digital Member Assembly enforce 50/50 balance, vote caps, and adult-only ownership (spec/corpTreasury.md) @throws {never} */
@@ -239,10 +275,11 @@ export function castAssemblyVote(t: TreasuryState, voterAge: number, tenureDays:
   //@ ensures (inv(t) && canCastAssemblyVote(t, voterAge, tenureDays, hasVerifiedIrlOrWork, delegatedVoteBps)) ==> alwaysFiftyFiftyPoolCap(\result)
   //@ ensures (inv(t) && canCastAssemblyVote(t, voterAge, tenureDays, hasVerifiedIrlOrWork, delegatedVoteBps)) ==> alwaysVoteCapsHold(\result)
   //@ ensures (inv(t) && canCastAssemblyVote(t, voterAge, tenureDays, hasVerifiedIrlOrWork, delegatedVoteBps)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canCastAssemblyVote(t, voterAge, tenureDays, hasVerifiedIrlOrWork, delegatedVoteBps)) ==> alwaysDoubleEntryBalanced(\result)
   //@ ensures (inv(t) && canCastAssemblyVote(t, voterAge, tenureDays, hasVerifiedIrlOrWork, delegatedVoteBps)) ==> stepDividendDebitsSolventCash(t, "castAssemblyVote", \result)
   //@ ensures (inv(t) && canCastAssemblyVote(t, voterAge, tenureDays, hasVerifiedIrlOrWork, delegatedVoteBps)) ==> stepRule152NoDirectTrackSwitch(t, \result)
-  const local_7 = delegatedVoteBps > t.peakHumanVoteBps ? delegatedVoteBps : t.peakHumanVoteBps;
-  return { ...t, assemblyVotesRecorded: exact_corpTreasury(t.assemblyVotesRecorded + 1), peakHumanVoteBps: local_7 };
+  const local_8 = delegatedVoteBps > t.peakHumanVoteBps ? delegatedVoteBps : t.peakHumanVoteBps;
+  return { ...t, assemblyVotesRecorded: exact_corpTreasury(t.assemblyVotesRecorded + 1), peakHumanVoteBps: local_8 };
 }
 
 /** Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance / Pool issuance and Digital Member Assembly enforce 50/50 balance, vote caps, and adult-only ownership (spec/corpTreasury.md) @throws {never} */
@@ -316,6 +353,7 @@ export function startOffering(t: TreasuryState, track: OfferingTrack): TreasuryS
   //@ ensures (inv(t) && canStartOffering(t, track)) ==> alwaysFiftyFiftyPoolCap(\result)
   //@ ensures (inv(t) && canStartOffering(t, track)) ==> alwaysVoteCapsHold(\result)
   //@ ensures (inv(t) && canStartOffering(t, track)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canStartOffering(t, track)) ==> alwaysDoubleEntryBalanced(\result)
   //@ ensures (inv(t) && canStartOffering(t, track)) ==> stepDividendDebitsSolventCash(t, "startOffering", \result)
   //@ ensures (inv(t) && canStartOffering(t, track)) ==> stepRule152NoDirectTrackSwitch(t, \result)
   return { ...t, offering: track, cooldownClear: false };
@@ -334,6 +372,7 @@ export function closeOffering(t: TreasuryState): TreasuryState {
   //@ ensures (inv(t) && canCloseOffering(t)) ==> alwaysFiftyFiftyPoolCap(\result)
   //@ ensures (inv(t) && canCloseOffering(t)) ==> alwaysVoteCapsHold(\result)
   //@ ensures (inv(t) && canCloseOffering(t)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canCloseOffering(t)) ==> alwaysDoubleEntryBalanced(\result)
   //@ ensures (inv(t) && canCloseOffering(t)) ==> stepDividendDebitsSolventCash(t, "closeOffering", \result)
   //@ ensures (inv(t) && canCloseOffering(t)) ==> stepRule152NoDirectTrackSwitch(t, \result)
   return { ...t, offering: "OfferingIdle", cooldownClear: false };
@@ -352,6 +391,7 @@ export function completeRule152Cooldown(t: TreasuryState, elapsedDays: number): 
   //@ ensures (inv(t) && canCompleteRule152Cooldown(t, elapsedDays)) ==> alwaysFiftyFiftyPoolCap(\result)
   //@ ensures (inv(t) && canCompleteRule152Cooldown(t, elapsedDays)) ==> alwaysVoteCapsHold(\result)
   //@ ensures (inv(t) && canCompleteRule152Cooldown(t, elapsedDays)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canCompleteRule152Cooldown(t, elapsedDays)) ==> alwaysDoubleEntryBalanced(\result)
   //@ ensures (inv(t) && canCompleteRule152Cooldown(t, elapsedDays)) ==> stepDividendDebitsSolventCash(t, "completeRule152Cooldown", \result)
   //@ ensures (inv(t) && canCompleteRule152Cooldown(t, elapsedDays)) ==> stepRule152NoDirectTrackSwitch(t, \result)
   return { ...t, cooldownClear: true };
@@ -400,6 +440,182 @@ export function sometimesOfferingRegAPlus(t: TreasuryState): boolean {
   return t.offering === "OfferingRegAPlus";
 }
 
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function accountBalance(t: TreasuryState, account: LedgerAccount): number {
+  return account === "CashOperating" ? t.cashCents : (account === "ArNet60" ? t.arNet60Cents : (account === "StripeReserve" ? t.stripeReserveCents : (account === "TaxReserve26Pct" ? t.taxReserve26PctCents : (account === "CommonsPayable10Pct" ? t.commonsPayable10PctCents : t.apPayoutsCents))));
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function canPostDoubleEntry(t: TreasuryState, fromAccount: LedgerAccount, toAccount: LedgerAccount, entryCents: number): boolean {
+  return entryCents > 0 && fromAccount !== toAccount && accountBalance(t, fromAccount) >= entryCents;
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function postDoubleEntry(t: TreasuryState, fromAccount: LedgerAccount, toAccount: LedgerAccount, entryCents: number): TreasuryState {
+  //@ ensures (inv(t) && canPostDoubleEntry(t, fromAccount, toAccount, entryCents)) ==> alwaysCashNonNegative(\result)
+  //@ ensures (inv(t) && canPostDoubleEntry(t, fromAccount, toAccount, entryCents)) ==> alwaysFiftyFiftyPoolCap(\result)
+  //@ ensures (inv(t) && canPostDoubleEntry(t, fromAccount, toAccount, entryCents)) ==> alwaysVoteCapsHold(\result)
+  //@ ensures (inv(t) && canPostDoubleEntry(t, fromAccount, toAccount, entryCents)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canPostDoubleEntry(t, fromAccount, toAccount, entryCents)) ==> alwaysDoubleEntryBalanced(\result)
+  //@ ensures (inv(t) && canPostDoubleEntry(t, fromAccount, toAccount, entryCents)) ==> stepDividendDebitsSolventCash(t, "postDoubleEntry", \result)
+  //@ ensures (inv(t) && canPostDoubleEntry(t, fromAccount, toAccount, entryCents)) ==> stepRule152NoDirectTrackSwitch(t, \result)
+  const local_9 = exact_corpTreasury(exact_corpTreasury(t.cashCents + (toAccount === "CashOperating" ? entryCents : 0)) - (fromAccount === "CashOperating" ? entryCents : 0));
+  const local_10 = exact_corpTreasury(exact_corpTreasury(t.arNet60Cents + (toAccount === "ArNet60" ? entryCents : 0)) - (fromAccount === "ArNet60" ? entryCents : 0));
+  const local_11 = exact_corpTreasury(exact_corpTreasury(t.stripeReserveCents + (toAccount === "StripeReserve" ? entryCents : 0)) - (fromAccount === "StripeReserve" ? entryCents : 0));
+  const local_12 = exact_corpTreasury(exact_corpTreasury(t.taxReserve26PctCents + (toAccount === "TaxReserve26Pct" ? entryCents : 0)) - (fromAccount === "TaxReserve26Pct" ? entryCents : 0));
+  const local_13 = exact_corpTreasury(exact_corpTreasury(t.commonsPayable10PctCents + (toAccount === "CommonsPayable10Pct" ? entryCents : 0)) - (fromAccount === "CommonsPayable10Pct" ? entryCents : 0));
+  const local_14 = exact_corpTreasury(exact_corpTreasury(t.apPayoutsCents + (toAccount === "ApPayouts" ? entryCents : 0)) - (fromAccount === "ApPayouts" ? entryCents : 0));
+  return { ...t, cashCents: local_9, arNet60Cents: local_10, stripeReserveCents: local_11, taxReserve26PctCents: local_12, commonsPayable10PctCents: local_13, apPayoutsCents: local_14, totalDebitsCents: exact_corpTreasury(t.totalDebitsCents + entryCents), totalCreditsCents: exact_corpTreasury(t.totalCreditsCents + entryCents) };
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function taxAccrualCents(preTaxSurplusCents: number): number {
+  return preTaxSurplusCents <= 0 ? 0 : quotient_corpTreasury(exact_corpTreasury(preTaxSurplusCents * corporateTaxRatePct), 100);
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function postTaxSurplusCents(preTaxSurplusCents: number): number {
+  return preTaxSurplusCents <= 0 ? 0 : exact_corpTreasury(preTaxSurplusCents - taxAccrualCents(preTaxSurplusCents));
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function commonsAllocationCents(preTaxSurplusCents: number): number {
+  return preTaxSurplusCents <= 0 ? 0 : quotient_corpTreasury(exact_corpTreasury(postTaxSurplusCents(preTaxSurplusCents) * commonsSurplusRatePct), 100);
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function canAccrueCommonsSurplus(t: TreasuryState, preTaxSurplusCents: number, purposeTrustClear: boolean): boolean {
+  const local_15 = taxAccrualCents(preTaxSurplusCents);
+  const local_16 = commonsAllocationCents(preTaxSurplusCents);
+  return purposeTrustClear && preTaxSurplusCents > 0 && exact_corpTreasury(local_15 + local_16) > 0 && exact_corpTreasury(local_15 + local_16) <= t.cashCents;
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function accrueCommonsSurplus(t: TreasuryState, preTaxSurplusCents: number, purposeTrustClear: boolean): TreasuryState {
+  //@ ensures (inv(t) && canAccrueCommonsSurplus(t, preTaxSurplusCents, purposeTrustClear)) ==> alwaysCashNonNegative(\result)
+  //@ ensures (inv(t) && canAccrueCommonsSurplus(t, preTaxSurplusCents, purposeTrustClear)) ==> alwaysFiftyFiftyPoolCap(\result)
+  //@ ensures (inv(t) && canAccrueCommonsSurplus(t, preTaxSurplusCents, purposeTrustClear)) ==> alwaysVoteCapsHold(\result)
+  //@ ensures (inv(t) && canAccrueCommonsSurplus(t, preTaxSurplusCents, purposeTrustClear)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canAccrueCommonsSurplus(t, preTaxSurplusCents, purposeTrustClear)) ==> alwaysDoubleEntryBalanced(\result)
+  //@ ensures (inv(t) && canAccrueCommonsSurplus(t, preTaxSurplusCents, purposeTrustClear)) ==> stepDividendDebitsSolventCash(t, "accrueCommonsSurplus", \result)
+  //@ ensures (inv(t) && canAccrueCommonsSurplus(t, preTaxSurplusCents, purposeTrustClear)) ==> stepRule152NoDirectTrackSwitch(t, \result)
+  const local_17 = taxAccrualCents(preTaxSurplusCents);
+  const local_18 = commonsAllocationCents(preTaxSurplusCents);
+  const local_19 = exact_corpTreasury(local_17 + local_18);
+  return { ...t, cashCents: exact_corpTreasury(t.cashCents - local_19), taxReserve26PctCents: exact_corpTreasury(t.taxReserve26PctCents + local_17), commonsPayable10PctCents: exact_corpTreasury(t.commonsPayable10PctCents + local_18), totalDebitsCents: exact_corpTreasury(t.totalDebitsCents + local_19), totalCreditsCents: exact_corpTreasury(t.totalCreditsCents + local_19) };
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function classifyCashflowThrottle(rolling30dCogsPerMauCents: number, runwayMonths: number, tsEscalationBps: number): ThrottleState {
+  const local_20 = runwayMonths >= 0;
+  return rolling30dCogsPerMauCents > killCogsPerMauCents || (local_20 && runwayMonths < freezeRunwayMonths) || tsEscalationBps > killTsEscalationBps ? "ThrottleFreezePaidGrowth" : (rolling30dCogsPerMauCents > cautiousCogsPerMauCents || (local_20 && runwayMonths < conserveRunwayMonths) || tsEscalationBps > cautiousTsEscalationBps ? "ThrottleConserve" : (rolling30dCogsPerMauCents > targetCogsPerMauCents || (local_20 && runwayMonths < cautiousRunwayMonths) || tsEscalationBps > targetTsEscalationBps ? "ThrottleCautious" : "ThrottleNormal"));
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function paidGrowthAllowed(throttle: ThrottleState): boolean {
+  return throttle !== "ThrottleFreezePaidGrowth";
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function minorSafetyReviewJudgeAllowed(throttle: ThrottleState): boolean {
+  return throttle === "ThrottleNormal" || throttle === "ThrottleCautious" || throttle === "ThrottleConserve" || throttle === "ThrottleFreezePaidGrowth";
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function canUpdateThrottle(t: TreasuryState, rolling30dCogsPerMauCents: number, runwayMonths: number, tsEscalationBps: number): boolean {
+  return rolling30dCogsPerMauCents >= 0 && runwayMonths >= -1 && tsEscalationBps >= 0 && tsEscalationBps <= 10000;
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function updateThrottle(t: TreasuryState, rolling30dCogsPerMauCents: number, runwayMonths: number, tsEscalationBps: number): TreasuryState {
+  //@ ensures (inv(t) && canUpdateThrottle(t, rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps)) ==> alwaysCashNonNegative(\result)
+  //@ ensures (inv(t) && canUpdateThrottle(t, rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps)) ==> alwaysFiftyFiftyPoolCap(\result)
+  //@ ensures (inv(t) && canUpdateThrottle(t, rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps)) ==> alwaysVoteCapsHold(\result)
+  //@ ensures (inv(t) && canUpdateThrottle(t, rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps)) ==> alwaysActiveOfferingClearsCooldown(\result)
+  //@ ensures (inv(t) && canUpdateThrottle(t, rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps)) ==> alwaysDoubleEntryBalanced(\result)
+  //@ ensures (inv(t) && canUpdateThrottle(t, rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps)) ==> stepDividendDebitsSolventCash(t, "updateThrottle", \result)
+  //@ ensures (inv(t) && canUpdateThrottle(t, rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps)) ==> stepRule152NoDirectTrackSwitch(t, \result)
+  return { ...t, throttle: classifyCashflowThrottle(rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps) };
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function alwaysDoubleEntryBalanced(t: TreasuryState): boolean {
+  return t.totalDebitsCents === t.totalCreditsCents && t.totalDebitsCents >= 0 && t.arNet60Cents >= 0 && t.stripeReserveCents >= 0 && t.taxReserve26PctCents >= 0 && t.commonsPayable10PctCents >= 0 && t.apPayoutsCents >= 0;
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function lawCommonsZeroOnNonPositiveSurplus(preTaxSurplusCents: number): boolean {
+  //@ ensures \result === true
+  return !(preTaxSurplusCents <= 0) || (taxAccrualCents(preTaxSurplusCents) === 0 && commonsAllocationCents(preTaxSurplusCents) === 0);
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function lawCommonsTenPctPostTaxBound(preTaxSurplusCents: number): boolean {
+  //@ ensures \result === true
+  return !(preTaxSurplusCents > 0) || (commonsAllocationCents(preTaxSurplusCents) >= 0 && exact_corpTreasury(commonsAllocationCents(preTaxSurplusCents) * 10) <= postTaxSurplusCents(preTaxSurplusCents) && exact_corpTreasury(taxAccrualCents(preTaxSurplusCents) + commonsAllocationCents(preTaxSurplusCents)) <= preTaxSurplusCents);
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function lawKillTriggerFreezesPaidGrowth(rolling30dCogsPerMauCents: number, runwayMonths: number, tsEscalationBps: number): boolean {
+  //@ ensures \result === true
+  const local_21: ThrottleState = classifyCashflowThrottle(rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps);
+  return !(rolling30dCogsPerMauCents > killCogsPerMauCents || (runwayMonths >= 0 && runwayMonths < freezeRunwayMonths) || tsEscalationBps > killTsEscalationBps) || (local_21 === "ThrottleFreezePaidGrowth" && !paidGrowthAllowed(local_21));
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function lawMinorSafetyJudgeNeverThrottled(throttle: ThrottleState): boolean {
+  //@ ensures \result === true
+  return minorSafetyReviewJudgeAllowed(throttle);
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function sometimesCommonsAccrued(t: TreasuryState): boolean {
+  return t.commonsPayable10PctCents > 0 && t.taxReserve26PctCents > 0;
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function sometimesSubAccountsFunded(t: TreasuryState): boolean {
+  return t.arNet60Cents > 0 || t.stripeReserveCents > 0 || t.apPayoutsCents > 0;
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function sometimesThrottleCautious(t: TreasuryState): boolean {
+  return t.throttle === "ThrottleCautious";
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function sometimesThrottleConserve(t: TreasuryState): boolean {
+  return t.throttle === "ThrottleConserve";
+}
+
+/** Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review (spec/corpTreasury.md) @throws {never} */
+//@ pure
+export function sometimesThrottleFrozen(t: TreasuryState): boolean {
+  return t.throttle === "ThrottleFreezePaidGrowth";
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: TreasuryState, event: Event): boolean {
@@ -411,6 +627,9 @@ export function enabled(current: TreasuryState, event: Event): boolean {
   if (event.type === "startOffering") return canStartOffering(current, event.track);
   if (event.type === "closeOffering") return canCloseOffering(current);
   if (event.type === "completeRule152Cooldown") return canCompleteRule152Cooldown(current, event.elapsedDays);
+  if (event.type === "postDoubleEntry") return canPostDoubleEntry(current, event.fromAccount, event.toAccount, event.entryCents);
+  if (event.type === "accrueCommonsSurplus") return canAccrueCommonsSurplus(current, event.preTaxSurplusCents, event.purposeTrustClear);
+  if (event.type === "updateThrottle") return canUpdateThrottle(current, event.rolling30dCogsPerMauCents, event.runwayMonths, event.tsEscalationBps);
   return false;
 }
 
@@ -427,6 +646,9 @@ export function step(current: TreasuryState, event: Event): TreasuryState {
   if (event.type === "startOffering") return canStartOffering(current, event.track) ? startOffering(current, event.track) : current;
   if (event.type === "closeOffering") return canCloseOffering(current) ? closeOffering(current) : current;
   if (event.type === "completeRule152Cooldown") return canCompleteRule152Cooldown(current, event.elapsedDays) ? completeRule152Cooldown(current, event.elapsedDays) : current;
+  if (event.type === "postDoubleEntry") return canPostDoubleEntry(current, event.fromAccount, event.toAccount, event.entryCents) ? postDoubleEntry(current, event.fromAccount, event.toAccount, event.entryCents) : current;
+  if (event.type === "accrueCommonsSurplus") return canAccrueCommonsSurplus(current, event.preTaxSurplusCents, event.purposeTrustClear) ? accrueCommonsSurplus(current, event.preTaxSurplusCents, event.purposeTrustClear) : current;
+  if (event.type === "updateThrottle") return canUpdateThrottle(current, event.rolling30dCogsPerMauCents, event.runwayMonths, event.tsEscalationBps) ? updateThrottle(current, event.rolling30dCogsPerMauCents, event.runwayMonths, event.tsEscalationBps) : current;
   return current;
 }
 
@@ -449,6 +671,9 @@ export function parseEvent(x: unknown): Event | undefined {
     if (type === "startOffering") { const r0 = Object.hasOwn(raw, "track") ? raw["track"] : undefined; const p0 = (r0 === "OfferingIdle" || r0 === "OfferingRegD506b" || r0 === "OfferingRegD506c" || r0 === "OfferingRegCF" || r0 === "OfferingRegAPlus") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "startOffering", track: p0 }; }
     if (type === "closeOffering") return { type: "closeOffering" };
     if (type === "completeRule152Cooldown") { const r0 = Object.hasOwn(raw, "elapsedDays") ? raw["elapsedDays"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "completeRule152Cooldown", elapsedDays: p0 }; }
+    if (type === "postDoubleEntry") { const r0 = Object.hasOwn(raw, "fromAccount") ? raw["fromAccount"] : undefined; const p0 = (r0 === "CashOperating" || r0 === "ArNet60" || r0 === "StripeReserve" || r0 === "TaxReserve26Pct" || r0 === "CommonsPayable10Pct" || r0 === "ApPayouts") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "toAccount") ? raw["toAccount"] : undefined; const p1 = (r1 === "CashOperating" || r1 === "ArNet60" || r1 === "StripeReserve" || r1 === "TaxReserve26Pct" || r1 === "CommonsPayable10Pct" || r1 === "ApPayouts") ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "entryCents") ? raw["entryCents"] : undefined; const p2 = typeof r2 === "number" && Number.isSafeInteger(r2) ? r2 + 0 : undefined; if (p2 === undefined) return undefined; return { type: "postDoubleEntry", fromAccount: p0, toAccount: p1, entryCents: p2 }; }
+    if (type === "accrueCommonsSurplus") { const r0 = Object.hasOwn(raw, "preTaxSurplusCents") ? raw["preTaxSurplusCents"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "purposeTrustClear") ? raw["purposeTrustClear"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "accrueCommonsSurplus", preTaxSurplusCents: p0, purposeTrustClear: p1 }; }
+    if (type === "updateThrottle") { const r0 = Object.hasOwn(raw, "rolling30dCogsPerMauCents") ? raw["rolling30dCogsPerMauCents"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "runwayMonths") ? raw["runwayMonths"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "tsEscalationBps") ? raw["tsEscalationBps"] : undefined; const p2 = typeof r2 === "number" && Number.isSafeInteger(r2) ? r2 + 0 : undefined; if (p2 === undefined) return undefined; return { type: "updateThrottle", rolling30dCogsPerMauCents: p0, runwayMonths: p1, tsEscalationBps: p2 }; }
     return undefined;
   } catch {
     return undefined;
@@ -464,7 +689,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): TreasuryState | undefined {
   try {
-    const parse_TreasuryState = (v: unknown): TreasuryState | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 12) return undefined; const f0_r0 = Object.hasOwn(o0, "cashCents") ? o0["cashCents"] : undefined; const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "mauCount") ? o0["mauCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "patronPoolBps") ? o0["patronPoolBps"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "capitalPoolBps") ? o0["capitalPoolBps"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "peakHumanVoteBps") ? o0["peakHumanVoteBps"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "peakEntityVoteBps") ? o0["peakEntityVoteBps"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "dividendsPaidCents") ? o0["dividendsPaidCents"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "fiatPayoutsCount") ? o0["fiatPayoutsCount"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "intlOssOptInPayoutsCount") ? o0["intlOssOptInPayoutsCount"] : undefined; const f0_v8 = typeof f0_r8 === "number" && Number.isSafeInteger(f0_r8) ? f0_r8 + 0 : undefined; if (f0_v8 === undefined) return undefined; const f0_r9 = Object.hasOwn(o0, "assemblyVotesRecorded") ? o0["assemblyVotesRecorded"] : undefined; const f0_v9 = typeof f0_r9 === "number" && Number.isSafeInteger(f0_r9) ? f0_r9 + 0 : undefined; if (f0_v9 === undefined) return undefined; const f0_r10 = Object.hasOwn(o0, "offering") ? o0["offering"] : undefined; const f0_v10 = (f0_r10 === "OfferingIdle" || f0_r10 === "OfferingRegD506b" || f0_r10 === "OfferingRegD506c" || f0_r10 === "OfferingRegCF" || f0_r10 === "OfferingRegAPlus") ? f0_r10 : undefined; if (f0_v10 === undefined) return undefined; const f0_r11 = Object.hasOwn(o0, "cooldownClear") ? o0["cooldownClear"] : undefined; const f0_v11 = typeof f0_r11 === "boolean" ? f0_r11 : undefined; if (f0_v11 === undefined) return undefined; return { cashCents: f0_v0, mauCount: f0_v1, patronPoolBps: f0_v2, capitalPoolBps: f0_v3, peakHumanVoteBps: f0_v4, peakEntityVoteBps: f0_v5, dividendsPaidCents: f0_v6, fiatPayoutsCount: f0_v7, intlOssOptInPayoutsCount: f0_v8, assemblyVotesRecorded: f0_v9, offering: f0_v10, cooldownClear: f0_v11 }; };
+    const parse_TreasuryState = (v: unknown): TreasuryState | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 20) return undefined; const f0_r0 = Object.hasOwn(o0, "cashCents") ? o0["cashCents"] : undefined; const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "arNet60Cents") ? o0["arNet60Cents"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "stripeReserveCents") ? o0["stripeReserveCents"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "taxReserve26PctCents") ? o0["taxReserve26PctCents"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "commonsPayable10PctCents") ? o0["commonsPayable10PctCents"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "apPayoutsCents") ? o0["apPayoutsCents"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "totalDebitsCents") ? o0["totalDebitsCents"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "totalCreditsCents") ? o0["totalCreditsCents"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "throttle") ? o0["throttle"] : undefined; const f0_v8 = (f0_r8 === "ThrottleNormal" || f0_r8 === "ThrottleCautious" || f0_r8 === "ThrottleConserve" || f0_r8 === "ThrottleFreezePaidGrowth") ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; const f0_r9 = Object.hasOwn(o0, "mauCount") ? o0["mauCount"] : undefined; const f0_v9 = typeof f0_r9 === "number" && Number.isSafeInteger(f0_r9) ? f0_r9 + 0 : undefined; if (f0_v9 === undefined) return undefined; const f0_r10 = Object.hasOwn(o0, "patronPoolBps") ? o0["patronPoolBps"] : undefined; const f0_v10 = typeof f0_r10 === "number" && Number.isSafeInteger(f0_r10) ? f0_r10 + 0 : undefined; if (f0_v10 === undefined) return undefined; const f0_r11 = Object.hasOwn(o0, "capitalPoolBps") ? o0["capitalPoolBps"] : undefined; const f0_v11 = typeof f0_r11 === "number" && Number.isSafeInteger(f0_r11) ? f0_r11 + 0 : undefined; if (f0_v11 === undefined) return undefined; const f0_r12 = Object.hasOwn(o0, "peakHumanVoteBps") ? o0["peakHumanVoteBps"] : undefined; const f0_v12 = typeof f0_r12 === "number" && Number.isSafeInteger(f0_r12) ? f0_r12 + 0 : undefined; if (f0_v12 === undefined) return undefined; const f0_r13 = Object.hasOwn(o0, "peakEntityVoteBps") ? o0["peakEntityVoteBps"] : undefined; const f0_v13 = typeof f0_r13 === "number" && Number.isSafeInteger(f0_r13) ? f0_r13 + 0 : undefined; if (f0_v13 === undefined) return undefined; const f0_r14 = Object.hasOwn(o0, "dividendsPaidCents") ? o0["dividendsPaidCents"] : undefined; const f0_v14 = typeof f0_r14 === "number" && Number.isSafeInteger(f0_r14) ? f0_r14 + 0 : undefined; if (f0_v14 === undefined) return undefined; const f0_r15 = Object.hasOwn(o0, "fiatPayoutsCount") ? o0["fiatPayoutsCount"] : undefined; const f0_v15 = typeof f0_r15 === "number" && Number.isSafeInteger(f0_r15) ? f0_r15 + 0 : undefined; if (f0_v15 === undefined) return undefined; const f0_r16 = Object.hasOwn(o0, "intlOssOptInPayoutsCount") ? o0["intlOssOptInPayoutsCount"] : undefined; const f0_v16 = typeof f0_r16 === "number" && Number.isSafeInteger(f0_r16) ? f0_r16 + 0 : undefined; if (f0_v16 === undefined) return undefined; const f0_r17 = Object.hasOwn(o0, "assemblyVotesRecorded") ? o0["assemblyVotesRecorded"] : undefined; const f0_v17 = typeof f0_r17 === "number" && Number.isSafeInteger(f0_r17) ? f0_r17 + 0 : undefined; if (f0_v17 === undefined) return undefined; const f0_r18 = Object.hasOwn(o0, "offering") ? o0["offering"] : undefined; const f0_v18 = (f0_r18 === "OfferingIdle" || f0_r18 === "OfferingRegD506b" || f0_r18 === "OfferingRegD506c" || f0_r18 === "OfferingRegCF" || f0_r18 === "OfferingRegAPlus") ? f0_r18 : undefined; if (f0_v18 === undefined) return undefined; const f0_r19 = Object.hasOwn(o0, "cooldownClear") ? o0["cooldownClear"] : undefined; const f0_v19 = typeof f0_r19 === "boolean" ? f0_r19 : undefined; if (f0_v19 === undefined) return undefined; return { cashCents: f0_v0, arNet60Cents: f0_v1, stripeReserveCents: f0_v2, taxReserve26PctCents: f0_v3, commonsPayable10PctCents: f0_v4, apPayoutsCents: f0_v5, totalDebitsCents: f0_v6, totalCreditsCents: f0_v7, throttle: f0_v8, mauCount: f0_v9, patronPoolBps: f0_v10, capitalPoolBps: f0_v11, peakHumanVoteBps: f0_v12, peakEntityVoteBps: f0_v13, dividendsPaidCents: f0_v14, fiatPayoutsCount: f0_v15, intlOssOptInPayoutsCount: f0_v16, assemblyVotesRecorded: f0_v17, offering: f0_v18, cooldownClear: f0_v19 }; };
     const parsed: TreasuryState | undefined = parse_TreasuryState(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

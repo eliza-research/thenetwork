@@ -44,10 +44,11 @@ describe.skipIf(!pgAvailable)("five cities end to end (HTTP join routing and MCP
     }
   }, T);
 
-  test("HTTP join routes members into the matching city runtime for all 5 launch cities", async () => {
-    for (const city of LAUNCH_CITIES) {
+  test("HTTP joins route all four apps to five cities with isolated reads and NYC-only matching", async () => {
+    for (const app of APP_IDS) for (const city of LAUNCH_CITIES) {
       const phone = newPhone();
-      const j = await webJoin(st, "friends", phone, {
+      if (app === "ntwrk") expect((await st.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
+      const j = await webJoin(st, app, phone, {
         age: 28,
         firstName: `Ari${city}`,
         homeCity: city,
@@ -61,15 +62,28 @@ describe.skipIf(!pgAvailable)("five cities end to end (HTTP join routing and MCP
         from network.members m
         join platform.phone_identities ph on ph.person_id = m.person_id
         join platform.memberships ms on ms.member_id = m.id and ms.app_id = m.app_id
-        where m.app_id = 'friends' and ph.e164 = ${phone}
+        where m.app_id = ${app} and ph.e164 = ${phone}
       `;
       expect(member?.home_city).toBe(city);
       const profile = typeof member.profile === "string" ? JSON.parse(member.profile) : member.profile;
       expect(profile.homeCity).toBe(city);
 
-      const rt = await st.svc.runtimeOfMember("friends", String(member.id));
-      expect(rt?.id).toBe(`friends:${city}`);
+      const rt = await st.svc.runtimeOfMember(app, String(member.id));
+      expect(rt?.id).toBe(`${app}:${city}`);
       expect(rt?.city).toBe(city);
+      expect(rt?.matchingAllowed).toBe(city === "nyc");
+      const enabled = await st.staff(`/apps/${app}/matching?city=${city}`, { on: true });
+      expect(enabled.status).toBe(city === "nyc" ? 200 : 409);
+      expect(await enabled.json()).toMatchObject(city === "nyc" ? { ok: true } : { ok: false, reason: "matching_not_allowed" });
+    }
+
+    for (const app of APP_IDS) {
+      const visible = await sql.begin(async tx => {
+        await tx`set local role network_service`;
+        await tx`select set_config('app.app_id', ${app}, true)`;
+        return tx`select app_id, home_city from network.members order by home_city`;
+      });
+      expect(visible).toEqual([...LAUNCH_CITIES].sort().map(city => ({ app_id: app, home_city: city })));
     }
   }, T);
 

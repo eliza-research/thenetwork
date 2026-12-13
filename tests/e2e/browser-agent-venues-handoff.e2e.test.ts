@@ -11,6 +11,7 @@ import {
   GooglePlacesNewVenueProvider,
 } from "../../packages/platform/src/venue-provider.ts";
 import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
+import { DEFAULT_CLOUD_STAGING_TOKEN } from "../../packages/mock-services/src/services/cloud-auth.ts";
 import { createTwinFetch } from "../../packages/mock-services/src/twin-fetch.ts";
 import {
   BrowserAgentRunner,
@@ -189,9 +190,10 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
       expect(cb.code).toMatch(/^enso_[0-9a-f]{64}$/);
 
       // Exchange PKCE code + verifier for delegation proof
+      const cloudHeaders = { "content-type": "application/json", authorization: `Bearer ${DEFAULT_CLOUD_STAGING_TOKEN}` };
       const exchangeRes = await fetch(`${mock.url}/cloud/api/auth/sso-bridge/network-exchange`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: cloudHeaders,
         body: JSON.stringify({ code: cb.code, codeVerifier }),
       });
       expect(exchangeRes.status).toBe(200);
@@ -206,7 +208,7 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
       // Single-use code replay must fail with HTTP 401
       const replayRes = await fetch(`${mock.url}/cloud/api/auth/sso-bridge/network-exchange`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: cloudHeaders,
         body: JSON.stringify({ code: cb.code, codeVerifier }),
       });
       expect(replayRes.status).toBe(401);
@@ -214,7 +216,7 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
       // Validate issued delegation proof
       const validateRes = await fetch(`${mock.url}/cloud/api/auth/sso-bridge/network-validate`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: cloudHeaders,
         body: JSON.stringify({ proof: exchanged.proof }),
       });
       expect(validateRes.status).toBe(200);

@@ -1334,6 +1334,15 @@ export async function handleExternalEventAnchorDrop(
           platform: ev.platform,
           externalEventId: ev.external_event_id,
         });
+      } else if (failover === "proceed") {
+        await tx`
+          update platform.external_events
+          set anchor_member_id = null,
+              confirmed_network_anchors = greatest(0, confirmed_network_anchors - 1),
+              confirmed_network_total = ${remainingNetwork},
+              updated_at = ${nowDate}
+          where app_id = ${appId} and id = ${ev.id}
+        `;
       } else {
         await tx`
           update platform.external_events

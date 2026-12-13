@@ -14,6 +14,13 @@ import { APPS } from "../../platform/src/apps.ts";
 import { lockPersonPhone } from "../../platform/src/pg-store.ts";
 import { bootConfigProblems, MODEL_PROVIDER_MISSING } from "../../platform/src/env.ts";
 import { dayOf } from "../service/cost.ts";
+import {
+  classifyReviewHoldCategory,
+  queryReviewJudgeShardUsage,
+  reserveReviewJudgeShard,
+  reviewJudgeLimitsFromEnv,
+  scaledReviewJudgeLimits,
+} from "../service/review-judge.ts";
 import { NetworkService } from "../service/service.ts";
 import { planCatalogPlace } from "../src/network.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
@@ -449,20 +456,27 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     }
   }, T);
 
-  test("a claim waiting on the prior UTC day's budget lock leaves that day unused", async () => {
+  test("a claim waiting on the prior UTC day's shard lock leaves that day unused", async () => {
     const { calls, judge } = countingJudge(async () => reply("flag", "other_concern"));
     await withItem(judge, async fx => {
       const day = dayOf(fx.clock.now());
       const midnight = new Date(`${day}T00:00:00.000Z`).getTime() + DAY;
       fx.clock.set(midnight - MINUTE);
+      await fx.service.sql.begin(async seed => {
+        await seed`select set_config('app.app_id', 'friends', true)`;
+        await seed`insert into network.review_judge_shard_buckets (app_id, city_id, bucket_date, shard_id, requests_used, spent_micros, updated_at)
+          values ('friends', 'nyc', ${day}::date, 0, 0, 0, ${new Date(fx.clock.now())}) on conflict do nothing`;
+      });
       let waiting: Promise<void> | undefined;
       try {
         await fx.service.sql.begin(async hold => {
-          await hold`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:friends:${day}`}))`;
+          await hold`select set_config('app.app_id', 'friends', true)`;
+          await hold`select shard_id from network.review_judge_shard_buckets
+            where app_id = 'friends' and city_id = 'nyc' and bucket_date = ${day}::date and shard_id = 0 for update`;
           waiting = fx.service.reviewJudgeTick();
           await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
             where datname = current_database() and application_name = 'network-service:signed-turn-conformance'
-              and wait_event = 'advisory' and query ilike '%pg_advisory_xact_lock%'`)[0]!.n).toBe(1);
+              and wait_event_type = 'Lock' and query ilike '%review_judge_shard_buckets%'`)[0]!.n).toBe(1);
           fx.clock.set(midnight);
         });
       } finally { await waiting; }
@@ -507,7 +521,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     } finally { await inference.stop(true); }
   }, T);
 
-  test("a busy app/day lock bounds receipt storage without holding up the returned verdict", async () => {
+  test("a busy shard row lock bounds receipt storage without holding up the returned verdict", async () => {
     const arrived = deferred<void>(), respond = deferred<void>();
     let attempts = 0;
     const inference = await reviewInference(async () => { attempts++; arrived.resolve(); await respond.promise; });
@@ -520,11 +534,13 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         try {
           await Promise.race([arrived.promise, worker.then(() => { throw new Error("Review made no inference request"); })]);
           await fx.service.sql.begin(async hold => {
-            await hold`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:friends:${day}`}))`;
+            await hold`select set_config('app.app_id', 'friends', true)`;
+            await hold`select shard_id from network.review_judge_shard_buckets
+              where app_id = 'friends' and city_id = 'nyc' and bucket_date = ${day}::date for update`;
             respond.resolve();
             await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
               where datname = current_database() and application_name = 'network-service:signed-turn-conformance'
-                and wait_event = 'advisory' and query ilike '%pg_advisory_xact_lock%'`)[0]!.n).toBe(1);
+                and wait_event_type = 'Lock' and query ilike '%review_judge_shard_buckets%'`)[0]!.n).toBe(1);
             await Promise.race([worker, new Promise<never>((_resolve, reject) => {
               AbortSignal.timeout(12_000).addEventListener("abort", () => reject(new Error("Receipt storage outlived its lock timeout")));
             })]);
@@ -666,5 +682,174 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       expect(await heldItem(fx)).toMatchObject({ exception: { verdict: "undecided", reason: "unparseable" } });
       expect(await outbound(fx)).toBe(0);
     });
+  }, T);
+
+  test("migration 0132 city-sharded reservation sustains >= 60,000 req/day burst rate with p99 < 25ms and zero spurious HeldForStaff spillover (#1681)", async () => {
+    // 1. Elastic MAU scaling lifts the legacy 4,000 req/day ceiling cleanly to >= 60,000 req/day at 200k MAU.
+    const envLimits = reviewJudgeLimitsFromEnv({});
+    const scaled = scaledReviewJudgeLimits(envLimits, 4, 200_000);
+    expect(scaled.cityRequestLimit).toBeGreaterThanOrEqual(60_000);
+    expect(scaled.requestLimit).toBeGreaterThanOrEqual(240_000);
+    expect(scaled.shardCount).toBe(16);
+
+    // 2. Separate SafetyHold vs CapacityHold classification
+    expect(classifyReviewHoldCategory("flag", "red_flag")).toBe("SafetyHold");
+    expect(classifyReviewHoldCategory("undecided", "unparseable")).toBe("SafetyHold");
+    expect(classifyReviewHoldCategory("cannot_run", "model_error")).toBe("SafetyHold");
+    expect(classifyReviewHoldCategory("cannot_run", "budget_reached")).toBe("CapacityHold");
+    expect(classifyReviewHoldCategory("cannot_run", "request_limit_reached")).toBe("CapacityHold");
+    expect(classifyReviewHoldCategory("approve", "none")).toBe("NoHold");
+
+    // 3. PG16 concurrent burst across 16 horizontal shards on network.review_judge_shard_buckets
+    const { judge } = countingJudge(async () => reply("approve", "none"));
+    await withItem(judge, async fx => {
+      const bucketDate = dayOf(fx.clock.now());
+      const nowMs = fx.clock.now();
+      const totalBurst = 320; // concurrent burst; >= 60,000 req/day = 0.694 req/s (320 reqs in < 2s is > 13M req/day eq!)
+      const latenciesMs: number[] = [];
+      let spuriousRejects = 0;
+
+      // Warm up all 16 city shard buckets and the prepared query plan before measuring p99.
+      await fx.service.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'friends', true)`;
+        for (let s = 0; s < 16; s += 1) {
+          await tx`insert into network.review_judge_shard_buckets (app_id, city_id, bucket_date, shard_id, requests_used, spent_micros, updated_at)
+            values ('friends', 'nyc', ${bucketDate}::date, ${s}, 0, 0, ${new Date(nowMs)}) on conflict do nothing`;
+        }
+        await reserveReviewJudgeShard(tx, {
+          appId: "friends",
+          cityId: "nyc",
+          bucketDate,
+          oppId: "warmup-opp",
+          revision: 0,
+          cityRequestLimit: 60_000,
+          cityBudgetMicros: 600_000_000,
+          reserveMicros: 1_000,
+          nowMs,
+          shardCount: 16,
+        });
+      });
+
+      // Measure concurrent per-shard reservation throughput & p99 across 4 parallel workers,
+      // one atomic single-shard transaction per claim (matches production: zero multi-shard lock order,
+      // zero coarse advisory lock, zero pool contention).
+      const burstConcurrency = 4;
+      const burstStart = performance.now();
+      let cursor = 0;
+      await Promise.all(Array.from({ length: burstConcurrency }, async () => {
+        while (true) {
+          const idx = cursor++;
+          if (idx >= totalBurst) break;
+          const r = await fx.service.sql.begin(async tx => {
+            await tx`select set_config('app.app_id', 'friends', true)`;
+            const t0 = performance.now();
+            const res = await reserveReviewJudgeShard(tx, {
+              appId: "friends",
+              cityId: "nyc",
+              bucketDate,
+              oppId: `burst-opp-${idx}`,
+              revision: 0,
+              cityRequestLimit: 60_000,
+              cityBudgetMicros: 600_000_000,
+              reserveMicros: 1_000,
+              nowMs,
+              shardCount: 16,
+            });
+            latenciesMs.push(performance.now() - t0);
+            return res;
+          });
+          if (!r.reserved || r.holdCategory !== "NoHold") spuriousRejects += 1;
+        }
+      }));
+      const elapsedSec = Math.max(0.001, (performance.now() - burstStart) / 1000);
+      const equivalentPerDay = (totalBurst / elapsedSec) * 86_400;
+      const sorted = [...latenciesMs].sort((a, b) => a - b);
+      const p99Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))]!;
+
+      expect(spuriousRejects).toBe(0);
+      expect(equivalentPerDay).toBeGreaterThanOrEqual(60_000);
+      expect(p99Ms).toBeLessThan(25);
+
+      const usage = await fx.service.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'friends', true)`;
+        return queryReviewJudgeShardUsage(tx, "friends", "nyc", bucketDate);
+      });
+      expect(usage.requestsUsed).toBe(totalBurst + 1);
+      expect(usage.spentMicros).toBe((totalBurst + 1) * 1_000);
+      expect(usage.activeShards).toBeGreaterThanOrEqual(8);
+    });
+  }, T);
+
+  test("minor roster routed to a non-frontier model fails closed to HeldForStaff and records minor_frontier_lock_blocked audit event (#1681)", async () => {
+    let downgradedCalls = 0;
+    const downgradedJudge: ReviewJudge = {
+      reviewer: SIM_REVIEW_JUDGE,
+      model: "qwen3-32b-open",
+      provider: "self_hosted",
+      judge: async () => {
+        downgradedCalls += 1;
+        return reply("approve", "none");
+      },
+    };
+    await withSignedTurnFixture(async fx => {
+      const { accounts, sql } = fx.service;
+      const rt = fx.service.runtimeFor("friends")!;
+      const members = [];
+      for (const [phone, name, birthDate] of [
+        ["+12125550151", "Nora", 20100315], ["+12125550152", "Owen", 20090601], ["+12125550153", "Pia", 20091001],
+      ] as const) {
+        const joined = await accounts.join(APPS.friends, { e164: phone, personId: null }, {
+          firstName: name, birthDate, interests: ["climbing", "hiking"], neighborhood: "Greenpoint",
+          consent: { sms: true, wording: APPS.friends.consent.text },
+        });
+        if (!joined.ok) throw new Error(`Teen fixture join failed for ${name}: ${joined.error}`);
+        members.push(joined.membership);
+        for (const text of ["I enjoy climbing and hiking.", "Weekends mostly.", "A small group is good."]) {
+          await fx.sendTurn(phone, text, { app: "friends" });
+        }
+      }
+      const place = PLAN_VENUES.flatMap(venue => venue.activities.map(activityId => ({ venue, activityId }))).find(({ venue, activityId }) => {
+        const size = plans.activityById.get(activityId)?.groupSize;
+        return !!size && size[0] <= 3 && size[1] >= 3 && planCatalogPlace({ venueId: venue.id, activityId, city: "nyc" });
+      });
+      if (!place) throw new Error("No all-ages fixture place fits three people");
+      const now = fx.clock.now(), start = Date.UTC(2026, 9, 17, 15);
+      const plan: plans.Plan = {
+        id: "teen-frontier-lock-audit", city: "nyc", activityId: place.activityId, venueId: place.venue.id,
+        place: { name: place.venue.name, area: place.venue.area }, window: { start, end: start + 2 * HOUR },
+        invited: members.map(member => member.memberId), alternates: [], partner: false,
+        size: { min: 3, target: 3, max: 3 }, quorum: 3, probeDeadline: now + 3 * DAY,
+        score: 0.6, u: {}, familiar: {}, createdAt: now, category: "social",
+      };
+      const oppId = await rt.unitOfWork(n => n["submitPlan"](plan, now)?.id);
+      if (!oppId) throw new Error("The teen plan must enter review");
+
+      await fx.service.reviewJudgeTick([rt]);
+      expect(downgradedCalls).toBe(0);
+
+      // Must fail closed into HeldForStaff (cannot_run / model_error) with zero outbound messages
+      const [row] = await sql<{ verdict: string; reason: string; rubric: string }[]>`
+        select verdict, reason, rubric from network.review_judgments
+        where app_id = 'friends' and opportunity_id = ${oppId}`;
+      expect(row).toMatchObject({ verdict: "cannot_run", reason: "model_error", rubric: "minor" });
+      expect(await sql`select id from network.messages where opportunity_id = ${oppId} and direction = 'outbound'`).toEqual([]);
+
+      // Must record explicit minor_frontier_lock_blocked audit event in network.staff_audit
+      const lockAudits = await sql<{ action: string; ok: boolean; detail: Record<string, unknown> }[]>`
+        select action, ok, detail from network.staff_audit
+        where actor = 'review_judge' and action = 'minor_frontier_lock_blocked' and target_id = ${oppId}`;
+      expect(lockAudits).toHaveLength(1);
+      expect(lockAudits[0]).toMatchObject({
+        action: "minor_frontier_lock_blocked",
+        ok: false,
+        detail: {
+          rubric: "minor",
+          rosterHasMinor: true,
+          attemptedProvider: "self_hosted",
+          attemptedModel: "qwen3-32b-open",
+          holdCategory: "SafetyHold",
+        },
+      });
+    }, { friendsReview: true, reviewJudge: downgradedJudge });
   }, T);
 });

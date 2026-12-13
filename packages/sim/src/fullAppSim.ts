@@ -47,6 +47,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { serveSite } from "../../../scripts/sites-dev.ts";
 import { buildSite, SITES, type Site } from "../../../sites/sites.ts";
 import { TwinFleet, type TwinServiceName } from "../../../test/twins/index.ts";
+import { trackFullAppTraffic } from "./fullAppWorldSim.ts";
 
 export { pgAvailable };
 
@@ -309,6 +310,7 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
     clock,
   });
 
+  const trafficTracker = trackFullAppTraffic(mockServices.traffic);
   const origFetch = globalThis.fetch;
   let externalEgressAttempts = 0;
   const blockedEgressUrls: string[] = [];
@@ -967,19 +969,15 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
         twinCounts["llm-openai"] = fleet.traffic("llm-openai").length;
         twinCounts["venues-google"] = fleet.traffic("venues-google").length;
         twinCounts["venues-yelp"] = fleet.traffic("venues-yelp").length;
-        const mockEntries = mockServices.traffic.query({ limit: 10_000 });
-        const mockByService: Record<string, number> = {};
-        for (const entry of mockEntries) {
-          mockByService[entry.service] = (mockByService[entry.service] ?? 0) + 1;
-        }
+        const traffic = trafficTracker.snapshot(externalEgressAttempts);
         return {
           twinFleet: {
             ...twinCounts,
             total: fleet.traffic().length,
           },
           mockServices: {
-            total: mockServices.traffic.stats().totalRecorded,
-            byService: mockByService,
+            total: traffic.totalRequests,
+            byService: traffic.byService,
           },
           externalEgressAttempts,
           blockedEgressUrls: [...blockedEgressUrls],
@@ -987,6 +985,7 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       },
 
       async close() {
+        trafficTracker.stop();
         globalThis.fetch = origFetch;
         for (const src of observatories.values()) {
           await src.dispose().catch(() => {});
@@ -1017,6 +1016,7 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
 
     return stack;
   } catch (err) {
+    trafficTracker.stop();
     globalThis.fetch = origFetch;
     for (const src of observatories.values()) {
       await src.dispose().catch(() => {});

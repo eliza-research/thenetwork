@@ -51,6 +51,31 @@ test("a reviewed offer keeps exclusions and the member's time-of-day limit", asy
   expect(w.meetings).toMatchObject([{ proposalId: id, participants: ids, at: starts[0] }]);
 });
 
+test.each([
+  "Yes, any but Saturday works.",
+  "Any of those but Saturday.",
+  "All of them but Saturday work for me.",
+  "Any one but Saturday is fine.",
+  "Any of these but Saturday.",
+])("a reviewed offer leaves out the day excluded in %s", async reply => {
+  const ids = ["a", "b"];
+  const starts = [Date.UTC(2026, 9, 8, 23), Date.UTC(2026, 9, 10, 15), Date.UTC(2026, 9, 11, 18)];
+  const w = new Mini([newcomer("a", "Ana Diaz"), newcomer("b", "Ben Ito")], {
+    plans: false, growth: false, inlineJudge: holdEveryItem.inline,
+    hooks: { timeOptions: () => starts.map(start => ({ start, end: start + HOUR })) },
+  });
+  await w.onboard(...ids);
+  const id = w.propose(ids, { category: "social", objective: "play board games together" });
+  expect(await w.runUntil(() => w.net.reviewQueue().some(item => item.oppId === id))).toBe(true);
+  expect(w.net.decide(id, "approve", { reviewer: "staff" })).toEqual({ ok: true });
+  expect(await w.runUntil(() => w.probed("a"))).toBe(true);
+  await w.say("a", reply);
+  expect(w.log("probe_answer").filter(item => item.detail.memberId === "a").map(item => item.detail.picked)).toEqual([["a", "c"]]);
+  expect(await w.runUntil(() => w.probed("b"))).toBe(true);
+  await w.say("b", "Thursday 7pm works.");
+  expect(w.meetings).toMatchObject([{ proposalId: id, participants: ids, at: starts[0] }]);
+});
+
 test("a past date reference neither books nor replaces the active time choice", async () => {
   const ids = ["rae", "sam"];
   const thursday = Date.UTC(2026, 9, 8, 22);

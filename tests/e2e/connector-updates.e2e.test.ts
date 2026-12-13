@@ -138,6 +138,23 @@ describe.skipIf(!pgAvailable)("connector updates and grant cleanup", () => {
     expect((await rpc(st, "peon", "/mcp", "tools/call", { name: "get_updates", arguments: {} }, c.token!.access_token)).res.status).toBe(401);
   }, T);
 
+  test("only three assistant changes to a standing request commit in one day", async () => {
+    const phone = newPhone();
+    const { b, res } = await webJoin(st, "friends", phone, { age: 30 });
+    expect(res.status).toBe(200);
+    const c = await connectMcp(st, "friends", phone, { browser: b, scope: "membership:read profile:write profile:read" });
+    const token = c.token!.access_token as string;
+    const tool = async (name: string, args: Record<string, unknown> = {}) =>
+      toolData(await rpc(st, "friends", "/mcp", "tools/call", { name, arguments: args }, token));
+    expect(await tool("submit_profile", { about: "Find me a climbing partner." })).toMatchObject({ submitted: true });
+    const ref = (await tool("list_looking_for")).looking_for[0].ref as string;
+    for (const name of ["pause_looking_for", "resume_looking_for", "pause_looking_for"]) {
+      expect(await tool(name, { ref })).toMatchObject({ changed: true, reason: null });
+    }
+    expect(await tool("resume_looking_for", { ref })).toMatchObject({ changed: false, reason: "daily_limit" });
+    expect((await tool("list_looking_for")).looking_for).toMatchObject([{ ref, status: "paused" }]);
+  }, T);
+
   test("spec/connectorTools.md, \"The agent can list the person's standing things and pause or resume one, but never close one\": a pause texts one confirmation with UNDO, and a closed thing cannot be resumed", async () => {
     const phone = newPhone();
     const { b, res } = await webJoin(st, "friends", phone, { age: 30 });

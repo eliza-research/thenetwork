@@ -1,3 +1,4 @@
+import { buildCityOpenDataRows } from "../../../packages/mock-services/src/services/discovery.ts";
 import { DAY, HOUR, SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import { publicEventScanMaxBytes } from "../../../packages/core/src/generated/publicEventCatalog.ts";
 import {
@@ -154,36 +155,7 @@ function makeOpenDataDatasetRows(clock: Clock): Record<string, Array<Record<stri
         facility_id: "atx-fac-102",
       },
     ],
-    "/resource/43nn-pn8j.json": [
-      {
-        camis: "50123456",
-        dba: "MACDOUGAL ROASTERS CAFE",
-        boro: "Manhattan",
-        building: "112",
-        street: "MACDOUGAL ST",
-        zipcode: "10012",
-        cuisine_description: "Coffee/Tea",
-        inspection_date: isoDate,
-        grade: "A",
-        score: "7",
-        latitude: "40.7298",
-        longitude: "-74.0005",
-      },
-      {
-        camis: "50123457",
-        dba: "PARK SLOPE BOOKSHOP TEA",
-        boro: "Brooklyn",
-        building: "245",
-        street: "7TH AVE",
-        zipcode: "11215",
-        cuisine_description: "Cafe/Coffee/Tea",
-        inspection_date: isoDate,
-        grade: "A",
-        score: "9",
-        latitude: "40.6701",
-        longitude: "-73.9803",
-      },
-    ],
+    "/resource/43nn-pn8j.json": buildCityOpenDataRows("nyc", 2, clock.now()),
     "/resource/9s3h-dpkz.json": [
       {
         licensepermitid: "0340-26-10001",

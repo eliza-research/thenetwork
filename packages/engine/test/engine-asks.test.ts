@@ -121,4 +121,35 @@ describe("engineAsks run lifecycle, Slop question tracks, and queued question va
     // Minor receives zero asks
     expect(reasonsFor("minor")).toEqual([]);
   });
+
+  test("Slop reserves each question and defers extra optional questions for a date", async () => {
+    const pack = makeSlopPack({ congestion: { backupMaxDegree: 1 } });
+    const input = emptyInput();
+    for (const id of ["rae", "sam", "max"]) {
+      const rae = id === "rae";
+      input.members.push(baseMember(id, { homeCity: "nyc", state: "normal", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
+      input.facets.push(facet(id, 0, "preference", "Dating preferences", [
+        `romance:is:${rae ? "woman" : "man"}`, `romance:seeks:${rae ? "man" : "woman"}`,
+        "romance:age:18-65", "slop:zip:11222", "slop:max_miles:25", "slop:goal:long_term", "slop:activity:coffee",
+        ...(rae ? [] : ["slop:dealbreaker:smoker"]),
+      ], "agent_private"));
+      input.facets.push(facet(id, 1, "interest", "Climbing", ["climbing"]), facet(id, 2, "interest", "Jazz", ["jazz"]));
+    }
+    const recent = [
+      { memberId: "rae", at: input.now - 16 * DAY, reason: "slop_basics" },
+      { memberId: "rae", at: input.now - 8 * DAY, reason: "slop_type" },
+    ];
+    for (const [limit, sent, asked, proposals] of [
+      [2, 0, ["slop_basics"], 1],
+      [2, 1, ["slop_type"], 1],
+      [2, 2, [], 2],
+      [1, 0, ["slop_basics"], 0],
+      [3, 0, ["slop_basics", "slop_type"], 1],
+    ] as const) {
+      const budgets = { ...SLOP_ENGINE_DEFAULTS.budgets, normal: { limit, periodDays: 7 } };
+      const result = await runEngine({ ...input, recentAsks: recent.slice(0, sent) }, { ...SLOP_ENGINE_DEFAULTS, budgets, seed: 1 }, { pack });
+      expect(result.asks.filter(a => a.memberId === "rae").map(a => a.reason)).toEqual(asked);
+      expect(result.proposals.filter(p => p.participants.includes("rae"))).toHaveLength(proposals);
+    }
+  });
 });

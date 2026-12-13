@@ -56,12 +56,24 @@ export function preparedEngine(prepared: { request: EngineRequest; result: Engin
     const changed = [...new Set([...before.owners.keys(), ...now.owners.keys()])].filter(key => before.owners.get(key) !== now.owners.get(key));
     const commits = (named: string[]) => preparedItemCommits(usable, named, changed);
     const { result } = prepared;
+    const changedMembers = new Set(changed);
+    const exposureDebt = { ...result.runLog.exposureDebt };
+    for (const id of changedMembers) {
+      const currentDebt = current.input.exposureDebt?.[id as keyof typeof current.input.exposureDebt];
+      if (currentDebt === undefined) delete exposureDebt[id as keyof typeof exposureDebt];
+      else exposureDebt[id as keyof typeof exposureDebt] = currentDebt;
+    }
     return {
       ...result,
       proposals: result.proposals.filter(p => commits([...p.participants, ...p.alternates,
         ...(p.anchor?.type === "event" ? [eventOwner(p.anchor.id)] : [])])),
       asks: result.asks.filter(a => commits([a.memberId])),
       ...(result.memberStanding ? { memberStanding: result.memberStanding.filter(row => commits([row.memberId])) } : {}),
+      runLog: {
+        ...result.runLog,
+        emptyStates: result.runLog.emptyStates.filter(s => commits([s.memberId])),
+        exposureDebt,
+      },
     };
   };
 }

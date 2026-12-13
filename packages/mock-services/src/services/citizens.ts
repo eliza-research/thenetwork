@@ -61,22 +61,25 @@ export type CitizenLinkedInConnection =
   | "withdrawn"
   | "blocked";
 
-export type CitizenTriggerAction =
-  | "accept_linkedin"
-  | "decline_linkedin"
-  | "ignore_linkedin"
-  | "reply_positive"
-  | "reply_objection"
-  | "reply_stop"
-  | "reply_ooo"
-  | "reply_minor"
-  | "bounce_hard"
-  | "bounce_soft"
-  | "report_spam"
-  | "click_dub"
-  | "dtmf_confirm"
-  | "sms_opt_in"
-  | "convert";
+const CITIZEN_TRIGGER_ACTIONS = [
+  "accept_linkedin",
+  "decline_linkedin",
+  "ignore_linkedin",
+  "reply_positive",
+  "reply_objection",
+  "reply_stop",
+  "reply_ooo",
+  "reply_minor",
+  "bounce_hard",
+  "bounce_soft",
+  "report_spam",
+  "click_dub",
+  "dtmf_confirm",
+  "sms_opt_in",
+  "convert",
+] as const;
+
+export type CitizenTriggerAction = (typeof CITIZEN_TRIGGER_ACTIONS)[number];
 
 export interface CitizenScheduledAction {
   id: string;
@@ -2134,9 +2137,13 @@ export async function handleCitizensControlRequest(
   if (triggerMatch && req.method === "POST") {
     const cid = decodeURIComponent(triggerMatch[1]!);
     const body = await readBody();
-    const action = strField(body, "action") as CitizenTriggerAction;
-    if (!action) {
+    const requested = strField(body, "action");
+    if (!requested) {
       return jsonResponse({ ok: false, error: "action is required" }, 400);
+    }
+    const action = CITIZEN_TRIGGER_ACTIONS.find(value => value === requested);
+    if (!action) {
+      return jsonResponse({ ok: false, error: "invalid_action" }, 400);
     }
     const res = await triggerCitizenEvent(ctx, cid, {
       action,

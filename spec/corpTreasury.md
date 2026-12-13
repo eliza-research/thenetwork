@@ -17,6 +17,18 @@ type TreasurySpendKind = OperatingSpend | PatronageRebate | PbcCashDividend | Co
 type PayoutRail = StripeConnect | ACH | Tremendous | IntlOssStablecoinOptIn
 type PoolSide = PatronPool | CapitalPool
 type HolderKind = HumanHolder | EntityHolder
+type LedgerAccount =
+  | CashOperating
+  | ArNet60
+  | StripeReserve
+  | TaxReserve26Pct
+  | CommonsPayable10Pct
+  | ApPayouts
+type ThrottleState =
+  | ThrottleNormal
+  | ThrottleCautious
+  | ThrottleConserve
+  | ThrottleFreezePaidGrowth
 type OfferingTrack =
   | OfferingIdle
   | OfferingRegD506b
@@ -26,6 +38,14 @@ type OfferingTrack =
 
 type TreasuryState = {
   cashCents: int,
+  arNet60Cents: int,
+  stripeReserveCents: int,
+  taxReserve26PctCents: int,
+  commonsPayable10PctCents: int,
+  apPayoutsCents: int,
+  totalDebitsCents: int,
+  totalCreditsCents: int,
+  throttle: ThrottleState,
   mauCount: int,
   patronPoolBps: int,
   capitalPoolBps: int,
@@ -45,9 +65,28 @@ pure val maxHumanVoteBps: int = 50
 pure val maxEntityVoteBps: int = 500
 pure val minAssemblyTenureDays: int = 60
 pure val rule152CooldownDays: int = 30
+pure val corporateTaxRatePct: int = 26
+pure val commonsSurplusRatePct: int = 10
+pure val targetCogsPerMauCents: int = 180
+pure val cautiousCogsPerMauCents: int = 215
+pure val killCogsPerMauCents: int = 250
+pure val targetTsEscalationBps: int = 1000
+pure val cautiousTsEscalationBps: int = 1250
+pure val killTsEscalationBps: int = 1500
+pure val freezeRunwayMonths: int = 3
+pure val conserveRunwayMonths: int = 6
+pure val cautiousRunwayMonths: int = 12
 
 pure val initial: TreasuryState = {
   cashCents: 0,
+  arNet60Cents: 0,
+  stripeReserveCents: 0,
+  taxReserve26PctCents: 0,
+  commonsPayable10PctCents: 0,
+  apPayoutsCents: 0,
+  totalDebitsCents: 0,
+  totalCreditsCents: 0,
+  throttle: ThrottleNormal,
   mauCount: 0,
   patronPoolBps: 0,
   capitalPoolBps: 0,
@@ -97,7 +136,14 @@ pure def canMeterCashflow(t: TreasuryState, revenueCents: int, infraCostCents: i
     and t.cashCents + revenueCents >= infraCostCents
 
 pure def meterCashflow(t: TreasuryState, revenueCents: int, infraCostCents: int, activeMau: int): TreasuryState =
-  { ...t, cashCents: t.cashCents + revenueCents - infraCostCents, mauCount: activeMau }
+  val entryVolume = revenueCents + infraCostCents
+  {
+    ...t,
+    cashCents: t.cashCents + revenueCents - infraCostCents,
+    totalDebitsCents: t.totalDebitsCents + entryVolume,
+    totalCreditsCents: t.totalCreditsCents + entryVolume,
+    mauCount: activeMau
+  }
 
 pure def canSpendTreasury(
   t: TreasuryState,
@@ -118,7 +164,13 @@ pure def spendTreasury(
   purposeTrustClear: bool
 ): TreasuryState =
   val nextDividends = if (spendKind == PbcCashDividend) t.dividendsPaidCents + amountCents else t.dividendsPaidCents
-  { ...t, cashCents: t.cashCents - amountCents, dividendsPaidCents: nextDividends }
+  {
+    ...t,
+    cashCents: t.cashCents - amountCents,
+    totalDebitsCents: t.totalDebitsCents + amountCents,
+    totalCreditsCents: t.totalCreditsCents + amountCents,
+    dividendsPaidCents: nextDividends
+  }
 
 pure def canDisbursePayout(
   t: TreasuryState,
@@ -145,6 +197,8 @@ pure def disbursePayout(
   {
     ...t,
     cashCents: t.cashCents - amountCents,
+    totalDebitsCents: t.totalDebitsCents + amountCents,
+    totalCreditsCents: t.totalCreditsCents + amountCents,
     fiatPayoutsCount: nextFiat,
     intlOssOptInPayoutsCount: nextOptIn
   }
@@ -413,4 +467,209 @@ pure val firstTrackValues = Set(OfferingIdle, OfferingRegD506b, OfferingRegD506c
 pure val secondTrackValues = Set(OfferingIdle, OfferingRegD506b, OfferingRegD506c, OfferingRegCF, OfferingRegAPlus)
 pure val publicTrackValues = Set(OfferingRegD506c, OfferingRegCF, OfferingRegAPlus)
 pure val elapsedDaysValues = Set(0, 15, 29, 30, 45)
+```
+
+## Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle
+
+> As a treasury operator, I want double-entry balance reconciliation across the six named treasury accounts, a 10% Commons accrual taken only from positive post-tax operating surplus, and a deterministic 4-state cashflow throttle that freezes paid acquisition spend on a falsification trigger breach while keeping minor safety review judging unrestricted.
+
+### Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review
+
+Every transfer across `CashOperating`, `ArNet60`, `StripeReserve`, `TaxReserve26Pct`, `CommonsPayable10Pct`, and `ApPayouts` requires a positive amount within the source account balance and posts equal debits and credits so total debits always equal total credits and every account balance stays non-negative. The Commons allocation accrues 26% corporate tax reserve and 10% of the remaining positive post-tax operating surplus only when pre-tax operating surplus is positive and all Purpose Trust clauses hold. The cashflow throttle maps rolling 30-day per-MAU COGS, cash runway months, and human Trust and Safety escalation rate to `ThrottleNormal`, `ThrottleCautious`, `ThrottleConserve`, or `ThrottleFreezePaidGrowth`. `ThrottleFreezePaidGrowth` blocks paid acquisition growth spend, and minor safety review judging remains permitted in every throttle state.
+
+```quint
+pure def accountBalance(t: TreasuryState, account: LedgerAccount): int =
+  if (account == CashOperating) t.cashCents
+  else if (account == ArNet60) t.arNet60Cents
+  else if (account == StripeReserve) t.stripeReserveCents
+  else if (account == TaxReserve26Pct) t.taxReserve26PctCents
+  else if (account == CommonsPayable10Pct) t.commonsPayable10PctCents
+  else t.apPayoutsCents
+
+pure def canPostDoubleEntry(
+  t: TreasuryState,
+  fromAccount: LedgerAccount,
+  toAccount: LedgerAccount,
+  entryCents: int
+): bool =
+  entryCents > 0
+    and fromAccount != toAccount
+    and accountBalance(t, fromAccount) >= entryCents
+
+pure def postDoubleEntry(
+  t: TreasuryState,
+  fromAccount: LedgerAccount,
+  toAccount: LedgerAccount,
+  entryCents: int
+): TreasuryState =
+  val nextCash = t.cashCents + (if (toAccount == CashOperating) entryCents else 0) - (if (fromAccount == CashOperating) entryCents else 0)
+  val nextAr = t.arNet60Cents + (if (toAccount == ArNet60) entryCents else 0) - (if (fromAccount == ArNet60) entryCents else 0)
+  val nextStripe = t.stripeReserveCents + (if (toAccount == StripeReserve) entryCents else 0) - (if (fromAccount == StripeReserve) entryCents else 0)
+  val nextTax = t.taxReserve26PctCents + (if (toAccount == TaxReserve26Pct) entryCents else 0) - (if (fromAccount == TaxReserve26Pct) entryCents else 0)
+  val nextCommons = t.commonsPayable10PctCents + (if (toAccount == CommonsPayable10Pct) entryCents else 0) - (if (fromAccount == CommonsPayable10Pct) entryCents else 0)
+  val nextAp = t.apPayoutsCents + (if (toAccount == ApPayouts) entryCents else 0) - (if (fromAccount == ApPayouts) entryCents else 0)
+  {
+    ...t,
+    cashCents: nextCash,
+    arNet60Cents: nextAr,
+    stripeReserveCents: nextStripe,
+    taxReserve26PctCents: nextTax,
+    commonsPayable10PctCents: nextCommons,
+    apPayoutsCents: nextAp,
+    totalDebitsCents: t.totalDebitsCents + entryCents,
+    totalCreditsCents: t.totalCreditsCents + entryCents
+  }
+
+pure def taxAccrualCents(preTaxSurplusCents: int): int =
+  if (preTaxSurplusCents <= 0) 0 else (preTaxSurplusCents * corporateTaxRatePct) / 100
+
+pure def postTaxSurplusCents(preTaxSurplusCents: int): int =
+  if (preTaxSurplusCents <= 0) 0 else preTaxSurplusCents - taxAccrualCents(preTaxSurplusCents)
+
+pure def commonsAllocationCents(preTaxSurplusCents: int): int =
+  if (preTaxSurplusCents <= 0) 0 else (postTaxSurplusCents(preTaxSurplusCents) * commonsSurplusRatePct) / 100
+
+pure def canAccrueCommonsSurplus(
+  t: TreasuryState,
+  preTaxSurplusCents: int,
+  purposeTrustClear: bool
+): bool =
+  val taxCents = taxAccrualCents(preTaxSurplusCents)
+  val commonsCents = commonsAllocationCents(preTaxSurplusCents)
+  purposeTrustClear
+    and preTaxSurplusCents > 0
+    and taxCents + commonsCents > 0
+    and taxCents + commonsCents <= t.cashCents
+
+pure def accrueCommonsSurplus(
+  t: TreasuryState,
+  preTaxSurplusCents: int,
+  purposeTrustClear: bool
+): TreasuryState =
+  val taxCents = taxAccrualCents(preTaxSurplusCents)
+  val commonsCents = commonsAllocationCents(preTaxSurplusCents)
+  val reserveTotal = taxCents + commonsCents
+  {
+    ...t,
+    cashCents: t.cashCents - reserveTotal,
+    taxReserve26PctCents: t.taxReserve26PctCents + taxCents,
+    commonsPayable10PctCents: t.commonsPayable10PctCents + commonsCents,
+    totalDebitsCents: t.totalDebitsCents + reserveTotal,
+    totalCreditsCents: t.totalCreditsCents + reserveTotal
+  }
+
+pure def classifyCashflowThrottle(
+  rolling30dCogsPerMauCents: int,
+  runwayMonths: int,
+  tsEscalationBps: int
+): ThrottleState =
+  val runwayBounded = runwayMonths >= 0
+  if (
+    rolling30dCogsPerMauCents > killCogsPerMauCents
+      or (runwayBounded and runwayMonths < freezeRunwayMonths)
+      or tsEscalationBps > killTsEscalationBps
+  )
+    ThrottleFreezePaidGrowth
+  else if (
+    rolling30dCogsPerMauCents > cautiousCogsPerMauCents
+      or (runwayBounded and runwayMonths < conserveRunwayMonths)
+      or tsEscalationBps > cautiousTsEscalationBps
+  )
+    ThrottleConserve
+  else if (
+    rolling30dCogsPerMauCents > targetCogsPerMauCents
+      or (runwayBounded and runwayMonths < cautiousRunwayMonths)
+      or tsEscalationBps > targetTsEscalationBps
+  )
+    ThrottleCautious
+  else
+    ThrottleNormal
+
+pure def paidGrowthAllowed(throttle: ThrottleState): bool =
+  throttle != ThrottleFreezePaidGrowth
+
+pure def minorSafetyReviewJudgeAllowed(throttle: ThrottleState): bool =
+  throttle == ThrottleNormal
+    or throttle == ThrottleCautious
+    or throttle == ThrottleConserve
+    or throttle == ThrottleFreezePaidGrowth
+
+pure def canUpdateThrottle(
+  t: TreasuryState,
+  rolling30dCogsPerMauCents: int,
+  runwayMonths: int,
+  tsEscalationBps: int
+): bool =
+  rolling30dCogsPerMauCents >= 0
+    and runwayMonths >= -1
+    and tsEscalationBps >= 0
+    and tsEscalationBps <= 10000
+
+pure def updateThrottle(
+  t: TreasuryState,
+  rolling30dCogsPerMauCents: int,
+  runwayMonths: int,
+  tsEscalationBps: int
+): TreasuryState =
+  { ...t, throttle: classifyCashflowThrottle(rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps) }
+
+pure def alwaysDoubleEntryBalanced(t: TreasuryState): bool =
+  t.totalDebitsCents == t.totalCreditsCents
+    and t.totalDebitsCents >= 0
+    and t.arNet60Cents >= 0
+    and t.stripeReserveCents >= 0
+    and t.taxReserve26PctCents >= 0
+    and t.commonsPayable10PctCents >= 0
+    and t.apPayoutsCents >= 0
+
+pure def lawCommonsZeroOnNonPositiveSurplus(preTaxSurplusCents: int): bool =
+  preTaxSurplusCents <= 0
+    implies (taxAccrualCents(preTaxSurplusCents) == 0 and commonsAllocationCents(preTaxSurplusCents) == 0)
+
+pure def lawCommonsTenPctPostTaxBound(preTaxSurplusCents: int): bool =
+  preTaxSurplusCents > 0
+    implies (
+      commonsAllocationCents(preTaxSurplusCents) >= 0
+        and commonsAllocationCents(preTaxSurplusCents) * 10 <= postTaxSurplusCents(preTaxSurplusCents)
+        and taxAccrualCents(preTaxSurplusCents) + commonsAllocationCents(preTaxSurplusCents) <= preTaxSurplusCents
+    )
+
+pure def lawKillTriggerFreezesPaidGrowth(
+  rolling30dCogsPerMauCents: int,
+  runwayMonths: int,
+  tsEscalationBps: int
+): bool =
+  val nextThrottle = classifyCashflowThrottle(rolling30dCogsPerMauCents, runwayMonths, tsEscalationBps)
+  (
+    rolling30dCogsPerMauCents > killCogsPerMauCents
+      or (runwayMonths >= 0 and runwayMonths < freezeRunwayMonths)
+      or tsEscalationBps > killTsEscalationBps
+  ) implies (nextThrottle == ThrottleFreezePaidGrowth and not(paidGrowthAllowed(nextThrottle)))
+
+pure def lawMinorSafetyJudgeNeverThrottled(throttle: ThrottleState): bool =
+  minorSafetyReviewJudgeAllowed(throttle)
+
+pure def sometimesCommonsAccrued(t: TreasuryState): bool =
+  t.commonsPayable10PctCents > 0 and t.taxReserve26PctCents > 0
+
+pure def sometimesSubAccountsFunded(t: TreasuryState): bool =
+  t.arNet60Cents > 0 or t.stripeReserveCents > 0 or t.apPayoutsCents > 0
+
+pure def sometimesThrottleCautious(t: TreasuryState): bool =
+  t.throttle == ThrottleCautious
+
+pure def sometimesThrottleConserve(t: TreasuryState): bool =
+  t.throttle == ThrottleConserve
+
+pure def sometimesThrottleFrozen(t: TreasuryState): bool =
+  t.throttle == ThrottleFreezePaidGrowth
+
+pure val fromAccountValues = Set(CashOperating, ArNet60, StripeReserve, TaxReserve26Pct, CommonsPayable10Pct, ApPayouts)
+pure val toAccountValues = Set(CashOperating, ArNet60, StripeReserve, TaxReserve26Pct, CommonsPayable10Pct, ApPayouts)
+pure val entryCentsValues = Set(-100, 0, 500, 2500)
+pure val preTaxSurplusCentsValues = Set(-5000, 0, 1000, 10000)
+pure val rolling30dCogsPerMauCentsValues = Set(-10, 120, 190, 230, 280)
+pure val runwayMonthsValues = Set(-2, -1, 1, 4, 8, 18)
+pure val tsEscalationBpsValues = Set(-1, 500, 1100, 1300, 1800, 10001)
+pure val throttleValues = Set(ThrottleNormal, ThrottleCautious, ThrottleConserve, ThrottleFreezePaidGrowth)
 ```

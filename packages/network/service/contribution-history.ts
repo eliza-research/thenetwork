@@ -1,8 +1,9 @@
 import { CITY_TZ } from "@thenetwork/core";
 import { CapitalLedger, type CapitalEvent, type EarnCategory } from "../../capital/src/index.ts";
 import {
-  contributionEventReplayPriority, contributionHistoryAllowed, contributionHistoryEntryVisible, contributionHistoryPageSize,
+  contributionHistoryAllowed, contributionHistoryEntryVisible, contributionHistoryPageSize,
 } from "../../core/src/generated/contributionHistory.ts";
+import { sortCapitalEventsForReplay } from "../src/capital.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
@@ -36,8 +37,7 @@ export async function contributionHistoryReply(
   const events = (await tx<{ event: CapitalEvent }[]>`
     select case when jsonb_typeof(event) = 'string' then (event #>> '{}')::jsonb else event end as event
     from network.capital_events where app_id = ${owner.app.id} order by seq`).map(row => row.event);
-  events.sort((a, b) => a.t - b.t || contributionEventReplayPriority(a.type) - contributionEventReplayPriority(b.type));
-  const entries = CapitalLedger.replay(events).entriesFor({ member: owner.memberId }, owner.memberId);
+  const entries = CapitalLedger.replay(sortCapitalEventsForReplay(events)).entriesFor({ member: owner.memberId }, owner.memberId);
   const reversed = new Set(entries.flatMap(entry => entry.provenance.reverses ? [entry.provenance.reverses] : []));
   const visible = entries.filter(entry => contributionHistoryEntryVisible(entry.sign === 1, reversed.has(entry.id))).reverse();
   const title = `Your contributions in ${owner.app.name}`;

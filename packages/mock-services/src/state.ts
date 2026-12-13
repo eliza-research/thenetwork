@@ -673,6 +673,7 @@ export interface CapturedMockRequest {
 
 export interface TwilioVerificationRecord {
   sid: string;
+  sends: Array<{ attempt_sid: string; channel: string; time: string }>;
   serviceSid: string;
   accountSid: string;
   to: string;

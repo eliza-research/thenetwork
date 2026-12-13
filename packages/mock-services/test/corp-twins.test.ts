@@ -418,6 +418,8 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
 
     expect((await jsonPost(`${base}/campaigns`, { title: "5-star Blitz", requirePositiveSentiment: true })).json.code).toBe("FTC_PART_465");
     expect((await jsonPost(`${base}/campaigns`, { title: "Instant Cash", tier1_payout_cents: 200 })).json.code).toBe("TIER1_PAYOUT_MUST_BE_ZERO");
+    expect((await jsonPost(`${base}/campaigns`, { title: "Crypto Payout", city: "nyc", payoutRail: "slop_cash" })).json.code).toBe("SLOP_CASH_FORBIDDEN");
+    expect((await jsonPost(`${base}/campaigns`, { title: "SF Gig Drop", city: "sf", w2AgencyRouted: false })).json.code).toBe("CA_AB5_W2_AGENCY_REQUIRED");
 
     const cmpRes = await jsonPost(`${base}/campaigns`, {
       title: "Lower East Side Poster Drop",
@@ -431,9 +433,13 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(cmpRes.status).toBe(201);
     const campaignId = String((cmpRes.json.campaign as Record<string, unknown>).id);
 
-    // VoIP rejected & FTC rejected
+    // VoIP rejected, FTC rejected, and photo-only $0 rejected
     expect((await jsonPost(`${base}/proofs`, { campaignId, phoneLineType: "voip", qrCode: "Q1", nonce: "N1", mediaHash: "M1" })).json.code).toBe("VOIP_PHONE_REJECTED");
     expect((await jsonPost(`${base}/proofs`, { campaignId, sentimentCondition: "positive_only", qrCode: "Q2", nonce: "N2", mediaHash: "M2" })).json.code).toBe("FTC_PART_465");
+    const photoOnlyRes = await jsonPost(`${base}/proofs`, { campaignId, proofKind: "photo_only", qrCode: "Q3", nonce: "N3", mediaHash: "M3" });
+    expect(photoOnlyRes.status).toBe(400);
+    expect(photoOnlyRes.json.code).toBe("PHOTO_ONLY_ZERO_PAYOUT");
+    expect(photoOnlyRes.json.payoutCents).toBe(0);
 
     // Valid proof + dedup + 4-tier vesting
     const proofRes = await jsonPost(`${base}/proofs`, {

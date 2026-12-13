@@ -21,7 +21,7 @@ const MONTHS: Record<string, number> = {
 };
 const MONTH_RX = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join("|");
 const NATURAL_SAME_MONTH = new RegExp(
-  `^(?:from )?(${MONTH_RX})\\.? (\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|—|to|until|through|thru)\\s*(\\d{1,2})(?:st|nd|rd|th)?(?:,? ([1-9]\\d{3}))?$`,
+  `^(?:from )?(${MONTH_RX})\\.? (\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|—|to|until|through|thru)\\s*(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?:,? ([1-9]\\d{3}))?$`,
   "i",
 );
 const NATURAL_TWO_MONTHS = new RegExp(

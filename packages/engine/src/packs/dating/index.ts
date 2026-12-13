@@ -1,6 +1,6 @@
 import { canBeMatched } from "@thenetwork/core";
 import {
-  compatibilityQuestionDue, compatibilityTypeQuestionDue, requiredQuestionDue, slopQuestionSubject, slopQuestionTrack, widerRadiusQuestion, wideningPoolEligible,
+  compatibilityQuestionDue, compatibilityTypeQuestionDue, requiredQuestionDue, slopOptionalQuestionAllowed, slopQuestionSubject, slopQuestionTrack, widerRadiusQuestion, wideningPoolEligible,
 } from "../../../../core/src/generated/engineAsks.ts";
 import { DEFAULT_ATTENTION, GENERATOR_NAMES, resolveConfig, type AttentionConfig, type EngineConfig, type EngineConfigInput } from "../../config.ts";
 import type { AppPack, EligibilityPolicy } from "../../pack.ts";
@@ -90,10 +90,10 @@ export function makeDatingPack(over: DeepPartial<SlopPackOptions> = {}): AppPack
       assign: (w, scored, ctx) => slopAssign(o, w, scored, ctx),
       askQuestions: SLOP_ASK_QUESTIONS,
       extraAsksEnabled: () => o.asks || o.compatAsks,
-      extraAsks: (w, id, _mi, lastAsk, add) => {
+      extraAsks: (w, id, mi, lastAsk, add) => {
         const p = slopProfiles(w.input).get(id);
         if (!p || !slopQuestionSubject(p.adult, p.optedIn, p.paused, w.holds.has(id)) || reviewReason(p, o)) return;
-        const intent = w.get(id)!.intents.find(i => i.category === SLOP_LANE);
+        const intent = mi.intents.find(i => i.category === SLOP_LANE);
         const fs = missingFields(p, o);
         if (slopQuestionTrack(fs.length > 0) === "RequiredQuestions") {
           for (const f of fs) {
@@ -102,11 +102,20 @@ export function makeDatingPack(over: DeepPartial<SlopPackOptions> = {}): AppPack
           }
           return;
         }
-        if (wideningPoolEligible(o.widen.enabled, dateCandidateCount(w, id), o.widen.maxDegree)
-          && widerRadiusQuestion(limitMiles(p, o) ?? Infinity, o.widen.miles, !!p.askCounts.slop_widen)) add("slop_widen", intent?.id);
+        const degree = dateCandidateCount(w, id);
+        const hasCandidate = Number.isFinite(degree) && degree > 0;
+        const available = w.cfg.budgets[mi.m.state].limit - mi.recentProactive;
+        let planned = 0;
+        const offer = (reason: string) => {
+          if (!slopOptionalQuestionAllowed(hasCandidate, available, planned)) return;
+          add(reason, intent?.id);
+          planned++;
+        };
+        if (wideningPoolEligible(o.widen.enabled, degree, o.widen.maxDegree)
+          && widerRadiusQuestion(limitMiles(p, o) ?? Infinity, o.widen.miles, !!p.askCounts.slop_widen)) offer("slop_widen");
         if (!o.compatAsks) return;
-        if (needsBasics(p) && compatibilityQuestionDue(w.now - lastAsk(["slop_basics"]))) add("slop_basics", intent?.id);
-        if (compatibilityTypeQuestionDue(o.typeAsk, !p.wants || !p.self, w.now - lastAsk(["slop_type"]))) add("slop_type", intent?.id);
+        if (needsBasics(p) && compatibilityQuestionDue(w.now - lastAsk(["slop_basics"]))) offer("slop_basics");
+        if (compatibilityTypeQuestionDue(o.typeAsk, !p.wants || !p.self, w.now - lastAsk(["slop_type"]))) offer("slop_type");
       },
     },
     consent: {

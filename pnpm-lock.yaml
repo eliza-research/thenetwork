@@ -417,6 +417,8 @@ importers:
         specifier: link:../../.eliza/packages/plugin-network
         version: link:../../.eliza/packages/plugin-network
 
+  packages/corporation: {}
+
   packages/design-system:
     dependencies:
       tailwindcss:

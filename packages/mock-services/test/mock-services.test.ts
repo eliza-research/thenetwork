@@ -667,14 +667,13 @@ describe("packages/mock-services external HTTP contracts", () => {
     expect(status.exists).toBe(true);
     expect(status.summary.stale).toBe(0);
 
-    const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
-    const serviceFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
+    const serviceDir = "packages/mock-services/src/services";
+    const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files)
+      .filter((file) => file.startsWith(`${serviceDir}/`) && file.endsWith(".ts")));
+    const serviceFiles = readdirSync(path.join(repoRoot, serviceDir))
       .filter((f) => f.endsWith(".ts"))
-      .map((f) => `packages/mock-services/src/services/${f}`);
-    expect(serviceFiles.length).toBe(40);
-    for (const file of serviceFiles) {
-      expect(registeredFiles.has(file)).toBe(true);
-    }
+      .map((f) => `${serviceDir}/${f}`);
+    expect(registeredFiles).toEqual(new Set(serviceFiles));
 
     const fakeSecret = "sk_live_mock_parity_secret_987654";
     const capture = await captureExchange({

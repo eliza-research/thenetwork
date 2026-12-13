@@ -8,7 +8,7 @@ Every command below was originally recorded on 2026-10-07 and updated through 20
 
 ## 0. Full-App Operational Simulation & Local Emulated Stack (`sim:full`, `sim:full-app`, `emulate:dev`)
 
-The canonical end-to-end simulation boots real Postgres (`packages/db/dev-pg.ts`), Backend, `NetworkService`, Marketing (`createMarketingServer` + `MarketingAutopilotDaemon`), and MCP (`createServiceMcp`) against loopback Digital Twins (`packages/mock-services/`, **65/65** manifest-registered services including `runway` and `heygen`, **23 live-verified API captures** under `emulators/captures/*`, zero external egress, and optional HTTPS/TLS mode via `startMockServices({ tls: true })`):
+The canonical end-to-end simulation boots real Postgres (`packages/db/dev-pg.ts`), Backend, `NetworkService`, Marketing (`createMarketingServer` + `MarketingAutopilotDaemon`), and MCP (`createServiceMcp`) against loopback Digital Twins (`packages/mock-services/`, 75 registered services, 23 with saved provider captures under `emulators/captures/*`, zero external egress, and optional HTTPS/TLS mode via `startMockServices({ tls: true })`):
 
 ```bash
 # Fast end-to-end full-app simulation (both --quick and -- --quick work identically)
@@ -18,7 +18,7 @@ pnpm run sim:full -- --quick --with-observatory
 # External Citizens world + LLM/hybrid citizen response modes (runs offline against Mock LLM)
 pnpm run sim:full --quick --citizens 60 --response-mode hybrid
 
-# Multi-city full-app run
+# Multi-city full-app run with New York as the launch market
 pnpm run sim:full --cities nyc,sf --quick
 
 # Unified interactive local emulated stack (Living External World + Backend + Marketing + Observatory)
@@ -27,6 +27,10 @@ pnpm run emulate:dev
 # All-20-networks lifecycle harness (incl. real inbound onboarding + real engine matching)
 pnpm run sim:full-app -- --days 7 --seed 1
 ```
+
+The first city is the market for the initial recruitment campaign. Use New York first with the default database. The other cities supply external activity and organic members. The app gates check matching in the launch market.
+
+The traffic report counts requests from the start of the run. It includes the dedicated R2 and Cloud origins. The inspection API returns at most 2,000 recent entries per query. A service hit records a request, including an error or an injected fault. Use the status counts and the provider captures to check the responses.
 
 Key operational guarantees:
 - **Zero-setup fresh checkout:** `pnpm install` (`prepare`) builds design tokens and `connector.css`, and `packages/mcp/src/pages/styles.ts` lazily builds `connector.css` in local dev/test while remaining strictly fail-closed in `PLATFORM_ENV=staging|production`.

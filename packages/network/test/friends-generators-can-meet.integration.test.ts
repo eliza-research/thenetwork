@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DAY, EngineRng as Rng, type Preferences } from "@thenetwork/core";
+import { DAY, EngineRng as Rng, HOUR, type MemberId, type Preferences } from "@thenetwork/core";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
 import { runEngine } from "../../engine/src/engine.ts";
@@ -7,6 +7,10 @@ import { friendsPack } from "../../engine/src/packs/friends/index.ts";
 import { activityPartner, sameTableAgain } from "../../engine/src/packs/friends/generators.ts";
 import type { EngineInput } from "../../engine/src/types.ts";
 import { World } from "../../engine/src/world.ts";
+import { DEFAULT_FRIENDS_POLICY, planFriendsWeek } from "../../engine/src/packs/friends/planner.ts";
+import type { PlanEvidence } from "../../engine/src/plans.ts";
+import { PLAN_VENUES } from "../src/plans.ts";
+import { Mini, START } from "./mini.ts";
 
 const defaultPrefs: Preferences = {
   categoriesOptIn: ["social", "hobby"],
@@ -265,5 +269,46 @@ describe("Friends generator roster and meeting availability", () => {
     expect((await run(failedAdultCheck)).proposals).toEqual([
       expect.objectContaining({ generator: "activity_partner", participants: ["p1", "p2"] }),
     ]);
+  });
+});
+
+// spec/friendsPlanningSeats.md, "Check the final format and meeting availability"
+describe("Friends weekly planner repeat format", () => {
+  test("a repeat uses the final roster's format", () => {
+    const venue = PLAN_VENUES.find(v => v.activities.includes("coffee_crawl"));
+    if (!venue) throw new Error("Missing curated coffee crawl venue");
+    const ids = ["a", "b", "c"];
+    const repeats = (formats: Preferences["formats"], positive: string[]) => {
+      const mini = new Mini(ids.map(id => ({ id, name: id, age: 30, area: venue.area, interests: ["coffee"] })));
+      for (const id of ids) mini.facets.push({
+        id: `${id}:verified`, memberId: id, kind: "fact", value: "Verified",
+        tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "said", confidence: 1,
+      });
+      const snapshot = mini.ctx().snapshot();
+      const input: EngineInput = {
+        ...snapshot,
+        members: snapshot.members.map(m => ({ ...m, prefs: { ...m.prefs, formats } })),
+        interactions: [{ id: "opp_1", kind: "group", category: "social", participants: ids, at: START - 7 * DAY, outcome: "completed" }],
+        feedback: positive.flatMap(a => positive.filter(b => b !== a).map(b => ({
+          id: `fb_${a}_${b}`, from: a, about: b, opportunityId: "opp_1", at: START - 6 * DAY,
+          sentiment: "positive" as const, wouldMeetAgain: true,
+        }))),
+      };
+      const start = Date.UTC(2026, 9, 10, 16);
+      const evidence = new Map<MemberId, PlanEvidence>(ids.map(id => [id, {
+        memberId: id, tz: "America/New_York", quietHours: [22, 8],
+        stated: { windows: [{ start, end: start + 5 * HOUR }], at: START, until: START + 7 * DAY },
+      }]));
+      return planFriendsWeek(new World(input, resolveConfig({ seed: 1 }), localEmbed, friendsPack), {
+        now: START, tz: "America/New_York", evidence, venues: [venue], crews: [], offered: [],
+        outcomes: [{ planId: "opp_1", activityId: "coffee_crawl", venueId: venue.id, city: "nyc", at: START - 7 * DAY, attended: ids, positive, recurringWant: [] }],
+      }, { ...DEFAULT_FRIENDS_POLICY, crews: false, mutualPositive: false, openTable: true, spreadNew: true }).repeats;
+    };
+    // Screening the group table leaves two members, so both must allow a one-to-one meeting.
+    expect(repeats(["small_group"], ["a", "b"])).toEqual([]);
+    expect(repeats(["one_to_one", "small_group"], ["a", "b"])).toMatchObject([{ invited: ["a", "b"], partner: true }]);
+    expect(repeats(["one_to_one"], ["a", "b"])).toMatchObject([{ invited: ["a", "b"], partner: true }]);
+    expect(repeats(["small_group"], ["a", "b", "c"])).toMatchObject([{ invited: ["a", "b", "c"], partner: false }]);
+    expect(repeats(["one_to_one"], ["a", "b", "c"])).toEqual([]);
   });
 });

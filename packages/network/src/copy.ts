@@ -202,6 +202,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   },
   inviteVouchConfirm: "Reply CONFIRM INVITE to request the link, or CANCEL INVITE to stop.",
   inviteCancelled: "I cleared your invitation request.",
+  inviteNothingPending: "There's no pending invitation request to clear.",
   inviteInReview: (reference?: string) => reference ? `Your invite is waiting for review. To check it, reply CHECK INVITE ${reference}.` : "Your invite is waiting for review.",
   inviteUnavailable: "I couldn't make an invite link right now.",
   inviteeJoined: (friend: string) => `${friend} just joined. Thanks for bringing them in.`,
@@ -451,7 +452,7 @@ export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {
 export function isSpanishText(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
-  return /[¡¿]|\b(?:hola|me\s+llamo|tengo\s+\d+\s+a(?:ñ|n)os|a(?:ñ|n)os|quiero|hacer\s+amigos|soy\s+de|mi\s+nombre|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|por\s+favor|cumplea(?:ñ|n)os|nac[ií])\b/i.test(t);
+  return /[¡¿]|\b(?:hola|me\s+llamo|tengo\s+\d+\s+a(?:ñ|n)os|a(?:ñ|n)os|quiero|hacer\s+amigos|soy\s+de|mi\s+nombre|mi\s+edad|menor\s+de\s+edad|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|por\s+favor|cumplea(?:ñ|n)os|nac[ií])\b/i.test(t);
 }
 
 export function underMinAgeDeclineEs(appName: string, minAge = 13): string {
@@ -471,6 +472,15 @@ const CITY_TZ_LABEL: Record<string, string> = {
   "America/New_York": "New York time",
   "America/Los_Angeles": "Pacific time",
   "America/Chicago": "Central time",
+  "America/Denver": "Mountain time",
+  "America/Phoenix": "Arizona time",
+  "America/Anchorage": "Alaska time",
+  "Pacific/Honolulu": "Hawaii time",
+  "America/Detroit": "Eastern time",
+  "America/Toronto": "Eastern time",
+  "America/Vancouver": "Pacific time",
+  "America/Winnipeg": "Central time",
+  "America/Edmonton": "Mountain time",
 };
 
 export function timezoneLabel(cityOrTz?: CityId | string): string {

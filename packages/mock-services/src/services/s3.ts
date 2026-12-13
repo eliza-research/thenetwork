@@ -177,7 +177,9 @@ export async function handleS3Request(
       };
       const verified = verifySigV4(req, rawBodyBytes, creds, { service: "s3", nowMs });
       if (!verified.ok) {
-        const status = verified.reason === "unknown_access_key" || verified.reason === "signature_mismatch" ? 403 : 400;
+        const expired = verified.reason === "expired_presign";
+        const status = expired || verified.reason === "unknown_access_key" || verified.reason === "signature_mismatch" ? 403 : 400;
+        const message = expired ? "Request has expired" : `SigV4 verification failed: ${verified.reason}`;
         const code =
           verified.reason === "signature_mismatch"
             ? "SignatureDoesNotMatch"
@@ -188,7 +190,7 @@ export async function handleS3Request(
                 : "AccessDenied";
         return {
           service: "s3",
-          response: s3XmlError(code, `SigV4 verification failed: ${verified.reason}`, url.pathname, status),
+          response: s3XmlError(code, message, url.pathname, status),
           requestSummary: { bucket, key, authFailed: verified.reason },
           responseSummary: { status, code },
         };

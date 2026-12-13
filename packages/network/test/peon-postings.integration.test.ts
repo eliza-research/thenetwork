@@ -23,7 +23,7 @@ import { DryRunAdapter } from "../service/channel.ts";
 import { businessHooks } from "../service/packs.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
-import { POSTING_COPY, isPostingCommand, readPostingText, type JobPosting } from "../src/jobs.ts";
+import { POSTING_COPY, isPostingCommand, parsePosting, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { readHireEvidence } from "../src/peon-hire-dispatch.ts";
 import { Mini, START } from "./mini.ts";
 
@@ -385,9 +385,13 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       expect(principal).toContain("peon:area:mid_beach");
       expect(level(principal)).toEqual(["peon:seniority:5"]);
 
-      await text(s, clock, manager, "We're hiring a line cook, $40k-$50k, hybrid in mid-beach");
+      const lineCook = "We're hiring a line cook, $40k-$50k, hybrid in mid-beach";
+      expect(parsePosting(lineCook).seniority).toBeUndefined();
+      await text(s, clock, manager, lineCook);
       await text(s, clock, manager, "yes");
-      expect(level(await roleTags("Hire: line cook"))).toEqual([]);
+      const cook = await roleTags("Hire: line cook");
+      expect(cook).toContain("peon:area:mid_beach");
+      expect(level(cook)).toEqual(["peon:seniority:3"]);
 
       await text(s, clock, manager, "We're hiring a mid-level designer, $80k-$90k, onsite in Mid-Wilshire");
       await text(s, clock, manager, "yes");
@@ -441,6 +445,9 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       expect(created).toMatchObject({ status: 200, body: { ok: true, gig: { ownerId: rowan, status: "active" } } });
       const gigId = created.body.gig.id as string;
       const gigSeat = `gig:${gigId}`;
+
+      const raised = await call("POST", "/gigs", { id: gigId, ownerId: rowan, rateMinCents: 60000 });
+      expect(raised).toMatchObject({ status: 200, body: { ok: true, gig: { rateMinCents: 60000, rateMaxCents: 75000 } } });
 
       let snap = await loadSnapshot(sql, clock.now(), { app: "peon", city: "nyc" });
       expect(snap.members.some(m => m.id === gigSeat)).toBe(true);

@@ -14,6 +14,7 @@ import {
   evaluateTeenLanePublicEnabled,
   HttpAgeAssuranceAdapter,
   MemoryAgeAssuranceAdapter,
+  ageBandFromBirthDate,
 } from "../src/age-assurance.ts";
 
 const START_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
@@ -33,6 +34,15 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
 
   afterAll(async () => {
     await mockServer?.stop();
+  });
+
+  test("a birth date that does not exist derives no age band", () => {
+    const asOf = Date.UTC(2026, 2, 1);
+    expect(ageBandFromBirthDate("2008-02-31", asOf)).toBeNull();
+    expect(ageBandFromBirthDate("2008-04-31", asOf)).toBeNull();
+    expect(ageBandFromBirthDate("2009-02-29", asOf)).toBeNull();
+    expect(ageBandFromBirthDate("2008-02-29", asOf)).toBe("adult_18_plus");
+    expect(ageBandFromBirthDate("2008-03-01", asOf)).toBe("adult_18_plus");
   });
 
   test("rejects raw government ID scans and biometric templates locally and on the loopback twin", async () => {
@@ -235,5 +245,23 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     expect(pivot.escalateToHeldForStaff).toBe(true);
     expect(pivot.reasons).toContain("cross_app_slop_date_minor_conflict");
     expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
+  });
+
+  test("zero-retention guard rejects prohibited fields nested past the old depth cap and data URLs inside arrays", () => {
+    let deep: Record<string, unknown> = { selfie: "raw-bytes" };
+    for (let i = 0; i < 12; i++) deep = { metadata: deep };
+    expect(() => assertZeroBiometricRetention(deep)).toThrow(BiometricRetentionProhibitedError);
+
+    expect(() =>
+      assertZeroBiometricRetention({ photos: ["data:image/png;base64,iVBORw0KGgo="] }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    let benign: Record<string, unknown> = { note: "ok" };
+    for (let i = 0; i < 12; i++) benign = { metadata: benign };
+    expect(() => assertZeroBiometricRetention(benign)).not.toThrow();
+
+    const cyclic: Record<string, unknown> = { note: "ok" };
+    cyclic.self = cyclic;
+    expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
 });

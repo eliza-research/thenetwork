@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./geo": "./src/geo.ts",
     "./harness": "./harness/index.ts",
-    "./service/snapshot": "./service/snapshot.ts"
+    "./service/snapshot": "./service/snapshot.ts",
+    "./transport": "./src/transport/index.ts"
   },
   "scripts": {
     "service": "node --import tsx --env-file-if-exists=.env service/main.ts"

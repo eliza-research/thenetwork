@@ -177,7 +177,7 @@ function readBack(terms: CandidateTerms, reference: string): string {
   if (terms.areas.length) lines.push(`Commute areas: ${terms.areas.map(label).join(", ")}.`);
   if (terms.skills.length) lines.push(`Stated skills: ${terms.skills.map(skill => `${label(skill.id)} level ${skill.level}`).join(", ")}.`);
   // The recipient is the verified owner. Never put these labels in a match explanation or another person's text.
-  if (terms.exclude.length) lines.push(`Private company exclusions: ${terms.exclude.map(label).join(", ")}.`);
+  if (terms.exclude.length) lines.push(`Employers to skip (private): ${terms.exclude.map(label).join(", ")}.`);
   if (terms.jobType !== undefined) lines.push(`Employment type: ${label(terms.jobType)}.`);
   if (terms.sponsor !== undefined) lines.push(`Needs sponsorship: ${terms.sponsor ? "yes" : "no"}.`);
   if (terms.startWeeks !== undefined) lines.push(`Can start in ${terms.startWeeks} weeks.`);

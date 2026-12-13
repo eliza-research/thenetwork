@@ -61,24 +61,31 @@ export async function bootSimulationMode(opts: SimulationModeOptions = {}): Prom
           baseUrl: mock.url,
         };
       };
-      r2Server = await serveHttp({
+      const listenAtRoot = (path: "/s3/" | "/cloud/") => serveHttp({
         hostname: opts.hostname ?? "127.0.0.1",
         port: 0,
         fetch: async (req) => {
-          const url = new URL(req.url);
-          const result = await handleS3Request(makeCtx(req), req, url, { rootMounted: true });
-          return result?.response ?? new Response("Not Found", { status: 404 });
+          const started = performance.now();
+          const ctx = makeCtx(req);
+          const handle = path === "/s3/" ? handleS3Request : handleCloudAuthRequest;
+          const result = await handle(ctx, req, new URL(req.url), { rootMounted: true });
+          if (!result) return new Response("Not Found", { status: 404 });
+          mock.traffic.record({
+            simTimeMs: ctx.registry.clock.now(),
+            sessionId: ctx.state.sessionId,
+            service: result.service,
+            method: req.method,
+            path,
+            status: result.response.status,
+            latencyMs: Math.round(performance.now() - started),
+            requestSummary: {},
+            responseSummary: {},
+          });
+          return result.response;
         },
       });
-      cloudServer = await serveHttp({
-        hostname: opts.hostname ?? "127.0.0.1",
-        port: 0,
-        fetch: async (req) => {
-          const url = new URL(req.url);
-          const result = await handleCloudAuthRequest(makeCtx(req), req, url, { rootMounted: true });
-          return result?.response ?? new Response("Not Found", { status: 404 });
-        },
-      });
+      r2Server = await listenAtRoot("/s3/");
+      cloudServer = await listenAtRoot("/cloud/");
     }
 
     const r2Endpoint = r2Server ? r2Server.url.toString().replace(/\/$/, "") : `${mock.url}/s3`;

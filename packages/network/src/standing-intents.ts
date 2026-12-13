@@ -7,8 +7,11 @@ function encodeReference(hex: string): string {
 }
 
 export function canonicalStandingReference(supplied: string): string {
-  const upper = supplied.toUpperCase();
-  return upper.startsWith("I-") ? encodeReference(upper.slice(2)) : upper;
+  const upper = supplied.trim().toUpperCase();
+  // Only an exact legacy reference (I- plus 12 hex digits) is re-encoded;
+  // anything else is left unchanged so it resolves as unknown_ref rather
+  // than being mangled into a genuine reference.
+  return /^I-[0-9A-F]{12}$/.test(upper) ? encodeReference(upper.slice(2)) : upper;
 }
 
 type StandingTarget = { kind: "reference"; reference: string } | { kind: "position"; position: number } | { kind: "pending" };
@@ -38,7 +41,7 @@ export type AgentStandingResult =
   | { kind: "unchanged"; entry: StandingEntry }
   | { kind: "refused"; reason: "unknown_ref" | "daily_limit" | "closed" | "posting" | "adults_only" };
 
-const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "ResumeIntent", keep: "KeepIntent" } as const;
+const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "ResumeIntent", unpause: "ResumeIntent", keep: "KeepIntent" } as const;
 
 const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
 const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
@@ -50,15 +53,15 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
   const list = /^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
   if (list) return { kind: "ListIntents", page: Number(list[1] ?? "1") };
   if (/^(?:what am i looking for|what'?s active)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
-  const change = /^(pause|close|resume|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d?)[.!]?$/i.exec(body);
+  const change = /^(pause|close|resume|unpause|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d{0,2})[.!]?$/i.exec(body);
   if (change) {
     const kind = CHANGE_VERBS[change[1]!.toLowerCase() as keyof typeof CHANGE_VERBS];
     const named = change[2]!;
     return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
   }
-  if (/^close[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
+  if (/^close(?: it| that)?[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
   if (/^keep(?: it| looking)?[.!]?$/i.test(body)) return { kind: "KeepIntent", target: { kind: "pending" } };
-  if (/^undo[.!]?$/i.test(body)) return { kind: "UndoIntent" };
+  if (/^undo(?: it| that)?[.!]?$/i.test(body)) return { kind: "UndoIntent" };
 }
 
 export function standingIntentReference(app: string, member: string, key: string): string {

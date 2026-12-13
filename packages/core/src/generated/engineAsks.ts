@@ -149,6 +149,19 @@ export function lawTypeQuestionNeedsItsSwitch(typeMissing: boolean, elapsedMs: n
   return !compatibilityTypeQuestionDue(false, typeMissing, elapsedMs);
 }
 
+/** Story: Ask for the information needed to find a match / Leave room for a date when more than one optional question is due (spec/engineAsks.md) @throws {never} */
+//@ pure
+export function slopOptionalQuestionAllowed(hasCandidate: boolean, available: number, planned: number): boolean {
+  return !hasCandidate || (planned < available && (planned === 0 || exact_engineAsks(planned + 1) < available));
+}
+
+/** Story: Ask for the information needed to find a match / Leave room for a date when more than one optional question is due (spec/engineAsks.md) @throws {never} */
+//@ pure
+export function lawExtraQuestionLeavesDateRoom(available: number, planned: number): boolean {
+  //@ ensures \result === true
+  return !(planned > 0 && slopOptionalQuestionAllowed(true, available, planned)) || exact_engineAsks(planned + 1) < available;
+}
+
 /** Story: Ask for the information needed to find a match / A queued question still belongs to the member's open turn (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function queuedEngineQuestionAllowed(exactQuestion: boolean, memberEligible: boolean, askedAt: number, now: number): boolean {

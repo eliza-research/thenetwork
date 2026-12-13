@@ -173,6 +173,7 @@ export function planAsks(w: World, input: EngineInput): AskPlan {
   const askRun = new ProjectedAskRun();
   askRun.apply({ type: "setAvailability", configured: !!S.extraAsksEnabled?.(cfg) });
   if (askRun.currentPhase !== "PlanningQuestions") return plan;
+  const recipients = input.singleQuestionRecipients && new Set(input.singleQuestionRecipients.map(id => w.canonical(id)));
   const lastAsk = new Map<string, number>();
   for (const a of input.recentAsks ?? []) {
     const k = `${w.canonical(a.memberId)}|${a.reason}`;
@@ -180,6 +181,7 @@ export function planAsks(w: World, input: EngineInput): AskPlan {
   }
   const anyAsk = (id: MemberId, reasons: AskReason[]) => Math.max(-Infinity, ...reasons.map(r => lastAsk.get(`${id}|${r}`) ?? -Infinity));
   const add = (id: MemberId, reason: AskReason, intentId: string | undefined, adult: boolean, supportedMarket: boolean) => {
+    if (recipients && !recipients.delete(id)) return;
     if (!askRun.apply({ type: "reserveQuestion", memberId: id, adult, supportedMarket })) return;
     plan.asks.push({ kind: "ask", id: `a_${sha256(`${id}|${reason}|${w.now}`).slice(0, 16)}`, memberId: id, reason, question: S.askQuestions[reason]!, createdAt: w.now, ...(intentId ? { intentId } : {}) });
   };
@@ -187,7 +189,7 @@ export function planAsks(w: World, input: EngineInput): AskPlan {
     const mi = w.get(id)!;
     const adult = !isMinor(w, id);
     const supportedMarket = adult && w.pack.geo.markets(cfg).includes(mi.m.homeCity);
-    if (!askRun.allowed(adult, supportedMarket)) continue;
+    if (!askRun.allowed(adult, supportedMarket) || (recipients && !recipients.has(id))) continue;
     S.extraAsks?.(w, id, mi, reasons => anyAsk(id, reasons as AskReason[]), (reason, intentId) => add(id, reason as AskReason, intentId, adult, supportedMarket));
   }
   askRun.apply({ type: "publishQuestions" });

@@ -531,7 +531,6 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
 
   for (let i = 0; i < phase1Count; i++) {
     const spec = p1Roles[i % p1Roles.length]!;
-    const city = cities[i % cities.length] ?? primaryCity;
     const source = OUTREACH_CHANNEL_SOURCES[i % OUTREACH_CHANNEL_SOURCES.length]!;
     // Keep slop dating ages well-distributed inside overlapping 26..35 cohorts so datingPack finds strong real pairs.
     const age = spec.app === "slop" ? 27 + (i % 7) : 23 + ((i * 5) % 28);
@@ -547,7 +546,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       makeActor({
         idPrefix: "p1",
         role: spec.role,
-        city,
+        city: primaryCity,
         primaryApp: spec.app,
         enabledLanes: spec.lanes,
         expandableLanes: spec.expand,

@@ -197,6 +197,9 @@ test.skipIf(!pgAvailable)("a signed Peon candidate read-back becomes a Hire prof
   expect((await turn("join-pause-candidate", pausedPhone, "join peon\nMy name is Vic. I am 31 years old.")).body)
     .toMatchObject({ reason: "joined", memberId });
   const pausingDraft = await turn("pause-candidate-draft", pausedPhone, search);
+  expect(pausingDraft).toMatchObject({ status: 200, body: { reason: "peon_candidate_search", memberId } });
+  expect(pausingDraft.body.replies[0]).toContain("otherco");
+  expect(pausingDraft.body.replies[0]).not.toMatch(/\bacme\b/i);
   expect(pausingDraft.body.replies[0]).toMatch(/CONFIRM PEON JOB SEARCH search_[a-p]{16}/);
   const draftReference = "search_abcdefghijklmnop";
   await db`update network.peon_candidate_search_drafts set reference=${draftReference} where app_id='peon' and member_id=${memberId}`;

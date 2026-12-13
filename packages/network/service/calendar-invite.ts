@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { canJoin, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
+import { canJoin, checkMeetupIcsLeaks, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
 import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible } from "../../core/src/generated/calendarInvite.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
@@ -207,6 +207,9 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   const isVideo = current.work_channel === "ScheduledVideo" && !!current.video_url?.trim();
   const videoUrl = isVideo ? current.video_url!.trim() : undefined;
   const location = videoUrl ?? [current.venue, current.venue_area].filter(Boolean).join(", ");
+  if (checkMeetupIcsLeaks({ summary: "The Network meeting", location, ...(videoUrl ? { leakOptions: { contactAllow: [videoUrl] } } : {}) }).length) {
+    return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
+  }
   const endAt = current.end_at && current.end_at > start
     ? current.end_at
     : isVideo

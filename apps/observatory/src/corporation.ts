@@ -3,6 +3,7 @@ import {
   AutonomousCorporation,
   DEFAULT_AI_DISCLOSURE_TEXT,
   DEFAULT_PURPOSE_TRUST_CLAUSES,
+  handleNtwrkWorkPortalRequest,
   MAX_DP_EPSILON,
   ageFromBirthDate,
   d14RetentionDays,
@@ -206,6 +207,8 @@ export interface CorporationSignoffInput {
   reason: string;
   reviewer: string;
   reviewerAgeEvidence?: AgeEvidence;
+  coApprover?: string;
+  coApproverAgeEvidence?: AgeEvidence;
 }
 
 export interface CorporationShredInput {
@@ -561,7 +564,7 @@ export class ObservatoryCorporationRuntime {
           proposerId: "corp_orchestrator",
           topic: "Expand outbound leak guard phone pattern coverage",
           summary: "Add international E.164 formatting normalization to outbound leak guard.",
-          clusterSize: 22,
+          clusterSize: 26,
           changedPaths: ["packages/core/src/guard.ts"],
           diffSummary: "Tighten E.164 phone redaction in ConsentOrLeak protected path.",
           gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
@@ -880,7 +883,6 @@ export class ObservatoryCorporationRuntime {
     if (
       proposal.state.humanSignedOff ||
       proposal.state.phase === "EvoHumanMerged" ||
-      proposal.state.phase === "EvoAutoMerged" ||
       proposal.state.phase === "EvoRolledBack" ||
       this.rejectedProposals.has(proposalId)
     ) {
@@ -903,11 +905,20 @@ export class ObservatoryCorporationRuntime {
     }
 
     if (input.decision === "approve") {
+      const trimmedCoApprover = input.coApprover?.trim();
+      const coEvidence: AgeEvidence | undefined = trimmedCoApprover
+        ? input.coApproverAgeEvidence
+          ? { personId: trimmedCoApprover, ...input.coApproverAgeEvidence }
+          : { personId: trimmedCoApprover, statedAge: 32 }
+        : undefined;
       const merged = this.corporation.selfEvolution.mergeWithHumanSignOff(
         proposalId,
         reviewer,
         true,
         input.reviewerAgeEvidence ?? { personId: reviewer, statedAge: 30 },
+        trimmedCoApprover
+          ? { reviewer: trimmedCoApprover, role: "ts_compliance_officer", reviewerAgeEvidence: coEvidence }
+          : undefined,
       );
       if (!merged.ok) {
         return { ok: false, status: 400, code: merged.code, reason: merged.reason };
@@ -924,15 +935,10 @@ export class ObservatoryCorporationRuntime {
       return { ok: true, decision: "approved", proposal: merged.proposal, record };
     }
 
-    // Reject path: roll back active canary if still running; otherwise enforce Tier-2 unapproved gate & record human rejection.
+    // Reject path: abort active canary if still running; otherwise enforce Tier-2 unapproved gate & record human rejection.
     let updatedProposal = proposal;
     if (proposal.state.phase === "EvoCanaryRunning") {
-      const rb = this.corporation.selfEvolution.advanceCanary(proposalId, {
-        errorRate: 0,
-        invariantViolations: 0,
-        regressionDetected: true,
-        reason: `Admin rejected (${reviewer}): ${reason}`,
-      });
+      const rb = this.corporation.selfEvolution.abortCanary(proposalId, `Admin rejected (${reviewer}): ${reason}`);
       if (rb.ok) updatedProposal = rb.proposal;
     } else {
       // Confirm SelfEvolutionEngine refuses merge when humanApproved=false.
@@ -1050,6 +1056,22 @@ export class ObservatoryCorporationRuntime {
     });
   }
 
+  /**
+   * Handles enterprise `ntwrk.work` / `Network Talent` hiring portal requests
+   * (Phase 1A flat SaaS vs Phase 1B NY DCWP licensed placement, payment-blind role intake,
+   * NYC LL 144 10-business-day notice/opt-out, and anonymized four-fifths bias-audit export).
+   */
+  handleHiringPortalRequest(input: {
+    method: string;
+    path: string;
+    headers?: Record<string, string | undefined>;
+    body?: unknown;
+  }) {
+    return handleNtwrkWorkPortalRequest(this.corporation.hiring, input, {
+      basePath: "/api/corporation/hiring",
+    });
+  }
+
   buildOverview(mode: Mode, asOfMs = this.clock.now()): CorporationOverview {
     this.syncKnownKeysFromRecords();
     return buildCorporationOverview(this.corporation, mode, asOfMs, {
@@ -1154,7 +1176,6 @@ export function buildCorporationOverview(
       if (
         !isRejected &&
         !p.state.humanSignedOff &&
-        p.state.phase !== "EvoAutoMerged" &&
         p.state.phase !== "EvoHumanMerged" &&
         p.state.phase !== "EvoRolledBack"
       ) {

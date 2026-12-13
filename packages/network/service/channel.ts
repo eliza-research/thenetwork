@@ -36,7 +36,7 @@ import { lockGatheringAdmission, monthlyGatheringInvitePrefix } from "./monthly-
 import { lockGatheringNoticeAdmission, monthlyGatheringNoticePrefix } from "./monthly-gathering-notices.ts";
 import { lockPublicEventContact, publicEventContactAdmission } from "./public-event-admission.ts";
 import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
-import { approvedVenueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
+import { approvedVenueBookingLink, bookingNoticeRevision, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
 import { friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
 import { BOOKING_GAP } from "../src/plans.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
@@ -415,10 +415,11 @@ async function venueBookingNoticesCurrent(tx: SQL, app: string, runtimeId: strin
     join lateral jsonb_array_elements(saved.state->'opps') item(value) on item.value->>'id'=msg.opportunity_id
     where msg.app_id=${app} and msg.id in ${tx(linked)} and msg.direction='outbound' and msg.type='proposal' and msg.body is not null`;
   return rows.length === linked.length && rows.every(({ id, member_id, body, booking }) => {
-    const exactMessage = !!booking.venueId && venueBookingNoticeBase(id) === venueBookingNoticeKey(booking.id, member_id, booking.venueId)
+    const noticeRevision = bookingNoticeRevision(id);
+    const exactMessage = !!booking.venueId && venueBookingNoticeBase(id) === venueBookingNoticeKey(booking.id, member_id, booking.venueId, noticeRevision)
       && (!queued || (queued.id === id && queued.memberId === member_id && queued.oppId === booking.id && queued.text === body));
     const accepted = booking.status.some(([member, status]) => member === member_id && status === "yes");
-    return !!approvedVenueBookingLink(booking, member_id, accepted, now, body, exactMessage);
+    return !!approvedVenueBookingLink(booking, member_id, accepted, now, body, exactMessage, undefined, noticeRevision);
   });
 }
 
@@ -426,10 +427,11 @@ export async function originalBookingNoticeStale(tx: SQL, app: string, runtimeId
   queued?: Pick<QueueRow, "id" | "memberId" | "oppId" | "text">): Promise<boolean> {
   if (!ids.length) return false;
   const rows = await tx<{
+    id: string;
     scheduled: boolean; confirmed: boolean | null; revision: number | null; meeting_at: Date | null;
     work_intro: WorkIntroState | null;
     group_booking: boolean | null; roster_recorded: boolean; roster_includes_recipient: boolean | null; roster_accepted: boolean;
-  }[]>`select opp.meeting_at,
+  }[]>`select msg.id,opp.meeting_at,
     booking."workIntro" as work_intro,
     (booking.id is not null and opp.state='SCHEDULED') as scheduled,
     (seat.role='participant' and seat.status='confirmed') as confirmed,booking."scheduleRevision" as revision,
@@ -455,7 +457,7 @@ export async function originalBookingNoticeStale(tx: SQL, app: string, runtimeId
       ? (row.work_intro.videoSlotAt ?? row.work_intro.followupDueAt ?? (row.meeting_at?.getTime() ?? now) + 7 * DAY)
       : (row.meeting_at?.getTime() ?? now);
     return !originalBookingNoticeCurrent(row.scheduled === true, row.confirmed === true,
-      (row.revision ?? 0) === 0, deadlineAt - now)
+      (row.revision ?? 0) === bookingNoticeRevision(row.id), deadlineAt - now)
       || !bookingNoticeRosterCurrent(row.group_booking === true, row.roster_recorded, row.roster_includes_recipient === true, row.roster_accepted);
   })
     || !await venueBookingNoticesCurrent(tx, app, runtimeId, ids, now, queued);
