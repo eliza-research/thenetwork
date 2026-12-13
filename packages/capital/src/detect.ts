@@ -150,9 +150,13 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
       add({ kind: "vouch_ring", members: [e.member, ...e.provenance.counterparts, ...providers], t: now, evidence: { providers: providers.length } });
     }
     for (const p of providers) {
+      // The voucher cannot be their own provider, and neither the voucher nor the
+      // provider is an invitee: counting them inflates the shared-provider arm
+      // into a vouch_ring flag from a single real invitee.
+      if (p === e.member) continue;
       const k = `${e.member}|${p}`;
       const x = byProvider.get(k) ?? { voucher: e.member, provider: p, invitees: new Set<MemberId>() };
-      e.provenance.counterparts.forEach(i => x.invitees.add(i));
+      e.provenance.counterparts.forEach(i => { if (i !== e.member && i !== p) x.invitees.add(i); });
       byProvider.set(k, x);
     }
   }
