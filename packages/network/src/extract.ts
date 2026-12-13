@@ -369,11 +369,13 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const guilds = list("guilds", GUILD_SET);
   const work = validateWork(r.work);
   const exchange = validateExchange(r.exchange);
+  const notWanted = list("notWanted", DESIRE_IDS);
+  const wants = list("wants", DESIRE_IDS).filter(id => !notWanted.includes(id));
   return {
     ...(consent ? { consent: consent as Understood["consent"] } : {}),
     ...(times.length && consent === "yes" ? { times } : {}),
-    wants: list("wants", DESIRE_IDS),
-    notWanted: list("notWanted", DESIRE_IDS),
+    wants,
+    notWanted,
     interests: list("interests", INTEREST_TAGS),
     skills: list("skills", SKILL_TAGS),
     ...(resolvedArea ? { area: resolvedArea } : {}),
