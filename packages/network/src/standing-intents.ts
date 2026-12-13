@@ -94,10 +94,11 @@ export const STANDING_COPY = {
   closedWithIntro: (summaries: readonly string[], released: number) =>
     `Closed: ${quoted(summaries)} and the introduction in progress.${released > 0 ? " The other person gets a short note that doesn't name you." : ""} Reply UNDO within 24 hours to turn the search back on.`,
   bookedStays: " A meeting you already booked for this stays on.",
-  askFirst: (summaries: readonly string[]) =>
-    `${quoted(summaries)} is paused: no new searches. An introduction for it is already in progress. Reply CLOSE to close it and that introduction, or KEEP to turn the search back on.`,
+  askFirst: (summaries: readonly string[]) => summaries.length > 1
+    ? `${quoted(summaries)} are paused: no new searches. Introductions for them are already in progress. Reply CLOSE to close them and those introductions, or KEEP to turn the searches back on.`
+    : `${quoted(summaries)} is paused: no new searches. An introduction for it is already in progress. Reply CLOSE to close it and that introduction, or KEEP to turn the search back on.`,
   paused: (summaries: readonly string[], inProgress: boolean) =>
-    `Paused: ${quoted(summaries)}. No new searches for it. Reply UNDO to turn it back on.${inProgress ? " An introduction already in progress continues. Reply CLOSE to close that too." : ""}`,
+    `Paused: ${quoted(summaries)}. No new searches for ${summaries.length > 1 ? "them" : "it"}. Reply UNDO to turn ${summaries.length > 1 ? "them" : "it"} back on.${inProgress ? " An introduction already in progress continues. Reply CLOSE to close that too." : ""}`,
   resumed: (summaries: readonly string[]) => `Back on: ${quoted(summaries)}.`,
   kept: (summary: string, until: number, tz?: string) => `Kept: “${summary}”. I'll keep looking until ${standingDate(until, tz)}.`,
   pausedAgain: (summaries: readonly string[]) => `Paused again: ${quoted(summaries)}.`,
