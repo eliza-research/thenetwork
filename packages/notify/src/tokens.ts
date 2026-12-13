@@ -25,7 +25,13 @@ export interface TaskToken {
 
 export function newToken(rand: (max: number) => number = randomInt): string {
   let s = "";
-  for (let i = 0; i < TOKEN_LENGTH; i++) s += ALPHABET[rand(ALPHABET.length)];
+  for (let i = 0; i < TOKEN_LENGTH; i++) {
+    const draw = rand(ALPHABET.length);
+    if (!Number.isSafeInteger(draw) || draw < 0 || draw >= ALPHABET.length) {
+      throw new RangeError("token random source returned an out-of-range draw");
+    }
+    s += ALPHABET[draw];
+  }
   return `T-${s}`;
 }
 
