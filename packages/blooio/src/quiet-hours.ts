@@ -102,10 +102,17 @@ export function isValidTimeZone(tz: string | undefined | null): tz is string {
  * The zone to use for quiet hours: the member's own zone if valid, else the zone of their city, else null
  * (the caller must not send agent-initiated messages to someone whose local time it cannot compute).
  */
+const CITY_NAME_TZ: Record<string, string> = {
+  "new york": "America/New_York", nyc: "America/New_York",
+  "san francisco": "America/Los_Angeles", sf: "America/Los_Angeles",
+  "los angeles": "America/Los_Angeles", la: "America/Los_Angeles",
+  chicago: "America/Chicago", miami: "America/New_York",
+};
+
 export function resolveTimeZone(tz: string | undefined, city?: string): string | null {
   if (isValidTimeZone(tz)) return tz;
   if (!city) return null;
   const normalized = city.trim().toLowerCase();
-  const byCity = cityTimezone(normalized) ?? getCity(normalized)?.tz ?? CITY_TZ[normalized];
+  const byCity = cityTimezone(normalized) ?? getCity(normalized)?.tz ?? CITY_TZ[normalized] ?? CITY_NAME_TZ[normalized];
   return isValidTimeZone(byCity) ? byCity : null;
 }
