@@ -792,22 +792,24 @@ export class PgPeopleStore implements PeopleStore {
     await this.sql.begin(tx => clearPhoneSuppression(tx, phoneHash));
   }
 
-  async putChallenge(c: Omit<OtpChallenge, "id">) {
+  async putChallenge(raw: Omit<OtpChallenge, "id">) {
+    const c = { ...raw, e164: raw.e164.trim(), provider: raw.provider.trim(), providerRef: raw.providerRef.trim(),
+      providerChatId: raw.providerChatId?.trim() || null, codeHash: raw.codeHash.trim() };
     const [r] = await this.sql`insert into platform.otp_challenges (app_id, e164, provider, provider_ref, provider_chat_id, code_hash, attempts, created_at, expires_at, consumed_at)
       values (${c.app}, ${c.e164}, ${c.provider}, ${c.providerRef}, ${c.providerChatId ?? null}, ${c.codeHash}, ${c.attempts}, ${ts(c.createdAt)}, ${ts(c.expiresAt)}, ${ts(c.consumedAt)}) returning id`;
     return String(r!.id);
   }
   async latestChallenge(app: AppId, e164: string) {
-    const [r] = await this.sql`select * from platform.otp_challenges where app_id = ${app} and e164 = ${e164} order by created_at desc, id desc limit 1`;
+    const [r] = await this.sql`select * from platform.otp_challenges where app_id = ${app} and e164 = ${e164.trim()} order by created_at desc, id desc limit 1`;
     return r ? challenge(r) : undefined;
   }
   async claimAttempt(id: string, max: number, at: number) {
     const r = await this.sql`update platform.otp_challenges set attempts = attempts + 1
-      where id = ${id} and consumed_at is null and expires_at > ${ts(at)} and attempts < ${max} returning id`;
+      where id = ${id.trim()} and consumed_at is null and expires_at > ${ts(at)} and attempts < ${max} returning id`;
     return r.length > 0;
   }
   async consumeChallenge(id: string, at: number) {
-    const r = await this.sql`update platform.otp_challenges set consumed_at = ${ts(at)} where id = ${id} and consumed_at is null returning id`;
+    const r = await this.sql`update platform.otp_challenges set consumed_at = ${ts(at)} where id = ${id.trim()} and consumed_at is null returning id`;
     return r.length > 0;
   }
 
