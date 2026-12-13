@@ -332,6 +332,7 @@ test.skipIf(!pgAvailable)("gatheringInvitationAdmission snapshots QueueRow, AppI
 
     const accounts = fixture.service.accountsFor(fixture.sql);
     expect(await gatheringInvitationAdmission(fixture.sql, APPS.ntwrk, "ntwrk:nyc", accounts, validRow, fixture.clock.now())).toEqual({ ok: true });
+    expect(await gatheringInvitationAdmission(fixture.sql, { ...APPS.ntwrk, joinMode: "waitlist" }, "ntwrk:nyc", accounts, validRow, fixture.clock.now())).toEqual({ ok: true });
 
     const { proxy: revokedRow, revoke: revokeRow } = Proxy.revocable(validRow, {});
     revokeRow();
@@ -570,6 +571,7 @@ test.skipIf(!pgAvailable)("gatheringNoticeAdmission snapshots QueueRow, AppInfo,
 
     const accounts = fixture.service.accountsFor(fixture.sql);
     expect(await gatheringNoticeAdmission(fixture.sql, APPS.ntwrk, "ntwrk:nyc", accounts, validRow, fixture.clock.now())).toEqual({ ok: true });
+    expect(await gatheringNoticeAdmission(fixture.sql, { ...APPS.ntwrk, joinMode: "waitlist" }, "ntwrk:nyc", accounts, validRow, fixture.clock.now())).toEqual({ ok: true });
 
     for (const badNow of [Number.NaN, -1, fixture.clock.now() + 0.5, MAX_EPOCH_MS + 1]) {
       expect(await gatheringNoticeAdmission(fixture.sql, APPS.ntwrk, "ntwrk:nyc", accounts, validRow, badNow)).toEqual({
