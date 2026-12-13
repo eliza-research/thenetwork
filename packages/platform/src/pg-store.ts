@@ -317,7 +317,7 @@ export class PgPeopleStore implements PeopleStore {
     const rows = await this.sql<{ id: string }[]>`select p.id::text as id from platform.people p
       where p.lowest_age<${minMemberAge} and p.deleted_at is null
         and exists (select 1 from platform.memberships m where m.person_id=p.id and m.state<>'removed')
-      order by p.id limit ${limit}`;
+      order by p.id limit ${Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0}`;
     return rows.map(row => row.id);
   }
 
@@ -413,11 +413,11 @@ export class PgPeopleStore implements PeopleStore {
   async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
     const at = input.at;
     const originBrand = input.originBrand ?? "ntwrk";
-    const source = input.source ?? "onboarding";
+    const source = input.source?.trim() || "onboarding";
     const hasOrigin = input.originBrand !== undefined;
     const [r] = await this.sql<Row[]>`insert into platform.member_domains
         (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
-      values (${input.personId}::uuid, ${input.domain}, ${input.enabled}, ${originBrand}, ${source}, ${ts(at)}, ${input.enabled ? null : ts(at)}, ${ts(at)})
+      values (${input.personId.trim()}::uuid, ${input.domain}, ${input.enabled}, ${originBrand}, ${source}, ${ts(at)}, ${input.enabled ? null : ts(at)}, ${ts(at)})
       on conflict (person_id, domain) do update set
         enabled = excluded.enabled,
         origin_brand = case when ${hasOrigin} then excluded.origin_brand else platform.member_domains.origin_brand end,
@@ -438,7 +438,9 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at: number): Promise<void> {
-    const list = [...new Set(domains)];
+    personId = personId.trim();
+    source = source.trim();
+    const list = [...new Set(domains.map(d => d.trim() as DomainId).filter(Boolean))];
     if (!list.length) return;
     const run = async (tx: SQL) => {
       // Lock the person row so fallback materialization and domain disables are atomic.
@@ -520,11 +522,11 @@ export class PgPeopleStore implements PeopleStore {
 
   async setWorkModes(input: SetWorkModesInput): Promise<MemberWorkModesRecord> {
     const run = async (tx: SQL): Promise<MemberWorkModesRecord> => {
-      await tx`select id from platform.people where id = ${input.personId}::uuid for update`;
+      await tx`select id from platform.people where id = ${input.personId.trim()}::uuid for update`;
       const [existing] = await tx<Row[]>`
         select jobs_seeking, jobs_offering, gigs_seeking, gigs_offering, cofounder_open
         from platform.member_work_modes
-        where person_id = ${input.personId}::uuid
+        where person_id = ${input.personId.trim()}::uuid
         for update`;
       const prev = existing
         ? {
@@ -545,7 +547,7 @@ export class PgPeopleStore implements PeopleStore {
       const [r] = await tx<Row[]>`
         insert into platform.member_work_modes
           (person_id, jobs_seeking, jobs_offering, gigs_seeking, gigs_offering, cofounder_open, updated_at)
-        values (${input.personId}::uuid, ${next.jobsSeeking}, ${next.jobsOffering}, ${next.gigsSeeking}, ${next.gigsOffering}, ${next.cofounderOpen}, ${ts(input.at)})
+        values (${input.personId.trim()}::uuid, ${next.jobsSeeking}, ${next.jobsOffering}, ${next.gigsSeeking}, ${next.gigsOffering}, ${next.cofounderOpen}, ${ts(input.at)})
         on conflict (person_id) do update set
           jobs_seeking = excluded.jobs_seeking,
           jobs_offering = excluded.jobs_offering,
@@ -718,7 +720,7 @@ export class PgPeopleStore implements PeopleStore {
 
   async putShareGrant(g: ShareGrant) {
     await this.sql`insert into platform.share_grants (person_id, from_app, to_app, fields, granted_at, revoked_at)
-      values (${g.personId}, ${g.fromApp}, ${g.toApp}, ${this.sql.array(g.fields, "TEXT")}, ${ts(g.grantedAt)}, ${ts(g.revokedAt)})
+      values (${g.personId.trim()}, ${g.fromApp}, ${g.toApp}, ${this.sql.array([...new Set(g.fields.map(f => f.trim()).filter(Boolean))], "TEXT")}, ${ts(g.grantedAt)}, ${ts(g.revokedAt)})
       on conflict (person_id, from_app, to_app) do update set fields = excluded.fields, granted_at = excluded.granted_at, revoked_at = excluded.revoked_at`;
   }
   async shareGrants(personId: string) {
@@ -735,7 +737,8 @@ export class PgPeopleStore implements PeopleStore {
     return !!r?.x;
   }
 
-  async ban(b: Ban, options?: { deduplicateScope?: boolean }) {
+  async ban(rawBan: Ban, options?: { deduplicateScope?: boolean }) {
+    const b: Ban = { ...rawBan, id: rawBan.id.trim(), personId: rawBan.personId?.trim() || rawBan.personId, phoneHash: rawBan.phoneHash?.trim() || rawBan.phoneHash, reason: rawBan.reason?.trim() ?? rawBan.reason, reportId: rawBan.reportId?.trim() ?? rawBan.reportId, bannedBy: rawBan.bannedBy?.trim() ?? rawBan.bannedBy };
     // spec/safetyCase.md, "A ban allows only carrier commands and app leave"
     await this.sql.begin(async tx => {
       // The same key as Accounts.share's withLock: a share in flight finishes first or sees the ban.
@@ -758,7 +761,8 @@ export class PgPeopleStore implements PeopleStore {
     });
   }
   async staffBans(personId: string, scope: Ban["scope"], phoneHashes: readonly string[], db = this.sql): Promise<StaffBanProjection[]> {
-    const filter = scope === "person" ? db`scope='person' and person_id=${personId}::uuid` : db`phone_hash=any(${phoneHashes}::text[])`;
+    const hashes = [...new Set(phoneHashes.map(h => h.trim()).filter(Boolean))];
+    const filter = scope === "person" ? db`scope='person' and person_id=${personId.trim()}::uuid` : db`phone_hash=any(${hashes}::text[])`;
     // Either recorded phone can identify the same interrupted staff decision.
     const rows = await db`with decisions as (select regexp_replace(id, ':moved$', '') as id from platform.bans where ${filter})
       select id,scope,person_id,phone_hash,reason,report_id,banned_by,at,projection_completed_at from platform.bans
@@ -767,8 +771,9 @@ export class PgPeopleStore implements PeopleStore {
       reportId: r.report_id, bannedBy: r.banned_by, at: ms(r.at)!, projectedAt: ms(r.projection_completed_at) }));
   }
   async completeStaffBans(ids: readonly string[], at: number): Promise<void> {
-    if (ids.length) await this.sql`update platform.bans set projection_completed_at=${ts(at)}
-      where id=any(${ids}::text[]) and projection_completed_at is null`;
+    const clean = [...new Set(ids.map(i => i.trim()).filter(Boolean))];
+    if (clean.length) await this.sql`update platform.bans set projection_completed_at=${ts(at)}
+      where id=any(${clean}::text[]) and projection_completed_at is null`;
   }
   async isBanned(phoneHash: string, personId?: string | null, db = this.sql) {
     const [r] = await db`select 1 from platform.bans where phone_hash = ${phoneHash} or (scope = 'person' and ${personId ?? null}::uuid is not null and person_id = ${personId ?? null}::uuid) limit 1`;
