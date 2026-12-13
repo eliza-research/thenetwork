@@ -90,11 +90,17 @@ function parseSlotTokenMask(raw: string): number {
         i++;
       } else break;
     }
-    const trailing = parts[i] ? SLOT_PARTS[parts[i]!] : undefined;
-    const dayParts = trailing ?? leading ?? [0, 1, 2];
+    const trailingParts: number[] = [];
+    let j = i;
+    while (j < parts.length && SLOT_PARTS[parts[j]!]) {
+      trailingParts.push(...SLOT_PARTS[parts[j]!]!);
+      j++;
+      if (parts[j] === "and" && parts[j + 1] && SLOT_PARTS[parts[j + 1]!]) j++;
+    }
+    const dayParts = trailingParts.length > 0 ? [...new Set(trailingParts)] : leading ?? [0, 1, 2];
     for (const d of run) for (const p of dayParts) mask |= 1 << (d * 3 + p);
     leading = undefined;
-    if (!trailing) i--;
+    i = trailingParts.length > 0 ? j - 1 : i - 1;
   }
   return mask;
 }
