@@ -353,7 +353,7 @@ export function formatMediumDensityChoice(
   const w = cleanPhrase(when);
   const count = opts.networkCount ?? 3;
   const place = opts.venue ? ` at ${cleanPhrase(opts.venue)}` : "";
-  const platforms = cleanPhrase(opts.platforms || "Luma/Meetup");
+  const platforms = cleanPhrase(opts.platforms || "Luma/Meetup") || "Luma/Meetup";
   return clampSms(
     `For ${act} ${w}${place}, we have ${count} vetted members ready. Want to keep it as a cozy ${count}-person hangout, or open a few screened ${platforms} spots?`,
     `We have ${count} vetted members for ${act} ${w}. Keep it small, or open a few screened local spots?`
