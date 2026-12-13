@@ -209,7 +209,7 @@ export class ComputePoolEngine {
   }
 
   getBatch(batchId: string): ManagedComputeBatch | undefined {
-    const b = this.batches.get(batchId);
+    const b = this.batches.get(batchId.trim());
     return b ? { ...b, state: { ...b.state } } : undefined;
   }
 
@@ -300,14 +300,16 @@ export class ComputePoolEngine {
     // A batch id names one admission for its whole life. Re-assigning an existing id would replace a
     // paid or rejected batch with a fresh BatchAssigned one (double payout, or a second try at a
     // permanently rejected proof with a caller-chosen expected digest).
-    if (input.batchId !== undefined && this.batches.has(input.batchId)) {
+    const explicitBatchId = input.batchId?.trim() || undefined;
+    const contributorId = input.contributorId.trim();
+    if (explicitBatchId !== undefined && this.batches.has(explicitBatchId)) {
       return {
         ok: false,
         code: "DUPLICATE_BATCH_ID",
-        reason: `Compute batch '${input.batchId}' already exists and cannot be re-assigned.`,
+        reason: `Compute batch '${explicitBatchId}' already exists and cannot be re-assigned.`,
       };
     }
-    const batchId = input.batchId ?? this.nextFreeId("cmp_bat", (id) => this.batches.has(id));
+    const batchId = explicitBatchId ?? this.nextFreeId("cmp_bat", (id) => this.batches.has(id));
     const modelName = input.modelName ?? "qwen3-32b-open";
     const tokensProcessed = Math.max(1, Math.trunc(input.tokensProcessed ?? 10_000));
     const challengeNonce = input.challengeNonce ?? this.nextChallengeNonce();
@@ -316,7 +318,7 @@ export class ComputePoolEngine {
       input.expectedToplocHash ??
       computeProofOfWorkDigest({
         batchId,
-        contributorId: input.contributorId,
+        contributorId,
         modelName,
         tokensProcessed,
         challengeNonce,
@@ -326,7 +328,7 @@ export class ComputePoolEngine {
     const nextState = stepComputePool(initialComputeBatch, ev);
     const batch: ManagedComputeBatch = {
       batchId,
-      contributorId: input.contributorId,
+      contributorId,
       modelName,
       workloadKind: input.workloadKind ?? "synthetic_embedding",
       tokensProcessed,
@@ -344,7 +346,7 @@ export class ComputePoolEngine {
     batchId: string,
     proof: { toplocHash: string; deterministicCheckPassed?: boolean },
   ): ComputePoolResult<{ batch: ManagedComputeBatch }> {
-    const batch = this.batches.get(batchId);
+    const batch = this.batches.get(batchId.trim());
     if (!batch) {
       return { ok: false, code: "BATCH_NOT_FOUND", reason: `Unknown batch '${batchId}'.` };
     }
@@ -397,7 +399,7 @@ export class ComputePoolEngine {
   }
 
   payBatch(batchId: string): ComputePoolResult<{ batch: ManagedComputeBatch; payout: ComputePayoutEntry }> {
-    const batch = this.batches.get(batchId);
+    const batch = this.batches.get(batchId.trim());
     if (!batch) {
       return { ok: false, code: "BATCH_NOT_FOUND", reason: `Unknown batch '${batchId}'.` };
     }
