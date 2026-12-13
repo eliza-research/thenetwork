@@ -300,7 +300,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:(?:must\s+have\s+)?work authorization(?:\s+(?:is\s+)?required)?|legally authorized to work(?:\s+in\s+.+)?|(?:must\s+)?(?:pass\s+(?:a\s+)?)?background[- ]check(?:\s+(?:is\s+)?required)?|(?:must\s+)?(?:pass\s+(?:a\s+)?)?drug (?:test|screening)(?:\s+(?:is\s+)?required)?|(?:valid\s+)?driver'?s?\s+licen[cs]e(?:\s+(?:is\s+)?required)?|(?:must\s+)?be\s+(?:at least\s+)?\d{2}\s*(?:\+|or older|or over|years old)?|\d{2}\s*(?:\+|years? or older|or older)|(?:reliable|own)\s+transportation(?:\s+(?:is\s+)?required)?|willing to relocate)$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
