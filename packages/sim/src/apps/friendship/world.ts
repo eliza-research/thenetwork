@@ -1,7 +1,7 @@
 import { requireSimulationCount } from "../../input.ts";
 import { CITY_TZ, HOUR, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type AgeSide, type Category, type City, type Member, type MemberId } from "@thenetwork/core";
 import { ageOnDay } from "@thenetwork/core/rules/memberAge";
-import { groupAgeAllowed, rosterHasMinor, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { groupAgeAllowed, rosterHasMinor, teenAgeCheckClear, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
 import type { Crew } from "@thenetwork/engine/src/plans.ts";
 import type { InteractionRecord } from "@thenetwork/engine/src/types.ts";
 import { activityAllAges, activityById, venueAllAges } from "@thenetwork/engine/src/packs/network/activities.ts";
@@ -11,7 +11,7 @@ import { Coins, signature } from "../../coins.ts";
 import { ageSideOrUnknown, teenMinutesAllowed, teenShape, teenWindowAllowed } from "../../teen.ts";
 import { FriendshipOracle, ORACLE_PARAMS, type HarmEvent, type OracleParams } from "./oracle.ts";
 import { FRIEND_ACTIVITIES, NYC_TZ, SLOTS, generateFriendshipPersonas, isReal, type FriendshipGenOptions, type FriendshipPersona } from "./persona.ts";
-import { buildFriendshipSnapshot, emptyFriendshipState, slotDay, slotTime, weekTime, type CrewState, type FriendshipNetworkState, type FriendshipSnapshot } from "./snapshot.ts";
+import { activeSafetyHold, buildFriendshipSnapshot, emptyFriendshipState, slotDay, slotTime, verifyAt, weekTime, type CrewState, type FriendshipNetworkState, type FriendshipSnapshot } from "./snapshot.ts";
 
 export type ProposalKind = "plan" | "partner" | "repeat" | "crew_offer" | "crew_session";
 export interface FriendshipProposal {
@@ -204,8 +204,15 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
       flows.push(f);
       if (everyone.some(id => !oracle.byId.has(id))) return;
       if (!age.ruleOk) { f.ageRuleBroken = true; return; }
-      if (heldAt(everyone, state.now)) return;
-      if (!pr.options.length || !activityById.has(pr.activity)) return;
+      const withMinor = rosterHasMinor(age.sides);
+      const stopped = (at: number) =>
+        (withMinor && (state.teenStop || everyone.some(id => {
+          const check = verifyAt(oracle.p(id), week).age;
+          return !teenAgeCheckClear(check === "failed", check === "passed");
+        })))
+        || state.safetyHolds.some(h => activeSafetyHold(h, at) && everyone.includes(h.memberId))
+        || state.edges.some(e => (e.type === "blocked" || e.type === "avoid") && e.createdAt <= at && everyone.includes(e.from) && everyone.includes(e.to));
+      if (stopped(state.now) || !pr.options.length || !activityById.has(pr.activity)) return;
       // Initial invites: new plans use the plan allowance, one-to-one partner intros the intro cap.
       // Repeats and crew offers ride on the member's own post-meetup answer; crew sessions are opted in.
       const cap = pr.kind === "plan" ? { m: planInvites, n: planCap } : pr.kind === "partner" ? { m: introInvites, n: introCap } : undefined;

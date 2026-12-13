@@ -1,7 +1,7 @@
-import { teenReady, type AgeSide } from "./generated/friendIntroAge.ts";
+import { teenAgeCheckClear, teenReady, type AgeSide } from "./generated/friendIntroAge.ts";
 import { adultAge, ageConjunctionAllowed, ageInRange, ageQualifierFollows, fractionalAgeEvidence, joinableAge, matchableAge, maxAge, minMemberAge, ownAgeEvidenceAllowed, ownYouthCueAllowed, precedingBirthdayAge } from "./generated/memberAge.ts";
 import { asciiDigits, textVariants } from "./guard.ts";
-import type { Member } from "./types.ts";
+import type { Member, Facet } from "./types.ts";
 
 export type { AgeSide } from "./generated/friendIntroAge.ts";
 
@@ -20,10 +20,17 @@ export const canBeMatched = (age: unknown): boolean => typeof age === "number" &
 export const adultForMatching = (m: Pick<Member, "age" | "ageConflict">): boolean =>
   m.ageConflict !== true && canBeMatched(m.age);
 
-export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey" | "birthExact" | "ageConflict" | "teenHeld" | "teenBarred">): AgeSide => ({
+export function hasFailedAgeCheck(member: Pick<Member, "ageCheckFailed">, facets: readonly Facet[], now: number): boolean {
+  return member.ageCheckFailed === true || facets.some(f => (f.validFrom ?? -Infinity) <= now
+    && now <= (f.validTo ?? Infinity) && f.tags.includes("verify:age:fail"));
+}
+
+export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey" | "birthExact" | "ageConflict" | "teenHeld" | "teenBarred" | "ageCheckFailed" | "ageCheckPassed">): AgeSide => ({
   adult: adultForMatching(m),
-  ready: m.teenReady === true && teenReady(m.birthExact !== false, m.ageConflict === true, false, false, false,
-    m.teenHeld === true || m.teenBarred === true),
+  ready: m.teenReady === true
+    && teenReady(m.birthExact !== false, m.ageConflict === true, false, false, false,
+      m.teenHeld === true || m.teenBarred === true, m.ageCheckFailed === true, m.ageCheckPassed === true)
+    && teenAgeCheckClear(m.ageCheckFailed === true, m.ageCheckPassed === true),
   birthKey: m.birthKey ?? 0,
 });
 

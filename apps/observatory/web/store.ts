@@ -8,7 +8,9 @@ import {
   pageForViewer, pickHit, pressEscape, queryClass, receiveModeChange, receiveQueues, replaceFocus, selectApp, showStage,
   type Subject, switchMode, toggleHelp, togglePick as toggleNavPick,
 } from "../../../packages/core/src/generated/consoleNavigation.ts";
-import { allowedByRole, scopedGrants } from "../../../packages/core/src/generated/staffPermissions.ts";
+import { staffAgeCheckOffered } from "../../../packages/core/src/generated/consoleMemberView.ts";
+import { teenFriendApp } from "../../../packages/core/src/generated/matchLane.ts";
+import { allowedByRole, scopedGrants, staffStepAdmitted } from "../../../packages/core/src/generated/staffPermissions.ts";
 import { ALL_SEED_VENUES, CITIES, CITY_IDS, findNeighborhood, getCity, listCities } from "../../../packages/core/src/cities.ts";
 import { CITY_TZ, fromLocal, localParts } from "../../../packages/core/src/time.ts";
 import { APP_IDS, DOMAIN_IDS, DOMAIN_LABELS, isCity, isDomainId, type City, type DomainId } from "../../../packages/core/src/types.ts";
@@ -1046,6 +1048,19 @@ class ObsStore {
   }
 
   member(id: string) { return this.fetch<MemberDetail>(`/api/member/${encodeURIComponent(id)}${this.memberAppParam(id)}`); }
+  canCheckAge(member: ObsMember): boolean {
+    const app = member.sourceApp ?? this.app;
+    const grants = this.me?.grants;
+    const roles = grants ? scopedGrants(grants, app, true).map(g => g.role) : app === this.app ? this.me?.roles ?? [] : [];
+    return staffAgeCheckOffered(this.mode === "real", teenFriendApp(app),
+      staffStepAdmitted("VerifyMember", app, roles, []), this.canAct(), member.joined);
+  }
+  recordAgeCheck(member: ObsMember, result: "pass" | "fail", expectedAgeVersion: string) {
+    const app = member.sourceApp ?? this.app;
+    return this.fetch<{ ok: boolean }>(`/api/staff/members/${encodeURIComponent(member.id)}/verify?app=${encodeURIComponent(app)}`, {
+      check: "age", result, expectedAgeVersion, note: "Staff reviewed this member’s age on this app.",
+    });
+  }
   timeline(id: string) { return this.fetch<MemberTimeline>(`/api/member/${encodeURIComponent(id)}/timeline${this.memberAppParam(id)}`); }
   /** The member's domain panel(s): love preferences behind a reveal and career roles/introductions. */
   memberApp(id: string) { return this.fetch<AppProfile360>(`/api/member/${encodeURIComponent(id)}/app${this.memberAppParam(id)}`); }

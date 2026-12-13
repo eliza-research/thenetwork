@@ -98,7 +98,7 @@ describe("per-app copy", () => {
     expect(styleViolations('Reply "cancel" to drop it.')).toContain("asks_cancel");
     for (const app of APP_IDS) {
       const c = copyFor(brandOf(APPS[app]));
-      const minorWelcomes = (["MinorBirthdayNotice", "MinorTeenFriendNotice", "MinorLoveNotice", "MinorCareerNotice"] as const).map(n => c.welcomeMinor("Sam", n));
+      const minorWelcomes = (["MinorBirthdayNotice", "MinorAgeCheckNotice", "MinorTeenFriendNotice", "MinorLoveNotice", "MinorCareerNotice"] as const).map(n => c.welcomeMinor("Sam", n));
       const texts = [c.welcome("Sam"), c.welcome("Sam", "Ana"), c.welcomeMinor("Sam", "MinorSinglePlayerNotice"), c.welcomeAskAge("Sam"), c.growthAsk, c.growthPlain, c.noPromotion,
         c.joinAsk(APPS[app].minJoinAge), c.joinNeedName, c.linkNotice, c.shareDone, c.unshareDone, c.leftApp, c.invitesNotOpen("Maya"), c.requestNoneYet("a climbing partner", false),
         ...minorWelcomes, c.birthdayWhich("January 12, 2009", "December 1, 2009")];
@@ -763,6 +763,14 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const phoneHash = s.accounts.phoneHash(e164);
     const friendship = (await memberOf(FR, e164))!;
     const love = (await memberOf("love", e164))!;
+    if (after === 12) {
+      await sql`insert into platform.age_check_carryovers(person_id, app_id) values (${person.id}, 'friendship')`;
+      const failed = await s.fetch(new Request(`http://127.0.0.1/apps/love/members/${love.id}/verify`, {
+        method: "POST", headers: { authorization: "Bearer adm-tok", "content-type": "application/json" },
+        body: JSON.stringify({ check: "age", result: "fail", note: "reviewed by safety" }),
+      }));
+      expect(await failed.json()).toEqual({ ok: true });
+    }
     let interrupted = false;
     s.accounts.projectRecordedAge = async () => { interrupted = true; throw new Error("fixture: interruption before age projection"); };
     const response = await invitationTurn(s, clock)({
@@ -802,6 +810,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       .toEqual([{ app_id: "friendship", account_status: "removed", name: null }, { app_id: "love", account_status: "removed", name: null }]);
     expect(await sql`select app_id,state from platform.consent_events where e164=${e164} and source='join_declined' order by app_id`)
       .toEqual([{ app_id: "friendship", state: "opted_out" }, { app_id: "love", state: "opted_out" }]);
+    expect(await sql`select person_id from platform.age_check_carryovers where person_id=${person.id}`).toEqual([]);
     const afterCleanup = await invitationTurn(resumed, clock)(loveTurn("underage-removed-membership-start", "START"));
     expect(await optsIn()).toBe(0);
     expect(await afterCleanup.json()).toMatchObject({ outcome: "handled", reason: "under_age", accountEligible: false, memberId: null });

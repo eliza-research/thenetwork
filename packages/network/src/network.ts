@@ -19,7 +19,7 @@
 //    anonymous plan probes go through a separate plan lane (1 per member per 7 days); quorum books
 //    the plan and only then names people; fallbacks, would_interact_again edges and crews (plans.ts).
 import {
-  ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent, chooseGigIntroChannel,
+  ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, hasFailedAgeCheck, checkExternalEventT24Quorum, checkPublishExternalEvent, chooseGigIntroChannel,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
   isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
@@ -3245,7 +3245,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private minorNoticeKind(m: MemberState): MinorNotice {
     const r = this.record(m.id);
     const doubtStored = (r !== undefined && recordMinorSignalOpen(r, m)) || m.minorSignal || m.minorReported === true || m.olderReported === true
-      || m.ageConflict === true || r?.ageConflict === true || r?.teenBarred === true;
+      || m.ageConflict === true || r?.ageConflict === true || r?.teenBarred === true || r?.teenHeld === true || this.teenHeldHere(m.id) || r?.ageCheckFailed === true;
     return minorNoticeFor(this.app.id, this.teenIntrosEnabled(), this.rosterSideOf(m.id).ready, r?.birthExact === true, doubtStored);
   }
 
@@ -5724,7 +5724,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const listed = this.currentPublishedEvent(o);
     const publicEventIssue = this.publicEventRefusal(o, listed);
-    if (publicEventIssue) return this.close(o, publicEventIssue);
+    if (publicEventIssue) return this.close(o, publicEventIssue, { releasePartial: true });
     const now = this.now();
     const fixed = listed ?? this.fixedTimeWindow(o);
     if (fixed && !this.calendarAllows(o.participants, fixed, now)) return this.closeNoCommonTime(o, o.participants[0]!);
@@ -6424,7 +6424,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = this.now();
     const published = this.currentPublishedEvent(o);
     const publicEventIssue = this.publicEventRefusal(o, published);
-    if (publicEventIssue) return this.close(o, publicEventIssue);
+    if (publicEventIssue) return this.close(o, publicEventIssue, { releasePartial: true });
     // Send-time re-check before anyone learns who (P1-5): everyone must still be reachable about the
     // others, and have room on the Blooio streak for one more message.
     for (const id of o.participants) {
@@ -7170,7 +7170,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (o.stage === "probing") this.counters.oppsNotAvailable++;
     o.stage = STAGE_BY_PHASE[next.phase];
     this.meetups.close(o.id);
-    const systemProposal = !o.requester && !o.plan && o.origin !== "request" && o.origin !== "plans";
+    const systemProposal = !o.requester && !o.plan && o.origin !== "request";
     const minorSend = minorClose ? { minorClose: true as const } : {};
     const told = new Set<MemberId>();
     for (const id of o.participants) {
@@ -8143,7 +8143,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const r = this.record(id);
     const adult = canBeMatched(this.youngestAgeOnRecord(m)) && !m.minor && !m.minorSignal && !m.ageConflict && !m.ageUnknown && !m.minorReported;
     const ready = !!r && teenReady(r.birthExact === true, r.ageConflict === true || m.ageConflict === true || m.ageUnknown === true,
-      recordMinorSignalOpen(r, m) || m.minorSignal, m.minorReported === true, m.olderReported === true, r.teenBarred === true || r.teenHeld === true || this.teenHeldHere(id));
+      recordMinorSignalOpen(r, m) || m.minorSignal, m.minorReported === true, m.olderReported === true, r.teenBarred === true || r.teenHeld === true || this.teenHeldHere(id),
+      hasFailedAgeCheck(r, this.snapshotRows().facets.get(id) ?? [], this.now()), r.ageCheckPassed === true);
     return { adult, ready, birthKey: r?.birthKey ?? 0 };
   }
 
@@ -8180,12 +8181,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     const seats = roster.map(id => ({ id, side: this.rosterSideOf(id) }));
     const withMinor = this.teenIntrosEnabled() && rosterHasMinor(seats.map(seat => seat.side));
     const now = this.now();
-    const facets = this.snapshotCached().facets;
+    const facets = this.snapshotRows().facets;
     return seats.every(({ id, side }) => {
-      if (friendshipVerifyPasses(withMinor, side.ready, false)) return true;
       const tags = facets.filter(facet => facet.memberId === id && (facet.validFrom ?? -Infinity) <= now && now <= (facet.validTo ?? Infinity))
         .flatMap(facet => facet.tags);
-      return friendshipKit.friendshipStaffVerified(tags);
+      const ageFailed = this.record(id)?.ageCheckFailed === true || tags.includes("verify:age:fail");
+      return friendshipVerifyPasses(withMinor, side.ready, friendshipKit.friendshipStaffVerified(tags), ageFailed, this.record(id)?.ageCheckPassed === true);
     });
   }
 
@@ -8744,7 +8745,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private planLane(o: Opp, now: number) {
     if (o.stage === "probing" && o.replacementFor && !this.replacementPlanCurrent(o, now)) return this.planFallback(o);
     const publicEventIssue = o.stage === "probing" ? this.publicEventRefusal(o) : undefined;
-    if (publicEventIssue) return this.close(o, publicEventIssue);
+    if (publicEventIssue) return this.close(o, publicEventIssue, { releasePartial: true });
     if (!o.planRun) return;
     for (const id of Object.keys(o.planRun.answers)) this.planProbe(o, id, now);
   }
@@ -8964,7 +8965,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!this.planMembersAdult(o)) return;
     const publicEvent = this.currentPublishedEvent(o);
     const publicEventIssue = this.publicEventRefusal(o, publicEvent);
-    if (publicEventIssue) return this.close(o, publicEventIssue);
+    if (publicEventIssue) return this.close(o, publicEventIssue, { releasePartial: true });
     const original = o.plan!;
     const now = this.now();
     let plan = original;
@@ -9448,7 +9449,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         continue;
       }
       const publicEventIssue = this.publicEventRefusal(o);
-      if (publicEventIssue) this.close(o, publicEventIssue);
+      if (publicEventIssue) this.close(o, publicEventIssue, { releasePartial: true });
     }
     // Deferred sends whose window may have come. Each one runs every send-time check again.
     const waiting = this.deferred; this.deferred = [];
@@ -10807,7 +10808,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const filteredExchangeItems = rawExchangeItems?.filter(item => adult.has(item.memberId));
     const out: EngineInput = {
       ...restInput,
-      members: input.members.filter(x => admitted.has(x.id)).map(x => (ready.has(x.id) ? { ...x, teenReady: true } : x)),
+      members: input.members.filter(x => admitted.has(x.id)).map(x => ready.has(x.id) ? { ...x, teenReady: true } : x.teenReady ? { ...x, teenReady: false } : x),
       facets, intents: input.intents.filter(i => admitted.has(i.memberId)), presence: input.presence.filter(p => admitted.has(p.memberId)),
       edges: [
         ...input.edges.filter(e => bothAdmitted(e.from, e.to)),

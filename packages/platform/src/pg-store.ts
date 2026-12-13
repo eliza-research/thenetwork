@@ -343,12 +343,17 @@ export class PgPeopleStore implements PeopleStore {
       const age = owner?.lowest_age ?? -1;
       if (!owner || !confirmedUnderage(age)) return [];
       const store = new PgPeopleStore(tx);
-      const live = (await store.memberships(personId)).filter(member => underageCleanupRequired(age, member.state !== "removed"));
+      const memberships = await store.memberships(personId);
+      const live = memberships.filter(member => underageCleanupRequired(age, member.state !== "removed"));
       if (owner.phone_hash) await store.deletePending(owner.phone_hash);
       await tx`delete from platform.signup_eligibility where person_id = ${personId}::uuid`;
       const e164 = owner.e164;
       if (e164) for (const member of live) await store.addConsent({ app: member.app, e164, state: "opted_out", source: "join_declined", at,
         ref: `underage:${personId}:${member.app}` });
+      for (const member of memberships) {
+        await tx`select set_config('app.app_id', ${member.app}, true)`;
+        await tx`delete from platform.age_check_carryovers where person_id=${personId}::uuid and app_id=${member.app}`;
+      }
       return live;
     });
   }
@@ -1207,6 +1212,7 @@ export class PgPeopleStore implements PeopleStore {
         await tx`delete from platform.memberships where person_id = ${personId}`;
         await tx`delete from platform.signup_eligibility where person_id = ${personId}::uuid`;
         if (!erasureKeepsStaffHold(releaseHeldPhone)) await tx`delete from platform.staff_safety_holds where person_id = ${personId}::uuid`;
+        await tx`delete from platform.age_check_carryovers where person_id = ${personId}::uuid`;
         await tx`delete from platform.report_safety_carryovers where person_id = ${personId}::uuid`;
         await tx`delete from platform.share_grants where person_id = ${personId}`;
         // Blocks stay (a safety fact): the tombstone keeps them, and a new join by this phone revives it.

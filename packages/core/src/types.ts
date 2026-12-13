@@ -182,6 +182,8 @@ export interface Member {
   teenBarred?: boolean;
   teenHeld?: boolean;
   teenReady?: boolean;
+  ageCheckFailed?: boolean;
+  ageCheckPassed?: boolean;
 }
 export type EdgeType =
   | "invited_by" | "vouched_for" | "knows" | "met" | "introduced" | "helped" | "hosted"
