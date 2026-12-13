@@ -21,6 +21,7 @@ import {
   GOOGLE_PLACES_NEW_FIELD_MASK,
   GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK,
   GooglePlacesNewVenueProvider,
+  GooglePlacesProvider,
   YelpFusionProvider,
   YelpMcpVenueProvider,
   applyYelpTiebreakSignals,
@@ -550,6 +551,74 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
     expect(sig?.noiseLevel).toBe("quiet");
     expect(sig?.servesVegetarian).toBe(true);
     expect(sig?.glutenFreeFriendly).toBe(true);
+  });
+});
+
+describe("bar/cafe hybrid venues are recorded as bars, not ageMin-0 coffee shops", () => {
+  const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+  const query = { city: "nyc", lat: 40.72, lng: -73.99 };
+
+  test("GooglePlacesProvider: alcohol types win over cafe-like types; plain cafe and bar+restaurant unchanged", async () => {
+    const google = new GooglePlacesProvider({
+      apiKey: "g-key",
+      fetchImpl: async () =>
+        Response.json({
+          places: [
+            { id: "p-bar-cafe", displayName: { text: "Bar Cafe" }, formattedAddress: "1 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["bar", "cafe", "coffee_shop"] },
+            { id: "p-brew-cafe", displayName: { text: "Brew Cafe" }, formattedAddress: "2 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["brewery", "cafe"] },
+            { id: "p-wine-cafe", displayName: { text: "Wine Cafe" }, formattedAddress: "3 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["wine_bar", "cafe"] },
+            { id: "p-plain-cafe", displayName: { text: "Plain Cafe" }, formattedAddress: "4 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["cafe"] },
+            { id: "p-bar-diner", displayName: { text: "Bar Diner" }, formattedAddress: "5 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["bar", "restaurant"] },
+          ],
+        }),
+    });
+    const venues = await google.searchVenues(query, nowMs);
+    expect(venues).toHaveLength(5);
+    const byId = new Map(venues.map(v => [v.id, v]));
+    const barCafe = byId.get("gplaces-p-bar-cafe")!;
+    expect(barCafe.category).toBe("cocktail_bar");
+    expect(barCafe.ageMin).toBe(21);
+    expect(barCafe.isBarOnly).toBe(true);
+    expect(barCafe.isAlcoholCentric).toBe(true);
+    const brewCafe = byId.get("gplaces-p-brew-cafe")!;
+    expect(brewCafe.category).toBe("brewery");
+    expect(brewCafe.ageMin).toBe(21);
+    const wineCafe = byId.get("gplaces-p-wine-cafe")!;
+    expect(wineCafe.category).toBe("wine_bar");
+    expect(wineCafe.ageMin).toBe(21);
+    const plainCafe = byId.get("gplaces-p-plain-cafe")!;
+    expect(plainCafe.category).toBe("coffee_shop");
+    expect(plainCafe.ageMin).toBe(0);
+    const barDiner = byId.get("gplaces-p-bar-diner")!;
+    expect(barDiner.category).toBe("diner");
+    expect(barDiner.ageMin).toBe(0);
+  });
+
+  test("YelpFusionProvider: bars/cocktail categories win over coffee/cafe; plain coffee unchanged", async () => {
+    const yelp = new YelpFusionProvider({
+      apiKey: "y-key",
+      fetchImpl: async () =>
+        Response.json({
+          businesses: [
+            { id: "b-bar-cafe", name: "Bar Cafe", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "bars", title: "Bars" }, { alias: "cafes", title: "Cafes" }], location: { display_address: ["1 Main St", "New York, NY"] }, rating: 4.5 },
+            { id: "b-cocktail-coffee", name: "Cocktail Coffee", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "cocktailbars", title: "Cocktail Bars" }, { alias: "coffee", title: "Coffee & Tea" }], location: { display_address: ["2 Main St", "New York, NY"] }, rating: 4.5 },
+            { id: "b-plain-coffee", name: "Plain Coffee", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "coffee", title: "Coffee & Tea" }], location: { display_address: ["3 Main St", "New York, NY"] }, rating: 4.5 },
+          ],
+        }),
+    });
+    const venues = await yelp.searchVenues(query, nowMs);
+    expect(venues).toHaveLength(3);
+    const byId = new Map(venues.map(v => [v.id, v]));
+    const barCafe = byId.get("yelp-b-bar-cafe")!;
+    expect(barCafe.category).toBe("cocktail_bar");
+    expect(barCafe.ageMin).toBe(21);
+    expect(barCafe.isBarOnly).toBe(true);
+    const cocktailCoffee = byId.get("yelp-b-cocktail-coffee")!;
+    expect(cocktailCoffee.category).toBe("cocktail_bar");
+    expect(cocktailCoffee.ageMin).toBe(21);
+    const plainCoffee = byId.get("yelp-b-plain-coffee")!;
+    expect(plainCoffee.category).toBe("coffee_shop");
+    expect(plainCoffee.ageMin).toBe(0);
   });
 });
 
