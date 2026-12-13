@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { canJoin, checkMeetupIcsLeaks, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
+import { CALENDAR_DEFAULT_DURATION_MS, canJoin, checkMeetupIcsLeaks, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
 import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible } from "../../core/src/generated/calendarInvite.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
@@ -212,12 +212,10 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   }
   const endAt = current.end_at && current.end_at > start
     ? current.end_at
-    : isVideo
-      ? start + 30 * 60_000
-      : undefined;
+    : start + (isVideo ? 30 * 60_000 : CALENDAR_DEFAULT_DURATION_MS);
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//The Network//Meeting//EN", "BEGIN:VEVENT",
     `UID:${digest(`${app.id}:${current.id}:${memberId}`)}@${app.domain}`, `DTSTAMP:${utc(issued)}`, `DTSTART:${utc(start)}`,
-    ...(endAt ? [`DTEND:${utc(endAt)}`] : []),
+    `DTEND:${utc(endAt)}`,
     `SEQUENCE:${current.revision}`, "SUMMARY:The Network meeting", `LOCATION:${escapeIcsText(location)}`,
     ...(videoUrl ? [`URL:${videoUrl}`] : []),
     "END:VEVENT", "END:VCALENDAR", ""];
