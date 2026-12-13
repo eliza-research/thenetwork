@@ -726,8 +726,10 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
-    key.status = "shredded";
-    key.shreddedAtMs = nowMs;
+    if (key.status !== "shredded") {
+      key.status = "shredded";
+      key.shreddedAtMs = nowMs;
+    }
     const okBody = { ok: true, key };
     idem.save(200, okBody);
     return {
