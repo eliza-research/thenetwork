@@ -417,7 +417,7 @@ const SHORTENER_HOSTS = new Set([
 
 const EXTERNAL_SCAM_RE = /\b(?:wire\s+transfer|western\s+union|moneygram|whatsapp\s+me|text\s+me\s+on\s+telegram|telegram\s*@|send\s+(?:a\s+)?deposit\s+(?:first|now|via\s+(?:zelle|venmo|cashapp|crypto))|upfront\s+(?:fee|deposit)\s+required|mlm|pyramid\s+scheme|make\s+\$\d{4,}\s+a\s+(?:day|week)\s+from\s+home|cash\s+flipping|crypto\s+doubling|urgent\s+cash\s+only\s+keys?\s+mailed)\b/i;
 
-const SHAFT_BLOCK_RE = /\b(?:escort|erotic|porn|xxx|strip\s+club|firearms?\s+show|gun\s+sale|tobacco\s+lounge|cigar\s+lounge|vape\s+shop\s+promo|white\s+supremac|neo[- ]?nazi)\b/i;
+const SHAFT_BLOCK_RE = /\b(?:escort|erotic|porn|xxx|strip\s*club|firearms?\s+show|gun\s+sale|tobacco\s+lounge|cigar\s+lounge|vape\s+shop\s+promo|white\s+supremac\w*|neo[- ]?nazi)\b/i;
 
 const HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<City, number>> = {
   nyc: 50_000,
