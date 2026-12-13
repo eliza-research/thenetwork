@@ -110,7 +110,7 @@ export class PhotoUploadLinks {
     const [open] = await this.o.sql`select 1 from platform.photo_upload_links where id = ${this.id(token)} and used_at is null and expires_at > ${new Date(this.o.now())}`;
     if (!open) return privateJson(410, { ok: false, error: "link_unavailable" });
     const type = req.headers.get("content-type") ?? "";
-    if (!type.toLowerCase().startsWith("multipart/form-data")) return privateJson(415, { ok: false, error: "multipart_required" });
+    if (!/^multipart\/form-data\s*(;|$)/i.test(type.trim())) return privateJson(415, { ok: false, error: "multipart_required" });
     const raw = await readCapped(req, BODY_CAP);
     if (raw === "too_large") return privateJson(413, { ok: false, error: "too_large" });
     let photos: Uint8Array[];
