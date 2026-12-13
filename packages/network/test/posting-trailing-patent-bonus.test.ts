@@ -16,6 +16,12 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("reviewer-flagged trailing clause forms are not must-have skills", () => {
+  for (const tail of ["patent bonuses", "invention bonuses", "innovation bonuses", "patent filing award", "patent filing incentive"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("patent prosecution").must).toEqual([...onlySql, { skill: "patent_prosecution", level: 2 }]);
   expect(post("patent drafting").must).toEqual([...onlySql, { skill: "patent_drafting", level: 2 }]);
