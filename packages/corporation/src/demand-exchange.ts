@@ -365,7 +365,7 @@ export class DemandExchangeEngine {
 
   listOffers(merchantId?: string): ManagedDemandOffer[] {
     const all = [...this.offers.values()];
-    return (merchantId ? all.filter((o) => o.merchantId === merchantId) : all).map((o) => this.cloneOffer(o));
+    return (merchantId !== undefined ? all.filter((o) => o.merchantId === merchantId.trim()) : all).map((o) => this.cloneOffer(o));
   }
 
   verifyInvariants(): boolean {
@@ -883,8 +883,8 @@ export class DemandExchangeEngine {
     meanAbsDriftPct: number;
     maxDriftPct: number;
   } {
-    const samples = merchantId
-      ? (this.merchants.get(merchantId)?.calibrationSamples ?? [])
+    const samples = merchantId !== undefined
+      ? (this.merchants.get(merchantId.trim())?.calibrationSamples ?? [])
       : [...this.merchants.values()].flatMap((m) => m.calibrationSamples);
     if (samples.length === 0) {
       return { sampleCount: 0, meanAbsDriftPct: 0, maxDriftPct: 0 };
@@ -989,8 +989,8 @@ export class DemandExchangeEngine {
     const catNorm = filter?.category?.trim().toLowerCase();
     return [...this.organicIndex.values()]
       .filter((e) => {
-        if (cityNorm && e.city.toLowerCase() !== cityNorm) return false;
-        if (catNorm && e.category.toLowerCase() !== catNorm) return false;
+        if (cityNorm !== undefined && e.city.toLowerCase() !== cityNorm) return false;
+        if (catNorm !== undefined && e.category.toLowerCase() !== catNorm) return false;
         return true;
       })
       .sort((a, b) => a.candidateId.localeCompare(b.candidateId))
