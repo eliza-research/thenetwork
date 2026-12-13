@@ -445,17 +445,23 @@ export function isVenueOpenAt(
 /** Compute a 0..100 Bayesian Beta mean taste score for the venue across member archetypes. */
 export function computeVenuePersonaScore(venue: VenueRecord, archetypes: string[]): number {
   const keys = archetypes.filter(Boolean);
-  const fallback = venue.personaPriors.default ?? {
-    alpha: Math.max(2, Math.round((venue.yelpRating ?? 4.2) * 2)),
+  const rating = typeof venue.yelpRating === "number" && Number.isFinite(venue.yelpRating)
+    ? Math.max(0, Math.min(5, venue.yelpRating)) : 4.2;
+  const sane = (prior: { alpha: number; beta: number } | undefined) =>
+    prior && Number.isFinite(prior.alpha) && Number.isFinite(prior.beta) && prior.alpha > 0 && prior.beta > 0
+      ? prior : undefined;
+  const fallback = sane(venue.personaPriors.default) ?? {
+    alpha: Math.max(2, Math.round(rating * 2)),
     beta: 2,
   };
+  const score = (prior: { alpha: number; beta: number }) =>
+    Math.max(0, Math.min(100, Math.round((prior.alpha / (prior.alpha + prior.beta)) * 100)));
   if (keys.length === 0) {
-    return Math.round((fallback.alpha / (fallback.alpha + fallback.beta)) * 100);
+    return score(fallback);
   }
   let sum = 0;
   for (const k of keys) {
-    const prior = venue.personaPriors[k] ?? fallback;
-    sum += (prior.alpha / (prior.alpha + prior.beta)) * 100;
+    sum += score(sane(venue.personaPriors[k]) ?? fallback);
   }
   return Math.round(sum / keys.length);
 }
