@@ -105,7 +105,7 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
   ...FEEL_UNSAFE_PATTERNS,
   /\b(?:in\s+immediate\s+danger|(?:unsafe|not\s+safe)\s+(?:right\s+now|here\s+right\s+now))\b/i,
   /\b(?:need|send)\s+emergency\s+help\b/i,
-  /\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b/i,
+  /\b(?:call|dial)\s+(?:911|the\s+(?:police|cops)|emergency\s+services)\b/i,
   /\b(?:won't|will\s+not|isn't|is\s+not|aren't|are\s+not|refus(?:es|ing)\s+to)\s+let(?:ting)?\s+(?:me|us)\s+(?:leave|go|out)\b/i,
   /\b(?:following|stalking|chasing|threatening|attacking|cornering)\s+(?:me|us)\b(?!\s+on\s+(?:ig|insta|instagram|twitter|x|tiktok|linkedin|threads|bluesky|facebook|social)\b)/i,
   /\b(?:i(?:'m| am)|we(?:'re| are))\s+(?:currently\s+)?(?:hiding\s+(?:in|inside|behind|from)|trapped)\b/i,
