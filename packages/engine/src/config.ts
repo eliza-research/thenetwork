@@ -417,10 +417,15 @@ export type DeepPartial<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? U[] :
 export type EngineConfigInput = DeepPartial<EngineConfig>;
 
 function merge<T>(base: T, over: any): T {
-  if (over === undefined) return base;
+  const clone = (v: any): any =>
+    Array.isArray(v) ? v.map(clone) : v !== null && typeof v === "object"
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)]))
+      : v;
+  if (over === undefined) return clone(base);
   if (Array.isArray(base) || typeof base !== "object" || base === null) return over as T;
-  const out: any = { ...base };
-  for (const k of Object.keys(over)) out[k] = merge((base as any)[k], over[k]);
+  const out: any = {};
+  for (const k of Object.keys(base as any)) out[k] = k in over ? merge((base as any)[k], over[k]) : clone((base as any)[k]);
+  for (const k of Object.keys(over)) if (!(k in (base as any))) out[k] = over[k];
   return out;
 }
 
