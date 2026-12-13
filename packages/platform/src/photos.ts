@@ -86,8 +86,9 @@ export const RATER_MAX_PHOTOS = ratingMaxPhotos;
 export const RATER_MAX_BYTES = ratingMaxBytes;
 
 export function retryable(e: unknown): boolean {
-  const status = (e as { status?: unknown })?.status;
-  if (typeof status === "number") return status === 408 || status === 429 || status >= 500;
+  const raw = (e as { status?: unknown })?.status;
+  const status = typeof raw === "string" && /^\d{3}$/.test(raw.trim()) ? Number(raw.trim()) : raw;
+  if (typeof status === "number") return status === 408 || status === 429 || (Number.isSafeInteger(status) && status >= 500 && status <= 599);
   return e instanceof TypeError || (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError"));
 }
 
