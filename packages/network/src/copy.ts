@@ -50,7 +50,8 @@ const minorScope = (notice: MinorNotice, singlePlayer: string): string => ({
 const REPORT_SAFETY_HINT = " If you're ever in danger, call 911 first.";
 
 /** Every member-facing text for one app. No text asks a member to reply "cancel" (a bare CANCEL is STOP). */
-export function copyFor(b: CopyBrand, defaultCity?: CityId) {
+export function copyFor(brand: CopyBrand, defaultCity?: CityId) {
+  const b: CopyBrand = { agent: brand.agent.trim().replace(/\s+/g, " "), name: brand.name.trim().replace(/\s+/g, " ") };
   const tzLabel = (city?: CityId) => cityTzLabel(city ?? defaultCity);
   const cancelDateLabel = (city?: CityId) => (city ?? defaultCity) ? cityTzLabel(city ?? defaultCity) : "local";
   const resolveTzLabel = (cityOrLabel?: CityId | string) => {
