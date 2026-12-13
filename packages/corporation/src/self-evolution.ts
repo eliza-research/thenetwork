@@ -499,7 +499,7 @@ export class SelfEvolutionEngine {
   }
 
   getProposal(proposalId: string): ManagedEvolutionProposal | undefined {
-    const p = this.proposals.get(proposalId);
+    const p = this.proposals.get(proposalId.trim());
     return p
       ? {
           ...p,
@@ -622,16 +622,17 @@ export class SelfEvolutionEngine {
       };
     }
 
-    if (input.proposalId !== undefined && this.proposals.has(input.proposalId)) {
+    const explicitProposalId = input.proposalId?.trim() || undefined;
+    if (explicitProposalId !== undefined && this.proposals.has(explicitProposalId)) {
       return {
         ok: false,
         code: "DUPLICATE_PROPOSAL_ID",
-        reason: `Evolution proposal '${input.proposalId}' already exists.`,
+        reason: `Evolution proposal '${explicitProposalId}' already exists.`,
       };
     }
 
     const nowMs = this.clock.now();
-    const proposalId = input.proposalId ?? this.nextFreeId("evo_pr", (id) => this.proposals.has(id));
+    const proposalId = explicitProposalId ?? this.nextFreeId("evo_pr", (id) => this.proposals.has(id));
     const proposal: ManagedEvolutionProposal = {
       proposalId,
       topic: input.topic,
@@ -661,7 +662,7 @@ export class SelfEvolutionEngine {
    * - half-year adjacent capability cap (`1–2` per half-year) is not exceeded.
    */
   approveHumanScope(
-    proposalId: string,
+    rawProposalId: string,
     input: {
       threatModelComplete: boolean;
       threatModelSummary?: string;
@@ -676,6 +677,7 @@ export class SelfEvolutionEngine {
       priorHalfYearCount: number;
     },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -774,7 +776,8 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
-  synthesizeSpecPatch(proposalId: string, diffSummary = ""): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+  synthesizeSpecPatch(rawProposalId: string, diffSummary = ""): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -810,9 +813,10 @@ export class SelfEvolutionEngine {
   }
 
   verifyGates(
-    proposalId: string,
+    rawProposalId: string,
     gates: { quintPassed: boolean; dafnyPassed: boolean; simPassed: boolean; securityPassed: boolean },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -847,7 +851,8 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
-  deployCanary(proposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+  deployCanary(rawProposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -871,7 +876,7 @@ export class SelfEvolutionEngine {
   }
 
   advanceCanary(
-    proposalId: string,
+    rawProposalId: string,
     telemetry: {
       errorRate: number;
       invariantViolations: number;
@@ -883,6 +888,7 @@ export class SelfEvolutionEngine {
       reason?: string;
     },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal; rolledBack: boolean }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -942,9 +948,10 @@ export class SelfEvolutionEngine {
   }
 
   abortCanary(
-    proposalId: string,
+    rawProposalId: string,
     reason: string,
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal; rolledBack: boolean }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -979,7 +986,7 @@ export class SelfEvolutionEngine {
    * completed `spec:qa` story receipts with 0 critical UX/safety defects before staging -> prod graduation.
    */
   recordBountiedAdultQa(
-    proposalId: string,
+    rawProposalId: string,
     input: {
       adultTestersVerified: boolean;
       testerIds?: readonly string[];
@@ -992,6 +999,7 @@ export class SelfEvolutionEngine {
       criticalDefects: number;
     },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -1068,7 +1076,8 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
-  autoMergeTier1(proposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+  autoMergeTier1(rawProposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -1110,9 +1119,10 @@ export class SelfEvolutionEngine {
   }
 
   recordHumanApproval(
-    proposalId: string,
+    rawProposalId: string,
     input: { reviewer: string; role: HumanApproverRole; reviewerAgeEvidence?: AgeEvidence },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -1143,13 +1153,14 @@ export class SelfEvolutionEngine {
   }
 
   mergeWithHumanSignOff(
-    proposalId: string,
+    rawProposalId: string,
     reviewer: string,
     humanApproved = true,
     reviewerAgeEvidence?: AgeEvidence,
     coApprover?: { reviewer: string; role?: HumanApproverRole; reviewerAgeEvidence?: AgeEvidence },
     reviewerRole: HumanApproverRole = "maintainer",
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
