@@ -253,7 +253,8 @@ export class ZeroTrustCiSpineRunner {
         reason: "Independent Verifier Agent must pass at least one independent adversarial/regression assertion.",
       };
     }
-    if (input.incidents.length === 0) {
+    const incidents = [...new Map(input.incidents.filter((inc) => inc.spanId.trim()).map((inc) => [inc.spanId.trim(), { ...inc, spanId: inc.spanId.trim() }])).values()];
+    if (incidents.length === 0) {
       return {
         ok: false,
         code: "EMPTY_INCIDENTS",
@@ -266,7 +267,7 @@ export class ZeroTrustCiSpineRunner {
     const verifierSandbox = scrubSandboxEnv(this.hostEnv, "verifier");
 
     // 2. Fence untrusted incident spans as defense-in-depth and screen for prompt injection.
-    const rawIncidentTexts = input.incidents.flatMap((inc) => [inc.errorClass, inc.scrubbedMessage, inc.affectedRoute]);
+    const rawIncidentTexts = incidents.flatMap((inc) => [inc.errorClass, inc.scrubbedMessage, inc.affectedRoute]);
     const injectionHit = detectPromptInjection([
       ...rawIncidentTexts,
       input.author.topic,
@@ -281,11 +282,11 @@ export class ZeroTrustCiSpineRunner {
         reason: `Prompt-injection payload blocked at zero-trust CI spine fence (${injectionHit}).`,
       };
     }
-    const fencedIncidentPayload = input.incidents
+    const fencedIncidentPayload = incidents
       .map((inc) => fenceUntrusted(`incident_${inc.spanId}`, `${inc.errorClass} @ ${inc.affectedRoute}: ${inc.scrubbedMessage}`))
       .join("\n");
 
-    const clusterSize = input.incidents.reduce((sum, inc) => sum + Math.max(0, Math.trunc(inc.uniqueAdultCount)), 0);
+    const clusterSize = incidents.reduce((sum, inc) => sum + (Number.isFinite(inc.uniqueAdultCount) ? Math.max(0, Math.trunc(inc.uniqueAdultCount)) : 0), 0);
     const runtimeConfigDiffs = input.author.runtimeConfigDiffs ?? [];
     const tierInfo = classifyChangeTier({
       changedPaths: input.author.changedPaths,
