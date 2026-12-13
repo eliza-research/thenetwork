@@ -4700,10 +4700,19 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 ? (payload.data as Record<string, unknown>)
                 : payload;
             const eventType = (
-              (typeof payload.event === "string" && payload.event) ||
-              (typeof payload.type === "string" && payload.type) ||
+              (typeof payload.event === "string" && payload.event.trim()) ||
+              (typeof payload.type === "string" && payload.type.trim()) ||
               "message.received"
             ).toLowerCase();
+            const outbound = [payload.direction, dataObj.direction].some(
+              value => typeof value === "string" && value.trim().toLowerCase() === "outbound",
+            );
+            const isExplicitStopEvent =
+              /^(?:(?:message|contact|sms|imessage)[._-])?(?:stop|stopped|opt[._-]?out|unsubscribed?)$/.test(eventType);
+            const isInboundMessage =
+              !outbound &&
+              (/^(?:message\.(?:received|inbound|replied)|inbound(?:\.reply)?|reply|replied)$/.test(eventType) ||
+                isExplicitStopEvent);
             const contactObj =
               dataObj.contact && typeof dataObj.contact === "object" && !Array.isArray(dataObj.contact)
                 ? (dataObj.contact as Record<string, unknown>)
@@ -4746,22 +4755,27 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 replayed: true,
               });
             }
-            const blooioClassified = classifyInboundMessage({
-              channel: "imessage",
-              eventType,
-              text,
-              from: normalizedFrom,
-            });
-            const isMinorSignal = blooioClassified.isMinor || (text.length > 0 && detectUnderageText(text).isMinor);
-            const isOoo = blooioClassified.isOoo;
-            const isStop =
-              !isOoo &&
-              (blooioClassified.isHardStop ||
-                isGlobalOptOutText(text) ||
-                isOutreachRefusalText(text) ||
-                isBareNoRefusalText(text) ||
-                eventType.includes("stop") ||
-                eventType.includes("opt_out"));
+            const blooioClassified = isInboundMessage
+              ? classifyInboundMessage({
+                  channel: "imessage",
+                  eventType,
+                  text,
+                  from: normalizedFrom,
+                })
+              : null;
+            const isMinorSignal = Boolean(
+              blooioClassified && (blooioClassified.isMinor || (text.length > 0 && detectUnderageText(text).isMinor)),
+            );
+            const isOoo = Boolean(blooioClassified?.isOoo);
+            const isStop = Boolean(
+              isInboundMessage &&
+                !isOoo &&
+                (blooioClassified?.isHardStop ||
+                  isGlobalOptOutText(text) ||
+                  isOutreachRefusalText(text) ||
+                  isBareNoRefusalText(text) ||
+                  isExplicitStopEvent),
+            );
             const nowMs = clock.now();
             let platformSuppression: string | null = null;
             if ((isStop || isMinorSignal) && normalizedFrom) {
@@ -4821,7 +4835,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               await compliance.persistState(opts.store).catch(() => undefined);
               analytics.invalidateCache();
             }
-            if (!isOoo && !isStop && !isMinorSignal && normalizedFrom && blooioClassified.isPositive) {
+            if (!isOoo && !isStop && !isMinorSignal && normalizedFrom && blooioClassified?.isPositive) {
               await reconcileInboundReply({
                 senderPhone: normalizedFrom,
                 channel: "sms_opted_in",
@@ -4842,7 +4856,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               sent: 0,
               delivered: eventType.includes("deliver") ? 1 : 0,
               clicked: 0,
-              replied: text && !isOoo && !isStop && !isMinorSignal ? 1 : 0,
+              replied: isInboundMessage && text && !isOoo && !isStop && !isMinorSignal ? 1 : 0,
               converted: 0,
               stopped: isStop || isMinorSignal ? 1 : 0,
               bounced: eventType.includes("fail") || eventType.includes("bounce") ? 1 : 0,
