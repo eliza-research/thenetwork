@@ -156,6 +156,9 @@ export class CapitalLedger {
           joinedAt: ev.t, eligible: !isMinor(ev.age), vouchedBy: ev.vouchedBy === ev.member ? undefined : ev.vouchedBy,
           activated: false, valueInWindow: false, valueProviders: [], safetyFlagged: false, stakeTaken: false, stakePending: false, removed: false,
         });
+        // A voucher first seen as an eligible adult still owes a stake that waited
+        // while they were unknown/ineligible (capitalLedger: the stake is not lost).
+        if (this.isEligible(ev.member)) this.takePendingStakes(ev.member, ev, out);
         break;
       }
       case "age_updated": {
@@ -163,13 +166,7 @@ export class CapitalLedger {
         // accruing now; a member who turns 18 starts accruing from now (nothing is back-filled).
         const m = this.members.get(ev.member);
         if (m) m.eligible = !isMinor(ev.age);
-        if (m && m.eligible) {
-          for (const [inviteeId, invitee] of this.members) {
-            if (invitee.vouchedBy === ev.member && vouchStakeMayTake(invitee.stakePending, invitee.stakeTaken, this.isEligible(ev.member))) {
-              this.takeStake(inviteeId, invitee, ev, out);
-            }
-          }
-        }
+        if (m && m.eligible) this.takePendingStakes(ev.member, ev, out);
         break;
       }
       case "member_activated": {
@@ -383,6 +380,15 @@ export class CapitalLedger {
     if (!vouchCreditMayEarn(m.activated, m.valueInWindow, m.safetyFlagged, m.removed, !!m.vouchCreditId, m.stakeTaken, withinWindow, m.eligible, this.isEligible(voucher), this.members.get(voucher)?.removed ?? false)) return;
     const e = this.credit(voucher, "vouch", this.cfg.credit.vouch, ev, [invitee], m.valueProviders, "vouch: invitee active and got value", out);
     if (e) m.vouchCreditId = e.id;
+  }
+
+  /** Take every pending vouch stake this now-eligible voucher owes (at most once per invitee). */
+  private takePendingStakes(voucher: MemberId, ev: CapitalEvent, out: LedgerEntry[]): void {
+    for (const [inviteeId, invitee] of this.members) {
+      if (invitee.vouchedBy === voucher && vouchStakeMayTake(invitee.stakePending, invitee.stakeTaken, this.isEligible(voucher))) {
+        this.takeStake(inviteeId, invitee, ev, out);
+      }
+    }
   }
 
   private takeStake(inviteeId: MemberId, invitee: MemberRec, ev: CapitalEvent, out: LedgerEntry[]): void {
