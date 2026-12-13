@@ -271,9 +271,15 @@ export function detectAnomalies(
   series: readonly TimeSeriesPoint[],
   options: { metric: string; alpha?: number; zThreshold?: number; minWindow?: number },
 ): AnomalyAlert[] {
-  const alpha = options.alpha ?? 0.3;
-  const zThreshold = options.zThreshold ?? 3.0;
-  const minWindow = Math.max(3, options.minWindow ?? 5);
+  // A non-finite option must not silently disable detection: NaN alpha
+  // poisons the EWMA (every z-score is NaN, so nothing ever alerts), a NaN
+  // threshold compares false against every point, and a NaN minWindow
+  // makes the window test false for every index. Fall back to the defaults
+  // (and clamp alpha to its meaningful [0, 1] range), like the other
+  // numeric guards in core.
+  const alpha = Number.isFinite(options.alpha) ? Math.max(0, Math.min(1, options.alpha!)) : 0.3;
+  const zThreshold = Number.isFinite(options.zThreshold) && options.zThreshold! > 0 ? options.zThreshold! : 3.0;
+  const minWindow = Number.isFinite(options.minWindow) ? Math.max(3, Math.floor(options.minWindow!)) : 5;
   if (series.length <= minWindow) return [];
 
   const sorted = [...series].sort((a, b) => a.ts - b.ts);
