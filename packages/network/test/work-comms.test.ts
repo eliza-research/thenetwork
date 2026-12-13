@@ -382,6 +382,8 @@ describe("work-comms transports", () => {
     // the same words must not fall through to a plain reply.
     for (const text of [
       "Hi, I'm 16 and interested",
+      "Hi, I’m 16 and interested", // curly apostrophe U+2019
+      "I’m 17, looking for an internship", // curly apostrophe U+2019
       "Ｈｉ， Ｉ＇ｍ １６",
       "I'm in high schооl, interested",
       "I am u n d e r 18 btw",
@@ -395,10 +397,15 @@ describe("work-comms transports", () => {
       });
       expect(evt?.kind, text).toBe("underage");
     }
-    // Controls: an adult and a larger number stay plain replies.
+    // Controls: an adult, a larger number, and ordinary IAM work mail stay
+    // plain replies ("IAM 12" is not "I am 12").
     for (const text of [
       "Hi, I'm 26, high school reunion organizer",
       "under 180 applicants so far, I'm 30",
+      "We use IAM 12 and Okta for SSO",
+      "Managed IAM8 permissions across prod",
+      "Running AWS IAM 5 audit this week",
+      "My handle is iam16@company.com",
     ]) {
       const evt = parseWorkEmailWebhookEvent({
         type: "email.replied",
