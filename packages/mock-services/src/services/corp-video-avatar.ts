@@ -71,6 +71,7 @@ function parseOfferingMode(raw: string): CorpVideoAvatarSessionRecord["offeringM
   return "none";
 }
 
+const flagTrue = (v: unknown): boolean => v === true || (typeof v === "string" && v.trim().toLowerCase() === "true");
 export function summarizeCorpVideoAvatarState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.videoAvatar;
   return {
@@ -117,16 +118,16 @@ export async function handleCorpVideoAvatarRequest(
     const provider = parseProvider(strField(body, "provider", "simli"));
     const purpose = parsePurpose(strField(body, "purpose", "sales"));
     const offeringMode = parseOfferingMode(strField(body, "offeringMode") || strField(body, "regDMode", "none"));
-    const disclosed = body.disclosed === true;
+    const disclosed = flagTrue(body.disclosed);
     const disclosureText = strField(
       body,
       "disclosureText",
       "You are speaking with an autonomous AI representative of The Network.",
     );
-    const recordingRequested = body.recordingRequested === true || body.record === true;
-    const recordingConsent = body.recordingConsent === true;
-    const priorSubstantiveRelationship = body.priorSubstantiveRelationship === true;
-    const accreditedVerified = body.accreditedVerified === true || body.accreditedInvestor === true;
+    const recordingRequested = flagTrue(body.recordingRequested) || flagTrue(body.record);
+    const recordingConsent = flagTrue(body.recordingConsent);
+    const priorSubstantiveRelationship = flagTrue(body.priorSubstantiveRelationship);
+    const accreditedVerified = flagTrue(body.accreditedVerified) || flagTrue(body.accreditedInvestor);
 
     // 0. Minor exclusion wall (strictly adult-only commercial/outreach video calls).
     const counterpartyAge = body.counterpartyAge === undefined
@@ -313,7 +314,7 @@ export async function handleCorpVideoAvatarRequest(
         response: jsonResponse(errBody, 409),
       };
     }
-    if (body.recordingConsent !== true) {
+    if (!flagTrue(body.recordingConsent)) {
       const reason = "Cannot start recording or pre-buffer capture without explicit 2-party recordingConsent: true.";
       st.rejectedAttempts.push({ code: "RECORDING_CONSENT_REQUIRED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "RECORDING_CONSENT_REQUIRED", error: reason, preBufferBlocked: true };
