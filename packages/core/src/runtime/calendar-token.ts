@@ -7,13 +7,14 @@ const MAX_TOKEN_LENGTH = 512;
 
 export function signCalendarToken(payload: CalendarTokenPayload, secret: string): string {
   if (!secret) throw new Error("Calendar token signing secret is required");
-  if (!payload.app || !payload.oppId || !payload.memberId || !Number.isSafeInteger(payload.exp)) {
+  if (!payload.app?.trim() || !payload.oppId?.trim() || !payload.memberId?.trim()
+    || !Number.isSafeInteger(payload.exp) || payload.exp <= 0) {
     throw new Error("Calendar token payload is incomplete");
   }
   const wire: Record<string, unknown> = {
-    a: payload.app,
-    o: payload.oppId,
-    m: payload.memberId,
+    a: payload.app.trim(),
+    o: payload.oppId.trim(),
+    m: payload.memberId.trim(),
     e: payload.exp,
     ...(payload.rev !== undefined ? { r: payload.rev } : {}),
   };
@@ -24,7 +25,8 @@ export function signCalendarToken(payload: CalendarTokenPayload, secret: string)
 
 export function verifyCalendarToken(token: string, secret: string, now: number): CalendarTokenPayload | undefined {
   if (!secret || !token || token.length > MAX_TOKEN_LENGTH || !Number.isFinite(now)) return undefined;
-  const cleaned = token.endsWith(".ics") ? token.slice(0, -4) : token;
+  const trimmed = token.trim();
+  const cleaned = /\.ics$/i.test(trimmed) ? trimmed.slice(0, -4) : trimmed;
   const dot = cleaned.indexOf(".");
   if (dot <= 0 || dot !== cleaned.lastIndexOf(".")) return undefined;
   const body = cleaned.slice(0, dot);
