@@ -429,15 +429,15 @@ export async function handleEventsRequest(
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const calendarId = url.searchParams.get("calendar_api_id") ?? "";
     const limitParam = Number(url.searchParams.get("pagination_limit") ?? "50") || 50;
-    const entries = [...l2.events.values()]
+    const limit = Math.floor(Math.max(1, Math.min(100, Number.isFinite(limitParam) ? limitParam : 50)));
+    const filtered = [...l2.events.values()]
       .filter((e) => e.site === "luma")
       .filter((e) => (!city || e.city === city))
-      .filter((e) => (!calendarId || e.calendarId === calendarId))
-      .slice(0, Math.max(1, Math.min(100, limitParam)))
-      .map(toLumaEventEntry);
+      .filter((e) => (!calendarId || e.calendarId === calendarId));
+    const entries = filtered.slice(0, limit).map(toLumaEventEntry);
     return {
       service: "luma",
-      response: jsonResponse({ entries, has_more: false }),
+      response: jsonResponse({ entries, has_more: filtered.length > entries.length }),
       requestSummary: { site: "luma", op: "list-events", city },
       responseSummary: { count: entries.length },
     };
