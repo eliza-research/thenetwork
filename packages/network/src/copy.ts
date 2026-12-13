@@ -174,9 +174,19 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   /** `invites`: invite links work here (NetworkContext.invite); without them the text offers none. */
   requestNoneYet: (what: string, invites = true) =>
     `I couldn't find someone for ${what} this time. I'll keep an eye out.${invites ? " If you know someone who'd be great for it, reply with their first name and I'll send you an invite to pass on." : ""}`,
-  plans: (lines: string[]) => `A few ideas nearby: ${lines.join("; ")}. Want me to see if anyone else is up for one of them?`,
+  plans: (lines: string[]) => {
+    const ideas = lines.map(line => line.trim()).filter(Boolean);
+    return ideas.length
+      ? `A few ideas nearby: ${ideas.join("; ")}. Want me to see if anyone else is up for one of them?`
+      : "No ideas nearby yet. Want me to keep looking?";
+  },
   /** The same ideas with no offer to find company: for minors, members who cannot be matched, and while matching is off. */
-  plansNoOffer: (lines: string[]) => `A few ideas nearby: ${lines.join("; ")}. Happy to suggest more anytime.`,
+  plansNoOffer: (lines: string[]) => {
+    const ideas = lines.map(line => line.trim()).filter(Boolean);
+    return ideas.length
+      ? `A few ideas nearby: ${ideas.join("; ")}. Happy to suggest more anytime.`
+      : "No ideas nearby yet. Happy to suggest more anytime.";
+  },
   declinedQuiet: "That one didn't come together this time. No action needed; I'll keep an eye out.",
   probeEnded: "That invitation has closed, so I didn't share anything about you. I'll keep an eye out for another.",
   probeVoided: "That plan changed before you answered, so I didn't count your answer or share anything about you. If the new plan fits, I'll ask you about it.",
