@@ -573,7 +573,7 @@ export async function handleWorkCommsRequest(
           response: jsonResponse({ error: "invalid-request-error", info: `Room ${requestedName} already exists` }, 400),
         };
       }
-      const privacy = body.privacy === "private" ? "private" : "public";
+      const privacy = typeof body.privacy === "string" && body.privacy.trim().toLowerCase() === "private" ? "private" : "public";
       const props =
         body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)
           ? (body.properties as Record<string, unknown>)
@@ -599,7 +599,7 @@ export async function handleWorkCommsRequest(
 
   const dailyRoomMatch = /^\/(?:video\/)?(?:v1\/)?rooms\/([^/]+)$/.exec(sub);
   if (dailyRoomMatch) {
-    const roomName = decodeURIComponent(dailyRoomMatch[1]!);
+    const roomName = decodeURIComponent(dailyRoomMatch[1]!).trim();
     const existing = wc.dailyRooms.get(roomName);
     if (!existing) {
       return {
@@ -615,8 +615,8 @@ export async function handleWorkCommsRequest(
     }
     if (req.method === "POST" || req.method === "PATCH") {
       const body = (await parseJsonBody(req)) ?? {};
-      if (body.privacy === "private" || body.privacy === "public") {
-        existing.privacy = body.privacy;
+      if (typeof body.privacy === "string" && ["private", "public"].includes(body.privacy.trim().toLowerCase())) {
+        existing.privacy = body.privacy.trim().toLowerCase() as "private" | "public";
       }
       if (body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)) {
         existing.config = { ...existing.config, ...(body.properties as Record<string, unknown>) };
@@ -675,28 +675,28 @@ export async function handleWorkCommsRequest(
               ? Date.parse(body.startTime)
               : nowMs + 3_600_000;
       const durationMinutes =
-        typeof body.durationMinutes === "number" && body.durationMinutes > 0
-          ? body.durationMinutes
+        typeof body.durationMinutes === "number" && Number.isFinite(body.durationMinutes) && body.durationMinutes > 0
+          ? Math.max(1, Math.round(body.durationMinutes))
           : 30;
-      const participants = Array.isArray(body.participants)
+      const participants = [...new Set((Array.isArray(body.participants)
         ? body.participants.filter((p): p is string => typeof p === "string")
         : [
             ...(typeof body.candidateId === "string" ? [body.candidateId] : []),
             ...(typeof body.managerId === "string" ? [body.managerId] : []),
-          ];
+          ]).map((p) => p.trim()).filter(Boolean))];
       const record: WorkCommsMeetingRecord = {
         id,
         title,
-        ...(typeof body.oppId === "string"
-          ? { oppId: body.oppId }
-          : typeof body.opportunityId === "string"
-            ? { oppId: body.opportunityId }
+        ...(typeof body.oppId === "string" && body.oppId.trim()
+          ? { oppId: body.oppId.trim() }
+          : typeof body.opportunityId === "string" && body.opportunityId.trim()
+            ? { oppId: body.opportunityId.trim() }
             : {}),
-        ...(typeof body.app === "string" ? { app: body.app } : {}),
+        ...(typeof body.app === "string" && body.app.trim() ? { app: body.app.trim() } : {}),
         startAtMs,
         durationMinutes,
         participants,
-        ...(typeof body.timezone === "string" ? { timezone: body.timezone } : {}),
+        ...(typeof body.timezone === "string" && body.timezone.trim() ? { timezone: body.timezone.trim() } : {}),
         joinUrl: `https://meet.ntwrk.party/room/${id}`,
         hostUrl: `https://meet.ntwrk.party/host/${id}`,
         status: "scheduled",
@@ -715,7 +715,7 @@ export async function handleWorkCommsRequest(
     }
 
     if (req.method === "GET") {
-      const filterStatus = url.searchParams.get("status")?.trim();
+      const filterStatus = url.searchParams.get("status")?.trim().toLowerCase();
       const filterOppId = url.searchParams.get("oppId")?.trim();
       const meetings = [...wc.meetings.values()].filter((m) => {
         if (filterStatus && m.status !== filterStatus) return false;
@@ -732,7 +732,7 @@ export async function handleWorkCommsRequest(
 
   const meetingRsvpMatch = /^\/(?:video\/)?meetings\/([^/]+)\/rsvp$/.exec(sub);
   if (meetingRsvpMatch && req.method === "POST") {
-    const meetingId = decodeURIComponent(meetingRsvpMatch[1]!);
+    const meetingId = decodeURIComponent(meetingRsvpMatch[1]!).trim();
     const existing = wc.meetings.get(meetingId);
     if (!existing) {
       return {
@@ -771,7 +771,7 @@ export async function handleWorkCommsRequest(
 
   const meetingMatch = /^\/(?:video\/)?meetings\/([^/]+)$/.exec(sub);
   if (meetingMatch) {
-    const meetingId = decodeURIComponent(meetingMatch[1]!);
+    const meetingId = decodeURIComponent(meetingMatch[1]!).trim();
     const existing = wc.meetings.get(meetingId);
     if (!existing) {
       return {
@@ -800,14 +800,15 @@ export async function handleWorkCommsRequest(
       else if (typeof body.startTime === "string" && Number.isFinite(Date.parse(body.startTime))) {
         existing.startAtMs = Date.parse(body.startTime);
       }
-      if (typeof body.durationMinutes === "number" && body.durationMinutes > 0) {
-        existing.durationMinutes = body.durationMinutes;
+      if (typeof body.durationMinutes === "number" && Number.isFinite(body.durationMinutes) && body.durationMinutes > 0) {
+        existing.durationMinutes = Math.max(1, Math.round(body.durationMinutes));
       }
       if (Array.isArray(body.participants)) {
-        existing.participants = body.participants.filter((p): p is string => typeof p === "string");
+        existing.participants = [...new Set(body.participants.filter((p): p is string => typeof p === "string").map((p) => p.trim()).filter(Boolean))];
       }
-      if (body.status === "scheduled" || body.status === "rescheduled" || body.status === "cancelled") {
-        existing.status = body.status;
+      const patchStatus = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
+      if (patchStatus === "scheduled" || patchStatus === "rescheduled" || patchStatus === "cancelled") {
+        existing.status = patchStatus;
       } else if (body.startAt !== undefined || body.startAtMs !== undefined || body.startTime !== undefined) {
         existing.status = "rescheduled";
       }
