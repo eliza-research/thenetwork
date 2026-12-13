@@ -194,9 +194,11 @@ export async function handleCorpEvolutionRequest(
     if (idem.hit) return idem.hit;
 
     const k = Math.floor(numField(body, "k", numField(body, "clusterSize", 0)));
-    const topic = strField(body, "topic", "unmet_want").trim();
+    const topic = strField(body, "topic").trim() || "unmet_want";
     const summary = strField(body, "summary").trim();
-    const samples = Array.isArray(body.samples) ? body.samples.map(String) : [];
+    const samples = Array.isArray(body.samples)
+      ? [...new Set(body.samples.filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean))]
+      : [];
 
     // 1. Prompt-injection fence check.
     const injectionHit = detectPromptInjection([topic, summary, ...samples]);
@@ -272,10 +274,10 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const title = strField(body, "title", "Autonomous improvement patch").trim();
+    const title = strField(body, "title").trim() || "Autonomous improvement patch";
     const diffSummary = strField(body, "diffSummary", "").trim();
     const changedPaths = Array.isArray(body.changedPaths)
-      ? body.changedPaths.map(String).map((p) => p.trim()).filter(Boolean)
+      ? [...new Set(body.changedPaths.filter((p): p is string => typeof p === "string").map((p) => p.trim()).filter(Boolean))]
       : [];
     const clusterId = strField(body, "clusterId").trim() || undefined;
 
@@ -584,8 +586,8 @@ export async function handleCorpEvolutionRequest(
         response: jsonResponse(errBody, 409),
       };
     }
-    const errorRate = numField(body, "errorRate", 0);
-    const invariantViolations = Math.floor(numField(body, "invariantViolations", 0));
+    const errorRate = Math.max(0, Math.min(1, numField(body, "errorRate", 0)));
+    const invariantViolations = Math.max(0, Math.floor(numField(body, "invariantViolations", 0)));
     const regressionDetected = body.regressionDetected === true || invariantViolations > 0 || errorRate > 0.02;
 
     if (regressionDetected) {
@@ -647,9 +649,14 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
+    if (canary.status === "rolled_back") {
+      const errBody = { ok: false, code: "CANARY_ROLLED_BACK", error: "Canary is already rolled back." };
+      idem.save(409, errBody);
+      return { service: "corp_evolution", response: jsonResponse(errBody, 409) };
+    }
     canary.trafficPct = 0;
     canary.status = "rolled_back";
-    canary.rollbackReason = strField(body, "reason", "operator_instant_rollback");
+    canary.rollbackReason = strField(body, "reason").trim() || "operator_instant_rollback";
     canary.rollbackLatencyMs = Math.max(0, nowMs - canary.createdAtMs);
     canary.updatedAtMs = nowMs;
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_evolution", "canary.rolled_back", {
