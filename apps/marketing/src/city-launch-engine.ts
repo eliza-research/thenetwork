@@ -20,6 +20,7 @@ import {
   type EmailTemplateId,
 } from "./constants.ts";
 import { defaultDesireLaneForApp, type DesireLaneId } from "./desire-lanes.ts";
+import { keyedContactHash } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
 import type {
   AgentAuthMode,
@@ -225,6 +226,7 @@ export interface SeedVideoAsset {
   stage: VideoAssetStage;
   platform: "tiktok" | "instagram_reels" | "youtube_shorts";
   ftcDisclosed: boolean;
+  sponsored: boolean;
 }
 
 export interface CityLaunchSeedBundle {
@@ -491,7 +493,15 @@ function buildCityWeeklyRollout(pack: CityPack, monthlyBudgetCents: number): Wee
   ];
 }
 
-function buildCityStarterTasks(pack: CityPack, campaignId: string): SeedStarterTask[] {
+function buildCityStarterTasks(
+  pack: CityPack,
+  campaignId: string,
+  taskCeilingCents?: number,
+): SeedStarterTask[] {
+  const clampPaidTaskCents = (rawCents: number): number => {
+    if (rawCents <= 0 || taskCeilingCents === undefined) return rawCents;
+    return Math.max(0, Math.min(rawCents, taskCeilingCents));
+  };
   const code = pack.code;
   const codeUpper = code.toUpperCase();
   const c0: CityCorridor | undefined = pack.corridors[0];
@@ -521,7 +531,7 @@ function buildCityStarterTasks(pack: CityPack, campaignId: string): SeedStarterT
       title: `Print Batch ${codeUpper}-001..003 (15,000 x 4x6 14pt Serialized QR Postcards)`,
       briefText: `Order 3 serialized 5,000-unit 4x6 14pt postcard batches from ${printer?.name ?? "local gang-run printer"} (${printer?.pickupLocation ?? pack.label}) with unique batch QR codes ${codeUpper}-001, ${codeUpper}-002, ${codeUpper}-003.`,
       vendorChannel: "print_local",
-      amountCents: 33_000,
+      amountCents: clampPaidTaskCents(33_000),
       bonusCapCents: 0,
       qrBatchCode: `${codeUpper}-PRINT-W1`,
       payoutRail: "fiat_stripe",
@@ -540,8 +550,8 @@ function buildCityStarterTasks(pack: CityPack, campaignId: string): SeedStarterT
         : `Pilot Street-Team Shift #1 — ${c0?.neighborhood ?? pack.label} (4 hrs, 18+)`,
       briefText: `Hand-to-hand public sidewalk flier distribution near ${c0?.landmarks ?? pack.label}. Compliance: ${pack.legal.antiPostingRule}; ${pack.legal.transitExclusionRule}.${flierLicenceClause}${w2Required ? ` Book via W-2 agency (${agency?.name ?? "vetted agency"}) per ${pack.legal.freelanceStatute}.` : ""}`,
       vendorChannel: w2Required ? "agency_email" : "craigslist",
-      amountCents: w2Required ? Math.max(shiftAmount, 22_000) : shiftAmount,
-      bonusCapCents: w2Required ? 0 : 8_000,
+      amountCents: clampPaidTaskCents(w2Required ? Math.max(shiftAmount, 22_000) : shiftAmount),
+      bonusCapCents: w2Required ? 0 : clampPaidTaskCents(8_000),
       qrBatchCode: `${codeUpper}-001`,
       payoutRail: w2Required ? "agency_invoice" : "fiat_stripe",
     },
@@ -557,8 +567,8 @@ function buildCityStarterTasks(pack: CityPack, campaignId: string): SeedStarterT
       title: `Pilot Street-Interview Creator Shoot #1 — ${c1?.neighborhood ?? pack.label} (60-90s + 2 Cutdowns)`,
       briefText: `Handheld camera + mic street interviews with 3+ genuine 18+ ${pack.label} locals trying live signup on camera. Mandatory ${pack.legal.disclosureAuthority} spoken + on-screen #Ad disclosure and signed ${pack.legal.likenessReleaseStatute} mobile releases for every recognizable interviewee.`,
       vendorChannel: "creator_direct",
-      amountCents: creatorAmount,
-      bonusCapCents: 15_000,
+      amountCents: clampPaidTaskCents(creatorAmount),
+      bonusCapCents: clampPaidTaskCents(15_000),
       qrBatchCode: `CR-${codeUpper}-01`,
       payoutRail: "fiat_stripe",
     },
@@ -574,8 +584,8 @@ function buildCityStarterTasks(pack: CityPack, campaignId: string): SeedStarterT
       title: `${pack.label} Builder Mixer Event Activator Shift #1 (3 hrs + Entry Stipend)`,
       briefText: `Charismatic 18+ activator attends curated ${c2?.neighborhood ?? pack.label} founder mixer carrying rigid laminated QR card EVT-${codeUpper}-01, introduces The Network & peon.biz naturally, and submits arrival + mid-event check-ins.`,
       vendorChannel: w2Required ? "agency_email" : "backstage",
-      amountCents: eventAmount,
-      bonusCapCents: 5_000,
+      amountCents: clampPaidTaskCents(eventAmount),
+      bonusCapCents: clampPaidTaskCents(5_000),
       qrBatchCode: `EVT-${codeUpper}-01`,
       payoutRail: w2Required ? "agency_invoice" : "fiat_stripe",
     },
@@ -591,7 +601,7 @@ function buildCityStarterTasks(pack: CityPack, campaignId: string): SeedStarterT
       title: `${w2Required ? "Courier" : "RentAHuman"} Print-Box Pickup & Handoff (${pack.label})`,
       briefText: `Pick up 3 boxed flier batches from ${printer?.name ?? "local printer"} (${printer?.pickupLocation ?? pack.label}) and deliver to shift lead at ${c0?.neighborhood ?? pack.label} with pickup + handoff GPS photos.`,
       vendorChannel: w2Required ? "agency_email" : "rentahuman",
-      amountCents: 5_900,
+      amountCents: clampPaidTaskCents(5_900),
       bonusCapCents: 0,
       qrBatchCode: `RAH-${codeUpper}-01`,
       payoutRail: w2Required ? "agency_invoice" : "platform_escrow",
@@ -799,7 +809,11 @@ export function buildCityLaunchSeed(
     corridors,
   };
 
-  const starterTasks = buildCityStarterTasks(pack, campaignId);
+  const effectiveTaskCeiling = Math.max(
+    0,
+    Math.min(maxTaskCents, dailyCapCents, monthlyBudgetCents),
+  );
+  const starterTasks = buildCityStarterTasks(pack, campaignId, effectiveTaskCeiling);
   const banditArms: SeedBanditArm[] = tracks.map((track) => ({
     id: `arm-${code}-${track.track}`,
     campaignId,
@@ -833,7 +847,8 @@ export function buildCityLaunchSeed(
     script: `${script.hookText} ${script.dialogue} ${script.punchline} ${script.ctaText}`,
     stage: "script",
     platform: idx % 3 === 0 ? "tiktok" : idx % 3 === 1 ? "instagram_reels" : "youtube_shorts",
-    ftcDisclosed: !script.sponsored || Boolean(script.ftcDisclosureText),
+    ftcDisclosed: Boolean(script.ftcDisclosureText),
+    sponsored: script.sponsored,
   }));
 
   return {
@@ -946,31 +961,59 @@ export async function seedCityLaunch(
   }
 
   const agenciesPersisted: HumanPartner[] = [];
+  const hashEnv = opts?.env ?? process.env;
   for (const agency of seed.agencies) {
-    const hmac = seed.city === "nyc" ? `agency:${agency.id}` : `agency:${seed.city}:${agency.id}`;
-    const existing = await store.getHumanByHmac(hmac);
+    const legacyHmac =
+      seed.city === "nyc" ? `agency:${agency.id}` : `agency:${seed.city}:${agency.id}`;
+    const emailMatch = /[^\s@,;()<>]+@[^\s@,;()<>]+\.[^\s@,;()<>]+/.exec(
+      agency.contactEmailOrIntake,
+    );
+    const agencyEmail = emailMatch?.[0]?.toLowerCase() ?? null;
+    const emailHmac = agencyEmail ? keyedContactHash("email", agencyEmail, hashEnv) : null;
+    const suppression = emailHmac ? await store.isContactSuppressed(emailHmac) : null;
+    const existing =
+      (emailHmac ? await store.getHumanByHmac(emailHmac) : null) ??
+      (await store.getHumanByHmac(legacyHmac));
     if (existing) {
-      agenciesPersisted.push(existing);
+      if (suppression && !existing.stopped) {
+        await store.markHumanStopped(existing.id, suppression.reason);
+        agenciesPersisted.push({
+          ...existing,
+          stopped: true,
+          stopReason: suppression.reason,
+        });
+      } else {
+        agenciesPersisted.push(existing);
+      }
     } else {
-      const emailMatch = /[^\s@,;()<>]+@[^\s@,;()<>]+\.[^\s@,;()<>]+/.exec(
-        agency.contactEmailOrIntake,
-      );
-      agenciesPersisted.push(
-        await store.upsertHuman({
-          handleOrEmailHmac: hmac,
-          displayLabel: `${agency.name} (${agency.contactEmailOrIntake})`,
-          channel: "email",
-          role: "agency",
-          city: seed.city,
-          contactEmail: emailMatch?.[0]?.toLowerCase() ?? null,
-          lowestAge: null,
-          stopped: false,
-          banned: false,
-        }),
-      );
+      const created = await store.upsertHuman({
+        handleOrEmailHmac: emailHmac ?? legacyHmac,
+        displayLabel: `${agency.name} (${agency.contactEmailOrIntake})`,
+        channel: "email",
+        role: "agency",
+        city: seed.city,
+        contactEmail: agencyEmail,
+        lowestAge: null,
+        stopped: Boolean(suppression),
+        banned: false,
+      });
+      if (suppression) {
+        await store.markHumanStopped(created.id, suppression.reason);
+        agenciesPersisted.push({
+          ...created,
+          stopped: true,
+          stopReason: suppression.reason,
+        });
+      } else {
+        agenciesPersisted.push(created);
+      }
     }
   }
 
+  const campaignTaskCeiling = Math.max(
+    0,
+    Math.min(campaign.maxTaskCents, campaign.dailyCapCents, campaign.monthlyBudgetCents),
+  );
   const existingTasks = await store.listTasks({ campaignId: campaign.id, limit: 500 });
   const existingBatch = new Set(existingTasks.map((t) => t.qrBatchCode).filter(Boolean));
   const tasks: MarketingTask[] = [...existingTasks];
@@ -998,7 +1041,10 @@ export async function seedCityLaunch(
         title: starter.title,
         briefText: starter.briefText,
         vendorChannel,
-        amountCents: starter.amountCents,
+        amountCents:
+          starter.amountCents > 0
+            ? Math.min(starter.amountCents, campaignTaskCeiling)
+            : starter.amountCents,
         qrBatchCode: starter.qrBatchCode,
         payoutRail,
         status: "drafted",
@@ -1105,6 +1151,7 @@ export async function seedCityLaunch(
           stage: vidSeed.stage,
           platform: vidSeed.platform,
           ftcDisclosed: vidSeed.ftcDisclosed,
+          sponsored: vidSeed.sponsored,
         }),
       );
     }
