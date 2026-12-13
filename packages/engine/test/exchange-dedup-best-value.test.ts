@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DAY, type ExchangeItem, type Member, type MemberId } from "@thenetwork/core";
-import { Rng } from "../../core/src/rng.ts";
+import { DAY, EngineRng as Rng, hash32, type ExchangeItem, type Member, type MemberId } from "@thenetwork/core";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { exchangeGenerator, exchangePackValue } from "../src/exchange.ts";
@@ -98,11 +97,10 @@ describe("exchangeGenerator dedup keeps the best-value item", () => {
     const pSeek = w.match.profiles.find((p) => p.id === "ex:bike-seek:seek")!;
     expect(exchangePackValue(w, pHigh, pSeek)).toBeGreaterThan(exchangePackValue(w, pLow, pSeek));
 
-    const ctx: GenCtx = { w, memberExclusions: {}, rng: new Rng("exchange-dedup"), unmatchedIntents: new Set() };
+    const ctx: GenCtx = { w, memberExclusions: {}, rng: new Rng(hash32("exchange-dedup")), unmatchedIntents: new Set() };
     const cands = exchangeGenerator(ctx);
     const anchors = cands.map((c) => c.anchor?.id);
-    expect(anchors).toContain(highOffer.ref);
-    expect(anchors).toContain(lowOffer.ref);
-    expect(cands).toHaveLength(2);
+    expect(anchors).toEqual([highOffer.ref]);
+    expect(cands).toHaveLength(1);
   });
 });
