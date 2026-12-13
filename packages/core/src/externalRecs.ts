@@ -774,6 +774,7 @@ export function rankExternalRecs(
     }
   }
 
+  const maxBudget = memberCtx.maxBudgetCents === undefined || !Number.isFinite(memberCtx.maxBudgetCents) ? undefined : Math.max(0, memberCtx.maxBudgetCents);
   const memberRawTags = (memberCtx.tags ?? []).map(t => t.trim().toLowerCase()).filter(Boolean);
   const memberTagSet = new Set(memberRawTags);
   const memberSlotMask = memberCtx.freeSlots?.length ? parseRecSlotMask(memberCtx.freeSlots) : 0;
@@ -813,7 +814,7 @@ export function rankExternalRecs(
     }
     if (!externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, memberCtx.age)) continue;
     if (memberCtx.appId && !externalRecAllowedInApp(memberCtx.appId, rec.kind)) continue;
-    if (rec.kind !== "ExtJobOrGig" && memberCtx.maxBudgetCents !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > memberCtx.maxBudgetCents) {
+    if (rec.kind !== "ExtJobOrGig" && maxBudget !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > maxBudget) {
       continue;
     }
     if (hasAnyRedLines) {
@@ -929,8 +930,8 @@ export function rankExternalRecs(
     if (rec.priceCents === 0 || rec.priceCents === null) {
       priceScore = 1000;
     } else if (rec.priceCents !== undefined) {
-      if (memberCtx.maxBudgetCents !== undefined && memberCtx.maxBudgetCents > 0) {
-        priceScore = Math.max(200, Math.min(1000, 1000 - Math.round((500 * rec.priceCents) / memberCtx.maxBudgetCents)));
+      if (maxBudget !== undefined && maxBudget > 0) {
+        priceScore = Math.max(200, Math.min(1000, 1000 - Math.round((500 * rec.priceCents) / maxBudget)));
       } else {
         priceScore = rec.priceCents <= 2000 ? 900 : rec.priceCents <= 5000 ? 700 : 450;
       }
