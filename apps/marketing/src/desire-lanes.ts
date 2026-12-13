@@ -92,6 +92,9 @@ export const EXTENSIBLE_DESIRE_LANES: readonly ExtensibleDesireLaneId[] = [
   "bespoke_irl_experience",
 ] as const;
 
+Object.freeze(CORE_DESIRE_LANES);
+Object.freeze(EXTENSIBLE_DESIRE_LANES);
+
 const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
   {
     id: "money_work",
@@ -599,6 +602,14 @@ const registry = new Map<string, DesireLaneSpec>(
 
 export const DESIRE_LANE_REGISTRY: Readonly<Record<string, DesireLaneSpec>> =
   Object.fromEntries(BUILTIN_DESIRE_LANES.map((spec) => [spec.id, spec]));
+
+for (const spec of Object.values(DESIRE_LANE_REGISTRY)) {
+  Object.freeze(spec.compatibleAppIds);
+  Object.freeze(spec.discoveryKeywords);
+  Object.freeze(spec.preferredAgentPersonas);
+  Object.freeze(spec);
+}
+Object.freeze(DESIRE_LANE_REGISTRY);
 
 export function listDesireLanes(opts?: {
   readonly status?: DesireLaneStatus;
