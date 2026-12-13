@@ -100,6 +100,9 @@ export const DEFAULT_BRAND_SENDER_POOLS: Readonly<Record<BrandAppId, BrandSender
   },
 };
 
+for (const pool of Object.values(DEFAULT_BRAND_SENDER_POOLS)) Object.freeze(pool);
+Object.freeze(DEFAULT_BRAND_SENDER_POOLS);
+
 export class BrandSenderFirewallError extends Error {
   constructor(message: string) {
     super(message);
