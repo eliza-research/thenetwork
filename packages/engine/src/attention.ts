@@ -185,14 +185,15 @@ export function knotCalibrator(knots: [number, number][] = DEFAULT_ENJOY_KNOTS, 
   return (score, category) => interpolate(byCategory[category] ?? knots, score);
 }
 export function interpolate(knots: [number, number][], x: number): number {
-  if (!knots.length) return x;
-  if (Number.isNaN(x)) return knots[0]![1];
-  if (x <= knots[0]![0]) return knots[0]![1];
-  for (let i = 1; i < knots.length; i++) {
-    const [x1, y1] = knots[i]!, [x0, y0] = knots[i - 1]!;
+  const ks = knots.filter(([kx, ky]) => Number.isFinite(kx) && Number.isFinite(ky)).sort((a, b) => a[0] - b[0]);
+  if (!ks.length) return Number.isFinite(x) ? x : 0;
+  if (Number.isNaN(x)) return ks[0]![1];
+  if (x <= ks[0]![0]) return ks[0]![1];
+  for (let i = 1; i < ks.length; i++) {
+    const [x1, y1] = ks[i]!, [x0, y0] = ks[i - 1]!;
     if (x <= x1) return x1 === x0 ? y1 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
   }
-  return knots[knots.length - 1]![1];
+  return ks[ks.length - 1]![1];
 }
 
 /** w_kind; profiling questions and re-confirmations are worth their expected value of information, capped. */
