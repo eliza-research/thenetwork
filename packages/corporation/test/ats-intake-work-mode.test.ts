@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SimClock } from "../../core/src/clock.ts";
-import { SanctionedAtsIntakeAdapter } from "../src/hiring/ats-intake.ts";
+import { inferWorkMode, SanctionedAtsIntakeAdapter } from "../src/hiring/ats-intake.ts";
 
 const START_MS = Date.UTC(2026, 10, 2, 14, 0, 0);
 
@@ -110,5 +110,65 @@ describe("SanctionedAtsIntakeAdapter work mode inference", () => {
     expect(byId.get("role_greenhouse_ats_greenhouse_acme_remote_location")).toBe("remote");
     expect(byId.get("role_greenhouse_ats_greenhouse_acme_remote_not_hybrid")).toBe("remote");
     expect(byId.get("role_greenhouse_ats_greenhouse_acme_hybrid_plain")).toBe("hybrid");
+  });
+
+  it("handles compound negated subjects, negated titles, and bare remote/hybrid tags", async () => {
+    const adapter = new SanctionedAtsIntakeAdapter({
+      clock: new SimClock(START_MS),
+      fetchImpl: makeGreenhouseFetch([
+        {
+          id: "compound_or_not_available",
+          title: "Backend Engineer",
+          location: "New York, NY",
+          content: "Hybrid or remote is not available for this onsite NYC position.",
+        },
+        {
+          id: "compound_slash_not_offered",
+          title: "Platform Engineer",
+          location: "New York, NY",
+          content: "In-office role in NYC. Remote/hybrid is not offered.",
+        },
+        {
+          id: "compound_work_not_available",
+          title: "Infra Engineer",
+          location: "New York, NY",
+          content: "Remote/hybrid work is not available; we are not open to remote or hybrid candidates.",
+        },
+        {
+          id: "negated_title_only",
+          title: "Backend Engineer (Not Remote)",
+          location: "New York, NY",
+          content: "Build Postgres APIs with our core team in Manhattan.",
+        },
+        {
+          id: "hybrid_negated_title",
+          title: "Staff Engineer (Hybrid - Not Remote)",
+          location: "New York, NY",
+          content: "Build distributed services with our core team in Manhattan.",
+        },
+      ]),
+    });
+
+    const res = await adapter.syncBoard({
+      system: "greenhouse",
+      slug: "acme",
+      companyName: "Acme Corp",
+      city: "nyc",
+    });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const byId = new Map(res.roles.map((r) => [r.roleId, r.workMode]));
+    expect(byId.get("role_greenhouse_ats_greenhouse_acme_compound_or_not_available")).toBe("onsite");
+    expect(byId.get("role_greenhouse_ats_greenhouse_acme_compound_slash_not_offered")).toBe("onsite");
+    expect(byId.get("role_greenhouse_ats_greenhouse_acme_compound_work_not_available")).toBe("onsite");
+    expect(byId.get("role_greenhouse_ats_greenhouse_acme_negated_title_only")).toBe("onsite");
+    expect(byId.get("role_greenhouse_ats_greenhouse_acme_hybrid_negated_title")).toBe("hybrid");
+
+    expect(inferWorkMode(["remote"], "Build Postgres APIs.")).toBe("remote");
+    expect(inferWorkMode(["hybrid"], "Build Postgres APIs.")).toBe("hybrid");
+    expect(inferWorkMode(["remote"], "Backend Engineer (Not Remote) Build Postgres APIs.")).toBe("onsite");
+    expect(inferWorkMode(["hybrid"], "Remote/hybrid is not offered.")).toBe("onsite");
   });
 });

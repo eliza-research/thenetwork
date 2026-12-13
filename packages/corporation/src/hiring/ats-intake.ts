@@ -66,9 +66,9 @@ export function validateSanctionedAtsBoard(
 }
 
 const NEGATED_WORK_MODE_RE =
-  /\b(?:(?:not|no|never)(?:\s+longer)?\s+(?:a\s+|an\s+|fully\s+|100%\s+)?|non[- ])(?:remote|hybrid)(?:\s*(?:\/|or|nor)\s*(?:remote|hybrid))*\b|\b(?:remote|hybrid)(?:\s+(?:work|role|roles|position|positions|option|options))?\s+(?:(?:is|are)\s+(?:not|no\s+longer)|(?:isn['’]t|aren['’]t))\s+(?:available|possible|offered|allowed|supported|an\s+option)\b|\b(?:don['’]t|do\s+not|doesn['’]t|does\s+not|cannot|can['’]t)\s+(?:offer|support|allow|provide)\s+(?:fully\s+)?(?:remote|hybrid)(?:\s*(?:\/|or|nor)\s*(?:remote|hybrid))*\b|\b(?:remote|hybrid)\s*:\s*(?:no|false|none|n\/a)\b/gi;
+  /\b(?:not\s+open\s+to\s+(?:fully\s+|100%\s+)?|(?:not|no|never)(?:\s+longer)?\s+(?:a\s+|an\s+|fully\s+|100%\s+)?|non[- ])(?:remote|hybrid)(?:\s*(?:\/|or|nor)\s*(?:remote|hybrid))*\b|\b(?:remote|hybrid)(?:\s*(?:\/|or|nor|and)\s*(?:remote|hybrid))*(?:\s+(?:work|role|roles|position|positions|option|options))?\s+(?:(?:is|are)\s+(?:not|no\s+longer)|(?:isn['’]t|aren['’]t))\s+(?:available|possible|offered|allowed|supported|an\s+option)\b|\b(?:don['’]t|do\s+not|doesn['’]t|does\s+not|cannot|can['’]t)\s+(?:offer|support|allow|provide)\s+(?:fully\s+)?(?:remote|hybrid)(?:\s*(?:\/|or|nor)\s*(?:remote|hybrid))*\b|\b(?:remote|hybrid)(?:\s*(?:\/|or|nor)\s*(?:remote|hybrid))*\s*:\s*(?:no|false|none|n\/a)\b/gi;
 
-function inferWorkMode(tags: readonly string[], summary: string): "onsite" | "hybrid" | "remote" {
+export function inferWorkMode(tags: readonly string[], summary: string): "onsite" | "hybrid" | "remote" {
   const lowerSummary = summary.toLowerCase();
   const cleanSummary = lowerSummary.replace(NEGATED_WORK_MODE_RE, " ");
   const summaryHasRemote = /\bremote\b/.test(cleanSummary);
@@ -78,8 +78,12 @@ function inferWorkMode(tags: readonly string[], summary: string): "onsite" | "hy
 
   const normalizedTags = new Set(tags.map((t) => t.trim().toLowerCase()));
   const tagHasRemote =
-    (normalizedTags.has("work_mode:remote") || normalizedTags.has("work_mode:remote_only")) && !remoteRefused;
-  const tagHasHybrid = normalizedTags.has("work_mode:hybrid") && !hybridRefused;
+    (normalizedTags.has("work_mode:remote") ||
+      normalizedTags.has("work_mode:remote_only") ||
+      normalizedTags.has("remote")) &&
+    !remoteRefused;
+  const tagHasHybrid =
+    (normalizedTags.has("work_mode:hybrid") || normalizedTags.has("hybrid")) && !hybridRefused;
   const tagHasOnsite =
     normalizedTags.has("work_mode:onsite") ||
     normalizedTags.has("work_mode:in_person") ||
@@ -181,7 +185,7 @@ export class SanctionedAtsIntakeAdapter {
         companyName: cand.venue ?? companyName,
         title: cand.title,
         city: input.city,
-        workMode: inferWorkMode(tags, cand.summary),
+        workMode: inferWorkMode(tags, `${cand.title} ${cand.summary}`),
         compMinCents: compCents,
         compMaxCents: compCents,
         requiredSkills: skills.length > 0 ? skills : ["software_eng"],
