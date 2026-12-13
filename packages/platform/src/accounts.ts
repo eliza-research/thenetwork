@@ -706,7 +706,8 @@ export class Accounts {
     return { ownership: "OwnedPhone" as const, person };
   }
 
-  async recordSafetyQuarantine(personId: string, reason: string, originApp: AppId, originRef: string | null = null, at = this.now()): Promise<void> {
+  async recordSafetyQuarantine(rawPersonId: string, reason: string, originApp: AppId, originRef: string | null = null, at = this.now()): Promise<void> {
+    const personId = rawPersonId.trim();
     const rec: SafetyQuarantineRecord = { personId, reason, originApp, originRef, active: true, createdAt: at, clearedAt: null };
     this.memQuarantines.set(personId, rec);
     const sql = this.sql;
@@ -721,7 +722,8 @@ export class Accounts {
     }
   }
 
-  async clearSafetyQuarantine(personId: string, at = this.now()): Promise<void> {
+  async clearSafetyQuarantine(rawPersonId: string, at = this.now()): Promise<void> {
+    const personId = rawPersonId.trim();
     const prev = this.memQuarantines.get(personId);
     if (prev) this.memQuarantines.set(personId, { ...prev, active: false, clearedAt: at });
     const sql = this.sql;
@@ -733,7 +735,8 @@ export class Accounts {
     }
   }
 
-  async activeSafetyQuarantine(personId: string): Promise<SafetyQuarantineRecord | undefined> {
+  async activeSafetyQuarantine(rawPersonId: string): Promise<SafetyQuarantineRecord | undefined> {
+    const personId = rawPersonId.trim();
     const sql = this.sql;
     if (sql) {
       try {
@@ -756,7 +759,8 @@ export class Accounts {
     return mem?.active ? mem : undefined;
   }
 
-  async hasActiveSafetyHoldOrQuarantine(personId: string): Promise<boolean> {
+  async hasActiveSafetyHoldOrQuarantine(rawPersonId: string): Promise<boolean> {
+    const personId = rawPersonId.trim();
     if (await this.hooks.hasActiveSafetyHold?.(personId)) return true;
     if (await this.activeSafetyQuarantine(personId)) return true;
     const sql = this.sql;
@@ -789,7 +793,8 @@ export class Accounts {
     return false;
   }
 
-  async recordBoundarySignal(input: BoundarySignalInput): Promise<void> {
+  async recordBoundarySignal(rawInput: BoundarySignalInput): Promise<void> {
+    const input: BoundarySignalInput = { ...rawInput, subjectPersonId: rawInput.subjectPersonId?.trim() ?? null, subjectPhoneHash: rawInput.subjectPhoneHash.trim(), reporterHash: rawInput.reporterHash.trim() };
     const at = input.at ?? this.now();
     const key = `${input.subjectPhoneHash}|${input.reporterHash}|${input.appId}|${input.kind}`;
     this.memBoundarySignals.set(key, {
@@ -813,7 +818,8 @@ export class Accounts {
     }
   }
 
-  async boundarySignalsForPhone(subjectPhoneHash: string, sinceMs = 0): Promise<StoredBoundarySignal[]> {
+  async boundarySignalsForPhone(rawSubjectPhoneHash: string, sinceMs = 0): Promise<StoredBoundarySignal[]> {
+    const subjectPhoneHash = rawSubjectPhoneHash.trim();
     const sql = this.sql;
     if (sql) {
       try {
@@ -838,8 +844,8 @@ export class Accounts {
   async upsertMemberReliability(input: MemberReliabilityInput): Promise<void> {
     const at = input.at ?? this.now();
     const rec: StoredMemberReliability = {
-      personId: input.personId,
-      phoneHash: input.phoneHash,
+      personId: input.personId.trim(),
+      phoneHash: input.phoneHash.trim(),
       strikes: Math.max(0, Math.round(input.strikes)),
       lateCancels4h: Math.max(0, Math.round(input.lateCancels4h ?? 0)),
       lateCancels24h: Math.max(0, Math.round(input.lateCancels24h ?? 0)),
@@ -873,7 +879,8 @@ export class Accounts {
     }
   }
 
-  async getMemberReliability(personId: string): Promise<StoredMemberReliability | undefined> {
+  async getMemberReliability(rawPersonId: string): Promise<StoredMemberReliability | undefined> {
+    const personId = rawPersonId.trim();
     const sql = this.sql;
     if (sql) {
       try {
