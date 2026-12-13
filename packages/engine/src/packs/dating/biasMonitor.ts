@@ -19,6 +19,8 @@ export interface BiasReport {
   dateStanding?: DateStandingValidity;
 }
 export const OUTCOME_METRICS: readonly OutcomeMetric[] = ["proposals", "dates", "secondDates"];
+Object.freeze(OUTCOME_METRICS);
+
 export const DEFAULT_BIAS_THRESHOLD = biasThresholdNumerator / biasThresholdDenominator;
 
 export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; threshold?: number } = {}): BiasReport {
