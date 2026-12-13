@@ -265,8 +265,14 @@ export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: reado
 
 export function remainingVenueSeeds(stored: readonly VenueRecord[], seeds: readonly VenueRecord[]): readonly VenueRecord[] {
   if (!seeds.length) return seeds;
-  const storedIds = new Set(stored.map(venue => venue.id));
-  return seeds.filter(venue => !storedIds.has(venue.id));
+  const storedIds = new Set(stored.map(venue => venue.id.trim()));
+  const seen = new Set<string>();
+  return seeds.filter(venue => {
+    const id = venue.id.trim();
+    if (storedIds.has(id) || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }
 
 function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): Record<string, unknown> {
