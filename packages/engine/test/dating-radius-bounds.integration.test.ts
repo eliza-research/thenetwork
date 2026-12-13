@@ -7,7 +7,7 @@ import { missingFields } from "../src/packs/slop/rules.ts";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 
-function profileWithMiles(miles: string) {
+function profileWithTags(extraTags: string[]) {
   const input: EngineInput = {
     now: NOW,
     members: [
@@ -21,8 +21,7 @@ function profileWithMiles(miles: string) {
           "romance:seeks:man",
           "romance:age:25-38",
           "slop:zip:10003",
-          `slop:scope:radius:${miles}`,
-          `slop:max_miles:${miles}`,
+          ...extraTags,
         ],
         prefs: {
           optIn: true,
@@ -38,6 +37,10 @@ function profileWithMiles(miles: string) {
     history: [],
   };
   return slopProfiles(input, SLOP_DEFAULT_OPTIONS)[0]!;
+}
+
+function profileWithMiles(miles: string) {
+  return profileWithTags([`slop:scope:radius:${miles}`, `slop:max_miles:${miles}`]);
 }
 
 describe("stored dating radius bounds", () => {
@@ -56,6 +59,14 @@ describe("stored dating radius bounds", () => {
     expect(profile.scope).toEqual({ mode: "radius", miles: 10 });
     expect(profile.maxMiles).toBe(10);
     expect(limitMiles(profile, SLOP_DEFAULT_OPTIONS)).toBe(10);
+    expect(missingFields(profile, SLOP_DEFAULT_OPTIONS, NOW)).not.toContain("distance");
+  });
+
+  it("keeps a stored multi-market scope", () => {
+    const profile = profileWithTags(["slop:scope:multi:nyc,sf", "slop:max_miles:25"]);
+    expect(profile.scope).toEqual({ mode: "multi", markets: ["nyc", "sf"] });
+    expect(profile.maxMiles).toBe(25);
+    expect(limitMiles(profile, SLOP_DEFAULT_OPTIONS)).toBe(25);
     expect(missingFields(profile, SLOP_DEFAULT_OPTIONS, NOW)).not.toContain("distance");
   });
 });

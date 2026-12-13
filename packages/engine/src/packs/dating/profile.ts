@@ -235,7 +235,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
     const sc = oneDomain("scope:");
     const radiusMiles = sc?.startsWith("radius:") ? storedMiles(sc.slice(7)) : undefined;
     const scope: Scope | undefined = !sc ? undefined : sc === "city" ? { mode: "city" }
-      : radiusMiles === undefined ? undefined : { mode: "radius", miles: radiusMiles }
+      : sc.startsWith("radius:") ? (radiusMiles === undefined ? undefined : { mode: "radius", miles: radiusMiles })
       : sc.startsWith("multi:") ? { mode: "multi", markets: sc.slice(6).split(",").filter(Boolean) as City[] } : undefined;
     const mm = storedMiles(oneDomain("max_miles:"));
     const ri = oneDomain("religion_importance:");
