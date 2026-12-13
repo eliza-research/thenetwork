@@ -106,7 +106,7 @@ export function popcnt32(x: number): number {
 }
 
 const hourInQuiet = (h: number, [s, e]: [number, number]): boolean =>
-  s === e ? false : s < e ? h >= s && h < e : h >= s || h < e;
+  !Number.isFinite(s) || !Number.isFinite(e) ? true : s === e ? false : s < e ? h >= s && h < e : h >= s || h < e;
 
 function setHourBit(mask: Uint32Array, offset: number, day: number, hour: number): void {
   const bit = day * 24 + hour;
