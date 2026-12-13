@@ -59,7 +59,10 @@ function parseSlotTokenMask(raw: string): number {
   let leading: readonly number[] | undefined;
   for (let i = 0; i < parts.length; i++) {
     const word = parts[i]!;
-    if (SLOT_LEADING_PARTS.has(word) && parts[i + 1] && SLOT_DAYS[parts[i + 1]!]) {
+    const dayAfterPart = parts[i + 1] === "on"
+      ? parts[i + 2] === "the" ? parts[i + 3] : parts[i + 2]
+      : parts[i + 1];
+    if (SLOT_LEADING_PARTS.has(word) && dayAfterPart && SLOT_DAYS[dayAfterPart]) {
       leading = SLOT_PARTS[word];
       continue;
     }
