@@ -41,6 +41,11 @@ export const GENERIC_ACTIVITY: Record<Category, string> = {
   help: "something you asked for help with", events: "an event nearby", growth: "growing the Network",
 };
 
+Object.freeze(CATEGORY_LABEL);
+Object.freeze(KIND_PHRASE);
+Object.freeze(ASK_QUESTIONS);
+Object.freeze(GENERIC_ACTIVITY);
+
 /** The anonymous consent-first probe (was the `frame` closure of attention.ts buildProbe). */
 export function networkProbeText(ctx: { lane: string; kind: string; when: string; othersCount: number; contributor: boolean; mutual?: string }, activity: string, a?: string, ar?: string): string {
   const { when, mutual } = ctx;
