@@ -2185,6 +2185,37 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(seenUrls[1]).toContain("https://data.cityofnewyork.us/resource/w3wp-dpdi.json");
   });
 
+  test("Eventbrite city listings with long slugs keep distinct rec ids", () => {
+    const listing = (tail: string) => ({
+      "@type": "Event",
+      name: "Brooklyn Community Pottery Workshop Session",
+      description: "Recurring ceramics class",
+      url: `https://www.eventbrite.com/e/${tail}`,
+      startDate: "2026-11-20T18:00:00Z",
+      location: { "@type": "Place", name: "Clay Studio" },
+    });
+    const html = `<html><script type="application/ld+json">${JSON.stringify([
+      listing("brooklyn-community-pottery-workshop-session-tickets-111111111111"),
+      listing("brooklyn-community-pottery-workshop-session-tickets-222222222222"),
+      listing("future-pottery-2"),
+      listing("brooklyn-community-pottery-workshop-session-tickets-111111111111?aff=ebdssbdestsearch"),
+    ])}</script></html>`;
+
+    const parsed = parseEventbriteCityJsonLd(
+      html,
+      "nyc",
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      3_600_000,
+      START_MS,
+    );
+    expect(parsed).toHaveLength(4);
+    expect(new Set(parsed.map(c => c.id)).size).toBe(3);
+    expect(parsed[0]!.id).toContain("111111111111");
+    expect(parsed[1]!.id).toContain("222222222222");
+    expect(parsed[2]!.id).toBe("eb_nyc_future-pottery-2");
+    expect(parsed[3]!.id).toBe(parsed[0]!.id);
+  });
+
   test("Eventbrite date-only startDate does not falsely trigger isAfterDark; Meetup keywordSearch passes lat/lon", async () => {
     const html = `<html><head><script type="application/ld+json">${JSON.stringify({
       "@context": "https://schema.org",
