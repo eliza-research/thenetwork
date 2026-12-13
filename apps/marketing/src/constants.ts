@@ -951,9 +951,42 @@ const SOCIAL_REFUSAL_RE =
 const INTERROGATIVE_CLAUSE_START_RE =
   /^(?:am|is|are|was|were|do|does|did|can|could|will|would|shall|should|may|might|have|has|had)(?:n't|'s|'re|'ve|'ll|'d)?\b|^(?:who|what|why|how|when|where|which|whose|whom)\b/i;
 
-function isSocialRefusal(text: string): boolean {
-  const normalized = text.replace(/\u2019/g, "'");
-  if (/\bbut\b[^.!?]*\byes\b/i.test(normalized)) return false;
+const SOCIAL_OPT_OUT_RE =
+  /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+contact|don't\s+message|stop\s+messaging|remove\s+me)\b/i;
+
+/**
+ * Folded variants for objection matching, so a look-alike spelling
+ * ("nоt interested" with a Cyrillic о, fullwidth, leet, zero-width, or
+ * spaced letters) reads the same as the plain phrase. Without the fold
+ * only "interested" matched and a refusal read as ready_to_join, so the
+ * reply was not suppressed. A "?" directly before a letter ("coffee?Yes")
+ * keeps its question boundary, which the punctuation-stripped variant
+ * would otherwise erase.
+ */
+function objectionVariants(text: string): string[] {
+  const spaced = text.replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\?(?=\p{L})/gu, "? ");
+  const out = new Set<string>();
+  for (const variant of textVariants(spaced)) {
+    out.add(variant);
+    out.add(variant.replace(/\b(?:[a-z] )+[a-z]\b/g, (run) => run.replace(/ /g, "")));
+  }
+  return [...out];
+}
+
+function matchesObjection(re: RegExp, variants: readonly string[]): boolean {
+  return variants.some((variant) => re.test(variant));
+}
+
+function isSocialRefusal(variants: readonly string[]): boolean {
+  // The "but ... yes" veto runs across every variant: the leet variant
+  // rewrites "yes!" and the punctuation-stripped variant joins
+  // "but—yes", so a per-variant veto would let those variants flip a
+  // positive reply into a refusal.
+  if (variants.some((variant) => /\bbut\b[^.!?]*\byes\b/i.test(variant))) return false;
+  return variants.some((variant) => isSocialRefusalVariant(variant));
+}
+
+function isSocialRefusalVariant(normalized: string): boolean {
   for (const sentence of normalized.split(/(?<=[.!?])\s+/)) {
     if (!sentence.includes("?")) {
       if (SOCIAL_REFUSAL_RE.test(sentence)) return true;
@@ -997,23 +1030,22 @@ export function matchSocialObjection(inboundText: string): SocialObjectionKey | 
     return "underage_or_minor";
   }
 
+  const variants = objectionVariants(trimmed);
   const optOut = parseOptOut(trimmed);
   if (
     optOut.match !== "none" ||
-    /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+contact|don't\s+message|stop\s+messaging|remove\s+me)\b/i.test(
-      trimmed,
-    ) ||
-    isSocialRefusal(trimmed)
+    matchesObjection(SOCIAL_OPT_OUT_RE, variants) ||
+    isSocialRefusal(variants)
   ) {
     return "opt_out_stop";
   }
 
-  if (OBJECTION_AI_RE.test(trimmed)) return "are_you_ai";
-  if (OBJECTION_SPAM_RE.test(trimmed)) return "is_this_spam_or_scam";
-  if (OBJECTION_PRIVACY_RE.test(trimmed)) return "privacy_data";
-  if (OBJECTION_FREE_RE.test(trimmed)) return "is_it_free";
-  if (OBJECTION_READY_RE.test(trimmed) || STANDALONE_CTA_KEYWORD_RE.test(trimmed)) return "ready_to_join";
-  if (OBJECTION_HOW_RE.test(trimmed)) return "how_does_it_work";
+  if (matchesObjection(OBJECTION_AI_RE, variants)) return "are_you_ai";
+  if (matchesObjection(OBJECTION_SPAM_RE, variants)) return "is_this_spam_or_scam";
+  if (matchesObjection(OBJECTION_PRIVACY_RE, variants)) return "privacy_data";
+  if (matchesObjection(OBJECTION_FREE_RE, variants)) return "is_it_free";
+  if (matchesObjection(OBJECTION_READY_RE, variants) || matchesObjection(STANDALONE_CTA_KEYWORD_RE, variants)) return "ready_to_join";
+  if (matchesObjection(OBJECTION_HOW_RE, variants)) return "how_does_it_work";
   return null;
 }
 
