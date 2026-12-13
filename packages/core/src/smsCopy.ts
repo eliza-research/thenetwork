@@ -183,8 +183,8 @@ export function formatBackupVenuePivot(
   reason: "full" | "closed",
   opts: { address?: string; landmark?: string } = {}
 ): string {
-  const p = cleanPhrase(primaryVenue);
-  const b = cleanPhrase(backupVenue);
+  const p = cleanPhrase(primaryVenue) || "the first spot";
+  const b = cleanPhrase(backupVenue) || "another spot";
   const why = reason === "full" ? "is full" : "is closed";
   const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
   const landmark = opts.landmark ? ` Meet ${cleanPhrase(opts.landmark)}.` : "";
