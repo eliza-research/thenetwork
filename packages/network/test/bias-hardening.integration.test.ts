@@ -174,7 +174,7 @@ describe("weekly bias monitor hardening (pure)", () => {
     expect(rows.reduce((sum, r) => sum + r.dates, 0)).toBe(2);
   });
 
-  test("resolves conflicting appearance tags across duplicate BiasMember rows with last-tag-wins", () => {
+  test("fails closed on conflicting, partial, or malformed appearance tags across duplicate BiasMember rows while keeping consistent ratings", () => {
     const t0 = START;
     const now = t0 + BIAS_WINDOW_MS;
     const cohort: BiasMember[] = [0.2, 0.4, 0.6, 0.8].map((score, i) => ({
@@ -183,30 +183,39 @@ describe("weekly bias monitor hardening (pure)", () => {
       joinedAt: t0,
       tags: ["appearance:face=0.50", "appearance:body=0.50", `appearance:overall=${score.toFixed(2)}`, "appearance:conf=0.90"],
     }));
+    const fullHigh = ["appearance:face=1.00", "appearance:body=1.00", "appearance:overall=0.95", "appearance:conf=0.90"];
+    const fullLow = ["appearance:face=0.10", "appearance:body=0.10", "appearance:overall=0.05", "appearance:conf=0.85"];
 
-    const upgradedRows = biasRows([
-      ...cohort,
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.10", "appearance:body=0.10", "appearance:overall=0.05", "appearance:conf=0.85"] },
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=0.95"] },
-    ], [], now);
-    expect(upgradedRows).toHaveLength(5);
-    expect(upgradedRows[4]?.group).toBe("q5");
+    for (const consistent of [
+      [fullHigh, ["city:nyc"]],
+      [["city:nyc"], fullHigh],
+      [fullHigh, fullHigh],
+    ] as const) {
+      const rows = biasRows([
+        ...cohort,
+        { id: "dup_rated", age: 27, joinedAt: t0, tags: consistent[0] },
+        { id: "dup_rated", age: 27, joinedAt: t0, tags: consistent[1] },
+      ], [], now);
+      expect(rows).toHaveLength(5);
+      expect(rows[4]?.group).toBe("q5");
+    }
 
-    const downgradedRows = biasRows([
-      ...cohort,
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.90", "appearance:body=0.90", "appearance:overall=0.95", "appearance:conf=0.85"] },
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=0.05"] },
-    ], [], now);
-    expect(downgradedRows).toHaveLength(5);
-    expect(downgradedRows[4]?.group).toBe("q1");
-
-    const invalidatedRows = biasRows([
-      ...cohort,
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.50", "appearance:body=0.50", "appearance:overall=0.95", "appearance:conf=0.85"] },
-      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=invalid"] },
-    ], [], now);
-    expect(invalidatedRows).toHaveLength(5);
-    expect(invalidatedRows[4]?.group).toBe("unrated");
+    for (const badDuplicate of [
+      [fullHigh, ["appearance:overall=-2.00"]],
+      [["appearance:overall=-2.00"], fullHigh],
+      [fullLow, fullHigh],
+      [fullHigh, fullLow],
+      [fullHigh, ["appearance:overall=invalid"]],
+      [["appearance:overall=invalid"], fullHigh],
+    ] as const) {
+      const rows = biasRows([
+        ...cohort,
+        { id: "dup_rated", age: 27, joinedAt: t0, tags: badDuplicate[0] },
+        { id: "dup_rated", age: 27, joinedAt: t0, tags: badDuplicate[1] },
+      ], [], now);
+      expect(rows).toHaveLength(5);
+      expect(rows[4]?.group).toBe("unrated");
+    }
   });
 
   test("fails closed on non-finite or non-positive observation windows and non-finite member ages or join timestamps", () => {
