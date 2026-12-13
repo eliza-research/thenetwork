@@ -62,8 +62,9 @@ export async function signProxyHeaders(
     path: f.path,
     host: f.host,
     ip: f.ip,
-    ts: f.ts !== undefined ? f.ts : Math.floor(f.clock.now() / 1000),
+    ts: Math.floor(f.ts !== undefined ? f.ts : f.clock.now() / 1000),
   };
+  if (!Number.isFinite(facts.ts) || facts.ts < 0) throw new Error("proxy signing time must be a finite unix time in seconds");
   return {
     [PROXY_HEADERS.ip]: facts.ip,
     [PROXY_HEADERS.host]: facts.host.toLowerCase(),
