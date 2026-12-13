@@ -70,7 +70,7 @@ export function memberInvitationReviewId(key: string, app: AppId, inviterMemberI
   return `mir_${keyedHash(key, JSON.stringify(["member_invitation_review", app, inviterMemberId, requestId])).slice(0, 32)}`;
 }
 
-export const isMemberInvitationReviewId = (value: string): boolean => value.length === 36 && /^mir_[0-9a-f]{32}$/.test(value);
+export const isMemberInvitationReviewId = (value: string): boolean => /^mir_[0-9a-f]{32}$/.test(value.trim());
 
 interface ReviewRow {
   id: string;
@@ -107,7 +107,8 @@ export async function listMemberInvitationReviews(tx: SQL, app: AppId, at: numbe
   return rows.map(invitationReview);
 }
 
-export async function decideMemberInvitationReview(tx: SQL, app: AppId, id: string, decision: MemberInvitationReviewDecision, reviewer: string, at: number): Promise<boolean> {
+export async function decideMemberInvitationReview(tx: SQL, app: AppId, rawId: string, decision: MemberInvitationReviewDecision, rawReviewer: string, at: number): Promise<boolean> {
+  const id = rawId.trim(), reviewer = rawReviewer.trim();
   const rows = await tx`update platform.member_invitation_reviews
     set state=${decision === "approve" ? "approved" : "denied"}, reviewer_id=${reviewer}, reviewed_at=${new Date(at)}
     where app_id=${app} and id=${id} and state='pending' and requested_at<=${new Date(at)} and expires_at>${new Date(at)}
@@ -116,14 +117,16 @@ export async function decideMemberInvitationReview(tx: SQL, app: AppId, id: stri
 }
 
 /** A member can see only the state of their own live request. */
-export async function memberInvitationReviewStatus(tx: SQL, app: AppId, id: string, inviterMemberId: string, at: number): Promise<MemberInvitationReviewStatus | undefined> {
+export async function memberInvitationReviewStatus(tx: SQL, app: AppId, rawId: string, rawInviterMemberId: string, at: number): Promise<MemberInvitationReviewStatus | undefined> {
+  const id = rawId.trim(), inviterMemberId = rawInviterMemberId.trim();
   const now = new Date(at);
   const [row] = await tx<{ state: MemberInvitationReviewStatus }[]>`select state from platform.member_invitation_reviews
     where app_id=${app} and id=${id} and inviter_member_id=${inviterMemberId} and requested_at<=${now} and expires_at>${now}`;
   return row?.state;
 }
 
-export async function findApprovedMemberInvitationReview(tx: SQL, app: AppId, id: string, inviterMemberId: string, at: number): Promise<MemberInvitationReview | undefined> {
+export async function findApprovedMemberInvitationReview(tx: SQL, app: AppId, rawId: string, rawInviterMemberId: string, at: number): Promise<MemberInvitationReview | undefined> {
+  const id = rawId.trim(), inviterMemberId = rawInviterMemberId.trim();
   const [row] = await tx<ReviewRow[]>`select id, inviter_member_id, relationship, duration_months, depth, review_reasons, requested_at, expires_at
     from platform.member_invitation_reviews where app_id=${app} and id=${id} and inviter_member_id=${inviterMemberId}
       and state='approved' and reviewed_at<=${new Date(at)} and expires_at>${new Date(at)}`;
@@ -131,7 +134,8 @@ export async function findApprovedMemberInvitationReview(tx: SQL, app: AppId, id
 }
 
 /** Release inside the same transaction that writes the link. A failed write keeps the approval usable. */
-export async function releaseMemberInvitationReview(tx: SQL, app: AppId, id: string, inviterMemberId: string, at: number): Promise<MemberInvitationReview> {
+export async function releaseMemberInvitationReview(tx: SQL, app: AppId, rawId: string, rawInviterMemberId: string, at: number): Promise<MemberInvitationReview> {
+  const id = rawId.trim(), inviterMemberId = rawInviterMemberId.trim();
   const [row] = await tx<ReviewRow[]>`update platform.member_invitation_reviews set state='released', released_at=${new Date(at)}
     where app_id=${app} and id=${id} and inviter_member_id=${inviterMemberId} and state='approved' and reviewed_at<=${new Date(at)} and expires_at>${new Date(at)}
     returning id, inviter_member_id, relationship, duration_months, depth, review_reasons, requested_at, expires_at`;
