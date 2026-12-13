@@ -193,7 +193,7 @@ export async function handleJobsRequest(
   if (path === "/mcp/jobs" && method === "POST") {
     const body = await parseJsonBody(req);
     const rpcId = body.id ?? 1;
-    const rpcMethod = strField(body, "method", "");
+    const rpcMethod = strField(body, "method", "").trim();
     const params = (body.params && typeof body.params === "object"
       ? (body.params as Record<string, unknown>)
       : {}) as Record<string, unknown>;
@@ -245,7 +245,7 @@ export async function handleJobsRequest(
     }
 
     if (rpcMethod === "tools/call") {
-      const toolName = strField(params, "name", "");
+      const toolName = strField(params, "name", "").trim();
       const args = (params.arguments && typeof params.arguments === "object"
         ? (params.arguments as Record<string, unknown>)
         : {}) as Record<string, unknown>;
@@ -360,9 +360,20 @@ export async function handleJobsRequest(
       }
 
       if (toolName === "get_job_changes") {
-        const sinceIso = strField(args, "sinceIso", "");
+        const sinceIso = strField(args, "sinceIso", "").trim();
         const sinceMs = sinceIso ? Date.parse(sinceIso) : 0;
-        const threshold = Number.isFinite(sinceMs) ? sinceMs : 0;
+        if (sinceIso && !Number.isFinite(sinceMs)) {
+          return {
+            service: "jobs",
+            response: jsonResponse(
+              { jsonrpc: "2.0", id: rpcId, error: { code: -32602, message: `invalid sinceIso: ${sinceIso}` } },
+              200,
+              mcpHeaders,
+            ),
+            requestSummary: { rpcMethod, toolName, sinceIso },
+          };
+        }
+        const threshold = sinceMs;
         const changes = [...l2.jobs.values()]
           .filter((j) => j.postedAtMs >= threshold)
           .map(formatMcpJob);
@@ -396,8 +407,8 @@ export async function handleJobsRequest(
         const draft = {
           id: ctx.registry.nextId(ctx.state, "app"),
           jobId: job.id,
-          candidateName: strField(args, "candidateName", "Candidate"),
-          note: strField(args, "candidateSummary", ""),
+          candidateName: strField(args, "candidateName").trim() || "Candidate",
+          note: strField(args, "candidateSummary", "").trim(),
           createdAtMs: nowMs,
         };
         l2.jobApplications.push(draft);
@@ -682,8 +693,8 @@ export async function handleJobsRequest(
 
   if (path === "/jobs/wellfound/intros" && method === "POST") {
     const body = await parseJsonBody(req);
-    const targetId = strField(body, "targetId") || strField(body, "citizenId") || strField(body, "handle");
-    const note = strField(body, "note") || strField(body, "message", "Interested in connecting on Wellfound.");
+    const targetId = strField(body, "targetId").trim() || strField(body, "citizenId").trim() || strField(body, "handle").trim();
+    const note = strField(body, "note").trim() || strField(body, "message").trim() || "Interested in connecting on Wellfound.";
     const introId = ctx.registry.nextId(ctx.state, "wf_intro");
     const citizen = targetId
       ? resolveCitizen(ctx.state, { citizenId: targetId, handle: targetId, email: targetId })
@@ -700,8 +711,8 @@ export async function handleJobsRequest(
       listingId: targetId || "wellfound_target",
       site: "wellfound" as const,
       kind: "intro" as const,
-      fromName: strField(body, "fromName", "Candidate"),
-      fromEmail: strField(body, "fromEmail", "candidate@ntwrk.local"),
+      fromName: strField(body, "fromName").trim() || "Candidate",
+      fromEmail: strField(body, "fromEmail").trim() || "candidate@ntwrk.local",
       message: note,
       createdAtMs: nowMs,
       status: "sent" as const,
