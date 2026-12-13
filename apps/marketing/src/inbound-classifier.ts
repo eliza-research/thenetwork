@@ -138,6 +138,7 @@ export function stripQuotedInboundText(rawText: string): string {
   cleaned = cleaned.replace(/Unsubscribe\s+instantly:\s*\S+(?:\s+or\s+reply\s+stop\.?)?/gi, "");
   cleaned = cleaned.replace(/Reply\s+STOP\s+at\s+any\s+time(?:\s+or\s+unsubscribe:\s*\S+)?\.?/gi, "");
   cleaned = cleaned.replace(/Reply\s+STOP\s+to\s+opt\s+out\.?/gi, "");
+  cleaned = cleaned.replace(/(?:^|\n)\s*(?:Sent from my (?:iPhone|iPad|Android|Galaxy|Pixel)[^\n]*|Get Outlook for (?:iOS|Android)[^\n]*)(?=\n|$)/gi, "");
   return cleaned.replace(/\s+/g, " ").trim();
 }
 
