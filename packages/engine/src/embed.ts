@@ -17,6 +17,8 @@ const NEGATION_CUES = new Set([
 
 const CLAUSE_BREAKERS = new Set(["but", "however", "though", "although", "yet", "except", "whereas"]);
 
+const NEGATION_FILLER = new Set(["all", "longer", "again", "ever", "anymore", "so", "too", "either", "even"]);
+
 function foldText(text: string): string {
   return text.replace(/[‘’ʼ`´]/g, "'").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]+/g, "").normalize("NFC");
 }
@@ -80,8 +82,10 @@ function parseNegationAwareTokens(text: string): ParsedToken[] {
       const w = stemWord(w0);
       if (negBudget > 0 && activeNegCue !== undefined) {
         out.push({ word: w, negCue: activeNegCue });
-        negBudget--;
-        if (negBudget === 0) activeNegCue = undefined;
+        if (!NEGATION_FILLER.has(w)) {
+          negBudget--;
+          if (negBudget === 0) activeNegCue = undefined;
+        }
       } else {
         out.push({ word: w });
       }
