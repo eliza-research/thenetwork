@@ -204,8 +204,8 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
 
   // 1. AgePolicy
   if (
-    lower === "packages/core/src/policy.ts" ||
-    lower.endsWith("/policy.ts") ||
+    /\/policy\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(lower) ||
+    /^policy\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(lower) ||
     lower === "agents.md" ||
     lower === "claude.md" ||
     lower === "spec/memberage.md" ||
