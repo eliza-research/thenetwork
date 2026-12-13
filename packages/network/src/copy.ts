@@ -147,8 +147,10 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   arrivalPreBriefNoted: (summary?: string) => summary
     ? `Got it — noted (${summary}). I'll keep everyone posted as meetup time gets closer.`
     : "Got it — noted. I'll keep everyone posted as meetup time gets closer.",
-  venueSwapProposed: (venue: string, area?: string) =>
-    `No problem — how about ${venue}${area ? ` in ${area}` : ""} instead? Still works for you?`,
+  venueSwapProposed: (venue: string, area?: string) => {
+    const near = area?.trim();
+    return `No problem — how about ${venue.trim() || "the other spot"}${near ? ` in ${near}` : ""} instead? Still works for you?`;
+  },
   confirmBeforeCommit: (when: string, venue: string) =>
     `Quick check before I lock this in: are you 100% able to make ${when} at ${venue}? Reply YES to confirm.`,
   /** A probe reply that was neither a clear yes nor a clear no (a condition, a maybe): asked once more. */
@@ -301,8 +303,8 @@ export function formatSilentPartnerVenueSwap(
   venue: string,
   opts: { area?: string; note?: string } = {}
 ): string {
-  const w = cleanPhrase(when);
-  const v = cleanPhrase(venue);
+  const w = cleanPhrase(when) || "your meetup";
+  const v = cleanPhrase(venue) || "the other spot";
   const details = [opts.area ? cleanPhrase(opts.area) : "", opts.note ? cleanPhrase(opts.note) : ""].filter(Boolean);
   const detailBit = details.length ? ` (${details.join(", ")})` : "";
   return clampSms(
