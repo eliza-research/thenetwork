@@ -781,7 +781,7 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async suppress(phoneHash: string, reason: string, at: number) {
-    await this.sql`insert into platform.suppression (phone_hash, reason, at) values (${phoneHash}, ${reason}, ${ts(at)}) on conflict do nothing`;
+    await this.sql`insert into platform.suppression (phone_hash, reason, at) values (${phoneHash.trim()}, ${reason.trim()}, ${ts(at)}) on conflict do nothing`;
   }
   async isSuppressed(phoneHash: string) {
     const [r] = await this.sql`select 1 from platform.suppression where phone_hash = ${phoneHash}`;
@@ -914,12 +914,15 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async getPending(phoneHash: string, kind: PendingKind, app?: AppId) {
+    const hash = phoneHash.trim();
     const [r] = app
-      ? await this.sql`select * from platform.pending_texts where phone_hash = ${phoneHash} and kind = ${kind} and app_id = ${app} order by at desc limit 1`
-      : await this.sql`select * from platform.pending_texts where phone_hash = ${phoneHash} and kind = ${kind} order by at desc limit 1`;
+      ? await this.sql`select * from platform.pending_texts where phone_hash = ${hash} and kind = ${kind} and app_id = ${app} order by at desc limit 1`
+      : await this.sql`select * from platform.pending_texts where phone_hash = ${hash} and kind = ${kind} order by at desc limit 1`;
     return r ? pendingRow(r) : undefined;
   }
-  async putPending(p: PendingText) {
+  async putPending(raw: PendingText) {
+    const p: PendingText = { ...raw, phoneHash: raw.phoneHash.trim(), name: raw.name?.trim() ?? raw.name,
+      birthDate: raw.birthDate?.trim() || null, homeCity: raw.homeCity?.trim() || null };
     const run = async (tx: SQL) => {
       if (p.kind !== "share") await tx`delete from platform.pending_texts where phone_hash = ${p.phoneHash} and kind = ${p.kind}`;
       await tx`insert into platform.pending_texts (phone_hash, kind, app_id, name, age, birth_date, home_city, at)
@@ -930,7 +933,7 @@ export class PgPeopleStore implements PeopleStore {
     await (typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql));
   }
   async deletePending(phoneHash: string, kind?: PendingKind, app?: AppId) {
-    await this.sql`delete from platform.pending_texts where phone_hash = ${phoneHash} and (${kind ?? null}::text is null or kind = ${kind ?? null}) and (${app ?? null}::text is null or app_id = ${app ?? null})`;
+    await this.sql`delete from platform.pending_texts where phone_hash = ${phoneHash.trim()} and (${kind ?? null}::text is null or kind = ${kind ?? null}) and (${app ?? null}::text is null or app_id = ${app ?? null})`;
   }
 
   async purge(before: number) {
