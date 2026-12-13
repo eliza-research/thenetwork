@@ -362,6 +362,7 @@ export class AnalyticsEngine {
   private readonly rollups: DailyRollupRow[] = [];
   private readonly members: MemberLifecycleRecord[] = [];
   private readonly outreach: OutreachTelemetryRecord[] = [];
+  private readonly outreachKeys = new Set<string>();
 
   constructor(options: AnalyticsEngineOptions) {
     this.clock = options.clock;
@@ -381,7 +382,12 @@ export class AnalyticsEngine {
   }
 
   ingestOutreach(items: readonly OutreachTelemetryRecord[]): void {
-    for (const item of items) this.outreach.push(item);
+    for (const item of items) {
+      const key = JSON.stringify([item.occurredAt, item.appId, item.city, item.channel, item.campaignId ?? null, item.personaId ?? null, item.templateId ?? null, item.desireLane ?? null, item.localDayOfWeek, item.localHour, item.sent, item.delivered, item.clicked, item.replied, item.converted, item.stopped, item.bounced, item.rateLimited429]);
+      if (this.outreachKeys.has(key)) continue;
+      this.outreachKeys.add(key);
+      this.outreach.push(item);
+    }
   }
 
   clear(): void {
@@ -389,6 +395,7 @@ export class AnalyticsEngine {
     this.rollups.length = 0;
     this.members.length = 0;
     this.outreach.length = 0;
+    this.outreachKeys.clear();
   }
 
   computeFunnel(filter: AnalyticsFilter = {}): FunnelResult {
