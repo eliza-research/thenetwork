@@ -55,8 +55,10 @@ export class MarketingEventHub {
 
   constructor(opts?: MarketingEventHubOptions) {
     this.clock = opts?.clock ?? new RealClock();
-    this.maxClients = Math.max(1, opts?.maxClients ?? DEFAULT_MAX_CLIENTS);
-    this.keepaliveMs = Math.max(100, opts?.keepaliveMs ?? DEFAULT_KEEPALIVE_MS);
+    // A non-finite option (e.g. Number(...) of a mistyped config value) must not slip
+    // through Math.max: NaN would unbound the client cap and flood keepalives.
+    this.maxClients = Math.max(1, Number.isFinite(opts?.maxClients) ? opts!.maxClients! : DEFAULT_MAX_CLIENTS);
+    this.keepaliveMs = Math.max(100, Number.isFinite(opts?.keepaliveMs) ? opts!.keepaliveMs! : DEFAULT_KEEPALIVE_MS);
   }
 
   clientCount(): number {
