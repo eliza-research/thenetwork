@@ -103,7 +103,7 @@ export function parseHome(body: Record<string, unknown>): HomeInput | undefined 
   if (!homeCity) return undefined;
   if (body.neighborhood === undefined) return { homeCity };
   if (typeof body.neighborhood !== "string" || !body.neighborhood.trim() || body.neighborhood.trim().length > 80) return undefined;
-  const neighborhood = body.neighborhood.trim(), coarse = homeCityOf(neighborhood);
+  const neighborhood = body.neighborhood.trim().replace(/\s+/g, " "), coarse = homeCityOf(neighborhood);
   return coarse && coarse !== homeCity ? undefined : { homeCity, neighborhood };
 }
 
@@ -270,7 +270,8 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     const trimmed = v.trim();
     if (!trimmed) continue;
     if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
-    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes(".."))) return "invalid";
+    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";
+    if (k === "referrerHost" && (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.includes("/"))) return "invalid";
     out[k as keyof SignupAttribution] = trimmed;
   }
   if (!out.qrCode && out.qrBatch) out.qrCode = out.qrBatch;
@@ -283,9 +284,10 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   const str = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.trim().length <= max ? v.trim() : undefined);
   const firstName = str(b.firstName, 50);
   if (!firstName || !joinAgeFieldsValid(b.birthdate !== undefined, b.age !== undefined)) return undefined;
-  if (b.birthdate !== undefined && (typeof b.birthdate !== "string" || !ISO_BIRTH_DATE.test(b.birthdate))) return undefined;
+  const birthdate = typeof b.birthdate === "string" ? b.birthdate.trim() : b.birthdate;
+  if (b.birthdate !== undefined && (typeof birthdate !== "string" || !ISO_BIRTH_DATE.test(birthdate))) return undefined;
   if (b.age !== undefined && (!validAge(b.age) || !Number.isInteger(b.age))) return undefined;
-  const reading = typeof b.birthdate === "string" ? { birthDate: Number(b.birthdate.replace(/-/g, "")) } : { age: b.age as number };
+  const reading = typeof birthdate === "string" ? { birthDate: Number(birthdate.replace(/-/g, "")) } : { age: b.age as number };
   if (!b.consent || typeof b.consent !== "object" || Array.isArray(b.consent)) return undefined;
   const c = b.consent as Record<string, unknown>;
   const wording = str(c.wording, 2000), version = str(c.version, 40);
@@ -302,24 +304,26 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   const explicitHome = homeCityOf(b.homeCity);
   if (b.homeCity !== undefined && (!explicitHome || (coarseHome && coarseHome !== explicitHome))) return undefined;
   if (explicitHome || coarseHome) out.homeCity = explicitHome ?? coarseHome;
-  if (b.zip !== undefined) { if (typeof b.zip !== "string" || !/^\d{5}$/.test(b.zip)) return undefined; out.zip = b.zip; }
+  if (b.zip !== undefined) { const zip = typeof b.zip === "string" ? b.zip.trim() : ""; const m = /^(\d{5})(?:-\d{4})?$/.exec(zip); if (!m) return undefined; out.zip = m[1]; }
   if (b.interests !== undefined) {
     if (!Array.isArray(b.interests) || b.interests.length > 20) return undefined;
     const list = b.interests.map(i => str(i, 40));
     if (list.some(i => !i)) return undefined;
-    out.interests = list as string[];
+    out.interests = [...new Map((list as string[]).map(i => [i.toLowerCase(), i])).values()];
   }
   if (b.about !== undefined) { const v = str(b.about, 1000); if (!v) return undefined; out.about = v; }
   if (b.domains !== undefined) {
-    if (!Array.isArray(b.domains) || b.domains.some(d => !isDomainId(d))) return undefined;
-    out.domains = [...new Set(b.domains as DomainId[])];
+    if (!Array.isArray(b.domains)) return undefined;
+    const domains = b.domains.map(d => typeof d === "string" ? d.trim().toLowerCase() : d);
+    if (domains.some(d => !isDomainId(d))) return undefined;
+    out.domains = [...new Set(domains as DomainId[])];
   }
   if (b.attribution !== undefined) {
     const parsedAttr = parseAttribution(b.attribution);
     if (parsedAttr === "invalid") return undefined;
     if (parsedAttr) out.attribution = parsedAttr;
   }
-  if (b.phoneLineType !== undefined) { const v = str(b.phoneLineType, 32); if (!v) return undefined; out.phoneLineType = v.toLowerCase(); }
+  if (b.phoneLineType !== undefined) { const v = str(b.phoneLineType, 32); if (!v) return undefined; out.phoneLineType = v.toLowerCase().replace(/[\s-]+/g, "_"); }
   return out;
 }
 
