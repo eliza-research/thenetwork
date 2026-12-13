@@ -35,4 +35,12 @@ describe("two-digit-year birthdays", () => {
     expect(parseJoinText("Sam, 15/03/92", [], true, 20261212).birthDate).toBe(19920315);
     expect(parseJoinText("Sam, 05/05/92", [], true, 20261212).birthDate).toBe(19920505);
   });
+
+  test("stores an unambiguous day-first four-digit-year birthday", () => {
+    expect(parseJoinText("Sam, 31/12/1992", [], true, 20261212).birthDate).toBe(19921231);
+    expect(parseJoinText("Sam, 15/03/1992", [], true, 20261212).birthDate).toBe(19920315);
+    expect(parseJoinText("Sam, 29/02/1992", [], true, 20261212).birthDate).toBe(19920229);
+    expect(parseJoinText("Sam, 29/02/2011", [], true, 20261212).birthDate).toBeUndefined();
+    expect(parseJoinText("Sam, 05/12/1992", [], true, 20261212).birthDate).toBeUndefined();
+  });
 });
