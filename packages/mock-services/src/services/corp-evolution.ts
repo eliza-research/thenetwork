@@ -147,6 +147,7 @@ export function findTier2ProtectedPaths(changedPaths: readonly string[]): string
   });
 }
 
+const flagTrue = (v: unknown): boolean => v === true || (typeof v === "string" && v.trim().toLowerCase() === "true");
 export function summarizeCorpEvolutionState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.evolution;
   return {
@@ -364,10 +365,10 @@ export async function handleCorpEvolutionRequest(
       };
     }
 
-    const quint = body.quint === true;
-    const dafny = body.dafny === true;
-    const sim = body.sim === true;
-    const security = body.security === true;
+    const quint = flagTrue(body.quint);
+    const dafny = flagTrue(body.dafny);
+    const sim = flagTrue(body.sim);
+    const security = flagTrue(body.security);
     const allPassed = quint && dafny && sim && security;
     const receiptHash = sha256Hex(
       JSON.stringify({ id, quint, dafny, sim, security, changedPaths: proposal.changedPaths, atMs: nowMs }),
