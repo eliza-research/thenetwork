@@ -590,14 +590,19 @@ export class PgPeopleStore implements PeopleStore {
     return transaction ? admit(transaction) : this.sql.begin(admit);
   }
 
-  private async insertConsent(e: ConsentEvent, db: SQL = this.sql) {
+  private async insertConsent(raw: ConsentEvent, db: SQL = this.sql) {
+    const e: ConsentEvent = { ...raw, e164: raw.e164.trim(), line: raw.line?.trim() || null, source: raw.source.trim(),
+      wording: raw.wording?.trim() || null, ref: raw.ref?.trim() || null, namedApp: raw.namedApp?.trim() || null };
     const r = await db`insert into platform.consent_events (e164, app_id, line, state, source, wording, wording_version, ref, named_app, at)
       values (${e.e164}, ${e.app}, ${e.line ?? null}, ${e.state}, ${e.source}, ${e.wording ?? null}, ${e.wordingVersion ?? null}, ${e.ref ?? null}, ${e.namedApp ?? null}, ${ts(e.at)})
       on conflict (e164, ref) where ref is not null do nothing returning id`;
     return r.length > 0;
   }
 
-  private async insertConsentForPerson(tx: SQL, e: ConsentEvent, currentOwner: string | undefined, personId?: string) {
+  private async insertConsentForPerson(tx: SQL, raw: ConsentEvent, currentOwner: string | undefined, rawPersonId?: string) {
+    const e: ConsentEvent = { ...raw, e164: raw.e164.trim(), line: raw.line?.trim() || null, source: raw.source.trim(),
+      wording: raw.wording?.trim() || null, ref: raw.ref?.trim() || null, namedApp: raw.namedApp?.trim() || null };
+    const personId = rawPersonId?.trim();
     const inserted = await this.insertConsent(e, tx);
     if (personId && personId !== currentOwner) {
       await tx`insert into platform.consent_events (e164, app_id, line, state, source, wording, wording_version, ref, named_app, at)
@@ -703,7 +708,8 @@ export class PgPeopleStore implements PeopleStore {
       return { ok: true, membership: current };
     });
   }
-  async lastConsent(e164: string, app: AppId): Promise<ConsentLast> {
+  async lastConsent(rawE164: string, app: AppId): Promise<ConsentLast> {
+    const e164 = rawE164.trim();
     const rows = await this.sql`
       (select * from platform.consent_events where e164 = ${e164} and app_id = ${app} order by at desc, id desc limit 1)
       union all
@@ -713,7 +719,7 @@ export class PgPeopleStore implements PeopleStore {
     return out;
   }
   async consentEvents(e164: string, app: AppId) {
-    return (await this.sql`select * from platform.consent_events where e164 = ${e164} and app_id = ${app} order by at, id`).map(consent);
+    return (await this.sql`select * from platform.consent_events where e164 = ${e164.trim()} and app_id = ${app} order by at, id`).map(consent);
   }
 
   async putShareGrant(g: ShareGrant) {
