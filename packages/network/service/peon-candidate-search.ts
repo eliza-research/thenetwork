@@ -60,7 +60,7 @@ function fieldsOf(text: string): CandidateTerms | undefined {
   const exclude = [...new Set(companies.map(peonCompanyKey))];
   if (!Number.isInteger(level) || floorCents === undefined || !modes.every(mode => peonSearchModes.includes(mode))
     || !areas.every(area => peonSearchAreas.includes(area)) || companies.length > 3
-    || !companies.every(company => /^[\p{L}\p{N} .,&'/_-]{1,80}$/u.test(company)) || exclude.some(company => !company)) return;
+    || !companies.every(company => /^[\p{L}\p{M}\p{N} .,&'/_-]{1,80}$/u.test(company)) || exclude.some(company => !company)) return;
   if (!peonSearchTermsAllowed(peonSearchRoles.includes(role), level, floorCents, modes.length > 0,
     modes.some(mode => mode !== "remote"), areas.length > 0)) return;
   const skills = new Map<string, Skill>();
