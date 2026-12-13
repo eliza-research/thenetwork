@@ -59,6 +59,14 @@ export const DEFAULT_CLEF_WEIGHTS: ClefWeights = {
   bodyType: { minProb: 0.45 },
   confidence: { scale: 1, singlePhotoSpread: 0.6 },
 };
+for (const head of Object.values(DEFAULT_CLEF_WEIGHTS.heads)) { Object.freeze(head.w); Object.freeze(head); }
+for (const entry of Object.values(DEFAULT_CLEF_WEIGHTS.calibration)) Object.freeze(entry);
+Object.freeze(DEFAULT_CLEF_WEIGHTS.heads);
+Object.freeze(DEFAULT_CLEF_WEIGHTS.calibration);
+Object.freeze(DEFAULT_CLEF_WEIGHTS.gate);
+Object.freeze(DEFAULT_CLEF_WEIGHTS.bodyType);
+Object.freeze(DEFAULT_CLEF_WEIGHTS.confidence);
+Object.freeze(DEFAULT_CLEF_WEIGHTS);
 
 export function validateClefWeights(w: ClefWeights): ClefWeights {
   for (const d of ["face", "body", "overall"] as const) {
