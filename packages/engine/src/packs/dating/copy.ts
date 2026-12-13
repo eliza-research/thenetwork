@@ -33,7 +33,9 @@ export const SLOP_ASK_QUESTIONS: Record<string, string> = {
 export function slopProbeText(ctx: { when: string; times?: boolean }, activity: string, attribute?: string, about?: string): string {
   const who = about ? ` They're ${about.replace(/[.\s]+$/, "")}.` : "";
   const also = attribute ? ` They're into ${attribute.replace(/[.\s]+$/, "")}.` : "";
-  return `There's someone I think you might like to go on a date with: ${activity.replace(/[.\s]+$/, "")}, ${ctx.when}.${who}${also} Want me to check if they're up for it? I'll only tell you who it is if you both say yes.${ctx.times ? " Tell me which time works, or no." : ""}`;
+  const act = activity.trim().replace(/[.\s]+$/, "") || "a first date";
+  const when = ctx.when.trim() || "soon";
+  return `There's someone I think you might like to go on a date with: ${act}, ${when}.${who}${also} Want me to check if they're up for it? I'll only tell you who it is if you both say yes.${ctx.times ? " Tell me which time works, or no." : ""}`;
 }
 
 /** The booked date after both said yes: a public place, the share-my-date tip and the check-in to come. */
