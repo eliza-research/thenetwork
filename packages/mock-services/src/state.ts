@@ -95,6 +95,8 @@ export const MOCK_SERVICE_GROUPS: Readonly<Record<MockServiceGroupName, readonly
     "corp_gpu_github",
   ],
 };
+for (const group of Object.values(MOCK_SERVICE_GROUPS)) Object.freeze(group);
+Object.freeze(MOCK_SERVICE_GROUPS);
 
 export function normalizeMockServiceTag(raw: string): string {
   return raw.trim().toLowerCase().replaceAll("-", "_");
