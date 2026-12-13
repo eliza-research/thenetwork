@@ -35,7 +35,8 @@ export function pairedLine(a: readonly number[], b: readonly number[], d = 3): s
 }
 
 export function overlap(a: readonly string[], b: readonly string[]): number {
-  const A = new Set(a), B = new Set(b);
+  const clean = (xs: readonly string[]) => xs.map(x => x.trim()).filter(Boolean);
+  const A = new Set(clean(a)), B = new Set(clean(b));
   let both = 0;
   for (const x of A) if (B.has(x)) both++;
   return A.size + B.size === 0 ? 1 : both / (A.size + B.size - both);
