@@ -508,7 +508,11 @@ export function whenPhrase(t: number, cityOrTz?: CityId): string {
   const timeZone = cityOrTz
     ? (cityTimezone(cityOrTz) ?? (cityOrTz === "UTC" || cityOrTz.includes("/") ? cityOrTz : "America/New_York"))
     : "America/New_York";
-  return whenFormatter(timeZone).format(t).replace(":00", "");
+  try {
+    return whenFormatter(timeZone).format(t).replace(":00", "");
+  } catch {
+    return whenFormatter("America/New_York").format(t).replace(":00", "");
+  }
 }
 
 /**
