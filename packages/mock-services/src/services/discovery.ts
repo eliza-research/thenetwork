@@ -624,14 +624,20 @@ const CITY_VENUES: Record<string, Array<{ name: string; neighborhood: string; ad
   ],
 };
 
+export function cityOpenDataTotal(city: string): number {
+  return (CITY_VENUES[city.trim().toLowerCase()] ?? CITY_VENUES.nyc!).length;
+}
+
 export function buildCityOpenDataRows(
   city: string,
   limit: number,
   nowMs: number,
+  offset = 0,
 ): Array<Record<string, unknown>> {
   const normalized = city.toLowerCase();
   const venues = CITY_VENUES[normalized] ?? CITY_VENUES.nyc!;
-  return venues.slice(0, limit).map((v, i) => {
+  return venues.slice(offset, offset + limit).map((v, idx) => {
+    const i = idx + offset;
     if (normalized === "nyc") {
       const iso = new Date(nowMs - 86_400_000).toISOString();
       return {
@@ -1382,8 +1388,10 @@ export async function handleDiscoveryRequest(
   const openDataMatch = /^\/discovery\/opendata\/([^/]+)$/.exec(path);
   if (openDataMatch || path === "/discovery/nyc_open_data") {
     const city = (openDataMatch?.[1] ?? url.searchParams.get("city") ?? "nyc").toLowerCase();
-    const rows = buildCityOpenDataRows(city, limit, nowMs);
-    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+    const rawOffset = Number(url.searchParams.get("$offset") ?? url.searchParams.get("offset") ?? 0);
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+    const rows = buildCityOpenDataRows(city, limit, nowMs, offset);
+    return { service: "discovery", response: jsonResponse(rows, 200, { ...rateHeaders, "x-total-count": String(cityOpenDataTotal(city)) }), rateLimit: rateMeta };
   }
 
   const municipalMatch = /^\/municipal\/([^/]+?)(?:\.json)?$/.exec(path);
@@ -1448,8 +1456,10 @@ export async function handleDiscoveryRequest(
                 : host.includes("cityofnewyork")
                   ? "nyc"
                   : (url.searchParams.get("city") ?? "sf").toLowerCase();
-    const rows = buildCityOpenDataRows(city, limit, nowMs);
-    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+    const rawOffset = Number(url.searchParams.get("$offset") ?? url.searchParams.get("offset") ?? 0);
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+    const rows = buildCityOpenDataRows(city, limit, nowMs, offset);
+    return { service: "discovery", response: jsonResponse(rows, 200, { ...rateHeaders, "x-total-count": String(cityOpenDataTotal(city)) }), rateLimit: rateMeta };
   }
 
   if (path === "/discovery/youtube" || path === "/discovery/youtube-rss") {
