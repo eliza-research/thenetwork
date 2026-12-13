@@ -73,10 +73,9 @@ export function computeProofOfWorkDigest(params: {
   challengeNonce: string;
   activationCommitment?: string;
 }): string {
+  const tokens = Number.isFinite(params.tokensProcessed) ? Math.trunc(params.tokensProcessed) : 0;
   return createHmac("sha256", params.challengeNonce)
-    .update(
-      `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
-    )
+    .update(JSON.stringify([params.batchId, params.contributorId, params.modelName, tokens, params.activationCommitment ?? "toploc-v2"]))
     .digest("hex")
     .slice(0, 48);
 }
