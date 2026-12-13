@@ -82,13 +82,23 @@ const quoted = (summaries: readonly string[]) => summaries.map(s => `“${s}”`
 const LINE_STATUS: Record<StandingStatus, string> = { active: "active", paused: "paused", waiting_on_you: "waiting on you", open: "open" };
 
 export const STANDING_COPY = {
-  listHeader: (app: string, page: number, pages: number) => `What you're looking for in ${app} (${page}/${pages})`,
+  listHeader: (app: string, page: number, pages: number) => {
+    const total = Number.isSafeInteger(pages) && pages > 0 ? pages : 1;
+    const current = Number.isSafeInteger(page) && page > 0 ? Math.min(page, total) : 1;
+    return `What you're looking for in ${app.trim() || "this app"} (${current}/${total})`;
+  },
   listLine: (e: StandingEntry, endsSoon: boolean, tz?: string) =>
     `${e.number}. ${e.summary} · ${LINE_STATUS[e.status]}${e.inProgress ? " · introduction in progress" : ""}${endsSoon && e.endsAt !== null ? ` · ends ${standingDate(e.endsAt, tz)}` : ""} · ${e.ref}`,
-  listFooter: (first: number, nextPage: number | undefined) =>
-    `Reply PAUSE ${first}, RESUME ${first} or CLOSE ${first}.${nextPage ? ` For more, say “list my intents ${nextPage}”.` : ""}`,
-  listEmpty: (app: string) => `Nothing is active for you in ${app} right now. Tell me what you'd like to find.`,
-  listPages: (pages: number) => `${pages === 1 ? "There is 1 page." : `There are ${pages} pages.`} Say “what am I looking for” to start.`,
+  listFooter: (first: number, nextPage: number | undefined) => {
+    const start = Number.isSafeInteger(first) && first > 0 ? first : 1;
+    const next = nextPage !== undefined && Number.isSafeInteger(nextPage) && nextPage > 0 ? nextPage : undefined;
+    return `Reply PAUSE ${start}, RESUME ${start} or CLOSE ${start}.${next ? ` For more, say “list my intents ${next}”.` : ""}`;
+  },
+  listEmpty: (app: string) => `Nothing is active for you in ${app.trim() || "this app"} right now. Tell me what you'd like to find.`,
+  listPages: (pages: number) => {
+    const total = Number.isSafeInteger(pages) && pages > 0 ? pages : 1;
+    return `${total === 1 ? "There is 1 page." : `There are ${total} pages.`} Say “what am I looking for” to start.`;
+  },
   closed: (summaries: readonly string[]) =>
     `Closed: ${quoted(summaries)}. Reply UNDO within 24 hours to keep ${summaries.length > 1 ? "them" : "it"}.`,
   closedWithIntro: (summaries: readonly string[], released: number) =>
