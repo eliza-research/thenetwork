@@ -629,6 +629,15 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
               start_at: "2026-11-22T16:00:00Z",
               geo_address_info: { city: "San Francisco", full_address: "Asha Tea House, San Francisco, CA" },
             },
+          }, {
+            event: {
+              api_id: "evt-luma-2",
+              name: "South San Francisco Builders Tea",
+              description: "Quiet morning tea and demos",
+              url: "https://lu.ma/south-sf-builders-tea",
+              start_at: "2026-11-22T16:00:00Z",
+              geo_address_info: { city: "South San Francisco", city_state: "South San Francisco, CA", full_address: "Tea House, South San Francisco, CA" },
+            },
           }],
         });
       }
@@ -653,6 +662,13 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
             url: "https://www.eventbrite.com/e/chicago-singles-coffee-12345",
             start: { utc: "2026-11-22T17:00:00Z" },
             venue: { name: "West Loop Cafe", address: { city: "Chicago" } },
+          }, {
+            id: "eb-org-2",
+            name: { text: "West Chicago Singles Coffee Social" },
+            description: { text: "Daytime coffee chat for local singles" },
+            url: "https://www.eventbrite.com/e/west-chicago-singles-coffee-12346",
+            start: { utc: "2026-11-22T17:00:00Z" },
+            venue: { name: "Prairie Cafe", address: { city: "West Chicago", localized_address_display: "Prairie Cafe, West Chicago, IL" } },
           }],
         });
       }
@@ -772,6 +788,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       ctx,
     );
     expect(lumaOwned.ok).toBe(true);
+    // San Francisco stays; South San Francisco (a different city) is dropped.
     expect(lumaOwned.candidates).toHaveLength(1);
 
     // Luma public city JSON-LD discovery (no API key needed)
@@ -789,6 +806,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       ctx,
     );
     expect(ebOrg.ok).toBe(true);
+    // Chicago stays; West Chicago (a different city) is dropped.
     expect(ebOrg.candidates).toHaveLength(1);
 
     const ebCity = await new EventbriteEventsProvider().fetchCandidates(
