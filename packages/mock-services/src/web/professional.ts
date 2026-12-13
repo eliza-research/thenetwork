@@ -219,26 +219,36 @@ export async function handleProfessionalWeb(
             citizen.state.linkedinConnection = "withdrawn";
           }
         } else if (citizen.state.linkedinConnection !== "1st" && citizen.state.linkedinConnection !== "blocked") {
-          const invId = ctx.registry.nextId(ctx.state, "li_inv");
-          ctx.state.linkedinInvitations.set(invId, {
-            id: invId,
-            fromHandle: session?.handle ?? "network_agent",
-            toHandle: citizen.identities.linkedinHandle,
-            toCitizenId: citizen.citizenId,
-            note,
-            status: "pending",
-            createdAtMs: nowMs,
-            updatedAtMs: nowMs,
+          const pendingInv = [...ctx.state.linkedinInvitations.values()].find((inv) => {
+            if (inv.status !== "pending") return false;
+            if (inv.toCitizenId === citizen.citizenId) return true;
+            const invHandle = inv.handle ?? inv.toHandle ?? "";
+            return invHandle !== "" && invHandle.toLowerCase() === citizen.identities.linkedinHandle.toLowerCase();
           });
-          citizen.state.linkedinConnection = "pending";
-          onCitizenOutboundTouch(ctx, {
-            surface: "linkedin_invite",
-            platform: "linkedin",
-            citizen,
-            senderHandle: session?.handle ?? "network_agent",
-            text: note,
-            invitationId: invId,
-          });
+          if (pendingInv) {
+            pendingInv.updatedAtMs = nowMs;
+          } else {
+            const invId = ctx.registry.nextId(ctx.state, "li_inv");
+            ctx.state.linkedinInvitations.set(invId, {
+              id: invId,
+              fromHandle: session?.handle ?? "network_agent",
+              toHandle: citizen.identities.linkedinHandle,
+              toCitizenId: citizen.citizenId,
+              note,
+              status: "pending",
+              createdAtMs: nowMs,
+              updatedAtMs: nowMs,
+            });
+            citizen.state.linkedinConnection = "pending";
+            onCitizenOutboundTouch(ctx, {
+              surface: "linkedin_invite",
+              platform: "linkedin",
+              citizen,
+              senderHandle: session?.handle ?? "network_agent",
+              text: note,
+              invitationId: invId,
+            });
+          }
         }
         return {
           service: "linkedin",
