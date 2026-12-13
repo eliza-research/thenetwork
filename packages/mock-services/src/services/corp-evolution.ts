@@ -647,6 +647,11 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
+    if (canary.status === "promoted") {
+      const errBody = { ok: false, code: "CANARY_PROMOTED", error: "Canary is already promoted." };
+      idem.save(409, errBody);
+      return { service: "corp_evolution", response: jsonResponse(errBody, 409) };
+    }
     canary.trafficPct = 0;
     canary.status = "rolled_back";
     canary.rollbackReason = strField(body, "reason", "operator_instant_rollback");
