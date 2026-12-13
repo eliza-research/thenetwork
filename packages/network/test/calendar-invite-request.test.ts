@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { calendarInviteRequest } from "../service/calendar-invite.ts";
+import { calendarInviteRequest, calendarVideoUrl } from "../service/calendar-invite.ts";
 
 // spec/calendarInvite.md, "The member asks for one current booking"
 describe("calendar invite request", () => {
@@ -38,6 +38,13 @@ describe("calendar invite request", () => {
       .toEqual({ localStart: "2026-12-10 18:30" });
     expect(calendarInviteRequest("I want a calendar invite for our meeting"))
       .toEqual({});
+  });
+
+  test("the video link is emitted only as a valid URI", () => {
+    expect(calendarVideoUrl("https://meet.example.com/room/1")).toBe("https://meet.example.com/room/1");
+    expect(calendarVideoUrl("meet at noon")).toBeUndefined();
+    expect(calendarVideoUrl("javascript:alert(1)")).toBeUndefined();
+    expect(calendarVideoUrl(null)).toBeUndefined();
   });
 
   test("a refusal, a quote or a question about invites does not ask for one", () => {
