@@ -25,6 +25,16 @@ describe("availability slot mask", () => {
     expect(overlap(["evening:Tue"], "", ["free:tue_eve"], "")).toBe(1);
   });
 
+  test("a leading part joined to its days by on keeps only that part", () => {
+    expect(overlap([], "evenings on weekdays", [], "mon morning")).toBe(0);
+    expect(overlap([], "evenings on weekdays", [], "mon evening")).toBeGreaterThan(0);
+    expect(overlap([], "mornings on the weekend", [], "sat evening")).toBe(0);
+    expect(overlap([], "mornings on the weekend", [], "sat morning")).toBeGreaterThan(0);
+    expect(overlap([], "nights on weekends and mornings on weekdays", [], "sat morning")).toBe(0);
+    expect(overlap([], "nights on weekends and mornings on weekdays", [], "mon evening")).toBe(0);
+    expect(overlap([], "night owl, free saturdays", [], "sat morning")).toBeGreaterThan(0);
+  });
+
   test("plural parts and days keep only that part", () => {
     expect(overlap([], "tue evenings", [], "tue morning")).toBe(0);
     expect(overlap([], "weekend mornings", [], "sat evening")).toBe(0);
