@@ -32,6 +32,7 @@ export const RUBRIC_KEYS = [
   "mutual_benefit", "reciprocity", "intent_timing", "logistics", "stage_fit", "values_energy", "novelty", "evidence_quality", "risk_safety",
 ] as const;
 export type RubricKey = typeof RUBRIC_KEYS[number];
+Object.freeze(RUBRIC_KEYS);
 
 /** Pass-3 messages on the "private" context (pass3-deep-v2). */
 export function buildDeepMessages(w: World, c: Candidate): { messages: ChatMessage[]; refs: Record<string, MemberId>; context: DeepContext } {
