@@ -62,12 +62,14 @@ const photoOf = (value: unknown): HoldingPhoto | undefined => {
   if (!isRecord(value)) return undefined;
   const { n, label, addedOn, access } = value;
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > photoMax) return undefined;
-  if (label !== null && (typeof label !== "string" || label.length > 24)) return undefined;
+  if (label !== null && typeof label !== "string") return undefined;
+  const name = label === null ? null : label.trim();
+  if (name !== null && name.length > 24) return undefined;
   if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
   if (!Array.isArray(access)) return undefined;
   const shares = access.map(shareOf);
   if (shares.some((share) => share === undefined)) return undefined;
-  return { n, label, addedOn, shares: shares as HoldingShare[] };
+  return { n, label: name === "" ? null : name, addedOn, shares: shares as HoldingShare[] };
 };
 
 const listOf = (data: Readonly<Record<string, unknown>>): HoldingPhoto[] | undefined => {
