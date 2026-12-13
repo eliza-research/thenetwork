@@ -21,6 +21,22 @@ describe("validatePublicHttpsUrl SSRF hardening", () => {
     "https://[fc00::1]/",
     "https://[fe80::1]/",
     "https://[ff02::1]/",
+    "https://192.0.0.1/",
+    "https://192.0.2.1/",
+    "https://198.18.0.1/",
+    "https://198.51.100.1/",
+    "https://203.0.113.1/",
+    "https://240.0.0.1/",
+    "https://[2001:db8::1]/",
+    "https://[2001:2::1]/",
+    "https://[3fff::1]/",
+    "https://[5f00::1]/",
+    "https://foo.invalid/",
+    "https://foo.test/",
+    "https://foo.example/",
+    "https://foo.onion/",
+    "https://foo.alt/",
+    "https://foo.home.arpa/",
   ])("rejects SSRF bypass URL %s", (url) => {
     expect(() => validatePublicHttpsUrl(url, "url")).toThrow(/cannot target localhost or private/);
   });
