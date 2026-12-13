@@ -21,9 +21,11 @@ export class CloudflareTurnstile implements TurnstileVerifier {
     this.verifyUrl = verifyUrl ?? resolveDevLoopbackUrl(process.env.TURNSTILE_VERIFY_URL, TURNSTILE_DEFAULT_VERIFY_URL, process.env);
   }
   async verify(token: string | undefined, ip: string, hostnames?: readonly string[], expectedAction?: string) {
-    if (!token || token.length > 2048) return false;
-    const body = new URLSearchParams({ secret: this.secret, response: token });
-    if (ip && ip !== "unknown") body.set("remoteip", ip);
+    const cleanToken = token?.trim();
+    if (!cleanToken || cleanToken.length > 2048) return false;
+    const body = new URLSearchParams({ secret: this.secret, response: cleanToken });
+    const cleanIp = ip.trim();
+    if (cleanIp && cleanIp !== "unknown") body.set("remoteip", cleanIp);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("turnstile timeout")), this.timeoutMs); });
@@ -38,7 +40,7 @@ export class CloudflareTurnstile implements TurnstileVerifier {
       const r = await Promise.race([call, timeout]);
       if (r.success !== true) return false;
       if (hostnames?.length && !(typeof r.hostname === "string" && hostnames.includes(r.hostname.toLowerCase()))) return false;
-      if (expectedAction && (typeof r.action !== "string" || r.action !== expectedAction)) return false;
+      if (expectedAction?.trim() && (typeof r.action !== "string" || r.action !== expectedAction.trim())) return false;
       return true;
     } catch {
       return false;
