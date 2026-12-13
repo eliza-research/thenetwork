@@ -94,23 +94,32 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     `Quick check, no names yet: someone ${area ? `near ${area}` : "nearby"} is also looking for plans${times ? "" : ` ${when}`}. Would you be up for going to ${venue} together?${tail(times)}`,
   /** The one re-engagement after 30 days of silence (F28). */
   reengage: "It's been a while, so I've kept quiet. Something came up that looks like a real fit for you. Want me to keep sending these, or reply PAUSE anytime?",
-  requestConfirm: (why: string, when: string, times?: string) => times
-    ? `Closest match I found so far: someone nearby, and ${why}. Want me to check if they're up for it? I could do ${times}; tell me which works, or no.`
-    : `Closest match I found so far: someone nearby, and ${why}. Want me to check if they're up for it ${when}?`,
+  requestConfirm: (why: string, when: string, times?: string) => {
+    const reason = why.trim() || "they seem like a good fit";
+    const options = times?.trim();
+    return options
+      ? `Closest match I found so far: someone nearby, and ${reason}. Want me to check if they're up for it? I could do ${options}; tell me which works, or no.`
+      : `Closest match I found so far: someone nearby, and ${reason}. Want me to check if they're up for it ${when.trim() || "soon"}?`;
+  },
   growthGap: (area: string | undefined, what: string) => `A few people ${area ? `near ${area}` : "nearby"} are looking for ${what}. Know anyone who'd be into it? Reply with their first name and I'll send you an invite to pass on.`,
   growthPlain: `Who else should be here? If a friend would enjoy ${b.name}, reply with their first name and I'll send you an invite to pass on.`,
   /**
    * The requester asked for this and the fit is strong, so ask for a time and allow a decline.
    * Their picks are the times the other person is offered (founder decision 4a).
    */
-  requestTimes: (why: string, times: string) => `Found someone nearby for what you asked: ${why}. Which works for you: ${times}? Then I'll check with them. No is completely fine.`,
+  requestTimes: (why: string, times: string) => `Found someone nearby for what you asked: ${why.trim() || "they seem like a good fit"}. Which works for you: ${times.trim() || "sometime soon"}? Then I'll check with them. No is completely fine.`,
   /** "Yes, but none of those times": one more try with other times (a direct reply, never on the cap). */
-  timesRetry: (times: string, count?: number) =>
-    count === 1 ? `No problem. Would ${times} work instead?` : `No problem. Would one of these work instead: ${times}?`,
+  timesRetry: (times: string, count?: number) => {
+    const options = times.trim() || "another time";
+    return count === 1 ? `No problem. Would ${options} work instead?` : `No problem. Would one of these work instead: ${options}?`;
+  },
   /** A member's request: the one fact is what they want (`want` reads after "wants to"); never where they live. */
-  probeForRequest: (want: string, when: string, times?: string) => times
-    ? `Someone nearby wants to ${want}. Would you be up for it?${tail(times)}`
-    : `Someone nearby wants to ${want}, ${when}. Would you be up for it? Yes or no, no pressure either way.`,
+  probeForRequest: (want: string, when: string, times?: string) => {
+    const options = times?.trim();
+    return options
+      ? `Someone nearby wants to ${want.trim() || "meet up"}. Would you be up for it?${tail(options)}`
+      : `Someone nearby wants to ${want.trim() || "meet up"}, ${when.trim() || "soon"}. Would you be up for it? Yes or no, no pressure either way.`;
+  },
   /**
    * The booked plan (attention v1.2): sent once everyone said yes. It names the others, the time and
    * the place, and is booked unless the member says they can't (silence for 48 hours = in).
