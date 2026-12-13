@@ -313,13 +313,21 @@ export function canonicalizeTagInput(
   if (legacy && (!hintFacet || TAG_BY_ID.get(legacy)?.facet === hintFacet)) {
     return { tagId: legacy };
   }
+  // A facet-prefixed spaced/underscored slug ("interest trail running",
+  // "interest_trail_running") names the same tag as the canonical id.
+  const prefixed = /^(interest|skill|event_type|lifestyle|language|art_type|class_type|dating_preference|ethnicity|gig_type|housing_type|job_type|music_type|nationality|pet|rental_category|service_type|work_mode)[\s_]+(.+)$/.exec(trimmed);
+  if (prefixed && (!hintFacet || prefixed[1] === hintFacet)) {
+    const slug = prefixed[2]!.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    const id = `${prefixed[1]}:${slug}`;
+    if (TAG_BY_ID.has(id)) return { tagId: id };
+  }
   return null;
 }
 
 const LEGACY_BARE_FACETS: ReadonlySet<TagFacetSlug> = new Set(["interest", "skill", "event_type"]);
 
 export function projectLegacySlug(tagId: string): string | null {
-  const node = TAG_BY_ID.get(tagId);
+  const node = TAG_BY_ID.get(tagId.trim().toLowerCase());
   if (!node || !LEGACY_BARE_FACETS.has(node.facet)) return null;
   return node.slug;
 }
