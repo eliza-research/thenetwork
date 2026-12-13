@@ -281,7 +281,7 @@ const ACCEPTED_STATUS = {
   ProviderAccepted: "accepted", ProviderSent: "sent", ProviderDelivered: "delivered", ProviderRead: "read", ProviderFailed: "failed",
 } as const;
 /** Statuses that did not go out: their person-cap slot goes back. failed_unknown may have gone out: it keeps its slot. */
-export const NOT_SENT = /^(refused|suppressed|blocked|parked|failed(?!_unknown)|expired|dropped)/;
+export const NOT_SENT = /^(refused|suppressed|blocked|parked|failed(?!_unknown)|expired|dropped)(?=$|[^a-z])/i;
 
 const fingerprint = (to: string, text: string, media: string[], kind: string,
   app: string, memberId: string | null, oppId: string | null, timeZone: string) =>
