@@ -15,6 +15,10 @@ export const FRIENDS_ASK_QUESTIONS = {
   few_facets: "Tell me a bit more: what do you like doing on a free evening or weekend?",
 } as const;
 
+Object.freeze(FRIENDS_KIND_PHRASE);
+Object.freeze(FRIENDS_ACTIVITY);
+Object.freeze(FRIENDS_ASK_QUESTIONS);
+
 /** Words friends.help never uses toward members (the "friends, not dates" norm); tests assert none appears. */
 export const ROMANCE_FRAMING = /\b(date|dates|dating|romantic|romance|singles?|flirt\w*|crush|chemistry|soulmate|match(ed|es)? with)\b/i;
 
