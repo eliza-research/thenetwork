@@ -1,3 +1,7 @@
+import {
+  brandsCompatibleForCampaign,
+  type MarketingBrand,
+} from "../../../packages/core/src/generated/marketingPolicy.ts";
 import type { AppId, BrandAppId, PersonaId } from "./types.ts";
 
 export type CoreDesireLaneId =
@@ -593,12 +597,59 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
 
 const LANE_SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{1,47}$/;
 
+const BRAND_BY_APP_ID: Readonly<Record<BrandAppId, MarketingBrand>> = {
+  slop: "BrandSlop",
+  peon: "BrandPeon",
+  friends: "BrandFriends",
+  ntwrk: "BrandNtwrk",
+};
+
+const VALID_AIR_GAP_GROUPS: ReadonlySet<DesireAirGapGroup> = new Set<DesireAirGapGroup>([
+  "romance",
+  "economic_work",
+  "social_general",
+  "high_trust_curated",
+]);
+
+function isKnownAirGapGroup(value: unknown): value is DesireAirGapGroup {
+  return typeof value === "string" && VALID_AIR_GAP_GROUPS.has(value as DesireAirGapGroup);
+}
+
+function isKnownBrandAppId(value: unknown): value is BrandAppId {
+  return typeof value === "string" && Object.hasOwn(BRAND_BY_APP_ID, value);
+}
+
+function laneApps(spec: Pick<DesireLaneSpec, "defaultAppId" | "compatibleAppIds">): BrandAppId[] {
+  const apps = new Set<BrandAppId>();
+  if (isKnownBrandAppId(spec.defaultAppId)) {
+    apps.add(spec.defaultAppId);
+  }
+  if (Array.isArray(spec.compatibleAppIds)) {
+    for (const appId of spec.compatibleAppIds) {
+      if (isKnownBrandAppId(appId)) {
+        apps.add(appId);
+      }
+    }
+  }
+  return Array.from(apps);
+}
+
+const BUILTIN_CORE_BY_ID = new Map<string, DesireLaneSpec>(
+  BUILTIN_DESIRE_LANES.filter((spec) =>
+    (CORE_DESIRE_LANES as readonly string[]).includes(spec.id),
+  ).map((spec) => [spec.id, spec]),
+);
+
 const registry = new Map<string, DesireLaneSpec>(
   BUILTIN_DESIRE_LANES.map((spec) => [spec.id, spec]),
 );
 
+const mutableRegistryRecord: Record<string, DesireLaneSpec> = Object.fromEntries(
+  BUILTIN_DESIRE_LANES.map((spec) => [spec.id, spec]),
+);
+
 export const DESIRE_LANE_REGISTRY: Readonly<Record<string, DesireLaneSpec>> =
-  Object.fromEntries(BUILTIN_DESIRE_LANES.map((spec) => [spec.id, spec]));
+  mutableRegistryRecord;
 
 export function listDesireLanes(opts?: {
   readonly status?: DesireLaneStatus;
@@ -639,17 +690,64 @@ export function registerDesireLane(spec: DesireLaneSpec): DesireLaneSpec {
   if (!LANE_SLUG_PATTERN.test(normalizedId)) {
     throw new Error(`Invalid desire lane slug: "${spec.id}"`);
   }
+  if (
+    !isKnownBrandAppId(spec.defaultAppId) ||
+    !Array.isArray(spec.compatibleAppIds) ||
+    spec.compatibleAppIds.length === 0 ||
+    spec.compatibleAppIds.some((appId) => !isKnownBrandAppId(appId))
+  ) {
+    throw new Error(`Desire lane "${normalizedId}" must specify valid brand app IDs.`);
+  }
+  if (!isKnownAirGapGroup(spec.airGapGroup)) {
+    throw new Error(`Desire lane "${normalizedId}" must specify a valid airGapGroup.`);
+  }
+  const coreBuiltin = BUILTIN_CORE_BY_ID.get(normalizedId);
+  if (
+    coreBuiltin &&
+    (spec.defaultAppId !== coreBuiltin.defaultAppId ||
+      spec.airGapGroup !== coreBuiltin.airGapGroup ||
+      spec.launchStatus !== "launch_core")
+  ) {
+    throw new Error(
+      `Core desire lane "${normalizedId}" cannot change defaultAppId, airGapGroup, or launchStatus.`,
+    );
+  }
   if (spec.minPaidMarketingAge !== 18) {
     throw new Error("Paid marketing floor must always be 18 (inv_adult_only_paid).");
   }
-  if (spec.airGapGroup === "romance" && spec.compatibleAppIds.includes("peon")) {
+  if (spec.minMemberAge !== 13 && spec.minMemberAge !== 18) {
+    throw new Error("Desire lane minMemberAge must be 13 or 18.");
+  }
+  if (typeof spec.teenEligible !== "boolean" || (spec.minMemberAge === 13) !== spec.teenEligible) {
+    throw new Error("Desire lane teenEligible flag must match minMemberAge === 13.");
+  }
+  const apps = laneApps(spec);
+  if (spec.airGapGroup === "romance" && apps.includes("peon")) {
     throw new Error("Romance desire lanes cannot share data or routing with peon.biz.");
   }
-  if (spec.teenEligible && (spec.airGapGroup === "romance" || spec.airGapGroup === "economic_work")) {
-    throw new Error("Teen-eligible lanes must be strictly platonic social/friendship lanes.");
+  if (spec.airGapGroup === "economic_work" && apps.includes("slop")) {
+    throw new Error("Economic/work desire lanes cannot share data or routing with slop.date.");
+  }
+  for (const appA of apps) {
+    for (const appB of apps) {
+      if (!brandsCompatibleForCampaign(BRAND_BY_APP_ID[appA], BRAND_BY_APP_ID[appB])) {
+        throw new Error(
+          "Desire lanes cannot mix slop.date and peon.biz brands (lawSlopAndPeonStrictlyIsolated).",
+        );
+      }
+    }
+  }
+  if (spec.teenEligible) {
+    if (spec.airGapGroup !== "social_general") {
+      throw new Error("Teen-eligible lanes must be strictly platonic social/friendship lanes.");
+    }
+    if (apps.includes("slop") || apps.includes("peon")) {
+      throw new Error("Teen-eligible lanes cannot route to adult-only apps slop.date or peon.biz.");
+    }
   }
   const normalized: DesireLaneSpec = { ...spec, id: normalizedId };
   registry.set(normalizedId, normalized);
+  mutableRegistryRecord[normalizedId] = normalized;
   return normalized;
 }
 
@@ -679,6 +777,13 @@ export function canShareDesireData(laneA: string, laneB: string): boolean {
     (b.airGapGroup === "romance" && a.airGapGroup === "economic_work")
   ) {
     return false;
+  }
+  for (const appA of laneApps(a)) {
+    for (const appB of laneApps(b)) {
+      if (!brandsCompatibleForCampaign(BRAND_BY_APP_ID[appA], BRAND_BY_APP_ID[appB])) {
+        return false;
+      }
+    }
   }
   return true;
 }
@@ -777,7 +882,13 @@ function scoreDesireText(
   });
 
   const primary = scored[0].spec;
-  const desireLanes = scored.slice(0, 3).map((item) => item.spec.id);
+  const desireLanes: DesireLaneId[] = [primary.id];
+  for (let i = 1; i < scored.length && desireLanes.length < 3; i += 1) {
+    const candidateId = scored[i].spec.id;
+    if (desireLanes.every((keptId) => canShareDesireData(keptId, candidateId))) {
+      desireLanes.push(candidateId);
+    }
+  }
   return {
     primary,
     desireLanes,
