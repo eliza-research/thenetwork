@@ -14,6 +14,13 @@ export const CODE_FLAG_REASONS = ["packet_suspect", "prior_flag"] as const;
 export const UNDECIDED_REASONS = ["insufficient_facts", "unparseable", "inconsistent_reply"] as const;
 export const CANNOT_RUN_REASONS = ["no_provider", "budget_reached", "request_limit_reached", "deadline_too_close", "timeout", "model_error", "interrupted", "judge_overdue"] as const;
 export const SIMULATED_REASONS = ["simulated_flag", "simulated_undecided", "simulated_failure"] as const;
+Object.freeze(JUDGE_VERDICTS);
+Object.freeze(FLAG_REASONS);
+Object.freeze(CODE_FLAG_REASONS);
+Object.freeze(UNDECIDED_REASONS);
+Object.freeze(CANNOT_RUN_REASONS);
+Object.freeze(SIMULATED_REASONS);
+
 export type JudgeReasonCode = "none" | typeof FLAG_REASONS[number] | typeof CODE_FLAG_REASONS[number] | typeof UNDECIDED_REASONS[number] | typeof CANNOT_RUN_REASONS[number] | typeof SIMULATED_REASONS[number];
 export const REVIEW_JUDGE_PROMPT_VERSION = "review-judge-v9";
 export const REVEAL_GOING_PLACEHOLDER = "[the members who say yes]";
@@ -49,6 +56,9 @@ export const VERDICT_NAME = {
 export const VERDICT_OF_NAME = {
   approve: "JudgeApproves", flag: "JudgeFlags", undecided: "JudgeUndecided", cannot_run: "JudgeCannotRun",
 } as const satisfies Record<JudgeVerdictName, JudgeVerdict>;
+
+Object.freeze(VERDICT_NAME);
+Object.freeze(VERDICT_OF_NAME);
 
 const UNCALLED_REASON = {
   PacketSuspect: "packet_suspect", PriorFlag: "prior_flag", NoProvider: "no_provider", BudgetReached: "budget_reached",
