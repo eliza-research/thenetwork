@@ -931,7 +931,7 @@ export function normalizeMeetupRsvpPoll(
         ? answer.text.trim()
         : "";
     const injectionDetected = detectExternalPromptInjection(rawAnswer) !== null;
-    const occurredAtIso = typeof node.updated === "string" ? node.updated : fallbackIso;
+    const occurredAtIso = typeof node.updated === "string" && node.updated.trim() ? node.updated.trim() : fallbackIso.trim();
     const confirmedAdult18Plus = !injectionDetected && parseAdult18PlusAnswer(rawAnswer, { nowYear: isoYearOf(occurredAtIso) });
     const hasHobbyDetail =
       rawAnswer
