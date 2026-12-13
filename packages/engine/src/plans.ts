@@ -729,6 +729,7 @@ export function recordPlanAnswer(run: PlanRun, member: MemberId, yes: boolean, n
 
 /** At the probe deadline without quorum: close and fall back. */
 export function checkPlanDeadline(run: PlanRun, now: number): { run: PlanRun; action: PlanAction } {
+  if (!Number.isFinite(now)) return { run, action: { kind: "none" } };
   if (!planProbeExpired(planStage[run.stage], !(now < run.plan.probeDeadline))) return { run, action: { kind: "none" } };
   return { run: { ...run, stage: "closed" }, action: { kind: "fallback" } };
 }
