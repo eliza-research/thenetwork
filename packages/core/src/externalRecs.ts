@@ -813,7 +813,8 @@ export function rankExternalRecs(
     }
     if (!externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, memberCtx.age)) continue;
     if (memberCtx.appId && !externalRecAllowedInApp(memberCtx.appId, rec.kind)) continue;
-    if (rec.kind !== "ExtJobOrGig" && memberCtx.maxBudgetCents !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > memberCtx.maxBudgetCents) {
+    const priceCents = rec.priceCents === null ? null : rec.priceCents !== undefined && Number.isFinite(rec.priceCents) && rec.priceCents >= 0 ? rec.priceCents : undefined;
+    if (rec.kind !== "ExtJobOrGig" && memberCtx.maxBudgetCents !== undefined && priceCents !== undefined && priceCents !== null && priceCents > memberCtx.maxBudgetCents) {
       continue;
     }
     if (hasAnyRedLines) {
@@ -926,13 +927,13 @@ export function rankExternalRecs(
     }
 
     let priceScore = 750;
-    if (rec.priceCents === 0 || rec.priceCents === null) {
+    if (priceCents === 0 || priceCents === null) {
       priceScore = 1000;
-    } else if (rec.priceCents !== undefined) {
+    } else if (priceCents !== undefined) {
       if (memberCtx.maxBudgetCents !== undefined && memberCtx.maxBudgetCents > 0) {
-        priceScore = Math.max(200, Math.min(1000, 1000 - Math.round((500 * rec.priceCents) / memberCtx.maxBudgetCents)));
+        priceScore = Math.max(200, Math.min(1000, 1000 - Math.round((500 * priceCents) / memberCtx.maxBudgetCents)));
       } else {
-        priceScore = rec.priceCents <= 2000 ? 900 : rec.priceCents <= 5000 ? 700 : 450;
+        priceScore = priceCents <= 2000 ? 900 : priceCents <= 5000 ? 700 : 450;
       }
     }
     let priceAndGroupFit = priceScore;
