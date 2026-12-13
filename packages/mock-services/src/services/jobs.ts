@@ -298,7 +298,7 @@ export async function handleJobsRequest(
       }
 
       if (toolName === "get_job" || toolName === "get_job_details") {
-        const jobId = strField(args, "job_key", "") || strField(args, "jobId", "");
+        const jobId = (strField(args, "job_key", "") || strField(args, "jobId", "")).trim();
         const job = l2.jobs.get(jobId);
         if (!job) {
           return {
@@ -382,7 +382,7 @@ export async function handleJobsRequest(
       }
 
       if (toolName === "draft_application") {
-        const jobId = strField(args, "jobId", "");
+        const jobId = strField(args, "jobId", "").trim();
         const job = l2.jobs.get(jobId);
         if (!job) {
           return {
@@ -748,7 +748,7 @@ export async function handleJobsRequest(
 
   const ghApplyMatch = /^\/ats\/greenhouse\/v1\/boards\/([^/]+)\/jobs\/([^/]+)\/applications\/?$/.exec(path);
   if (ghApplyMatch && method === "POST") {
-    const jobId = decodeURIComponent(ghApplyMatch[2]!);
+    const jobId = decodeURIComponent(ghApplyMatch[2]!).trim();
     const body = await parseJsonBody(req);
     const appRec = {
       id: ctx.registry.nextId(ctx.state, "gh_app"),
@@ -785,7 +785,7 @@ export async function handleJobsRequest(
 
   const leverApplyMatch = /^\/ats\/lever\/v0\/postings\/([^/]+)\/([^/]+)\/?$/.exec(path);
   if (leverApplyMatch && method === "POST") {
-    const jobId = decodeURIComponent(leverApplyMatch[2]!);
+    const jobId = decodeURIComponent(leverApplyMatch[2]!).trim();
     const body = await parseJsonBody(req);
     const appRec = {
       id: ctx.registry.nextId(ctx.state, "lv_app"),
@@ -813,7 +813,7 @@ export async function handleJobsRequest(
 
   if (path === "/ats/ashby/posting-api/application.submit" && method === "POST") {
     const body = await parseJsonBody(req);
-    const jobId = strField(body, "jobPostingId", "") || strField(body, "jobId", "job_ashby_1");
+    const jobId = (strField(body, "jobPostingId", "") || strField(body, "jobId", "job_ashby_1")).trim();
     const appRec = {
       id: ctx.registry.nextId(ctx.state, "ash_app"),
       jobId,
@@ -841,7 +841,7 @@ export async function handleJobsRequest(
   const atsStageMatch = /^\/ats\/(greenhouse|lever|ashby)\/applications\/([^/]+)\/stage\/?$/.exec(path);
   if (atsStageMatch && (method === "PATCH" || method === "POST")) {
     const platform = atsStageMatch[1]!;
-    const appId = decodeURIComponent(atsStageMatch[2]!);
+    const appId = decodeURIComponent(atsStageMatch[2]!).trim();
     const rec = l2.jobApplications.find((a) => a.id === appId);
     if (!rec) {
       return { service: "jobs", response: jsonResponse({ ok: false, error: "application_not_found", appId }, 404) };
@@ -865,7 +865,7 @@ export async function handleJobsRequest(
 
   if (path === "/exchange/taskrabbit/v1/tasks" && method === "POST") {
     const body = await parseJsonBody(req);
-    const taskerId = strField(body, "taskerId", "") || strField(body, "id", "");
+    const taskerId = (strField(body, "taskerId", "") || strField(body, "id", "")).trim();
     const action = {
       id: ctx.registry.nextId(ctx.state, "tr_task"),
       listingId: taskerId,
@@ -893,7 +893,7 @@ export async function handleJobsRequest(
 
   const trTaskMatch = /^\/exchange\/taskrabbit\/v1\/tasks\/([^/]+)(?:\/(accept|complete|cancel))?\/?$/.exec(path);
   if (trTaskMatch && (method === "PATCH" || method === "POST")) {
-    const taskId = decodeURIComponent(trTaskMatch[1]!);
+    const taskId = decodeURIComponent(trTaskMatch[1]!).trim();
     const verb = trTaskMatch[2];
     const existing = l2.exchangeActions.find((a) => a.id === taskId && a.site === "taskrabbit");
     if (!existing) {
@@ -947,7 +947,7 @@ export async function handleJobsRequest(
 
   if (/^\/exchange\/thumbtack\/v[12]\/quotes\/?$/.test(path) && method === "POST") {
     const body = await parseJsonBody(req);
-    const proId = strField(body, "proId", "") || strField(body, "id", "");
+    const proId = (strField(body, "proId", "") || strField(body, "id", "")).trim();
     const action = {
       id: ctx.registry.nextId(ctx.state, "tt_quote"),
       listingId: proId,
@@ -975,7 +975,7 @@ export async function handleJobsRequest(
 
   const ttQuoteMatch = /^\/exchange\/thumbtack\/v[12]\/quotes\/([^/]+)(?:\/(accept|complete|cancel))?\/?$/.exec(path);
   if (ttQuoteMatch && (method === "PATCH" || method === "POST")) {
-    const quoteId = decodeURIComponent(ttQuoteMatch[1]!);
+    const quoteId = decodeURIComponent(ttQuoteMatch[1]!).trim();
     const verb = ttQuoteMatch[2];
     const existing = l2.exchangeActions.find((a) => a.id === quoteId && a.site === "thumbtack");
     if (!existing) {
