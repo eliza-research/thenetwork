@@ -120,7 +120,17 @@ export class Notifier {
   private assistantUpdatesLookup?: AssistantUpdatesLookup;
 
   constructor(readonly store: NotifyStore, private readonly directory: RecipientDirectory, cfg: Partial<SchedulerConfig> = {}) {
-    this.cfg = { ...DEFAULT_CONFIG, ...cfg };
+    const bounded = (value: number | undefined, fallback: number, min: number): number =>
+      value !== undefined && Number.isFinite(value) ? Math.max(min, Math.floor(value)) : fallback;
+    this.cfg = {
+      ...DEFAULT_CONFIG,
+      ...cfg,
+      urgentDelayMs: bounded(cfg.urgentDelayMs, DEFAULT_CONFIG.urgentDelayMs, 0),
+      digestDelayMs: bounded(cfg.digestDelayMs, DEFAULT_CONFIG.digestDelayMs, 0),
+      weeklyCap: bounded(cfg.weeklyCap, DEFAULT_CONFIG.weeklyCap, 0),
+      outcomeWindowMs: bounded(cfg.outcomeWindowMs, DEFAULT_CONFIG.outcomeWindowMs, 1),
+      tokenTtlMs: bounded(cfg.tokenTtlMs, DEFAULT_CONFIG.tokenTtlMs, 1),
+    };
   }
 
   /** The connector is the authority for membership-read access in the digest's app. */
