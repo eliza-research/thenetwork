@@ -859,7 +859,11 @@ export async function handleOpsRequest(
           ),
         };
       }
-      let webhookEvent = "bounty.updated";
+      const requiredStatus = toolName === "claim_bounty" ? "open" : toolName === "submit_proof" ? "claimed" : "proof_submitted";
+        if (bounty.status !== requiredStatus) {
+          return { service: "rentahuman", response: jsonResponse({ jsonrpc: "2.0", id: rpcId, error: { code: -32001, message: `Bounty ${targetId} is ${bounty.status}; ${toolName} requires ${requiredStatus}` } }) };
+        }
+        let webhookEvent = "bounty.updated";
       if (toolName === "claim_bounty") {
         bounty.status = "claimed";
         bounty.workerId = strField(args, "worker_id", ctx.registry.nextId(ctx.state, "wrk"));
