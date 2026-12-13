@@ -151,6 +151,7 @@ function parseRateSpec(raw: string): { unit: GigRateUnit; slug: GigRateUnitSlug;
   const slug = parts[0]!;
   if (!isRateSlug(slug)) return undefined;
   const range = parts[1]!.split("-");
+  if (range.length > 2 || !range.every(part => /^\d+$/.test(part))) return undefined;
   const lo = Number(range[0]);
   const hi = Number(range[1] ?? range[0]);
   if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
@@ -159,7 +160,7 @@ function parseRateSpec(raw: string): { unit: GigRateUnit; slug: GigRateUnitSlug;
 
 function parseFloorSpec(raw: string): { unit: GigRateUnit; minCents: number } | undefined {
   const parts = raw.split(":");
-  if (parts.length !== 2 || !isRateSlug(parts[0]!)) return undefined;
+  if (parts.length !== 2 || !isRateSlug(parts[0]!) || !/^\d+$/.test(parts[1]!)) return undefined;
   const minCents = Number(parts[1]);
   if (!Number.isSafeInteger(minCents) || minCents < 0) return undefined;
   return { unit: RATE_UNIT_TO_SPEC[parts[0]!], minCents };
@@ -167,9 +168,9 @@ function parseFloorSpec(raw: string): { unit: GigRateUnit; minCents: number } | 
 
 function parseWindowSpec(raw: string): { start: number; end: number } | undefined {
   const parts = raw.split("-");
-  if (parts.length !== 2) return undefined;
+  if (parts.length !== 2 || !parts.every(part => /^\d+$/.test(part))) return undefined;
   const start = Number(parts[0]), end = Number(parts[1]);
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return undefined;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) return undefined;
   return { start, end };
 }
 
