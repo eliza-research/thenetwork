@@ -51,9 +51,9 @@ const normalizeRef = (token: string): string => (token.startsWith("#") ? token.s
 
 export function memberFactCommand(text: string): MemberFactCommand | undefined {
   const line = text.trim();
-  const command = line.replace(/[.!]$/, "");
+  const command = line.replace(/[.!]$/, "").replace(/^please[ \t]+/i, "").replace(/(?:,)?[ \t]+(?:please|thanks|thank you)$/i, "");
   if (ALIAS.test(command)) return { kind: "list", page: 1 };
-  if (!PREFIX.test(line)) return;
+  if (!PREFIX.test(command)) return;
   const list = LIST.exec(command);
   if (list) {
     const page = list[1] ? Number(list[1]) : 1;
