@@ -121,7 +121,7 @@ const UNDERAGE_UPCOMING_NUM_RE =
 const UNDERAGE_EXPLICIT_STATUS_RE =
   /\b(?:under\s*(?:18|eighteen)|not\s+(?:yet\s+)?(?:18|eighteen)|underage)\b/gi;
 const UNDERAGE_SCHOOL_RE =
-  /\b(?:(?:high\s*school|hs)\s+(?:freshman|sophomore|junior|senior|student)|(?:freshman|sophomore|junior|senior)\s+(?:in|at)\s+(?:high\s*school|hs)|(?:still|currently)\s+in\s+(?:high|middle)\s*school|(?:high|middle)\s*schooler|middle\s*school\s+student|(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)[\s-]+grader|in\s+(?:the\s+)?(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)\s+grade|(?:high\s*school|hs)\s+(?:class\s+of|c\/o|')\s*(?:202[7-9]|203\d|2[7-9]|3\d))\b/gi;
+  /\b(?:(?:high\s*school|hs)\s+(?:freshman|sophomore|junior|senior|student)|(?:freshman|sophomore|junior|senior)\s+(?:in|at)\s+(?:high\s*school|hs)|(?:still|currently)\s+in\s+(?:high|middle)\s*school|(?:i'm|i\s+am|im)\s+in\s+(?:high|middle)\s*school|in\s+grade\s+(?:[1-9]|1[0-2])\b|grade\s+(?:[1-9]|1[0-2])\s+student|(?:high|middle)\s*schooler|middle\s*school\s+student|(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)[\s-]+grader|in\s+(?:the\s+)?(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)\s+grade|(?:high\s*school|hs)\s+(?:class\s+of|c\/o|')\s*(?:202[7-9]|203\d|2[7-9]|3\d))\b/gi;
 const UNDERAGE_CLASS_YEAR_RE =
   /\b(?:class\s+of|c\/o)\s*(?:'?(?:2[7-9]|3\d)|202[7-9]|203\d)\b/gi;
 const HIGHER_ED_CONTEXT_RE =
