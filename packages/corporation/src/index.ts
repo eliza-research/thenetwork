@@ -341,6 +341,7 @@ export class AutonomousCorporation {
   private daySeq = 0;
   private persistenceSeq = 0;
   private dayReports = new Map<string, AutonomousDayReport>();
+  private dayInFlight = new Map<string, Promise<AutonomousDayReport>>();
 
   constructor(opts: AutonomousCorporationOptions = {}) {
     this.clock = opts.clock ?? new RealClock();
@@ -429,6 +430,24 @@ export class AutonomousCorporation {
     const dayId = input.dayId ?? `day_${this.daySeq}`;
     const priorReport = this.dayReports.get(dayId);
     if (priorReport) return { ...priorReport };
+    const inFlight = this.dayInFlight.get(dayId);
+    if (inFlight) return inFlight.then((report) => ({ ...report }));
+    const promise = this.executeAutonomousDay(input, dayId, dayKey, atMs);
+    this.dayInFlight.set(dayId, promise);
+    try {
+      const report = await promise;
+      return { ...report };
+    } finally {
+      this.dayInFlight.delete(dayId);
+    }
+  }
+
+  private async executeAutonomousDay(
+    input: AutonomousDayInput,
+    dayId: string,
+    dayKey: string,
+    atMs: number,
+  ): Promise<AutonomousDayReport> {
     const appId: CorpAppId = input.appId ?? "shared";
 
     // 1. F66: Sponsorship deals

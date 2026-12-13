@@ -1268,6 +1268,60 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(corp.verifyAllInvariants()).toBe(true);
   });
 
+  it("F65 runAutonomousDay: concurrent replay of the same dayId executes once (cash, bids and payouts are not double-counted)", async () => {
+    const clock = new SimClock(START_MS);
+    const corp = new AutonomousCorporation({ clock, seed: "treasury-day-replay" });
+    const day = {
+      dayId: "replay_d1",
+      city: "nyc",
+      appId: "shared" as const,
+      activeMau: 500,
+      baseRevenueCents: 100_000,
+      infraCostCents: 0,
+      demandOffers: [
+        {
+          merchantId: "merch_1",
+          merchantName: "Test Merchant",
+          memberId: "member_1",
+          memberAge: 30,
+          expectedUtility: 80,
+          holdoutBucket: 50,
+          bidCents: 5_000,
+          offerSummary: "Dinner for two",
+          conciergeText: "Enjoy dinner",
+          satisfied: true,
+          disputed: false,
+          simPct: 80,
+          actualPct: 80,
+        },
+      ],
+      treasuryPayouts: [
+        {
+          recipientId: "contrib_1",
+          recipientAge: 30,
+          amountCents: 15_000,
+          rail: "StripeConnect" as const,
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+          memo: "Replay test payout",
+        },
+      ],
+    };
+    const [run1, run2] = await Promise.all([
+      corp.runAutonomousDay(day),
+      corp.runAutonomousDay(day),
+    ]);
+    expect(run2).toEqual(run1);
+    expect(run1).not.toBe(run2);
+    expect(run1.treasuryPayoutsCents).toBe(15_000);
+    expect(run1.demandBidClearedCents).toBe(5_000);
+    expect(corp.treasury.getState().cashCents).toBe(90_000);
+    expect(corp.treasury.getPayouts()).toHaveLength(1);
+    expect((await corp.repository.listTreasuryLedger()).length).toBe(2);
+    expect(corp.verifyAllInvariants()).toBe(true);
+  });
+
   it("F65 TreasuryEngine (#1680): 6-account double-entry balance invariant, 10% post-tax Commons accrual, and 4-state cashflow throttle", () => {
     const clock = new SimClock(START_MS);
     const treasury = new TreasuryEngine({ clock });
