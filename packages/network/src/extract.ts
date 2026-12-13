@@ -164,10 +164,11 @@ function understandCacheSet(llm: LLM, key: string, value: Understood): void {
 }
 
 export function excerptForUnderstand(body: string, maxChars = MAX_UNDERSTAND_CHARS): string {
+  const limit = Number.isSafeInteger(maxChars) && maxChars >= 10 ? maxChars : MAX_UNDERSTAND_CHARS;
   const trimmed = body.trim();
-  if (trimmed.length <= maxChars) return trimmed;
+  if (trimmed.length <= limit) return trimmed;
   const divider = "\n...\n";
-  const budget = Math.max(0, maxChars - divider.length);
+  const budget = Math.max(0, limit - divider.length);
   const headBudget = Math.floor(budget * 0.65);
   const tailBudget = budget - headBudget;
   // Never split a surrogate pair at either cut: a lone half (an emoji straddling the
@@ -182,7 +183,7 @@ export function excerptForUnderstand(body: string, maxChars = MAX_UNDERSTAND_CHA
   let tail = trimmed.slice(tailStart);
   const tailBreak = tail.indexOf(" ");
   if (tailBreak >= 0 && tailBreak < Math.floor(tailBudget * 0.3)) tail = tail.slice(tailBreak + 1);
-  return `${head.trimEnd()}${divider}${tail.trimStart()}`.slice(0, maxChars);
+  return `${head.trimEnd()}${divider}${tail.trimStart()}`.slice(0, limit);
 }
 
 const STATIC_VOCAB_LINES = [
