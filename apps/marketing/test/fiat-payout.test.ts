@@ -232,3 +232,39 @@ describe("createLiveFiatPayoutTransport", () => {
     }
   });
 });
+
+test("Stripe lookup pages past the first 100 transfers in a transfer_group", async () => {
+  const settledTransfer = {
+    id: "tr_live_abc123",
+    destination: stripeClaim.destinationRef,
+    amount: stripeClaim.amountCents,
+    currency: stripeClaim.currency,
+    metadata: { correlation: stripeClaim.correlation, taskId: stripeClaim.taskId },
+    amount_reversed: 0,
+    reversed: false,
+  };
+  const filler = Array.from({ length: 100 }, (_, i) => ({
+    ...settledTransfer,
+    id: `tr_filler_${i}`,
+    metadata: { correlation: `fiat-task:${stripeClaim.taskId}:proof-${i}`, taskId: stripeClaim.taskId },
+  }));
+  const urls: string[] = [];
+  const transport = createLiveFiatPayoutTransport({
+    env: { STRIPE_SECRET_KEY: "sk_live_test_key" },
+    fetchFn: (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      urls.push(url);
+      if (url.includes("starting_after=tr_filler_99")) {
+        return Promise.resolve(Response.json({ data: [settledTransfer], has_more: false }));
+      }
+      return Promise.resolve(Response.json({ data: filler, has_more: true }));
+    },
+  });
+  expect(await transport.lookup(stripeClaim)).toEqual({
+    kind: "settled",
+    claim: stripeClaim,
+    externalRef: "tr_live_abc123",
+  });
+  expect(urls).toHaveLength(2);
+  expect(urls[1]).toContain("starting_after=tr_filler_99");
+});
