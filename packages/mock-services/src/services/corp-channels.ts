@@ -51,9 +51,9 @@ function parseChannel(raw: string): CorpMessagingChannel | null {
 export function summarizeCorpChannelsState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.channels;
   return {
-    messages: [...st.messages.values()],
+    messages: [...st.messages.values()].map((m) => structuredClone(m)),
     optedOutRecipients: [...st.optedOutRecipients.values()],
-    rejectedAttempts: st.rejectedAttempts,
+    rejectedAttempts: structuredClone(st.rejectedAttempts),
   };
 }
 
@@ -378,7 +378,7 @@ export async function handleCorpChannelsRequest(
     const templateName = strField(body, "templateName").trim() || undefined;
     const richCard =
       body.richCard && typeof body.richCard === "object" && !Array.isArray(body.richCard)
-        ? (body.richCard as Record<string, unknown>)
+        ? structuredClone(body.richCard as Record<string, unknown>)
         : undefined;
     const msg: CorpChannelMessageRecord = {
       id,
