@@ -50,8 +50,9 @@ export class JsonlCapitalStore implements CapitalStore {
       }
       if (typeof rec === "object" && rec !== null && !Array.isArray(rec)) {
         const obj = rec as { event?: CapitalEvent; read?: StaffRead };
-        if (obj.event) { events.push(obj.event); return; }
-        if (obj.read) { reads.push(obj.read); return; }
+        const keys = Object.keys(obj);
+        if (keys.length === 1 && obj.event) { events.push(obj.event); return; }
+        if (keys.length === 1 && obj.read) { reads.push(obj.read); return; }
       }
       throw new Error(`capital store ${this.path}: line ${i + 1} is neither an event nor a read`);
     });
@@ -63,6 +64,8 @@ export class JsonlCapitalStore implements CapitalStore {
 
   private append(rec: object) {
     mkdirSync(dirname(this.path), { recursive: true });
-    appendFileSync(this.path, `${JSON.stringify(rec)}\n`);
+    const existing = existsSync(this.path) ? readFileSync(this.path, "utf8") : "";
+    const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
+    appendFileSync(this.path, `${prefix}${JSON.stringify(rec)}\n`);
   }
 }
