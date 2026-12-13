@@ -623,7 +623,7 @@ const pairValueMemo = new WeakMap<LaneSeats, { w: World; seats: string; values: 
 
 function pairValuesOf(w: World, c: LaneSeats, lane: MatchLane): readonly number[] | null {
   const profiles: MatchProfile[] = [];
-  for (const id of c.participants) {
+  for (const id of [...new Set(c.participants)]) {
     const profile = laneProfile(w, c, id, lane);
     if (!profile) return null;
     profiles.push(profile);
