@@ -780,7 +780,11 @@ export class SponsorshipEngine {
     }
 
     const workEmail = input.workEmail.trim();
-    if (optedIn && (!workEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail))) {
+    const [localPart, domainPart] = workEmail.split("@");
+    const emailWellFormed = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail) && !workEmail.includes("..")
+      && !localPart!.startsWith(".") && !localPart!.endsWith(".")
+      && domainPart!.split(".").every((label) => label.length > 0 && !label.startsWith("-") && !label.endsWith("-"));
+    if (optedIn && !emailWellFormed) {
       return {
         ok: false,
         code: "INVALID_WORK_EMAIL",
