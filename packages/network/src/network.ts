@@ -3842,9 +3842,19 @@ export class ConsentNetwork implements NetworkUnderTest {
     const full = (x: MemberState) => this.fullNames.get(x.id)?.toLowerCase() ?? "";
     // Unicode-aware whole-word match (names like "José" or "Zoë").
     const word = (w: string) => new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "u");
-    return all.find(x => full(x) && word(full(x)).test(t))
-      ?? all.find(x => word(x.display.toLowerCase()).test(t))
-      ?? (() => { const f = all.filter(x => word(x.first.toLowerCase()).test(t)); return f.length === 1 ? f[0] : undefined; })();
+    // A name several members share resolves to nobody, at every tier: picking
+    // the first namesake would block/report a member the typer never met
+    // (resolveTarget asks "Who do you mean?" among counterparts; here there
+    // is no one to ask about without leaking membership).
+    for (const hits of [
+      all.filter(x => full(x) && word(full(x)).test(t)),
+      all.filter(x => x.display && word(x.display.toLowerCase()).test(t)),
+      all.filter(x => x.first && word(x.first.toLowerCase()).test(t)),
+    ]) {
+      if (hits.length === 1) return hits[0];
+      if (hits.length > 1) return undefined;
+    }
+    return undefined;
   }
   private fullNames = new Map<MemberId, string>();
 
