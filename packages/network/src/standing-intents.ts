@@ -52,7 +52,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     .replace(POLITE_TAIL, "$1");
   const list = /^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
   if (list) return { kind: "ListIntents", page: Number(list[1] ?? "1") };
-  if (/^(?:what am i looking for|what'?s active)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
+  if (/^(?:what am i looking for|what'?s active|what'?s on my list|show my list)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
   const change = /^(pause|close|resume|unpause|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d{0,2})[.!]?$/i.exec(body);
   if (change) {
     const kind = CHANGE_VERBS[change[1]!.toLowerCase() as keyof typeof CHANGE_VERBS];
