@@ -111,6 +111,7 @@ export function twilioVerify(request: VerifyRequest) {
       state.bySid.set(record.sid, record);
     }
     record.updatedAtMs = nowMs;
+    record.expiresAtMs = nowMs + request.ttlMs;
     record.channel = channel;
     record.sends.push({ attempt_sid: `VL${suffix}`, channel, time: new Date(nowMs).toISOString() });
     return {
