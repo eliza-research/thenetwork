@@ -463,6 +463,9 @@ export const HOME_ENTRY_PATTERNS: readonly string[] = [
   "\\b(move|moving|movers?)\\b", "\\bcome over\\b",
 ];
 
+Object.freeze(SAFETY_RISK_PATTERNS);
+Object.freeze(HOME_ENTRY_PATTERNS);
+
 const SAFETY_RES = SAFETY_RISK_PATTERNS.map(p => new RegExp(p));
 const CHILD_CARE_VERB = "(?:watch|baby[\\s-]?sit|mind|look after|care for|take care of|stay with|pick up|drop off|drive|take|bring|walk|fetch|escort|tutor|teach|coach|mentor)";
 const CHILD_TASK_RES = [
