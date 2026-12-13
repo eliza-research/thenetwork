@@ -785,9 +785,17 @@ export class DemandExchangeEngine {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId}'.` };
     }
 
-    const offer = input.offerId
+    const offer = input.offerId !== undefined
       ? this.offers.get(input.offerId)
       : this.findLatestMerchantOffer(merchant.merchantId, "delivered");
+    if (input.offerId !== undefined && !offer) {
+      return {
+        ok: false,
+        code: "OFFER_NOT_FOUND",
+        reason: `Unknown demand offer '${input.offerId}'.`,
+        state: { ...merchant.state },
+      };
+    }
     if (offer && offer.merchantId !== merchant.merchantId) {
       return {
         ok: false,
