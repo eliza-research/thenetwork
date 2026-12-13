@@ -896,7 +896,7 @@ export function applyVenueFeedback(
     nextPriors[k] = { alpha: v.alpha, beta: v.beta };
   }
   const baseFallback = venue.personaPriors.default ?? { alpha: 4, beta: 2 };
-  const targets = new Set<string>(["default", ...memberArchetypes.filter(Boolean)]);
+  const targets = new Set<string>(["default", ...memberArchetypes.map(a => a.trim()).filter(Boolean)]);
   for (const key of targets) {
     const cur = nextPriors[key] ?? baseFallback;
     nextPriors[key] = { alpha: cur.alpha + dAlpha, beta: cur.beta + dBeta };
