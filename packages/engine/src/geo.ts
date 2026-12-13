@@ -61,6 +61,8 @@ export const cityBucketGeo: GeoModel = {
   },
 };
 
+Object.freeze(cityBucketGeo);
+
 /** Find shared presence within the markets the pack permits for this proposal. */
 export function overlapInMarkets(w: World, ids: MemberId[], start: number, end: number, markets: readonly City[], preferred?: City): GeoOverlap | null {
   if (markets.length === 0) return null;
