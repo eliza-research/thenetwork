@@ -583,10 +583,11 @@ export class DemandExchangeEngine {
     merchantIdOrOfferId: string,
     offerId?: string,
   ): DemandExchangeResult<{ merchant: MerchantExchangeRecord; offer?: ManagedDemandOffer }> {
-    const resolvedOffer = offerId ? this.offers.get(offerId) : this.offers.get(merchantIdOrOfferId);
+    const wanted = merchantIdOrOfferId.trim();
+    const resolvedOffer = offerId?.trim() ? this.offers.get(offerId.trim()) : this.offers.get(wanted);
     const merchant = resolvedOffer
       ? this.merchants.get(resolvedOffer.merchantId)
-      : this.merchants.get(merchantIdOrOfferId);
+      : this.merchants.get(wanted);
     if (!merchant) {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant/offer '${merchantIdOrOfferId}'.` };
     }
@@ -649,7 +650,7 @@ export class DemandExchangeEngine {
     bidCents: number;
     conciergeText: string;
   }): DemandExchangeResult<{ merchant: MerchantExchangeRecord; offer?: ManagedDemandOffer; clearedBidCents: number }> {
-    const merchant = this.merchants.get(input.merchantId);
+    const merchant = this.merchants.get(input.merchantId.trim());
     if (!merchant) {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId}'.` };
     }
@@ -657,7 +658,7 @@ export class DemandExchangeEngine {
     // Resolve the offer before the age gate: the adult check belongs to the recipient recorded on
     // the offer at Stage 1, not to whoever the Stage 2 caller names (or omits).
     const offer = input.offerId !== undefined
-      ? this.offers.get(input.offerId)
+      ? this.offers.get(input.offerId.trim())
       : this.findLatestMerchantOffer(merchant.merchantId, "stage1_admitted");
     if (!offer) {
       return {
@@ -780,13 +781,13 @@ export class DemandExchangeEngine {
     simPct: number;
     actualPct: number;
   }): DemandExchangeResult<{ merchant: MerchantExchangeRecord; offer?: ManagedDemandOffer; quarantined: boolean; calibrationDriftPct: number }> {
-    const merchant = this.merchants.get(input.merchantId);
+    const merchant = this.merchants.get(input.merchantId.trim());
     if (!merchant) {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId}'.` };
     }
 
-    const offer = input.offerId
-      ? this.offers.get(input.offerId)
+    const offer = input.offerId?.trim()
+      ? this.offers.get(input.offerId.trim())
       : this.findLatestMerchantOffer(merchant.merchantId, "delivered");
     if (offer && offer.merchantId !== merchant.merchantId) {
       return {
@@ -883,8 +884,8 @@ export class DemandExchangeEngine {
     meanAbsDriftPct: number;
     maxDriftPct: number;
   } {
-    const samples = merchantId
-      ? (this.merchants.get(merchantId)?.calibrationSamples ?? [])
+    const samples = merchantId?.trim()
+      ? (this.merchants.get(merchantId.trim())?.calibrationSamples ?? [])
       : [...this.merchants.values()].flatMap((m) => m.calibrationSamples);
     if (samples.length === 0) {
       return { sampleCount: 0, meanAbsDriftPct: 0, maxDriftPct: 0 };
