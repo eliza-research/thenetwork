@@ -40,11 +40,13 @@ export type Delivery =
 export const RECENT_MS = surfaceRecentMs;
 export const MAX_IGNORED_STREAK = maxIgnoredStreak;
 
+const count = (v: number): number => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+
 export function score(s: SurfaceSignal, now: number): number {
-  return deliverySurfaceScore(s.acted, s.ignored, s.lastUsedAt !== undefined && now - s.lastUsedAt <= RECENT_MS, s.active);
+  return deliverySurfaceScore(count(s.acted), count(s.ignored), s.lastUsedAt !== undefined && now - s.lastUsedAt <= RECENT_MS, s.active);
 }
 
-const usable = (s: SurfaceSignal) => surfaceIsUsable(s.active, s.ignoredStreak);
+const usable = (s: SurfaceSignal) => surfaceIsUsable(s.active, Number.isFinite(s.ignoredStreak) ? count(s.ignoredStreak) : MAX_IGNORED_STREAK);
 
 const UPDATE_CHANNEL = {
   imessage: "IMessage",
@@ -77,12 +79,12 @@ export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], n
     if (isLocalAgentSurface(explicit)) {
       const sig = bySurface.get(explicit);
       if (!sig?.active) return deliver("explicit_not_connected");
-      return sig.ignoredStreak >= MAX_IGNORED_STREAK ? deliver("explicit_link_unused") : deliver("explicit_local_agent");
+      return count(sig.ignoredStreak) >= MAX_IGNORED_STREAK ? deliver("explicit_link_unused") : deliver("explicit_local_agent");
     }
     if (!isAssistant(explicit)) return deliver("explicit_thread");
     const sig = bySurface.get(explicit);
     if (!sig?.active) return deliver("explicit_not_connected");
-    return sig.ignoredStreak >= MAX_IGNORED_STREAK ? deliver("explicit_link_unused") : deliver("explicit", explicit);
+    return count(sig.ignoredStreak) >= MAX_IGNORED_STREAK ? deliver("explicit_link_unused") : deliver("explicit", explicit);
   }
 
   const channelSig = bySurface.get(prefs.channel);
