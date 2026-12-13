@@ -659,4 +659,325 @@ describe("VIP outreach cross-surface contact safety, cooldowns, and recipient pe
     });
     expect(crossFollowUpRes.status).toBe(400);
   });
+
+  test("atomically reserves daily send slots across concurrent cap-1 dispatches, releases slots on adapter failure, and fails closed on campaign/suppression errors", async () => {
+    if (process.env.REQUIRE_PG === "1") {
+      expect(pgAvailable).toBe(true);
+    }
+    const clock = new SimClock(Date.UTC(2026, 11, 10, 19, 0, 0));
+    const hashKey = "vip-concurrent-cap-hash-key-0123456789abcdef";
+    const env: Record<string, string | undefined> = {
+      NODE_ENV: "test",
+      MARKETING_ENV: "dev",
+      MARKETING_LIVE_SEND: "1",
+      MARKETING_LIVE_BILLING: "1",
+      PLATFORM_HASH_KEY: hashKey,
+      MARKETING_HASH_KEY: hashKey,
+      MARKETING_UNSUBSCRIBE_SECRET: "vip-concurrent-unsub-secret-01234567",
+    };
+
+    const store = await makeStore("vip_cross_surface_safety_4", clock, hashKey);
+    const campaign = await store.createCampaign({
+      slug: "nyc-vip-concurrent-cap",
+      name: "NYC VIP Concurrent Cap",
+      city: "nyc",
+      appId: "ntwrk",
+      desireLane: "cofounder_venture",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 20_000,
+      maxTaskCents: 10_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const agent = await store.upsertAgent({
+      personaId: "operator",
+      displayName: "Sloane",
+      appId: "ntwrk",
+      provider: "surplus",
+      authMode: "api",
+    });
+
+    // 1. Concurrent dispatches at cap-1 (49/50) for the same human -> exactly ONE provider call
+    const raceEmail = "concurrent-cap@founder.test";
+    const raceHuman = await store.upsertHuman({
+      handleOrEmailHmac: mustHash("email", raceEmail, env),
+      displayLabel: "Concurrent Founder",
+      channel: "email",
+      role: "vip",
+      city: "nyc",
+      contactEmail: raceEmail,
+      dailySendsToday: DEFAULT_DAILY_OUTREACH_CAP - 1,
+    });
+    expect(raceHuman.dailySendsToday).toBe(DEFAULT_DAILY_OUTREACH_CAP - 1);
+
+    const raceVipA = await store.createVipProspect({
+      campaignId: campaign.id,
+      city: "nyc",
+      desireLane: "cofounder_venture",
+      name: "Concurrent Founder",
+      archetype: "startup_founder",
+      publicSource: "sec_form_d",
+      prestigeScore: 90,
+      contactEmail: raceEmail,
+      inviteDraft: VALID_VIP_INVITE_BODY,
+      status: "scored",
+    });
+    const raceVipB = await store.createVipProspect({
+      campaignId: campaign.id,
+      city: "nyc",
+      desireLane: "cofounder_venture",
+      name: "Concurrent Founder",
+      archetype: "startup_founder",
+      publicSource: "yc",
+      prestigeScore: 89,
+      contactEmail: raceEmail,
+      inviteDraft: VALID_VIP_INVITE_BODY,
+      status: "scored",
+    });
+
+    let raceProviderCalls = 0;
+    const [resA, resB] = await Promise.all([
+      dispatchVipInvite({
+        prospect: raceVipA,
+        store,
+        agentId: agent.id,
+        subject: "SoHo 6-seat dinner next Thu",
+        body: VALID_VIP_INVITE_BODY,
+        clock,
+        env,
+        paidAdapters: {
+          async execute() {
+            raceProviderCalls += 1;
+            await new Promise((resolve) => setTimeout(resolve, 40));
+            return { ok: true, mode: "live", externalRef: `re_race_${raceProviderCalls}` };
+          },
+        },
+      }),
+      dispatchVipInvite({
+        prospect: raceVipB,
+        store,
+        agentId: agent.id,
+        subject: "SoHo 6-seat dinner next Thu",
+        body: VALID_VIP_INVITE_BODY,
+        clock,
+        env,
+        paidAdapters: {
+          async execute() {
+            raceProviderCalls += 1;
+            await new Promise((resolve) => setTimeout(resolve, 40));
+            return { ok: true, mode: "live", externalRef: `re_race_${raceProviderCalls}` };
+          },
+        },
+      }),
+    ]);
+
+    expect(raceProviderCalls).toBe(1);
+    const raceSuccesses = [resA, resB].filter((r) => r.ok);
+    const raceBlocks = [resA, resB].filter((r) => !r.ok);
+    expect(raceSuccesses).toHaveLength(1);
+    expect(raceBlocks).toHaveLength(1);
+    expect(raceBlocks[0]?.blockedStatus).toBe("blocked_policy");
+    expect(raceBlocks[0]?.externalRef).toBeUndefined();
+    expect((await store.getHuman(raceHuman.id))?.dailySendsToday).toBe(DEFAULT_DAILY_OUTREACH_CAP);
+
+    // 2. Concurrent dispatches at cap-1 across split-hash HumanPartners sharing email -> exactly ONE provider call
+    const splitEmail = "split-race@founder.test";
+    await store.upsertHuman({
+      handleOrEmailHmac: mustHash("handle", "split_race_handle", env),
+      displayLabel: "Split Race Social",
+      channel: "x",
+      role: "applicant",
+      city: "nyc",
+      contactEmail: splitEmail,
+      dailySendsToday: DEFAULT_DAILY_OUTREACH_CAP - 1,
+    });
+    const splitVipA = await store.createVipProspect({
+      campaignId: campaign.id,
+      city: "nyc",
+      desireLane: "cofounder_venture",
+      name: "Split Race Founder",
+      archetype: "startup_founder",
+      publicSource: "sec_form_d",
+      prestigeScore: 90,
+      contactEmail: splitEmail,
+      inviteDraft: VALID_VIP_INVITE_BODY,
+      status: "scored",
+    });
+    const splitVipB = await store.createVipProspect({
+      campaignId: campaign.id,
+      city: "nyc",
+      desireLane: "cofounder_venture",
+      name: "Split Race Founder",
+      archetype: "startup_founder",
+      publicSource: "yc",
+      prestigeScore: 89,
+      contactEmail: splitEmail,
+      inviteDraft: VALID_VIP_INVITE_BODY,
+      status: "scored",
+    });
+
+    let splitProviderCalls = 0;
+    const [splitResA, splitResB] = await Promise.all([
+      dispatchVipInvite({
+        prospect: splitVipA,
+        store,
+        agentId: agent.id,
+        subject: "SoHo 6-seat dinner next Thu",
+        body: VALID_VIP_INVITE_BODY,
+        clock,
+        env,
+        paidAdapters: {
+          async execute() {
+            splitProviderCalls += 1;
+            await new Promise((resolve) => setTimeout(resolve, 40));
+            return { ok: true, mode: "live", externalRef: `re_split_${splitProviderCalls}` };
+          },
+        },
+      }),
+      dispatchVipInvite({
+        prospect: splitVipB,
+        store,
+        agentId: agent.id,
+        subject: "SoHo 6-seat dinner next Thu",
+        body: VALID_VIP_INVITE_BODY,
+        clock,
+        env,
+        paidAdapters: {
+          async execute() {
+            splitProviderCalls += 1;
+            await new Promise((resolve) => setTimeout(resolve, 40));
+            return { ok: true, mode: "live", externalRef: `re_split_${splitProviderCalls}` };
+          },
+        },
+      }),
+    ]);
+    expect(splitProviderCalls).toBe(1);
+    expect([splitResA, splitResB].filter((r) => r.ok)).toHaveLength(1);
+    expect([splitResA, splitResB].filter((r) => !r.ok)[0]?.blockedStatus).toBe("blocked_policy");
+
+    // 3. Adapter failure at cap-1 releases reserved slot so subsequent retry succeeds
+    const retryEmail = "retry-slot@founder.test";
+    const retryHuman = await store.upsertHuman({
+      handleOrEmailHmac: mustHash("email", retryEmail, env),
+      displayLabel: "Retry Founder",
+      channel: "email",
+      role: "vip",
+      city: "nyc",
+      contactEmail: retryEmail,
+      dailySendsToday: DEFAULT_DAILY_OUTREACH_CAP - 1,
+    });
+    const retryVip = await store.createVipProspect({
+      campaignId: campaign.id,
+      city: "nyc",
+      desireLane: "cofounder_venture",
+      name: "Retry Founder",
+      archetype: "startup_founder",
+      publicSource: "sec_form_d",
+      prestigeScore: 90,
+      contactEmail: retryEmail,
+      inviteDraft: VALID_VIP_INVITE_BODY,
+      status: "scored",
+    });
+
+    const failedAttempt = await dispatchVipInvite({
+      prospect: retryVip,
+      store,
+      agentId: agent.id,
+      subject: "SoHo 6-seat dinner next Thu",
+      body: VALID_VIP_INVITE_BODY,
+      clock,
+      env,
+      paidAdapters: {
+        execute() {
+          return Promise.resolve({ ok: false, mode: "live", error: "provider_503" });
+        },
+      },
+    });
+    expect(failedAttempt.ok).toBe(false);
+    expect((await store.getHuman(retryHuman.id))?.dailySendsToday).toBe(DEFAULT_DAILY_OUTREACH_CAP - 1);
+
+    const retryAttempt = await dispatchVipInvite({
+      prospect: retryVip,
+      store,
+      agentId: agent.id,
+      subject: "SoHo 6-seat dinner next Thu",
+      body: VALID_VIP_INVITE_BODY,
+      clock,
+      env,
+      paidAdapters: {
+        execute() {
+          return Promise.resolve({ ok: true, mode: "live", externalRef: "re_retry_ok" });
+        },
+      },
+    });
+    expect(retryAttempt.ok).toBe(true);
+    expect((await store.getHuman(retryHuman.id))?.dailySendsToday).toBe(DEFAULT_DAILY_OUTREACH_CAP);
+
+    // 4. Fail-closed on campaign store lookup error and fail-closed SuppressionSync
+    const errVip = await store.createVipProspect({
+      campaignId: campaign.id,
+      city: "nyc",
+      desireLane: "cofounder_venture",
+      name: "Fail Closed Founder",
+      archetype: "startup_founder",
+      publicSource: "github:fail_closed_gh",
+      prestigeScore: 90,
+      contactEmail: "fail-closed@founder.test",
+      inviteDraft: VALID_VIP_INVITE_BODY,
+      status: "scored",
+    });
+
+    const throwingStore = new Proxy(store, {
+      get(target, prop, receiver) {
+        if (prop === "getCampaign") {
+          return () => Promise.reject(new Error("simulated_db_error"));
+        }
+        const val = Reflect.get(target, prop, receiver) as unknown;
+        return typeof val === "function" ? (val as (...args: unknown[]) => unknown).bind(target) : val;
+      },
+    });
+    const errGate = await gateVipOutreach({
+      prospect: errVip,
+      store: throwingStore,
+      clock,
+      env,
+    });
+    expect(errGate.allowed).toBe(false);
+    expect(errGate.reason).toBe("campaign_lookup_failed");
+
+    let errTransportCalls = 0;
+    const errDispatch = await dispatchVipInvite({
+      prospect: errVip,
+      store: throwingStore,
+      agentId: agent.id,
+      subject: "SoHo 6-seat dinner next Thu",
+      body: VALID_VIP_INVITE_BODY,
+      clock,
+      env,
+      paidAdapters: {
+        execute() {
+          errTransportCalls += 1;
+          return Promise.resolve({ ok: true, mode: "live", externalRef: "should_not_fire" });
+        },
+      },
+    });
+    expect(errDispatch.ok).toBe(false);
+    expect(errTransportCalls).toBe(0);
+
+    const failClosedCompliance = {
+      isContactSuppressedValue: () => ({ suppressed: false, isMinor: false }),
+      suppression: {
+        check: () => ({ suppressed: true, failClosed: true }),
+      },
+    } as unknown as MarketingComplianceRuntime;
+    const failClosedSyncGate = await gateVipOutreach({
+      prospect: errVip,
+      store,
+      compliance: failClosedCompliance,
+      clock,
+      env,
+    });
+    expect(failClosedSyncGate.allowed).toBe(false);
+  });
 });

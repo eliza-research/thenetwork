@@ -171,6 +171,21 @@ function assertDispatchStatusUpdate(message: OutreachMessage, next: OutreachStat
   }
 }
 
+const OUTREACH_SEND_RESERVED_REF = "reserved:outreach_send";
+
+export interface ReserveOutreachSendOptions {
+  readonly dailyOutreachCap?: number;
+  readonly linkedHumanIds?: readonly string[];
+  readonly lockdown?: boolean;
+}
+
+export interface ReserveOutreachSendResult {
+  readonly allowed: boolean;
+  readonly outreach: OutreachMessage;
+  readonly blockedStatus?: "blocked_stop" | "blocked_policy";
+  readonly reason?: string;
+}
+
 export interface CreateCampaignInput {
   id?: string;
   slug: string;
@@ -1009,6 +1024,10 @@ export interface MarketingStore {
     externalRef?: string | null,
     dailyOutreachCap?: number,
   ): Promise<OutreachMessage>;
+  reserveOutreachSend?(
+    id: string,
+    opts?: ReserveOutreachSendOptions,
+  ): Promise<ReserveOutreachSendResult>;
 
   recordAttributionEvent(input: CreateAttributionEventInput): Promise<RecordedAttributionEvent>;
   listAttributionEvents(
@@ -3119,6 +3138,119 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve(paginateArray(list, filter));
   }
 
+  async reserveOutreachSend(
+    id: string,
+    opts?: ReserveOutreachSendOptions,
+  ): Promise<ReserveOutreachSendResult> {
+    const initialRecord = this.outreach.get(id);
+    if (!initialRecord) throw new Error(`Outreach message not found: ${id}`);
+    const candidateIds = [
+      ...new Set([initialRecord.message.humanId, ...(opts?.linkedHumanIds ?? [])]),
+    ];
+    const phoneSuppressedIds = new Set<string>();
+    for (const hid of candidateIds) {
+      const pHash = this.humanPhoneHashes.get(hid) ?? null;
+      const platHash = this.humanPlatformPhoneHashes.get(hid) ?? null;
+      if (
+        (pHash && (await this.isPhoneHashSuppressed(pHash))) ||
+        (platHash && (await this.isPhoneHashSuppressed(platHash)))
+      ) {
+        phoneSuppressedIds.add(hid);
+      }
+    }
+
+    const record = this.outreach.get(id);
+    if (!record) throw new Error(`Outreach message not found: ${id}`);
+    const existing = record.message;
+    assertDispatchStatusUpdate(existing, "sent");
+
+    if (existing.status === "blocked_stop" || existing.status === "blocked_policy") {
+      return {
+        allowed: false,
+        outreach: { ...existing },
+        blockedStatus: existing.status,
+        reason: existing.status,
+      };
+    }
+    if (existing.status === "sent" || existing.status === "delivered") {
+      return { allowed: true, outreach: { ...existing } };
+    }
+    if (existing.status === "queued" && existing.externalRef === OUTREACH_SEND_RESERVED_REF) {
+      return { allowed: true, outreach: { ...existing } };
+    }
+    if (existing.status !== "queued") {
+      return {
+        allowed: false,
+        outreach: { ...existing },
+        blockedStatus: "blocked_policy",
+        reason: `unexpected_outreach_status_${existing.status}`,
+      };
+    }
+
+    const campaign = this.campaigns.get(existing.campaignId);
+    const primaryHuman = this.humans.get(existing.humanId);
+    if (!campaign || !primaryHuman) {
+      throw new Error("Missing campaign or human for outreach send");
+    }
+
+    const lockIds = [...new Set([existing.humanId, ...(opts?.linkedHumanIds ?? [])])];
+    let totalDailySendsToday = 0;
+    let anyStopped = false;
+    let anyBanned = false;
+    for (const hid of lockIds) {
+      const h = this.humans.get(hid);
+      if (!h) continue;
+      totalDailySendsToday += h.dailySendsToday;
+      if (h.banned) anyBanned = true;
+      if (
+        h.stopped ||
+        phoneSuppressedIds.has(h.id) ||
+        this.contactSuppressions.has(h.handleOrEmailHmac)
+      ) {
+        anyStopped = true;
+      }
+    }
+
+    const decision = evaluateOutreachPolicy({
+      human: {
+        stopped: anyStopped,
+        banned: anyBanned,
+        dailySendsToday: totalDailySendsToday,
+      },
+      lockdown: Boolean(opts?.lockdown || campaign.riskDial === "lockdown"),
+      leakCheckPass: existing.leakCheckPass,
+      sentToday: totalDailySendsToday,
+      dailyOutreachCap: opts?.dailyOutreachCap ?? DEFAULT_DAILY_OUTREACH_CAP,
+    });
+    if (!decision.allowed) {
+      const blockedStatus = decision.blockedStatus ?? "blocked_policy";
+      const blocked: OutreachMessage = {
+        ...existing,
+        status: blockedStatus,
+      };
+      this.outreach.set(id, { ...record, message: blocked });
+      return {
+        allowed: false,
+        outreach: { ...blocked },
+        blockedStatus,
+        reason: decision.reason,
+      };
+    }
+
+    const now = isoNow(this.clock);
+    this.humans.set(primaryHuman.id, {
+      ...primaryHuman,
+      dailySendsToday: primaryHuman.dailySendsToday + 1,
+      lastContactedAt: now,
+    });
+    const reserved: OutreachMessage = {
+      ...existing,
+      externalRef: OUTREACH_SEND_RESERVED_REF,
+    };
+    this.outreach.set(id, { ...record, message: reserved });
+    return { allowed: true, outreach: { ...reserved } };
+  }
+
   async updateOutreachStatus(
     id: string,
     status: OutreachStatus,
@@ -3130,6 +3262,8 @@ export class MemoryMarketingStore implements MarketingStore {
     const existing = record.message;
     assertDispatchStatusUpdate(existing, status);
     let sentAt = existing.sentAt ?? null;
+    const wasReserved =
+      existing.status === "queued" && existing.externalRef === OUTREACH_SEND_RESERVED_REF;
 
     const hasSendReceipt = status === "sent" || status === "delivered";
     const alreadySent = existing.status === "sent" || existing.status === "delivered";
@@ -3141,25 +3275,36 @@ export class MemoryMarketingStore implements MarketingStore {
       }
       const phoneHash = this.humanPhoneHashes.get(human.id) ?? null;
       const globallySuppressed = phoneHash ? await this.isPhoneHashSuppressed(phoneHash) : false;
+      const latestHuman = this.humans.get(existing.humanId) ?? human;
+      const priorSends = wasReserved
+        ? Math.max(0, latestHuman.dailySendsToday - 1)
+        : latestHuman.dailySendsToday;
       const decision = evaluateOutreachPolicy({
-        human: globallySuppressed ? { ...human, stopped: true } : human,
+        human: {
+          ...(globallySuppressed ? { ...latestHuman, stopped: true } : latestHuman),
+          dailySendsToday: priorSends,
+        },
         lockdown: campaign.riskDial === "lockdown",
         leakCheckPass: existing.leakCheckPass,
+        sentToday: priorSends,
         dailyOutreachCap: dailyOutreachCap ?? DEFAULT_DAILY_OUTREACH_CAP,
       });
       if (!decision.allowed) {
         const blocked: OutreachMessage = {
           ...existing,
           status: decision.blockedStatus ?? "blocked_policy",
+          externalRef: wasReserved ? (externalRef ?? null) : existing.externalRef,
         };
         this.outreach.set(id, { ...record, message: blocked });
         return { ...blocked };
       }
       sentAt = sentAt ?? isoNow(this.clock);
       if (!alreadySent) {
-        this.humans.set(human.id, {
-          ...human,
-          dailySendsToday: human.dailySendsToday + 1,
+        this.humans.set(latestHuman.id, {
+          ...latestHuman,
+          dailySendsToday: wasReserved
+            ? latestHuman.dailySendsToday
+            : latestHuman.dailySendsToday + 1,
           lastContactedAt: sentAt,
         });
         for (const acc of this.channels.values()) {
@@ -3174,13 +3319,26 @@ export class MemoryMarketingStore implements MarketingStore {
           }
         }
       }
+    } else if (wasReserved) {
+      const latestHuman = this.humans.get(existing.humanId);
+      if (latestHuman) {
+        this.humans.set(latestHuman.id, {
+          ...latestHuman,
+          dailySendsToday: Math.max(0, latestHuman.dailySendsToday - 1),
+        });
+      }
     }
 
     const updated: OutreachMessage = {
       ...existing,
       status,
       sentAt,
-      externalRef: externalRef !== undefined ? externalRef : existing.externalRef,
+      externalRef:
+        externalRef !== undefined
+          ? externalRef
+          : wasReserved
+            ? null
+            : existing.externalRef,
     };
     this.outreach.set(id, { message: updated, hasSendReceipt: record.hasSendReceipt || hasSendReceipt });
     return { ...updated };
@@ -8026,6 +8184,116 @@ export class PgMarketingStore implements MarketingStore {
     return allRows(rows).map((r) => this.mapOutreach(r));
   }
 
+  async reserveOutreachSend(
+    id: string,
+    opts?: ReserveOutreachSendOptions,
+  ): Promise<ReserveOutreachSendResult> {
+    return this.sql.begin(async (tx) => {
+      const existingRow = firstRow(
+        await tx`select * from marketing.outreach_messages where id = ${id} for update`,
+      );
+      if (!existingRow) throw new Error(`Outreach message not found: ${id}`);
+      const existing = this.mapOutreach(existingRow);
+      assertDispatchStatusUpdate(existing, "sent");
+
+      if (existing.status === "blocked_stop" || existing.status === "blocked_policy") {
+        return {
+          allowed: false,
+          outreach: existing,
+          blockedStatus: existing.status,
+          reason: existing.status,
+        };
+      }
+      if (existing.status === "sent" || existing.status === "delivered") {
+        return { allowed: true, outreach: existing };
+      }
+      if (existing.status === "queued" && existing.externalRef === OUTREACH_SEND_RESERVED_REF) {
+        return { allowed: true, outreach: existing };
+      }
+      if (existing.status !== "queued") {
+        return {
+          allowed: false,
+          outreach: existing,
+          blockedStatus: "blocked_policy",
+          reason: `unexpected_outreach_status_${existing.status}`,
+        };
+      }
+
+      const cr = firstRow(
+        await tx`select risk_dial from marketing.campaigns where id = ${existing.campaignId}`,
+      );
+      const lockIds = [...new Set([existing.humanId, ...(opts?.linkedHumanIds ?? [])])].sort();
+      const humanRows = allRows(
+        await tx`select * from marketing.humans where id = any(${lockIds}::text[]) order by id for update`,
+      );
+      const primaryRow = humanRows.find((r) => asStr(r.id) === existing.humanId);
+      if (!cr || !primaryRow) throw new Error("Missing campaign or human for outreach send");
+
+      let totalDailySendsToday = 0;
+      let anyStopped = false;
+      let anyBanned = false;
+      for (const hr of humanRows) {
+        const h = this.mapHuman(hr);
+        totalDailySendsToday += h.dailySendsToday;
+        if (h.banned) anyBanned = true;
+        if (h.stopped) anyStopped = true;
+        const phoneHash = asOptStr(hr.phone_hash);
+        if (!anyStopped && phoneHash && (await isGloballySuppressedPhoneHash(tx, phoneHash))) {
+          anyStopped = true;
+        }
+        if (!anyStopped && h.handleOrEmailHmac) {
+          const supRow = firstRow(
+            await tx`select 1 as ok from marketing.contact_suppression where contact_hash = ${h.handleOrEmailHmac} limit 1`,
+          );
+          if (supRow) anyStopped = true;
+        }
+      }
+
+      const decision = evaluateOutreachPolicy({
+        human: {
+          stopped: anyStopped,
+          banned: anyBanned,
+          dailySendsToday: totalDailySendsToday,
+        },
+        lockdown: Boolean(opts?.lockdown || asStr(cr.risk_dial) === "lockdown"),
+        leakCheckPass: existing.leakCheckPass,
+        sentToday: totalDailySendsToday,
+        dailyOutreachCap: opts?.dailyOutreachCap ?? DEFAULT_DAILY_OUTREACH_CAP,
+      });
+      if (!decision.allowed) {
+        const blockedStatus = decision.blockedStatus ?? "blocked_policy";
+        const r = firstRow(await tx`
+          update marketing.outreach_messages
+          set status = ${blockedStatus}
+          where id = ${id}
+          returning *
+        `)!;
+        return {
+          allowed: false,
+          outreach: this.mapOutreach(r),
+          blockedStatus,
+          reason: decision.reason,
+        };
+      }
+
+      const now = new Date(this.clock.now());
+      await tx`
+        update marketing.humans set
+          daily_sends_today = daily_sends_today + 1,
+          last_contacted_at = ${now},
+          updated_at = ${now}
+        where id = ${existing.humanId}
+      `;
+      const r = firstRow(await tx`
+        update marketing.outreach_messages
+        set external_message_id = ${OUTREACH_SEND_RESERVED_REF}
+        where id = ${id}
+        returning *
+      `)!;
+      return { allowed: true, outreach: this.mapOutreach(r) };
+    });
+  }
+
   async updateOutreachStatus(
     id: string,
     status: OutreachStatus,
@@ -8040,6 +8308,8 @@ export class PgMarketingStore implements MarketingStore {
       const existing = this.mapOutreach(existingRow);
       assertDispatchStatusUpdate(existing, status);
       const now = new Date(this.clock.now());
+      const wasReserved =
+        existing.status === "queued" && existing.externalRef === OUTREACH_SEND_RESERVED_REF;
 
       let finalStatus = status;
       const alreadySent = existing.status === "sent" || existing.status === "delivered";
@@ -8056,22 +8326,38 @@ export class PgMarketingStore implements MarketingStore {
         const globallySuppressed = phoneHash
           ? await isGloballySuppressedPhoneHash(tx, phoneHash)
           : false;
+        const priorSends = wasReserved
+          ? Math.max(0, human.dailySendsToday - 1)
+          : human.dailySendsToday;
         const decision = evaluateOutreachPolicy({
-          human: globallySuppressed ? { ...human, stopped: true } : human,
+          human: {
+            ...(globallySuppressed ? { ...human, stopped: true } : human),
+            dailySendsToday: priorSends,
+          },
           lockdown: asStr(cr.risk_dial) === "lockdown",
           leakCheckPass: existing.leakCheckPass,
+          sentToday: priorSends,
           dailyOutreachCap: dailyOutreachCap ?? DEFAULT_DAILY_OUTREACH_CAP,
         });
         if (!decision.allowed) {
           finalStatus = decision.blockedStatus ?? "blocked_policy";
         } else if (!alreadySent) {
-          await tx`
-            update marketing.humans set
-              daily_sends_today = daily_sends_today + 1,
-              last_contacted_at = ${now},
-              updated_at = ${now}
-            where id = ${human.id}
-          `;
+          if (wasReserved) {
+            await tx`
+              update marketing.humans set
+                last_contacted_at = ${now},
+                updated_at = ${now}
+              where id = ${human.id}
+            `;
+          } else {
+            await tx`
+              update marketing.humans set
+                daily_sends_today = daily_sends_today + 1,
+                last_contacted_at = ${now},
+                updated_at = ${now}
+              where id = ${human.id}
+            `;
+          }
           await tx`
             update marketing.channels_and_accounts set
               posts_today = posts_today + 1,
@@ -8086,16 +8372,26 @@ export class PgMarketingStore implements MarketingStore {
             )
           `;
         }
+      } else if (wasReserved) {
+        await tx`select id from marketing.humans where id = ${existing.humanId} for update`;
+        await tx`
+          update marketing.humans set
+            daily_sends_today = greatest(0, daily_sends_today - 1),
+            updated_at = ${now}
+          where id = ${existing.humanId}
+        `;
       }
 
       const wasBlocked =
         (status === "sent" || status === "delivered") &&
         (finalStatus === "blocked_stop" || finalStatus === "blocked_policy");
       const nextExternalRef = wasBlocked
-        ? existing.externalRef
+        ? (wasReserved ? (externalRef ?? null) : existing.externalRef)
         : externalRef !== undefined
           ? externalRef
-          : existing.externalRef;
+          : wasReserved
+            ? null
+            : existing.externalRef;
       const nextSentAt =
         finalStatus === "sent" || finalStatus === "delivered"
           ? ((existingRow.sent_at as Date | null) ?? now)
