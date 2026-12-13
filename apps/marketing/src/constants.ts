@@ -507,7 +507,11 @@ export function extractVipSalutation(
     return { salutation: "Hi there,", firstName: "there" };
   }
 
-  const rawTokens = cleaned.split(/\s+/);
+  const commaOrder = /^([A-Za-z][A-Za-z'’-]{1,28}),\s+(.+)$/.exec(cleaned);
+  const ordered = commaOrder && PERSON_NAME_TOKEN_RE.test((commaOrder[2] ?? "").split(/\s+/)[0]?.replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, "") ?? "")
+    ? `${commaOrder[2]} ${commaOrder[1]}`
+    : cleaned;
+  const rawTokens = ordered.split(/\s+/);
   let idx = 0;
   let hadDrHonorific = false;
   let hadChefHonorific = false;
