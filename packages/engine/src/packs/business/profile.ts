@@ -62,6 +62,20 @@ export type PeonProfile = BusinessProfile;
 
 /** A fact from a connected source or a member's vouch: reviewed (spec/memberStanding.md), not only stated. */
 const trustedSource = (f: Facet): boolean => f.provenance === "connected_source" || f.provenance === "vouched";
+/** A numeric tag value, or undefined when blank/non-finite (schema.ts: numbers are plain integers). */
+const tagNumber = (v: string | undefined): number | undefined => {
+  if (v === undefined || v.trim() === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+};
+const tagInRange = (v: string | undefined, min: number, max: number): number | undefined => {
+  const n = tagNumber(v);
+  return n !== undefined && n >= min && n <= max ? n : undefined;
+};
+const tagCount = (v: string | undefined): number | undefined => {
+  const n = tagNumber(v);
+  return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
+};
 
 /** Pipeline state per member, from the Network's own interaction log. */
 export interface BusinessHistory {
@@ -187,8 +201,11 @@ function build(w: World): Cache {
           else if ((v = stripBusinessTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobType = v; }
           else if ((v = stripBusinessTag(t, "timezone")) !== undefined) { if (v) p.timezone = v; }
           else if ((v = stripBusinessTag(t, "seniority")) !== undefined) {
-            p.seniority = Number(v);
-            p.seniorityFacetId = f.id;
+            const seniority = tagInRange(v, 1, 5);
+            if (seniority !== undefined) {
+              p.seniority = seniority;
+              p.seniorityFacetId = f.id;
+            }
           }
           else if ((v = stripBusinessTag(t, "pay")) !== undefined) {
             const [lo, hi] = v.split("-").map(Number);
@@ -197,12 +214,12 @@ function build(w: World): Cache {
           else if ((v = stripBusinessTag(t, "mode")) !== undefined) p.mode = v === "in_person" ? "onsite" : v as BusinessMode;
           else if ((v = stripBusinessTag(t, "market")) !== undefined) p.market = v as City;
           else if ((v = stripBusinessTag(t, "area")) !== undefined) p.area = v;
-          else if ((v = stripBusinessTag(t, "must")) !== undefined) { const [skill, min] = v.split(":"); if (!p.must.some(m => m.skill === skill)) p.must.push({ skill: skill!, min: Number(min) }); }
+          else if ((v = stripBusinessTag(t, "must")) !== undefined) { const [skill, min] = v.split(":"); const level = tagInRange(min, 0, 5); if (skill && level !== undefined && !p.must.some(m => m.skill === skill)) p.must.push({ skill, min: level }); }
           else if ((v = stripBusinessTag(t, "nice")) !== undefined) { if (!p.nice.includes(v)) p.nice.push(v); }
-          else if ((v = stripBusinessTag(t, "openings")) !== undefined) p.openings = Number(v);
-          else if ((v = stripBusinessTag(t, "seatCap")) !== undefined) p.seatCap = Number(v);
-          else if ((v = stripBusinessTag(t, "urgency")) !== undefined) p.urgency = Number(v);
-          else if ((v = stripBusinessTag(t, "fillBy")) !== undefined) p.fillBy = Number(v) * DAY;
+          else if ((v = stripBusinessTag(t, "openings")) !== undefined) { const n = tagCount(v); if (n !== undefined) p.openings = n; }
+          else if ((v = stripBusinessTag(t, "seatCap")) !== undefined) { const n = tagCount(v); if (n !== undefined) p.seatCap = n; }
+          else if ((v = stripBusinessTag(t, "urgency")) !== undefined) { const n = tagInRange(v, 1, 3); if (n !== undefined) p.urgency = n; }
+          else if ((v = stripBusinessTag(t, "fillBy")) !== undefined) { const n = tagNumber(v); if (n !== undefined && n >= 0) p.fillBy = n * DAY; }
           else if ((v = stripBusinessTag(t, "sponsors")) !== undefined) p.sponsors = v === "yes";
           else if ((v = stripBusinessTag(t, "credRequired")) !== undefined) p.credRequired = v;
           else if (t === SAFETY.scam) p.scamCue = true;
