@@ -427,8 +427,8 @@ export async function handleEventsRequest(
     method === "GET"
   ) {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
-    const calendarId = url.searchParams.get("calendar_api_id") ?? "";
-    const limitParam = Number(url.searchParams.get("pagination_limit") ?? "50") || 50;
+    const calendarId = (url.searchParams.get("calendar_api_id") ?? "").trim();
+    const limitParam = Math.floor(Number(url.searchParams.get("pagination_limit") ?? "50") || 50);
     const entries = [...l2.events.values()]
       .filter((e) => e.site === "luma")
       .filter((e) => (!city || e.city === city))
@@ -445,7 +445,7 @@ export async function handleEventsRequest(
 
   if (path === "/events/luma/v1/events/cancel/request" && method === "POST") {
     const body = await parseJsonBody(req);
-    const eventId = strField(body, "event_id", "") || strField(body, "event_api_id", "");
+    const eventId = strField(body, "event_id", "").trim() || strField(body, "event_api_id", "").trim();
     if (!eventId) {
       return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
     }
@@ -468,8 +468,8 @@ export async function handleEventsRequest(
 
   if (path === "/events/luma/v1/events/cancel" && method === "POST") {
     const body = await parseJsonBody(req);
-    const eventId = strField(body, "event_id", "") || strField(body, "event_api_id", "");
-    const token = strField(body, "cancellation_token", "");
+    const eventId = strField(body, "event_id", "").trim() || strField(body, "event_api_id", "").trim();
+    const token = strField(body, "cancellation_token", "").trim();
     const shouldRefund = body.should_refund === true;
     if (!eventId) {
       return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
@@ -500,17 +500,17 @@ export async function handleEventsRequest(
       id,
       site: "luma",
       city,
-      title: strField(body, "name", "The Network Gathering"),
-      description: strField(body, "description", "Hosted community event."),
-      venueName: strField(body, "venue_name", "Community Space"),
-      venueAddress: strField(body, "address", cityDisplayName(city)),
-      neighborhood: strField(body, "neighborhood", "SoHo"),
+      title: strField(body, "name", "The Network Gathering").trim() || "The Network Gathering",
+      description: strField(body, "description", "Hosted community event.").trim(),
+      venueName: strField(body, "venue_name", "Community Space").trim() || "Community Space",
+      venueAddress: strField(body, "address", cityDisplayName(city)).trim() || cityDisplayName(city),
+      neighborhood: strField(body, "neighborhood", "SoHo").trim() || "SoHo",
       startsAtMs,
       endsAtMs,
       priceCents: numField(body, "price_cents", 0),
       audienceCeiling: "adult_18",
       vettedAllAges: false,
-      calendarId: strField(body, "calendar_api_id", `cal_${city}_network`),
+      calendarId: strField(body, "calendar_api_id", `cal_${city}_network`).trim() || `cal_${city}_network`,
       url: `${ctx.baseUrl}/web/events/luma/e/${id}`,
       tags: ["luma", "created"],
       guests: [],
@@ -533,8 +533,8 @@ export async function handleEventsRequest(
   }
 
   if (path === "/events/luma/v1/events/guests/get" && method === "GET") {
-    const eventId = url.searchParams.get("event_id") ?? url.searchParams.get("event_api_id") ?? "";
-    const guestId = url.searchParams.get("id") ?? url.searchParams.get("guest_id") ?? url.searchParams.get("guest_api_id") ?? "";
+    const eventId = (url.searchParams.get("event_id") ?? url.searchParams.get("event_api_id") ?? "").trim();
+    const guestId = (url.searchParams.get("id") ?? url.searchParams.get("guest_id") ?? url.searchParams.get("guest_api_id") ?? "").trim();
     const ev = eventId ? l2.events.get(eventId) : undefined;
     const candidates = ev ? ev.guests : [...l2.events.values()].flatMap((e) => e.guests);
     const found = candidates.find((g) => g.id === guestId || g.email === guestId);
@@ -585,9 +585,9 @@ export async function handleEventsRequest(
 
   if (path === "/events/luma/v1/events/guests/update-status" && method === "POST") {
     const body = await parseJsonBody(req);
-    const eventId = strField(body, "event_api_id", "") || strField(body, "event_id", "");
-    const guestId = strField(body, "guest_id", "") || strField(body, "guest_api_id", "") || strField(body, "id", "");
-    const status = strField(body, "status", "approved") as SeedEventGuest["status"];
+    const eventId = strField(body, "event_api_id", "").trim() || strField(body, "event_id", "").trim();
+    const guestId = strField(body, "guest_id", "").trim() || strField(body, "guest_api_id", "").trim() || strField(body, "id", "").trim();
+    const status = strField(body, "status", "approved").trim().toLowerCase() as SeedEventGuest["status"];
     const ev = l2.events.get(eventId);
     if (!ev) {
       return { service: "luma", response: jsonResponse({ error: "event_not_found", eventId }, 404) };
@@ -813,7 +813,7 @@ export async function handleEventsRequest(
 
   const partifulGet = /^\/events\/partiful\/v1\/events\/([^/]+)$/.exec(path);
   if (partifulGet && method === "GET") {
-    const id = decodeURIComponent(partifulGet[1]!);
+    const id = decodeURIComponent(partifulGet[1]!).trim();
     const ev = l2.events.get(id);
     if (!ev || ev.site !== "partiful") {
       return { service: "events", response: jsonResponse({ error: "event_not_found", id }, 404) };
@@ -827,7 +827,7 @@ export async function handleEventsRequest(
 
   const partifulRsvp = /^\/events\/partiful\/v1\/events\/([^/]+)\/rsvp$/.exec(path);
   if (partifulRsvp && method === "POST") {
-    const id = decodeURIComponent(partifulRsvp[1]!);
+    const id = decodeURIComponent(partifulRsvp[1]!).trim();
     const ev = l2.events.get(id);
     if (!ev || ev.site !== "partiful") {
       return { service: "events", response: jsonResponse({ error: "event_not_found", id }, 404) };
