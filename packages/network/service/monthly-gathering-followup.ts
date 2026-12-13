@@ -15,11 +15,11 @@ export type GatheringFollowupCommand = GatheringRsvpKey & (
   { kind: "attendance"; yes: boolean } | { kind: "reference" } | { kind: "preference"; reference: string; yes: boolean }
 );
 export function gatheringFollowupRequested(text: string): boolean {
-  return /^\s*gathering\s+(?:attended|reference|follow-up)\b/i.test(text);
+  return /^\s*gathering\s+(?:attended|reference|follow[ -]up)\b/i.test(text);
 }
 
 export function gatheringFollowupCommand(text: string): GatheringFollowupCommand | undefined {
-  const [name, action, reference, revision, decision, peerDecision, extra] = text.trim().toLowerCase().replace(/[.!]$/, "").split(/\s+/, 7);
+  const [name, action, reference, revision, decision, peerDecision, extra] = text.trim().toLowerCase().replace(/[.!]$/, "").replace(/\bfollow up\b/, "follow-up").split(/\s+/, 7);
   if (name !== "gathering" || !reference || !revision || extra !== undefined) return;
   const key = gatheringRsvpKey(reference, revision);
   if (!key) return;
