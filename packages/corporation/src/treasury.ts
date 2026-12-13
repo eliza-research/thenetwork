@@ -459,7 +459,7 @@ export class TreasuryEngine {
       LEDGER_ACCOUNT_NAMES[input.fromAccount],
       entryCents,
       "USD",
-      input.memo ?? `Transfer ${LEDGER_ACCOUNT_NAMES[input.fromAccount]} -> ${LEDGER_ACCOUNT_NAMES[input.toAccount]}`,
+      input.memo?.trim() || `Transfer ${LEDGER_ACCOUNT_NAMES[input.fromAccount]} -> ${LEDGER_ACCOUNT_NAMES[input.toAccount]}`,
     );
     const accounts = this.getAccountBalances();
     this.recordAudit("postDoubleEntry", true, {
@@ -525,10 +525,10 @@ export class TreasuryEngine {
     const commonsCents = commonsAllocationCents(preTax);
     this.state = stepTreasury(this.state, ev);
     if (taxCents > 0) {
-      this.recordLedger("tax_reserve_26pct", "cash_operating", taxCents, "USD", input.memo || "26% corporate tax reserve accrual");
+      this.recordLedger("tax_reserve_26pct", "cash_operating", taxCents, "USD", input.memo?.trim() || "26% corporate tax reserve accrual");
     }
     if (commonsCents > 0) {
-      this.recordLedger("commons_payable_10pct", "cash_operating", commonsCents, "USD", input.memo || "10% post-tax operating surplus Commons allocation");
+      this.recordLedger("commons_payable_10pct", "cash_operating", commonsCents, "USD", input.memo?.trim() || "10% post-tax operating surplus Commons allocation");
     }
     const accrual: AccrueCommonsSurplusReceipt = {
       preTaxSurplusCents: preTax,
@@ -786,7 +786,7 @@ export class TreasuryEngine {
     optsOrMemo: string | TreasurySpendOptions = {},
   ): TreasuryResult<{ spentCents: number }> {
     const opts: TreasurySpendOptions = typeof optsOrMemo === "string" ? { memo: optsOrMemo } : optsOrMemo;
-    const memo = opts.memo ?? "";
+    const memo = opts.memo?.trim() ?? "";
     const amount = Math.trunc(amountCents);
     const clauses = opts.purposeTrustClauses ?? DEFAULT_PURPOSE_TRUST_CLAUSES;
     const clausesOk = purposeTrustClausesIntact(
@@ -942,7 +942,7 @@ export class TreasuryEngine {
       isUsResident: input.isUsResident,
       isOssContractor: input.isOssContractor,
       explicitOptIn: input.explicitOptIn,
-      memo: input.memo ?? "",
+      memo: input.memo?.trim() ?? "",
       atMs: this.clock.now(),
     };
     this.payoutIds.add(payoutId);
@@ -952,7 +952,7 @@ export class TreasuryEngine {
       "pbc_operating_cash",
       amount,
       currency,
-      input.memo || `Payout to ${recipientId}`,
+      input.memo?.trim() || `Payout to ${recipientId}`,
     );
     this.recordAudit("disbursePayout", true, { payout });
     return { ok: true, state: this.getState(), payout: { ...payout } };
