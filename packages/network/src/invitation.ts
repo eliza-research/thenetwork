@@ -111,7 +111,11 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const text = body.normalize("NFKC");
   const duration = inviteDuration.exec(text);
   const depthText = text.replace(discourseFillerWell, "$1");
-  const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
+  const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1]
+    // Knowing someone inside out, or like the back of one's hand, is knowing them well;
+    // its negation is the somewhat reading, like the negated close/best-friend forms.
+    ?? (/\b(?:not|never|hardly|barely|don't|do not|doesn't)\s+(?:really\s+)?know\s+(?:them|her|him|each other|one another)\s+(?:inside (?:and )?out|like the back of (?:my|your|our) hand)\b/i.test(depthText) ? "somewhat" as const
+      : /\bknow\s+(?:them|her|him|each other|one another)\s+(?:inside (?:and )?out|like the back of (?:my|your|our) hand)\b/i.test(depthText) ? "well" as const : undefined);
   if (!duration || !depth) return;
   const [whole, fraction] = duration[1]!.split(/\s+and\s+/i);
   let amount = durationAmount(whole!);
