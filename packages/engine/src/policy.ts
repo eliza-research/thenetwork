@@ -812,8 +812,12 @@ export function updateExposureDebt(w: World, prior: Record<MemberId, number>, sc
   for (const id of w.ids) {
     if (w.minors.has(id)) continue;
     const rel = Math.min(1, (bestRel.get(id) ?? 0) / Math.max(0.01, w.cfg.thresholds.byState.normal));
-    const v = Math.max(0, (prior[id] ?? 0) + rel - (got.get(id) ?? 0));
-    if (v > 0) out[id] = Number(Math.min(w.cfg.selection.exposureDebtCap * 2, v).toFixed(4));
+    const priorDebt = Number.isFinite(prior[id]) ? prior[id]! : 0;
+    const v = Math.max(0, priorDebt + rel - (got.get(id) ?? 0));
+    if (v > 0) Object.defineProperty(out, id, {
+      value: Number(Math.min(w.cfg.selection.exposureDebtCap * 2, v).toFixed(4)),
+      enumerable: true, writable: true, configurable: true,
+    });
   }
   return out;
 }
