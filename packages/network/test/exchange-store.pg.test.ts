@@ -165,7 +165,7 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       const capBlocked = results.filter(r => !r.ok && r.reason === "tier_limit_or_category_blocked").length;
       expect(okCount).toBe(2);
       expect(capBlocked).toBe(4);
-      expect(await countActiveExchangeItems(sql, "mem_ex_race")).toBe(2);
+      expect(await countActiveExchangeItems(sql, "mem_ex_race", NOW)).toBe(2);
     } finally {
       await sql.close();
       await dropDb(url);
@@ -388,4 +388,31 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       await dropDb(url);
     }
   });
+
+  test("expired listings do not count against the tier cap before the expiry sweep runs", async () => {
+    const url = await migratedDb("exchange_store_expired_cap");
+    const sql = new SQL({ url, max: 4 });
+    try {
+      await sql`insert into network.members (app_id, id, name, home_city, age) values ('ntwrk', 'mem_ex_expired', 'Expired', 'nyc', 27)`;
+      for (let i = 0; i < 2; i++) {
+        const created = await sql.begin(tx => createExchangeItem(tx as unknown as SQL, {
+          memberId: "mem_ex_expired", memberAge: 27, qualityBand: "Q1Probationary",
+          draft: { ...BASE_DRAFT, title: `Short-lived item #${i + 1}`, ttlMs: DAY }, now: NOW + i,
+        }));
+        expect(created.ok).toBe(true);
+      }
+      // Both listings passed expires_at; the purge tick has not flipped their status yet.
+      // Every read path already treats them as inactive, so the cap must too.
+      expect(await countActiveExchangeItems(sql, "mem_ex_expired", NOW + 2 * DAY)).toBe(0);
+      const created = await sql.begin(tx => createExchangeItem(tx as unknown as SQL, {
+        memberId: "mem_ex_expired", memberAge: 27, qualityBand: "Q1Probationary",
+        draft: { ...BASE_DRAFT, title: "Replacement item" }, now: NOW + 2 * DAY,
+      }));
+      expect(created.ok).toBe(true);
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
+
 });
