@@ -291,7 +291,7 @@ export class ModelFlywheelEngine {
   }
 
   getKey(keyId: string): FlywheelKeyRecord | undefined {
-    const k = this.keys.get(keyId);
+    const k = this.keys.get(keyId.trim());
     return k ? { ...k } : undefined;
   }
 
@@ -323,7 +323,7 @@ export class ModelFlywheelEngine {
   }
 
   getCheckpoint(checkpointId: string): VerifiedModelCheckpoint | undefined {
-    const c = this.checkpoints.get(checkpointId);
+    const c = this.checkpoints.get(checkpointId.trim());
     return c ? { ...c, sigstoreBundle: { ...c.sigstoreBundle }, ab2013Manifest: { ...c.ab2013Manifest, sources: [...c.ab2013Manifest.sources] } } : undefined;
   }
 
@@ -332,7 +332,7 @@ export class ModelFlywheelEngine {
   }
 
   getShadowSoak(soakId: string): ShadowSoakRun | undefined {
-    const s = this.shadowSoaks.get(soakId);
+    const s = this.shadowSoaks.get(soakId.trim());
     return s ? { ...s } : undefined;
   }
 
@@ -1078,7 +1078,7 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const checkpoint = this.checkpoints.get(input.checkpointId);
+    const checkpoint = this.checkpoints.get(input.checkpointId.trim());
     if (!checkpoint) {
       return {
         ok: false,
@@ -1149,7 +1149,7 @@ export class ModelFlywheelEngine {
     leakRegressions?: number;
     explicitElapsedHours?: number;
   }): ModelFlywheelResult<{ soak: ShadowSoakRun }> {
-    const soak = this.shadowSoaks.get(input.soakId);
+    const soak = this.shadowSoaks.get(input.soakId.trim());
     if (!soak || soak.phase !== "SoakRunning") {
       return {
         ok: false,
@@ -1219,7 +1219,7 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const soak = this.shadowSoaks.get(input.soakId);
+    const soak = this.shadowSoaks.get(input.soakId.trim());
     if (!soak || soak.phase !== "SoakRunning") {
       return {
         ok: false,
