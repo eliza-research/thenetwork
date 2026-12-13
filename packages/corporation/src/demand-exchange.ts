@@ -1425,6 +1425,9 @@ export class DemandExchangeEngine {
   recordReliabilityObservation(
     input: ReliabilityObservationInput,
   ): DemandExchangeActionResult<{ observation: ReliabilityObservation }> {
+    if (input.arm !== "holdout" && input.arm !== "monetized") {
+      return { ok: false, code: "INVALID_ARM", reason: "Reliability arm must be holdout or monetized." };
+    }
     const predicted = Math.trunc(input.predictedUtilityPct);
     const rating = Math.trunc(input.privateRatingPct);
     if (!Number.isSafeInteger(predicted) || predicted < 0 || predicted > 100) {
