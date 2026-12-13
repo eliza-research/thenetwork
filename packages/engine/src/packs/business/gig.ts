@@ -138,6 +138,8 @@ const COMPLEXITY_STANDING: Readonly<Record<string, number>> = {
 const isGigCategory = (v: string): v is GigCategory => (GIG_CATEGORIES as readonly string[]).includes(v);
 const isGigTurnaround = (v: string): v is GigTurnaround => (GIG_TURNAROUNDS as readonly string[]).includes(v);
 const isRateSlug = (v: string): v is GigRateUnitSlug => v === "fixed" || v === "hourly" || v === "daily";
+/** A count tag value (schema.ts: numbers are plain integers), or undefined when malformed. */
+const tagCount = (v: string): number | undefined => { const n = v.trim() === "" ? NaN : Number(v); return Number.isInteger(n) && n >= 0 ? n : undefined; };
 
 function readableGigFacet(f: Facet): boolean {
   if (f.scope === "matchable" || f.scope === "shareable") return true;
@@ -251,8 +253,8 @@ function buildGigCache(w: World): GigCache {
           } else if ((v = stripBusinessTag(t, "skill")) !== undefined) {
             const [skill] = v.split(":");
             if (skill && !g.skills.includes(skill)) g.skills.push(skill);
-          } else if ((v = stripBusinessTag(t, "openings")) !== undefined) g.slots = Number(v);
-          else if ((v = stripBusinessTag(t, "seatCap")) !== undefined) g.seatCap = Number(v);
+          } else if ((v = stripBusinessTag(t, "openings")) !== undefined) { const n = tagCount(v); if (n !== undefined) g.slots = n; }
+          else if ((v = stripBusinessTag(t, "seatCap")) !== undefined) { const n = tagCount(v); if (n !== undefined) g.seatCap = n; }
           else if ((v = stripBusinessTag(t, "credRequired")) !== undefined) g.credRequired = v;
           else if (t === SAFETY.scam) g.scamCue = true;
         }
