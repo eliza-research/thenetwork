@@ -1621,6 +1621,7 @@ export class MockClockAdapter implements Clock {
   }
 
   set(ms: number): void {
+    if (!Number.isFinite(ms)) throw new Error(`SimClock time must be a finite number, got ${ms}`);
     this.external = undefined;
     if (ms < this.sim.now()) {
       this.sim = new SimClock(ms);
@@ -1630,6 +1631,7 @@ export class MockClockAdapter implements Clock {
   }
 
   advance(ms: number): void {
+    if (!Number.isFinite(ms) || ms < 0) throw new Error("time cannot go backwards");
     if (this.external) {
       this.sim = new SimClock(this.external.now());
       this.external = undefined;
