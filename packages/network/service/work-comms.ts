@@ -5,6 +5,7 @@ import {
   parseOptOut,
   resolveDevLoopbackUrl,
   resolvePublicHttpsUrl,
+  textVariants,
   type AppId,
   type Clock,
   type DevLoopbackEnv,
@@ -583,7 +584,9 @@ export interface WorkEmailWebhookEvent extends WorkEmailBounceEvent {
 const WORK_OOO_RE =
   /\b(?:out\s+of\s+(?:the\s+)?office|automatic\s+reply|auto[\s-]*reply|on\s+(?:pto|vacation|leave)|away\s+from\s+(?:the\s+)?office)\b/i;
 const WORK_MINOR_RE =
-  /\b(?:i(?:'m|\s+am)\s+(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s+old)|in\s+high\s+school|high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18)\b/i;
+  /\b(?:i(?:'m|\s*am)\s*(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s*old)|in\s+high\s*school|high\s*school\s+(?:student|freshman|sophomore|junior|senior)|under\s*18)\b/i;
+const workEmailMinorSignal = (text: string) =>
+  textVariants(text).some(variant => WORK_MINOR_RE.test(variant));
 const workEmailSentences = (text: string) =>
   text.split(/\r?\n/).filter(line => !/^\s*>/.test(line)).flatMap(line => line.split(/(?<=[.!?])\s+/));
 const workEmailOptsOut = (text: string) =>
@@ -712,7 +715,7 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     ...(text ? { text } : {}),
   };
 
-  if (combined && WORK_MINOR_RE.test(combined)) {
+  if (combined && workEmailMinorSignal(combined)) {
     return { kind: "underage", ...meta };
   }
   const isSoftBounce =
