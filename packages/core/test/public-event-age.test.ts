@@ -9,6 +9,16 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Gallery night", description: "Minimum age is 18 years." })).toBe(18);
   });
 
+  it("reads 'N and above' like 'N and over' / 'N and older'", () => {
+    expect(listedEventMinimumAge({ title: "Rooftop social 21 and above" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night, ages 18 and above" })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Comedy night 18 years and above" })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Rooftop Jazz 21 & above" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Social for 21 or above" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Late Lounge (21s and above)" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "21 songs and above an hour of music" })).toBe(0);
+  });
+
   it("reads 'over the age of' as the stated minimum, like 'must be over'", () => {
     expect(listedEventMinimumAge({ title: "Gallery night", description: "Guests must be over the age of 18." })).toBe(18);
     expect(listedEventMinimumAge({ title: "Rooftop social", description: "Over the age of 21 only." })).toBe(21);
