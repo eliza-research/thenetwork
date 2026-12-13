@@ -14,6 +14,7 @@ import { CITY_TZ, fromLocal, localParts } from "../../../packages/core/src/time.
 import { APP_IDS, DOMAIN_IDS, DOMAIN_LABELS, isCity, isDomainId, type City, type DomainId } from "../../../packages/core/src/types.ts";
 import { NEIGHBORHOOD, SF_NEIGHBORHOOD } from "@thenetwork/network/geo";
 import type { ConsoleApp } from "../src/apps.ts";
+import { memberDisplayName, memberFirstName } from "./member-label.ts";
 import type { CorporationOverview } from "../src/corporation.ts";
 import type { DrawerSize } from "@thenetwork/ui";
 import type {
@@ -1834,8 +1835,8 @@ class ObsStore {
     return `Nothing${who ? ` for ${who}` : ""}${r === "all" ? "" : r === "today" ? " today" : ` in ${r}`}`;
   }
 
-  name(id: string) { return this.members.get(id)?.name ?? id; }
-  firstName(id: string) { return this.members.get(id)?.name.split(" ")[0] ?? id; }
+  name(id: string) { return memberDisplayName(this.members.get(id)?.name, id); }
+  firstName(id: string) { return memberFirstName(this.members.get(id)?.name, id); }
   /** "Maya + Jon" for a pair, "Maya, Jon +2" for a group. */
   oppTitle(o: ObsOpportunity) {
     const n = o.participants.map(id => this.firstName(id));

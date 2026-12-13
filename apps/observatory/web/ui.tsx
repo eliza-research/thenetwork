@@ -13,6 +13,7 @@ import { initial as initialWorkspace, receiveViewer as receiveWorkViewer, type S
 import { type IdentityAnswer, methodForAnswer, phaseForAnswer, type StaffSignIn } from "../../../packages/core/src/generated/staffSignIn.ts";
 import type { ObsOpportunity, SystemEvent } from "../src/types.ts";
 import { navTab, store, STORE_TAB, type DrawerTab, type FilterKey } from "./store.ts";
+import { areaLabel, memberDisplayName, memberFirstName } from "./member-label.ts";
 
 export { navTab, STORE_TAB, subjectOf } from "./store.ts";
 
@@ -49,7 +50,7 @@ export function useOutsideClose(ref: RefObject<HTMLElement | null>, open: boolea
 /** A member name that moves the console focus to the member. */
 export function MemberLink({ id, first, children }: { id: string; first?: boolean; children?: ReactNode }) {
   const m = store.members.get(id);
-  const n = m ? (first ? m.name.split(" ")[0] : m.name) : id;
+  const n = m ? (first ? memberFirstName(m.name, id) : memberDisplayName(m.name, id)) : id;
   return <MemberSubjectLink onOpen={() => store.focus({ kind: "member", id })}>{children ?? n}</MemberSubjectLink>;
 }
 /** An opportunity name ("Maya + Jon") that moves the console focus to the opportunity. */
@@ -58,8 +59,9 @@ export function OppLink({ o, children }: { o: ObsOpportunity; children?: ReactNo
 }
 /** A neighborhood name that moves the console focus to the neighborhood. */
 export function AreaLink({ area }: { area?: string }) {
-  if (!area) return null;
-  return <AreaSubjectLink onOpen={() => store.focus({ kind: "neighborhood", id: area })}>{area}</AreaSubjectLink>;
+  const label = areaLabel(area);
+  if (!label) return null;
+  return <AreaSubjectLink onOpen={() => store.focus({ kind: "neighborhood", id: label })}>{label}</AreaSubjectLink>;
 }
 /** The time left to a review deadline on the store clock. */
 export function Countdown({ deadline, prefix = "", what = "Review deadline" }: { deadline: number; prefix?: string; what?: string }) {
