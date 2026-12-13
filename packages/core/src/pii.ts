@@ -41,7 +41,11 @@ export function maskPii(text: string): string {
 const GROUP_SEPARATOR = String.raw`(?:[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*|[ \t\u00a0]*[-\u2010-\u2014\u2212,/_:;][ \t\u00a0]*|[ \t\u00a0]+|[.])`;
 const GROUP_SEPARATORS = new RegExp(GROUP_SEPARATOR, "g");
 const GROUPED_SSN = new RegExp(String.raw`\b\d{3}${GROUP_SEPARATOR}\d{2}${GROUP_SEPARATOR}\d{4}\b`, "g");
-const GROUPED_IBAN = new RegExp(String.raw`\b[A-Z]{2}\d{2}(?:${GROUP_SEPARATOR}?[A-Z0-9]{2,4}){2,7}(?:${GROUP_SEPARATOR}?[A-Z0-9]{1,4})?\b`, "gi");
+/** Inside an IBAN only the punctuation separators count: a bare space or dot ends it, so the
+ * short word after an IBAN ("..._00 here") is not swallowed as a final group. */
+const IBAN_SEPARATOR = String.raw`(?:[ \t\u00a0]*[-\u2010-\u2014\u2212,/_:;][ \t\u00a0]*)`;
+const GROUPED_IBAN = new RegExp(String.raw`\b[A-Z]{2}\d{2}(?:${IBAN_SEPARATOR}?[A-Z0-9]{2,4}){2,7}(?:${IBAN_SEPARATOR}?[A-Z0-9]{1,4})?\b`, "gi");
+const IBAN_TRAILING_WORD = new RegExp(String.raw`^(.*?)(${IBAN_SEPARATOR}|[ \t\u00a0]+)([A-Za-z]{1,4})$`);
 const GROUPED_DIGITS = new RegExp(String.raw`(?<![\d+])(?:\d${GROUP_SEPARATOR}?){12,}\d(?!\d)`, "g");
 const GROUPED_YEAR = String.raw`(?:19|20)\d{2}`;
 const GROUPED_DATE = String.raw`${GROUPED_YEAR}[-/]\d{2}[-/]\d{2}`;
@@ -53,8 +57,13 @@ function maskPunctuationGrouped(text: string): string {
   return text
     .replace(GROUPED_SSN, "[REDACTED_SSN]")
     .replace(GROUPED_IBAN, match => {
-      const compact = match.replace(GROUP_SEPARATORS, "");
-      return compact.length >= 15 && compact.length <= 34 && compact.replace(/\D/g, "").length >= 10 ? "[number]" : match;
+      const isIban = (compact: string) =>
+        compact.length >= 15 && compact.length <= 34 && compact.replace(/\D/g, "").length >= 10;
+      // "..._00, here": a separator plus a short letters-only word after a complete IBAN is
+      // prose, not a final group — mask the IBAN and keep the word.
+      const tail = match.match(IBAN_TRAILING_WORD);
+      if (tail && isIban(tail[1].replace(GROUP_SEPARATORS, ""))) return `[number]${tail[2]}${tail[3]}`;
+      return isIban(match.replace(GROUP_SEPARATORS, "")) ? "[number]" : match;
     })
     .replace(GROUPED_DIGITS, match => (GROUPED_YEAR_OR_DATE_LIST.test(match) ? match : "[number]"));
 }
