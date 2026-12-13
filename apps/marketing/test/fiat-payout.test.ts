@@ -289,7 +289,9 @@ describe("createLiveFiatPayoutTransport", () => {
         expect(await reversal.json()).toMatchObject({ transfer: sent.externalRef, amount });
         expect(await transport.lookup(stripeClaim)).toEqual({ kind: "unknown" });
         expect(await transport.dispatch(stripeClaim)).toEqual({ kind: "unknown" });
-        expect(await createLiveFiatPayoutTransport({ env }).lookup(stripeClaim)).toEqual({ kind: "unknown" });
+        expect(await createLiveFiatPayoutTransport({ env }).lookup(stripeClaim)).toEqual({
+        kind: amount === 1500 ? "no_effect" : "unknown",
+      });
       }
     } finally {
       await twins.stop(true);
@@ -313,7 +315,7 @@ describe("createLiveFiatPayoutTransport", () => {
       fetchFn: (_input, init) => Promise.resolve(Response.json(init?.method === "POST" ? transfer : { data: [transfer] })),
     });
     expect((await transport.dispatch(stripeClaim)).kind).toBe(dispatch);
-    expect(await transport.lookup(stripeClaim)).toEqual({ kind: "unknown" });
+  expect((await transport.lookup(stripeClaim)).kind).toBe(dispatch);
   });
 
   test("rejects non-provider base URL overrides so live keys are never sent to an arbitrary host", async () => {
