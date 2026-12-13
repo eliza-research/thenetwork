@@ -9,6 +9,7 @@ import {
   type City,
   type ExternalRecKind,
   type ExternalRecProviderId,
+  type ExternalRecommendation,
 } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
@@ -2697,5 +2698,57 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(liveThenDead.ok).toBe(true);
     expect(liveThenDead.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
     expect(liveThenDead.status).toBe(200);
+  });
+});
+
+describe("filterExcludedEmployers", () => {
+  const job = (overrides: Partial<ExternalRecommendation>): ExternalRecommendation => ({
+    id: "job-1",
+    provider: "meetup",
+    kind: "ExtPublicEvent",
+    domain: "friendship",
+    city: "nyc",
+    title: "",
+    summary: "",
+    url: "https://example.com/jobs/1",
+    audienceCeiling: "AudienceAdult18",
+    vettedAllAges: false,
+    tags: [],
+    attribution: "test",
+    simHashHex: "00",
+    fetchedAt: START_MS,
+    expiresAt: START_MS + 3_600_000,
+    ...overrides,
+  });
+
+  test("keeps jobs when an excluded name only appears inside a longer word", () => {
+    const items = [
+      job({ title: "Data Engineer", summary: "metadata pipelines at scale" }),
+      job({ title: "Metal Fabrication Lead" }),
+      job({ title: "Blockchain Engineer" }),
+      job({ title: "Analyst", summary: "notional value models" }),
+      job({ title: "Growth Lead", summary: "rampant growth plans" }),
+    ];
+    expect(filterExcludedEmployers(items, ["Meta", "Block", "Notion", "Ramp"])).toHaveLength(5);
+  });
+
+  test("drops jobs when an excluded name matches as a whole name or a URL-path slug", () => {
+    const items = [
+      job({ title: "Software Engineer", summary: "Join Meta in NYC", venue: "Meta HQ" }),
+      job({ title: "Software Engineer", url: "https://jobs.lever.co/meta/abc" }),
+      job({ title: "Engineer", summary: "at Block Inc" }),
+    ];
+    expect(filterExcludedEmployers(items, ["Meta", "Block"])).toHaveLength(0);
+  });
+
+  test("does not treat the ATS host in the URL as the employer", () => {
+    const items = [
+      job({ title: "Engineer", url: "https://jobs.lever.co/acme/xyz" }),
+      job({ title: "Engineer", url: "https://jobs.ashbyhq.com/acme/xyz" }),
+    ];
+    expect(filterExcludedEmployers(items, ["Lever", "Ashby"])).toHaveLength(2);
+    expect(
+      filterExcludedEmployers([job({ title: "Engineer", url: "https://jobs.lever.co/lever/xyz" })], ["Lever"]),
+    ).toHaveLength(0);
   });
 });

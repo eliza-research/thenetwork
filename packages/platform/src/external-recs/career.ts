@@ -165,6 +165,18 @@ function resolveLoopbackMockBase(env: Record<string, string | undefined>): strin
   return devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * An excluded employer matches as a whole name in the title, summary, or
+ * venue, or as the employer slug in the URL path. Letter/digit boundaries
+ * (unicode-aware) on both sides keep "Meta" from dropping "metadata
+ * pipelines" or "Metal Fabrication Lead", and matching the URL pathname
+ * instead of the full URL keeps the ATS host ("jobs.lever.co") from counting
+ * as the employer — while "jobs.lever.co/meta/..." still excludes Meta.
+ */
 export function filterExcludedEmployers(
   items: readonly ExternalRecommendation[],
   excludedEmployers?: readonly string[],
@@ -173,9 +185,18 @@ export function filterExcludedEmployers(
     .map((e) => e.trim().toLowerCase())
     .filter((e) => e.length >= 2);
   if (needles.length === 0) return [...items];
+  const patterns = needles.map(
+    (needle) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(needle)}(?![\\p{L}\\p{N}])`, "u"),
+  );
   return items.filter((item) => {
-    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${item.url}`.toLowerCase();
-    return !needles.some((needle) => haystack.includes(needle));
+    let urlPath = "";
+    try {
+      urlPath = new URL(item.url).pathname;
+    } catch {
+      urlPath = "";
+    }
+    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${urlPath}`.toLowerCase();
+    return !patterns.some((pattern) => pattern.test(haystack));
   });
 }
 
