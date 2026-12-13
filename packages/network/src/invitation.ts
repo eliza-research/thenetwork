@@ -148,7 +148,8 @@ export function inviteVouchRisk(body: string): boolean {
 }
 
 export function inviteReviewReference(value: string | undefined): string | undefined {
-  return value?.length === 36 && /^mir_[a-f0-9]{32}$/.test(value) ? value : undefined;
+  const normalized = value?.trim().toLowerCase();
+  return normalized?.length === 36 && /^mir_[a-f0-9]{32}$/.test(normalized) ? normalized : undefined;
 }
 
 export function inviteReviewCommand(text: string): string | undefined {
