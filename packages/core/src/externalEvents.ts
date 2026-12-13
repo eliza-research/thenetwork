@@ -966,13 +966,13 @@ export function normalizeMeetupRsvpPoll(
 }
 
 const PARTIFUL_TELECOM_REWRITES: Array<{ pattern: RegExp; replacement: string; label: string }> = [
-  { pattern: /\bbar\s*crawl\b/gi, replacement: "neighborhood walk", label: "bar crawl" },
-  { pattern: /\bpub\s*crawl\b/gi, replacement: "neighborhood walk", label: "pub crawl" },
-  { pattern: /\bhappy\s*hour\b/gi, replacement: "evening hangout", label: "happy hour" },
-  { pattern: /\bopen\s*bar\b/gi, replacement: "social hangout", label: "open bar" },
-  { pattern: /\bcocktail\s*lounge\b/gi, replacement: "evening lounge", label: "cocktail lounge" },
-  { pattern: /\bwine\s*bar\b/gi, replacement: "cozy cafe", label: "wine bar" },
-  { pattern: /\bbeer\s*(?:hall|garden)\b/gi, replacement: "communal patio", label: "beer hall" },
+  { pattern: /\bbar[\s-]*crawl\b/gi, replacement: "neighborhood walk", label: "bar crawl" },
+  { pattern: /\bpub[\s-]*crawl\b/gi, replacement: "neighborhood walk", label: "pub crawl" },
+  { pattern: /\bhappy[\s-]+hour\b/gi, replacement: "evening hangout", label: "happy hour" },
+  { pattern: /\bopen[\s-]*bar\b/gi, replacement: "social hangout", label: "open bar" },
+  { pattern: /\bcocktail[\s-]+lounge\b/gi, replacement: "evening lounge", label: "cocktail lounge" },
+  { pattern: /\bwine[\s-]*bar\b/gi, replacement: "cozy cafe", label: "wine bar" },
+  { pattern: /\bbeer[\s-]*(?:hall|garden)\b/gi, replacement: "communal patio", label: "beer hall" },
   { pattern: /\b(?:brewery|breweries|taproom|taprooms)\b/gi, replacement: "neighborhood hangout", label: "brewery/taproom" },
   { pattern: /\b(?:cocktails?|mocktails?\s+and\s+cocktails?)\b/gi, replacement: "bites and refreshments", label: "cocktail" },
   {
