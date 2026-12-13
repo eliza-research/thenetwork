@@ -137,7 +137,9 @@ const SAFE_CATEGORY_RE = /^[a-z0-9_-]{1,32}$/;
 
 export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): SanitizedExternalQueryResult {
   const audienceCeiling: AudienceCeiling = input.isMinor ? "AudienceAllAges" : "AudienceAdult18";
-  if (input.isMinor && input.kind !== "ExtPublicMunicipalEvent") {
+  const domain = input.domain.trim().toLowerCase() as ExternalRecDomain;
+  const kind = input.kind.trim() as ExternalRecKind;
+  if (input.isMinor && kind !== "ExtPublicMunicipalEvent") {
     return { ok: false, reason: "minor_external_kind_disallowed" };
   }
 
@@ -152,7 +154,7 @@ export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): San
   }
 
   const category = input.category && SAFE_CATEGORY_RE.test(input.category) ? input.category : undefined;
-  const serialized = [input.city, input.domain, category ?? "", ...publicTags].join(" ");
+  const serialized = [input.city, domain, category ?? "", ...publicTags].join(" ");
 
   const forbidden: string[] = [
     ...(input.privateFacts ?? []),
@@ -184,8 +186,8 @@ export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): San
     ok: true,
     query: {
       city: input.city,
-      domain: input.domain,
-      kind: input.kind,
+      domain,
+      kind,
       publicTags: publicTags.sort(),
       ...(category ? { category } : {}),
       audienceCeiling,
