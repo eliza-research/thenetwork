@@ -146,6 +146,9 @@ export const TAG_RELATIONS: readonly TagRelationEdge[] = [
   { src: "housing_type:furnished", dst: "housing_type:unfurnished", kind: "conflicts_soft", weightPm: 800, lanes: ["Housing", "Exchange"] },
 ];
 
+for (const edge of TAG_RELATIONS) { if (edge.lanes) Object.freeze(edge.lanes); Object.freeze(edge); }
+Object.freeze(TAG_RELATIONS);
+
 for (const edge of TAG_RELATIONS) {
   if (!TAG_BY_ID.has(edge.src)) throw new Error(`unknown relation src tag: ${edge.src}`);
   if (!TAG_BY_ID.has(edge.dst)) throw new Error(`unknown relation dst tag: ${edge.dst}`);
