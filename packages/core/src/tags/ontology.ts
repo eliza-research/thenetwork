@@ -538,7 +538,7 @@ export function isTagAllowedInContext(
   isMinor: boolean,
   culturalOptIn: boolean = ALLOW_USER_STATED_CULTURAL_PREF,
 ): boolean {
-  const node = TAG_BY_ID.get(tagId);
+  const node = TAG_BY_ID.get(tagId.trim().toLowerCase());
   if (!node) return false;
   const specAllowed = tagFacetAllowedInLane(
     TAG_FACET_TO_SPEC[node.facet],
@@ -561,7 +561,7 @@ export function isTagAllowedInContext(
 }
 
 export function privacyScopeForTag(tagId: string, requested?: TagPrivacyScope): TagPrivacyScope {
-  const node = TAG_BY_ID.get(tagId);
+  const node = TAG_BY_ID.get(tagId.trim().toLowerCase());
   const isSensitive = node ? node.sensitive || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]) : true;
   if (tagScopeFor(isSensitive) === "AgentPrivateTag") return "agent_private";
   return requested ?? "matchable";
