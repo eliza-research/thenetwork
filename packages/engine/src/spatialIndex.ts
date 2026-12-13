@@ -134,7 +134,7 @@ const HOUR_PATTERNS: readonly { re: RegExp; hours: readonly [number, number] }[]
   { re: /\b(morning|mornings|breakfast|coffee)\b/i, hours: [7, 12] },
   { re: /\b(lunch|midday|noon)\b/i, hours: [11, 14] },
   { re: /\b(afternoon|afternoons|daytime)\b/i, hours: [13, 18] },
-  { re: /\b(evening|evenings|night|nights|dinner|after\s*work|after\s*[567])\b/i, hours: [17, 23] },
+  { re: /\b(evening|evenings|night|nights|dinner|after\s*work|after\s*[567](?::[0-5]\d)?\s*(?:pm|p\.m\.)?)\b/i, hours: [17, 23] },
 ];
 
 export function buildWeeklyAvailabilityMask(
