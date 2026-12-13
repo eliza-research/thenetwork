@@ -1087,7 +1087,9 @@ export class MissionsEngine {
   }
 
   /** Record empirical Bandit arm outcome (pulls, successes, STOP opt-outs) for stateful selection. */
-  recordBanditOutcome(armId: string, outcome: { success: boolean; stopped?: boolean }): BanditArmState {
+  recordBanditOutcome(rawArmId: string, outcome: { success: boolean; stopped?: boolean }): BanditArmState {
+    const armId = rawArmId.trim();
+    if (!armId) throw new Error("bandit arm id must be non-empty");
     const existing = this.banditArms.get(armId) ?? {
       armId,
       pulls: 0,
