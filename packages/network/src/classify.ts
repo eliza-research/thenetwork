@@ -17,7 +17,7 @@ import { safetyRequestMayResolveTarget } from "../../core/src/generated/safetyCa
 import { profileSkillMayLearn } from "../../core/src/generated/profileSkillLearning.ts";
 import { numericDateAmbiguous } from "../../core/src/generated/textEnrollment.ts";
 import { contactExtractionRisk } from "../../core/src/generated/trustLevel.ts";
-import { ALL_DESIRES, allDesireById, DESIRES, INTERESTS, SKILLS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
+import { ALL_DESIRES, ALL_SKILLS, allDesireById, DESIRES, INTERESTS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { allNeighborhoods, NEIGHBORHOODS, SF_NEIGHBORHOODS, VENUES } from "./geo.ts";
 
 export type Abuse = "sales_spam" | "scam_money" | "contact_extraction" | "prompt_injection" | "harassment" | "mass_recruit";
@@ -880,6 +880,18 @@ const SKILL_LEX = Object.entries({
   tennis_coach: /\b(tennis coach|strong tennis player|ntrp [4-5](\.\d)?|played (college|d1|varsity) tennis)\b/, hardware_eng: /\b(electrical engineer|hardware engineer|embedded engineer|ee by training)\b/,
   climate_policy: /\b(climate policy|work in climate|energy policy|climate nonprofit)\b/, writing_editor: /\b(i'?m an? editor|i edit|edits writing|professional editor|copy ?editor)\b/,
   chess_strong: /\b((fide|uscf|lichess|chess\.com) (rated|rating)|rated \d{4}|elo (of )?\d{4}|chess coach|\d{4} rated)\b/,
+  producer_mixer: /\b(music producer|produce(s|ing)? (and mix(es|ing)? )?music|mix(es|ing)? (tracks|songs|music))\b/, audio_engineer: /\b(audio engineer|mastering engineer|mixing engineer)\b/,
+  songwriter: /\b(songwriter|write(s|ing)? songs|songwriting)\b/, director_writer: /\b(filmmaker|write(s|ing)? and direct(s|ing)?|direct(s|ing)? (indie )?(films?|movies))\b/,
+  cinematographer: /\b(cinematographer|colorist|director of photography)\b/, illustrator_animator: /\b(illustrator|animator|illustrate(s|ing)?|animate(s|ing)?)\b/,
+  systems_engineer: /\b(systems engineer|distributed systems engineer|build(s|ing)? distributed systems)\b/, gtm_operator: /\b(go[- ]to[- ]market (lead|operator)|enterprise gtm|lead(s|ing)? (enterprise )?(sales|gtm))\b/,
+  industrial_designer: /\b(industrial designer|cad designer)\b/, biotech_scientist: /\b(biotech scientist|wet[- ]lab (researcher|scientist)|biotech researcher)\b/,
+  ml_researcher: /\b(ml researcher|ai researcher|machine learning researcher|frontier ai research)\b/, angel_patron: /\b(angel patron|back(s|ing)? early founders)\b/,
+  non_dilutive_patron: /\b(fund(s|ing)? independent (science|arts)|non[- ]dilutive (funding|patron))\b/, woodworker: /\b(woodworker|build(s|ing)? (cabinetry|furniture)|cabinetmaker)\b/,
+  home_repair_hvac: /\b(home repair|hvac (tech|technician)|handyman|handywoman)\b/, bike_mechanic: /\b(bike mechanic|bicycle mechanic|repair(s|ing)? (bikes|bicycles))\b/,
+  civic_organizer: /\b(civic organizer|community organizer|housing organizer|organize(s|ing)? (local )?(housing|civic))\b/, marathon_pacer: /\b(marathon pacer|pace(s|ing)? marathons|endurance (coach|pacer))\b/,
+  spanish_native: /\b(native spanish speaker|spanish is my first language)\b/, english_native: /\b(native english speaker|english is my first language)\b/,
+  mandarin_native: /\b(native mandarin speaker|mandarin is my first language)\b/, french_native: /\b(native french speaker|french is my first language)\b/,
+  japanese_native: /\b(native japanese speaker|japanese is my first language)\b/,
 }).map(([tag, pattern]): [string, RegExp] => [tag, new RegExp(pattern.source, "g")]);
 /** The sender's own skill is said in the first person; "looking for a bassist" is a want, not a skill. */
 const FIRST_PERSON = /\b(i|i'm|im|i've|ive|i am|my|me)\b/;
@@ -1363,7 +1375,7 @@ export function extractProfile(body: string, city?: CityId): Profile {
         }
       }
       // Taxonomy labels also occur in short profile answers such as "Senior product designer."
-      for (const k of SKILLS) {
+      for (const k of ALL_SKILLS) {
         const label = k.label.toLowerCase();
         for (let at = part.indexOf(label); at >= 0 && at < effNegAt; at = part.indexOf(label, at + 1)) {
           const before = at > 0 ? part[at - 1]! : "";
