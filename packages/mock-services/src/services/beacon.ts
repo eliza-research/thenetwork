@@ -96,7 +96,8 @@ export async function handleBeaconAndDubRequest(
     const accepted: BeaconEventRecord[] = [];
     for (const item of list.slice(0, 100)) {
       if (!item || typeof item !== "object") continue;
-      if (item.minor === true || item.isMinor === true) continue;
+      const minorFlag = (value: unknown): boolean => value === true || (typeof value === "string" && value.trim().toLowerCase() === "true");
+      if (minorFlag(item.minor) || minorFlag(item.isMinor)) continue;
       const ev = sanitizeBeaconEvent(ctx, item);
       ctx.state.beaconEvents.push(ev);
       accepted.push(ev);
