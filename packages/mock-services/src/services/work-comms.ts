@@ -107,7 +107,7 @@ export async function handleWorkCommsRequest(
 
   const authHeader = req.headers.get("authorization");
   if (authHeader !== null) {
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const token = /^bearer\s+/i.test(authHeader) ? authHeader.replace(/^bearer\s+/i, "").trim() : "";
     if (!token || token === "invalid" || token === "bad_key" || token.startsWith("invalid_")) {
       return {
         service: "work_comms",
@@ -137,8 +137,8 @@ export async function handleWorkCommsRequest(
       ...(typeof body.candidateEmail === "string" && body.candidateEmail.trim() ? [body.candidateEmail.trim()] : []),
       ...(typeof body.managerEmail === "string" && body.managerEmail.trim() ? [body.managerEmail.trim()] : []),
     ];
-    const dedupedTo = [...new Set(toList)];
-    const ccList = normalizeEmailList(body.cc).filter((addr) => !dedupedTo.includes(addr));
+    const dedupedTo = [...new Map(toList.map((addr) => [addr.toLowerCase(), addr])).values()];
+    const ccList = [...new Map(normalizeEmailList(body.cc).filter((addr) => !dedupedTo.some((t) => t.toLowerCase() === addr.toLowerCase())).map((addr) => [addr.toLowerCase(), addr])).values()];
     const subject = typeof body.subject === "string" ? body.subject.trim() : "";
     if (dedupedTo.length === 0 || !subject) {
       return {
@@ -204,7 +204,7 @@ export async function handleWorkCommsRequest(
     const softBounced =
       !hardBounced &&
       (body.simulateSoftBounce === true ||
-        body.bounceType === "soft" ||
+        (typeof body.bounceType === "string" && body.bounceType.trim().toLowerCase() === "soft") ||
         citizenBounceType === "soft");
     const bounced = hardBounced || softBounced;
     const record: WorkCommsEmailRecord = {
@@ -215,12 +215,12 @@ export async function handleWorkCommsRequest(
       subject,
       ...(textBody !== undefined ? { text: textBody } : {}),
       ...(htmlBody !== undefined ? { html: htmlBody } : {}),
-      ...(typeof body.oppId === "string"
-        ? { oppId: body.oppId }
-        : typeof body.opportunityId === "string"
-          ? { oppId: body.opportunityId }
+      ...(typeof body.oppId === "string" && body.oppId.trim()
+        ? { oppId: body.oppId.trim() }
+        : typeof body.opportunityId === "string" && body.opportunityId.trim()
+          ? { oppId: body.opportunityId.trim() }
           : {}),
-      ...(typeof body.app === "string" ? { app: body.app } : {}),
+      ...(typeof body.app === "string" && body.app.trim() ? { app: body.app.trim() } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
       status: hardBounced ? "bounced" : softBounced ? "soft_bounced" : "sent",
       createdAtMs: nowMs,
@@ -229,8 +229,8 @@ export async function handleWorkCommsRequest(
             bouncedAtMs: nowMs,
             bounceType: hardBounced ? "hard" : "soft",
             bounceReason:
-              typeof body.bounceReason === "string"
-                ? body.bounceReason
+              typeof body.bounceReason === "string" && body.bounceReason.trim()
+                ? body.bounceReason.trim()
                 : hardBounced
                   ? "hard_bounce"
                   : "soft_bounce_mailbox_busy",
@@ -311,7 +311,7 @@ export async function handleWorkCommsRequest(
         response: jsonResponse({ ok: false, error: "invalid_json" }, 400),
       };
     }
-    const emailId = typeof body.emailId === "string" ? body.emailId : typeof body.id === "string" ? body.id : undefined;
+    const emailId = (typeof body.emailId === "string" ? body.emailId.trim() : "") || (typeof body.id === "string" ? body.id.trim() : "") || undefined;
     const from = typeof body.from === "string" ? body.from.trim() : "";
     const text = typeof body.text === "string" ? body.text : "";
     const autoReply = body.autoReply === true;
@@ -373,11 +373,9 @@ export async function handleWorkCommsRequest(
       };
     }
     const id =
-      typeof body.id === "string"
-        ? body.id
-        : typeof body.messageId === "string"
-          ? body.messageId
-          : undefined;
+      (typeof body.id === "string" ? body.id.trim() : "") ||
+      (typeof body.messageId === "string" ? body.messageId.trim() : "") ||
+      undefined;
     const email =
       typeof body.email === "string"
         ? body.email.trim().toLowerCase()
@@ -472,7 +470,7 @@ export async function handleWorkCommsRequest(
 
   if (sub === "/work-email/sent" && req.method === "GET") {
     const filterTo = url.searchParams.get("to")?.trim().toLowerCase();
-    const filterStatus = url.searchParams.get("status")?.trim();
+    const filterStatus = url.searchParams.get("status")?.trim().toLowerCase();
     const filterOppId = url.searchParams.get("oppId")?.trim() ?? url.searchParams.get("introId")?.trim();
     const filtered = wc.emails.filter((rec) => {
       if (filterTo && !rec.to.some((addr) => addr.toLowerCase() === filterTo)) return false;
