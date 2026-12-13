@@ -447,3 +447,18 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
   });
 
 });
+
+describe("natural Peon job search pay floor", () => {
+  test("does not read an hourly rate as annual pay", () => {
+    expect(
+      peonSearchCommand(
+        "I'm looking for a remote software engineer job paying $80 an hour",
+      ),
+    ).toMatchObject({ kind: "draft", terms: { floorCents: 0 } });
+    expect(
+      peonSearchCommand(
+        "I'm looking for a remote software engineer job paying $150k a year",
+      ),
+    ).toMatchObject({ kind: "draft", terms: { floorCents: 15_000_000 } });
+  });
+});
