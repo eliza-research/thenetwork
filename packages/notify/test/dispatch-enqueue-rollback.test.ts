@@ -3,7 +3,7 @@ import { MemoryNotifyStore } from "../src/store.ts";
 
 async function recorded() {
   const store = new MemoryNotifyStore();
-  await store.addItems([{
+  await store.addItem({
     itemId: "item-1",
     personId: "person-1",
     appId: "app-1",
@@ -14,7 +14,7 @@ async function recorded() {
     importance: 5,
     createdAt: new Date("2026-12-13T00:00:00Z"),
     expiresAt: new Date("2026-12-20T00:00:00Z"),
-  }] as never);
+  } as never, new Date("2026-12-13T00:00:00Z"));
   const ok = await store.recordDelivery({
     deliveryId: "delivery-1",
     personId: "person-1",
@@ -33,7 +33,7 @@ describe("rollbackDelivery", () => {
     const store = await recorded();
     expect(await store.rollbackDelivery("delivery-1")).toBe(true);
     expect(await store.getDelivery("delivery-1")).toBeUndefined();
-    const items = await store.listItems("person-1");
+    const items = await store.unseen("person-1", new Date("2026-12-13T02:00:00Z"));
     expect(items[0]?.notifiedAt).toBeUndefined();
     expect(items[0]?.deliveryId).toBeUndefined();
   });
