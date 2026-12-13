@@ -126,8 +126,10 @@ export function formatTopOneVenueSuggestion(
   const v = cleanPhrase(venue);
   const a = cleanPhrase(area);
   const w = cleanPhrase(when);
-  const partner = opts.partner ? cleanPhrase(opts.partner) : undefined;
-  const why = opts.why ? ` (${cleanPhrase(opts.why)})` : "";
+  const partnerClean = opts.partner ? cleanPhrase(opts.partner) : "";
+  const partner = partnerClean || undefined;
+  const whyClean = opts.why ? cleanPhrase(opts.why) : "";
+  const why = whyClean ? ` (${whyClean})` : "";
   const pivot = opts.pivot ?? 0;
   const maxPivots = opts.maxPivots ?? 3;
   const mode = opts.mode;
