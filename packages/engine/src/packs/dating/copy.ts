@@ -22,6 +22,9 @@ export const SLOP_ASK_QUESTIONS: Record<string, string> = {
   // networkPack's reason, kept so a shared ask record from the platform always has a text.
   romance_prefs: "Before I suggest anyone to date: who are you hoping to meet, and what age range feels right?",
 };
+Object.freeze(SLOP_FACET_PHRASE);
+Object.freeze(SLOP_LANE_ACTIVITY);
+Object.freeze(SLOP_ASK_QUESTIONS);
 
 /**
  * The anonymous probe (PRD 40.5): it says plainly that it is a date, gives the planned activity and
