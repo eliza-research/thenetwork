@@ -601,6 +601,28 @@ export class LumaEventsProvider implements ExternalRecProvider {
   }
 }
 
+/**
+ * Rec id part for a public Eventbrite listing URL tail. Short slugs keep
+ * their historical id verbatim. A slug longer than the 48-char cap must not
+ * be truncated from the front: recurring listings share the title slug and
+ * differ only in the trailing numeric Eventbrite id, so front-truncation
+ * collapsed distinct dates onto one rec id (feedback/quarantine for one
+ * date then hid the others). Keep the numeric tail when present, otherwise
+ * suffix a short hash of the full slug.
+ */
+function eventbriteRecIdPart(idTail: string): string {
+  const slug = idTail.replace(/[^a-zA-Z0-9_-]/g, "");
+  if (slug.length <= 48) return slug;
+  const numericTail = /(\d{6,})$/.exec(slug)?.[1];
+  if (numericTail) return numericTail.length >= 48 ? numericTail.slice(-48) : `${slug.slice(0, 47 - numericTail.length)}-${numericTail}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < slug.length; i++) {
+    hash ^= slug.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${slug.slice(0, 39)}-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
 export function parseEventbriteCityJsonLd(
   html: string,
   city: City,
@@ -624,10 +646,10 @@ export function parseEventbriteCityJsonLd(
     const summary =
       stripInlineContacts(cleanExternalSnippet(ev.description, 220)) ||
       `Eventbrite listing in ${spec?.name ?? city}`;
-    const idTail = evUrl.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+    const idTail = (evUrl.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)).split(/[?#]/)[0]!;
     const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
     candidates.push({
-      id: `eb_${city}_${idTail.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`,
+      id: `eb_${city}_${eventbriteRecIdPart(idTail)}`,
       provider: "eventbrite",
       kind,
       domain: kind === "ExtDatingSingles" ? "dating" : "friendship",
