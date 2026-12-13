@@ -120,6 +120,9 @@ export const BT = {
   proxy: "business:proxy:",
 } as const;
 
+Object.freeze(T);
+Object.freeze(BT);
+
 export type BusinessTagKey = keyof typeof T;
 
 export function stripBusinessTag(tag: string, key: BusinessTagKey): string | undefined {
@@ -160,6 +163,8 @@ export const SAFETY = {
   fakeCandidate: "safety:identity_mismatch", // resume / identity inconsistencies
   discriminatoryRequest: "safety:discriminatory_request", // employer/poster asked for a protected-trait filter (refused, logged)
 } as const;
+
+Object.freeze(SAFETY);
 
 export const SEARCH_INTENT = "peon:search";
 export const JOB_INTENT = "peon:job";
