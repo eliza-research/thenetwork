@@ -163,6 +163,7 @@ const WELCOME_RE = /\b(mentor|host|connector|welcome|community|teach|advise|coac
 
 const logistic = (x: number): number => 1 / (1 + Math.exp(-Math.max(-18, Math.min(18, x))));
 const safeLogit = (p: number): number => {
+  if (!Number.isFinite(p)) return 0;
   const c = Math.max(1e-4, Math.min(1 - 1e-4, p));
   return Math.log(c / (1 - c));
 };
@@ -392,17 +393,21 @@ export function glicko2SingleUpdate(
 function zStandardize(ids: readonly MemberId[], raw: ReadonlyMap<MemberId, number>): Map<MemberId, number> {
   const out = new Map<MemberId, number>();
   if (!ids.length) return out;
+  const val = (id: MemberId): number => {
+    const v = raw.get(id) ?? 0;
+    return Number.isFinite(v) ? v : 0;
+  };
   let sum = 0;
-  for (const id of ids) sum += raw.get(id) ?? 0;
+  for (const id of ids) sum += val(id);
   const mean = sum / ids.length;
   let sq = 0;
   for (const id of ids) {
-    const d = (raw.get(id) ?? 0) - mean;
+    const d = val(id) - mean;
     sq += d * d;
   }
   const sd = Math.sqrt(sq / ids.length);
   for (const id of ids) {
-    const v = sd > 1e-6 ? ((raw.get(id) ?? 0) - mean) / sd : 0;
+    const v = sd > 1e-6 ? (val(id) - mean) / sd : 0;
     out.set(id, clampStatusZ(v));
   }
   return out;
