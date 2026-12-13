@@ -5,13 +5,13 @@ const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, 
 const onlySql = [{ skill: "sql", level: 2 }];
 
 test("a trailing remote-first or async-first clause is not a must-have skill", () => {
-  for (const tail of ["remote-first culture", "async-first culture", "remote-first", "async-first"]) {
+  for (const tail of ["remote-first culture", "async-first culture", "remote-first", "async-first", "remote-first team", "remote-first company", "async-first team"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
 
 test("a trailing distributed-team or culture clause is not a must-have skill", () => {
-  for (const tail of ["distributed team", "fully distributed team", "global team", "flat hierarchy", "transparent culture", "values-driven culture", "open door policy"]) {
+  for (const tail of ["distributed team", "fully distributed team", "global team", "flat hierarchy", "transparent culture", "values-driven culture", "open door policy", "distributed teams", "global teams"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
