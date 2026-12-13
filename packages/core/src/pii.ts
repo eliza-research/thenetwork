@@ -3,7 +3,7 @@
 // run of 6 or more digits replaced by a label. A 5-digit zip stays: slop.date reads distance from it.
 // The masks are the leak guard's contact patterns (guard.ts CONTACT_PATTERNS), the same ones the
 // observatory's console scrubber starts from (apps/observatory/src/scrub.ts, which adds its own).
-import { CONTACT_PATTERNS, contactVariants, findLeaks } from "./guard.ts";
+import { asciiDigits, CONTACT_PATTERNS, contactVariants, findLeaks } from "./guard.ts";
 
 const LABEL: Record<string, string> = { email_spelled: "email", street_address: "address", url: "link" };
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${LABEL[name] ?? name}]` }));
@@ -47,7 +47,18 @@ const contactRemains = (text: string) => findLeaks(text).some(reason => reason =
 
 export function maskPii(text: string): string {
   const masked = maskContactPatterns(text ?? "");
-  if (!contactRemains(masked)) return masked;
+  if (!contactRemains(masked)) {
+    // The masks match ASCII digits only, and a non-ASCII SSN or long digit run is
+    // not a contact pattern, so it never reaches the variant fallback below.
+    // Re-run the masks on the digit-folded text; keep the original script when
+    // folding masks nothing new.
+    const folded = asciiDigits(masked);
+    if (folded !== masked) {
+      const refolded = maskContactPatterns(folded);
+      if (refolded !== folded && !contactRemains(refolded)) return refolded;
+    }
+    return masked;
+  }
   for (const variant of contactVariants(masked)) {
     const cleaned = maskContactPatterns(variant);
     if (!contactRemains(cleaned)) return cleaned;
