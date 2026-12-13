@@ -223,14 +223,21 @@ export function detectCityNeighborhood(
   return undefined;
 }
 
+function escapeRegexLiteral(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function matchesCityTransitOrLocality(
   city: string,
   replyText: string,
 ): boolean {
   const config = getCityConfig(city);
   const lower = replyText.toLowerCase();
-  return [config.code, config.label.toLowerCase(), ...config.transitKeywords]
-    .some((kw) => new RegExp(`\\b${kw}\\b`).test(lower));
+  return [config.code, config.label, ...config.transitKeywords].some((rawKw) => {
+    const kw = rawKw.trim().toLowerCase();
+    if (!kw) return false;
+    return new RegExp(`(?<![a-z0-9])${escapeRegexLiteral(kw)}(?![a-z0-9])`).test(lower);
+  });
 }
 
 export function checkCityHiringCompliance(
@@ -239,16 +246,22 @@ export function checkCityHiringCompliance(
   const config = requireCityPack(input.city);
   const reasons: string[] = [];
 
-  const isHourlyFieldRole =
-    input.role === "street_fliering" || input.role === "event_activation";
+  const isW2GatedFieldRole =
+    input.role === "street_fliering" ||
+    input.role === "event_activation" ||
+    input.role === "agency_booking";
 
   if (
-    isHourlyFieldRole &&
+    isW2GatedFieldRole &&
     config.legal.w2RequiredForStreetTeams &&
-    input.contractorMode === "1099_direct"
+    input.contractorMode !== "w2_agency"
   ) {
+    const modeDetail =
+      input.contractorMode === "1099_direct"
+        ? "direct 1099 hiring is blocked"
+        : `non-agency ${input.contractorMode} hiring is blocked`;
     reasons.push(
-      `${config.label} requires W-2/PAYE agency staffing for hourly ${input.role} (${config.legal.laborClassification}); direct 1099 hiring is blocked.`,
+      `${config.label} requires W-2/PAYE agency staffing for hourly ${input.role} (${config.legal.laborClassification}); ${modeDetail}.`,
     );
   }
 
@@ -282,17 +295,26 @@ export function canActivateCityExpansion(
   signedVenues: number,
 ): CityActivationReadiness {
   const config = requireCityPack(city);
-  const adults = Math.max(0, Math.floor(verifiedStage2Adults));
-  const venues = Math.max(0, Math.floor(signedVenues));
+  const adultsFinite = typeof verifiedStage2Adults === "number" && Number.isFinite(verifiedStage2Adults);
+  const venuesFinite = typeof signedVenues === "number" && Number.isFinite(signedVenues);
+  const adults = sanitizeNonNegativeInt(verifiedStage2Adults);
+  const venues = sanitizeNonNegativeInt(signedVenues);
   const blockers: string[] = [];
 
+  if (!adultsFinite) {
+    blockers.push(`Invalid non-finite verified 18+ Stage-2 adult count in ${config.label}.`);
+  }
+  if (!venuesFinite) {
+    blockers.push(`Invalid non-finite signed partner venue count in ${config.label}.`);
+  }
+
   if (!config.isPrimaryLaunch) {
-    if (adults < config.activationWaitlistMinAdults) {
+    if (adultsFinite && adults < config.activationWaitlistMinAdults) {
       blockers.push(
         `Waitlist threshold unmet: ${adults}/${config.activationWaitlistMinAdults} verified 18+ Stage-2 adults in ${config.label}.`,
       );
     }
-    if (venues < config.activationMinSignedVenues) {
+    if (venuesFinite && venues < config.activationMinSignedVenues) {
       blockers.push(
         `Venue readiness unmet: ${venues}/${config.activationMinSignedVenues} signed partner venues in ${config.label}.`,
       );

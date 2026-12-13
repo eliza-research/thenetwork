@@ -1663,6 +1663,11 @@ export function setCityPackStage(code: string, stage: CityLaunchStage): CityPack
   return updated;
 }
 
+function toNonNegativeInt(value: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.floor(value));
+}
+
 export function evaluateCityStageReadiness(
   pack: CityPack,
   metrics: CityStageMetrics,
@@ -1671,54 +1676,88 @@ export function evaluateCityStageReadiness(
   const nextStage =
     idx >= 0 && idx + 1 < CITY_LAUNCH_STAGES.length ? CITY_LAUNCH_STAGES[idx + 1] : null;
   const blockers: string[] = [];
+  const waitlistFinite =
+    typeof metrics.verifiedWaitlistAdults === "number" && Number.isFinite(metrics.verifiedWaitlistAdults);
+  const venuesFinite = typeof metrics.signedVenues === "number" && Number.isFinite(metrics.signedVenues);
+  const waitlistCount = toNonNegativeInt(metrics.verifiedWaitlistAdults);
+  const signedVenuesCount = toNonNegativeInt(metrics.signedVenues);
 
   if (nextStage === "waitlist_kindling") {
     if (pack.corridors.length === 0) blockers.push("At least one city corridor is required.");
     if (!pack.legal.freelanceStatute.trim()) blockers.push("Legal compliance rules must be defined.");
   } else if (nextStage === "liquidity_seeding") {
-    if (metrics.verifiedWaitlistAdults < pack.readinessGates.minWaitlistAdultsForSeeding) {
+    if (!waitlistFinite) {
+      blockers.push(`Waitlist count is invalid or unmeasured in ${pack.label}.`);
+    } else if (waitlistCount < pack.readinessGates.minWaitlistAdultsForSeeding) {
       blockers.push(
-        `Waitlist threshold unmet: ${metrics.verifiedWaitlistAdults}/${pack.readinessGates.minWaitlistAdultsForSeeding} verified 18+ adults in ${pack.label}.`,
+        `Waitlist threshold unmet: ${waitlistCount}/${pack.readinessGates.minWaitlistAdultsForSeeding} verified 18+ adults in ${pack.label}.`,
       );
     }
-    if (metrics.signedVenues < pack.readinessGates.minSignedVenuesForSeeding) {
+    if (!venuesFinite) {
+      blockers.push(`Signed venue count is invalid or unmeasured in ${pack.label}.`);
+    } else if (signedVenuesCount < pack.readinessGates.minSignedVenuesForSeeding) {
       blockers.push(
-        `Venue readiness unmet: ${metrics.signedVenues}/${pack.readinessGates.minSignedVenuesForSeeding} signed partner venues in ${pack.label}.`,
+        `Venue readiness unmet: ${signedVenuesCount}/${pack.readinessGates.minSignedVenuesForSeeding} signed partner venues in ${pack.label}.`,
       );
     }
-  } else if (nextStage === "live_matching") {
+  } else if (nextStage === "live_matching" || nextStage === "scaling") {
     if (!pack.platformActive) {
       blockers.push(
         `${pack.label} is not active in core platform matching yet (platformActive=false).`,
       );
     }
-    const active = metrics.activeAdults ?? 0;
-    if (active < pack.readinessGates.minActiveAdultsForLiveMatching) {
-      blockers.push(
-        `Active adult pool unmet: ${active}/${pack.readinessGates.minActiveAdultsForLiveMatching}.`,
-      );
+    if (nextStage === "live_matching" || metrics.activeAdults !== undefined) {
+      const rawActive = metrics.activeAdults ?? 0;
+      if (typeof rawActive !== "number" || !Number.isFinite(rawActive)) {
+        blockers.push(`Active adult pool is invalid or unmeasured in ${pack.label}.`);
+      } else {
+        const active = toNonNegativeInt(rawActive);
+        if (active < pack.readinessGates.minActiveAdultsForLiveMatching) {
+          blockers.push(
+            `Active adult pool unmet: ${active}/${pack.readinessGates.minActiveAdultsForLiveMatching}.`,
+          );
+        }
+      }
     }
-    if (metrics.parityRatio !== undefined && (metrics.parityRatio < 0.45 || metrics.parityRatio > 0.55)) {
-      blockers.push(`Cohort parity outside 45-55% band (${Math.round(metrics.parityRatio * 100)}%).`);
+    if (
+      metrics.parityRatio !== undefined &&
+      (!Number.isFinite(metrics.parityRatio) || metrics.parityRatio < 0.45 || metrics.parityRatio > 0.55)
+    ) {
+      const parityLabel = Number.isFinite(metrics.parityRatio)
+        ? `${Math.round(metrics.parityRatio * 100)}%`
+        : "invalid";
+      blockers.push(`Cohort parity outside 45-55% band (${parityLabel}).`);
     }
     if (metrics.reviewSlaHealthy === false) {
       blockers.push("Core review queue SLA is unhealthy.");
     }
-  } else if (nextStage === "scaling") {
-    const cpa = metrics.trailing30dCpaCents;
-    const targetDollars = `$${(pack.budgetDefaults.targetCpaCents / 100).toFixed(2)}`;
-    if (cpa === null || cpa === undefined) {
-      blockers.push(`30d CPA is unmeasured (target ${targetDollars}).`);
-    } else if (cpa > pack.budgetDefaults.targetCpaCents) {
-      blockers.push(
-        `30d CPA ($${(cpa / 100).toFixed(2)}) exceeds target (${targetDollars}).`,
-      );
+    if (nextStage === "scaling") {
+      const cpa = metrics.trailing30dCpaCents;
+      const targetDollars = `$${(pack.budgetDefaults.targetCpaCents / 100).toFixed(2)}`;
+      if (cpa === null || cpa === undefined || !Number.isFinite(cpa) || cpa < 0) {
+        blockers.push(`30d CPA is unmeasured (target ${targetDollars}).`);
+      } else if (cpa > pack.budgetDefaults.targetCpaCents) {
+        blockers.push(
+          `30d CPA ($${(cpa / 100).toFixed(2)}) exceeds target (${targetDollars}).`,
+        );
+      }
     }
-    if ((metrics.trailing30dStopRateBps ?? 0) >= 300) {
-      blockers.push(`STOP rate (${metrics.trailing30dStopRateBps} bps) must be < 300 bps.`);
+  }
+
+  if (nextStage !== null) {
+    if (metrics.trailing30dStopRateBps !== undefined) {
+      if (!Number.isFinite(metrics.trailing30dStopRateBps) || metrics.trailing30dStopRateBps < 0) {
+        blockers.push("STOP rate is invalid or unmeasured.");
+      } else if (metrics.trailing30dStopRateBps >= 300) {
+        blockers.push(`STOP rate (${metrics.trailing30dStopRateBps} bps) must be < 300 bps.`);
+      }
     }
-    if ((metrics.safetyViolations ?? 0) > 0) {
-      blockers.push(`Zero safety violations required (found ${metrics.safetyViolations}).`);
+    if (metrics.safetyViolations !== undefined) {
+      if (!Number.isFinite(metrics.safetyViolations) || metrics.safetyViolations < 0) {
+        blockers.push("Safety violation count is invalid or unmeasured.");
+      } else if (metrics.safetyViolations > 0) {
+        blockers.push(`Zero safety violations required (found ${metrics.safetyViolations}).`);
+      }
     }
   }
 
@@ -1728,8 +1767,8 @@ export function evaluateCityStageReadiness(
     nextStage,
     platformActive: pack.platformActive,
     canPromote: nextStage !== null && blockers.length === 0,
-    waitlistCount: Math.max(0, Math.floor(metrics.verifiedWaitlistAdults)),
-    signedVenuesCount: Math.max(0, Math.floor(metrics.signedVenues)),
+    waitlistCount,
+    signedVenuesCount,
     blockers,
   };
 }
