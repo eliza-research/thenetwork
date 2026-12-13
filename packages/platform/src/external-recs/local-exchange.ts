@@ -559,7 +559,9 @@ export class LocalExchangeDeepLinkProvider implements ExternalRecProvider {
     if (BLOCKED_EXCHANGE_CATEGORIES.has(requestedCat)) {
       return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "local_exchange_category_blocked" };
     }
-    const spec = SAFE_LOCAL_EXCHANGE_CATEGORIES[requestedCat] ?? SAFE_LOCAL_EXCHANGE_CATEGORIES.items!;
+    const spec = (Object.hasOwn(SAFE_LOCAL_EXCHANGE_CATEGORIES, requestedCat)
+      ? SAFE_LOCAL_EXCHANGE_CATEGORIES[requestedCat]
+      : undefined) ?? SAFE_LOCAL_EXCHANGE_CATEGORIES.items!;
     const candidates = buildDeepLinksForQuery(query, spec, slugs);
     return { ok: true, provider: this.id, candidates, status: 200 };
   }
