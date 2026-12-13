@@ -599,9 +599,9 @@ export class Accounts {
   private get sql(): SQL | undefined {
     return this.opts.sql ?? (this.store as unknown as { sql?: SQL }).sql;
   }
-  phoneHash(e164: string) { return keyedHash(this.opts.hashKey, `phone:${e164}`); }
+  phoneHash(e164: string) { return keyedHash(this.opts.hashKey, `phone:${e164.trim()}`); }
   /** The key of the number's one-time Eliza notice row (platform.eliza_notices). */
-  noticeHash(e164: string) { return keyedHash(this.opts.hashKey, `eliza_notice:${e164}`); }
+  noticeHash(e164: string) { return keyedHash(this.opts.hashKey, `eliza_notice:${e164.trim()}`); }
 
   /** Private connector receipt key. Keep the approved profile text out of OAuth storage. */
   profileSubmissionFingerprint(app: AppId, grantId: string, profile: string): string {
@@ -609,7 +609,8 @@ export class Accounts {
   }
 
   /** The person for a verified phone, if any (never created here). A number on hold has no person until staff decide. */
-  async personFor(e164: string): Promise<Person | undefined> {
+  async personFor(rawE164: string): Promise<Person | undefined> {
+    const e164 = rawE164.trim();
     const ph = await this.store.findPhone(e164);
     if (!ph || ph.hold !== null) return undefined;
     const p = await this.store.getPerson(ph.personId);
@@ -621,7 +622,8 @@ export class Accounts {
    * The live person whose phone has this keyed hash (phoneHash), with that phone, or undefined (no
    * person, deleted, or the number on hold). For holders of only the hash, such as OAuth grants.
    */
-  async byPhoneHash(hash: string): Promise<{ person: Person; e164: string } | undefined> {
+  async byPhoneHash(rawHash: string): Promise<{ person: Person; e164: string } | undefined> {
+    const hash = rawHash.trim();
     const ph = await this.store.findPhoneByHash(hash);
     if (!ph || ph.hold !== null || this.phoneHash(ph.e164) !== hash) return undefined;
     const p = await this.store.getPerson(ph.personId);
@@ -629,11 +631,12 @@ export class Accounts {
   }
 
   async held(e164: string): Promise<boolean> {
-    return (await this.store.findPhone(e164))?.hold != null;
+    return (await this.store.findPhone(e164.trim()))?.hold != null;
   }
 
   /** True when this number, or its person, is banned (a staff decision after a report). A banned number never joins any app. */
-  async banned(e164: string, person?: Person): Promise<boolean> {
+  async banned(rawE164: string, person?: Person): Promise<boolean> {
+    const e164 = rawE164.trim();
     return this.store.isBanned(this.phoneHash(e164), person?.id ?? (await this.store.findPhone(e164))?.personId ?? null);
   }
 
@@ -643,7 +646,8 @@ export class Accounts {
    * A verified login or a message from this number. A known number not seen for 12 months may have a
    * new owner: it goes on hold for staff review. Otherwise its last-seen time moves on.
    */
-  async seen(e164: string): Promise<"new" | "ok" | "held"> {
+  async seen(rawE164: string): Promise<"new" | "ok" | "held"> {
+    const e164 = rawE164.trim();
     const at = this.now();
     const ph = await this.store.findPhone(e164);
     if (!ph) return "new";
@@ -661,7 +665,8 @@ export class Accounts {
    * is deleted (every membership's forget path), and the number starts clean (no suppression and no
    * age floor: those were the old owner's).
    */
-  async clearHold(e164: string, decision: "same_owner" | "new_owner"): Promise<boolean> {
+  async clearHold(rawE164: string, decision: "same_owner" | "new_owner"): Promise<boolean> {
+    const e164 = rawE164.trim();
     const at = this.now();
     const ph = await this.store.findPhone(e164);
     if (!ph || ph.hold === null) return false;
