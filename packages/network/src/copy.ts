@@ -456,7 +456,8 @@ export function isSpanishText(text: string): boolean {
 }
 
 export function underMinAgeDeclineEs(appName: string, minAge = 13): string {
-  return `Gracias por tu interés en ${appName}. Por ahora solo es para mayores de ${minAge} años, así que no podemos registrarte.`;
+  const age = Number.isSafeInteger(minAge) && minAge > 0 ? minAge : 13;
+  return `Gracias por tu interés en ${appName}. Por ahora solo es para mayores de ${age} años, así que no podemos registrarte.`;
 }
 
 const OFFER = "For future plans, reply CALENDAR to allow free/busy from an authorized calendar, or WEEKLY for a short weekly check-in.";
