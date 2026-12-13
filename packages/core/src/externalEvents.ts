@@ -842,7 +842,7 @@ export function buildMeetupCreateEventRequest(
   }
 
   const input: Record<string, unknown> = {
-    groupUrlname,
+    groupUrlname: groupUrlname.trim(),
     title: draft.title,
     description: fullDescription,
     startDateTime: draft.startIso,
@@ -855,7 +855,7 @@ export function buildMeetupCreateEventRequest(
       guestLimit: 0,
     },
   };
-  if (venueId) input.venueId = venueId;
+  if (venueId?.trim()) input.venueId = venueId.trim();
 
   return {
     ok: true,
