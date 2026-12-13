@@ -48,6 +48,13 @@ export const OBJECTIVES: ExtendedObjectiveDef[] = [
   { id: "language_tandem", pattern: /\b(language (exchange|tandem|partner)|practice (spanish|mandarin|french|japanese|english|portuguese|korean|german)|hablar espa[nñ]ol|conversational practice)\b/i, needs: ["spanish_native", "english_native", "mandarin_native", "french_native", "japanese_native"], pool: "language_tandem", interests: ["language_exchange"], connectionType: "language_tandem", domain: "language", crossClassGuild: true, freeAnchor: true, extended: true },
 ];
 export const objectiveById = new Map(OBJECTIVES.map(o => [o.id, o]));
+for (const objective of OBJECTIVES) {
+  Object.freeze(objective.needs);
+  Object.freeze(objective.interests);
+  if (objective.targetRungDelta) Object.freeze(objective.targetRungDelta);
+  Object.freeze(objective);
+}
+Object.freeze(OBJECTIVES);
 
 const DETAIL_TAGS = /\btags:\s*([a-z0-9_,\s]+)/i;
 
