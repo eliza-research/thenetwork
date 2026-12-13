@@ -5,7 +5,7 @@ import {
 } from "../../core/src/generated/expectedMemberInvitation.ts";
 import { memberInviteDraftMs, memberInviteWindowMs } from "../../core/src/generated/memberInvitation.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { APPS, type AppInfo } from "../../platform/src/apps.ts";
+import { APPS, isAppId, type AppInfo } from "../../platform/src/apps.ts";
 import { memberInvitationHash } from "../../platform/src/invite-links.ts";
 import { keyedHash, normalizePhone } from "../../platform/src/phone.ts";
 import { isMemberInvitationLink } from "../src/invitation.ts";
@@ -26,16 +26,83 @@ export type ExpectedInvitationBinding = InviteOwner & InviteKey & { expiresAt: n
 
 type InviteRow = { inviter_member_id: string; expires_at: Date; expected_recipient_hash: string | null };
 type PendingRow = { staged_at: Date; expires_at: Date; queued_at: Date | null } & (StagedRecipient | { nonce: null; ciphertext: null; auth_tag: null });
-type QueuedRow = { attempted_at: Date | null; body_hash: string };
+type QueuedRow = { queued_at: Date; attempted_at: Date | null; body_hash: string };
 type OutboundRow = { status: string; note: string | null };
 
 const ALGORITHM = "aes-256-gcm";
 const TAG_BYTES = 16;
+const MAX_CIPHERTEXT_BYTES = 240;
+const MIN_SECRET_CHARS = 16;
+const MAX_SECRET_CHARS = 4096;
+const MAX_EPOCH_MS = 8_640_000_000_000_000;
 const CHALLENGE = /^mit_[a-p]{32}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
+const MEMBER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u;
 export const EXPECTED_INVITATION_PREFIX = "expected-invite:";
 
+const validSecret = (value: unknown): value is string =>
+  typeof value === "string" && value.length >= MIN_SECRET_CHARS && value.length <= MAX_SECRET_CHARS
+  && value === value.trim() && !CONTROL_CHAR.test(value);
+
+const validEpochMs = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_EPOCH_MS;
+
+const validMemberId = (value: unknown): value is string =>
+  typeof value === "string" && MEMBER_ID.test(value);
+
+const validCanonicalPhone = (value: unknown): value is string =>
+  typeof value === "string" && normalizePhone(value) === value;
+
+const validDigest = (value: unknown): value is string =>
+  typeof value === "string" && DIGEST.test(value);
+
+const validChallenge = (value: unknown): value is string =>
+  typeof value === "string" && CHALLENGE.test(value);
+
+const validQueueBody = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0 && !value.includes("\u0000");
+
+function readOwnFields(input: unknown, keys: readonly string[]): Record<string, unknown> | undefined {
+  try {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return;
+    const proto = Object.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) return;
+    const out: Record<string, unknown> = Object.create(null);
+    for (const key of keys) {
+      if (!Object.hasOwn(input, key)) return;
+      out[key] = (input as Record<string, unknown>)[key];
+    }
+    return out;
+  } catch {
+    return;
+  }
+}
+
+function readExactPlainDataObject(input: unknown, expectedKeys: readonly string[]): Record<string, unknown> | undefined {
+  try {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return;
+    const proto = Object.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) return;
+    const ownKeys = Reflect.ownKeys(input);
+    if (ownKeys.length !== expectedKeys.length) return;
+    const out: Record<string, unknown> = Object.create(null);
+    for (const key of ownKeys) {
+      if (typeof key === "symbol" || key === "__proto__" || !expectedKeys.includes(key)) return;
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) return;
+      out[key] = descriptor.value;
+    }
+    return out;
+  } catch {
+    return;
+  }
+}
+
 export function expectedInvitationRecipientHash(secret: string, e164: string): string {
+  if (!validSecret(secret) || !validCanonicalPhone(e164)) {
+    throw new TypeError("Invalid expected invitation recipient hash input");
+  }
   return keyedHash(secret, `expected_invitation_recipient:${e164}`);
 }
 
@@ -52,15 +119,51 @@ export class ExpectedMemberInvitations {
     private readonly now: () => number,
     private readonly appInfo: (app: AppId) => Pick<AppInfo, "id" | "domain"> = app => APPS[app],
   ) {
-    this.encryptionKey = createSecretKey(Buffer.from(hkdfSync("sha256", secret, "thenetwork", "expected-invitation-v1", 32)));
+    if (!validSecret(secret) || typeof now !== "function" || typeof appInfo !== "function") {
+      throw new TypeError("Invalid ExpectedMemberInvitations configuration");
+    }
+    const material = Buffer.from(hkdfSync("sha256", secret, "thenetwork", "expected-invitation-v1", 32));
+    try {
+      this.encryptionKey = createSecretKey(material);
+    } finally {
+      material.fill(0);
+    }
   }
 
-  private parseRecipient(key: InviteKey, value: unknown): PrivateRecipient | undefined {
-    if (!value || typeof value !== "object" || !("link" in value) || !("to" in value)) return;
-    const { link, to } = value;
-    if (typeof to !== "string" || normalizePhone(to) !== to || typeof link !== "string"
-      || !isMemberInvitationLink(this.appInfo(key.app), link) || memberInvitationHash(this.secret, key.app, link.slice(-43)) !== key.tokenHash) return;
+  private readNow(): number | undefined {
+    try {
+      const value = this.now();
+      return validEpochMs(value) ? value : undefined;
+    } catch {
+      return;
+    }
+  }
+
+  private resolveAppInfo(app: unknown): { id: AppId; domain: string } | undefined {
+    if (!isAppId(app)) return;
+    try {
+      const info = this.appInfo(app);
+      if (!info || typeof info !== "object" || Array.isArray(info)) return;
+      const id = info.id;
+      const domain = info.domain;
+      if (id !== app || typeof domain !== "string" || domain.length === 0 || domain.length > 160
+        || domain !== domain.trim() || CONTROL_CHAR.test(domain) || /[/?#\s]/u.test(domain)) return;
+      return { id, domain };
+    } catch {
+      return;
+    }
+  }
+
+  private validateRecipientFields(key: InviteKey, info: { id: AppId; domain: string }, to: unknown, link: unknown): PrivateRecipient | undefined {
+    if (!validCanonicalPhone(to) || typeof link !== "string"
+      || !isMemberInvitationLink(info, link) || memberInvitationHash(this.secret, key.app, link.slice(-43)) !== key.tokenHash) return;
     return { to, link };
+  }
+
+  private parseSealedRecipient(key: InviteKey, info: { id: AppId; domain: string }, value: unknown): PrivateRecipient | undefined {
+    const plain = readExactPlainDataObject(value, ["to", "link"]);
+    if (!plain) return;
+    return this.validateRecipientFields(key, info, plain.to, plain.link);
   }
 
   private challengeHash(input: InviteOwner, code: string): string {
@@ -84,7 +187,7 @@ export class ExpectedMemberInvitations {
     const nonce = randomBytes(12);
     const cipher = createCipheriv(ALGORITHM, this.encryptionKey, nonce, { authTagLength: TAG_BYTES });
     cipher.setAAD(this.context(key, hash, expiresAt));
-    const clear = Buffer.from(JSON.stringify(recipient));
+    const clear = Buffer.from(JSON.stringify({ to: recipient.to, link: recipient.link }));
     try {
       return { nonce, ciphertext: Buffer.concat([cipher.update(clear), cipher.final()]), auth_tag: cipher.getAuthTag() };
     } finally {
@@ -92,16 +195,25 @@ export class ExpectedMemberInvitations {
     }
   }
 
-  private open(key: InviteKey & InviteOwner, hash: string, row: PendingRow): PrivateRecipient | undefined {
+  private open(key: InviteKey & InviteOwner, info: { id: AppId; domain: string }, hash: string, row: PendingRow): PrivateRecipient | undefined {
     if (!row.nonce || !row.auth_tag || !row.ciphertext) return;
+    if (row.nonce.byteLength !== 12 || row.auth_tag.byteLength !== TAG_BYTES
+      || row.ciphertext.byteLength < 1 || row.ciphertext.byteLength > MAX_CIPHERTEXT_BYTES) return;
+    const expiresAt = row.expires_at instanceof Date ? row.expires_at.getTime() : Number.NaN;
+    if (!validEpochMs(expiresAt)) return;
     try {
       const decipher = createDecipheriv(ALGORITHM, this.encryptionKey, row.nonce, { authTagLength: TAG_BYTES });
-      decipher.setAAD(this.context(key, hash, row.expires_at.getTime()));
+      decipher.setAAD(this.context(key, hash, expiresAt));
       decipher.setAuthTag(row.auth_tag);
       const clear = decipher.update(row.ciphertext);
       try {
-        decipher.final();
-        return this.parseRecipient(key, JSON.parse(clear.toString("utf8")));
+        const tail = decipher.final();
+        const combined = tail.byteLength === 0 ? clear : Buffer.concat([clear, tail]);
+        try {
+          return this.parseSealedRecipient(key, info, JSON.parse(combined.toString("utf8")));
+        } finally {
+          if (combined !== clear) combined.fill(0);
+        }
       } finally {
         clear.fill(0);
       }
@@ -111,18 +223,31 @@ export class ExpectedMemberInvitations {
   }
 
   async stage(tx: SQL, input: InviteKey & InviteOwner & PrivateRecipient): Promise<{ code: string; expiresAt: number } | undefined> {
-    const recipient = this.parseRecipient(input, input);
+    const snap = readOwnFields(input, ["app", "inviterMemberId", "tokenHash", "to", "link"]);
+    if (!snap) return;
+    const info = this.resolveAppInfo(snap.app);
+    const inviterMemberId = snap.inviterMemberId;
+    const tokenHash = snap.tokenHash;
+    if (!info || !validMemberId(inviterMemberId) || !validDigest(tokenHash)) return;
+    const key = { app: info.id, inviterMemberId, tokenHash };
+    const recipient = this.validateRecipientFields(key, info, snap.to, snap.link);
     if (!recipient) return;
-    const now = this.now();
+    const now = this.readNow();
+    if (now === undefined) return;
     const at = new Date(now);
-    const [invite] = await this.lockInvitation(tx, input, at);
-    if (!invite || invite.inviter_member_id !== input.inviterMemberId || invite.expected_recipient_hash !== null) return;
-    const expiresAt = Math.min(now + memberInviteDraftMs, invite.expires_at.getTime());
+    const [invite] = await this.lockInvitation(tx, key, at);
+    if (!invite || invite.inviter_member_id !== key.inviterMemberId || invite.expected_recipient_hash !== null) return;
+    const inviteExpiresAt = invite.expires_at instanceof Date ? invite.expires_at.getTime() : Number.NaN;
+    if (!validEpochMs(inviteExpiresAt) || inviteExpiresAt <= now) return;
+    const draftCeiling = Math.min(MAX_EPOCH_MS, now + memberInviteDraftMs);
+    const expiresAt = Math.min(draftCeiling, inviteExpiresAt);
+    if (!validEpochMs(expiresAt) || expiresAt <= now) return;
     const code = newChallenge();
-    const hash = this.challengeHash(input, code);
-    const { nonce, ciphertext, auth_tag } = this.seal(input, hash, expiresAt, recipient);
+    const hash = this.challengeHash(key, code);
+    const { nonce, ciphertext, auth_tag } = this.seal(key, hash, expiresAt, recipient);
+    if (ciphertext.byteLength < 1 || ciphertext.byteLength > MAX_CIPHERTEXT_BYTES) return;
     const changed = await tx`insert into platform.expected_member_invitations (app_id,token_hash,challenge_hash,staged_at,expires_at,nonce,ciphertext,auth_tag)
-      values (${input.app},${input.tokenHash},${hash},${at},${new Date(expiresAt)},${nonce},${ciphertext},${auth_tag})
+      values (${key.app},${key.tokenHash},${hash},${at},${new Date(expiresAt)},${nonce},${ciphertext},${auth_tag})
       on conflict (app_id,token_hash) do update set challenge_hash=excluded.challenge_hash,staged_at=excluded.staged_at,
         expires_at=excluded.expires_at,nonce=excluded.nonce,ciphertext=excluded.ciphertext,auth_tag=excluded.auth_tag
         where expected_member_invitations.queued_at is null returning token_hash`;
@@ -130,12 +255,17 @@ export class ExpectedMemberInvitations {
   }
 
   async challengeCanReplay(tx: SQL, input: InviteOwner & PrivateRecipient & { code: string; transportAvailable: boolean }): Promise<boolean> {
-    if (!input.transportAvailable || !CHALLENGE.test(input.code) || !isMemberInvitationLink(this.appInfo(input.app), input.link)) return false;
-    const tokenHash = memberInvitationHash(this.secret, input.app, input.link.slice(-43));
-    if (!tokenHash) return false;
-    const key = { app: input.app, inviterMemberId: input.inviterMemberId, tokenHash };
-    const hash = this.challengeHash(key, input.code);
-    const now = this.now();
+    const snap = readOwnFields(input, ["app", "inviterMemberId", "to", "link", "code", "transportAvailable"]);
+    if (!snap || snap.transportAvailable !== true || !validChallenge(snap.code) || !validMemberId(snap.inviterMemberId)
+      || !validCanonicalPhone(snap.to) || typeof snap.link !== "string") return false;
+    const info = this.resolveAppInfo(snap.app);
+    if (!info || !isMemberInvitationLink(info, snap.link)) return false;
+    const tokenHash = memberInvitationHash(this.secret, info.id, snap.link.slice(-43));
+    if (!tokenHash || !validDigest(tokenHash)) return false;
+    const now = this.readNow();
+    if (now === undefined) return false;
+    const key = { app: info.id, inviterMemberId: snap.inviterMemberId, tokenHash };
+    const hash = this.challengeHash(key, snap.code);
     const at = new Date(now);
     const [pending] = await tx<PendingRow[]>`select pending.staged_at,pending.expires_at,pending.queued_at,
       pending.nonce,pending.ciphertext,pending.auth_tag
@@ -145,9 +275,12 @@ export class ExpectedMemberInvitations {
         and invite.inviter_member_id=${key.inviterMemberId} and invite.expected_recipient_hash is null and invite.redeemed_at is null
         and invite.issued_at<=${at} and invite.expires_at>${at}`;
     if (!pending) return false;
-    const recipient = this.open(key, hash, pending);
-    return expectedInviteChallengeCanReplay(input.transportAvailable, pending.queued_at === null,
-      recipient?.to === input.to && recipient.link === input.link, pending.staged_at.getTime(), now, pending.expires_at.getTime());
+    const stagedAt = pending.staged_at instanceof Date ? pending.staged_at.getTime() : Number.NaN;
+    const expiresAt = pending.expires_at instanceof Date ? pending.expires_at.getTime() : Number.NaN;
+    if (!validEpochMs(stagedAt) || !validEpochMs(expiresAt) || now < stagedAt) return false;
+    const recipient = this.open(key, info, hash, pending);
+    return expectedInviteChallengeCanReplay(true, pending.queued_at === null,
+      recipient?.to === snap.to && recipient.link === snap.link, stagedAt, now, expiresAt);
   }
 
   async confirm(
@@ -155,31 +288,41 @@ export class ExpectedMemberInvitations {
     authorize: (tx: SQL, context: ExpectedInvitationDelivery) => Promise<boolean>,
     enqueue: (tx: SQL, context: ExpectedInvitationDelivery) => Promise<string>,
   ): Promise<"queued" | "replayed" | undefined> {
-    if (!input.transportAvailable || !CHALLENGE.test(input.code)) return;
-    const startedAt = this.now();
-    const hash = this.challengeHash(input, input.code);
+    if (typeof authorize !== "function" || typeof enqueue !== "function") return;
+    const snap = readOwnFields(input, ["app", "inviterMemberId", "code", "transportAvailable"]);
+    if (!snap || snap.transportAvailable !== true || !validChallenge(snap.code) || !validMemberId(snap.inviterMemberId)) return;
+    const info = this.resolveAppInfo(snap.app);
+    if (!info) return;
+    const startedAt = this.readNow();
+    if (startedAt === undefined) return;
+    const owner = { app: info.id, inviterMemberId: snap.inviterMemberId };
+    const hash = this.challengeHash(owner, snap.code);
     const [found] = await tx<{ token_hash: string }[]>`select token_hash from platform.expected_member_invitations
-      where app_id=${input.app} and challenge_hash=${hash}`;
-    if (!found) return;
-    const key = { ...input, tokenHash: found.token_hash };
+      where app_id=${owner.app} and challenge_hash=${hash}`;
+    if (!found || !validDigest(found.token_hash)) return;
+    const key = { ...owner, tokenHash: found.token_hash };
     const [invite] = await this.lockInvitation(tx, key, new Date(startedAt));
-    if (!invite || invite.inviter_member_id !== input.inviterMemberId) return;
+    if (!invite || invite.inviter_member_id !== owner.inviterMemberId) return;
+    const inviteExpiresAt = invite.expires_at instanceof Date ? invite.expires_at.getTime() : Number.NaN;
+    if (!validEpochMs(inviteExpiresAt) || !expectedInviteLive(startedAt, inviteExpiresAt)) return;
     const [pending] = await tx<PendingRow[]>`select staged_at,expires_at,queued_at,nonce,ciphertext,auth_tag
       from platform.expected_member_invitations where app_id=${key.app} and token_hash=${key.tokenHash} and challenge_hash=${hash} for update`;
     if (!pending) return;
     if (pending.queued_at !== null) return "replayed";
-    const challengeIssuedAt = pending.staged_at.getTime();
-    const challengeExpiresAt = pending.expires_at.getTime();
+    const challengeIssuedAt = pending.staged_at instanceof Date ? pending.staged_at.getTime() : Number.NaN;
+    const challengeExpiresAt = pending.expires_at instanceof Date ? pending.expires_at.getTime() : Number.NaN;
+    if (!validEpochMs(challengeIssuedAt) || !validEpochMs(challengeExpiresAt) || startedAt < challengeIssuedAt) return;
     if (invite.expected_recipient_hash !== null || !expectedInviteChallengeLive(challengeIssuedAt, startedAt, challengeExpiresAt)) return;
-    const recipient = this.open(key, hash, pending);
+    const recipient = this.open(key, info, hash, pending);
     if (!recipient) return;
     const delivery: ExpectedInvitationDelivery = {
       app: key.app, inviterMemberId: key.inviterMemberId, tokenHash: key.tokenHash, ...recipient,
-      id: `${EXPECTED_INVITATION_PREFIX}${hash}`, expiresAt: invite.expires_at.getTime(),
+      id: `${EXPECTED_INVITATION_PREFIX}${hash}`, expiresAt: inviteExpiresAt,
     };
     // The authority callback rechecks the distinct recipient, current issuer and ordinary app restrictions.
-    if (!await authorize(tx, delivery)) return;
-    const now = this.now();
+    if (!await authorize(tx, { ...delivery })) return;
+    const now = this.readNow();
+    if (now === undefined || now < startedAt || now < challengeIssuedAt) return;
     const challengeCurrent = expectedInviteChallengeLive(challengeIssuedAt, now, challengeExpiresAt);
     if (!challengeCurrent || !expectedInviteLive(now, delivery.expiresAt)) return;
     const at = new Date(now);
@@ -193,9 +336,10 @@ export class ExpectedMemberInvitations {
     if (!expectedInviteMayStage({
       direct: true, confirmedExpected: true, exactTarget: true, distinctRecipient: true, issuerCurrent: true,
       reviewClear: true, recipientAllowed: true, firstContact: reserved.length === 1,
-      transportAvailable: input.transportAvailable, challengeCurrent, now, expiresAt: delivery.expiresAt,
+      transportAvailable: true, challengeCurrent, now, expiresAt: delivery.expiresAt,
     })) return;
-    const body = await enqueue(tx, delivery);
+    const body = await enqueue(tx, { ...delivery });
+    if (!validQueueBody(body)) throw new Error("Expected invitation queue write did not match");
     const [queued] = await tx`select id from platform.outbound where app_id=${key.app} and id=${delivery.id}
       and to_address=${recipient.to} and body=${body} and kind='transactional' and member_id is null and status='pending'`;
     if (!queued) throw new Error("Expected invitation queue write did not match");
@@ -206,23 +350,37 @@ export class ExpectedMemberInvitations {
     return "queued";
   }
 
-  /** Admission and the subsequent durable claim both use the same app, number and immutable queue body. */
-  private async delivery(tx: SQL, input: DeliveryKey, claimed: boolean): Promise<ExpectedInvitationBinding | undefined> {
-    if (!input.id.startsWith(EXPECTED_INVITATION_PREFIX) || normalizePhone(input.to) !== input.to) return;
-    const hash = input.id.slice(EXPECTED_INVITATION_PREFIX.length);
+  private snapshotDeliveryKey(input: unknown): (DeliveryKey & { hash: string }) | undefined {
+    const snap = readOwnFields(input, ["app", "id", "to", "body"]);
+    if (!snap) return;
+    const info = this.resolveAppInfo(snap.app);
+    const id = snap.id;
+    const to = snap.to;
+    const body = snap.body;
+    if (!info || typeof id !== "string" || !id.startsWith(EXPECTED_INVITATION_PREFIX)
+      || !validCanonicalPhone(to) || !validQueueBody(body)) return;
+    const hash = id.slice(EXPECTED_INVITATION_PREFIX.length);
     if (!DIGEST.test(hash)) return;
-    const now = this.now();
+    return { app: info.id, id, to, body, hash };
+  }
+
+  /** Admission and the subsequent durable claim both use the same app, number and immutable queue body. */
+  private async delivery(tx: SQL, input: DeliveryKey & { hash: string }, claimed: boolean, now: number): Promise<ExpectedInvitationBinding | undefined> {
     const at = new Date(now);
     const recipientHash = expectedInvitationRecipientHash(this.secret, input.to);
     const [found] = await tx<{ token_hash: string }[]>`select token_hash from platform.expected_member_invitations
-      where app_id=${input.app} and challenge_hash=${hash}`;
-    if (!found) return;
+      where app_id=${input.app} and challenge_hash=${input.hash}`;
+    if (!found || !validDigest(found.token_hash)) return;
     const key = { app: input.app, tokenHash: found.token_hash };
     const [invite] = await this.lockInvitation(tx, key, at);
     if (!invite || invite.expected_recipient_hash !== recipientHash) return;
-    const [delivery] = await tx<QueuedRow[]>`select attempted_at,body_hash from platform.expected_member_invitations
-      where app_id=${key.app} and token_hash=${key.tokenHash} and challenge_hash=${hash} and queued_at is not null for update`;
+    const expiresAt = invite.expires_at instanceof Date ? invite.expires_at.getTime() : Number.NaN;
+    if (!validEpochMs(expiresAt)) return;
+    const [delivery] = await tx<QueuedRow[]>`select queued_at,attempted_at,body_hash from platform.expected_member_invitations
+      where app_id=${key.app} and token_hash=${key.tokenHash} and challenge_hash=${input.hash} and queued_at is not null for update`;
     if (!delivery || delivery.body_hash !== this.bodyHash(input.body)) return;
+    const queuedAt = delivery.queued_at instanceof Date ? delivery.queued_at.getTime() : Number.NaN;
+    if (!validEpochMs(queuedAt) || now < queuedAt) return;
     const [outbound] = await tx<OutboundRow[]>`select status,note from platform.outbound
       where app_id=${key.app} and id=${input.id} and to_address=${input.to} and body=${input.body} and kind='transactional' and member_id is null`;
     if (!outbound || (claimed ? outbound.status !== "sending" : !["pending", "retry_scheduled", "deferred_quiet_hours"].includes(outbound.status))) return;
@@ -230,21 +388,26 @@ export class ExpectedMemberInvitations {
       && outbound.status === (claimed ? "sending" : "retry_scheduled"));
     const [allowed] = await tx`select recipient_hash from platform.expected_invitation_contacts
       where recipient_hash=${recipientHash} and declined_at is null for update`;
-    const expiresAt = invite.expires_at.getTime();
     if (!expectedInviteMayDispatch({ queued, issuerCurrent: true, recipientAllowed: !!allowed, exactPayload: true, now, expiresAt })) return;
     return { ...key, inviterMemberId: invite.inviter_member_id, expiresAt };
   }
 
-  currentDelivery(tx: SQL, input: DeliveryKey): Promise<ExpectedInvitationBinding | undefined> {
-    return this.delivery(tx, input, false);
+  async currentDelivery(tx: SQL, input: DeliveryKey): Promise<ExpectedInvitationBinding | undefined> {
+    const snap = this.snapshotDeliveryKey(input);
+    const now = snap ? this.readNow() : undefined;
+    if (!snap || now === undefined) return;
+    return this.delivery(tx, snap, false, now);
   }
 
   /** Run after the outbound row changes to `sending`, within that same transaction and before provider I/O. */
   async markDeliveryAttempt(tx: SQL, input: DeliveryKey): Promise<boolean> {
-    const binding = await this.delivery(tx, input, true);
+    const snap = this.snapshotDeliveryKey(input);
+    const now = snap ? this.readNow() : undefined;
+    if (!snap || now === undefined) return false;
+    const binding = await this.delivery(tx, snap, true, now);
     if (!binding) return false;
-    const at = new Date(this.now());
-    const recipientHash = expectedInvitationRecipientHash(this.secret, input.to);
+    const at = new Date(now);
+    const recipientHash = expectedInvitationRecipientHash(this.secret, snap.to);
     const first = await tx`update platform.expected_member_invitations set attempted_at=${at}
       where app_id=${binding.app} and token_hash=${binding.tokenHash} and attempted_at is null returning token_hash`;
     if (first.length === 1) {
@@ -255,34 +418,46 @@ export class ExpectedMemberInvitations {
 
   /** Bind a verified phone and the prior attempt to the ordinary, atomic invitation redemption. */
   async verifyRecipient(tx: SQL, input: InviteKey & { to: string }): Promise<boolean> {
-    if (normalizePhone(input.to) !== input.to) return false;
-    const now = this.now();
-    const recipientHash = expectedInvitationRecipientHash(this.secret, input.to);
-    const [invite] = await this.lockInvitation(tx, input, new Date(now));
+    const snap = readOwnFields(input, ["app", "tokenHash", "to"]);
+    if (!snap) return false;
+    const info = this.resolveAppInfo(snap.app);
+    if (!info || !validDigest(snap.tokenHash) || !validCanonicalPhone(snap.to)) return false;
+    const now = this.readNow();
+    if (now === undefined) return false;
+    const key = { app: info.id, tokenHash: snap.tokenHash };
+    const recipientHash = expectedInvitationRecipientHash(this.secret, snap.to);
+    const [invite] = await this.lockInvitation(tx, key, new Date(now));
     if (!invite || invite.expected_recipient_hash !== recipientHash) return false;
+    const expiresAt = invite.expires_at instanceof Date ? invite.expires_at.getTime() : Number.NaN;
+    if (!validEpochMs(expiresAt)) return false;
     const [started] = await tx`select token_hash from platform.expected_member_invitations
-      where app_id=${input.app} and token_hash=${input.tokenHash} and attempted_at is not null`;
+      where app_id=${key.app} and token_hash=${key.tokenHash} and attempted_at is not null`;
     const [allowed] = await tx`select recipient_hash from platform.expected_invitation_contacts
       where recipient_hash=${recipientHash} and declined_at is null for update`;
     return expectedInviteMayAccept({
       exactApp: true, verifiedRecipient: true, unredeemed: !!started, issuerCurrent: true, recipientAllowed: !!allowed,
-      now, expiresAt: invite.expires_at.getTime(),
+      now, expiresAt,
     });
   }
 
   /** A signed recipient decline makes every outstanding binding to that recipient unusable across apps. */
   async decline(tx: SQL, to: string): Promise<boolean> {
-    if (normalizePhone(to) !== to) return false;
+    if (!validCanonicalPhone(to)) return false;
+    const now = this.readNow();
+    if (now === undefined) return false;
     const recipientHash = expectedInvitationRecipientHash(this.secret, to);
-    const rows = await tx`update platform.expected_invitation_contacts set declined_at=coalesce(declined_at,${new Date(this.now())})
+    const at = new Date(now);
+    const rows = await tx`update platform.expected_invitation_contacts set declined_at=coalesce(declined_at,greatest(attempted_at,${at}))
       where recipient_hash=${recipientHash} and attempted_at is not null returning recipient_hash`;
     return expectedInviteMayDecline(true, rows.length === 1);
   }
 
   async purgeExpired(tx: SQL, app: AppId): Promise<void> {
-    const now = this.now();
+    const info = this.resolveAppInfo(app);
+    const now = info ? this.readNow() : undefined;
+    if (!info || now === undefined) return;
     const windowStart = new Date(now - memberInviteWindowMs);
-    await tx`delete from platform.expected_member_invitations where app_id=${app} and queued_at is null and expires_at<=${new Date(now)}`;
+    await tx`delete from platform.expected_member_invitations where app_id=${info.id} and queued_at is null and expires_at<=${new Date(now)}`;
     await tx`delete from platform.expected_invitation_contacts where declined_at is null and reserved_at<=${windowStart}
       and (attempted_at is null or attempted_at<=${windowStart})`;
   }
