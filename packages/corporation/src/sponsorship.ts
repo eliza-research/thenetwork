@@ -470,7 +470,14 @@ export class SponsorshipEngine {
       }
     }
 
-    const leakReasons = this.leakGuard.check(input.pitchText);
+    const sponsorName = input.sponsorName?.trim() ?? "";
+    const eventName = input.eventName?.trim() ?? "";
+    const pitchText = input.pitchText?.trim() ?? "";
+    if (!sponsorName || !eventName || !pitchText) {
+      return { ok: false, code: "INVALID_SPONSORSHIP_INPUT", reason: "Sponsorship proposal requires a non-empty sponsor name, event name, and pitch." };
+    }
+
+    const leakReasons = this.leakGuard.check(pitchText);
     if (leakReasons.length > 0) {
       return {
         ok: false,
@@ -545,8 +552,8 @@ export class SponsorshipEngine {
     const deal: ManagedSponsorshipDeal = {
       dealId,
       cohortId: cohort.cohortId,
-      sponsorName: input.sponsorName,
-      eventName: input.eventName,
+      sponsorName,
+      eventName,
       state: nextState,
       negotiatedAmountCents: nextState.escrowCents,
       escrowFunded: false,
@@ -560,7 +567,7 @@ export class SponsorshipEngine {
           from: "agent",
           kind: "proposal",
           amountCents: nextState.escrowCents,
-          text: input.pitchText,
+          text: pitchText,
           atMs: nowMs,
         },
       ],
