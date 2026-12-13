@@ -42,9 +42,13 @@ export class SessionService {
   }
 
   private next(app: AppId, e164: string, personId: string | null, rotatedFrom: string | null, startedAt?: number, expiresBefore?: number, delegatedCloud?: true): { token: string; session: Session } {
-    const token = `${delegatedCloud ? "cloud." : ""}${newToken()}`, at = this.now(), started = startedAt ?? at;
-    const expiresAt = sessionDeadline(at, started, this.opts.ttlMs ?? SESSION_TTL_MS, this.opts.maxMs ?? SESSION_MAX_MS,
-      expiresBefore !== undefined, expiresBefore ?? 0);
+    const token = `${delegatedCloud ? "cloud." : ""}${newToken()}`;
+    const rawAt = this.now(), at = Number.isFinite(rawAt) ? rawAt : Date.now();
+    const started = startedAt !== undefined && Number.isFinite(startedAt) ? startedAt : at;
+    const ttlMs = this.opts.ttlMs !== undefined && Number.isFinite(this.opts.ttlMs) && this.opts.ttlMs > 0 ? this.opts.ttlMs : SESSION_TTL_MS;
+    const maxMs = this.opts.maxMs !== undefined && Number.isFinite(this.opts.maxMs) && this.opts.maxMs > 0 ? this.opts.maxMs : SESSION_MAX_MS;
+    const cap = expiresBefore !== undefined && Number.isFinite(expiresBefore) ? expiresBefore : undefined;
+    const expiresAt = sessionDeadline(at, started, ttlMs, maxMs, cap !== undefined, cap ?? 0);
     return { token, session: { tokenHash: this.hash(token), app, e164, personId, createdAt: at, startedAt: started, expiresAt, rotatedFrom, revokedAt: null } };
   }
 
