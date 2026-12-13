@@ -366,6 +366,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  if (/^(?:sorry[,!\s]+)?(?:(?:are|were|have|has|did|do|is|was|can|could|will|would)\s+(?:you|u|y'all|everyone|we|they|it|the\s+(?:place|spot|venue))|you|u)\b[^.!]*\?\s*$/.test(t)) return undefined;
 
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
