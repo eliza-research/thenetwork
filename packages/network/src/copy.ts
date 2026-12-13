@@ -505,6 +505,7 @@ function whenFormatter(tz: string): Intl.DateTimeFormat {
 
 /** "Thursday 7pm"-style phrasing in a city's timezone (or explicit IANA timezone; defaults to America/New_York). */
 export function whenPhrase(t: number, cityOrTz?: CityId): string {
+  if (!Number.isFinite(t) || Math.abs(t) > 8.64e15) return "soon";
   const timeZone = cityOrTz
     ? (cityTimezone(cityOrTz) ?? (cityOrTz === "UTC" || cityOrTz.includes("/") ? cityOrTz : "America/New_York"))
     : "America/New_York";
