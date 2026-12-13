@@ -87,6 +87,94 @@ describe("spec/marketingPolicy.md — POST /api/sim/command fail-closed chaos va
     });
     expect(unknownFaultKindRes.status).toBe(400);
 
+    for (const invalidChaosPayload of [
+      {
+        type: "trigger_chaos",
+        rule: { id: "bad-svc", service: 42, fault: { kind: "tcp_drop" } },
+      },
+      {
+        type: "trigger_chaos",
+        rule: { id: "blank-svc", service: "   ", fault: { kind: "tcp_drop" } },
+      },
+      {
+        type: "trigger_chaos",
+        rule: { id: "bad-path-type", service: "x", pathPattern: 99, fault: { kind: "tcp_drop" } },
+      },
+      {
+        type: "trigger_chaos",
+        rule: { id: "blank-path", service: "x", pathPattern: "   ", fault: { kind: "tcp_drop" } },
+      },
+      {
+        type: "trigger_chaos",
+        rule: { id: "bad-starts", service: "x", startsAtSimMs: "100", fault: { kind: "tcp_drop" } },
+      },
+      {
+        type: "trigger_chaos",
+        rule: { id: "bad-expires", service: "x", expiresAtSimMs: -1, fault: { kind: "tcp_drop" } },
+      },
+      {
+        type: "trigger_chaos",
+        rule: {
+          id: "inverted-window",
+          service: "x",
+          startsAtSimMs: 5_000,
+          expiresAtSimMs: 1_000,
+          fault: { kind: "tcp_drop" },
+        },
+      },
+      {
+        type: "trigger_chaos",
+        rule: {
+          id: "blank-shadowban-acct",
+          service: "x",
+          fault: { kind: "shadowban_wave", reachMultiplier: 0.4, accounts: ["   "] },
+        },
+      },
+      {
+        type: "trigger_chaos",
+        id: "blank-services-array",
+        services: ["  "],
+        faultKind: "tcp_drop",
+      },
+      {
+        type: "trigger_chaos",
+        id: "mixed-bad-services",
+        services: ["x", 42],
+        faultKind: "tcp_drop",
+      },
+      {
+        type: "trigger_chaos",
+        id: "non-array-services",
+        services: "x",
+        faultKind: "tcp_drop",
+      },
+      {
+        type: "trigger_chaos",
+        id: "non-string-shorthand-service",
+        service: 42,
+        faultKind: "tcp_drop",
+      },
+      {
+        type: "trigger_chaos",
+        id: "blank-shorthand-service",
+        service: "   ",
+        faultKind: "tcp_drop",
+      },
+    ]) {
+      const badRes = await fetch(`${srv.url}/api/sim/command`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(invalidChaosPayload),
+      });
+      expect(badRes.status).toBe(400);
+      const badJson = (await badRes.json()) as {
+        ok: boolean;
+        state: { snapshot: { activeChaos: Array<{ id: string; service: string }> } };
+      };
+      expect(badJson.ok).toBe(false);
+      expect(badJson.state.snapshot.activeChaos).toEqual([]);
+    }
+
     const stepRes = await fetch(`${srv.url}/api/sim/command`, {
       method: "POST",
       headers,
@@ -157,6 +245,19 @@ describe("spec/marketingPolicy.md — POST /api/sim/command fail-closed chaos va
     });
     expect(injectKeep.status).toBe(200);
 
+    const injectSamePrefixIndependent = await fetch(`${srv.url}/api/sim/command`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        type: "trigger_chaos",
+        id: "rate_limit_spike-extra",
+        service: "resend",
+        probability: 1,
+        faultKind: "http_error",
+      }),
+    });
+    expect(injectSamePrefixIndependent.status).toBe(200);
+
     const blankClear = await fetch(`${srv.url}/api/sim/command`, {
       method: "POST",
       headers,
@@ -174,6 +275,7 @@ describe("spec/marketingPolicy.md — POST /api/sim/command fail-closed chaos va
         "rate_limit_spike-instagram",
         "rate_limit_spike-tiktok",
         "keep_blooio_rule",
+        "rate_limit_spike-extra",
       ]),
     );
 
@@ -188,7 +290,10 @@ describe("spec/marketingPolicy.md — POST /api/sim/command fail-closed chaos va
       state: { snapshot: { activeChaos: Array<{ id: string }> } };
     };
     expect(clearedJson.ok).toBe(true);
-    expect(clearedJson.state.snapshot.activeChaos.map((c) => c.id)).toEqual(["keep_blooio_rule"]);
+    expect(clearedJson.state.snapshot.activeChaos.map((c) => c.id).sort()).toEqual([
+      "keep_blooio_rule",
+      "rate_limit_spike-extra",
+    ]);
   });
 
   test("POST /api/sim/command set_speed to a non-paused preset starts the background playTimer so simTimeMs advances when snapshot reports playing=true", async () => {
@@ -311,6 +416,13 @@ describe("spec/marketingPolicy.md — POST /api/sim/command fail-closed chaos va
       body: JSON.stringify({ type: "tweak_bandit_arm", armId: "paid_meta", paused: "true" }),
     });
     expect(strPausedRes.status).toBe(400);
+
+    const fracCapRes = await fetch(`${srv.url}/api/sim/command`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ type: "tweak_bandit_arm", armId: "paid_meta", dailyCapCents: 12.5 }),
+    });
+    expect(fracCapRes.status).toBe(400);
 
     const validBudgetRes = await fetch(`${srv.url}/api/sim/command`, {
       method: "POST",

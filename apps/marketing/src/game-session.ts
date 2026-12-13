@@ -200,13 +200,24 @@ function parseDirectChaosFault(rawFault: unknown): UnifiedChaosRule["fault"] | n
     return isPosNum(f.multiplier) && isNonNegNum(f.retryAfterSec) ? { kind: "rate_limit_spike", multiplier: f.multiplier, retryAfterSec: f.retryAfterSec } : null;
   }
   if (f.kind === "shadowban_wave") {
-    if (!isProb(f.reachMultiplier) || (f.accounts !== undefined && (!Array.isArray(f.accounts) || !f.accounts.every((a): a is string => typeof a === "string")))) return null;
-    return { kind: "shadowban_wave", reachMultiplier: f.reachMultiplier, ...(f.accounts ? { accounts: f.accounts } : {}) };
+    if (
+      !isProb(f.reachMultiplier) ||
+      (f.accounts !== undefined &&
+        (!Array.isArray(f.accounts) ||
+          !f.accounts.every((a): a is string => typeof a === "string" && a.trim().length > 0)))
+    ) {
+      return null;
+    }
+    return {
+      kind: "shadowban_wave",
+      reachMultiplier: f.reachMultiplier,
+      ...(f.accounts ? { accounts: f.accounts.map((a) => a.trim()) } : {}),
+    };
   }
   if (f.kind === "captcha_wave") return isProb(f.probability) ? { kind: "captcha_wave", probability: f.probability } : null;
   if (f.kind === "account_lock") {
     return Array.isArray(f.accounts) && f.accounts.length > 0 && f.accounts.every((a): a is string => typeof a === "string" && a.trim().length > 0)
-      ? { kind: "account_lock", accounts: f.accounts }
+      ? { kind: "account_lock", accounts: f.accounts.map((a) => a.trim()) }
       : null;
   }
   if (f.kind === "blooio_safety") {
@@ -677,6 +688,16 @@ export class MarketingGameSession {
       if (!parsed.ok) {
         return { ok: false, reason: parsed.reason, state: this.buildStateSnapshot() };
       }
+      if (parsed.fannedBaseId !== undefined) {
+        const existingGroup = this.fannedChaosIds.get(parsed.fannedBaseId) ?? new Set<string>();
+        for (const r of parsed.rules) existingGroup.add(r.id);
+        this.fannedChaosIds.set(parsed.fannedBaseId, existingGroup);
+      } else {
+        for (const [groupBaseId, group] of this.fannedChaosIds) {
+          for (const r of parsed.rules) group.delete(r.id);
+          if (group.size === 0) this.fannedChaosIds.delete(groupBaseId);
+        }
+      }
       ok = true;
       for (const rule of parsed.rules) {
         const res = await coord.dispatchCommand({ type: "trigger_chaos", rule });
@@ -702,11 +723,9 @@ export class MarketingGameSession {
           for (const childId of tracked) targets.add(childId);
           this.fannedChaosIds.delete(id);
         }
-        for (const active of coord.getSnapshot().activeChaos) {
-          if (active.id.startsWith(`${id}-`)) targets.add(active.id);
-        }
-        for (const group of this.fannedChaosIds.values()) {
+        for (const [groupBaseId, group] of this.fannedChaosIds) {
           for (const targetId of targets) group.delete(targetId);
+          if (group.size === 0) this.fannedChaosIds.delete(groupBaseId);
         }
         ok = true;
         for (const targetId of targets) {
@@ -745,7 +764,7 @@ export class MarketingGameSession {
       if (raw.weightOverride !== undefined && !isNonNegNum(raw.weightOverride)) {
         return { ok: false, reason: `invalid_weight_override:${describeVal(raw.weightOverride)}`, state: this.buildStateSnapshot() };
       }
-      if (raw.dailyCapCents !== undefined && !isNonNegNum(raw.dailyCapCents)) {
+      if (raw.dailyCapCents !== undefined && (typeof raw.dailyCapCents !== "number" || !Number.isInteger(raw.dailyCapCents) || raw.dailyCapCents < 0)) {
         return { ok: false, reason: `invalid_daily_cap_cents:${describeVal(raw.dailyCapCents)}`, state: this.buildStateSnapshot() };
       }
       const cmd: UnifiedGameCommand = {
@@ -753,7 +772,7 @@ export class MarketingGameSession {
         armId: raw.armId as BanditArmId,
         paused: raw.paused,
         weightOverride: raw.weightOverride,
-        dailyCapCents: raw.dailyCapCents !== undefined ? Math.round(raw.dailyCapCents) : undefined,
+        dailyCapCents: raw.dailyCapCents,
       };
       const res = await coord.dispatchCommand(cmd);
       ok = res.ok;
@@ -811,36 +830,58 @@ export class MarketingGameSession {
     return { ok, ...(reason ? { reason } : {}), state };
   }
 
-  private parseChaosRules(raw: Record<string, unknown>): { ok: true; rules: UnifiedChaosRule[] } | { ok: false; reason: string } {
+  private parseChaosRules(raw: Record<string, unknown>): { ok: true; rules: UnifiedChaosRule[]; fannedBaseId?: string } | { ok: false; reason: string } {
     if (raw.rule !== undefined) {
       if (!raw.rule || typeof raw.rule !== "object" || Array.isArray(raw.rule)) return { ok: false, reason: `invalid_chaos_rule:${describeVal(raw.rule)}` };
       const r = raw.rule as Record<string, unknown>;
       if (typeof r.id !== "string" || !r.id.trim()) return { ok: false, reason: `invalid_chaos_id:${describeVal(r.id)}` };
+      if (r.service !== undefined && (typeof r.service !== "string" || !r.service.trim())) {
+        return { ok: false, reason: `invalid_chaos_service:${describeVal(r.service)}` };
+      }
+      if (r.pathPattern !== undefined && (typeof r.pathPattern !== "string" || !r.pathPattern.trim())) {
+        return { ok: false, reason: `invalid_chaos_path_pattern:${describeVal(r.pathPattern)}` };
+      }
       if (r.probability !== undefined && !isProb(r.probability)) return { ok: false, reason: `invalid_chaos_probability:${describeVal(r.probability)}` };
       if (r.enabled !== undefined && typeof r.enabled !== "boolean") return { ok: false, reason: `invalid_chaos_enabled:${describeVal(r.enabled)}` };
+      if (r.startsAtSimMs !== undefined && !isNonNegNum(r.startsAtSimMs)) {
+        return { ok: false, reason: `invalid_chaos_starts_at:${describeVal(r.startsAtSimMs)}` };
+      }
+      if (r.expiresAtSimMs !== undefined && !isNonNegNum(r.expiresAtSimMs)) {
+        return { ok: false, reason: `invalid_chaos_expires_at:${describeVal(r.expiresAtSimMs)}` };
+      }
+      if (r.startsAtSimMs !== undefined && r.expiresAtSimMs !== undefined && r.startsAtSimMs > r.expiresAtSimMs) {
+        return { ok: false, reason: "invalid_chaos_window" };
+      }
       const fault = parseDirectChaosFault(r.fault);
       if (!fault) return { ok: false, reason: "invalid_chaos_fault" };
-      const normalizedSvc = typeof r.service === "string" && r.service.trim() && r.service.trim() !== "all" ? r.service.trim() : "*";
+      const trimmedSvc = typeof r.service === "string" ? r.service.trim() : "*";
+      const normalizedSvc = trimmedSvc === "all" ? "*" : trimmedSvc;
       return {
         ok: true,
         rules: [{
           id: r.id.trim(),
           service: normalizedSvc,
-          ...(typeof r.pathPattern === "string" ? { pathPattern: r.pathPattern } : {}),
+          ...(r.pathPattern !== undefined ? { pathPattern: r.pathPattern.trim() } : {}),
           probability: r.probability ?? 0.5,
           fault,
-          ...(isNonNegNum(r.startsAtSimMs) ? { startsAtSimMs: r.startsAtSimMs } : {}),
-          ...(isNonNegNum(r.expiresAtSimMs) ? { expiresAtSimMs: r.expiresAtSimMs } : {}),
+          ...(r.startsAtSimMs !== undefined ? { startsAtSimMs: r.startsAtSimMs } : {}),
+          ...(r.expiresAtSimMs !== undefined ? { expiresAtSimMs: r.expiresAtSimMs } : {}),
           enabled: r.enabled ?? true,
         }],
       };
     }
+    if (raw.id !== undefined && (typeof raw.id !== "string" || !raw.id.trim())) {
+      return { ok: false, reason: `invalid_chaos_id:${describeVal(raw.id)}` };
+    }
     if (raw.probability !== undefined && !isProb(raw.probability)) return { ok: false, reason: `invalid_chaos_probability:${describeVal(raw.probability)}` };
+    if (raw.enabled !== undefined && typeof raw.enabled !== "boolean") return { ok: false, reason: `invalid_chaos_enabled:${describeVal(raw.enabled)}` };
+    if (raw.medianMs !== undefined && !isPosNum(raw.medianMs)) return { ok: false, reason: `invalid_chaos_median_ms:${describeVal(raw.medianMs)}` };
+    if (raw.sigma !== undefined && !isNonNegNum(raw.sigma)) return { ok: false, reason: `invalid_chaos_sigma:${describeVal(raw.sigma)}` };
     const rawFaultKind = raw.faultKind ?? raw.fault;
     if (rawFaultKind !== undefined && (typeof rawFaultKind !== "string" || !VALID_CHAOS_FAULTS.has(rawFaultKind) || rawFaultKind === "account_lock")) {
       return { ok: false, reason: `invalid_chaos_fault:${describeVal(rawFaultKind)}` };
     }
-    const baseId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `chaos-${this.clock.now()}`;
+    const baseId = typeof raw.id === "string" ? raw.id.trim() : `chaos-${this.clock.now()}`;
     const probability = typeof raw.probability === "number" ? raw.probability : 0.5;
     const faultKind = typeof rawFaultKind === "string" ? rawFaultKind : "rate_limit_spike";
     const fault: UnifiedChaosRule["fault"] =
@@ -851,26 +892,29 @@ export class MarketingGameSession {
       : faultKind === "http_error" ? { kind: "http_error", status: 503, retryAfterSec: 15 }
       : faultKind === "tcp_drop" ? { kind: "tcp_drop" }
       : faultKind === "malformed_json" ? { kind: "malformed_json" }
-      : faultKind === "latency" ? { kind: "latency", medianMs: isPosNum(raw.medianMs) ? Math.round(raw.medianMs) : 1_500, sigma: isNonNegNum(raw.sigma) ? raw.sigma : 0.35 }
+      : faultKind === "latency" ? { kind: "latency", medianMs: raw.medianMs !== undefined ? Math.max(1, Math.round(raw.medianMs)) : 1_500, sigma: raw.sigma ?? 0.35 }
       : { kind: "rate_limit_spike", multiplier: 4, retryAfterSec: 30 };
-    const enabled = raw.enabled !== false;
+    const enabled = raw.enabled ?? true;
 
-    if (Array.isArray(raw.services)) {
-      const services = Array.from(new Set(
-        raw.services
-          .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
-          .map((entry) => (entry.trim() === "all" ? "*" : entry.trim())),
-      ));
-      if (services.length > 0) {
-        const rules = services.map((svc) => ({ id: svc === "*" ? baseId : `${baseId}-${svc}`, service: svc, probability, fault, enabled }));
-        const existingGroup = this.fannedChaosIds.get(baseId) ?? new Set<string>();
-        for (const r of rules) existingGroup.add(r.id);
-        this.fannedChaosIds.set(baseId, existingGroup);
-        return { ok: true, rules };
+    if (raw.services !== undefined) {
+      if (
+        !Array.isArray(raw.services) ||
+        raw.services.length === 0 ||
+        !raw.services.every((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+      ) {
+        return { ok: false, reason: `invalid_chaos_services:${describeVal(raw.services)}` };
       }
+      const services = Array.from(
+        new Set(raw.services.map((entry) => (entry.trim() === "all" ? "*" : entry.trim()))),
+      );
+      const rules = services.map((svc) => ({ id: svc === "*" ? baseId : `${baseId}-${svc}`, service: svc, probability, fault, enabled }));
+      return { ok: true, rules, fannedBaseId: baseId };
     }
 
-    const rawService = typeof raw.service === "string" && raw.service.trim() ? raw.service.trim() : "*";
+    if (raw.service !== undefined && (typeof raw.service !== "string" || !raw.service.trim())) {
+      return { ok: false, reason: `invalid_chaos_service:${describeVal(raw.service)}` };
+    }
+    const rawService = typeof raw.service === "string" ? raw.service.trim() : "*";
     return { ok: true, rules: [{ id: baseId, service: rawService === "all" ? "*" : rawService, probability, fault, enabled }] };
   }
 
