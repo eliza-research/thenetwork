@@ -27,6 +27,18 @@ export const THEMES: Theme[] = [
   { tag: "ai", category: "professional", interests: ["machine learning and AI research"], skills: ["machine learning engineer", "AI researcher working on language models"], offers: ["mentors people breaking into AI"], intents: [["find a cofounder for an AI startup", "professional"], ["meet people working on AI agents", "professional"]], events: ["AI agents hack night"] },
 ];
 const HELP_INTENTS: [string, string][] = [
+for (const theme of THEMES) {
+  for (const value of Object.values(theme)) {
+    if (Array.isArray(value)) {
+      for (const entry of value) if (Array.isArray(entry)) Object.freeze(entry);
+      Object.freeze(value);
+    }
+  }
+  Object.freeze(theme);
+}
+Object.freeze(THEMES);
+
+const HELP_INTENTS: [string, string][] = [
   ["need two people to help move a couch Saturday", "moving"],
   ["practice interview feedback for a design role", "career"],
   ["feedback on my startup pitch deck", "startups"],
