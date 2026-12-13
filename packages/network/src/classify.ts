@@ -834,6 +834,12 @@ const WANT_LEX: Record<string, RegExp[]> = {
   offer_local_service: [/\b(?:i'?m|i am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b/, /\b(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?)\b/],
   hire_talent: [/\b(?:want|need|looking|trying|hoping|ready|planning)\s+to\s+hire\b/, /\b(?:we(?:'re| are)|i(?:'m| am))\s+hiring\b/, /\b(?:recruiting|hiring)\s+(?:for\s+)?(?:an?\s+)?(?:react|frontend|backend|full[- ]?stack|software|ml|ai|product|design|data|mobile|ios|android|senior|staff|founding)?\s*(?:dev|developer|engineer|designer|pm|marketer|sales|operator|analyst|intern|contractor|freelancer|teammate)\b/],
   local_events: [/\b(?:want|looking for|find|seeking|need)\s+(?:some\s+)?(?:cool|fun|good|great|local|upcoming)\s+events?\b/, /\b(?:cool|fun|local)\s+events\s+(?:in|around|near|this|tonight|tomorrow)\b/],
+  coliving_roommate: [/\b(?:find|looking for|need|want|seeking)\b[^.!?]{0,30}\b(?:housemate|roommate|flatmate|co[- ]?living|shared (?:studio|apartment|lease|house))\b/, /\b(?:housemate|roommate|flatmate) (?:wanted|search|hunt)\b/],
+  language_tandem: [/\b(?:language (?:exchange|tandem)|tandem partner|practice (?:spanish|french|mandarin|japanese|english) with)\b/],
+  habit_accountability: [/\b(?:accountability partner|workout accountability|sobriety accountability|morning workout partner)\b/],
+  intellectual_salon: [/\b(?:reading salon|debate circle|book salon|intellectual salon|reading circle)\b/],
+  craft_maker_guild: [/\b(?:woodshop|maker (?:guild|space)|craft guild|community workshop)\b/],
+  civic_action_coalition: [/\b(?:urbanism (?:group|coalition|meetup)|housing (?:coalition|advocacy group)|civic (?:action|organizing) group)\b/],
 };
 /** Sentences that ask for something (a want), as opposed to telling what they like. */
 const WANT_CTX = /\b(want|wanted|wanna|looking|hoping|hope|like to|love to|love a|love some|i'?d like|i would like|need|needs|trying|searching|seeking|find|meet|any|anyone|anybody|would|keen|interested in|help me|could use|start|join|learn|try|get|wish|miss|lonely|dreaming|down to|up for|open to|on the hunt|in search|can someone|could someone)\b|\?/;
