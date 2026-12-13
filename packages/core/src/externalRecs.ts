@@ -584,7 +584,7 @@ export function screenExternalRecommendation(
     : "AudienceAdult18";
 
   const hash = simHash64(`${city}|${title}|${summary}`);
-  const maxHamming = opts.maxHammingDistance ?? 3;
+  const maxHamming = Number.isFinite(opts.maxHammingDistance) && opts.maxHammingDistance! >= 0 ? Math.floor(opts.maxHammingDistance!) : 3;
   for (const prev of opts.recentSimHashes ?? []) {
     if (hammingDistance64(prev, hash) <= maxHamming) {
       return { ok: false, stage: 5, reason: "near_duplicate_simhash" };
