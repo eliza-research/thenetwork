@@ -28,8 +28,9 @@ export function parseAgentSignals(input: unknown): AgentSignal[] | undefined {
   for (const signal of input) {
     if (!signal || typeof signal !== "object" || Array.isArray(signal) || Object.keys(signal).length !== 2) return;
     const { kind, evidence } = signal as Record<string, unknown>;
-    if (!KINDS.includes(kind as AgentSignalKind) || typeof evidence !== "string" || !evidence.trim() || evidence.length > 500) return;
-    signals.push({ kind: kind as AgentSignalKind, evidence });
+    const canonical = typeof kind === "string" ? kind.trim().toLowerCase().replace(/[- ]/g, "_") : "";
+    if (!KINDS.includes(canonical as AgentSignalKind) || typeof evidence !== "string" || !evidence.trim() || evidence.length > 500) return;
+    signals.push({ kind: canonical as AgentSignalKind, evidence });
   }
   return signals;
 }
