@@ -250,6 +250,13 @@ export async function handleCorpChannelsRequest(
       rawStatus === "sent" || rawStatus === "delivered" || rawStatus === "read" || rawStatus === "failed"
         ? rawStatus
         : "delivered";
+    const rank: Record<string, number> = { sent: 0, delivered: 1, read: 2, failed: 3 };
+    if ((msg.status === "failed" && status !== "failed") || (msg.status === "read" && status === "failed") ||
+      (status !== "failed" && rank[status]! < rank[msg.status]!)) {
+      const errBody = { ok: false, code: "RECEIPT_REGRESSION", error: `Receipt ${status} cannot regress a ${msg.status} message.` };
+      idem.save(409, errBody);
+      return { service: "corp_channels", response: jsonResponse(errBody, 409) };
+    }
     msg.status = status;
     msg.updatedAtMs = nowMs;
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_channels", `channel.message.${status}`, {
