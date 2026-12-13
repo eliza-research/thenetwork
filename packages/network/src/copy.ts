@@ -458,6 +458,15 @@ const CITY_TZ_LABEL: Record<string, string> = {
   "America/New_York": "New York time",
   "America/Los_Angeles": "Pacific time",
   "America/Chicago": "Central time",
+  "America/Denver": "Mountain time",
+  "America/Phoenix": "Arizona time",
+  "America/Anchorage": "Alaska time",
+  "Pacific/Honolulu": "Hawaii time",
+  "America/Detroit": "Eastern time",
+  "America/Toronto": "Eastern time",
+  "America/Vancouver": "Pacific time",
+  "America/Winnipeg": "Central time",
+  "America/Edmonton": "Mountain time",
 };
 
 export function timezoneLabel(cityOrTz?: CityId | string): string {

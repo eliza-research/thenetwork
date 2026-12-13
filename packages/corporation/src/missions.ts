@@ -274,7 +274,8 @@ export class MissionsEngine {
     this.ageAuthority = opts.ageAuthority ?? new AgeAuthority({ clock: this.clock });
     this.leakGuard = opts.leakGuard ?? new LeakGuard({ canaryShapes: true });
     this.carrierChecker = opts.carrierChecker ?? new DefaultPhoneCarrierChecker();
-    this.dailyBoostCapCents = Math.max(1, Math.trunc(opts.dailyBoostCapCents ?? DEFAULT_DAILY_BOOST_CAP_CENTS));
+    const dailyCap = Math.trunc(opts.dailyBoostCapCents ?? DEFAULT_DAILY_BOOST_CAP_CENTS);
+    this.dailyBoostCapCents = Number.isFinite(dailyCap) ? Math.max(1, dailyCap) : DEFAULT_DAILY_BOOST_CAP_CENTS;
     this.boostDayKey = utcDayKey(this.clock.now());
   }
 
@@ -447,7 +448,7 @@ export class MissionsEngine {
     }
 
     const cap = Math.trunc(input.microBoostCapCents ?? DEFAULT_MICRO_BOOST_CAP_CENTS);
-    if (cap <= 0 || cap > this.dailyBoostCapCents) {
+    if (!Number.isFinite(cap) || cap <= 0 || cap > this.dailyBoostCapCents) {
       return {
         ok: false,
         code: "BANDIT_BOOST_CAP_EXCEEDED",
@@ -1146,7 +1147,7 @@ export class MissionsEngine {
     amountCents: number;
   }): MissionsResult<{ boost: BanditBoostRecord; dailyBoostSpentCents: number; totalBoostSpentCents: number }> {
     const amount = Math.trunc(input.amountCents);
-    if (amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       return { ok: false, code: "INVALID_AMOUNT", reason: "Micro-boost amountCents must be positive." };
     }
 
