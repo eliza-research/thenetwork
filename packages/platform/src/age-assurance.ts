@@ -246,7 +246,7 @@ export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
         canBeAdultMatched: false,
       };
     }
-    if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
+    if (!Number.isFinite(token.issuedAtMs) || !Number.isFinite(token.expiresAtMs) || token.issuedAtMs > token.expiresAtMs || nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
       return {
         ok: false,
         reason: "token_expired",
@@ -334,7 +334,7 @@ export class HttpAgeAssuranceAdapter implements AgeAssuranceAdapter {
         canBeAdultMatched: false,
       };
     }
-    if (this.clock.now() > token.expiresAtMs) {
+    if (!Number.isFinite(token.issuedAtMs) || !Number.isFinite(token.expiresAtMs) || token.issuedAtMs > token.expiresAtMs || this.clock.now() > token.expiresAtMs) {
       return {
         ok: false,
         reason: "token_expired",
