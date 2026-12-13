@@ -377,7 +377,11 @@ export class AnalyticsEngine {
   }
 
   ingestMembers(items: readonly MemberLifecycleRecord[]): void {
-    for (const item of items) this.members.push(item);
+    for (const item of items) {
+      const existing = this.members.findIndex(m => m.memberKey === item.memberKey);
+      if (existing >= 0) this.members[existing] = item;
+      else this.members.push(item);
+    }
   }
 
   ingestOutreach(items: readonly OutreachTelemetryRecord[]): void {
