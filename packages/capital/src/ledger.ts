@@ -44,6 +44,16 @@ export interface StaffRead { t: number; staff: string; role: string; reason: str
 /** An event `record` refused (malformed or out of time order). Kept so a caller that catches the error cannot hide it. */
 export interface Rejection { id: string; t: unknown; reason: string }
 
+const copyEntry = (e: LedgerEntry): LedgerEntry => ({
+  ...e,
+  provenance: {
+    ...e.provenance,
+    counterparts: [...e.provenance.counterparts],
+    confirmedBy: [...e.provenance.confirmedBy],
+    ...(e.provenance.verification ? { verification: [...e.provenance.verification] } : {}),
+  },
+});
+
 export class CapitalLedger {
   readonly cfg: CapitalConfig;
   private readonly log: LedgerEntry[] = [];
@@ -94,12 +104,15 @@ export class CapitalLedger {
       const r: StaffRead = { t: Number.isFinite(this.lastT) ? this.lastT : 0, staff: viewer.staff, role: viewer.role, reason: viewer.reason, member };
       this.store?.appendRead(r);
       this.staffReads.push(r);
-      return [...(this.byMember.get(member) ?? [])];
+      return (this.byMember.get(member) ?? []).map(copyEntry);
     }
     // A member sees who confirmed their own credits, but not who their invitee met (capital-10).
-    return (this.byMember.get(member) ?? []).map(e => (e.category === "vouch" && e.provenance.confirmedBy.length
-      ? Object.freeze({ ...e, provenance: Object.freeze({ ...e.provenance, confirmedBy: [] }) })
-      : e));
+    return (this.byMember.get(member) ?? []).map(e => {
+      const copy = copyEntry(e);
+      return copy.category === "vouch" && copy.provenance.confirmedBy.length
+        ? Object.freeze({ ...copy, provenance: Object.freeze({ ...copy.provenance, confirmedBy: [] }) })
+        : copy;
+    });
   }
 
   /**
@@ -108,11 +121,11 @@ export class CapitalLedger {
    */
   internalEntries(member: MemberId): readonly LedgerEntry[] {
     const m = this.members.get(member);
-    return m && !m.eligible ? [] : [...(this.byMember.get(member) ?? [])];
+    return m && !m.eligible ? [] : (this.byMember.get(member) ?? []).map(copyEntry);
   }
 
   /** All entries, for detection and audit. */
-  all(): readonly LedgerEntry[] { return [...this.log]; }
+  all(): readonly LedgerEntry[] { return this.log.map(copyEntry); }
 
   /** Audit trail of staff reads (a copy: callers cannot erase it). Reads return copies so the ledger's own lists cannot be changed. */
   audit(): readonly StaffRead[] { return this.staffReads.map(r => ({ ...r })); }
