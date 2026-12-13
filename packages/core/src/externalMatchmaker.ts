@@ -1766,8 +1766,8 @@ export function buildQualityGatedNetworkInviteScript(
   return { ok: true, text };
 }
 
-const AI_MATCHMAKER_IDENTITY_RE = /\b(?:ai\s+matchmaker|automated\s+matchmaker)\b/i;
-const AI_MATCHMAKER_ROLE_RE = /\b(?:representing|setting\s+up|connecting|on\s+behalf\s+of|not\s+dating|not\s+looking\s+for\s+myself|not\s+my\s+type)\b/i;
+const AI_MATCHMAKER_IDENTITY_RE = /\b(?:ai\s+matchmaker|ai[-\s]powered\s+matchmaker|automated\s+matchmaker|matchmaking\s+ai)\b/i;
+const AI_MATCHMAKER_ROLE_RE = /\b(?:representing|setting\s+(?:up|you\s+up|them\s+up|people\s+up)|connecting|on\s+behalf\s+of|not\s+dating|not\s+looking\s+for\s+myself|not\s+my\s+type)\b/i;
 
 /** Verify an autonomous outreach script explicitly discloses AI matchmaker identity & representative role. */
 export function hasExplicitAiMatchmakerDisclosure(text: string): boolean {
