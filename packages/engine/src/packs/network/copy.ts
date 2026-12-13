@@ -46,9 +46,10 @@ export function networkProbeText(ctx: { lane: string; kind: string; when: string
   const { when, mutual } = ctx;
   const near = ar ? ` near ${ar}` : "";
   const also = a ? ` They're into ${a.replace(/[.\s]+$/, "")}.` : "";
-  if (ctx.lane === "romance") return `There's someone you might like to go on a date with, ${when}${near}.${also} Want me to check if they're up for it? I'll only share who it is if you both say yes.`;
-  if (ctx.lane === "Exchange" || /^local (?:exchange|swap)\b/i.test(activity)) return `Someone nearby matches your local exchange request around ${activity}${near}. Want me to connect you two? I'll only share who it is if you both say yes.`;
-  if (ctx.kind === "network_growth") return `Know someone who'd be great for ${activity}? No pressure either way.`;
+  const lane = ctx.lane.trim().toLowerCase();
+  if (lane === "romance") return `There's someone you might like to go on a date with, ${when}${near}.${also} Want me to check if they're up for it? I'll only share who it is if you both say yes.`;
+  if (lane === "exchange" || /^local (?:exchange|swap)\b/i.test(activity)) return `Someone nearby matches your local exchange request around ${activity}${near}. Want me to connect you two? I'll only share who it is if you both say yes.`;
+  if (ctx.kind.trim().toLowerCase() === "network_growth") return `Know someone who'd be great for ${activity}? No pressure either way.`;
   if (ctx.contributor) return `Someone nearby could use a hand with ${activity}, ${when}${near}. Would you be up for helping? An easy no is fine.${also}`;
   if (ctx.othersCount > 1) return `A few people are getting together around ${activity}, ${when}${near}. Want in? I'll share who's coming once enough people say yes.`;
   return `Up for meeting ${mutual ? `a friend of ${mutual}` : "someone"} around ${activity}, ${when}${near}?${also} I'll only share who it is if you both say yes.`;
