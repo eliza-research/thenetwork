@@ -635,8 +635,8 @@ export function sanitizeProspectFacets(
       ALLOWED_FACET_PREFIXES.some(prefix => key.startsWith(prefix));
     if (!allowed) continue;
     if (typeof v === "boolean") {
+      if (!(key in clean)) count++;
       clean[key] = v;
-      count++;
     } else if (typeof v === "string") {
       const val = v.trim().slice(0, 120);
       if (
@@ -645,8 +645,8 @@ export function sanitizeProspectFacets(
         !containsUrlOrBrandSpam(val) &&
         detectExternalPromptInjection(val) === null
       ) {
+        if (!(key in clean)) count++;
         clean[key] = val;
-        count++;
       }
     }
   }
