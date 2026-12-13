@@ -18,7 +18,7 @@ export function hostBlooioMockMedia(
   bytes: Uint8Array,
   contentType: string,
 ): void {
-  getBlooioExtraState(state).media.set(id, { bytes: new Uint8Array(bytes), contentType });
+  getBlooioExtraState(state).media.set(id.trim(), { bytes: new Uint8Array(bytes), contentType: contentType.trim() || "application/octet-stream" });
 }
 
 function getBlooioExtraState(state: MockSessionState): BlooioExtraState {
@@ -37,7 +37,7 @@ export function setBlooioDeferredDelivery(state: MockSessionState, deferred: boo
 
 /** Host binary media bytes at `/blooio/media/:id` (and `/media/:id`) for inbound photo attachment intake. */
 export function hostBlooioMedia(state: MockSessionState, id: string, bytes: Uint8Array, contentType: string): void {
-  getBlooioExtraState(state).media.set(id, { bytes: new Uint8Array(bytes), contentType });
+  getBlooioExtraState(state).media.set(id.trim(), { bytes: new Uint8Array(bytes), contentType: contentType.trim() || "application/octet-stream" });
 }
 
 /** Advance a queued/sent message through Blooio's delivery state machine and dispatch a signed status webhook. */
@@ -46,7 +46,7 @@ export async function advanceBlooioMessageStatus(
   messageId: string,
   status: BlooioMessageRecord["status"],
 ): Promise<{ message: BlooioMessageRecord; deliveries: number } | null> {
-  const msg = ctx.state.blooioMessages.get(messageId);
+  const msg = ctx.state.blooioMessages.get(messageId.trim());
   if (!msg) return null;
   const nowMs = ctx.registry.clock.now();
   msg.status = status;
@@ -117,19 +117,20 @@ export async function triggerBlooioInbound(
   },
 ): Promise<{ message: BlooioMessageRecord; deliveries: number }> {
   const nowMs = ctx.registry.clock.now();
-  const line = primaryLine(ctx, input.to);
-  const chatId = input.chatId || input.from;
-  const conv = getOrCreateConversation(ctx, chatId, input.from);
+  const from = input.from.trim();
+  const line = primaryLine(ctx, input.to?.trim() || undefined);
+  const chatId = input.chatId?.trim() || from;
+  const conv = getOrCreateConversation(ctx, chatId, from);
   conv.unansweredOutbound = 0;
   conv.lastInboundAtMs = nowMs;
   const trimmedUpper = input.text.trim().toUpperCase();
   if (trimmedUpper === "STOP" || trimmedUpper === "STOPALL" || trimmedUpper === "UNSUBSCRIBE") {
     conv.optedOut = true;
-    const cit = resolveCitizen(ctx.state, { phone: input.from });
+    const cit = resolveCitizen(ctx.state, { phone: from });
     if (cit) cit.state.stopped = true;
   } else if (trimmedUpper === "START" || trimmedUpper === "UNSTOP") {
     conv.optedOut = false;
-    const cit = resolveCitizen(ctx.state, { phone: input.from });
+    const cit = resolveCitizen(ctx.state, { phone: from });
     if (cit) cit.state.stopped = false;
   }
 
@@ -137,7 +138,7 @@ export async function triggerBlooioInbound(
   const msg: BlooioMessageRecord = {
     id: msgId,
     chatId,
-    from: input.from,
+    from,
     to: line.phoneNumber,
     text: input.text,
     attachments: [],
@@ -158,12 +159,12 @@ export async function triggerBlooioInbound(
     data: {
       message_id: msgId,
       chat_id: chatId,
-      sender: input.from,
+      sender: from,
       recipient: line.phoneNumber,
       text: input.text,
       protocol: msg.protocol,
       is_group: Boolean(input.isGroup),
-      ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
+      ...(input.replyToMessageId?.trim() ? { reply_to_message_id: input.replyToMessageId.trim() } : {}),
     },
   };
   const results = await ctx.webhooks.dispatch(ctx.state, "blooio", "message.received", envelope);
@@ -178,7 +179,7 @@ export async function handleBlooioRequest(
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const mediaMatch = /^\/(?:blooio\/)?media\/([^/]+)$/.exec(path);
   if (mediaMatch) {
-    const mediaId = decodeURIComponent(mediaMatch[1]!);
+    const mediaId = decodeURIComponent(mediaMatch[1]!).trim();
     const extra = getBlooioExtraState(ctx.state);
     if (req.method === "PUT" || req.method === "POST") {
       const bytes = new Uint8Array(await req.arrayBuffer());
@@ -248,8 +249,8 @@ export async function handleBlooioRequest(
       };
     }
     const body = await parseJsonBody(req);
-    const to = strField(body, "identifier") || strField(body, "to");
-    const text = strField(body, "message") || strField(body, "text");
+    const to = strField(body, "identifier").trim() || strField(body, "to").trim();
+    const text = strField(body, "message").trim() ? strField(body, "message") : strField(body, "text");
     if (!to || !text) {
       return { service: "blooio", response: jsonResponse({ error: "invalid_request", message: "identifier and message required" }, 400, rateHeaders), rateLimit: rateMeta };
     }
@@ -365,7 +366,7 @@ export async function handleBlooioRequest(
 
   const capMatch = /^\/channels\/([^/]+)\/(capabilities|settings)$/.exec(subPath);
   if (req.method === "GET" && capMatch) {
-    const lineAddr = decodeURIComponent(capMatch[1]!);
+    const lineAddr = decodeURIComponent(capMatch[1]!).trim();
     const kind = capMatch[2]!;
     const line = primaryLine(ctx, lineAddr);
     const payload =
@@ -388,8 +389,8 @@ export async function handleBlooioRequest(
 
   const statusMatch = /^\/chats\/([^/]+)\/messages\/([^/]+)\/status$/.exec(subPath);
   if (req.method === "GET" && statusMatch) {
-    const chatId = decodeURIComponent(statusMatch[1]!);
-    const msgId = decodeURIComponent(statusMatch[2]!);
+    const chatId = decodeURIComponent(statusMatch[1]!).trim();
+    const msgId = decodeURIComponent(statusMatch[2]!).trim();
     const msg = ctx.state.blooioMessages.get(msgId);
     if (!msg || (msg.chatId !== chatId && msg.to !== chatId)) {
       return { service: "blooio", response: jsonResponse({ error: { code: "not_found", message: "Message not found" } }, 404, rateHeaders), rateLimit: rateMeta };
@@ -408,10 +409,10 @@ export async function handleBlooioRequest(
     const body = await parseJsonBody(req);
     const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
     const text = strField(body, "text");
-    const attachments = Array.isArray(body.attachments) ? body.attachments.map(String) : [];
-    const to = chatSendMatch ? decodeURIComponent(chatSendMatch[1]!) : strField(body, "to");
-    const from = strField(body, "from") || undefined;
-    if (!to || (!text && attachments.length === 0)) {
+    const attachments = Array.isArray(body.attachments) ? [...new Set(body.attachments.map((a) => String(a).trim()).filter(Boolean))] : [];
+    const to = chatSendMatch ? decodeURIComponent(chatSendMatch[1]!).trim() : strField(body, "to").trim();
+    const from = strField(body, "from").trim() || undefined;
+    if (!to || (!text.trim() && attachments.length === 0)) {
       return { service: "blooio", response: jsonResponse({ error: { code: "invalid_request", message: "recipient and text/attachments required" } }, 400, rateHeaders), rateLimit: rateMeta };
     }
 
