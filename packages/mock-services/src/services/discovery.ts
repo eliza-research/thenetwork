@@ -1354,12 +1354,15 @@ export async function handleDiscoveryRequest(
       },
     }));
     const all = [...statefulPosts, ...intentDefaults];
-    const rawAfter = (url.searchParams.get("after") ?? "").trim();
-    const afterId = rawAfter.startsWith("t3_") ? rawAfter.slice(3) : rawAfter;
-    const afterIdx = afterId ? all.findIndex((c) => c.data.id === afterId) : -1;
-    const start = afterIdx >= 0 ? afterIdx + 1 : 0;
-    const children = all.slice(start, start + limit);
-    const end = start + children.length;
+    const before = url.searchParams.get("before")?.trim();
+    const cursor = (before || url.searchParams.get("after")?.trim() || "").replace(/^t3_/, "");
+    const anchor = cursor ? all.findIndex(item => item.data.id === cursor) : -1;
+    const backward = Boolean(before) && anchor >= 0;
+    const count = Math.floor(limit);
+    const start = backward ? Math.max(0, anchor - count) : anchor + 1;
+    const children = all.slice(start, backward ? anchor : start + count);
+    const first = children[0];
+    const last = children.at(-1);
     return {
       service: "discovery",
       response: jsonResponse(
@@ -1367,8 +1370,8 @@ export async function handleDiscoveryRequest(
           kind: "Listing",
           data: {
             children,
-            after: end < all.length ? `t3_${all[end - 1]!.data.id}` : null,
-            before: start > 0 ? `t3_${all[start - 1]!.data.id}` : null,
+            after: last && start + children.length < all.length ? `t3_${last.data.id}` : null,
+            before: first && start > 0 ? `t3_${first.data.id}` : null,
             dist: children.length,
           },
         },
