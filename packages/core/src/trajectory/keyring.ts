@@ -20,6 +20,9 @@ export function trajectoryTombstoneHash(personId: string): string {
 }
 
 export function deriveMasterKek(masterKey: string): Buffer {
+  if (!masterKey.trim()) {
+    throw new Error("trajectory master key must not be blank");
+  }
   if (Buffer.byteLength(masterKey, "utf8") < MIN_MASTER_KEY_BYTES) {
     throw new Error(`trajectory master key must be at least ${MIN_MASTER_KEY_BYTES} bytes`);
   }
