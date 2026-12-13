@@ -316,8 +316,8 @@ export function formatPreArrivalBrief(
   venue: string,
   opts: { partner?: string; address?: string; landmark?: string; counterTab?: boolean } = {}
 ): string {
-  const w = cleanPhrase(when);
-  const v = cleanPhrase(venue);
+  const w = cleanPhrase(when) || "soon";
+  const v = cleanPhrase(venue) || "a public spot";
   const who = opts.partner ? ` with ${cleanPhrase(opts.partner)}` : "";
   const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
   const landmark = opts.landmark ? ` Easy spot to meet: ${cleanPhrase(opts.landmark)}.` : "";
