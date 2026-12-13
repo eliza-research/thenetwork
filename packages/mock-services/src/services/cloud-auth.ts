@@ -499,21 +499,21 @@ export async function handleCloudLogin(
   const nowS = Math.floor(nowMs / 1000);
   if ((p === "/authorize" || p === "/network/sign-in") && (req.method === "GET" || req.method === "POST")) {
     const fields = req.method === "POST" ? new URLSearchParams(input.bodyText ?? await req.text()) : url.searchParams;
-    const app = fields.get("app");
-    const realm = fields.get("realm");
+    const app = fields.get("app")?.trim().toLowerCase() ?? null;
+    const realm = fields.get("realm")?.trim().toLowerCase() ?? null;
     const target = isAppId(app) && (realm === "canonical" || realm === "fresh-person-20261015")
       ? networkTarget(app, realm) : undefined;
     if ((fields.has("app") || fields.has("realm")) && !target) {
       return { service: "cloud_auth", response: jsonResponse({ error: "invalid_target" }, 400) };
     }
-    const challenge = fields.get("challenge") ?? fields.get("code_challenge") ?? "";
-    const stateParam = fields.get("state") ?? "";
+    const challenge = (fields.get("challenge") ?? fields.get("code_challenge") ?? "").trim();
+    const stateParam = (fields.get("state") ?? "").trim();
     const networkSite = target?.origin ?? fields.get("networkSite") ?? fields.get("redirect_uri") ?? "http://127.0.0.1:5103";
-    const phone = fields.get("phone") ?? "+12125550170";
-    if (req.method === "POST" || fields.get("auto") === "1") {
+    const phone = fields.get("phone")?.trim() || "+12125550170";
+    if (req.method === "POST" || fields.get("auto")?.trim() === "1") {
       const callback = parseSafeCallbackUrl(networkSite, !target && fields.has("redirect_uri") ? undefined : "/api/auth/cloud/callback");
       if (!callback) return { service: "cloud_auth", response: jsonResponse({ error: "invalid_redirect_uri" }, 400) };
-      if (fields.get("decision")?.toLowerCase() === "deny") {
+      if (fields.get("decision")?.trim().toLowerCase() === "deny") {
         callback.searchParams.set("error", "access_denied");
         if (stateParam) callback.searchParams.set("state", stateParam);
         return {
@@ -610,8 +610,8 @@ export async function handleCloudLogin(
     }
 
     if (exchange) {
-      const rec = st.codes.get(strField(body, "code"));
-      const codeVerifier = strField(body, "codeVerifier");
+      const rec = st.codes.get(strField(body, "code").trim());
+      const codeVerifier = strField(body, "codeVerifier").trim();
       if (!rec || rec.consumed || nowMs >= rec.expiresAtMs || rec.signed !== signed) {
         return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_or_expired_code" }, signed ? 403 : 401) };
       }
@@ -651,7 +651,7 @@ export async function handleCloudLogin(
       };
     }
 
-    const proof = strField(body, "proof");
+    const proof = strField(body, "proof").trim();
     const rec = proof ? st.proofs.get(proof) : undefined;
     if (!rec || rec.revoked || nowMs >= rec.expiresAtMs ||
         (target ? !parseNetworkDelegation(rec.identity, target, nowMs) : rec.identity.app !== undefined)) {
