@@ -65,8 +65,11 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
     expect(checkFhaCompliance("1BR Brooklyn, vouchers not accepted", "housing_apt").violations).toContain("fha_source_of_income");
     expect(checkFhaCompliance("1BR studio sublet, woman only", "housing_apt").violations).toContain("fha_gender_non_shared_living");
     expect(checkFhaCompliance("1BR studio sublet, female tenants only", "housing_apt").violations).toContain("fha_gender_non_shared_living");
+    expect(checkFhaCompliance("1BR studio sublet, women preferred", "housing_apt").violations).toContain("fha_gender_non_shared_living");
+    expect(checkFhaCompliance("1BR studio sublet, female tenant preferred", "housing_apt").violations).toContain("fha_gender_non_shared_living");
     // The shared-living carveout still applies to the new gender forms.
     expect(checkFhaCompliance("Shared 2BR in Astoria, woman only", "housing_room_shared").ok).toBe(true);
+    expect(checkFhaCompliance("Shared 2BR in Astoria, women preferred", "housing_room_shared").ok).toBe(true);
     // Ordinary listings stay clean.
     expect(checkFhaCompliance("Sunny 2BR near the Christian school, kids welcome, vouchers accepted", "housing_apt").ok).toBe(true);
   });

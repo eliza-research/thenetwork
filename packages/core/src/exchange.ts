@@ -223,7 +223,7 @@ const FHA_RELIGION_RE = /\b(?:(?:christians?|catholics?|jewish|jews?|muslims?|hi
 const FHA_FAMILIAL_RE = /\b(?:no\s+(?:kids|children|families|babies|infants|toddlers)|adults?[-\s]only|singles?[-\s]only|couples?[-\s]only|(?:kids|children|families)\s+not\s+(?:welcome|allowed|permitted)|no\s+pregnant|child[- ]?free\s+(?:building|unit|apartment|house|tenants?))\b/i;
 const FHA_DISABILITY_RE = /\b(?:no\s+(?:wheelchairs?|disabled|service\s+(?:dogs?|animals?)|emotional\s+support\s+animals?|esa)|able[- ]?bodied\s+only)\b/i;
 const FHA_SOURCE_OF_INCOME_RE = /\b(?:no\s+(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps)|(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps)\s+not\s+(?:accepted|welcome|allowed))\b/i;
-const FHA_GENDER_RE = /\b(?:(?:women|woman|females?|ladies|lady|men|man|males?|guys?)\s+(?:only|tenants?\s+only|renters?\s+only)|only\s+(?:a\s+)?(?:women|woman|females?|men|man|males?)|looking\s+for\s+(?:a\s+)?(?:female|male|woman|man)\s+(?:tenant|renter|subletter))\b/i;
+const FHA_GENDER_RE = /\b(?:(?:women|woman|females?|ladies|lady|men|man|males?|guys?)\s+(?:only|preferred|tenants?\s+(?:only|preferred)|renters?\s+(?:only|preferred))|only\s+(?:a\s+)?(?:women|woman|females?|men|man|males?)|looking\s+for\s+(?:a\s+)?(?:female|male|woman|man)\s+(?:tenant|renter|subletter))\b/i;
 
 export function checkFhaCompliance(
   text: string,
