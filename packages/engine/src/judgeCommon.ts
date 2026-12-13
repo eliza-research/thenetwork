@@ -63,6 +63,7 @@ export class JudgeCache<V = JudgeVerdict> {
   private readonly entries = new Map<string, { verdict: V; at: number; llm?: LLM; cacheId?: string }>();
   constructor(public ttlMs: number, public readonly maxEntries = DEFAULT_JUDGE_CACHE_MAX_ENTRIES) {}
   get(key: string, now: number, llm?: LLM): V | undefined {
+    if (!Number.isFinite(now)) return undefined;
     const entry = this.entries.get(key);
     if (!entry) return undefined;
     const rewound = now < entry.at;
@@ -77,6 +78,7 @@ export class JudgeCache<V = JudgeVerdict> {
     }
   }
   set(key: string, verdict: V, now: number, llm?: LLM): void {
+    if (!Number.isFinite(now)) return;
     const current = this.entries.get(key);
     // An older asynchronous run cannot overwrite a verdict from a later run.
     if (current && current.at > now) return;
@@ -90,6 +92,7 @@ export class JudgeCache<V = JudgeVerdict> {
     }
   }
   prune(now: number): void {
+    if (!Number.isFinite(now)) return;
     for (const [key, entry] of this.entries) {
       if (now >= entry.at && cacheEntryExpired(now - entry.at, this.ttlMs, false)) this.entries.delete(key);
     }
