@@ -24,7 +24,7 @@ const count = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(
 const roundedCount = (v: number | undefined): number => Math.round(count(v));
 
 function rawStrikes(evidence: ReliabilityEvidence) {
-  const noShows = count(evidence.noShows);
+  const noShows = roundedCount(evidence.noShows);
   const absent = noShows <= 0 ? 0
     : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const counted = absent + roundedCount(evidence.lateCancels4h) * lateCancel4hStrikes
@@ -91,8 +91,8 @@ function priorNoShowStrikes(evidence: ReliabilityEvidence): number {
 }
 
 export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: ReliabilityEvidence): boolean {
-  const aEffective = reliabilityEffectiveStrikes(rawStrikes(a), a.completedSinceLastNoShow);
-  const bEffective = reliabilityEffectiveStrikes(rawStrikes(b), b.completedSinceLastNoShow);
+  const aEffective = reliabilityEffectiveStrikes(rawStrikes(a), roundedCount(a.completedSinceLastNoShow));
+  const bEffective = reliabilityEffectiveStrikes(rawStrikes(b), roundedCount(b.completedSinceLastNoShow));
   return aEffective > bEffective || (aEffective === bEffective && !!a.provisionalNoShow && !b.provisionalNoShow);
 }
 
@@ -109,7 +109,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
     case "confirmed_no_show":
       return {
         ...before,
-        noShows: (before.noShows ?? 0) + 1,
+        noShows: roundedCount(before.noShows) + 1,
         strikes: before.provisionalNoShow
           ? strikes
           : strikes + (priorNoShowStrikes(before) >= firstNoShowStrikes ? repeatNoShowStrikes : firstNoShowStrikes),
@@ -125,7 +125,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
       return { ...before, strikes: reduced, provisionalNoShow: false };
     }
     case "clean_attendance": {
-      const clean = before.completedSinceLastNoShow + 1;
+      const clean = roundedCount(before.completedSinceLastNoShow) + 1;
       return { ...before, strikes, completedSinceLastNoShow: clean,
         provisionalNoShow: clean < relCleanAttendancesPerDecay && !!before.provisionalNoShow };
     }
