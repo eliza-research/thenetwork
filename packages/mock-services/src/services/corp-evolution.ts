@@ -673,8 +673,9 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
-    if (body.isMinor === true || memberAge < ADULT_AGE) {
+    const memberAge = body.memberAge === undefined ? ADULT_AGE : numField(body, "memberAge", Number.NaN);
+    const minorFlag = body.isMinor === true || (typeof body.isMinor === "string" && body.isMinor.trim().toLowerCase() === "true");
+    if (minorFlag || !(memberAge >= ADULT_AGE)) {
       const reason = "Minor trajectories cannot be enrolled in the model-training flywheel.";
       st.blockedAttempts.push({ code: "MINOR_DATA_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_DATA_PROHIBITED", error: reason };
