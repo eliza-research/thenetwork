@@ -157,10 +157,15 @@ function ensureApolloSeeded(ctx: ServiceContext): void {
   }
 }
 
+function normalizeDomain(raw: string): string {
+  return raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0]!.replace(/:\d+$/, "").replace(/\.$/, "");
+}
+
 function validateApiKey(req: Request): boolean {
   const key = (req.headers.get("x-api-key") ?? "").trim();
   if (!key) return false;
-  if (key === "invalid" || key === "expired" || key.startsWith("invalid_")) return false;
+  const lowerKey = key.toLowerCase();
+  if (lowerKey === "invalid" || lowerKey === "expired" || lowerKey.startsWith("invalid_")) return false;
   return true;
 }
 
@@ -254,7 +259,7 @@ function resolveApolloPerson(
   const lastName = strField(input, "last_name").trim();
   const fullName = strField(input, "name").trim();
   const orgName = strField(input, "organization_name").trim();
-  const domain = strField(input, "domain").trim().toLowerCase();
+  const domain = normalizeDomain(strField(input, "domain"));
 
   let found: ApolloPersonRecord | undefined;
   if (lookupId) {
@@ -389,7 +394,7 @@ export async function handleApolloRequest(
     const keywords = strField(body, "q_keywords").trim().toLowerCase();
     const titles = toStringList(body.person_titles);
     const locations = toStringList(body.person_locations);
-    const domains = toStringList(body.q_organization_domains ?? body.q_organization_domains_list);
+    const domains = toStringList(body.q_organization_domains ?? body.q_organization_domains_list).map(normalizeDomain).filter(Boolean);
     const orgIds = toStringList(body.organization_ids);
     const page = Math.max(1, Math.floor(numField(body, "page", 1)));
     const perPage = Math.max(1, Math.min(100, Math.floor(numField(body, "per_page", 10))));
@@ -507,9 +512,9 @@ export async function handleApolloRequest(
         rateLimit: rateMeta,
       };
     }
-    const domain = strField(body, "domain").trim().toLowerCase();
-    const revealPhone = body.reveal_phone_number === true;
-    const revealPersonalEmails = body.reveal_personal_emails === true;
+    const domain = normalizeDomain(strField(body, "domain"));
+    const revealPhone = body.reveal_phone_number === true || url.searchParams.get("reveal_phone_number")?.trim().toLowerCase() === "true";
+    const revealPersonalEmails = body.reveal_personal_emails === true || url.searchParams.get("reveal_personal_emails")?.trim().toLowerCase() === "true";
     let found = resolveApolloPerson(ctx, body);
 
     // Backwards-compatible fallback ONLY when LivingWorld is OFF (preserves legacy LT-MKT-11 fixtures).
@@ -596,9 +601,9 @@ export async function handleApolloRequest(
 
   if (req.method === "POST" && subPath === "/people/bulk_match") {
     const rawDetails = Array.isArray(body.details) ? body.details : [];
-    const revealPhone = body.reveal_phone_number === true || url.searchParams.get("reveal_phone_number") === "true";
+    const revealPhone = body.reveal_phone_number === true || url.searchParams.get("reveal_phone_number")?.trim().toLowerCase() === "true";
     const revealPersonalEmails =
-      body.reveal_personal_emails === true || url.searchParams.get("reveal_personal_emails") === "true";
+      body.reveal_personal_emails === true || url.searchParams.get("reveal_personal_emails")?.trim().toLowerCase() === "true";
     const matches: Array<Record<string, unknown> | null> = [];
     let enrichedCount = 0;
     let creditsConsumed = 0;
@@ -635,10 +640,12 @@ export async function handleApolloRequest(
             rateLimit: rateMeta,
           };
         }
-        ctx.state.apollo.creditsUsed += creditCost;
-        creditsConsumed += creditCost;
-        enrichedCount += 1;
-        enrichedIds.add(found.id);
+        if (!enrichedIds.has(found.id)) {
+          ctx.state.apollo.creditsUsed += creditCost;
+          creditsConsumed += creditCost;
+          enrichedCount += 1;
+          enrichedIds.add(found.id);
+        }
         matches.push(sanitizeApolloPerson(found, { revealPhone, revealPersonalEmails }));
       } else {
         matches.push(null);
@@ -726,7 +733,7 @@ export async function handleApolloRequest(
       };
     }
     ctx.state.apollo.orgEnrichCalls += 1;
-    const domain = (url.searchParams.get("domain") || strField(body, "domain")).trim().toLowerCase();
+    const domain = normalizeDomain(url.searchParams.get("domain") || strField(body, "domain"));
     let found = [...ctx.state.apollo.organizations.values()].find(
       (org) => org.primary_domain.toLowerCase() === domain,
     );
