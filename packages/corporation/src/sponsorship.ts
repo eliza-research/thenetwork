@@ -63,6 +63,11 @@ const FORBIDDEN_PII_KEYS = new Set([
   "lastname",
   "memberids",
   "userids",
+  "username",
+  "usernames",
+  "telephone",
+  "mobile",
+  "passport",
   "handles",
   "address",
   "streetaddress",
@@ -71,7 +76,10 @@ const FORBIDDEN_PII_KEYS = new Set([
   "dateofbirth",
 ]);
 
+const PII_VALUE_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\+\d[\d\s().-]{8,}\d|\b\d{3}[-. ]\d{3}[-. ]\d{4}\b|\(\d{3}\)\s*\d{3}[-. ]\d{4})/i;
+
 function countPiiFields(value: unknown): number {
+  if (typeof value === "string") return PII_VALUE_RE.test(value) ? 1 : 0;
   if (!value || typeof value !== "object") return 0;
   if (Array.isArray(value)) {
     return value.reduce((sum, item) => sum + countPiiFields(item), 0);
@@ -81,7 +89,7 @@ function countPiiFields(value: unknown): number {
     const norm = key.toLowerCase().replace(/[^a-z0-9]/g, "");
     if (FORBIDDEN_PII_KEYS.has(norm)) {
       count += 1;
-    } else if (val && typeof val === "object") {
+    } else {
       count += countPiiFields(val);
     }
   }
