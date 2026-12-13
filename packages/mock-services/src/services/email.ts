@@ -319,7 +319,7 @@ export async function handleEmailRequest(
   if (provider === "resend" || provider === "sendgrid" || provider === "agentmail") {
     const auth = req.headers.get("authorization");
     if (auth !== null) {
-      const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      const token = /^bearer\s+/i.test(auth.trim()) ? auth.trim().replace(/^bearer\s+/i, "").trim() : "";
       if (!token || token === "invalid" || token === "bad_key" || token.startsWith("invalid_")) {
         return {
           service: provider,
@@ -512,9 +512,13 @@ export async function handleEmailRequest(
   const body = await parseJsonBody(req);
 
   if (provider === "agentmail" && subPath === "/v0/inboxes") {
-    const username = strField(body, "username").trim() || ctx.registry.nextId(ctx.state, "inb");
-    const domain = strField(body, "domain").trim() || "agentmail.to";
+    const username = strField(body, "username").trim().toLowerCase() || ctx.registry.nextId(ctx.state, "inb");
+    const domain = strField(body, "domain").trim().toLowerCase() || "agentmail.to";
     const createdInboxId = username.includes("@") ? username : `${username}@${domain}`;
+    const existingInbox = getAgentMailInboxes(ctx.state).get(createdInboxId);
+    if (existingInbox) {
+      return { service: "agentmail", response: jsonResponse(existingInbox, 200, headers), responseSummary: { inbox_id: createdInboxId }, rateLimit: rateMeta };
+    }
     const rec = {
       inbox_id: createdInboxId,
       pod_id: "pod_mock_01",
@@ -638,7 +642,8 @@ export async function handleEmailRequest(
     from = inboxId.includes("@") ? inboxId : `${inboxId}@agentmail.to`;
     if (amReplyMatch) {
       const parentId = decodeURIComponent(amReplyMatch[2]!);
-      const parent = ctx.state.emailMessages.get(parentId);
+      const foundParent = ctx.state.emailMessages.get(parentId);
+      const parent = foundParent && foundParent.provider === "agentmail" && agentMailMessageBelongsToInbox(foundParent, inboxId) ? foundParent : undefined;
       inReplyTo = parent?.inReplyTo ?? parentId;
       const toRaw = body.to;
       to = Array.isArray(toRaw)
