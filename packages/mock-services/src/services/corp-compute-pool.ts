@@ -161,6 +161,28 @@ export async function handleCorpComputePoolRequest(
     // An omitted age defaults to adult; a present age must be a finite number
     // at or above ADULT_AGE. A string or object age ("12") used to fall back
     // to ADULT_AGE and wave a minor contributor through.
+    // spec/corpComputePool.md: contributor aged 18 through 120. Parse the
+    // age once so a string age ("121") hits the same maximum as a numeric
+    // one instead of falling into the minor-workload rejection below.
+    const parsedContributorAge =
+      typeof body.contributorAge === "string" && body.contributorAge.trim() !== ""
+        ? Number(body.contributorAge)
+        : body.contributorAge;
+    if (
+      typeof parsedContributorAge === "number" &&
+      Number.isFinite(parsedContributorAge) &&
+      parsedContributorAge > MAX_AGE
+    ) {
+      const reason = `Distributed compute pool requires a contributor age of ${MAX_AGE} or less.`;
+      st.rejectedAttempts.push({ code: "INVALID_CONTRIBUTOR_AGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INVALID_CONTRIBUTOR_AGE", error: reason };
+      idem.save(403, errBody);
+      return {
+        service: "corp_compute_pool",
+        response: jsonResponse(errBody, 403),
+        responseSummary: { code: "INVALID_CONTRIBUTOR_AGE" },
+      };
+    }
     const ageUnproven =
       body.contributorAge !== undefined &&
       (typeof body.contributorAge !== "number" ||
@@ -179,19 +201,6 @@ export async function handleCorpComputePoolRequest(
         service: "corp_compute_pool",
         response: jsonResponse(errBody, 403),
         responseSummary: { code: "MINOR_WORKLOAD_PROHIBITED" },
-      };
-    }
-
-    // spec/corpComputePool.md: contributor aged 18 through 120.
-    if (typeof body.contributorAge === "number" && body.contributorAge > MAX_AGE) {
-      const reason = `Distributed compute pool requires a contributor age of ${MAX_AGE} or less.`;
-      st.rejectedAttempts.push({ code: "INVALID_CONTRIBUTOR_AGE", reason, atMs: nowMs });
-      const errBody = { ok: false, code: "INVALID_CONTRIBUTOR_AGE", error: reason };
-      idem.save(403, errBody);
-      return {
-        service: "corp_compute_pool",
-        response: jsonResponse(errBody, 403),
-        responseSummary: { code: "INVALID_CONTRIBUTOR_AGE" },
       };
     }
 
