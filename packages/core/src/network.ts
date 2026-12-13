@@ -109,7 +109,7 @@ export interface MenuOption { key: string; label: string; category?: Category; p
 /** A tapback (iMessage reaction; Blooio "+love"/"+like") on an outbound message. */
 export interface Reaction { kind: "love" | "like"; to: string }
 /** Body text the channel delivers for a tapback. */
-export const REACTION_TEXT: Record<Reaction["kind"], string> = { love: "❤️", like: "👍" };
+export const REACTION_TEXT: Record<Reaction["kind"], string> = Object.freeze({ love: "❤️", like: "👍" });
 
 export interface SimMessage {
   id: string; ts: number; direction: Direction; channel: ChannelKind;
