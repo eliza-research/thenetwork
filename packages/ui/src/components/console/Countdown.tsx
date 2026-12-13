@@ -5,7 +5,9 @@ import { cn } from "../../lib/cn.ts";
 
 /** A compact duration: "45m", "4h 12m", "2d 3h". */
 export function formatDuration(ms: number): string {
-  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  // A non-finite duration has no meaningful label: NaN would render "NaNm" and
+  // Infinity "Infinityd". Read both as no time left, like a past deadline.
+  const minutes = Math.floor(Math.max(0, Number.isFinite(ms) ? ms : 0) / 60_000);
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
   if (days >= 1) return `${days}d${hours % 24 ? ` ${hours % 24}h` : ""}`;
@@ -39,10 +41,16 @@ export type CountdownProps = Omit<ComponentProps<"time">, "children"> & {
  * @model spec/consolePanels.md
  */
 export function Countdown({ deadline, now, prefix = "", what = "Review deadline", deadlineLabel, overdue = false, className, ...props }: CountdownProps) {
-  const left = deadline - now;
+  // A non-finite deadline or clock makes `left` NaN, which the generated
+  // helpers read as calm time-left, and new Date(deadline).toISOString()
+  // throws RangeError for an invalid date, crashing the render. Treat an
+  // unreadable deadline as due now and omit the dateTime attribute.
+  const deadlineDate = new Date(deadline);
+  const dateTime = Number.isNaN(deadlineDate.getTime()) ? undefined : deadlineDate.toISOString();
+  const left = Number.isFinite(deadline) && Number.isFinite(now) ? deadline - now : 0;
   const text = countdownText(overdue, left);
   return (
-    <time dateTime={new Date(deadline).toISOString()} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
+    <time dateTime={dateTime} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
       {text === "CountdownOverdue" ? "overdue" : text === "CountdownDueNow" ? "Due now" : `${prefix}${formatDuration(left)}`}
     </time>
   );
