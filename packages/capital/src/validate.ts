@@ -21,9 +21,13 @@ const STATES = new Set(["open", "normal", "quiet", "receiving", "paused"]);
 const str = (x: unknown) => typeof x === "string" && x.length > 0;
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
 const bool = (x: unknown) => typeof x === "boolean";
-const ids = (x: unknown) => Array.isArray(x) && x.every(str);
+// Spread before every(): Array.prototype.every skips holes, so a sparse
+// array (new Array(2), or a list with a deleted element) would pass as a
+// list of ids / verifications with no entries at all. Spreading iterates
+// holes as undefined, which the element checks then refuse.
+const ids = (x: unknown) => Array.isArray(x) && [...x].every(str);
 const optIds = (x: unknown) => x === undefined || ids(x);
-const verif = (x: unknown) => Array.isArray(x) && x.every(v => VERIFICATIONS.has(v as Verification));
+const verif = (x: unknown) => Array.isArray(x) && [...x].every(v => VERIFICATIONS.has(v as Verification));
 const age = (x: unknown) => x === null || num(x);
 
 /** Why this event is malformed, or undefined when it is well formed. Pure; never throws. */
