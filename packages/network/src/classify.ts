@@ -676,6 +676,7 @@ const monthOf = (name: string | undefined) => MONTHS[(name ?? "").toLowerCase()]
 const MONTH_WORDS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DATE_FORMS: DateForm[] = [
   { source: "(\\d{4})-(\\d{2})-(\\d{2})", numeric: false, parts: g => [Number(g[1]), Number(g[2]), Number(g[3])] },
+  { source: "(\\d{4})[/.](\\d{2})[/.](\\d{2})", numeric: false, parts: g => [Number(g[1]), Number(g[2]), Number(g[3])] },
   { source: "(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})", numeric: true, parts: g => [Number(g[3]), Number(g[1]), Number(g[2])] },
   { source: `(${MONTH_NAME})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(?:de\\s+)?(\\d{4})`, numeric: false, parts: g => [Number(g[3]), monthOf(g[1]), Number(g[2])] },
   { source: `(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:(?:of|de)\\s+)?(${MONTH_NAME})\\.?,?\\s+(?:de\\s+)?(\\d{4})`, numeric: false, parts: g => [Number(g[3]), monthOf(g[2]), Number(g[1])] },
