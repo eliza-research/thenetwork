@@ -32,7 +32,11 @@ export interface CopyBrand { agent: string; name: string }
 /** The Network (ntwrk): the copy every earlier run used, word for word. */
 export const NTWRK_BRAND: CopyBrand = { agent: "the Network's agent", name: "the Network" };
 /** The copy brand of an app in the registry: "The Network" reads "the Network" inside a sentence. */
-export const brandOf = (app: { name: string; brand: { agentName: string } }): CopyBrand => ({ agent: app.brand.agentName, name: app.name.replace(/^The /, "the ") });
+export const brandOf = (app: { name: string; brand: { agentName: string } }): CopyBrand => {
+  const name = app.name.trim().replace(/^the\s+/i, "the ") || "the Network";
+  const agent = app.brand.agentName.trim() || `${name}'s agent`;
+  return { agent, name };
+};
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const MINOR_BIRTHDAY_ASK = "If you tell me your birthday (month, day and year), I can look for friends close to your age.";
 const MINOR_TEEN_FRIENDS = "Since you're under 18, I only introduce you for friendship, to people aged 13 to 18 born within 2 years of you, and every introduction is checked before anyone hears about it.";
