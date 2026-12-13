@@ -159,7 +159,7 @@ export interface OtpLimits {
   verifyPerPhonePerHour: number;
   verifyPerIpPerHour: number;
 }
-export const OTP_LIMITS: OtpLimits = {
+export const OTP_LIMITS: OtpLimits = Object.freeze({
   ttlMs: otpLifetimeMs,
   maxAttempts: otpChallengeMaxAttempts,
   perPhonePerHour: otpSendsPerPhoneHour,
@@ -169,7 +169,7 @@ export const OTP_LIMITS: OtpLimits = {
   globalPerHour: otpSendsGlobalHour,
   verifyPerPhonePerHour: otpChecksPerPhoneHour,
   verifyPerIpPerHour: otpChecksPerIpHour,
-};
+});
 
 function parseStrictIpv4(host: string): [number, number, number, number] | null {
   const parts = host.split(".");
