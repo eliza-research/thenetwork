@@ -1114,17 +1114,17 @@ export class MissionsEngine {
   selectBanditArm(arms: readonly { armId: string; rewardRate?: number }[], exploreProb = 0.15): string {
     if (arms.length === 0) throw new Error("selectBanditArm requires at least one arm");
     const eligible = arms.filter((a) => {
-      const tracked = this.banditArms.get(a.armId);
+      const tracked = this.banditArms.get(a.armId.trim());
       return !(tracked && tracked.pulls >= 20 && tracked.stopRate > 0.1);
     });
     const pool = eligible.length > 0 ? eligible : arms;
     const scoreOf = (a: { armId: string; rewardRate?: number }): number => {
-      const tracked = this.banditArms.get(a.armId);
+      const tracked = this.banditArms.get(a.armId.trim());
       if (tracked && tracked.pulls > 0) return tracked.empiricalRewardRate;
       return a.rewardRate ?? 0;
     };
     if (this.rng.bool(exploreProb)) {
-      return this.rng.pick(pool).armId;
+      return this.rng.pick(pool).armId.trim();
     }
     let best = pool[0]!;
     let bestScore = scoreOf(best);
@@ -1135,7 +1135,7 @@ export class MissionsEngine {
         bestScore = s;
       }
     }
-    return best.armId;
+    return best.armId.trim();
   }
 
   recordMicroBoost(input: {
