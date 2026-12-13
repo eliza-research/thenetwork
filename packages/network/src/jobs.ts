@@ -246,7 +246,7 @@ const exactPostingArea = (value: string) => AREAS.find(area => area === value.tr
 
 export function readOpeningCount(text: string): number {
   const dozen = /\bdozen$/i.test(text);
-  if (dozen && /^half\b/i.test(text)) return 6;
+  if (dozen && /^(?:a\s+)?half\b/i.test(text)) return 6;
   if (dozen && /^(?:a\s+)?couple\b/i.test(text)) return 24;
   const extraHalf = dozen && /\band\s+a\s+half\s+dozen$/i.test(text);
   const quantity = (dozen ? text.replace(/(?:\s+and\s+a\s+half)?[-\s]*dozen$/i, "") || "1" : text).replace(/(\d)\s*[x×]$/i, "$1");
