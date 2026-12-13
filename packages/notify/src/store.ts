@@ -95,7 +95,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async getItems(ids: string[]) {
-    return ids.map(id => this.items.get(id)).filter((i): i is InboxItem => !!i).map(i => ({ ...i }));
+    return [...new Set(ids)].map(id => this.items.get(id)).filter((i): i is InboxItem => !!i).map(i => ({ ...i }));
   }
 
   async unseen(personId: string, now: number) {
@@ -159,7 +159,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async capSendsSince(personId: string, since: number) {
-    return [...this.deliveries.values()].filter(d => d.personId === personId && d.countsTowardCap && d.sentAt >= since).map(d => d.sentAt).sort((a, b) => a - b);
+    const bound = Number.isFinite(since) ? since : Number.NEGATIVE_INFINITY;
+    return [...this.deliveries.values()].filter(d => d.personId === personId && d.countsTowardCap && d.sentAt >= bound).map(d => d.sentAt).sort((a, b) => a - b);
   }
 
   async actOnDelivery(id: string, on: Surface, at: number) {
