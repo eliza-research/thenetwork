@@ -49,6 +49,9 @@ export const ALL_CITIZEN_ARCHETYPES: readonly CitizenArchetype[] = [
   "venue_owner_event_host",
   "dating_prospect_connector",
 ];
+  "dating_prospect_connector",
+];
+Object.freeze(ALL_CITIZEN_ARCHETYPES);
 
 export type CitizenEmailStatus = "verified" | "catch_all" | "invalid" | "bounce" | "unavailable";
 export type CitizenPhoneLineType = "mobile" | "voip" | "landline";
