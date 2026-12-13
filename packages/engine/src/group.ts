@@ -38,8 +38,8 @@ export function groupLane(category: Category): MatchLane {
 export const formsGroups = (lane: MatchLane): boolean => laneShape(lane) === "Peers" && laneLimits(lane).circleMaximum > 0;
 
 export function mfhgMemberUtility(sumOther: number, size: number, coordCost = 0): number {
-  if (size < 2 || !Number.isFinite(sumOther)) return 0;
-  const base = sumOther / (size - 1);
+  if (!Number.isFinite(size) || size < 2 || !Number.isFinite(sumOther)) return 0;
+  const base = sumOther / (Math.floor(size) - 1);
   const pen = Number.isFinite(coordCost) && coordCost > 0 ? coordCost : 0;
   return Math.max(0, Math.min(1, base - pen));
 }
