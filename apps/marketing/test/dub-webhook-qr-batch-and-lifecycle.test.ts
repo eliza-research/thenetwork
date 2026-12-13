@@ -1,9 +1,10 @@
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test/pg.ts";
 import { startMockServices, type MockServicesServer } from "../../../packages/mock-services/src/index.ts";
 import { createMarketingServer } from "../src/server.ts";
-import { MemoryMarketingStore } from "../src/store.ts";
+import { MemoryMarketingStore, PgMarketingStore, type MarketingStore } from "../src/store.ts";
 
 const BASE_MS = Date.UTC(2026, 11, 13, 0, 0, 0);
 const DUB_SECRET = "test-dub-webhook-secret-32bytes-minimum";
@@ -17,9 +18,14 @@ function signDubHeader(rawBody: string, secret = DUB_SECRET): string {
 describe('spec/marketingPolicy.md, "BD physical kit shipping and live venue activation require DTMF callback verification, signed contract, and contact safety" via POST /api/webhooks/dub', () => {
   let mockServer: MockServicesServer;
   let server: Awaited<ReturnType<typeof createMarketingServer>>;
-  let store: MemoryMarketingStore;
+  let store: MarketingStore;
+  let pgStore: PgMarketingStore | null = null;
+  let dbUrl: string | null = null;
 
   beforeAll(async () => {
+    if (process.env.REQUIRE_PG === "1") {
+      expect(pgAvailable).toBe(true);
+    }
     const clock = new SimClock(BASE_MS);
     mockServer = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 468, clock });
     const env = {
@@ -30,7 +36,13 @@ describe('spec/marketingPolicy.md, "BD physical kit shipping and live venue acti
       DUB_WEBHOOK_SECRET: DUB_SECRET,
       DUB_API_KEY: "mock-dub-key",
     };
-    store = new MemoryMarketingStore({ clock, hashKey: HASH_KEY });
+    if (pgAvailable) {
+      dbUrl = await migratedDb("dub_webhook_qr_batch");
+      pgStore = new PgMarketingStore(dbUrl, { clock, hashKey: HASH_KEY });
+      store = pgStore;
+    } else {
+      store = new MemoryMarketingStore({ clock, hashKey: HASH_KEY });
+    }
     server = await createMarketingServer({ store, clock, port: 0, env });
     const regRes = await fetch(`${mockServer.url}/_mock/webhooks/register`, {
       method: "POST",
@@ -48,6 +60,10 @@ describe('spec/marketingPolicy.md, "BD physical kit shipping and live venue acti
   afterAll(async () => {
     await server?.stop();
     await mockServer?.stop(true);
+    await pgStore?.close();
+    if (dbUrl) {
+      await dropDb(dbUrl);
+    }
   });
 
   async function postDub(payload: Record<string, unknown>, secret = DUB_SECRET) {
@@ -84,7 +100,6 @@ describe('spec/marketingPolicy.md, "BD physical kit shipping and live venue acti
       campaignId: sfCampaign.id,
       city: "sf",
       venueName: "Blue Bottle Hayes",
-      venueKind: "coffee_shop",
       vertical: "friends",
       contactEmail: "manager@bluebottlehayes.example.com",
       offeredCents: 10_000,
