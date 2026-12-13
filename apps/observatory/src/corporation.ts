@@ -1023,6 +1023,16 @@ export class ObservatoryCorporationRuntime {
         reason: `Unknown flywheel key '${resolvedKeyId}'.`,
       };
     }
+    // Both ids supplied must name the same member: shredding is irreversible, so a
+    // contradictory pair fails closed instead of erasing the key owner's records.
+    if (rawMemberId && rawKeyId && existing.memberId !== rawMemberId) {
+      return {
+        ok: false,
+        status: 400,
+        code: "MEMBER_KEY_MISMATCH",
+        reason: `Flywheel key '${rawKeyId}' does not belong to member '${rawMemberId}'.`,
+      };
+    }
 
     const shredded = await this.corporation.modelFlywheel.shredKey(resolvedKeyId);
     if (!shredded.ok) {
