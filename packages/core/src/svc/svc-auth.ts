@@ -3,11 +3,11 @@ import { RealClock, type Clock } from "../clock.ts";
 export const SVC_TS_HEADER = "x-ntwrk-svc-ts";
 export const SVC_ID_HEADER = "x-ntwrk-svc-id";
 export const SVC_SIG_HEADER = "x-ntwrk-svc-sig";
-export const SVC_HEADERS = {
+export const SVC_HEADERS = Object.freeze({
   ts: SVC_TS_HEADER,
   id: SVC_ID_HEADER,
   sig: SVC_SIG_HEADER,
-} as const;
+} as const);
 export const SVC_MAX_SKEW_S = 60;
 export const SVC_MIN_SECRET = 32;
 
