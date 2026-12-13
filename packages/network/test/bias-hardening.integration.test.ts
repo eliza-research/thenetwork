@@ -24,7 +24,7 @@ describe.skipIf(!pgAvailable)("weekly bias monitor hardening (Postgres)", () => 
     if (url) await dropDb(url);
   });
 
-  test("preserves pipe-containing MemberIds in pairDates across NetworkService.weeklyBias and prevents cross-pair delimiter collisions", async () => {
+  test("preserves pipe-containing MemberIds in pairDates across NetworkService.weeklyBias", async () => {
     const t0 = START;
     const now = t0 + BIAS_WINDOW_MS;
     const clock = new SimClock(now);
@@ -98,17 +98,29 @@ describe.skipIf(!pgAvailable)("weekly bias monitor hardening (Postgres)", () => 
 
     await svc.close();
     svc = undefined;
+  });
+});
+
+describe("weekly bias monitor hardening (pure)", () => {
+  test("preserves pipe-containing MemberIds and prevents cross-pair delimiter collisions in biasRows", () => {
+    const t0 = START;
+    const now = t0 + BIAS_WINDOW_MS;
+    const pipeMembers: BiasMember[] = ["usr|alpha", "partner", "usr", "alpha"].map(id => ({ id, age: 29, joinedAt: t0, tags: [] }));
+    const repeatOpps: BiasOpp[] = [
+      { participants: ["usr|alpha", "partner"], stage: "done", createdAt: t0 + HOUR, meetingAt: t0 + 2 * HOUR },
+      { participants: ["usr|alpha", "partner"], stage: "done", createdAt: t0 + 3 * HOUR, meetingAt: t0 + 4 * HOUR },
+    ];
+    expect(biasRows(pipeMembers, repeatOpps, now).map(r => r.secondDates)).toEqual([1, 1, 0, 0]);
 
     const collisionMembers: BiasMember[] = ["a|b", "c", "a", "b|c"].map(id => ({ id, age: 29, joinedAt: t0, tags: [] }));
     const collisionOpps: BiasOpp[] = [
       { participants: ["a|b", "c"], stage: "done", createdAt: t0 + HOUR, meetingAt: t0 + 2 * HOUR },
       { participants: ["a", "b|c"], stage: "done", createdAt: t0 + 3 * HOUR, meetingAt: t0 + 4 * HOUR },
     ];
-    const rows = biasRows(collisionMembers, collisionOpps, now);
-    expect(rows.map(r => r.secondDates)).toEqual([0, 0, 0, 0]);
+    expect(biasRows(collisionMembers, collisionOpps, now).map(r => r.secondDates)).toEqual([0, 0, 0, 0]);
   });
 
-  test("ignores degenerate self-pair opportunities while deduplicating repeated participant slots in valid pairs", async () => {
+  test("ignores degenerate self-pair opportunities while deduplicating repeated participant slots in valid pairs", () => {
     const t0 = START;
     const now = t0 + BIAS_WINDOW_MS;
     const members: BiasMember[] = [
@@ -160,6 +172,41 @@ describe.skipIf(!pgAvailable)("weekly bias monitor hardening (Postgres)", () => 
     expect(rows).toHaveLength(8);
     expect(rows.every(r => r.group !== "unrated")).toBe(true);
     expect(rows.reduce((sum, r) => sum + r.dates, 0)).toBe(2);
+  });
+
+  test("resolves conflicting appearance tags across duplicate BiasMember rows with last-tag-wins", () => {
+    const t0 = START;
+    const now = t0 + BIAS_WINDOW_MS;
+    const cohort: BiasMember[] = [0.2, 0.4, 0.6, 0.8].map((score, i) => ({
+      id: `cohort_${i}`,
+      age: 27,
+      joinedAt: t0,
+      tags: ["appearance:face=0.50", "appearance:body=0.50", `appearance:overall=${score.toFixed(2)}`, "appearance:conf=0.90"],
+    }));
+
+    const upgradedRows = biasRows([
+      ...cohort,
+      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.10", "appearance:body=0.10", "appearance:overall=0.05", "appearance:conf=0.85"] },
+      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=0.95"] },
+    ], [], now);
+    expect(upgradedRows).toHaveLength(5);
+    expect(upgradedRows[4]?.group).toBe("q5");
+
+    const downgradedRows = biasRows([
+      ...cohort,
+      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.90", "appearance:body=0.90", "appearance:overall=0.95", "appearance:conf=0.85"] },
+      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=0.05"] },
+    ], [], now);
+    expect(downgradedRows).toHaveLength(5);
+    expect(downgradedRows[4]?.group).toBe("q1");
+
+    const invalidatedRows = biasRows([
+      ...cohort,
+      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:face=0.50", "appearance:body=0.50", "appearance:overall=0.95", "appearance:conf=0.85"] },
+      { id: "dup_rated", age: 27, joinedAt: t0, tags: ["appearance:overall=invalid"] },
+    ], [], now);
+    expect(invalidatedRows).toHaveLength(5);
+    expect(invalidatedRows[4]?.group).toBe("unrated");
   });
 
   test("fails closed on non-finite or non-positive observation windows and non-finite member ages or join timestamps", () => {
