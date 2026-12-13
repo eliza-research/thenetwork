@@ -7,7 +7,8 @@ const MAX_TOKEN_LENGTH = 512;
 
 export function signCalendarToken(payload: CalendarTokenPayload, secret: string): string {
   if (!secret) throw new Error("Calendar token signing secret is required");
-  if (!payload.app || !payload.oppId || !payload.memberId || !Number.isSafeInteger(payload.exp)) {
+  if (!payload.app || !payload.oppId || !payload.memberId || !Number.isSafeInteger(payload.exp)
+    || (payload.rev !== undefined && (!Number.isSafeInteger(payload.rev) || payload.rev < 0))) {
     throw new Error("Calendar token payload is incomplete");
   }
   const wire: Record<string, unknown> = {
