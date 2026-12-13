@@ -62,6 +62,20 @@ export type PeonProfile = BusinessProfile;
 
 /** A fact from a connected source or a member's vouch: reviewed (spec/memberStanding.md), not only stated. */
 const trustedSource = (f: Facet): boolean => f.provenance === "connected_source" || f.provenance === "vouched";
+/** A numeric tag value, or undefined when blank/non-finite (schema.ts: numbers are plain integers). */
+const tagNumber = (v: string | undefined): number | undefined => {
+  if (v === undefined || v.trim() === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+};
+const tagInRange = (v: string | undefined, min: number, max: number): number | undefined => {
+  const n = tagNumber(v);
+  return n !== undefined && n >= min && n <= max ? n : undefined;
+};
+const tagCount = (v: string | undefined): number | undefined => {
+  const n = tagNumber(v);
+  return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
+};
 
 /** Pipeline state per member, from the Network's own interaction log. */
 export interface BusinessHistory {
@@ -140,27 +154,32 @@ function build(w: World): Cache {
         else if ((v = stripBusinessTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobTypes.add(v); }
         else if ((v = stripBusinessTag(t, "timezone")) !== undefined) { if (v) p.timezones.add(v); }
         else if ((v = stripBusinessTag(t, "seniority")) !== undefined) {
-          p.seniority = Number(v);
-          p.seniorityFacetId = f.id;
-          p.seniorityReviewedIn = trustedSource(f) ? f.id : undefined;
+          const seniority = tagInRange(v, 1, 5);
+          if (seniority !== undefined) {
+            p.seniority = seniority;
+            p.seniorityFacetId = f.id;
+            p.seniorityReviewedIn = trustedSource(f) ? f.id : undefined;
+          }
         }
         else if ((v = stripBusinessTag(t, "skill")) !== undefined) {
           const [skill, lvl] = v.split(":");
+          const level = tagInRange(lvl, 0, 5);
           const evidence: Evidence = trustedSource(f) ? "demonstrated" : "claimed";
-          const cur = p.skills.get(skill!);
-          if (!cur || (evidence === "demonstrated" && cur.evidence === "claimed")) p.skills.set(skill!, { level: Number(lvl), evidence, facetId: f.id, shareable: f.scope === "shareable", reviewedIn: evidence === "demonstrated" ? f.id : undefined });
+          const cur = skill ? p.skills.get(skill) : undefined;
+          if (skill && level !== undefined && (!cur || (evidence === "demonstrated" && cur.evidence === "claimed"))) p.skills.set(skill, { level, evidence, facetId: f.id, shareable: f.scope === "shareable", reviewedIn: evidence === "demonstrated" ? f.id : undefined });
         } else if ((v = stripBusinessTag(t, "demonstrated")) !== undefined) {
           const [skill, lvl] = v.split(":");
-          const cur = demonstrated.get(skill!);
-          if (!cur || f.id > cur.facetId) demonstrated.set(skill!, { level: Number(lvl), facetId: f.id });
-        } else if ((v = stripBusinessTag(t, "floor")) !== undefined) p.floor = Number(v);
+          const level = tagInRange(lvl, 0, 5);
+          const cur = skill ? demonstrated.get(skill) : undefined;
+          if (skill && level !== undefined && (!cur || f.id > cur.facetId)) demonstrated.set(skill, { level, facetId: f.id });
+        } else if ((v = stripBusinessTag(t, "floor")) !== undefined) { const n = tagNumber(v); if (n !== undefined && n > 0) p.floor = n; }
         else if ((v = stripBusinessTag(t, "mode")) !== undefined) p.modes.add(v === "in_person" ? "onsite" : v as BusinessMode);
         else if ((v = stripBusinessTag(t, "area")) !== undefined) p.areas.add(v);
         else if ((v = stripBusinessTag(t, "auth")) !== undefined) p.auth = v === "yes";
         else if ((v = stripBusinessTag(t, "needsSponsor")) !== undefined) p.needsSponsor = v === "yes";
         else if ((v = stripBusinessTag(t, "cred")) !== undefined) p.creds.add(v);
         else if ((v = stripBusinessTag(t, "exclude")) !== undefined) p.excluded.add(v);
-        else if ((v = stripBusinessTag(t, "start")) !== undefined) p.startWeeks = Number(v);
+        else if ((v = stripBusinessTag(t, "start")) !== undefined) { const n = tagNumber(v); if (n !== undefined && n >= 0) p.startWeeks = n; }
         else if (t === SAFETY.fakeCandidate) p.fakeCue = true;
       }
       for (const [skill, d] of demonstrated) {
