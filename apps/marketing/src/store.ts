@@ -583,6 +583,12 @@ export interface UpdateBdDealInput {
   auditDueAt?: string | null;
 }
 
+export class QrBatchCodeConflict extends Error {
+  constructor(batchCode: string) {
+    super(`QR batch code already exists: ${batchCode}`);
+  }
+}
+
 export interface CreateQrBatchInput {
   id?: string;
   campaignId: string;
@@ -3648,7 +3654,7 @@ export class MemoryMarketingStore implements MarketingStore {
     if (!campaign) return Promise.reject(new Error(`Campaign not found: ${input.campaignId}`));
     for (const q of this.qrBatches.values()) {
       if (q.batchCode === input.batchCode) {
-        return Promise.reject(new Error(`QR batch code already exists: ${input.batchCode}`));
+        return Promise.reject(new QrBatchCodeConflict(input.batchCode));
       }
     }
     const batch: QrBatch = {
@@ -8529,9 +8535,11 @@ export class PgMarketingStore implements MarketingStore {
         ${input.destinationUrl}, ${input.dubLinkId ?? null}, ${input.printQty ?? 0},
         ${input.assignedToType ?? null}, ${input.assignedToId ?? null},
         ${input.scans ?? 0}, ${input.verifiedSignups ?? 0}, ${now}
-      ) returning *
+      ) on conflict (batch_code) do nothing returning *
     `;
-    return this.mapQrBatch(firstRow(rows)!);
+    const batch = firstRow(rows);
+    if (!batch) throw new QrBatchCodeConflict(input.batchCode);
+    return this.mapQrBatch(batch);
   }
 
   async getQrBatch(id: string): Promise<QrBatch | null> {
