@@ -431,6 +431,8 @@ export const NEIGHBORHOODS: Record<City, string[]> = {
   chicago: ["The Loop", "West Loop", "River North", "Wicker Park", "Logan Square", "Lincoln Park", "Lakeview", "Uptown", "Hyde Park"],
   miami: ["Brickell", "Downtown", "Wynwood", "Design District", "Coconut Grove", "Coral Gables", "Little Havana", "South Beach", "Mid-Beach"],
 };
+for (const neighborhoods of Object.values(NEIGHBORHOODS)) Object.freeze(neighborhoods);
+Object.freeze(NEIGHBORHOODS);
 
 const skillLabel = (tag: string) => skillDefByTag.get(tag)?.label ?? tag;
 
