@@ -18,7 +18,7 @@ const REMOVAL = new Set(["serious_abuse", "left", "other"]);
 const ABUSE = new Set(["spam", "harassment", "scam", "policy"]);
 const STATES = new Set(["open", "normal", "quiet", "receiving", "paused"]);
 
-const str = (x: unknown) => typeof x === "string" && x.length > 0;
+const str = (x: unknown) => typeof x === "string" && x.trim().length > 0;
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
 const bool = (x: unknown) => typeof x === "boolean";
 const ids = (x: unknown) => Array.isArray(x) && x.every(str);
