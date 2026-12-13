@@ -1,3 +1,4 @@
+/** Owner intake withdrawal is distinct from provider OAuth revocation. */
 export const PROFILE_REVIEW_WITHDRAWAL_PATH = "/internal/profile-suggestions/withdrawal";
 export const PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH = "/api/internal/network/profile-review-withdrawal";
 
@@ -37,16 +38,25 @@ const PROOF_WRAPPER_KEYS = "request,requestSha256";
 const PROOF_KEYS =
   "app,channel,chatId,commandSha256,connectionId,cutoffAt,expiresAt,issuedAt,memberId,messageId,operation,organizationId,personId,purpose,requestNonce,requestSha256,userId,version,withdrawalId";
 
-function isPlainDataRecord(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
-  for (const key of Reflect.ownKeys(value)) {
-    if (typeof key === "symbol") return false;
-    const d = Object.getOwnPropertyDescriptor(value, key);
-    if (!d || !d.enumerable || !Object.hasOwn(d, "value")) return false;
+function readPlainDataRecord(value: unknown, expectedKeys: string): Record<string, unknown> | undefined {
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return undefined;
+    const keys = Reflect.ownKeys(value);
+    const names: string[] = [];
+    const out: Record<string, unknown> = Object.create(null);
+    for (const key of keys) {
+      if (typeof key === "symbol") return undefined;
+      const d = Object.getOwnPropertyDescriptor(value, key);
+      if (!d || !d.enumerable || !Object.hasOwn(d, "value")) return undefined;
+      names.push(key);
+      out[key] = d.value;
+    }
+    return names.sort().join() === expectedKeys ? out : undefined;
+  } catch {
+    return undefined;
   }
-  return true;
 }
 
 const isOperation = (v: unknown): v is ProfileReviewWithdrawalRequest["operation"] =>
@@ -66,8 +76,9 @@ const validEpochMs = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= MAX_EPOCH_MS;
 
 export function parseProfileReviewWithdrawalRequest(value: unknown): ProfileReviewWithdrawalRequest | undefined {
-  if (!isPlainDataRecord(value) || Object.keys(value).sort().join() !== REQUEST_KEYS) return undefined;
-  const { version, operation, app, personId, memberId, connectionId, withdrawalId, requestNonce } = value;
+  const record = readPlainDataRecord(value, REQUEST_KEYS);
+  if (!record) return undefined;
+  const { version, operation, app, personId, memberId, connectionId, withdrawalId, requestNonce } = record;
   if (
     version !== 2 ||
     !isOperation(operation) ||
@@ -95,20 +106,23 @@ export function parseProfileReviewWithdrawalRequest(value: unknown): ProfileRevi
 export function parseProfileReviewWithdrawalProofRequest(
   value: unknown,
 ): ProfileReviewWithdrawalProofRequest | undefined {
-  if (!isPlainDataRecord(value) || Object.keys(value).sort().join() !== PROOF_WRAPPER_KEYS) return undefined;
-  const request = parseProfileReviewWithdrawalRequest(value.request);
-  const { requestSha256 } = value;
+  const record = readPlainDataRecord(value, PROOF_WRAPPER_KEYS);
+  if (!record) return undefined;
+  const request = parseProfileReviewWithdrawalRequest(record.request);
+  const { requestSha256 } = record;
   if (!request || !digest(requestSha256)) return undefined;
   return Object.freeze({ request, requestSha256 });
 }
 
+/** Only after Cloud service signature verification; event derives from actual canonical owner command. */
 export function parseProfileReviewWithdrawalProof(
   value: unknown,
   request: ProfileReviewWithdrawalRequest,
   hash: string,
   now: number,
 ): ProfileReviewWithdrawalProof | undefined {
-  if (!isPlainDataRecord(value) || Object.keys(value).sort().join() !== PROOF_KEYS) return undefined;
+  const record = readPlainDataRecord(value, PROOF_KEYS);
+  if (!record) return undefined;
   const req = parseProfileReviewWithdrawalRequest(request);
   if (!req || !digest(hash) || !validEpochMs(now)) return undefined;
   const {
@@ -131,7 +145,7 @@ export function parseProfileReviewWithdrawalProof(
     channel,
     messageId,
     commandSha256,
-  } = value;
+  } = record;
   if (
     version !== 2 ||
     operation !== req.operation ||

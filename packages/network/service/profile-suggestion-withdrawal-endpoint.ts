@@ -53,14 +53,18 @@ function readCountField(value: object, key: string): number | undefined {
 }
 
 function snapshotCleanupCounts(value: unknown): ConnectionCleanupCounts | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return undefined;
-  const pending = readCountField(value, "pending");
-  const retainedAccepted = readCountField(value, "retainedAccepted");
-  const linkedFacts = readCountField(value, "linkedFacts");
-  if (pending === undefined || retainedAccepted === undefined || linkedFacts === undefined) return undefined;
-  return { pending, retainedAccepted, linkedFacts };
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return undefined;
+    const pending = readCountField(value, "pending");
+    const retainedAccepted = readCountField(value, "retainedAccepted");
+    const linkedFacts = readCountField(value, "linkedFacts");
+    if (pending === undefined || retainedAccepted === undefined || linkedFacts === undefined) return undefined;
+    return { pending, retainedAccepted, linkedFacts };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function profileSuggestionWithdrawalEndpoint(

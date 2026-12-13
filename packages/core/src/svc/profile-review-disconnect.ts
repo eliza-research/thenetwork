@@ -1,3 +1,4 @@
+/** Revoked-connection cleanup authority; deliberately independent of active source-read consent. */
 export const PROFILE_REVIEW_DISCONNECT_PATH = "/internal/profile-suggestions/connection";
 export const PROFILE_REVIEW_DISCONNECT_PROOF_PATH = "/api/internal/network/profile-review-disconnect";
 
@@ -35,16 +36,25 @@ const PROOF_WRAPPER_KEYS = "request,requestSha256";
 const PROOF_KEYS =
   "app,chatId,connectionId,connectionState,expiresAt,issuedAt,memberId,operation,organizationId,personId,purpose,requestNonce,requestSha256,revokedAt,revokedEventId,userId,version";
 
-function isPlainDataRecord(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
-  for (const key of Reflect.ownKeys(value)) {
-    if (typeof key === "symbol") return false;
-    const d = Object.getOwnPropertyDescriptor(value, key);
-    if (!d || !d.enumerable || !Object.hasOwn(d, "value")) return false;
+function readPlainDataRecord(value: unknown, expectedKeys: string): Record<string, unknown> | undefined {
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return undefined;
+    const keys = Reflect.ownKeys(value);
+    const names: string[] = [];
+    const out: Record<string, unknown> = Object.create(null);
+    for (const key of keys) {
+      if (typeof key === "symbol") return undefined;
+      const d = Object.getOwnPropertyDescriptor(value, key);
+      if (!d || !d.enumerable || !Object.hasOwn(d, "value")) return undefined;
+      names.push(key);
+      out[key] = d.value;
+    }
+    return names.sort().join() === expectedKeys ? out : undefined;
+  } catch {
+    return undefined;
   }
-  return true;
 }
 
 const isOperation = (v: unknown): v is ProfileReviewDisconnectRequest["operation"] =>
@@ -61,8 +71,9 @@ const validEpochMs = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= MAX_EPOCH_MS;
 
 export function parseProfileReviewDisconnectRequest(value: unknown): ProfileReviewDisconnectRequest | undefined {
-  if (!isPlainDataRecord(value) || Object.keys(value).sort().join() !== REQUEST_KEYS) return undefined;
-  const { version, operation, app, personId, memberId, connectionId, revokedEventId, requestNonce } = value;
+  const record = readPlainDataRecord(value, REQUEST_KEYS);
+  if (!record) return undefined;
+  const { version, operation, app, personId, memberId, connectionId, revokedEventId, requestNonce } = record;
   if (
     version !== 1 ||
     !isOperation(operation) ||
@@ -87,23 +98,27 @@ export function parseProfileReviewDisconnectRequest(value: unknown): ProfileRevi
   });
 }
 
+/** Exact Cloud callback payload; digest is of ORIGINAL signed cleanup raw body, not this wrapper. */
 export function parseProfileReviewDisconnectProofRequest(
   value: unknown,
 ): ProfileReviewDisconnectProofRequest | undefined {
-  if (!isPlainDataRecord(value) || Object.keys(value).sort().join() !== PROOF_WRAPPER_KEYS) return undefined;
-  const request = parseProfileReviewDisconnectRequest(value.request);
-  const { requestSha256 } = value;
+  const record = readPlainDataRecord(value, PROOF_WRAPPER_KEYS);
+  if (!record) return undefined;
+  const request = parseProfileReviewDisconnectRequest(record.request);
+  const { requestSha256 } = record;
   if (!request || !digest(requestSha256)) return undefined;
   return Object.freeze({ request, requestSha256 });
 }
 
+/** Invoke only after trusted Cloud service-response signature verification over exact response bytes. */
 export function parseProfileReviewDisconnectProof(
   value: unknown,
   request: ProfileReviewDisconnectRequest,
   requestSha256: string,
   now: number,
 ): ProfileReviewDisconnectProof | undefined {
-  if (!isPlainDataRecord(value) || Object.keys(value).sort().join() !== PROOF_KEYS) return undefined;
+  const record = readPlainDataRecord(value, PROOF_KEYS);
+  if (!record) return undefined;
   const req = parseProfileReviewDisconnectRequest(request);
   if (!req || !digest(requestSha256) || !validEpochMs(now)) return undefined;
   const {
@@ -124,7 +139,7 @@ export function parseProfileReviewDisconnectProof(
     revokedAt,
     issuedAt,
     expiresAt,
-  } = value;
+  } = record;
   if (
     version !== 1 ||
     operation !== req.operation ||

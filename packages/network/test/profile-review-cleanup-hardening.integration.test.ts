@@ -39,6 +39,19 @@ const UTF8_30B_SECRET = "é".repeat(15);
 
 const sha256Hex = (text: string): string => createHash("sha256").update(text).digest("hex");
 
+function makeAsyncRevokedProxy<T extends object>(seed: T): T {
+  const rev = Proxy.revocable(seed, {
+    get(_target, prop) {
+      if (prop === "then") {
+        rev.revoke();
+        return undefined;
+      }
+      return undefined;
+    },
+  });
+  return rev.proxy;
+}
+
 function makeDisconnectRequest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     version: 1,
@@ -384,6 +397,102 @@ describe("spec/profileSuggestionSource.md & spec/models/profile_learning.md — 
       set: undefined,
     });
     expect(parseProfileReviewWithdrawalRequest(emptyAccessorWith)).toBeUndefined();
+
+    const revokedDiscReq = Proxy.revocable(makeDisconnectRequest(), {});
+    revokedDiscReq.revoke();
+    const revokedDiscProof = Proxy.revocable(rawDiscProof, {});
+    revokedDiscProof.revoke();
+    const revokedWithReq = Proxy.revocable(makeWithdrawalRequest(), {});
+    revokedWithReq.revoke();
+    const revokedWithProof = Proxy.revocable(rawWithProof, {});
+    revokedWithProof.revoke();
+
+    expect(() => parseProfileReviewDisconnectRequest(revokedDiscReq.proxy)).not.toThrow();
+    expect(parseProfileReviewDisconnectRequest(revokedDiscReq.proxy)).toBeUndefined();
+    expect(() => parseProfileReviewDisconnectProofRequest(revokedDiscReq.proxy)).not.toThrow();
+    expect(parseProfileReviewDisconnectProofRequest(revokedDiscReq.proxy)).toBeUndefined();
+    expect(() =>
+      parseProfileReviewDisconnectProofRequest({ request: revokedDiscReq.proxy, requestSha256: reqSha }),
+    ).not.toThrow();
+    expect(
+      parseProfileReviewDisconnectProofRequest({ request: revokedDiscReq.proxy, requestSha256: reqSha }),
+    ).toBeUndefined();
+    expect(() =>
+      parseProfileReviewDisconnectProof(revokedDiscProof.proxy, parsedDiscReq!, reqSha, NOW_MS),
+    ).not.toThrow();
+    expect(
+      parseProfileReviewDisconnectProof(revokedDiscProof.proxy, parsedDiscReq!, reqSha, NOW_MS),
+    ).toBeUndefined();
+    expect(() =>
+      parseProfileReviewDisconnectProof(
+        rawDiscProof,
+        revokedDiscReq.proxy as unknown as ProfileReviewDisconnectRequest,
+        reqSha,
+        NOW_MS,
+      ),
+    ).not.toThrow();
+    expect(
+      parseProfileReviewDisconnectProof(
+        rawDiscProof,
+        revokedDiscReq.proxy as unknown as ProfileReviewDisconnectRequest,
+        reqSha,
+        NOW_MS,
+      ),
+    ).toBeUndefined();
+
+    expect(() => parseProfileReviewWithdrawalRequest(revokedWithReq.proxy)).not.toThrow();
+    expect(parseProfileReviewWithdrawalRequest(revokedWithReq.proxy)).toBeUndefined();
+    expect(() => parseProfileReviewWithdrawalProofRequest(revokedWithReq.proxy)).not.toThrow();
+    expect(parseProfileReviewWithdrawalProofRequest(revokedWithReq.proxy)).toBeUndefined();
+    expect(() =>
+      parseProfileReviewWithdrawalProofRequest({ request: revokedWithReq.proxy, requestSha256: reqSha }),
+    ).not.toThrow();
+    expect(
+      parseProfileReviewWithdrawalProofRequest({ request: revokedWithReq.proxy, requestSha256: reqSha }),
+    ).toBeUndefined();
+    expect(() =>
+      parseProfileReviewWithdrawalProof(revokedWithProof.proxy, parsedWithReq!, reqSha, NOW_MS),
+    ).not.toThrow();
+    expect(
+      parseProfileReviewWithdrawalProof(revokedWithProof.proxy, parsedWithReq!, reqSha, NOW_MS),
+    ).toBeUndefined();
+    expect(() =>
+      parseProfileReviewWithdrawalProof(
+        rawWithProof,
+        revokedWithReq.proxy as unknown as ProfileReviewWithdrawalRequest,
+        reqSha,
+        NOW_MS,
+      ),
+    ).not.toThrow();
+    expect(
+      parseProfileReviewWithdrawalProof(
+        rawWithProof,
+        revokedWithReq.proxy as unknown as ProfileReviewWithdrawalRequest,
+        reqSha,
+        NOW_MS,
+      ),
+    ).toBeUndefined();
+
+    for (const trapProxy of [
+      new Proxy(makeDisconnectRequest(), {
+        getPrototypeOf() {
+          throw new Error("proto_trap");
+        },
+      }),
+      new Proxy(makeDisconnectRequest(), {
+        ownKeys() {
+          throw new Error("own_keys_trap");
+        },
+      }),
+      new Proxy(makeDisconnectRequest(), {
+        getOwnPropertyDescriptor() {
+          throw new Error("descriptor_trap");
+        },
+      }),
+    ]) {
+      expect(() => parseProfileReviewDisconnectRequest(trapProxy)).not.toThrow();
+      expect(parseProfileReviewDisconnectRequest(trapProxy)).toBeUndefined();
+    }
   });
 
   test("profileSuggestionDisconnectEndpoint enforces UTF-8 secret byte length, 400 malformed inputs, out-of-range and cumulative monotonic clock bounds, and single-snapshot counts over SQL and HTTP", async () => {
@@ -626,6 +735,44 @@ describe("spec/profileSuggestionSource.md & spec/models/profile_learning.md — 
     expect(pendingReads).toBe(0);
     overrideCounts = null;
 
+    const defaultProofBuilder = proofBuilder;
+    for (const badResolvedProof of [
+      () => makeAsyncRevokedProxy({}),
+      () =>
+        new Proxy(
+          {},
+          {
+            get(_t, prop) {
+              return prop === "then" ? undefined : undefined;
+            },
+            getPrototypeOf() {
+              throw new Error("proof_proto_trap");
+            },
+          },
+        ),
+    ]) {
+      proofBuilder = badResolvedProof;
+      const revokedProofNonce = randomUUID();
+      const revokedProofRes = await postRaw(
+        JSON.stringify({ ...validPayload, requestNonce: revokedProofNonce }),
+        `connection-cleanup:${revokedProofNonce}`,
+        NOW_MS,
+      );
+      expect(revokedProofRes.status).toBe(403);
+      expect(await revokedProofRes.json()).toEqual({ error: "cleanup_denied" });
+    }
+    proofBuilder = defaultProofBuilder;
+
+    overrideCounts = makeAsyncRevokedProxy({ pending: 0, retainedAccepted: 0, linkedFacts: 0 });
+    const revokedCountsNonce = randomUUID();
+    const revokedCountsRes = await postRaw(
+      JSON.stringify({ ...validPayload, requestNonce: revokedCountsNonce }),
+      `connection-cleanup:${revokedCountsNonce}`,
+      NOW_MS,
+    );
+    expect(revokedCountsRes.status).toBe(503);
+    overrideCounts = null;
+
     const badUrlRes = await profileSuggestionDisconnectEndpoint(
       { url: "not a valid url", method: "POST" } as unknown as Request,
       makeDeps(),
@@ -652,6 +799,7 @@ describe("spec/profileSuggestionSource.md & spec/models/profile_learning.md — 
     let activeSecret = ASCII_SECRET;
     let currentClock = () => NOW_MS;
     let proofChannel: unknown = "blooio";
+    let overrideProof: unknown;
     let overrideCounts: ConnectionCleanupCounts | null = null;
     let appliedCount = 0;
     let pgSql: SQL | undefined;
@@ -735,20 +883,23 @@ describe("spec/profileSuggestionSource.md & spec/models/profile_learning.md — 
       secret: activeSecret,
       now: () => currentClock(),
       valid: () => true,
-      resolveWithdrawalOwner: async (request: ProfileReviewWithdrawalRequest, hash: string) => ({
-        ...request,
-        purpose: "network-profile-review-withdrawal-v2",
-        requestSha256: hash,
-        userId: owner.userId,
-        organizationId: owner.organizationId,
-        chatId: owner.chatId,
-        cutoffAt: NOW_MS - 1_000,
-        issuedAt: NOW_MS,
-        expiresAt: NOW_MS + 10_000,
-        channel: proofChannel,
-        messageId,
-        commandSha256: commandSha,
-      }),
+      resolveWithdrawalOwner: async (request: ProfileReviewWithdrawalRequest, hash: string) =>
+        overrideProof !== undefined
+          ? overrideProof
+          : {
+              ...request,
+              purpose: "network-profile-review-withdrawal-v2",
+              requestSha256: hash,
+              userId: owner.userId,
+              organizationId: owner.organizationId,
+              chatId: owner.chatId,
+              cutoffAt: NOW_MS - 1_000,
+              issuedAt: NOW_MS,
+              expiresAt: NOW_MS + 10_000,
+              channel: proofChannel,
+              messageId,
+              commandSha256: commandSha,
+            },
       applyOwnerWithdrawal: applyWithdrawal,
     });
 
@@ -880,6 +1031,32 @@ describe("spec/profileSuggestionSource.md & spec/models/profile_learning.md — 
     expect(getterRes.status).toBe(503);
     expect(getterReads).toBe(0);
     overrideCounts = null;
+
+    for (const badWithdrawalProof of [
+      makeAsyncRevokedProxy({}),
+      new Proxy(
+        {},
+        {
+          get(_t, prop) {
+            return prop === "then" ? undefined : undefined;
+          },
+          ownKeys() {
+            throw new Error("withdrawal_own_keys_trap");
+          },
+        },
+      ),
+    ]) {
+      overrideProof = badWithdrawalProof;
+      const revokedWithdrawalPayload = makePayload();
+      const revokedWithdrawalRes = await postRaw(
+        JSON.stringify(revokedWithdrawalPayload),
+        `learning-withdrawal:${revokedWithdrawalPayload.requestNonce}`,
+        NOW_MS,
+      );
+      expect(revokedWithdrawalRes.status).toBe(403);
+      expect(await revokedWithdrawalRes.json()).toEqual({ error: "cleanup_denied" });
+    }
+    overrideProof = undefined;
 
     const badUrlRes = await profileSuggestionWithdrawalEndpoint(
       { url: "://bad-url", method: "POST" } as unknown as Request,
