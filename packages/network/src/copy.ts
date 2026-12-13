@@ -364,7 +364,7 @@ export function formatWeatherPivot(
   activity: string,
   opts: { originalVenue?: string; indoorBackup?: string; address?: string; when?: string } = {}
 ): string {
-  const act = cleanPhrase(activity);
+  const act = cleanPhrase(activity) || "this meetup";
   const when = opts.when ? ` ${cleanPhrase(opts.when)}` : "";
   if (opts.indoorBackup) {
     const orig = opts.originalVenue ? ` for ${cleanPhrase(opts.originalVenue)}` : "";
