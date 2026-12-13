@@ -177,7 +177,7 @@ export class MultiChannelTransportRouter {
 
   constructor(opts: MultiChannelRouterOptions) {
     this.opts = opts;
-    this.senderPools = opts.senderPools ?? DEFAULT_BRAND_SENDER_POOLS;
+    this.senderPools = Object.fromEntries(Object.entries(opts.senderPools ?? DEFAULT_BRAND_SENDER_POOLS).map(([brand, pool]) => [brand, { ...pool }])) as Readonly<Record<BrandAppId, BrandSenderPool>>;
     assertBrandSenderFirewall(this.senderPools);
     for (const adapter of opts.adapters) {
       this.adapters.set(adapter.channel, adapter);
@@ -185,7 +185,7 @@ export class MultiChannelTransportRouter {
   }
 
   getSenderPool(brand: BrandAppId): BrandSenderPool {
-    return this.senderPools[brand];
+    return { ...this.senderPools[brand] };
   }
 
   /**
