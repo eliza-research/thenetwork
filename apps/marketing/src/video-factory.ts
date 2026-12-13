@@ -627,6 +627,13 @@ export const EXTENDED_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
   },
 ];
 
+for (const script of [...STARTER_COMEDY_SCRIPTS, ...EXTENDED_COMEDY_SCRIPTS]) {
+  for (const value of Object.values(script)) if (Array.isArray(value)) Object.freeze(value);
+  Object.freeze(script);
+}
+Object.freeze(STARTER_COMEDY_SCRIPTS);
+Object.freeze(EXTENDED_COMEDY_SCRIPTS);
+
 export function localizeVideoScriptForCity(
   script: VideoScriptManifest,
   cityCode: string,
