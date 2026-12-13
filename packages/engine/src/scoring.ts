@@ -121,7 +121,7 @@ function memberSlotMask(w: World, id: MemberId): number {
       if (f.scope === "opportunity_specific") continue;
       const isAvail = f.kind === "availability_pattern";
       const hasSlotTag = f.tags.some(t => {
-        const low = t.toLowerCase();
+        const low = t.trim().toLowerCase();
         return low.startsWith("friends:free:") || low.startsWith("friendship:free:") || low.startsWith("free_slot:")
           || low.startsWith("free_slots:") || low.startsWith("free:") || low.startsWith("avail:")
           || (isDatingDomain(w.pack.id) && low.startsWith("slop:free:"));
