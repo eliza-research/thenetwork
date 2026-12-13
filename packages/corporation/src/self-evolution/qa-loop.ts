@@ -103,6 +103,19 @@ export class BountiedAdultQaLoop {
       };
     }
 
+    if (
+      !Number.isSafeInteger(tester.ytdPaidUsdCents) ||
+      tester.ytdPaidUsdCents < 0 ||
+      !Number.isSafeInteger(tester.bountyUsdCents) ||
+      tester.bountyUsdCents < 0
+    ) {
+      return {
+        ok: false,
+        code: "INVALID_QA_BOUNTY",
+        reason: "QA tester ytdPaidUsdCents and bountyUsdCents must be whole non-negative cent amounts.",
+      };
+    }
+
     // 3. W-9 required when YTD + current bounty >= $500.
     const projectedYtd = Math.max(0, Math.trunc(tester.ytdPaidUsdCents)) + Math.max(0, Math.trunc(tester.bountyUsdCents));
     if (projectedYtd >= QA_W9_THRESHOLD_CENTS && !tester.w9OnFile) {
