@@ -25,3 +25,12 @@ test("provided-adjacent skills and a plain list are unchanged", () => {
   expect(post("Python").must)
     .toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
 });
+
+test("a genuine skill after an equipment-provided clause survives", () => {
+  expect(post("equipment provided, Python").must)
+    .toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
+  expect(post("equipment provided, laptop included, Python").must)
+    .toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
+  expect(post("training provided, Python").must)
+    .toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
+});
