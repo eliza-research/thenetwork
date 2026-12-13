@@ -800,6 +800,7 @@ export class AnalyticsEngine {
     let totalSent = 0;
 
     for (const r of filtered) {
+      if (!Number.isFinite(r.localDayOfWeek) || !Number.isFinite(r.localHour)) continue;
       const dow = Math.max(0, Math.min(6, Math.trunc(r.localDayOfWeek)));
       const hour = Math.max(0, Math.min(23, Math.trunc(r.localHour)));
       const cell = grid.get(`${dow}:${hour}`)!;
