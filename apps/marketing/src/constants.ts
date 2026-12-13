@@ -266,6 +266,7 @@ export const BRAND_DOMAINS: Readonly<Record<BrandAppId, string>> = {
 };
 
 export const DATING_INTAKE_SOURCES: readonly string[] = ["tinder", "bumble", "hinge"];
+Object.freeze(DATING_INTAKE_SOURCES);
 
 export function isDatingIntakeSource(source: string): boolean {
   return DATING_INTAKE_SOURCES.includes(source.toLowerCase());
@@ -405,6 +406,7 @@ export const SUPPORTED_CITIES: readonly SupportedCity[] = [
   "austin",
   "london",
 ] as const;
+Object.freeze(SUPPORTED_CITIES);
 
 export const SUPPORTED_SUBSCRIPTION_PROVIDERS: readonly SubscriptionProvider[] = [
   "chatgpt",
@@ -412,6 +414,7 @@ export const SUPPORTED_SUBSCRIPTION_PROVIDERS: readonly SubscriptionProvider[] =
   "gemini",
   "surplus",
 ] as const;
+Object.freeze(SUPPORTED_SUBSCRIPTION_PROVIDERS);
 
 export const FALLBACK_PROVIDER_ORDER: readonly SubscriptionProvider[] = [
   "claude",
@@ -419,6 +422,7 @@ export const FALLBACK_PROVIDER_ORDER: readonly SubscriptionProvider[] = [
   "gemini",
   "surplus",
 ] as const;
+Object.freeze(FALLBACK_PROVIDER_ORDER);
 
 export const BRAND_DISPLAY_NAMES: Readonly<Record<BrandAppId, string>> = {
   ntwrk: "The Network",
