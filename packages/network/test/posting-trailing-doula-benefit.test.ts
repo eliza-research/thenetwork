@@ -5,13 +5,13 @@ const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, 
 const onlySql = [{ skill: "sql", level: 2 }];
 
 test("a trailing clause is not a must-have skill", () => {
-  for (const tail of ["doula benefit", "doula support", "doula coverage", "doula services"]) {
+  for (const tail of ["doula benefit", "doula coverage", "birth doula benefit", "postpartum support benefit"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
 
 test("more trailing clause forms are not must-have skills", () => {
-  for (const tail of ["birth doula benefit", "postpartum support benefit", "doula care benefit", "postpartum doula benefit"]) {
+  for (const tail of ["doula care benefit", "postpartum doula benefit", "doula support benefit", "doula services benefit"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
@@ -21,4 +21,6 @@ test("adjacent real skills survive", () => {
   expect(post("shift planning").must).toEqual([...onlySql, { skill: "shift_planning", level: 2 }]);
   expect(post("operations management").must).toEqual([...onlySql, { skill: "operations_management", level: 2 }]);
   expect(post("Python").must).toEqual([...onlySql, { skill: "python", level: 2 }]);
+  expect(post("doula support").must).toEqual([...onlySql, { skill: "doula_support", level: 2 }]);
+  expect(post("doula services").must).toEqual([...onlySql, { skill: "doula_services", level: 2 }]);
 });
