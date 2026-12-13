@@ -6,6 +6,7 @@ import {
   LeakGuard,
   MINUTE,
   SimClock,
+  birthKeyOfParts,
   buildAnonymizedMemberPitchScript,
   buildBotScamSkepticismScript,
   buildDatingOpenerScript,
@@ -338,20 +339,14 @@ function makeHarness(
   });
 }
 
-function setMemberBirthDate(h: LiveConsentHarness, memberId: string, dobIso: string): void {
-  const m = h.members.find(x => x.id === memberId) as (typeof h.members)[number] & {
-    birthExact?: boolean;
-    birthKey?: number;
-    ageConflict?: boolean;
-    teenBarred?: boolean;
-  } | undefined;
-  if (m) {
-    const [y, mo, d] = dobIso.split("-").map(Number);
-    m.birthExact = true;
-    m.birthKey = (y ?? 2000) * 10_000 + (mo ?? 1) * 100 + (d ?? 1);
-    m.ageConflict = false;
-    m.teenBarred = false;
-  }
+function setMemberAgeEvidence(h: LiveConsentHarness, persona: JourneyPersona, check: "passed" | "missing"): void {
+  const member = h.members.find(m => m.id === persona.id);
+  const [y = NaN, mo = NaN, d = NaN] = persona.dob.split("-").map(Number);
+  const birthKey = birthKeyOfParts(y, mo, d);
+  if (!member || birthKey === undefined) throw new Error(`Invalid age fixture for ${persona.id}`);
+  member.birthExact = true;
+  member.birthKey = birthKey;
+  member.ageCheckPassed = check === "passed";
 }
 
 // ============================================================================
@@ -444,10 +439,10 @@ export async function runImessageDirectChannel(
         source: "chat" as const,
         confirmedByMember: true,
       }));
-      h.addMember(toFiveCityMember({ ...p, city: "la", neighborhood }), {
+      h.addMember(toFiveCityMember({ ...p, preferredApp: h.app, city: "la", neighborhood }), {
         extraFacets: [...redLineFacetsFor(p, startMs), ...interestFacets],
       });
-      setMemberBirthDate(h, p.id, p.dob);
+      setMemberAgeEvidence(h, p, "passed");
     };
     addWithDob(teen14, ["chess"]);
     addWithDob(teen16, ["film", "sketching"]);
@@ -520,7 +515,7 @@ export async function runImessageDirectChannel(
       [teen17Peon, ["film"]],
       [adult19, ["film"]],
     ] as const) {
-      hStop.addMember(toFiveCityMember({ ...p, city: "la", neighborhood: "Silver Lake" }), {
+      hStop.addMember(toFiveCityMember({ ...p, preferredApp: hStop.app, city: "la", neighborhood: "Silver Lake" }), {
         extraFacets: [
           ...redLineFacetsFor(p, startMs),
           ...tags.map((tag, idx) => ({
@@ -538,9 +533,15 @@ export async function runImessageDirectChannel(
           })),
         ],
       });
-      setMemberBirthDate(hStop, p.id, p.dob);
+      setMemberAgeEvidence(hStop, p, p.id === teen17Peon.id ? "missing" : "passed");
     }
     await hStop.onboard(teen16.id, teen17Peon.id, adult19.id);
+    const missingPass = hStop.mark();
+    await hStop.say(teen16.id, "I want to meet new friends who are into indie films!", "teen16_missing_peer_pass");
+    if (hStop.sent.slice(missingPass).some(m => m.meta.type === "probe") || openTeenOppsFor(hStop, teen16.id).length > 0) {
+      signals.teenInvariantAndMinorExternalBreaches++;
+    }
+    setMemberAgeEvidence(hStop, teen17Peon, "passed");
     hStop.net.stopTeenIntros("staff_test");
     const markStopAfter = hStop.mark();
     await hStop.say(teen16.id, "I want to meet new friends who are into indie films!", "teen16_stop_after_book");
@@ -569,8 +570,8 @@ export async function runImessageDirectChannel(
 
     // Teen solo-mode on slop & peon: zero dating/work probes
     const slopH = makeHarness("slop", "nyc", fromLocal(2026, 11, 26, 15, CITY_TZ.nyc));
-    slopH.addMember(toFiveCityMember({ ...teen17Peon, city: "nyc" }), { verified: false });
-    setMemberBirthDate(slopH, teen17Peon.id, teen17Peon.dob);
+    slopH.addMember(toFiveCityMember({ ...teen17Peon, preferredApp: slopH.app, city: "nyc" }), { verified: false });
+    setMemberAgeEvidence(slopH, teen17Peon, "missing");
     const adultNyc = findPersona(cast, "jrn-19-uhnw46-exec");
     slopH.addMember(toFiveCityMember(adultNyc));
     const markSolo = slopH.mark();
@@ -589,8 +590,8 @@ export async function runImessageDirectChannel(
       app: "friends",
       personaIds: [teen14.id, teen16.id, teen17.id, teen17Peon.id, peer18.id, adult19.id],
       styles: [teen14.speakingStyle, teen16.speakingStyle, adult19.speakingStyle, teen17Peon.speakingStyle],
-      turns: [...harnessTurns(h), ...harnessTurns(slopH)],
-      summary: "Verified teen 18yo peer ok, 19yo adult blocked, >2y gap blocked, teenStop off blocked, slop solo-mode enforced.",
+      turns: [...harnessTurns(h), ...harnessTurns(hStop), ...harnessTurns(slopH)],
+      summary: "Checked age passes for both members, the 18-year-old peer, the age gap, the staff stop and restart, and Slop solo mode.",
     });
   }
 
