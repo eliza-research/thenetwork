@@ -1158,6 +1158,11 @@ export class TreasuryEngine {
   }
 
   completeCooldown(explicitElapsedDays?: number): TreasuryResult<{ elapsedDays: number }> {
+    if (explicitElapsedDays !== undefined && !Number.isSafeInteger(Math.trunc(explicitElapsedDays))) {
+      const reason = "Elapsed cooldown days must be a finite whole number.";
+      this.recordAudit("completeRule152Cooldown", false, { elapsedDays: String(explicitElapsedDays) }, "RULE_152_COOLDOWN_INCOMPLETE");
+      return { ok: false, code: "RULE_152_COOLDOWN_INCOMPLETE", reason, state: this.getState() };
+    }
     const elapsedDays =
       explicitElapsedDays !== undefined
         ? Math.trunc(explicitElapsedDays)

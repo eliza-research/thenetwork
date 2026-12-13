@@ -501,7 +501,7 @@ export function classifyYesNo(text: string): ReplyAnswer {
 
 // -------------------------------------------------------------------------- repeat feedback
 
-const EXPLICIT_REPEAT = /^(?:(?:yes|yeah)[, ]+)?(?:(?:i would|i'd|would)(?: definitely| really)?(?: love to| like to)? |(?:i want to|let's) )(?:do (?:it|that)|meet(?: up)?|see (?:you|them|him|her|each other)|hang out|get together) again(?:\s+(?:soon|sometime))?$/i;
+const EXPLICIT_REPEAT = /^(?:(?:yes|yeah)[, ]+)?(?:(?:i would|i'd|would)(?: definitely| really)?(?: love to| like to)? |(?:i want to|let's) )(?:do (?:it|that)|meet(?: up)?|see (?:you|them|him|her|each other)|hang out|get together) again(?:\s+(?:soon|sometime|tomorrow|next\s+(?:week|weekend|month|time)|this\s+(?:week|weekend)|please))*$/i;
 const PLAN_REPEAT_COURTESY = /^\s*(?:no (?:worr(?:y|ies)|rush|pressure|problem|probs?|stress|sweat|biggie|plans that day)(?: at all| there)?|(?:it'?s a )?no[- ]brainer)(?:\s*[,!.;:—–]+\s*|\s*$)/;
 const PLAN_REPEAT_CONTEXT = /^(?:(?:we (?:all|both)|i) (?:came|made it|showed up)|(?:it|that) was (?:great|fun|nice)|we clicked)$/;
 const PLAN_REPEAT_ANSWER = /^(?:(?:so )?(?:yes|yeah|yep|definitely|absolutely|for sure)(?: again)?|again for sure|count me in(?: for the next one| next time)?|sign me up|i'm down to do it again|sure(?: thing)?|sounds (?:good|great|fun|lovely|perfect|wonderful)|i'?m in|i am in|i'?m down|love to|i'?d love to|let'?s do it)[.!]*$/;
@@ -581,7 +581,7 @@ export function planAgainOf(body: string): "yes" | "no" | "unclear" {
   const afterCourtesy = t.replace(PLAN_REPEAT_COURTESY, "");
   if (opposesRepeat(t)) return "no";
   const s = afterCourtesy.replace(AGAIN_YES_IDIOM, " ");
-  if (/\b(probably not|not really|no\b|nah|nope|wouldn'?t|won'?t|would not|will not|not again|never again|don'?t think|(?:don'?t|do not) (?:really )?(?:want|wanna|sign me up)|(?:never|not) (?:\w+ ){0,4}again|once was enough|i'?ll pass|not for me|rather not|not (?:with (?:this|that|the|these|those|them)|(?:(?:to|for) )?(?:(?:this|that) (?:group|crowd|crew|table|bunch|lineup)|(?:these|those) (?:people|folks|guys|ones|members)))|(?:wasn'?t|not) (?:really )?my (?:thing|crowd|scene|vibe))\b/.test(s)) return "no";
+  if (/\b(probably not|(?:absolutely|definitely|certainly|surely) not|not a chance|not really|no\b|nah|nope|wouldn'?t|won'?t|would not|will not|not again|never again|don'?t think|(?:don'?t|do not) (?:really )?(?:want|wanna|sign me up)|(?:never|not) (?:\w+ ){0,4}again|once was enough|i'?ll pass|not for me|rather not|not (?:with (?:this|that|the|these|those|them)|(?:(?:to|for) )?(?:(?:this|that) (?:group|crowd|crew|table|bunch|lineup)|(?:these|those) (?:people|folks|guys|ones|members)))|(?:wasn'?t|not) (?:really )?my (?:thing|crowd|scene|vibe))\b/.test(s)) return "no";
   if (asksForDifferentGroup(s)) return "unclear";
   if (afterCourtesy !== t) {
     // After a courtesy opener, require a direct answer to this plan. Ignore plain attendance and sentiment.
@@ -636,7 +636,7 @@ function readsTextRefusal(clause: string): boolean {
 }
 
 const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
-const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:[ap] ?m)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d|(?:12\\s+)?(?:midnight|noon))";
+const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:[ap] ?m)|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\\s+thirty)?\\s*(?:[ap] ?m)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d|(?:12\\s+)?(?:midnight|noon))";
 const BARE_STOP_REMAINDER = /\b(?:stop|unsubscribe)\b(?!\s+(?:by|at|in|over|for)\b)/;
 
 function clauseRefusalStops(clause: string, refuses: (value: string) => boolean, boundedText?: string): boolean {
@@ -712,6 +712,11 @@ function spanishRefusalScope(clause: string, previous?: string): "clock" | "temp
 function boundedHour(time: string): { hour: number; whole: boolean } {
   if (/^(?:12\s+)?midnight$/.test(time.trim())) return { hour: 0, whole: true };
   if (/^(?:12\s+)?noon$/.test(time.trim())) return { hour: 12, whole: true };
+  const spelled = /^(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(\s+thirty)?\s*([ap]) ?m$/.exec(time.trim());
+  if (spelled) {
+    const hourWord = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"].indexOf(spelled[1]!) + 1;
+    return { hour: (hourWord % 12) + (spelled[3] === "p" ? 12 : 0) + (spelled[2] ? 0.5 : 0), whole: true };
+  }
   const meridiem = /^(1[0-2]|[1-9])(?:\s*([0-5]\d))?\s*([ap]) ?m$/.exec(time.trim());
   if (meridiem) {
     const mins = meridiem[2];

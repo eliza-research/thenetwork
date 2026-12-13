@@ -7,7 +7,11 @@ function encodeReference(hex: string): string {
 }
 
 export function canonicalStandingReference(supplied: string): string {
-  const upper = supplied.trim().toUpperCase();
+  const trimmed = supplied.trim().toUpperCase();
+  // Spacing around the hyphen or grouped code letters ("INT - ABCD EFGH IJKL") is the same reference.
+  const upper = /^I(?:NT)?\s*-/.test(trimmed)
+    ? trimmed.replace(/^(INT|I)\s*-\s*/, "$1-").replace(/\s+/g, "")
+    : trimmed;
   // Only an exact legacy reference (I- plus 12 hex digits) is re-encoded;
   // anything else is left unchanged so it resolves as unknown_ref rather
   // than being mangled into a genuine reference.
@@ -49,7 +53,8 @@ const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much
 export function standingIntentCommand(text: string): StandingIntentCommand | undefined {
   const body = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ")
     .replace(POLITE_HEAD, "")
-    .replace(POLITE_TAIL, "$1");
+    .replace(POLITE_TAIL, "$1")
+    .replace(/\b(INT|I)\s*-\s*([A-P0-9](?: ?[A-P0-9]){11})\b/gi, (_whole, prefix: string, code: string) => `${prefix}-${code.replace(/ /g, "")}`);
   const list = /^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
   if (list) return { kind: "ListIntents", page: Number(list[1] ?? "1") };
   if (/^(?:what am i looking for|what'?s active)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };

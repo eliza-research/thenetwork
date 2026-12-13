@@ -128,7 +128,15 @@ export function countSignalPiiMatches(texts: readonly string[]): number {
 export function fenceUntrusted(label: string, payload: string): string {
   const safeLabel = label.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "untrusted";
   const sanitized = payload
-    .replace(/<\|(?:im_start|im_end|system|assistant|user)\|>/gi, "[redacted_control_token]")
+    // Chat-template control tokens beyond the ChatML five: developer/tool/function roles,
+    // end-of-text markers and Llama/Gemma turn markers must not survive inside the fence,
+    // where a downstream template could read them as a role boundary.
+    .replace(
+      /<\|(?:im_start|im_end|system|assistant|user|developer|tool|function|endoftext|begin_of_text|end_of_text|start_header_id|end_header_id|eot_id)\|>/gi,
+      "[redacted_control_token]",
+    )
+    .replace(/<\/?(?:start_of_turn|end_of_turn)>/gi, "[redacted_control_token]")
+    .replace(/\[\/?INST\]|<<\/?SYS>>/g, "[redacted_control_token]")
     .replace(/<\/?untrusted_input[^>]*>/gi, "[redacted_fence_tag]");
   return `<untrusted_input label="${safeLabel}">\n${sanitized}\n</untrusted_input>`;
 }
@@ -565,31 +573,27 @@ export class SelfEvolutionEngine {
       };
     }
 
-    const k = input.clusterSize;
     const minorSignalCount = input.minorSignalCount ?? 0;
-    const reportedPii = input.piiFieldCount ?? 0;
-    if (![k, minorSignalCount, reportedPii].every(count => Number.isSafeInteger(count) && count >= 0)) {
-      return { ok: false, code: "INVALID_CLUSTER_COUNT", reason: "Demand counts must be nonnegative whole numbers." };
-    }
-    if (minorSignalCount > 0) {
+    if (minorSignalCount !== 0) {
       return {
         ok: false,
         code: "MINOR_SIGNALS_PROHIBITED",
-        reason: `Unmet-demand cluster contains ${minorSignalCount} minor signal(s); strictly 18+ adult signals only.`,
+        reason: "Demand requires zero minor signals.",
       };
     }
 
     const detectedPii = countSignalPiiMatches([input.topic, input.summary, ...(input.samples ?? [])]);
-    const piiFieldCount = reportedPii + detectedPii;
-    if (piiFieldCount > 0) {
+    const reportedPii = input.piiFieldCount ?? 0;
+    if (reportedPii !== 0 || detectedPii !== 0) {
       return {
         ok: false,
         code: "PII_IN_DEMAND_CLUSTER",
-        reason: `Unmet-demand cluster contains ${piiFieldCount} individual PII match(es); strictly zero PII allowed.`,
+        reason: "Demand requires zero reported and detected PII fields.",
       };
     }
 
-    if (k < minClusterWantK) {
+    const k = input.clusterSize;
+    if (!Number.isSafeInteger(k) || k < minClusterWantK) {
       return {
         ok: false,
         code: "CLUSTER_K_TOO_SMALL",
