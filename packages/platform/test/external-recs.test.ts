@@ -2741,6 +2741,33 @@ describe("filterExcludedEmployers", () => {
     expect(filterExcludedEmployers(items, ["Meta", "Block"])).toHaveLength(0);
   });
 
+  test("drops jobs whose employer is identified only by its domain or tenant subdomain", () => {
+    const items = [
+      job({ title: "Software Engineer", url: "https://careers.meta.com/jobs/12345" }),
+      job({ title: "Software Engineer", url: "https://stripe.com/jobs/listing/555" }),
+      job({ title: "Software Engineer", url: "https://meta.wd5.myworkdayjobs.com/en-US/careers/job/123" }),
+      job({ title: "Software Engineer", url: "https://anthropic.breezy.hr/p/abc123" }),
+      job({ title: "Software Engineer", url: "https://x.ai/careers/123" }),
+    ];
+    expect(filterExcludedEmployers(items, ["Meta", "Stripe", "Anthropic", "x.ai"])).toHaveLength(0);
+  });
+
+  test("keeps jobs when an excluded name only appears inside a longer domain label", () => {
+    const items = [
+      job({ title: "Data Engineer", url: "https://metadata.example.com/jobs/1" }),
+      job({ title: "Engineer", url: "https://boards.greenhouse.io/acme/jobs/1" }),
+    ];
+    expect(filterExcludedEmployers(items, ["Meta", "Greenhouse"])).toHaveLength(2);
+    expect(
+      filterExcludedEmployers([job({ title: "Engineer", url: "https://boards.greenhouse.io/meta/jobs/1" })], ["Meta"]),
+    ).toHaveLength(0);
+  });
+
+  test("an unparseable URL contributes no URL text to matching", () => {
+    const items = [job({ title: "Engineer", url: "meta-jobs" })];
+    expect(filterExcludedEmployers(items, ["Meta"])).toHaveLength(1);
+  });
+
   test("does not treat the ATS host in the URL as the employer", () => {
     const items = [
       job({ title: "Engineer", url: "https://jobs.lever.co/acme/xyz" }),

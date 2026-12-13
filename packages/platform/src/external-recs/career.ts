@@ -170,12 +170,41 @@ function escapeRegExp(value: string): string {
 }
 
 /**
+ * Shared multi-tenant ATS hosts whose hostname names the platform, not the
+ * employer (the employer is the first path segment, e.g.
+ * "jobs.lever.co/meta/..."). Only for these hosts is the hostname left out
+ * of employer matching; every other URL keeps its hostname so an employer
+ * identified only by its domain or tenant subdomain ("careers.meta.com/...",
+ * "meta.wd5.myworkdayjobs.com/...") still matches.
+ */
+const SHARED_ATS_HOSTS = new Set([
+  "boards.greenhouse.io",
+  "job-boards.greenhouse.io",
+  "boards.eu.greenhouse.io",
+  "jobs.lever.co",
+  "jobs.eu.lever.co",
+  "jobs.ashbyhq.com",
+]);
+
+function urlMatchText(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = SHARED_ATS_HOSTS.has(parsed.hostname.toLowerCase()) ? "" : parsed.hostname;
+    return `${host}${parsed.pathname}${parsed.search}`;
+  } catch {
+    return "";
+  }
+}
+
+/**
  * An excluded employer matches as a whole name in the title, summary, or
- * venue, or as the employer slug in the URL path. Letter/digit boundaries
+ * venue, or as the employer slug in the URL. Letter/digit boundaries
  * (unicode-aware) on both sides keep "Meta" from dropping "metadata
- * pipelines" or "Metal Fabrication Lead", and matching the URL pathname
- * instead of the full URL keeps the ATS host ("jobs.lever.co") from counting
- * as the employer — while "jobs.lever.co/meta/..." still excludes Meta.
+ * pipelines" or "Metal Fabrication Lead" (and keep "metadata.example.com"
+ * from counting as Meta), while the boundary still matches a domain label
+ * like "careers.meta.com" or "meta.wd5.myworkdayjobs.com". For shared ATS
+ * hosts only the pathname is matched, so "jobs.lever.co" does not count as
+ * the employer — while "jobs.lever.co/meta/..." still excludes Meta.
  */
 export function filterExcludedEmployers(
   items: readonly ExternalRecommendation[],
@@ -189,13 +218,7 @@ export function filterExcludedEmployers(
     (needle) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(needle)}(?![\\p{L}\\p{N}])`, "u"),
   );
   return items.filter((item) => {
-    let urlPath = "";
-    try {
-      urlPath = new URL(item.url).pathname;
-    } catch {
-      urlPath = "";
-    }
-    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${urlPath}`.toLowerCase();
+    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${urlMatchText(item.url)}`.toLowerCase();
     return !patterns.some((pattern) => pattern.test(haystack));
   });
 }
