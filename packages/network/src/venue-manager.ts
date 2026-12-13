@@ -553,9 +553,17 @@ export class VenueManager {
       }
     }
     this.visited.clear();
-    for (const [id, list] of state.visited ?? []) this.visited.set(id, new Set(list));
+    for (const [id, list] of state.visited ?? []) {
+      const set = this.visited.get(id) ?? new Set<string>();
+      for (const venueId of list) if (venueId.trim()) set.add(venueId.trim());
+      this.visited.set(id, set);
+    }
     this.rejected.clear();
-    for (const [id, list] of state.rejected ?? []) this.rejected.set(id, new Set(list));
+    for (const [id, list] of state.rejected ?? []) {
+      const set = this.rejected.get(id) ?? new Set<string>();
+      for (const venueId of list) if (venueId.trim()) set.add(venueId.trim());
+      this.rejected.set(id, set);
+    }
     this.externalFetchCount = state.externalFetchCount ?? 0;
     this.openCheckCount = state.openCheckCount ?? 0;
   }
