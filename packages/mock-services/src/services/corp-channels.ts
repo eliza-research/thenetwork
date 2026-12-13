@@ -102,10 +102,12 @@ function evaluateChannelAttempt(
   }
 
   if (channel === "whatsapp") {
-    const isTemplate =
-      strField(body, "type").toLowerCase() === "template" ||
-      Boolean(strField(body, "templateName").trim()) ||
-      Boolean(body.template && typeof body.template === "object");
+    const templateObj = body.template && typeof body.template === "object" && !Array.isArray(body.template)
+      ? (body.template as Record<string, unknown>) : undefined;
+    const templateName = strField(body, "templateName").trim() ||
+      (templateObj ? strField(templateObj, "name").trim() || strField(templateObj, "templateName").trim() : "");
+    const isTemplate = Boolean(templateName) &&
+      (strField(body, "type").trim().toLowerCase() === "template" || Boolean(templateObj) || Boolean(strField(body, "templateName").trim()));
     const lastInbound = st.whatsappWindowByRecipient.get(recipientKey);
     const inWindow =
       body.within24hWindow === true ||
@@ -250,6 +252,12 @@ export async function handleCorpChannelsRequest(
       rawStatus === "sent" || rawStatus === "delivered" || rawStatus === "read" || rawStatus === "failed"
         ? rawStatus
         : "delivered";
+    const rank = { sent: 0, delivered: 1, read: 2, failed: 3 } as const;
+    if (msg.status === "read" || msg.status === "failed" || (status !== "failed" && rank[status] < rank[msg.status])) {
+      const errBody = { ok: false, code: "RECEIPT_REWIND", error: `Receipt cannot move ${msg.status} to ${status}.` };
+      idem.save(409, errBody);
+      return { service: "corp_channels", response: jsonResponse(errBody, 409) };
+    }
     msg.status = status;
     msg.updatedAtMs = nowMs;
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_channels", `channel.message.${status}`, {
@@ -297,7 +305,10 @@ export async function handleCorpChannelsRequest(
       idem.save(400, errBody);
       return { service: "corp_channels", response: jsonResponse(errBody, 400) };
     }
-    if (!text && !strField(body, "templateName") && !body.template) {
+    const nestedTemplate = body.template && typeof body.template === "object" && !Array.isArray(body.template)
+      ? strField(body.template as Record<string, unknown>, "name").trim() || strField(body.template as Record<string, unknown>, "templateName").trim()
+      : "";
+    if (!text && !strField(body, "templateName").trim() && !nestedTemplate) {
       const errBody = { ok: false, code: "BODY_REQUIRED", error: "Message text or template is required." };
       idem.save(400, errBody);
       return { service: "corp_channels", response: jsonResponse(errBody, 400) };
@@ -375,7 +386,7 @@ export async function handleCorpChannelsRequest(
     }
 
     const id = ctx.registry.nextId(ctx.state, "chn_msg");
-    const templateName = strField(body, "templateName").trim() || undefined;
+    const templateName = strField(body, "templateName").trim() || nestedTemplate || undefined;
     const richCard =
       body.richCard && typeof body.richCard === "object" && !Array.isArray(body.richCard)
         ? (body.richCard as Record<string, unknown>)
