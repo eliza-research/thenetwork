@@ -2780,4 +2780,18 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(liveThenDead.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
     expect(liveThenDead.status).toBe(200);
   });
+
+
+    test("MunicipalOpenDataProvider does not mark plural alcohol rows as vetted all-ages", () => {
+      const rows = [
+        { event_id: "nyc-plural-1", event_name: "Cocktails in Bryant Park", description: "An evening of cocktails on the lawn.", location: "Bryant Park", start_time: "2026-11-20T20:00:00Z" },
+        { event_id: "nyc-plural-2", event_name: "Breweries of Brooklyn Tour", description: "Guided walk between local breweries.", location: "Williamsburg", start_time: "2026-11-21T18:00:00Z" },
+        { event_id: "nyc-plural-3", event_name: "Sketch class in the Park", description: "Sketching for all ages.", location: "Bryant Park", start_time: "2026-11-20T15:00:00Z" },
+      ];
+      const parsed = parseMunicipalOpenDataRows(rows, "nyc", START_MS, 10);
+      expect(parsed.length).toBe(3);
+      expect(parsed[0]!.vettedAllAges).toBe(false);
+      expect(parsed[1]!.vettedAllAges).toBe(false);
+      expect(parsed[2]!.vettedAllAges).toBe(true);
+    });
 });
