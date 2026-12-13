@@ -291,6 +291,9 @@ export interface EmailMessageRecord {
   provider: "resend" | "sendgrid" | "postmark" | "agentmail" | "smtp";
   from: string;
   to: string[];
+  cc?: string[];
+  bcc?: string[];
+  replyTo?: string[];
   subject: string;
   text: string;
   html?: string;
