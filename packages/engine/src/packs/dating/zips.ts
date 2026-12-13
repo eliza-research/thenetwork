@@ -429,6 +429,10 @@ export const SIM_HOME_ZIPS: readonly string[] = [
   "90004", "90012", "90013", "90026", "90027", "90028", "90034", "90036", "90039", "90042", "90046", "90066", "90291", "90401", "91101", "91601", "90802",
 ];
 
+for (const centroid of ZIPS) Object.freeze(centroid);
+Object.freeze(ZIPS);
+Object.freeze(SIM_HOME_ZIPS);
+
 const BY_ZIP = new Map(ZIPS.map(z => [z.zip, z]));
 /** The 5-digit zip in a member's text ("10025", "10025-1234", "zip 10025"); undefined if none. */
 export function normalizeZip(text: string | undefined): string | undefined {
@@ -458,6 +462,7 @@ export function zipForArea(text: string | undefined, market?: City): ZipCentroid
  * whose own zip is in another market. Same convention as the slop world.
  */
 export const MARKET_ANCHOR_ZIP: Record<City, string> = { sf: "94103", nyc: "10003", la: "90026", chicago: "60607", miami: "33131" };
+Object.freeze(MARKET_ANCHOR_ZIP);
 
 /** Coarse cell size in degrees (about 1.1 km north-south): the only location the matcher computes on. */
 export const CELL_DEG = 0.01;
