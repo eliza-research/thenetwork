@@ -410,6 +410,10 @@ export const ALLOWED_EXTERNAL_RULES: readonly ExternalUrlRule[] = [
 ];
 
 export const ALLOWED_EXTERNAL_HOSTS: readonly RegExp[] = ALLOWED_EXTERNAL_RULES.map(r => r.host);
+export const ALLOWED_EXTERNAL_HOSTS: readonly RegExp[] = ALLOWED_EXTERNAL_RULES.map(r => r.host);
+for (const rule of ALLOWED_EXTERNAL_RULES) Object.freeze(rule);
+Object.freeze(ALLOWED_EXTERNAL_RULES);
+Object.freeze(ALLOWED_EXTERNAL_HOSTS);
 
 const SHORTENER_HOSTS = new Set([
   "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "rb.gy", "is.gd", "shorturl.at",
