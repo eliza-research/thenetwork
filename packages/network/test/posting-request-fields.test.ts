@@ -120,3 +120,15 @@ test("a refused seniority or timezone cannot override the offered option", () =>
 test("a refused compound area cannot win through its final word", () => {
   expect(parsePosting("hiring a data analyst, not in Uptown Oakland, in Brooklyn, $90k-$120k, onsite").area).toBe("brooklyn");
 });
+
+test("sponsorship for other roles cannot change an existing role or supply its missing level", () => {
+  const ctx = { postings: [], newId: "job", storedPosting: () => undefined };
+  const draft = { title: "data analyst", payMin: 90, payMax: 120, mode: "remote", seniority: 2, sponsors: false } as const;
+  const reply = "Yes, we are not providing sponsorship for interns. We offer sponsorship for this role.";
+  const corrected = readPostingText(reply, { ...ctx, draft });
+  expect(corrected?.draft?.seniority).toBe(2);
+  expect(corrected?.draft?.jobType).toBeUndefined();
+  expect(post("no sponsorship for interns").seniority).toBeUndefined();
+  expect(post("visa sponsorship is available for contractors").jobType).toBeUndefined();
+  expect(post("intern, sponsorship available")).toMatchObject({ seniority: 1, jobType: "internship", sponsors: true });
+});
