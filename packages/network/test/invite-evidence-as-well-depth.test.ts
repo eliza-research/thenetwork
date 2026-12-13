@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { inviteVouchEvidence } from "../src/invitation";
 
 describe("inviteVouchEvidence as well / well-known depth", () => {
