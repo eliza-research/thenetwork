@@ -246,6 +246,20 @@ export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
         canBeAdultMatched: false,
       };
     }
+    if (
+      token.provider !== this.provider ||
+      !["under_13", "minor_13_17", "adult_18_plus"].includes(token.ageBand) ||
+      !Number.isFinite(token.issuedAtMs) || !Number.isFinite(token.expiresAtMs) ||
+      token.expiresAtMs < token.issuedAtMs
+    ) {
+      return {
+        ok: false,
+        reason: "invalid_signature",
+        canJoinPlatform: false,
+        isMinorBand: true,
+        canBeAdultMatched: false,
+      };
+    }
     if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
       return {
         ok: false,
