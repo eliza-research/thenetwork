@@ -109,6 +109,7 @@ export const LOW_NOISE_TOKENS: ReadonlySet<string> = new Set([
   "low_noise",
   "quiet_only",
   "hearing_accessible",
+  "noise_sensitive",
 ]);
 
 export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new Set([
