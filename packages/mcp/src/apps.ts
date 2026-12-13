@@ -103,12 +103,13 @@ export function mcpPath(host: McpAppId, app: McpAppId, surface: Surface): string
 }
 
 export function appAtPath(host: McpAppId, path: string): { app: McpAppId; surface: Surface } | undefined {
-  const m = /^\/mcp(?:\/([a-z]+))?(\/openai)?$/.exec(path);
+  const normalized = path.trim().toLowerCase().replace(/\/+$/, "") || "/";
+  const m = /^\/mcp(?:\/([a-z]+))?(\/openai)?$/.exec(normalized);
   if (!m) return undefined;
   const surface: Surface = m[2] ? "openai" : "full";
   if (m[1] === undefined) return { app: host, surface };
   if (m[1] === "openai" && !m[2]) return { app: host, surface: "openai" };
   const app = m[1];
   if (!isMcpAppId(app) || app === host) return undefined;
-  return mcpPath(host, app, surface) === path ? { app, surface } : undefined;
+  return mcpPath(host, app, surface) === normalized ? { app, surface } : undefined;
 }
