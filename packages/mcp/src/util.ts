@@ -60,7 +60,10 @@ export function cookieValue(header: string | null, name: string): string | undef
   for (const part of (header ?? "").split(";")) {
     const i = part.indexOf("=");
     if (i > 0 && part.slice(0, i).trim() === name) {
-      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
+      // RFC 6265 4.1.1: a cookie-value may be wrapped in DQUOTEs; the quotes are not part of it.
+      let value = part.slice(i + 1).trim();
+      if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+      try { return decodeURIComponent(value); } catch { return undefined; }
     }
   }
   return undefined;
