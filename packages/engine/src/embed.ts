@@ -90,7 +90,13 @@ function parseNegationAwareTokens(text: string): ParsedToken[] {
   return out;
 }
 
+const wholeDim = (dim: number): number => {
+  if (!Number.isSafeInteger(dim) || dim <= 0) throw new RangeError(`embedding dim must be a positive whole number, got ${dim}`);
+  return dim;
+};
+
 export function localEmbed(text: string, dim = EMBED_DIM): number[] {
+  dim = wholeDim(dim);
   const vec = new Float64Array(dim);
   const toks = parseNegationAwareTokens(text);
   for (let i = 0; i < toks.length; i++) {
@@ -158,6 +164,7 @@ export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
 }
 
 export function centroid(vs: readonly (readonly number[])[], dim: number): number[] {
+  dim = wholeDim(dim);
   const acc = new Float64Array(dim);
   for (let k = 0; k < vs.length; k++) {
     const v = vs[k]!;
