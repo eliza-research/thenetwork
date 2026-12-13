@@ -78,6 +78,7 @@ export function beginCorpIdempotency(
 
   return {
     save: (status: number, responseBody: Record<string, unknown>) => {
+      if (ctx.state.corp.idempotency.has(compositeKey)) return;
       const entry: CorpIdempotencyEntry = {
         bodyHash,
         status,
