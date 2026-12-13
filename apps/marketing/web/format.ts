@@ -1,11 +1,12 @@
 export function formatUsdCents(cents: number | undefined | null): string {
-  const val = typeof cents === "number" && Number.isFinite(cents) ? cents / 100 : 0;
-  return `$${val.toLocaleString("en-US", { minimumFractionDigits: val < 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  const raw = typeof cents === "number" && Number.isFinite(cents) ? cents / 100 : 0;
+  const val = Math.abs(raw) < 0.005 ? 0 : raw;
+  return `$${val.toLocaleString("en-US", { minimumFractionDigits: Math.abs(val) < 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 }
 
 export function formatMicrosUsd(micros: number | undefined | null): string {
   const usd = typeof micros === "number" && Number.isFinite(micros) ? micros / 1_000_000 : 0;
-  return `$${usd.toFixed(usd === 0 || usd >= 1 ? 2 : 4)}`;
+  return `$${usd.toFixed(usd === 0 || Math.abs(usd) >= 1 ? 2 : 4)}`;
 }
 
 export function formatDurationMs(ms: number | null | undefined): string | undefined {
