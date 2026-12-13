@@ -74,9 +74,9 @@ function parseOfferingMode(raw: string): CorpVideoAvatarSessionRecord["offeringM
 export function summarizeCorpVideoAvatarState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.videoAvatar;
   return {
-    sessions: [...st.sessions.values()],
+    sessions: [...st.sessions.values()].map((s) => ({ ...s, transcript: [...s.transcript], toolCalls: [...s.toolCalls] })),
     totalMeteredCostCents: st.totalMeteredCostCents,
-    rejectedAttempts: st.rejectedAttempts,
+    rejectedAttempts: [...st.rejectedAttempts],
   };
 }
 
