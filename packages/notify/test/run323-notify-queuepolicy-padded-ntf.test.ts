@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { queuePolicy } from "../src/wiring.ts";
 
-describe("notify-queuepolicy-padded-ntf", () => {
+describe("notify-queuepolicy-padded-ntf", async () => {
   test("notify-queuepolicy-padded-ntf", () => {
     const seen: string[] = [];
     const notifier = { stillNeeded: async (id: string) => { seen.push(id); return false; } };
