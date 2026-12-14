@@ -65,6 +65,7 @@ export const PAIR_CHEMISTRY_SD = 0.13;
  * the identity stage is a flat `identity` whatever the fit (the model before 2026-10-08).
  */
 export const PRIMED_MODEL: { met: number; partial: number; identity: number; identityFit?: number } = { met: 0.96, partial: 0.82, identity: 0.95 };
+Object.freeze(PRIMED_MODEL);
 const GOOD_PAIR = 0.55, GOOD_GROUP_MEAN = 0.55, GOOD_GROUP_MIN = 0.4;
 
 /** Opt-in oracle refinements (audit 2026-10-08). Off by default so existing runs and goldens are unchanged. */
