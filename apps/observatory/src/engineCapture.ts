@@ -5,7 +5,8 @@ import type { EngineRunSummary } from "./types.ts";
 
 const TOP_N = 30;
 
-export function summarizeRun(log: MatchingRunLog, proposals: EngineProposal[], opts: { at: number; city?: City; wallMs: number; shadow?: boolean }): EngineRunSummary {
+export function summarizeRun(log: MatchingRunLog, handedIn: EngineProposal[], opts: { at: number; city?: City; wallMs: number; shadow?: boolean }): EngineRunSummary {
+  const proposals = [...new Map(handedIn.map(p => [p.id, p])).values()];
   const f = log.funnel;
   const chosen = new Set(proposals.map(p => [...p.participants].sort().join(",")));
   const top = [...log.scored].sort((a, b) => b.score - a.score || (a.key < b.key ? -1 : 1)).slice(0, TOP_N).map(s => ({
