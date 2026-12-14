@@ -100,6 +100,7 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   }
   const remoteValue = remote.trim();
   if (!remoteValue || remoteValue.startsWith("-") || /[\0-\x1f\x7f]/.test(remoteValue)
+    || /^[a-z][a-z0-9+.-]*::/i.test(remoteValue)
     || (/\s/.test(remoteValue) && (/^[a-z][a-z0-9+.-]*:\/\//i.test(remoteValue) || remoteValue.includes("@")))) {
     throw new Error(`${filePath}: invalid "remote": "${remote}"`);
   }

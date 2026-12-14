@@ -11,5 +11,7 @@ describe("harness-readlock-remote-spaces", () => {
     write("/tmp/my eliza"); expect(readLock(dir).remote).toBe("/tmp/my eliza");
     write("https://github.com/example/eliza.git"); expect(readLock(dir).remote).toContain("eliza.git");
     write("https://github.com/example/my eliza.git"); expect(() => readLock(dir)).toThrow(/remote/);
+    write("ext::sh -c id"); expect(() => readLock(dir)).toThrow(/remote/);
+    write("fd::17"); expect(() => readLock(dir)).toThrow(/remote/);
   });
 });
