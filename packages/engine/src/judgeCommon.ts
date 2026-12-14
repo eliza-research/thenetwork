@@ -380,7 +380,7 @@ export function checkMemberFacing(text: string, privateVocab: Set<string>, extra
 export function parsePassVerdict(x: unknown, allowInsufficient: boolean): PassVerdict | undefined {
   if (typeof x === "boolean") return x ? "yes" : "no";
   if (typeof x !== "string") return undefined;
-  const s = x.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const s = x.trim().toLowerCase().replace(/[\s-]+/g, "_").replace(/[.!]+$/, "");
   if (s === "yes" || s === "propose" || s === "true") return "yes";
   if (s === "no" || s === "reject" || s === "false") return "no";
   if (allowInsufficient && /^insufficient(_info(rmation)?)?$|^abstain$|^need(s)?_more_info(rmation)?$/.test(s)) return "insufficient_information";
