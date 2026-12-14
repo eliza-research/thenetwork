@@ -212,8 +212,10 @@ export async function runCachedPass<V>(w: World, cands: Candidate[], llm: LLM, c
 }
 
 /** Attending refs (participants, not the connector) of a ref map. */
-export const attendingRefs = (refs: Record<string, MemberId>, c: Pick<Candidate, "participants">) =>
-  Object.entries(refs).filter(([, id]) => c.participants.includes(id)).map(([r]) => r);
+export const attendingRefs = (refs: Record<string, MemberId>, c: Pick<Candidate, "participants">) => {
+  const seen = new Set<MemberId>();
+  return Object.entries(refs).filter(([, id]) => c.participants.includes(id) && !seen.has(id) && seen.add(id)).map(([r]) => r);
+};
 
 // ---- parser base -----------------------------------------------------------------------------------
 
