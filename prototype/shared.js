@@ -250,7 +250,7 @@
   }
 
   function setBrand(brandId) {
-    const id = BRANDS[brandId] ? brandId : "network";
+    const id = Object.prototype.hasOwnProperty.call(BRANDS, brandId) ? brandId : "network";
     document.documentElement.setAttribute("data-brand", id);
     return BRANDS[id];
   }
@@ -266,11 +266,18 @@
     const raw = (global.location.hash || "").replace(/^#/, "");
     const out = {};
     if (!raw) return out;
+    const safeDecode = (value) => {
+      try {
+        return decodeURIComponent(value);
+      } catch (_e) {
+        return value;
+      }
+    };
     const parts = raw.split("&");
     for (const part of parts) {
       const idx = part.indexOf("=");
-      if (idx === -1) out.view = decodeURIComponent(part);
-      else out[decodeURIComponent(part.slice(0, idx))] = decodeURIComponent(part.slice(idx + 1));
+      if (idx === -1) out.view = safeDecode(part);
+      else out[safeDecode(part.slice(0, idx))] = safeDecode(part.slice(idx + 1));
     }
     return out;
   }
