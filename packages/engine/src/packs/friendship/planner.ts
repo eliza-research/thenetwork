@@ -202,6 +202,9 @@ function pairActivity(w: World, a: MemberId, b: MemberId, pcfg: PlansConfig, tee
 
 /** The same local weekday and time as `at`, at least `minLeadHours` after now (weekly cadence). */
 export function nextSameSlot(at: number, now: number, pcfg: PlansConfig, tz = timeZoneOf("nyc")): number {
+  if (!Number.isFinite(at) || !Number.isFinite(now) || !Number.isFinite(pcfg.minLeadHours) || pcfg.minLeadHours < 0) {
+    throw new RangeError("nextSameSlot: finite at, now and a non-negative minLeadHours are required");
+  }
   const lp = localParts(at, tz);
   let t = at, weeks = 0;
   // A local week can be 167 or 169 hours across DST. Keep the original wall-clock slot.
