@@ -233,5 +233,6 @@ export function dedupeKeysFor(ev: ChannelEvent): string[] {
   if (ev.kind === "status") keys.push(`st:${ev.channel}:${ev.providerMessageId}:${ev.status}`);
   if (ev.kind === "reaction") keys.push(`rx:${ev.chatId}:${ev.from}:${ev.targetMessageId ?? ""}:${ev.reaction}:${ev.at}`);
   if (ev.kind === "typing") keys.push(`ty:${ev.chatId}:${ev.from}:${ev.state}:${ev.at}`);
+  if (ev.kind === "safety") keys.push(`sf:${ev.type}:${ev.line ?? ""}:${ev.action ?? ""}:${ev.at}`);
   return keys;
 }
