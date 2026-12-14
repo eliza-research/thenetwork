@@ -393,7 +393,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
 
   async listProofs(phone: string): Promise<TcpaConsentProofRecord[]> {
     const phoneHash = hashPhoneIdentifier(phone);
-    return this.records.filter((r) => r.phoneHash === phoneHash);
+    return this.records.filter((r) => r.phoneHash === phoneHash).map((r) => ({ ...r }));
   }
 
   async evaluateConsent(
