@@ -97,7 +97,7 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
   while (stack.length > 0) {
     const { value, key } = stack.pop()!;
     if (typeof value === "string") {
-      if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
+      if (/^data:image\/[a-z0-9.+-]+(?:\s*;[^;,]+)*\s*;base64,/i.test(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
       continue;
