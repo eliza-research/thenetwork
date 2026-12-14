@@ -94,9 +94,10 @@ export const EXCHANGE_TTL_MS: Readonly<Record<ExchangeSubCategory, number>> = {
 };
 
 export function defaultExchangeTtlMs(subCategory: ExchangeSubCategory, mode: ExchangeMode): number {
+  if (subCategory === "childcare_refused" || subCategory === "rideshare_refused") return 0;
   if (mode === "free" && subCategory === "items_general") return 72 * HOUR;
   if (mode === "iso") return 30 * DAY;
-  return EXCHANGE_TTL_MS[subCategory] || 14 * DAY;
+  return Object.hasOwn(EXCHANGE_TTL_MS, subCategory) ? EXCHANGE_TTL_MS[subCategory] : 14 * DAY;
 }
 
 export function exchangeItemExpired(item: Pick<ExchangeItem, "status" | "expiresAt">, now: number): boolean {
