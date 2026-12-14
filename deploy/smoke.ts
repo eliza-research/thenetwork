@@ -44,7 +44,7 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
   add("/ has the security headers",
     frameAncestors?.length === 1
       && frameAncestors[0]?.toLowerCase().replace(/\s+/g, " ") === "frame-ancestors 'none'"
-      && hsts?.toLowerCase().replace(/\s+/g, "") === "max-age=31536000;includesubdomains"
+      && hsts?.trim().toLowerCase().replace(/\s*([=;])\s*/g, "$1") === "max-age=31536000;includesubdomains"
       && frameOptions?.trim().toLowerCase() === "deny"
       && contentTypeOptions?.trim().toLowerCase() === "nosniff",
     `CSP: ${csp ?? "missing"}, HSTS: ${hsts ?? "missing"}, XFO: ${frameOptions ?? "missing"}, nosniff: ${contentTypeOptions ?? "missing"}`);

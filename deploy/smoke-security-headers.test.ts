@@ -52,6 +52,14 @@ describe("deploy smoke security headers", () => {
     })).resolves.toBe(false);
     await expect(securityHeaderOk({
       ...healthy,
+      "strict-transport-security": "max-age=31536000; include SubDomains",
+    })).resolves.toBe(false);
+    await expect(securityHeaderOk({
+      ...healthy,
+      "strict-transport-security": "max - age=31536000; includeSubDomains",
+    })).resolves.toBe(false);
+    await expect(securityHeaderOk({
+      ...healthy,
       "x-frame-options": "SAMEORIGIN",
     })).resolves.toBe(false);
     await expect(securityHeaderOk({
