@@ -33,6 +33,10 @@ import { applyHead } from "../../packages/engine/src/packs/slop/clef.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 export const CLEF_PINNED = { seed: 1, perCity: 250, labels: 2000 };
+for (const value of Object.values(CLEF_PINNED)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(CLEF_PINNED);
 const ROOT = join(import.meta.dirname, "..", "..");
 
 /** A fake Workers AI fetch answering from synthetic feature rows (keyed by the photo bytes). */
