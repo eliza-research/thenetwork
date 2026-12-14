@@ -158,7 +158,8 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, maxLen);
+    .slice(0, maxLen)
+    .replace(/[\uD800-\uDBFF]$/, "");
 }
 
 export function stripInlineContacts(text: string): string {
