@@ -431,7 +431,7 @@ export class MemoryOAuthStore implements OAuthStore {
 
   async putToken(t: Token) { this.tokens.set(t.hash, structuredClone(t)); }
   async getToken(hash: string) { return copy(this.tokens.get(hash)); }
-  async revokeToken(hash: string, at: number) { const t = this.tokens.get(hash); if (t && t.revokedAt === null) t.revokedAt = at; }
+  async revokeToken(hash: string, at: number) { const t = this.tokens.get(hash); if (t && t.revokedAt === null && Number.isFinite(at)) t.revokedAt = at; }
   async rotateRefresh(rotation: RefreshRotation) {
     const refresh = this.tokens.get(rotation.refresh.hash);
     const grant = this.grants.get(rotation.grant.id);
