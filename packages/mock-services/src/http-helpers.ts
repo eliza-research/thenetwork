@@ -98,7 +98,7 @@ export async function parseFormBody(req: Request): Promise<Record<string, string
     }
   }
   const params = new URLSearchParams(text);
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   for (const [k, v] of params.entries()) {
     out[k] = v;
   }
