@@ -46,7 +46,7 @@ export function normalizeAddress(raw: string): string {
   if (misplacedPlus(s)) return s.toLowerCase();
   // Not a valid E.164 number (e.g. a short test number): still strip formatting so variants compare equal.
   if (/^[\d\s+().\-]+$/.test(s)) {
-    const digits = s.replace(/\D/g, "");
+    const digits = s.replace(/\D/g, "").replace(/^00(?=\d)/, "");
     return digits ? `+${digits}` : s;
   }
   return s.toLowerCase();
