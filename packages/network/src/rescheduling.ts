@@ -382,7 +382,9 @@ export interface NaturalRescheduleOptions {
  */
 export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptions): RescheduleCommand | undefined {
   const tz = opts.tz ?? NY;
-  const text = raw.trim().replace(/\s+/g, " ");
+  // "a couple of hours" is the same two-hour shift "two hours" already reads.
+  const text = raw.trim().replace(/\s+/g, " ")
+    .replace(/\ba couple(?:\s+of)?(?=\s+(?:hours?|hrs?|minutes?|mins?)\b)/gi, "two");
   if (!text) return undefined;
 
   const strict = parseRescheduleCommand(text, tz);
