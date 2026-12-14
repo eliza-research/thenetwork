@@ -46,8 +46,8 @@ export function validateSanctionedAtsBoard(
   system: string,
   slug: string,
 ): { ok: true; system: SanctionedAtsSystem; slug: string } | { ok: false; code: string; reason: string } {
-  const normSys = system.trim().toLowerCase();
-  const normSlug = slug.trim().toLowerCase();
+  const normSys = system.normalize("NFKC").trim().toLowerCase();
+  const normSlug = slug.normalize("NFKC").trim().toLowerCase();
   if (!SANCTIONED_ATS_SYSTEMS.has(normSys)) {
     return {
       ok: false,
