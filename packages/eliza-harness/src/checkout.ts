@@ -111,11 +111,13 @@ export function checkout(): ElizaCheckout {
   const root = process.env.NETWORK_ELIZA_DIR
     ? path.resolve(process.env.NETWORK_ELIZA_DIR)
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
-  const rawRemote = process.env.NETWORK_ELIZA_SOURCE;
-  const remote =
-    rawRemote !== undefined && rawRemote.trim() !== ""
-      ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
-      : lock.remote;
+  const rawRemote = process.env.NETWORK_ELIZA_SOURCE?.trim();
+  if (rawRemote && /^~[^/]/.test(rawRemote)) {
+    throw new Error(`NETWORK_ELIZA_SOURCE must not use a ~user path: "${rawRemote}"`);
+  }
+  const remote = rawRemote
+    ? rawRemote === "~" ? os.homedir() : assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
+    : lock.remote;
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
