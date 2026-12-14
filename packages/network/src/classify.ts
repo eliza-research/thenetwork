@@ -1328,7 +1328,10 @@ export function extractProfile(body: string, city?: CityId): Profile {
     };
     let nextPartOffset = 0;
     // A negation scopes over what comes after it in its sentence ("I like jazz but don't want a band" splits at "but").
-    for (const part of x.split(/\b(?:but|though|although|however|except)\b|,\s*(?=(?:and )?(?:i|i'm|im)\b)/)) {
+    // A fresh affirmative want clause after a comma restarts the ask, so the
+    // earlier negation does not scope over it ("not looking for a date,
+    // looking for friends"); a plain negated list has no such cue and stays whole.
+    for (const part of x.split(/\b(?:but|though|although|however|except)\b|,\s*(?=(?:and )?(?:i|i'm|im)\b)|,\s*(?=(?:looking for|searching for|hoping to|interested in|want(?:ing)? to|down (?:for|to)|open to|trying to|keen (?:on|to))\b)/)) {
       const partOffset = x.indexOf(part, nextPartOffset);
       nextPartOffset = partOffset + part.length;
       const neg = NEG_WANT.exec(part);
