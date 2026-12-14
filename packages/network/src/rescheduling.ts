@@ -344,6 +344,7 @@ function parseClockHourMinute(text: string, preferEvening = true): { hour: numbe
     const stated = Number(explicit[1]);
     const minute = explicit[2] ? Number(explicit[2]) : 0;
     if (/\b(?:morning|breakfast)\b/i.test(text)) return { hour: stated % 12, minute };
+    if (/\b(?:tonight|night)\b/i.test(text) && stated === 12) return { hour: 0, minute };
     if (/\b(?:afternoon|evening|dinner|tonight|night)\b/i.test(text)) return { hour: stated % 12 + 12, minute };
     if (stated === 12 && /\b(?:noon|lunch|midday)\b/i.test(text)) return { hour: 12, minute };
   }
