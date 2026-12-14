@@ -37,7 +37,9 @@ export function assistantLink(a: Assistant, prompt: string): string {
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
-  return base.replace(/\/$/, "") + updateHandoffPrefix + token;
+  const cleanBase = base.trim().replace(/\/+$/, "");
+  if (!cleanBase) throw new Error("button page base is blank");
+  return cleanBase + updateHandoffPrefix + token;
 }
 
 /** Throws unless the URL is https, on an allowed host, not a shortener, and fits one SMS segment. */
