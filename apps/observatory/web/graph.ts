@@ -68,15 +68,26 @@ export const EDGE_STYLE: Record<(typeof EDGE_TYPES)[number], { ink: LegendTone; 
   avoid: { ink: "warn", alpha: 0.7, width: 1.2, dash: [3, 3] },
   blocked: { ink: "destructive", alpha: 0.65, width: 1, dash: [2, 2] },
 };
+for (const value of Object.values(EDGE_STYLE)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(EDGE_STYLE);
 export const OPP_INK: Record<string, Ink> = {
   PROPOSED: "muted", IN_REVIEW: "chart-2", INVITING: "warn", PARTIALLY_ACCEPTED: "primary", MUTUALLY_ACCEPTED: "ok", QUORUM_MET: "ok", SCHEDULED: "ok",
 };
+Object.freeze(OPP_INK);
 export const oppInk = (o: ObsOpportunity): Ink => (o.source === "shadow" ? "foreground" : OPP_INK[o.state] ?? "muted");
 const STATE_PAINT: Record<string, Paint> = {
   open: { ink: "ok", alpha: 1 }, normal: { ink: "primary", alpha: 1 }, quiet: { ink: "muted", alpha: 1 }, receiving: { ink: "warn", alpha: 1 },
   paused: { ink: "muted", alpha: 0.5 }, opted_out: { ink: "destructive", alpha: 1 }, not_joined: { ink: "border", alpha: 1 },
 };
 export const PULSE_INK = { good: "ok", bad: "destructive", warn: "warn", info: "primary" } as const satisfies Record<string, Ink>;
+Object.freeze(PULSE_INK);
 const ARCHETYPE_PAINT: Record<string, Paint> = {
   regular: { ink: "chart-1", alpha: 1 }, busy_parent: { ink: "chart-2", alpha: 1 }, newcomer: { ink: "chart-3", alpha: 1 }, connector: { ink: "chart-4", alpha: 1 },
   introvert: { ink: "chart-5", alpha: 1 }, very_active: { ink: "chart-6", alpha: 1 }, never_replies: { ink: "muted", alpha: 1 }, traveler: { ink: "primary", alpha: 0.7 },
