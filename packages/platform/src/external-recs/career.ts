@@ -1568,8 +1568,8 @@ const UPWORK_MARKETPLACE_JOBS_QUERY = `query SearchMarketplaceJobs($filter: Mark
         createdDateTime
         ciphertext
         amount { rawValue currency }
-        hourlyBudgetMin { rawValue }
-        hourlyBudgetMax { rawValue }
+        hourlyBudgetMin { rawValue currency }
+        hourlyBudgetMax { rawValue currency }
         skills { name }
       }
     }
@@ -1717,6 +1717,10 @@ export class UpworkGigProvider implements ExternalRecProvider {
 
     const parseRawMoneyCents = (money: unknown): number | undefined => {
       if (!money || typeof money !== "object") return undefined;
+      const currency = typeof (money as { currency?: unknown }).currency === "string"
+        ? ((money as { currency: string }).currency).trim().toUpperCase()
+        : "";
+      if (currency && currency !== "USD") return undefined;
       const raw = Number((money as { rawValue?: unknown }).rawValue);
       if (!Number.isFinite(raw) || raw <= 0) return undefined;
       const cents = Math.round(raw * 100);

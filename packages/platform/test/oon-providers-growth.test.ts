@@ -235,6 +235,28 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(blocked.captchaOrBlockDetected).toBe(true);
   });
 
+  test("UpworkGigProvider does not present non-USD budgets as USD priceCents", async () => {
+    const provider = new UpworkGigProvider();
+    const fetchMock: typeof fetch = async () => new Response(JSON.stringify({
+      jobs: [
+        { id: "upw_eur", title: "EUR fixed gig", description: "Design work.", amount: { rawValue: "1500", currency: "EUR" } },
+        { id: "upw_gbp", title: "GBP hourly gig", description: "Design work.", hourlyBudgetMax: { rawValue: "80", currency: "GBP" } },
+        { id: "upw_usd", title: "USD fixed gig", description: "Design work.", amount: { rawValue: "1500", currency: "USD" } },
+        { id: "upw_rest", title: "REST fallback gig", description: "Design work.", amount: { rawValue: "1500" } },
+        { id: "upw_mixed", title: "Mixed currency gig", description: "Design work.", amount: { rawValue: "1500", currency: "EUR" }, hourlyBudgetMax: { rawValue: "25", currency: "usd" } },
+      ],
+    }), { status: 200 });
+
+    const res = await provider.fetchCandidates(makeQuery({ limit: 10 }), makeCtx(fetchMock));
+    expect(res.ok).toBe(true);
+    const byId = new Map(res.candidates.map(c => [c.id, c.priceCents]));
+    expect(byId.get("upwork:upw_eur")).toBeUndefined();
+    expect(byId.get("upwork:upw_gbp")).toBeUndefined();
+    expect(byId.get("upwork:upw_usd")).toBe(150_000);
+    expect(byId.get("upwork:upw_rest")).toBe(150_000);
+    expect(byId.get("upwork:upw_mixed")).toBe(2_500);
+  });
+
   test("YcCofounderAndStartupProvider fetches cofounders and Work at a Startup jobs with allowlisted URLs", async () => {
     const provider = new YcCofounderAndStartupProvider();
     const fetchMock: typeof fetch = async (input) => {
