@@ -84,7 +84,7 @@ export async function parseJsonBody(req: Request): Promise<Record<string, unknow
 export async function parseFormBody(req: Request): Promise<Record<string, string>> {
   const text = await req.text();
   if (!text.trim()) return {};
-  const ct = req.headers.get("content-type") ?? "";
+  const ct = (req.headers.get("content-type") ?? "").toLowerCase();
   if (ct.includes("application/json")) {
     try {
       const parsed = JSON.parse(text) as Record<string, unknown>;
