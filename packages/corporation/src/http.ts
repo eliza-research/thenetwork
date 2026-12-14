@@ -130,13 +130,14 @@ export function appendCorpQueryParams(path: string, reqOpts?: CorpRequestOptions
       if (v !== undefined) params.set(k, String(v));
     }
   }
-  const qs = params.toString();
-  if (!qs) return path;
-  // Query params belong before any fragment, or the server never sees them.
+  if (!params.toString()) return path;
   const hash = path.indexOf("#");
   const base = hash >= 0 ? path.slice(0, hash) : path;
   const fragment = hash >= 0 ? path.slice(hash) : "";
-  return `${base}${base.includes("?") ? "&" : "?"}${qs}${fragment}`;
+  const q = base.indexOf("?");
+  const merged = new URLSearchParams(q >= 0 ? base.slice(q + 1) : "");
+  for (const [k, v] of params) merged.set(k, v);
+  return `${q >= 0 ? base.slice(0, q) : base}?${merged.toString()}${fragment}`;
 }
 
 export async function corpRequest<T = Record<string, unknown>>(
