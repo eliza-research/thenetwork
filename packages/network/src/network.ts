@@ -130,7 +130,7 @@ import { standingMayRetain } from "../../core/src/generated/memberStanding.ts";
 import { laneCategory } from "@thenetwork/engine/src/match/profile.ts";
 import { standingKey } from "@thenetwork/engine/src/match/standing.ts";
 import type { Format, MemberStandingRow } from "@thenetwork/engine/src/types.ts";
-import { presenceWindowCovers, presenceWindowsOverlap, presenceWindowValid } from "../../core/src/generated/travelPresence.ts";
+import { presenceWindowsOverlap, presenceWindowValid } from "../../core/src/generated/travelPresence.ts";
 import { temporaryPresenceWindow } from "../../core/src/travel-presence.ts";
 import {
   archivedReportHoldAllowed, carryReportOnAppLeave, caseCloseResult, emergencyCheckInReport, holdAuthority, holdLiftResult, holdSubjectKnown,
@@ -1518,14 +1518,29 @@ export function presentInNyc(snapshot: WorldSnapshot, id: MemberId, from: number
 export function presentFor(member: { homeCity: City } | undefined, own: readonly Presence[], from: number, to: number, city: City = "nyc"): boolean {
   const requested = { from, to };
   if (!member || !presenceWindowValid(requested)) return false;
-  let present = member.homeCity === city;
-  for (const p of own) {
-    const trip = temporaryPresenceWindow(p);
-    if (!trip) continue;
-    if (p.city !== city && presenceWindowsOverlap(trip, requested)) return false;
-    if (p.city === city && presenceWindowCovers(trip, requested)) present = true;
+  if (member.homeCity === city) {
+    // Home presence holds unless an announced trip elsewhere overlaps the window.
+    return !own.some(p => {
+      const trip = temporaryPresenceWindow(p);
+      return trip !== undefined && p.city !== city && presenceWindowsOverlap(trip, requested);
+    });
   }
-  return present;
+  // A visitor is present when their trips to this city jointly cover the whole
+  // window: back-to-back trips (one ending the day the next starts) count.
+  const trips = own.flatMap(p => {
+    const trip = temporaryPresenceWindow(p);
+    if (!trip) return [];
+    if (p.city !== city && presenceWindowsOverlap(trip, requested)) return [undefined];
+    return p.city === city ? [trip] : [];
+  });
+  if (trips.includes(undefined)) return false;
+  let coveredUntil = from;
+  for (const trip of (trips as { from: number; to: number }[]).sort((a, b) => a.from - b.from)) {
+    if (trip.from > coveredUntil) break;
+    if (trip.to > coveredUntil) coveredUntil = trip.to;
+    if (coveredUntil >= to) return true;
+  }
+  return false;
 }
 
 export class ConsentNetwork implements NetworkUnderTest {
