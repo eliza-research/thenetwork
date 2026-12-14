@@ -239,7 +239,7 @@ const isOpenAiHost = (host: string) => OPENAI_REDIRECT_HOSTS.some(h => host === 
 
 /** Redirect hosts per hosted assistant, for the inbox's surface signals (packages/notify). Loopback clients are "local_agent"; unknown clients are "web". */
 export const ASSISTANT_REDIRECT_HOSTS: Record<Exclude<AssistantKind, "web" | "local_agent">, string[]> = {
-  chatgpt: OPENAI_REDIRECT_HOSTS,
+  chatgpt: [...OPENAI_REDIRECT_HOSTS],
   claude: ["claude.ai", "claude.com", "anthropic.com"],
   grok: ["grok.com", "x.ai"],
 };
