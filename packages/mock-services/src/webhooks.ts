@@ -58,8 +58,8 @@ export function signSvixPayload(
   rawBody: string,
 ): string {
   const cleanSecret = secret.startsWith("whsec_") ? secret.slice(6) : secret;
-  const key = /^[A-Za-z0-9+/=]+$/.test(cleanSecret) && secret.startsWith("whsec_")
-    ? Buffer.from(cleanSecret, "base64")
+  const key = /^[A-Za-z0-9+/_-]+={0,2}$/.test(cleanSecret) && secret.startsWith("whsec_")
+    ? Buffer.from(cleanSecret, "base64url")
     : Buffer.from(cleanSecret, "utf8");
   const sig = createHmac("sha256", key)
     .update(`${msgId}.${timestampSec}.${rawBody}`)
