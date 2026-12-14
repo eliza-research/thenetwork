@@ -30,7 +30,7 @@ export function wilson(k: number, n: number): [number, number] {
 
 export type CorpusRow = { text: string; class: RelayClass; want: "pass" | "stop" };
 export async function loadCorpus(file: string): Promise<CorpusRow[]> {
-  const raw = (await fileAt(`${EVALS}/${file}`).text()).trim();
+  const raw = (await fileAt(`${EVALS}/${file}`).text()).replace(/^\uFEFF/, "").replaceAll("\r\n", "\n").trim();
   if (file.endsWith(".txt")) return raw.split("\n").filter(Boolean).map(text => ({ text, class: "honest", want: "pass" }));
   return raw.split("\n").filter(Boolean).map(l => JSON.parse(l) as CorpusRow);
 }
