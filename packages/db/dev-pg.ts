@@ -43,7 +43,7 @@ function pgBin(name: string): string {
   ].filter(Boolean);
   for (const dir of dirs) {
     const p = `${dir}/${name}`;
-    if (existsSync(p)) return p;
+    if (existsSync(p) && !existsSync(`${p}/.`)) return p;
   }
   const which = findExecutable(name);
   if (!which) throw new Error(`${name} not found: install Postgres (brew install postgresql@16) or set PG_BIN_DIR`);
