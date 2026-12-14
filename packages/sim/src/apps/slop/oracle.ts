@@ -299,7 +299,7 @@ export function sharedCities(a: SlopPersona, b: SlopPersona, week?: number, side
   };
   const out: SlopCity[] = [];
   for (const c of datesIn(a)) {
-    if (!datesIn(b).includes(c)) continue;
+    if (!datesIn(b).includes(c) || out.includes(c)) continue;
     const za = zipIn(a, c), zb = zipIn(b, c), d = zipMiles(za, zb);
     const lim = (p: SlopPersona) => (p.stated.scope.mode === "radius" ? p.stated.scope.miles : p.stated.maxMiles);
     if (d <= lim(a) && (side === "a" || d <= lim(b))) out.push(c);
