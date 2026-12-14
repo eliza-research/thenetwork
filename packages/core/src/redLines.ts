@@ -15,6 +15,7 @@ export const VENUE_RED_LINE_TAGS = [
   "women_only",
   "all_ages",
 ] as const;
+Object.freeze(VENUE_RED_LINE_TAGS);
 
 export type VenueRedLineTag = (typeof VENUE_RED_LINE_TAGS)[number];
 
