@@ -75,7 +75,8 @@ export function manifestCountSummary(manifest: Manifest): { tables: number; rows
 export function compareCounts(want: Record<string, number>, got: Record<string, number>): { table: string; want: number | null; got: number | null }[] {
   const out: { table: string; want: number | null; got: number | null }[] = [];
   for (const k of [...new Set([...Object.keys(want), ...Object.keys(got)])].sort()) {
-    if (want[k] !== got[k]) out.push({ table: k, want: want[k] ?? null, got: got[k] ?? null });
+    const valid = (n: number | undefined) => n === undefined || (Number.isInteger(n) && n >= 0);
+    if (want[k] !== got[k] || !valid(want[k]) || !valid(got[k])) out.push({ table: k, want: want[k] ?? null, got: got[k] ?? null });
   }
   return out;
 }
