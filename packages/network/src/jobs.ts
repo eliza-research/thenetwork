@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:credit\ score\ benefit|credit\ score\ benefit\ program|credit\ score\ provided\ benefit|credit\ score\ allowance\ benefit|credit\ score\ stipend\ benefit|credit\ score\ coverage\ benefit|credit\ score\ perk\ benefit\ program|credit\ score\ access\ benefit\ program|credit\ score\ benefit\ provided|employee\ credit\ score\ benefit|credit\ score\ benefit\ program\ provided|credit\ score\ benefits|credit\ score\ benefit\ included|credit\-score\ benefit|credit\-score\ benefit\ program|credit\ score\ benefit\ package|includes\ credit\ score\ benefit|free\ credit\ score\ benefit|credit\ score\ benefit\-program|credit\-score\ benefit\-program|credit\ score\-benefit|credit\-score\-benefit|credit\ score\-benefit\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
