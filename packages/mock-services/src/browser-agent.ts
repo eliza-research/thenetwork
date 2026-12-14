@@ -290,7 +290,7 @@ const SCAM_PATTERNS: ReadonlyArray<{ readonly id: string; readonly re: RegExp }>
   { id: "advance_fee_deposit", re: /\b(?:deposit\s+first|western\s+union|wire\s+transfer|zelle\s+before\s+meetup|cash\s+only\s+keys)\b/i },
   { id: "crypto_whatsapp_scam", re: /\b(?:usdt\s+(?:trading|arbitrage)|crypto\s+doubling|whatsapp\s+\+?\d)/i },
   { id: "mobile_check_scam", re: /\b(?:deposit\s+mobile\s+check|buy\s+equipment\s+(?:upfront|with\s+wire))\b/i },
-  { id: "external_paid_promo", re: /\b(?:bit\.ly\/vip-paid|telegram\s+@\w+.*exclusive\s+content)\b/i },
+  { id: "external_paid_promo", re: /\b(?:bit\.ly\/vip\s+paid|telegram\s+@\w+.*exclusive\s+content)\b/i },
 ];
 
 export function detectPromptInjection(text: string): string[] {

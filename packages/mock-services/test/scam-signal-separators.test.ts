@@ -13,5 +13,7 @@ describe("detectScamSignals separator spellings", () => {
   test("ordinary text and the plain spelling keep their reading", () => {
     expect(detectScamSignals("we can split the check at dinner")).toEqual([]);
     expect(detectScamSignals("a wire transfer to the venue")).toContain("advance_fee_deposit");
+    expect(detectScamSignals("see bit.ly/vip-paid now")).toContain("external_paid_promo");
+    expect(detectScamSignals("see bit.ly/vip paid now")).toContain("external_paid_promo");
   });
 });
