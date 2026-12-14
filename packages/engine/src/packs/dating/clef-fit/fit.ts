@@ -151,9 +151,10 @@ export function pickL2(cv: readonly { l2: number; logLoss: number }[]): number {
   if (!cv.length) return 0.01;
   // A NaN loss (e.g. a NaN feature reaching evalHead) counts as Infinity: left as-is it would
   // poison Math.min, empty the tie band, and return Math.max() of nothing (-Infinity) as l2.
-  const loss = (c: { logLoss: number }) => (Number.isNaN(c.logLoss) ? Infinity : c.logLoss);
+  const loss = (c: { logLoss: number }) => (Number.isFinite(c.logLoss) ? c.logLoss : Infinity);
   const best = Math.min(...cv.map(loss));
-  return Math.max(...cv.filter(c => loss(c) - best < 1e-4 || loss(c) === best).map(c => c.l2));
+  const usable = cv.filter(c => loss(c) - best < 1e-4 || loss(c) === best).map(c => c.l2).filter(l2 => Number.isFinite(l2) && l2 > 0);
+  return usable.length ? Math.max(...usable) : 0.01;
 }
 
 /** Fit one head on pairs (one dimension's labels). `l2: "auto"` = 4-fold CV over L2_GRID. */
