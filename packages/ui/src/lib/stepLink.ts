@@ -30,7 +30,7 @@ const cloudReturns: Readonly<Record<string, CloudReturn>> = {
 export function takeCloudReturn(): CloudReturn {
   const search = new URLSearchParams(window.location.search);
   if (!search.has("error")) return "CloudReturnNone";
-  const value = search.get("error") ?? "";
+  const value = (search.get("error") ?? "").trim().toLowerCase();
   search.delete("error");
   const rest = search.toString();
   window.history.replaceState(window.history.state, "", window.location.pathname + (rest === "" ? "" : `?${rest}`) + window.location.hash);
