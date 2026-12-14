@@ -15,9 +15,10 @@ export function localHour(t: number, city: City | string): number {
 }
 
 export function inHourWindow(h: number, [start, end]: readonly [number, number]): boolean {
-  if (!Number.isFinite(h) || !Number.isFinite(start) || !Number.isFinite(end)) return false;
-  if (h < 0 || h >= 24 || start < 0 || start >= 24 || end <= 0 || end > 24) return false;
-  return start <= end ? h >= start && h < end : h >= start || h < end;
+  const normalizedEnd = end === 0 && start > 0 ? 24 : end;
+  if (!Number.isFinite(h) || !Number.isFinite(start) || !Number.isFinite(normalizedEnd)) return false;
+  if (h < 0 || h >= 24 || start < 0 || start >= 24 || normalizedEnd <= 0 || normalizedEnd > 24) return false;
+  return start <= normalizedEnd ? h >= start && h < normalizedEnd : h >= start || h < normalizedEnd;
 }
 
 export function nextLocalHour(t: number, city: City | string, hour: number): number {
