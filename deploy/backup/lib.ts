@@ -68,7 +68,7 @@ export async function rowCounts(q: SQL, schemas = SCHEMAS): Promise<Record<strin
 
 export function manifestCountSummary(manifest: Manifest): { tables: number; rows: number } {
   const counts = [...Object.values(manifest.rowCounts), ...Object.values(manifest.additionalRowCounts ?? {})];
-  return { tables: counts.length, rows: counts.reduce((total, count) => total + count, 0) };
+  return { tables: counts.length, rows: counts.reduce((total, count) => total + (Number.isSafeInteger(count) && count >= 0 ? count : 0), 0) };
 }
 
 /** The tables whose counts differ (or that one side lacks). Empty: the restore matches the manifest. */
