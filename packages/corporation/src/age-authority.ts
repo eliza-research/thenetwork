@@ -280,7 +280,7 @@ export class AgeAuthority {
       const id = normalizePersonId(r.personId);
       if (!id) continue;
       const birthDate = r.birthDate?.trim() || undefined;
-      const incomingReadings = r.priorReadings.filter((v) => typeof v === "number" && Number.isFinite(v));
+      const incomingReadings = r.priorReadings.filter((v) => typeof v === "number" && Number.isInteger(v) && validAge(v));
       const incomingMinorAt =
         r.minorSignalAt !== null
           ? Number.isFinite(r.minorSignalAt)
