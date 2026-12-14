@@ -112,10 +112,15 @@ export function checkout(): ElizaCheckout {
     ? path.resolve(process.env.NETWORK_ELIZA_DIR)
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
   const rawRemote = process.env.NETWORK_ELIZA_SOURCE;
-  const remote =
+  const namedRemote =
     rawRemote !== undefined && rawRemote.trim() !== ""
       ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
+  const remote = isRemoteUrl(namedRemote) || namedRemote.startsWith("/")
+    ? namedRemote
+    : namedRemote === "~" || namedRemote.startsWith("~/")
+      ? path.join(os.homedir(), namedRemote.slice(1))
+      : path.resolve(repo, namedRemote);
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
