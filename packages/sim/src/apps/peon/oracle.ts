@@ -24,6 +24,7 @@ export const ORACLE_PARAMS = {
   retain0: 2.0, retainQ: 1.1, retainPay: 1.5, retainMode: 0.6,
   discriminate: 0.85,
 };
+Object.freeze(ORACLE_PARAMS);
 
 const sig = (x: number) => 1 / (1 + Math.exp(-x));
 /** Seeded uniform in [0, 1) keyed by parts. */
