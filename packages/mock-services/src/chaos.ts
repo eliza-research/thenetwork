@@ -101,8 +101,9 @@ export class SlidingWindowRateLimiter {
       this.buckets.clear();
       return;
     }
+    const boundary = prefix.endsWith(":") ? prefix : `${prefix}:`;
     for (const key of this.buckets.keys()) {
-      if (key.startsWith(prefix)) this.buckets.delete(key);
+      if (key === prefix || key.startsWith(boundary)) this.buckets.delete(key);
     }
   }
 }
