@@ -17,6 +17,13 @@ describe("panel numeric tags", () => {
     expect(role?.seniority).toBeUndefined();
     expect(role?.openings).toBeUndefined();
   });
+  test("blank or non-finite pay is absent, a valid range shows", () => {
+    const role = (pay: string) => businessProfile({ member: { id: "m1" }, facets: facets(["peon:entity:job", `peon:pay:${pay}`]), intents: [], opportunities: [] } as unknown as MemberDetail).roles[0];
+    expect(role(" ")?.pay).toBeUndefined();
+    expect(role("Infinity-200")?.pay).toBeUndefined();
+    expect(role("150-")?.pay).toBeUndefined();
+    expect(role("150-200")?.pay).toBe("$150-200k");
+  });
   test("valid values still show", () => {
     expect(datingPrefs(facets(["romance:age:25-35", "slop:max_miles:10"])).ageRange).toEqual([25, 35]);
     const detail = { member: { id: "m1" }, facets: facets(["peon:entity:job", "peon:seniority:3", "peon:openings:2"]), intents: [], opportunities: [] } as unknown as MemberDetail;

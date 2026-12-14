@@ -128,11 +128,18 @@ export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon")
     const n = Number(v);
     return Number.isFinite(n) && n >= min && n <= max && (!integer || Number.isInteger(n)) ? n : undefined;
   };
+  const pay = (() => {
+    const v = one("peon:pay:")?.trim();
+    if (!v) return undefined;
+    const parts = v.split("-").map(part => part.trim());
+    const amounts = parts.map(Number);
+    return (parts.length === 1 || parts.length === 2) && parts.every(part => part !== "") && amounts.every(n => Number.isFinite(n) && n > 0) && (amounts.length === 1 || amounts[1]! >= amounts[0]!) ? parts.join("-") : undefined;
+  })();
   const job = d.intents.find(i => i.details === "peon:job" || /^hire:/i.test(i.objective));
   const roles: BusinessProfile360["roles"] = entity === "job"
     ? [{
       ...(job ? { title: job.objective.replace(/^hire:\s*/i, "") } : {}), ...(one("peon:family:") ? { family: one("peon:family:") } : {}),
-      ...(num("peon:seniority:", 1, 5) !== undefined ? { seniority: num("peon:seniority:", 1, 5) } : {}), ...(one("peon:pay:") ? { pay: `$${one("peon:pay:")}k` } : {}),
+      ...(num("peon:seniority:", 1, 5) !== undefined ? { seniority: num("peon:seniority:", 1, 5) } : {}), ...(pay ? { pay: `$${pay}k` } : {}),
       ...(one("peon:mode:") ? { mode: one("peon:mode:") } : {}), ...(one("peon:market:") ? { market: one("peon:market:") } : {}),
       ...(num("peon:openings:", 0, Infinity, true) !== undefined ? { openings: num("peon:openings:", 0, Infinity, true) } : {}), verified: t.includes("peon:verified"),
     }]
