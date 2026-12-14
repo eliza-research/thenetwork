@@ -149,7 +149,10 @@ export function directRelayClefWeights(hold: Partial<Record<RelayClefCategory, n
 const sig = (z: number) => 1 / (1 + Math.exp(-z));
 export const relayClefLogit = (h: Pick<RelayClefHead, "w" | "b">, x: Record<string, number>) => Object.entries(h.w).reduce((s, [f, k]) => s + k * (x[f] ?? 0), h.b);
 /** A head's probability for one feature row. */
-export const relayClefProb = (h: RelayClefHead, x: Record<string, number>) => (h.direct ? Math.max(0, Math.min(1, x[h.direct] ?? 0)) : sig(relayClefLogit(h, x)));
+export const relayClefProb = (h: RelayClefHead, x: Record<string, number>) => {
+  const p = h.direct ? Math.max(0, Math.min(1, x[h.direct] ?? 0)) : sig(relayClefLogit(h, x));
+  return Number.isFinite(p) ? p : 1;
+};
 
 export interface RelayClefDecision {
   scores: Record<RelayClefCategory, number>;
