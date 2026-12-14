@@ -414,6 +414,21 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     }
   }
 
+  const ordinalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|\d{1,2}(?:st|nd|rd|th))\s+(?:listing|post|draft)[.!]?$/i.exec(command);
+  if (ordinalLifecycle) {
+    const words = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth"];
+    const token = ordinalLifecycle[2]!.toLowerCase();
+    const numeric = /^(\d{1,2})(st|nd|rd|th)$/.exec(token);
+    const idx = numeric ? Number(numeric[1]) : words.indexOf(token) + 1;
+    const suffix = idx % 10 === 1 && idx !== 11 ? "st" : idx % 10 === 2 && idx !== 12 ? "nd" : idx % 10 === 3 && idx !== 13 ? "rd" : "th";
+    if (idx >= 1 && idx <= 20 && (!numeric || numeric[2] === suffix)) {
+      const denied = guardLifecycle();
+      if (denied) return denied;
+      return { kind: "command", command: { kind: normalizeAction(ordinalLifecycle[1]!), index: idx } };
+    }
+    return { kind: "none" };
+  }
+
   const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post|draft)[.!]?$/i.exec(command);
   if (naturalLifecycle) {
     const query = naturalLifecycle[2]!.trim();
