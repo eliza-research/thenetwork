@@ -184,6 +184,7 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
     traversalEscape = true;
     working = working.replace(/^[a-zA-Z]:\/*/, "");
   }
+  if (working.startsWith("/")) traversalEscape = true;
   working = working.replace(/^\/+/, "");
 
   const stack: string[] = [];
