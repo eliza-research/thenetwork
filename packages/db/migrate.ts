@@ -127,7 +127,12 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
-  if (typeof url === "string" && /^postgres(?:ql)?:\/\/@/i.test(url.trim())) throw new Error("database url must name a user");
+  const authority = typeof url === "string" ? /^postgres(?:ql)?:\/\/([^/?#]*)/i.exec(url.trim())?.[1] : undefined;
+  if (authority?.includes("@")) {
+    let username = "";
+    try { username = decodeURIComponent(new URL(url.trim()).username); } catch { username = ""; }
+    if (username.trim() === "") throw new Error("database url must name a user");
+  }
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
