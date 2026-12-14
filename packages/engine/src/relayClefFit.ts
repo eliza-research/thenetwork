@@ -60,10 +60,12 @@ function solve(A: number[][], b: number[]): number[] {
 const sig = (z: number) => 1 / (1 + Math.exp(-z));
 
 /** L2-penalised logistic regression (the bias is not penalised), Newton's method. */
-export function fitLogistic(X: readonly (readonly number[])[], y: readonly number[], l2 = 0.003, iters = 50): { w: number[]; b: number } {
+export function fitLogistic(X: readonly (readonly number[])[], y: readonly number[], l2Input = 0.003, iters = 50): { w: number[]; b: number } {
+  const l2 = Number.isFinite(l2Input) && l2Input >= 0 ? l2Input : 0.003;
+  const steps = Number.isFinite(iters) ? Math.max(1, Math.min(500, Math.floor(iters))) : 50;
   const d = X[0]?.length ?? 0, n = X.length || 1;
   let beta = new Array(d + 1).fill(0) as number[]; // [b, w...]
-  for (let it = 0; it < iters; it++) {
+  for (let it = 0; it < steps; it++) {
     const g = new Array(d + 1).fill(0) as number[];
     const H = Array.from({ length: d + 1 }, () => new Array(d + 1).fill(0) as number[]);
     X.forEach((row, i) => {
