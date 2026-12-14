@@ -496,7 +496,7 @@ const navMode = (mode: Mode): ConsoleMode => (mode === "real" ? "RealMode" : "Si
 
 export const sameFocus = (a: Focus, b: Focus) => a === b || (!!a && !!b && a.kind === b.kind && a.id === b.id);
 export const focusKey = (f: Focus) => (f ? `${f.kind}:${f.id}` : "");
-export const isMemberActive = (m: ObsMember) => m.joined && m.state !== "opted_out" && m.state !== "paused" && m.state !== "not_joined";
+export const isMemberActive = (m: ObsMember) => m.joined && !["opted_out", "paused", "not_joined"].includes(String(m.state ?? "").trim().toLowerCase());
 /** Where an opportunity came from: shadow and player first, then the consent network's origin, then the source. */
 export const originOf = (o: ObsOpportunity) => (o.source === "shadow" || o.source === "player" ? o.source : o.origin ?? o.source);
 
