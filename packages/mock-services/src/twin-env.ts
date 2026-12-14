@@ -71,7 +71,7 @@ export function buildMockServicesEnv(
     typeof optsOrUrl === "string"
       ? { baseUrl: optsOrUrl, ...(maybeOpts ?? {}) }
       : optsOrUrl;
-  const base = opts.baseUrl.replace(/\/+$/, "");
+  const base = opts.baseUrl.trim().replace(/[?#].*$/, "").replace(/\/+$/, "");
   const r2Endpoint = (opts.r2Endpoint ?? `${base}/s3`).replace(/\/+$/, "");
   const cloudOrigin = (opts.cloudOrigin ?? base).replace(/\/+$/, "");
   const serviceSecret = opts.serviceSecret ?? DEFAULT_CLOUD_SERVICE_SECRET;
