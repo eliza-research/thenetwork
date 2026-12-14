@@ -55,6 +55,12 @@ test("inviteVouchEvidence reads a fraction of a unit at its stated length", () =
   expect(inviteVouchEvidence("3 weeks and three quarters of a month, close")).toEqual({ durationMonths: 1, depth: "well" });
 });
 
+test("inviteVouchEvidence reads aren't particularly close as somewhat, not well", () => {
+  expect(inviteVouchEvidence("known her 2 years, we aren't particularly close")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("known her 2 years, we aren't especially close")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("known her 2 years, she isn't particularly close")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("known her 2 years, we are particularly close")).toEqual({ durationMonths: 24, depth: "well" });
+});
 test("inviteVouchEvidence reads a duration stated as under its amount below that amount", () => {
   expect(inviteVouchEvidence("less than a month, close")).toEqual({ durationMonths: 0, depth: "well" });
   expect(inviteVouchEvidence("under a month, close")).toEqual({ durationMonths: 0, depth: "well" });
