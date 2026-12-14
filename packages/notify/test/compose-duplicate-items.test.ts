@@ -10,4 +10,10 @@ describe("composeThreadText duplicate items", () => {
     expect(composeThreadText([a, a, b])).toBe(composeThreadText([a, b]));
     expect(composeThreadText([a, a])).toBe("First update");
   });
+
+  it("items without a real id are not the same item", () => {
+    const noId = (summary: string) => ({ summary }) as InboxItem;
+    expect(composeThreadText([noId("Alpha"), noId("Beta")])).toBe("Alpha\nBeta");
+    expect(composeThreadText([item("", "Alpha"), item("", "Beta")])).toBe("Alpha\nBeta");
+  });
 });

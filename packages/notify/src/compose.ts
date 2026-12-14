@@ -13,7 +13,7 @@ export function headline(n: number): string {
 }
 
 const uniqueItems = (items: readonly InboxItem[]): InboxItem[] =>
-  [...new Map(items.map(i => [i.id, i])).values()];
+  [...new Map(items.map((i, index) => [i.id || index, i])).values()];
 
 export function composeThreadText(rawItems: readonly InboxItem[]): string {
   const items = uniqueItems(rawItems);
