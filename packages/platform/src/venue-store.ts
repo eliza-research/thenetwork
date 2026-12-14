@@ -269,7 +269,7 @@ function dedupeVenuesById(venues: readonly VenueRecord[]): VenueRecord[] {
 
 export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: readonly VenueRecord[], nowMs: number): readonly VenueRecord[] {
   const active = dedupeVenuesById(
-    stored.filter(venue => venue.status === "active" && (venue.geoExpiresAt === undefined || venue.geoExpiresAt > nowMs)),
+    stored.filter(venue => venue.status === "active" && (venue.geoExpiresAt === undefined || !Number.isFinite(nowMs) || venue.geoExpiresAt > nowMs)),
   );
   return active.length > 0 ? active : remainingVenueSeeds(stored, seeds);
 }
