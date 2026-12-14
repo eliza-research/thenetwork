@@ -11,5 +11,7 @@ describe("prob percent spelling", () => {
     expect(prob(70)).toBe(0.7);
     expect(prob("70")).toBe(0.7);
     expect(prob("150%")).toBeUndefined();
+    expect(prob("%")).toBeUndefined();
+    expect(prob(" % ")).toBeUndefined();
   });
 });

@@ -262,7 +262,9 @@ export type PassVerdict = "yes" | "no" | "insufficient_information";
 /** Probability in [0,1]; accepts "0.7", 70 (percent). Undefined if invalid. */
 export function prob(x: unknown): number | undefined {
   if (typeof x === "string" && x.trim().endsWith("%")) {
-    const pct = Number(x.trim().slice(0, -1).trim());
+    const raw = x.trim().slice(0, -1).trim();
+    if (raw === "") return undefined;
+    const pct = Number(raw);
     return Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct / 100 : undefined;
   }
   const n = typeof x === "string" ? (x.trim() === "" ? NaN : Number(x)) : x;
