@@ -22,7 +22,7 @@ import { PAGE_FILES, SITES, buildSite, resetSiteApp, securityHeaders, site as fi
 const HOP = ["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "accept-encoding"];
 /** Client-set IP headers are dropped: the backend never takes a rate-limit bucket from a header a browser sets. */
 const CLIENT_IP = ["cf-connecting-ip", "x-real-ip", "x-forwarded-for", "true-client-ip", "forwarded", "x-test-client-ip"];
-const LOOPBACK_IPV4_RE = /^127\.0\.0\.([1-9]|[1-9]\d|1\d\d|2[0-4]\d|25[0-4])$/;
+const LOOPBACK_IPV4_RE = /^127\.(0|[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])\.(0|[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])\.([1-9]|[1-9]\d|1\d\d|2[0-4]\d|25[0-4])$/;
 
 export function resolveDevClientIp(req: Request, env: Env = process.env): string {
   const enabled = env.PLATFORM_DEV_TEST_IP_HEADER;
