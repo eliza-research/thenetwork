@@ -245,7 +245,7 @@ export class ReplyFields {
   /** Integer-ish score in [1,5] (undefined + error otherwise). */
   score(value: unknown, err: string): number | undefined {
     const v = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
-    if (!Number.isFinite(v) || v < 1 || v > 5) { this.errs.push(err); return undefined; }
+    if (!Number.isInteger(v) || v < 1 || v > 5) { this.errs.push(err); return undefined; }
     return v;
   }
   done(prefix: string, sep: string): void { if (this.errs.length) throw new Error(`${prefix}${this.errs.join(sep)}`); }
