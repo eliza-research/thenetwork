@@ -337,8 +337,9 @@ export type FallbackSmsCommand =
 
 const MORE_CMD_RE = /^\s*(?:more|show\s+more|more\s+ideas|next)\s*[.!?]*\s*$/i;
 const SKIP_CMD_RE = /^\s*(?:skip|pass|not\s+interested)\s*[.!?]*\s*$/i;
-const SAVE_CMD_RE = /^\s*(?:save|bookmark|like|going\s+to|interested\s+in)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
-const REPORT_CMD_RE = /^\s*(?:report|flag|scam)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
+const SAVE_CMD_RE = /^\s*(?:save|bookmark|like|going\s+to|interested\s+in)\s+(?:#?(\d{1,2})|(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth)(?:\s+one)?)\s*[.!?]*\s*$/i;
+const REPORT_CMD_RE = /^\s*(?:report|flag|scam)\s+(?:#?(\d{1,2})|(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth)(?:\s+one)?)\s*[.!?]*\s*$/i;
+const FALLBACK_ORDINALS: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20 };
 
 const FALLBACK_LEADING_FILLER_RE = /^(?:hey|hi|hello|please|pls|ok|okay|sorry|actually|wait|thanks|thank\s+you)[,\s]+/i;
 const FALLBACK_POLITE_FRAME_RE = /^(?:can|could|would|will)\s+you\s+(?!(?:(?:please|pls)[,\s]+)?like\b)/i;
@@ -363,12 +364,12 @@ export function parseFallbackSmsCommand(text: string): FallbackSmsCommand | unde
   if (SKIP_CMD_RE.test(trimmed)) return { kind: "skip" };
   const save = SAVE_CMD_RE.exec(trimmed);
   if (save) {
-    const index = Number(save[1]);
+    const index = save[1] ? Number(save[1]) : FALLBACK_ORDINALS[save[2]!.toLowerCase()]!;
     if (Number.isInteger(index) && index >= 1 && index <= 20) return { kind: "save", index };
   }
   const report = REPORT_CMD_RE.exec(trimmed);
   if (report) {
-    const index = Number(report[1]);
+    const index = report[1] ? Number(report[1]) : FALLBACK_ORDINALS[report[2]!.toLowerCase()]!;
     if (Number.isInteger(index) && index >= 1 && index <= 20) return { kind: "report", index };
   }
   return undefined;
