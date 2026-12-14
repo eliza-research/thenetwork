@@ -38,6 +38,7 @@ import { candidateOf, jobOf, profileOf, workModeAllows, worldScratch, type Candi
 import { peonMarkets } from "./rules.ts";
 
 export const BUSINESS_ALLOWED_CAPITAL_DIMS = ["domain_craft", "verified_skill", "seniority", "work_style"] as const;
+Object.freeze(BUSINESS_ALLOWED_CAPITAL_DIMS);
 export const PEON_ALLOWED_CAPITAL_DIMS = BUSINESS_ALLOWED_CAPITAL_DIMS;
 for (const dim of BUSINESS_ALLOWED_CAPITAL_DIMS) {
   if (!businessCapitalAllowed(dim)) throw new Error(`business firewall rejected dimension: ${dim}`);
