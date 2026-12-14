@@ -54,6 +54,7 @@ export {
 };
 
 export const CANARY_TRAFFIC_STAGES = [1, 10, 50, 100] as const;
+Object.freeze(CANARY_TRAFFIC_STAGES);
 export const MAX_ROLLBACK_LATENCY_MS = 2 * MINUTE;
 
 const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
