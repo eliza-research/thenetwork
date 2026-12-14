@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:equity\ grant\ benefit|equity\ grant\ benefit\ program|equity\ grant\ provided\ benefit|equity\ grant\ allowance\ benefit|equity\ grant\ stipend\ benefit|equity\ grant\ coverage\ benefit|equity\ grant\ perk\ benefit\ program|equity\ grant\ access\ benefit\ program|equity\ grant\ benefit\ provided|employee\ equity\ grant\ benefit|equity\ grant\ benefit\ program\ provided|equity\ grant\ benefits|equity\ grant\ benefit\ included|equity\-grant\ benefit|equity\-grant\ benefit\ program|equity\ grant\ benefit\ package|includes\ equity\ grant\ benefit|free\ equity\ grant\ benefit|equity\ grant\ benefit\-program|equity\-grant\ benefit\-program|equity\ grant\-benefit|equity\-grant\-benefit|equity\ grant\-benefit\ program|equity\ grant\ benefit\ plan|equity\ grant\ benefit\ offered|equity\ grant\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
