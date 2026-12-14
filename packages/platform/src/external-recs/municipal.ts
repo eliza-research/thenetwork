@@ -36,8 +36,12 @@ const CITY_CANONICAL_FALLBACK_URL: Readonly<Record<City, string>> = {
 };
 
 function resolveMunicipalLink(rawLink: unknown, city: City): string {
-  if (typeof rawLink === "string" && rawLink.trim().startsWith("https://")) {
-    return rawLink.trim();
+  if (typeof rawLink === "string") {
+    const trimmed = rawLink.trim();
+    if (/^https:\/\//i.test(trimmed)) return trimmed;
+    if (/^http:\/\/(?:www\.)?nycgovparks\.org\//i.test(trimmed)) {
+      return `https://www.nycgovparks.org${new URL(trimmed).pathname}`;
+    }
   }
   if (rawLink && typeof rawLink === "object" && "url" in rawLink && typeof rawLink.url === "string") {
     const trimmed = rawLink.url.trim();
