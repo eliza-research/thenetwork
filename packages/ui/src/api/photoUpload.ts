@@ -104,6 +104,7 @@ const refusalsOf = (answer: StepAnswer): PhotoRefusalShown[] => {
  * @model spec/photoUploadPage.md
  */
 export async function sendPhotos(token: string, files: readonly File[], consentVersion: string | undefined): Promise<{ answer: PhotoAnswer; refused: PhotoRefusalShown[] }> {
+  if (!files.length) return { answer: { kind: "UploadInvalid", savedCount: 0, someRefused: false }, refused: [] };
   const form = new FormData();
   for (const file of files) form.append("photo", file);
   const headers: Record<string, string> = { "x-photo-upload-link": token };
