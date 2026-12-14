@@ -317,7 +317,7 @@ export class CapitalLedger {
         break;
       }
       case "need_answered": {
-        const by = ev.confirmedBy === "staff" ? [] : [ev.confirmedBy];
+        const by = ev.confirmedBy.trim().toLowerCase() === "staff" ? [] : [ev.confirmedBy];
         const source = `need|${ev.member}|${ev.needId}`;
         if (!needCapitalSourceOpen(this.credited.has(source), by[0] === ev.member, !by.length || this.isEligible(by[0]!))) break;
         if (this.credit(ev.member, "needs_answered", c.credit.needs_answered, ev, by, by, "answered a Network need", out, { label: ev.label })) this.credited.add(source);
