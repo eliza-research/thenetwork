@@ -275,8 +275,9 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";
     if (k === "referrerHost") {
       const host = trimmed.toLowerCase();
-      if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/.test(host)) return "invalid";
-      out.referrerHost = host;
+      const hostMatch = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.?(?::(\d{1,5}))?$/.exec(host);
+      if (!hostMatch || (hostMatch[1] !== undefined && Number(hostMatch[1]) > 65535)) return "invalid";
+      out.referrerHost = host.replace(/\.(?=:\d+$|$)/, "");
       continue;
     }
     out[k as keyof SignupAttribution] = trimmed;
