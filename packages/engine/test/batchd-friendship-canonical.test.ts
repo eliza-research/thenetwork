@@ -20,4 +20,10 @@ describe("friendship tag canonicalization", () => {
     expect(info?.verified).toBe(true);
     expect(info?.standing).toHaveLength(1);
   });
+  test("capitalized or padded prefixes are read", () => {
+    const info = friendshipInfo(world(["Friends:Gender:Woman", " friends:open_gender:Anyone "])).get("m1");
+    expect(info?.friend.friendGender).toBe("GenderWoman");
+    expect(info?.friend.friendOpenness).toBe("FriendsWithAnyone");
+  });
+
 });

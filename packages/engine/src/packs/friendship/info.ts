@@ -85,8 +85,8 @@ export function friendshipInfo(w: World): Map<MemberId, FriendshipInfo> {
   for (const id of w.ids) {
     const mi = w.get(id)!;
     const fs = facets.get(id) ?? [];
-    const ts = fs.flatMap(f => f.tags);
-    const matchableTs = fs.filter(f => f.scope === "matchable" || f.scope === "shareable").flatMap(f => f.tags);
+    const ts = fs.flatMap(f => f.tags).map(t => t.trim().toLowerCase());
+    const matchableTs = fs.filter(f => f.scope === "matchable" || f.scope === "shareable").flatMap(f => f.tags).map(t => t.trim().toLowerCase());
     const city: City = getCity(mi.m.homeCity) ? mi.m.homeCity : FRIENDS_CITY;
     const pres = mi.presence.filter(p => p.city === city);
     const homeP = pres.find(p => p.type === "home");
