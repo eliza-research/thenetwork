@@ -200,7 +200,8 @@ function analyticsDimensions(appId: AppId, get: (key: string) => unknown): Analy
     return typeof value === "string" ? value.trim() : undefined;
   };
   const filter: AnalyticsFilter = { appId };
-  const city = read("city")?.toLowerCase();
+  const cityRaw = read("city")?.toLowerCase().replace(/\s+/g, " ");
+  const city = cityRaw === "new york" ? "nyc" : cityRaw === "san francisco" ? "sf" : cityRaw === "los angeles" ? "la" : cityRaw;
   if (city && city !== "all") filter.city = city;
   const desireLane = read("desireLane");
   if (desireLane && desireLane !== "all") filter.desireLane = desireLane;
