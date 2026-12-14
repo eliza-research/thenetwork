@@ -50,9 +50,9 @@ export function listedEventMinimumAge(
     event.listing?.venue ?? "",
     ...(event.tags ?? []),
   ].map(ignoreListingCounts).join("\n");
-  const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
+  const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1]))).filter(n => n <= 120);
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
-    .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
+    .flatMap(m => Number(m[1]) <= Number(m[2]) && Number(m[1]) <= 120 ? [Number(m[1])] : []);
   const spelledMin = /\btwenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 21
     : /\beighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 18 : 0;
   const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
