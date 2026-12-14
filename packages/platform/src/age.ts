@@ -79,6 +79,7 @@ export const readingAge = (stated: AgeReading, at: number): number =>
   stated.kind === "age" ? stated.age : ageOnDay(stated.birthDate, earliestDayKeyOf(at));
 
 export function signupEligibilityAt(birthKey: number): number {
+  if (birthKeyOfParts(Math.trunc(birthKey / 10000), Math.trunc(birthKey / 100) % 100, birthKey % 100) !== birthKey) return NaN;
   const date = signupAdultDate({ year: Math.trunc(birthKey / 10000), month: Math.trunc(birthKey / 100) % 100, day: birthKey % 100 });
   return Date.UTC(date.year, date.month - 1, date.day, 12);
 }
