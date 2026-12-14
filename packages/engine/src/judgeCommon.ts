@@ -438,6 +438,7 @@ export function evidenceTag(f: FacetProvenance, now: number): string {
  * step (they constrain where and when, not whether).
  */
 export function boundaryRelevance(boundaries: string[], cfg: { category: string; attendingCount: number; directTie?: boolean }): ("format" | "category" | "topic")[] {
+  cfg = { ...cfg, category: cfg.category.trim().toLowerCase() };
   const out = new Set<"format" | "category" | "topic">();
   for (const raw of boundaries) {
     const b = raw.toLowerCase();
