@@ -40,7 +40,7 @@ function absoluteTime(text: string): number | undefined {
 /** Matches Cloud's explicit source/window/field/retention grammar; never infer a missing choice. */
 export function parseNetworkCollectionScope(text: string): NetworkCollectionScope | undefined {
   if (typeof text !== "string" || text.length > 512 || /[\u0000-\u001f\u007f]/u.test(text)) return undefined;
-  const m = /^(gmail|calendar|gmail,calendar) from (\S+) until (\S+) timezone (\S+) fields (\S+) retain (keep|delete)$/.exec(text);
+  const m = /^(gmail|calendar|gmail,calendar|calendar,gmail) from (\S+) until (\S+) timezone (\S+) fields (\S+) retain (keep|delete)$/.exec(text);
   if (!m) return undefined;
   const windowStart = absoluteTime(m[2]!), windowEnd = absoluteTime(m[3]!);
   if (windowStart === undefined || windowEnd === undefined || windowEnd <= windowStart || windowEnd - windowStart > NETWORK_COLLECTION_MAX_WINDOW_MS) return undefined;
