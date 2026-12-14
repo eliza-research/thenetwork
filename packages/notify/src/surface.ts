@@ -69,8 +69,12 @@ export function hasActiveLocalAgent(signals: readonly SurfaceSignal[], now: numb
 }
 
 export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], now: number): Delivery {
-  const bySurface = new Map(signals.map(s => [s.surface, s]));
-  const assistants = signals.filter(s => isAssistant(s.surface) && usable(s)).map(s => s.surface as Assistant);
+  const bySurface = new Map<Surface, SurfaceSignal>();
+  for (const s of signals) {
+    const prev = bySurface.get(s.surface);
+    if (!prev || (usable(s) && !usable(prev)) || (usable(s) === usable(prev) && score(s, now) > score(prev, now))) bySurface.set(s.surface, s);
+  }
+  const assistants = [...bySurface.values()].filter(s => isAssistant(s.surface) && usable(s)).map(s => s.surface as Assistant);
   const deliver = (reason: string, assistant?: Assistant): Delivery => {
     const mode = updateDeliveryFor(UPDATE_CHANNEL[prefs.channel], assistant !== undefined);
     if (mode === "InThread" || assistant === undefined) return { mode: "thread", reason };
