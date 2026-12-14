@@ -1037,7 +1037,13 @@ export class MissionsEngine {
       input.explicitDaysSinceActivation !== undefined && Number.isFinite(input.explicitDaysSinceActivation)
         ? Math.trunc(input.explicitDaysSinceActivation)
         : Math.floor(Math.max(0, this.clock.now() - rec.activatedAtMs) / DAY);
-    const noShowRateBps = Math.round((noShowCount / rec.scheduledAttendees) * 10_000);
+    // Ceiling-divide in integers: rounding to the nearest bp understates rates just
+    // above the 15% ceiling (152/1013 = 1500.49bps rounds to 1500 and would release
+    // the holdback), while float ceil overshoots exact rates (7/25 -> 2800.000...5).
+    const scaledNoShows = noShowCount * 10_000;
+    const noShowRateBps =
+      Math.floor(scaledNoShows / rec.scheduledAttendees) +
+      (scaledNoShows % rec.scheduledAttendees === 0 ? 0 : 1);
 
     if (daysSinceActivation < agencyHoldbackDays) {
       return {
