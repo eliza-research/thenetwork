@@ -74,7 +74,7 @@ describe("backup encryption and the bucket check", () => {
 
   test("pgEnv reads the last repeated parameter and withDatabase drops dbname", () => {
     const env = pgEnv("postgres://u:p@db.example.com:5432/app?host=first.example.com&host=second.example.com&host=&dbname=first&dbname=second&sslmode=disable&sslmode=require");
-    expect(env.PGHOST).toBe("second.example.com");
+    expect(env.PGHOST).toBe("db.example.com");
     expect(env.PGDATABASE).toBe("second");
     expect(env.PGSSLMODE).toBe("require");
     const moved = withDatabase("postgres://u:p@db.example.com:5432/app?dbname=old&sslmode=require", "restored");

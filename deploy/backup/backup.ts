@@ -42,12 +42,7 @@ export function resolveBackupHeartbeatUrl(raw: string | undefined, env: DevLoopb
 export function pgEnv(url: string): Record<string, string> {
   const u = new URL(url);
   const q = u.searchParams;
-  // libpq reads the last occurrence of a repeated parameter; a trailing empty one does not override.
-  const last = (name: string): string | null => {
-    let value: string | null = null;
-    for (const candidate of q.getAll(name)) if (candidate) value = candidate;
-    return value;
-  };
+  const last = (name: string): string | null => q.getAll(name).at(-1) ?? null;
   const env: Record<string, string> = {
     PGHOST: last("host") || u.hostname.replace(/^\[|\]$/g, ""),
     PGPORT: last("port") || (u.port || "5432"),
