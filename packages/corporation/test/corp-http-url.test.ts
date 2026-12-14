@@ -13,6 +13,14 @@ describe("corp http URL helpers", () => {
       .toBe("https://host.example/mock/corp/treasury");
     expect(resolveCorpServiceBaseUrl("treasury", "https://host.example/custom"))
       .toBe("https://host.example/custom");
+    // A custom service path keeps its path, but not a query or fragment:
+    // corpRequest appends the sub-path, which would land inside the query.
+    expect(resolveCorpServiceBaseUrl("treasury", "https://host.example/custom?x=1"))
+      .toBe("https://host.example/custom");
+    expect(resolveCorpServiceBaseUrl("treasury", "https://host.example/custom#frag"))
+      .toBe("https://host.example/custom");
+    expect(resolveCorpServiceBaseUrl("treasury", "https://host.example/custom/?x=1"))
+      .toBe("https://host.example/custom");
   });
 
   test("query params are inserted before a fragment", () => {
