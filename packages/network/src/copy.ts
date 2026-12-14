@@ -421,7 +421,7 @@ export function formatCrossDomainBridge(
   target: "dating" | "work" | "friends",
   opts: { brandName?: string } = {}
 ): string {
-  const brand = cleanPhrase(opts.brandName || "the Network");
+  const brand = cleanPhrase(opts.brandName ?? "") || "the Network";
   if (target === "dating") {
     return clampSms(
       `Glad the friend hang went well. I keep friend meetups strictly platonic, and nothing carries over unless you ask. Want me to opt you into dating intros on ${brand} separately?`,
