@@ -19,13 +19,15 @@ export function trueBodyType(id: MemberId): BodyType {
   return new Rng(hash32("slop-body", id)).weighted(MIX);
 }
 /** The hidden body-type preference (two liked types), or undefined for people without one. */
+const share = (v: number, fallback: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
+
 export function bodyPref(id: MemberId, m: BodyTypeModel): BodyType[] | undefined {
   const r = new Rng(hash32("slop-body-pref", id));
-  if (r.next() >= m.prefShare) return undefined;
+  if (r.next() >= share(m.prefShare, BODY_TYPE_DEFAULTS.prefShare)) return undefined;
   return r.sample([...BODY_TYPES], 2).sort();
 }
 /** Whether a person with a preference states it to the agent. */
-export const bodyPrefStated = (id: MemberId, m: BodyTypeModel): boolean => new Rng(hash32("slop-body-stated", id)).next() < m.statedShare;
+export const bodyPrefStated = (id: MemberId, m: BodyTypeModel): boolean => new Rng(hash32("slop-body-stated", id)).next() < share(m.statedShare, BODY_TYPE_DEFAULTS.statedShare);
 /** Attraction-latent term of a toward b (0 without a preference). */
 export function bodyTerm(a: MemberId, b: MemberId, m: BodyTypeModel): number {
   const pref = bodyPref(a, m);
@@ -34,5 +36,5 @@ export function bodyTerm(a: MemberId, b: MemberId, m: BodyTypeModel): number {
 /** What the simulated rater reports. */
 export function ratedBodyType(id: MemberId, m: BodyTypeModel): BodyType {
   const r = new Rng(hash32("slop-body-rated", id)), t = trueBodyType(id);
-  return r.next() < m.raterAccuracy ? t : r.pick(BODY_TYPES.filter(x => x !== t));
+  return r.next() < share(m.raterAccuracy, BODY_TYPE_DEFAULTS.raterAccuracy) ? t : r.pick(BODY_TYPES.filter(x => x !== t));
 }
