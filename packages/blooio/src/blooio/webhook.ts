@@ -121,6 +121,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   const d = isPlainObject(body.data) ? body.data : {};
 
   if (type === "message.received") {
+    if (typeof d.direction === "string" && d.direction.trim().toLowerCase() === "outbound") return { kind: "ignored", eventId, type, reason: "own outbound message" };
     const messageId = str(d.message_id) ?? str(d.id);
     const contact = isPlainObject(d.contact) ? d.contact : {};
     const from = str(d.sender) ?? str(contact.identifier) ?? str(d.external_id);
