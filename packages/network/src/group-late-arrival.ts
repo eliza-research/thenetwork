@@ -95,6 +95,7 @@ export function isLateArrivalReport(body: string): boolean {
 
 export function lateArrivalDeliveryId(delivery: LateArrivalDelivery): string {
   const { app, oppId, meetingAt, revision, from, to } = delivery;
+  if (!Number.isSafeInteger(meetingAt) || meetingAt < 0 || !Number.isSafeInteger(revision) || revision < 0) throw new RangeError("late-arrival delivery needs whole meetingAt and revision");
   return lateArrivalDeliveryPrefix + [app, oppId, meetingAt, revision, from, to].map(part => encodeURIComponent(part)).join(":");
 }
 
