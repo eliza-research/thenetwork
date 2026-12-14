@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Notifier } from "../src/scheduler.ts";
 import { MemoryNotifyStore } from "../src/store.ts";
 
-describe("notify-handoff-crlf", () => {
+describe("notify-handoff-crlf", async () => {
   test("notify-handoff-crlf", () => {
     const store = new MemoryNotifyStore();
     const text = "You have a new update from The Network.\nhttps://ntwrk.party/t/T-ABC234";
