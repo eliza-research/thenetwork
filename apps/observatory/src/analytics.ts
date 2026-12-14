@@ -633,7 +633,7 @@ export function exportAnalyticsPayload(data: unknown, format: "json" | "csv"): {
   }
   if (format === "csv") {
     const sqlRes = data as ObservatorySqlResult;
-    const cols = Array.isArray(sqlRes?.columns) ? sqlRes.columns : [];
+    const cols = Array.isArray(sqlRes?.columns) ? [...new Set(sqlRes.columns)] : [];
     const rows = Array.isArray(sqlRes?.rows) ? sqlRes.rows : [];
     const lines = [cols.map(escapeCsvCell).join(",")];
     for (const r of rows) {
