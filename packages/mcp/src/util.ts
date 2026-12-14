@@ -59,8 +59,10 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
 export function cookieValue(header: string | null, name: string): string | undefined {
   for (const part of (header ?? "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0 && part.slice(0, i).trim() === name) {
-      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
+    if (i > 0 && part.slice(0, i).trim() === name.trim()) {
+      let value = part.slice(i + 1).trim();
+      if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+      try { return decodeURIComponent(value); } catch { /* keep scanning duplicates */ }
     }
   }
   return undefined;
