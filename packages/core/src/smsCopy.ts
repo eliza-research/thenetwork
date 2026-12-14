@@ -57,17 +57,7 @@ function stripAllowedTokens(text: string, allow?: readonly string[]): string {
   let out = text;
   for (const token of allow) {
     if (!token) continue;
-    const lowerOut = out.toLowerCase();
-    const lowerToken = token.toLowerCase();
-    let next = "";
-    let at = 0;
-    for (;;) {
-      const found = lowerOut.indexOf(lowerToken, at);
-      if (found < 0) break;
-      next += out.slice(at, found) + " ";
-      at = found + token.length;
-    }
-    out = next + out.slice(at);
+    out = out.replace(new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " ");
   }
   return out;
 }
