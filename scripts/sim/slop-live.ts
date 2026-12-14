@@ -16,6 +16,10 @@ import { PERSON_DAILY_CAP } from "../../packages/network/service/service.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 export const SLOP_LIVE_PINNED = { seeds: [21, 22], days: 30, n: 80 };
+for (const value of Object.values(SLOP_LIVE_PINNED)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(SLOP_LIVE_PINNED);
 /** The reviewer of record in this block: a human who approves everything (the worst case). */
 export const SLOP_LIVE_REVIEWER = "sim_reviewer_approves_all";
 /** The day (from the start) the age liar says how old they really are. */
