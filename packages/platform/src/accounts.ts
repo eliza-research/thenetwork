@@ -793,7 +793,7 @@ export class Accounts {
 
   async recordBoundarySignal(input: BoundarySignalInput): Promise<void> {
     const at = input.at ?? this.now();
-    const key = `${input.subjectPhoneHash}|${input.reporterHash}|${input.appId}|${input.kind}`;
+    const key = JSON.stringify([input.subjectPhoneHash, input.reporterHash, input.appId, input.kind]);
     this.memBoundarySignals.set(key, {
       subjectPersonId: input.subjectPersonId ?? null,
       subjectPhoneHash: input.subjectPhoneHash,
