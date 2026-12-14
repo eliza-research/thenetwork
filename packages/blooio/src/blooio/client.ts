@@ -76,14 +76,46 @@ export class BlooioApiError extends Error {
 }
 
 /** Blooio conversation-limit codes: wait for the recipient, never retry on a timer (docs: messaging-safety). */
-export const CONVERSATION_WAIT_CODES = new Set([
+class ImmutableConversationWaitCodes extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("CONVERSATION_WAIT_CODES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("CONVERSATION_WAIT_CODES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("CONVERSATION_WAIT_CODES is immutable");
+  }
+}
+
+class ImmutableNumberBlockCodes extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("NUMBER_BLOCK_CODES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("NUMBER_BLOCK_CODES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("NUMBER_BLOCK_CODES is immutable");
+  }
+}
+
+export const CONVERSATION_WAIT_CODES = new ImmutableConversationWaitCodes([
   "conversation_awaiting_reply",
   "conversation_streak_limit",
   "conversation_inactive_paused",
   "conversation_content_restricted",
 ]);
 /** Number-level protections: stop and alert a human. */
-export const NUMBER_BLOCK_CODES = new Set([
+export const NUMBER_BLOCK_CODES = new ImmutableNumberBlockCodes([
   "safety_new_conversations_paused",
   "safety_reply_only",
   "safety_account_review",
