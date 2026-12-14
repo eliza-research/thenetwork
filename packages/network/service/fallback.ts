@@ -1,4 +1,5 @@
 import {
+  asciiDigits,
   canBeMatched,
   DAY,
   externalAttributionLabel,
@@ -396,7 +397,7 @@ const FALLBACK_POLITE_FRAME_RE = /^(?:can|could|would|will)\s+you\s+(?!(?:(?:ple
 const FALLBACK_TRAILING_COURTESY_RE = /(?:^|[\s,]+)(?:please|pls|thanks|thank\s+you|thx|ty)[.!?]*$/i;
 
 function fallbackCommandText(text: string): string {
-  let trimmed = text.trim().replace(/\s+/g, " ");
+  let trimmed = asciiDigits(text.normalize("NFKC")).trim().replace(/\s+/g, " ");
   for (;;) {
     const next = trimmed
       .replace(FALLBACK_TRAILING_COURTESY_RE, "")
