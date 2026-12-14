@@ -98,7 +98,10 @@ export class EngineRng {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
-  int(n: number): number { return Math.floor(this.next() * n); }
+  int(n: number): number {
+    if (!Number.isSafeInteger(n) || n <= 0) throw new RangeError(`EngineRng.int bound must be a positive whole number, got ${n}`);
+    return Math.floor(this.next() * n);
+  }
   range(lo: number, hi: number): number { return lo + this.next() * (hi - lo); }
   chance(p: number): boolean { return this.next() < p; }
   pick<T>(arr: readonly T[]): T {
