@@ -46,9 +46,9 @@ export interface PhotoConsentShown {
 
 const consentOf = (value: unknown): PhotoConsentShown | undefined => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const { text, version } = value as Readonly<Record<string, unknown>>;
-  if (typeof text !== "string" || typeof version !== "string") return undefined;
-  if (text.trim() === "" || text.length > 2000 || !/^[A-Za-z0-9._-]{1,64}$/.test(version)) return undefined;
+  const { text: rawText, version } = value as Readonly<Record<string, unknown>>;
+  const text = typeof rawText === "string" ? rawText.trim() : "";
+  if (typeof version !== "string" || text === "" || text.length > 2000 || !/^[A-Za-z0-9._-]{1,64}$/.test(version)) return undefined;
   return { text, version };
 };
 
