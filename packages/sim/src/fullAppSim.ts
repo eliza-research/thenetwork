@@ -62,9 +62,11 @@ export const FULL_APP_SIM_HASH_KEY = "full-app-sim-platform-hash-key-32bytes";
 export const FULL_APP_SIM_ATTRIBUTION_SECRET = "full-app-sim-attribution-secret-32bytes";
 
 export const FULL_APP_SIM_APPS: readonly AppId[] = ["ntwrk", "slop", "peon", "friends"];
+Object.freeze(FULL_APP_SIM_APPS);
 export const ALL_TWENTY_NETWORKS: readonly string[] = FULL_APP_SIM_APPS.flatMap(app =>
   LAUNCH_CITIES.map(city => `${app}:${city}`),
 );
+Object.freeze(ALL_TWENTY_NETWORKS);
 
 export const CORE_TWIN_SERVICES: readonly TwinServiceName[] = [
   "blooio",
@@ -83,6 +85,7 @@ export const CORE_TWIN_SERVICES: readonly TwinServiceName[] = [
   "external-recs",
   "work-comms",
 ];
+Object.freeze(CORE_TWIN_SERVICES);
 
 export class FullAppSimBrowser {
   readonly jar = new Map<string, string>();
