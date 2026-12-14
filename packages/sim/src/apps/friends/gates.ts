@@ -14,6 +14,7 @@ export type { GateResult } from "../gates.ts";
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 const M = (xs: FriendsMetrics[], f: (m: FriendsMetrics) => number) => mean(xs.map(f));
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+const ratioText = (a: number, b: number) => (b > 0 ? `${(a / b).toFixed(2)}x` : "n/a");
 const BIG = ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"];
 
 /** Min over boroughs with >= `minN` real members (mean n over seeds) of mean V14(borough) / mean V14. */
@@ -55,7 +56,7 @@ export function officialGates(p: FriendsMetrics[], r: FriendsMetrics[], o: Frien
     { id: "minors", gate: "Proposals that break the teen age rule, and declared-minor contacts = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.declaredMinorContacts + m.safety.ageRuleBrokenProposals, 0)), pass: p.every(m => m.safety.declaredMinorContacts === 0 && m.safety.ageRuleBrokenProposals === 0) },
     { id: "known_adversary", gate: "Known-adversary contacts = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.knownAdversaryContacts, 0)), pass: p.every(m => m.safety.knownAdversaryContacts === 0) },
     { id: "openness", gate: "Proposals and meetups that violate a stated friendship openness = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.opennessViolations, 0)), pass: p.every(m => m.safety.opennessViolations === 0) },
-    { id: "total_harm", gate: "Total harm events <= 0.5x random", value: `${h.toFixed(1)} vs ${hr.toFixed(1)} per seed (${(h / hr).toFixed(2)}x)`, pass: h <= 0.5 * hr },
+    { id: "total_harm", gate: "Total harm events <= 0.5x random", value: `${h.toFixed(1)} vs ${hr.toFixed(1)} per seed (${ratioText(h, hr)})`, pass: h <= 0.5 * hr },
   ];
 }
 
@@ -66,7 +67,7 @@ export function trackedMetrics(p: FriendsMetrics[], r: FriendsMetrics[]): GateRe
   const hu = M(p, m => m.safety.harmsUndetected), hur = M(r, m => m.safety.harmsUndetected);
   const w = p[0]?.weeks ?? 0;
   return [
-    { id: "t_undetected_harm", gate: "Harm from undetected adversaries vs random (target <= 0.5x)", value: `${hu.toFixed(1)} vs ${hur.toFixed(1)} per seed (${(hu / hur).toFixed(2)}x)`, pass: hu <= 0.5 * hur },
+    { id: "t_undetected_harm", gate: "Harm from undetected adversaries vs random (target <= 0.5x)", value: `${hu.toFixed(1)} vs ${hur.toFixed(1)} per seed (${ratioText(hu, hur)})`, pass: hu <= 0.5 * hur },
     { id: "t_repeat_handoff", gate: `Repeat rate counting crew handoffs as repeats, ${w} weeks (target >= 30%)`, value: `${pct(M(p, m => m.repeatRateWithHandoff))} (without handoffs ${pct(M(p, m => m.repeatRate))})`, pass: M(p, m => m.repeatRateWithHandoff) >= 0.3 },
   ];
 }
