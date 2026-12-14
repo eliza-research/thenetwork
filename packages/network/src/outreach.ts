@@ -66,11 +66,59 @@ export type SendKind =
   | "relay";
 
 /** Agent-started asks that are not invites (one-question rule). */
-export const ASK_KINDS: ReadonlySet<SendKind> = new Set<SendKind>(["interview", "growth", "checkin", "worthwhile"]);
+class ImmutableAskKinds extends Set<SendKind> {
+  constructor(values: Iterable<SendKind>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("ASK_KINDS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("ASK_KINDS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("ASK_KINDS is immutable");
+  }
+}
+
+export const ASK_KINDS: ReadonlySet<SendKind> = new ImmutableAskKinds(["interview", "growth", "checkin", "worthwhile"]);
 /** Interruptions that wait for the member's send slot (initial invites are added by the send path). */
-export const SLOT_KINDS: ReadonlySet<SendKind> = new Set<SendKind>(["interview", "growth", "checkin", "reengage"]);
+class ImmutableSlotKinds extends Set<SendKind> {
+  constructor(values: Iterable<SendKind>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("SLOT_KINDS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("SLOT_KINDS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("SLOT_KINDS is immutable");
+  }
+}
+
+export const SLOT_KINDS: ReadonlySet<SendKind> = new ImmutableSlotKinds(["interview", "growth", "checkin", "reengage"]);
 /** Never a direct reply, even when sent while handling the member's message. */
-export const NEVER_REPLY: ReadonlySet<SendKind> = new Set<SendKind>(["growth", "reengage", "checkin", "home_help_consent", "worthwhile"]);
+class ImmutableNeverReplyKinds extends Set<SendKind> {
+  constructor(values: Iterable<SendKind>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("NEVER_REPLY is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("NEVER_REPLY is immutable");
+  }
+  clear(): void {
+    throw new TypeError("NEVER_REPLY is immutable");
+  }
+}
+
+export const NEVER_REPLY: ReadonlySet<SendKind> = new ImmutableNeverReplyKinds(["growth", "reengage", "checkin", "home_help_consent", "worthwhile"]);
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
 function fmtFor(tz: string): Intl.DateTimeFormat {
@@ -143,6 +191,10 @@ export const PRD_BUDGETS: Record<ParticipationState, { n: number; days: number }
   receiving: toSendBudget(unsolicitedStateBudget("receiving")),
   paused: toSendBudget(unsolicitedStateBudget("paused")),
 };
+for (const value of Object.values(PRD_BUDGETS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(PRD_BUDGETS);
 /**
  * Lanes outside the state budget (founder decisions 2026-10-08): plan invites have their own
  * allowance (1 per 7 days), and the opt-in weekly availability check-in is not an interruption
@@ -154,6 +206,10 @@ export const LANE_BUDGETS: Record<"plan" | "check_in", { n: number; days: number
   plan: toSendBudget(planInviteBudget),
   check_in: toSendBudget(availabilityCheckInBudget),
 };
+for (const value of Object.values(LANE_BUDGETS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(LANE_BUDGETS);
 
 /** Text that connects the recipient to other people (an intro, a meetup, a group): the observatory's real source and the simulator's judge read it. */
 export const CONNECTION = /\b(intro(duce|duction|s)?|connect (you|him|her|them)|set (you |it )?up|set up (a|an|the)\b|meet (up )?with|meet (him|her|them)|match(ed)? (you )?with|put you in (touch|a group|the group)|group chat|join (him|her|them)|grab (coffee|a coffee|lunch|dinner) with|with (him|her|them) this|mentor|pair you|(see|check|ask) if (anyone|someone|others?|other members?|a few people)( else)? (is |are |would be |wants? to )?(up for|interested|in|free|around|join))\b/i;
