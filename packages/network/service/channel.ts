@@ -863,6 +863,7 @@ export interface Outbound {
 
 /** Statuses that still wait for delivery (the queue's, and "queued" before the first drain). */
 export const WAITING_STATUSES = ["queued", ...WAITING];
+Object.freeze(WAITING_STATUSES);
 
 /** A message's delivery status now (network.messages.status). `app`: the app of the row (a receipt can be any app's). */
 export interface Delivery { id: string; status: string; app?: string; memberId?: string }
