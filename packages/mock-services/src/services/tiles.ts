@@ -74,7 +74,7 @@ export function handleTilesRequest(
     "accept-ranges": "bytes",
     etag,
   };
-  if (req.headers.get("if-none-match")?.trim() === etag) {
+  if ((req.headers.get("if-none-match") ?? "").split(",").some((tag) => { const t = tag.trim(); return t === "*" || t.replace(/^W\//, "") === etag; })) {
     return {
       service: "tiles",
       response: new Response(null, { status: 304, headers: baseHeaders }),
