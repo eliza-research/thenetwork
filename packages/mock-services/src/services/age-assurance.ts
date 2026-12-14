@@ -170,7 +170,7 @@ export async function handleAgeAssuranceRequest(
     }
 
     const token = body.token as SignedAgeAssuranceToken | undefined;
-    if (!token || typeof token !== "object" || typeof token.signature !== "string") {
+    if (!token || typeof token !== "object" || typeof token.signature !== "string" || typeof token.nonce !== "string" || !token.nonce || !ALLOWED_BANDS.has(token.ageBand) || !Number.isFinite(token.expiresAtMs) || !Number.isFinite(token.issuedAtMs)) {
       return {
         service: "age_assurance",
         response: jsonResponse({ ok: false, code: "TOKEN_REQUIRED", error: "Signed token is required." }, 400),
