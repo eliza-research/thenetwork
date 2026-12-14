@@ -15,13 +15,14 @@ export function yelpVenueQuery(args: Record<string, unknown>) {
   const query = (strField(args, "natural_language_query") || strField(args, "query")).trim().toLowerCase();
   const question = /\band whether (.+) in (.+) is a bar or alcohol-centric\.$/.exec(query);
   const name = (question?.[1] ?? strField(args, "name")).trim().toLowerCase();
-  const city = (question?.[2]?.split(",").at(-1) ?? strField(args, "city")).trim().toLowerCase();
+  const city = (question?.[2] ?? strField(args, "city")).trim().toLowerCase();
+  const cityId = resolveCity(city) ?? city.split(",").map(part => resolveCity(part.trim())).find(Boolean) ?? city;
   return {
     search: name ? undefined : query,
     matches(label: string, location?: string) {
       if (!name || label.toLowerCase() !== name) return false;
       if (!city) return true;
-      return !!location && (resolveCity(location) ?? location.toLowerCase()) === (resolveCity(city) ?? city);
+      return !!location && (resolveCity(location) ?? location.toLowerCase()) === cityId;
     },
   };
 }
