@@ -163,6 +163,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async actOnDelivery(id: string, on: Surface, at: number) {
+    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
+    if (!surfaces.includes(on)) return false;
     const d = this.deliveries.get(id);
     if (!d || !pendingDeliveryMayClose(d.outcome === undefined)) return false;
     this.settleDelivery(d, on, "acted", at);
