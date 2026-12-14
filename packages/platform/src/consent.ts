@@ -94,6 +94,7 @@ export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id"
 
 /** The consent event and the reply for a keyword received on an app's line. HELP writes no event. */
 export function keywordEvent(kw: Keyword, e164: string, app: AppInfo, at: number, opts: { line?: string; ref?: string } = {}): { event?: ConsentEvent; reply: string } {
+  if (!e164.trim() || !Number.isFinite(at)) throw new Error("keyword event needs an e164 and a finite time");
   const base = { e164: e164.trim(), line: opts.line?.trim() || null, at, source: `keyword:${kw}`, ref: opts.ref?.trim() || null };
   switch (kw) {
     case "stop":
