@@ -24,6 +24,7 @@ export interface VisibleProfile {
 
 /** Defaults a matcher may assume for a field the agent has not learned yet (documented in the doc). */
 export const UNKNOWN_DEFAULTS = { ageSpread: 7, maxMiles: 25 };
+Object.freeze(UNKNOWN_DEFAULTS);
 
 const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
 
