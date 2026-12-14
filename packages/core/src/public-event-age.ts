@@ -36,7 +36,7 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /(?<!\b(?:teams?|part(?:y|ies)|groups?|tables?|bookings?|reservations?|classes?)\s+)\bmust\s+be\s+at\s+least\s+(\d{1,3})\b(?!\s*%)(?!\s+(?:people|guests?|attendees|members?|players?|characters?|items?|songs?|books?|tickets?|vendors?|minutes?|hours?|days?|weeks?|months?|dollars?|percent|degrees?|miles?|km|ft|feet|inches?|lbs?|kg|words?)\b)(?!\s+(?:years?|yrs?)\s+(?:of\s+)?(?:experience|in\s+business)\b)/gi,
   /(?<!\b(?:teams?|part(?:y|ies)|groups?|tables?|bookings?|reservations?|classes?)(?:\s+size)?\s+)\bmust\s+be\s+(?:at\s+least\s+)?(\d{1,3})(?:\s+(?:years?|yrs?)(?:\s+(?:old|of\s+age))?)?,?\s+(?:with|w\/)\s+(?:an?\s+)?(?:valid\s+)?(?:photo\s+|government[\s-]issued\s+)?id\b/gi,
 ];
-const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1,3})\b/gi;
+const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1,3})\b|\b(\d{1,3})\s*[-–—]\s*(\d{1,3})[\s-]+(?:years?|yrs?)[\s-]+olds?\b/gi;
 const ADULT_21_CUES = /\b(?:(?<!\$)21\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;
 const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|no\s+minors|minors\s+(?:are\s+)?not\s+(?:allowed|admitted|permitted)|(?<!\$)18\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|singles\s*(?:mixer|night|event|party)|speed\s*dating)\b/i;
 
@@ -52,7 +52,7 @@ export function listedEventMinimumAge(
   ].map(ignoreListingCounts).join("\n");
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
-    .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
+    .flatMap(m => { const lo = Number(m[1] ?? m[3]), hi = Number(m[2] ?? m[4]); return lo <= hi ? [lo] : []; });
   const spelledMin = /\btwenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 21
     : /\beighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 18 : 0;
   const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
