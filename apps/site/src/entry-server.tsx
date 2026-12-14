@@ -8,13 +8,13 @@ import peonTokens from "@thenetwork/design-system/peon/tokens.json";
 import slopTokens from "@thenetwork/design-system/slop/tokens.json";
 import { BrandMark, brandIdFor, landingLinks, privacyFor, termsFor } from "@thenetwork/ui";
 import { type AppKey, type Brand, type ColorScheme, accentTokens, brandFor, colorSchemes, faviconMedia } from "../../../packages/core/src/generated/brandIdentity.ts";
-import { isOneStepPage, type SitePage, siteHasPage } from "../../../packages/core/src/generated/sitePages.ts";
+import { type SitePage, siteHasPage } from "../../../packages/core/src/generated/sitePages.ts";
 import { buttonPageButtons, UPDATE_HANDOFF_ASSISTANTS } from "../../../packages/notify/src/links.ts";
 import { UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "../../../packages/notify/src/reference.ts";
 import { UpdateHandoffView } from "../../../packages/ui/src/components/UpdateHandoffView.tsx";
 import { landingDescriptionFor } from "../../../packages/ui/src/content/landing.ts";
 import { App, type SiteView } from "./App.tsx";
-import { type SiteData, pageNeedsScript, rootAttributes } from "./site.ts";
+import { type SiteData, pageIsNoindex, pageNeedsScript, rootAttributes } from "./site.ts";
 
 /** What the build gives each page. */
 export interface PageInput extends Omit<SiteData, "links"> {
@@ -117,7 +117,7 @@ export const render: RenderPage = (app, page, input) => {
           `<meta name="turnstile-script-url" content="${input.turnstileScriptUrl !== undefined ? escapeText(input.turnstileScriptUrl) : "{{TURNSTILE_SCRIPT_URL}}"}">`,
         ]
       : []),
-    ...(isOneStepPage(page) ? ['<meta name="robots" content="noindex">'] : []),
+    ...(pageIsNoindex(page, input.siteHost) ? ['<meta name="robots" content="noindex">'] : []),
   ].join("\n    ");
   const site: SiteData = {
     links: landingLinks(app, { textLine: input.textLine, siteHost: input.siteHost }),
