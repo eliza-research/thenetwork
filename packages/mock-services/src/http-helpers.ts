@@ -113,7 +113,7 @@ export function strField(obj: Record<string, unknown>, key: string, fallback = "
 export function numField(obj: Record<string, unknown>, key: string, fallback = 0): number {
   const val = obj[key];
   if (typeof val === "number" && Number.isFinite(val)) return val;
-  if (typeof val === "string" && val.trim() !== "") {
+  if (typeof val === "string" && /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(val.trim())) {
     const n = Number(val);
     if (Number.isFinite(n)) return n;
   }
