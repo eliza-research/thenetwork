@@ -38,6 +38,7 @@ export function jsonResponse(
 }
 
 export function stableJsonStringify(value: unknown): string {
+  if (value instanceof Date) return JSON.stringify(value);
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
