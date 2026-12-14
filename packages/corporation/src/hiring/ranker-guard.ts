@@ -194,7 +194,7 @@ export function scoreCandidateForRole(
   const distinctSkills = (skills: readonly string[]) =>
     [...new Set(skills.map((s) => s.trim().toLowerCase()).filter(Boolean))];
   const req = distinctSkills(roleDto.requiredSkills);
-  const nice = distinctSkills(roleDto.niceSkills);
+  const nice = distinctSkills(roleDto.niceSkills).filter((s) => !req.includes(s));
 
   const reqHits = req.filter((s) => candSkills.has(s)).length;
   const niceHits = nice.filter((s) => candSkills.has(s)).length;
