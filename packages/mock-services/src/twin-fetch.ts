@@ -95,6 +95,12 @@ export function resolveTwinBaseUrl(
   const raw = (explicitBaseUrl ?? env.MOCK_SERVICES_URL ?? env.MARKETING_MOCK_BASE_URL)?.trim();
   if (!raw) return null;
   const normalized = raw.replace(/\/+$/, "");
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+  } catch {
+    return null;
+  }
   return isLoopbackUrl(normalized) ? normalized : null;
 }
 
