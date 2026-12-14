@@ -481,7 +481,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     }
     if (post) {
       // CSRF: JSON only (a cross-site form cannot send it without CORS), a cross-site Origin or fetch is refused.
-      if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return json(415, { ok: false, error: "json_required" });
+      if (!/^application\/json(?:\s*;|\s*$)/.test((req.headers.get("content-type") ?? "").toLowerCase())) return json(415, { ok: false, error: "json_required" });
       if (!sameSiteRequest(req, appId)) return json(403, { ok: false, error: "origin" });
     }
     const parsed = post ? await body(req) : {};
