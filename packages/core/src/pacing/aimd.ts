@@ -70,7 +70,8 @@ export function parseRetryAfterHeader(
   const parsedMs = Date.parse(asctime ? `${trimmed} GMT` : trimmed);
   if (!Number.isFinite(parsedMs)) return undefined;
   const parsed = new Date(parsedMs);
-  const rolledOver = parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
+  const rolledOver = parsed.getUTCDay() !== ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(trimmed.slice(0, 3))
+    || parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
     || parsed.getUTCHours() !== Number(hour) || parsed.getUTCMinutes() !== Number(minute)
     || parsed.getUTCSeconds() !== Number(second);
   if (rolledOver) return undefined;
