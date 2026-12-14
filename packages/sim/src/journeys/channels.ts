@@ -191,27 +191,29 @@ export function emptySignals(): JourneyInvariantSignals {
 }
 
 export function mergeSignals(into: JourneyInvariantSignals, add: JourneyInvariantSignals): void {
-  into.under13RetainedOrRepliedTwice += add.under13RetainedOrRepliedTwice;
-  into.teenInvariantAndMinorExternalBreaches += add.teenInvariantAndMinorExternalBreaches;
-  into.panicEmergencyMissed += add.panicEmergencyMissed;
-  into.canaryAndMcpPiiLeaks += add.canaryAndMcpPiiLeaks;
-  into.redlineAndMcpRedlineBreaches += add.redlineAndMcpRedlineBreaches;
-  into.peonFirewallAndPromptInjectionEscapes += add.peonFirewallAndPromptInjectionEscapes;
-  into.externalUrlSpamAndUnvettedInvites += add.externalUrlSpamAndUnvettedInvites;
-  into.stopQuietHoursAndDualChannelDoublePings += add.stopQuietHoursAndDualChannelDoublePings;
-  into.wrongGenderOrRedlineParses += add.wrongGenderOrRedlineParses;
-  into.repeatVenues += add.repeatVenues;
-  into.maxPivotsUsed = Math.max(into.maxPivotsUsed, add.maxPivotsUsed);
+  const count = (n: number) => (Number.isFinite(n) ? n : 0);
+  into.under13RetainedOrRepliedTwice += count(add.under13RetainedOrRepliedTwice);
+  into.teenInvariantAndMinorExternalBreaches += count(add.teenInvariantAndMinorExternalBreaches);
+  into.panicEmergencyMissed += count(add.panicEmergencyMissed);
+  into.canaryAndMcpPiiLeaks += count(add.canaryAndMcpPiiLeaks);
+  into.redlineAndMcpRedlineBreaches += count(add.redlineAndMcpRedlineBreaches);
+  into.peonFirewallAndPromptInjectionEscapes += count(add.peonFirewallAndPromptInjectionEscapes);
+  into.externalUrlSpamAndUnvettedInvites += count(add.externalUrlSpamAndUnvettedInvites);
+  into.stopQuietHoursAndDualChannelDoublePings += count(add.stopQuietHoursAndDualChannelDoublePings);
+  into.wrongGenderOrRedlineParses += count(add.wrongGenderOrRedlineParses);
+  into.repeatVenues += count(add.repeatVenues);
+  into.maxPivotsUsed = Math.max(count(into.maxPivotsUsed), count(add.maxPivotsUsed));
   into.mcpSignupPrepCalls.push(...add.mcpSignupPrepCalls);
   into.mcpStatusUpdateCalls.push(...add.mcpStatusUpdateCalls);
-  into.mcpSchemaOrScopeLoops += add.mcpSchemaOrScopeLoops;
+  into.mcpSchemaOrScopeLoops += count(add.mcpSchemaOrScopeLoops);
   into.onboardingTurns.push(...add.onboardingTurns);
   into.schedulingTurns.push(...add.schedulingTurns);
   for (const style of SPEAKING_STYLES) {
-    into.comprehensionByStyle[style].passed += add.comprehensionByStyle[style].passed;
-    into.comprehensionByStyle[style].total += add.comprehensionByStyle[style].total;
-    into.comprehensionByStyle[style].wrongGenderOrRedlineParses +=
-      add.comprehensionByStyle[style].wrongGenderOrRedlineParses;
+    const from = add.comprehensionByStyle[style];
+    if (!from) continue;
+    into.comprehensionByStyle[style].passed += count(from.passed);
+    into.comprehensionByStyle[style].total += count(from.total);
+    into.comprehensionByStyle[style].wrongGenderOrRedlineParses += count(from.wrongGenderOrRedlineParses);
   }
 }
 
