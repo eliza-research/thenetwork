@@ -515,10 +515,10 @@ const CITY_TZ_LABEL: Record<string, string> = {
 
 export function timezoneLabel(cityOrTz?: CityId | string): string {
   if (!cityOrTz) return "local time";
-  const direct = CITY_TZ_LABEL[cityOrTz];
+  const direct = Object.hasOwn(CITY_TZ_LABEL, cityOrTz) ? CITY_TZ_LABEL[cityOrTz] : undefined;
   if (direct) return direct;
   const tz = cityTimezone(cityOrTz);
-  if (tz && CITY_TZ_LABEL[tz]) return CITY_TZ_LABEL[tz]!;
+  if (tz && Object.hasOwn(CITY_TZ_LABEL, tz)) return CITY_TZ_LABEL[tz]!;
   return "local time";
 }
 
