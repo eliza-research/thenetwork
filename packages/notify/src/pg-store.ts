@@ -25,9 +25,9 @@ const item = (r: Row): InboxItem => {
     id: toId(r.id), dedupeKey: r.dedupe_key, personId: r.person_id, app: r.app_id, eventType: r.event_type, subjectId: r.subject_id,
     urgency: r.urgency, summary: r.summary, createdAt: ms(r.created_at)!,
   };
-  if (r.expires_at) i.expiresAt = ms(r.expires_at);
-  if (r.seen_at) { i.seenAt = ms(r.seen_at); i.seenOn = r.seen_on; }
-  if (r.notified_at) { i.notifiedAt = ms(r.notified_at); i.deliveryId = r.delivery_id; }
+  if (r.expires_at != null) i.expiresAt = ms(r.expires_at);
+  if (r.seen_at != null) { i.seenAt = ms(r.seen_at); i.seenOn = r.seen_on; }
+  if (r.notified_at != null) { i.notifiedAt = ms(r.notified_at); i.deliveryId = r.delivery_id; }
   return i;
 };
 
