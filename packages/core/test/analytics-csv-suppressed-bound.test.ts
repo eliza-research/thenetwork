@@ -3,9 +3,18 @@ import { exportScrubbedCsv, type SliceResult } from "../src/analytics/engine.ts"
 
 function result(kFloor: number): SliceResult {
   return {
-    metric: "matches", groupBy: ["city"],
-    
-    rows: [{ bucket: "2026-12-01", dimensions: { city: "nyc" }, value: 3, sampleCount: 3, distinctMembers: 3, suppressed: true }],
+    metric: "matches",
+    groupBy: ["city"],
+    rows: [
+      {
+        bucket: "2026-12-01",
+        dimensions: { city: "nyc" },
+        value: 3,
+        sampleCount: 3,
+        distinctMembers: 3,
+        suppressed: true,
+      },
+    ],
     totalDistinctMembers: 3,
     kFloor,
   } as SliceResult;
