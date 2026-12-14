@@ -8,6 +8,10 @@ describe("cleanExternalSnippet max length", () => {
     expect(cleanExternalSnippet("hello world", Number.NEGATIVE_INFINITY)).toBe("");
   });
 
+  it("a positive-infinity cap keeps the whole cleaned snippet", () => {
+    expect(cleanExternalSnippet("<b>hello</b>   world", Number.POSITIVE_INFINITY)).toBe("hello world");
+  });
+
   it("a fractional cap floors and a normal cap still truncates", () => {
     expect(cleanExternalSnippet("hello world", 5.9)).toBe("hello");
     expect(cleanExternalSnippet("<b>hello</b>   world", 5)).toBe("hello");
