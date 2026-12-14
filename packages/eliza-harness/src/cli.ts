@@ -17,6 +17,9 @@ if (args.includes("--link")) {
   } else {
     process.stdout.write("Pinned Eliza v4 checkout is valid.\n");
   }
+} else if (args.length > 0) {
+  process.stderr.write("usage: cli.ts [--link | --ready | --pin [--offline]]\n");
+  process.exitCode = 1;
 } else {
   const at = await prepare();
   process.stdout.write(`Pinned Eliza v4 (${at.commit.slice(0, 12)}) ready at ${at.root}\n`);
