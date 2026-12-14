@@ -176,6 +176,10 @@ async function runCli(): Promise<void> {
       return null;
     }
   };
+  if (a.url !== undefined && a.url.trim() === "") {
+    console.error("refusing to migrate a blank --url");
+    process.exit(1);
+  }
   let url = a.url?.trim() || process.env.NETWORK_DATABASE_URL?.trim();
   if (!url) {
     const { DEV_PG_URL, devPgUp } = await import("./dev-pg.ts");
