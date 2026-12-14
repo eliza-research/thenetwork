@@ -18,7 +18,9 @@ export function queuePolicy<R extends { id: string }>(
   next?: (row: R, agentInitiated: boolean) => RecipientCheck | Promise<RecipientCheck>,
 ) {
   return async (row: R, agentInitiated: boolean): Promise<RecipientCheck> => {
-    if (row.id.startsWith("ntf_") && !(await notifier.stillNeeded(row.id, clock.now()))) return { ok: false, reason: "notification_obsolete" };
+    const deliveryId = row.id.trim();
+    const normalisedId = deliveryId.toLowerCase().startsWith("ntf_") ? deliveryId.toLowerCase() : deliveryId;
+    if (normalisedId.startsWith("ntf_") && !(await notifier.stillNeeded(normalisedId, clock.now()))) return { ok: false, reason: "notification_obsolete" };
     return next ? next(row, agentInitiated) : { ok: true };
   };
 }
