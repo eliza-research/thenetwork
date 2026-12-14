@@ -86,7 +86,8 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
         unavailable,
         available,
         fallbackOrder: opts.fallbackOrder,
-      }) ?? x.channel;
+      });
+      if (!resolvedChannel) throw new Error(`no available channel for ${x.channel}`);
       const targetQueue = opts.channelQueues?.[resolvedChannel] ?? queue;
       return targetQueue.enqueue(targetQueue.sql, [
         {
