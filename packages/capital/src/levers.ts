@@ -47,6 +47,10 @@ export const EFFORT_TABLE: Record<EffortTier, Omit<EffortOverlay, "tier">> = {
   2: { effortIndex: 1.08, engine: { judge: { topK: 14, groupTopK: 4, deep: { enabled: false } } }, network: { conciergeResearchDepth: 4, intentReSearchDays: 2, planBuildingOptions: 4 } },
   3: { effortIndex: 1.1, engine: { judge: { topK: 14, groupTopK: 4, deep: { enabled: true, topK: 2 } } }, network: { conciergeResearchDepth: 5, intentReSearchDays: 2, planBuildingOptions: 4 } },
 };
+for (const value of Object.values(EFFORT_TABLE)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(EFFORT_TABLE);
 
 /** Ledger ids are unique and stable on replay, so a repeated id is the same entry, not a new one. */
 function uniqueEntries(entries: readonly LedgerEntry[]): LedgerEntry[] {
