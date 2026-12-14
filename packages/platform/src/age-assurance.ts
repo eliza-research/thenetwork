@@ -121,6 +121,7 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
 }
 
 export function hashSubjectId(subjectId: string): string {
+  if (!subjectId.trim()) throw new Error("age assurance subject id must not be blank");
   return createHash("sha256").update(`age-subject-v1:${subjectId.trim()}`).digest("hex");
 }
 
