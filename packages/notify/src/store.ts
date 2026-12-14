@@ -148,11 +148,11 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async addDelivered(input: InboxItemInput, d: Parameters<NotifyStore["addDelivered"]>[1]) {
+    const existingId = this.byKey.get(dedupeKey(input));
+    const existing = existingId ? this.items.get(existingId) : undefined;
+    if (this.deliveries.has(d.deliveryId) && (!existing || existing.notifiedAt === undefined)) throw new Error(`delivery id already recorded: ${d.deliveryId}`);
     const r = await this.addItem(input, d.sentAt);
-    if (r.item.notifiedAt === undefined) {
-      if (this.deliveries.has(d.deliveryId)) throw new Error(`delivery id already recorded: ${d.deliveryId}`);
-      this.insertDelivery({ ...d, personId: input.personId, itemIds: [r.item.id] });
-    }
+    if (r.item.notifiedAt === undefined) this.insertDelivery({ ...d, personId: input.personId, itemIds: [r.item.id] });
     return r;
   }
 
