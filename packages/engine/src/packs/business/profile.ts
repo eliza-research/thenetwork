@@ -72,10 +72,6 @@ const tagInRange = (v: string | undefined, min: number, max: number): number | u
   const n = tagNumber(v);
   return n !== undefined && n >= min && n <= max ? n : undefined;
 };
-const tagCount = (v: string | undefined): number | undefined => {
-  const n = tagNumber(v);
-  return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
-};
 
 /** Pipeline state per member, from the Network's own interaction log. */
 export interface BusinessHistory {
