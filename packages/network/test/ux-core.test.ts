@@ -329,7 +329,12 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     const clock = new SimClock(START_MS);
     const orch = new ExternalFallbackOrchestrator({ clock, allowLiveNetwork: false });
     const tx = Object.assign(
-      async (strings: TemplateStringsArray) => (strings.join(" ").includes("as daily") ? [{ daily: 2, weekly: 9 }] : []),
+      async (strings: TemplateStringsArray) => {
+        const query = strings.join(" ");
+        if (query.includes("as daily")) return [{ daily: 2, weekly: 9 }];
+        if (query.includes("returning member_id")) return [{ member_id: "m-adult" }];
+        return [];
+      },
       { array: () => [] },
     );
     const res = await orch.fetchRecommendations(tx as never, {

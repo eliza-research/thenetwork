@@ -31,7 +31,11 @@ describe('job-post updates beginning "Please,"', () => {
     await w.onboard("mgr");
     const say = (body: string) => w.say("mgr", body);
     await say("We're hiring a data analyst, $90k-$120k, remote");
+    expect(w.to("mgr").at(-1)?.body).toBe(POSTING_COPY.askLevel);
+    await say("mid-level");
+    expect(saved).toHaveLength(0);
     await say("yes");
+    expect(saved).toHaveLength(1);
     const facts = postingFacts(saved[0]!);
     const view = businessSeats({
       members: [...w.members], intents: [...w.intents, facts.intent], facets: [...w.facets, ...facts.facets],
