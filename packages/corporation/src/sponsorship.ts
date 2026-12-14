@@ -431,7 +431,8 @@ export class SponsorshipEngine {
       };
     }
 
-    const cohortId = input.cohortId ?? this.nextId("coh");
+    const cohortId = input.cohortId?.trim() ? input.cohortId.trim() : this.nextFreeId("coh", (id) => this.cohorts.has(id));
+    if (this.cohorts.has(cohortId)) return { ok: false, code: "DUPLICATE_COHORT_ID", reason: "Cohort " + cohortId + " already exists." };
     const cohort: SponsorCohortCard = {
       cohortId,
       city: input.city,
