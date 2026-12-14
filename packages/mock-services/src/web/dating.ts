@@ -1,6 +1,6 @@
 import { parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
-import { getLayer2State, type SeedDatingMatch } from "../seeds/index.ts";
-import { isBumbleMatchExpired, processDatingChatTurn } from "../services/dating.ts";
+import { getLayer2State } from "../seeds/index.ts";
+import { isBumbleMatchExpired, processDatingChatTurn, recordDatingLike } from "../services/dating.ts";
 import {
   checkWebCaptcha,
   createWebSession,
@@ -114,49 +114,8 @@ export async function handleDatingWeb(
         if (action === "pass") {
           banner = `Passed on ${profile.firstName}.`;
         } else {
-          l2.datingLikes.push({
-            id: ctx.registry.nextId(ctx.state, "dlike"),
-            app,
-            profileId: profile.id,
-            promptId,
-            comment,
-            createdAtMs: nowMs,
-          });
-          if (profile.mutualLike) {
-            const match: SeedDatingMatch = {
-              id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
-              app,
-              profileId: profile.id,
-              matchedAtMs: nowMs,
-              ...(app === "bumble" ? { expiresAtMs: nowMs + 24 * 3_600_000 } : {}),
-              unmatched: false,
-              reported: false,
-              messages: comment
-                ? [{ id: ctx.registry.nextId(ctx.state, "dmsg"), sender: "agent", text: comment, sentAtMs: nowMs }]
-                : [],
-            };
-            l2.datingMatches.set(match.id, match);
-            if (ctx.state.livingWorld.isEnabled()) {
-              ctx.state.livingWorld.onDatingInteraction({
-                app,
-                profileId: profile.id,
-                matchId: match.id,
-                kind: "like",
-                text: comment || undefined,
-                matchedAtMs: match.matchedAtMs,
-                expiresAtMs: match.expiresAtMs,
-                nowMs,
-              });
-            }
-            await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
-              type: "match.created",
-              app,
-              matchId: match.id,
-              profileId: profile.id,
-              city: profile.city,
-              matchedAtMs: match.matchedAtMs,
-            });
-            banner = `Matched with ${profile.firstName}!`;
+          const { match } = await recordDatingLike(ctx, profile, nowMs, promptId, comment);
+          if (match) {
             matchDialogHtml = `<div role="dialog" aria-label="It's a Match!" data-match-id="${escapeHtml(match.id)}" class="banner">
               <h2>It's a Match with ${escapeHtml(profile.firstName)}!</h2>
               <p><a href="${escapeHtml(basePath)}/chat/${escapeHtml(match.id)}">Open conversation</a></p>

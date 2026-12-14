@@ -408,7 +408,7 @@ describe("packages/mock-services external HTTP contracts", () => {
     await fetch(`${mock.url}/ops/luma/public/v1/event/rsvp`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ event_api_id: "evt_1", email: "alice@example.test", name: "Alice" }),
+      body: JSON.stringify({ event_api_id: "evt_nyc_luma_01", email: "alice@example.test", name: "Alice" }),
     });
     const lumaHook = receivedWebhooks.find((w) => w.path === "/webhooks/luma")!;
     expect(lumaHook).toBeDefined();

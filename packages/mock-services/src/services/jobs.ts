@@ -748,7 +748,12 @@ export async function handleJobsRequest(
 
   const ghApplyMatch = /^\/ats\/greenhouse\/v1\/boards\/([^/]+)\/jobs\/([^/]+)\/applications\/?$/.exec(path);
   if (ghApplyMatch && method === "POST") {
+    const slug = decodeURIComponent(ghApplyMatch[1]!).toLowerCase();
     const jobId = decodeURIComponent(ghApplyMatch[2]!);
+    const job = l2.jobs.get(jobId);
+    if (!job || job.platform !== "greenhouse" || job.boardSlug.toLowerCase() !== slug) {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "job_not_found", jobId }, 404) };
+    }
     const body = await parseJsonBody(req);
     const appRec = {
       id: ctx.registry.nextId(ctx.state, "gh_app"),
@@ -785,7 +790,12 @@ export async function handleJobsRequest(
 
   const leverApplyMatch = /^\/ats\/lever\/v0\/postings\/([^/]+)\/([^/]+)\/?$/.exec(path);
   if (leverApplyMatch && method === "POST") {
+    const slug = decodeURIComponent(leverApplyMatch[1]!).toLowerCase();
     const jobId = decodeURIComponent(leverApplyMatch[2]!);
+    const job = l2.jobs.get(jobId);
+    if (!job || job.platform !== "lever" || job.boardSlug.toLowerCase() !== slug) {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "job_not_found", jobId }, 404) };
+    }
     const body = await parseJsonBody(req);
     const appRec = {
       id: ctx.registry.nextId(ctx.state, "lv_app"),
@@ -814,6 +824,10 @@ export async function handleJobsRequest(
   if (path === "/ats/ashby/posting-api/application.submit" && method === "POST") {
     const body = await parseJsonBody(req);
     const jobId = strField(body, "jobPostingId", "") || strField(body, "jobId", "job_ashby_1");
+    const job = l2.jobs.get(jobId);
+    if (!job || job.platform !== "ashby") {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "job_not_found", jobId }, 404) };
+    }
     const appRec = {
       id: ctx.registry.nextId(ctx.state, "ash_app"),
       jobId,

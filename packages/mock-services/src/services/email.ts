@@ -35,6 +35,10 @@ function agentMailMessageBelongsToInbox(msg: EmailMessageRecord, inboxId: string
   return msg.to.some((recipient) => canonicalAgentMailInboxId(recipient) === canonical);
 }
 
+function agentMailThreadId(message: EmailMessageRecord): string {
+  return message.threadId ?? `thr_${message.inReplyTo ?? message.id}`;
+}
+
 function isInvalidAgentMailInboxId(inboxId: string): boolean {
   const trimmed = inboxId.trim();
   if (!trimmed) return true;
@@ -432,7 +436,7 @@ export async function handleEmailRequest(
         );
         const byThread = new Map<string, EmailMessageRecord[]>();
         for (const m of msgs) {
-          const tid = m.inReplyTo ?? m.id;
+          const tid = agentMailThreadId(m);
           const list = byThread.get(tid) ?? [];
           list.push(m);
           byThread.set(tid, list);
@@ -464,7 +468,7 @@ export async function handleEmailRequest(
           .filter((m) => m.provider === "agentmail" && agentMailMessageBelongsToInbox(m, inboxId))
           .map((m) => ({
             message_id: m.id,
-            thread_id: m.inReplyTo ?? `thr_${m.id}`,
+            thread_id: agentMailThreadId(m),
             inbox_id: m.inboxId ?? inboxId,
             from: m.from,
             to: m.to,
@@ -592,6 +596,7 @@ export async function handleEmailRequest(
   let html: string | undefined;
   let inboxId: string | undefined;
   let inReplyTo: string | undefined;
+  let parentThreadId: string | undefined;
 
   if (provider === "resend" && subPath === "/emails") {
     from = strField(body, "from", "ops@ntwrk.party");
@@ -639,16 +644,24 @@ export async function handleEmailRequest(
     if (amReplyMatch) {
       const parentId = decodeURIComponent(amReplyMatch[2]!);
       const parent = ctx.state.emailMessages.get(parentId);
-      inReplyTo = parent?.inReplyTo ?? parentId;
+      if (!parent || parent.provider !== "agentmail" || !agentMailMessageBelongsToInbox(parent, inboxId)) {
+        return {
+          service: "agentmail",
+          response: jsonResponse({ name: "NotFoundError", message: "Message not found" }, 404, headers),
+          rateLimit: rateMeta,
+        };
+      }
+      inReplyTo = parentId;
+      parentThreadId = agentMailThreadId(parent);
       const toRaw = body.to;
       to = Array.isArray(toRaw)
         ? toRaw.map(String)
         : typeof toRaw === "string"
           ? [toRaw]
-          : parent
+          : parent.direction === "inbound" || !parent.inboxId
             ? [parent.from]
-            : [];
-      subject = strField(body, "subject") || (parent ? `Re: ${parent.subject}` : "Re:");
+            : parent.to;
+      subject = strField(body, "subject") || `Re: ${parent.subject}`;
     } else {
       const toRaw = body.to;
       to = Array.isArray(toRaw) ? toRaw.map(String) : typeof toRaw === "string" ? [toRaw] : [];
@@ -672,7 +685,7 @@ export async function handleEmailRequest(
   }
 
   const id = ctx.registry.nextId(ctx.state, provider.slice(0, 2));
-  const threadId = inReplyTo ?? ctx.registry.nextId(ctx.state, "thr");
+  const threadId = parentThreadId ?? ctx.registry.nextId(ctx.state, "thr");
   const msg: EmailMessageRecord = {
     id,
     provider,
@@ -681,7 +694,7 @@ export async function handleEmailRequest(
     subject,
     text,
     html,
-    ...(inboxId ? { inboxId } : {}),
+    ...(inboxId ? { inboxId, threadId } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
     idempotencyKey,
     status: "sent",
