@@ -22,6 +22,7 @@ const GROUPED_LONG_DIGITS = new RegExp(String.raw`(?<![\d+])(?:\d${NUMBER_SEPARA
 const YEAR = String.raw`(?:19|20)\d{2}`;
 const ISO_DATE = String.raw`${YEAR}-\d{2}-\d{2}`;
 const YEAR_OR_DATE_LIST = new RegExp(String.raw`^(?:${YEAR}(?:${NUMBER_SEPARATOR}${YEAR})+|${ISO_DATE}(?:\s+${ISO_DATE})+)$`);
+const YEAR_LIST = new RegExp(String.raw`\b${YEAR}(?:${NUMBER_SEPARATOR}${YEAR})+\b`, "g");
 
 function maskIban(match: string): string {
   const compact = match.replace(NUMBER_SEPARATORS, "");
@@ -39,8 +40,13 @@ function maskContactPatterns(text: string): string {
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
+  const years: string[] = [];
+  t = t.replace(YEAR_LIST, match => {
+    years.push(match);
+    return `\uE000${years.length - 1}\uE001`;
+  });
   for (const m of MASKS) t = t.replace(m.re, x => (/^[\s(]/.test(x) ? x[0] + m.label : m.label));
-  return t.replace(LONG_DIGITS, "[number]");
+  return t.replace(LONG_DIGITS, "[number]").replace(/\uE000(\d+)\uE001/g, (_, i) => years[Number(i)] ?? "");
 }
 
 const contactRemains = (text: string) => findLeaks(text).some(reason => reason === "too_long" || reason.startsWith("contact:"));
