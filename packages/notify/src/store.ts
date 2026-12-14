@@ -190,12 +190,12 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async getToken(token: string) {
-    const t = this.tokens.get(token);
+    const t = typeof token === "string" ? this.tokens.get(token.trim().toUpperCase()) : undefined;
     return t && { ...t, itemIds: [...t.itemIds] };
   }
 
   async markTokenRedeemed(token: string, surface: Surface, at: number) {
-    const t = this.tokens.get(token);
+    const t = typeof token === "string" ? this.tokens.get(token.trim().toUpperCase()) : undefined;
     if (t && t.redeemedAt === undefined) { t.redeemedAt = at; t.redeemedOn = surface; }
   }
 
