@@ -35,6 +35,7 @@ export function spawnProcess(argv: readonly string[], options: Options = {}) {
 }
 
 export function spawnProcessSync(argv: readonly string[], options: Omit<Options, "stdin"> & { stdin?: StandardIO } = {}) {
+  if (!argv[0]?.trim()) throw new TypeError("spawnProcessSync requires a command");
   const result = spawnSync(argv[0]!, argv.slice(1), {
     cwd: options.cwd,
     env: options.env,
