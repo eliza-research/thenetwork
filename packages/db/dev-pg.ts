@@ -165,7 +165,7 @@ export async function devPgDown() {
 }
 
 if (import.meta.main) {
-  const cmd = process.argv[2] ?? "up";
+  const cmd = (process.argv[2] ?? "up").trim().toLowerCase() || "up";
   if (cmd === "up") { await applySchema(await devPgUp()); console.log(DEV_PG_URL); }
   else if (cmd === "template") { const t = await ensureTestTemplate(); console.log(t); }
   else if (cmd === "reset") { await devPgUp(); await applySchema(DEV_PG_URL, { reset: true }); console.log("schema reset"); }
