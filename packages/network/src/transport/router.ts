@@ -128,9 +128,11 @@ export function assertBrandSenderFirewall(
     for (let j = i + 1; j < entries.length; j++) {
       const [, b] = entries[j]!;
       // spec/channelTransport.md, "Each brand family uses only its own sender pool"
+      const emailA = a.emailFrom.trim().toLowerCase();
+      const emailB = b.emailFrom.trim().toLowerCase();
       if (
         !senderPoolsIsolated(toSpecSenderPool(a), toSpecSenderPool(b)) ||
-        a.emailFrom.trim().toLowerCase() === b.emailFrom.trim().toLowerCase()
+        (emailA !== "" && emailA === emailB)
       ) {
         throw new BrandSenderFirewallError(
           `Brand sender firewall violation: '${a.brand}' and '${b.brand}' share sender credentials.`,
