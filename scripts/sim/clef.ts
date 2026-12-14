@@ -27,7 +27,7 @@ import { CLEF_FEATURES, clefFeatures, WorkersAIClefRater } from "../../packages/
 import { DEFAULT_CLEF_WEIGHTS, loadClefWeights } from "../../packages/engine/src/packs/slop/clefWeights.ts";
 import { auditRatings, type AuditMember } from "../../packages/engine/src/packs/slop/clef-fit/audit.ts";
 import { planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../../packages/engine/src/packs/slop/clef-fit/features.ts";
-import { DIMS, fitClefWeights, groupResiduals, kendallTau, parseLabel } from "../../packages/engine/src/packs/slop/clef-fit/fit.ts";
+import { DIMS, fitClefWeights, groupResiduals, kendallTau, parseLabel, type FitReport } from "../../packages/engine/src/packs/slop/clef-fit/fit.ts";
 import { labelCurve, synthAnswers, synthFit, synthLabels, synthPhotos } from "../../packages/sim/src/apps/slop/clefSynth.ts";
 import { applyHead } from "../../packages/engine/src/packs/slop/clef.ts";
 import { Block, digest, expect } from "./gate.ts";
@@ -171,6 +171,38 @@ export async function clefBlock(b: Block): Promise<void> {
       expect(live.stdout.toString()).toContain("cost estimate"); // the estimate prints before the env check
       expect(live.stderr.toString()).toContain("CLOUDFLARE_AI_TOKEN");
       expect(await fileAt(join(dir, "f.jsonl")).exists()).toBe(false);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+
+  await b.run("clef CLI: peer agreement counts each rater once per pair and dimension", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "clef-agreement-"));
+    try {
+      const features = join(dir, "features.jsonl"), pairs = join(dir, "pairs.jsonl"), report = join(dir, "report.json");
+      const ids = Array.from({ length: 30 }, (_, i) => [`left-${i}`, `right-${i}`] as const);
+      const rows = ids.flatMap(([a, b]) => [{ id: a, x: { "rate.overall": 0.8 } }, { id: b, x: { "rate.overall": 0.2 } }]);
+      const labels = ids.flatMap(([a, b]) => [
+        { a, b, winner: "a", rater: "target" },
+        { a: b, b: a, winner: "a", rater: "target", repeat: true },
+        { a, b, winner: "a", rater: "peer-majority-1" },
+        { a, b, winner: "a", rater: "peer-majority-2" },
+        { a, b, winner: "b", rater: "peer-minority" },
+        { a: b, b: a, winner: "a", rater: "peer-minority", repeat: true },
+        { a, b, winner: "a", rater: "target", dim: "face" },
+        { a, b, winner: "a", rater: "peer-majority-1", dim: "face" },
+        { a, b, winner: "b", rater: "peer-minority", dim: "face" },
+        { a: b, b: a, winner: "a", rater: "peer-minority", dim: "face", repeat: true },
+      ]);
+      await writePath(features, rows.map(row => JSON.stringify(row)).join("\n"));
+      await writePath(pairs, labels.map(row => JSON.stringify(row)).join("\n"));
+      const cmd = [process.execPath, "--import", "tsx", join(ROOT, "scripts/clef-fit.ts"), "fit", "--features", features,
+        "--pairs", pairs, "--out", join(dir, "weights.json"), "--report", report, "--min-pairs", "20", "--seed", "1"];
+      const result = spawnProcessSync(cmd, { cwd: ROOT });
+      expect(result.exitCode).toBe(0);
+      const { agreement } = JSON.parse(await fileAt(report).text()) as FitReport;
+      const target = agreement.raters.find(rater => rater.rater === "target");
+      expect(target?.vsOthers).toEqual({ n: 30, agree: 1 });
+      expect(target?.selfRepeat).toEqual({ n: 30, agree: 0 });
+      expect(target?.labels).toBe(90);
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 

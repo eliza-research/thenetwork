@@ -260,12 +260,13 @@ export function krippendorffAlphaBinary(units: readonly (readonly number[])[]): 
  * favours the lexically first photo of `p` (null if unknown); `isTest(p)` selects held-out labels.
  */
 export function raterAgreement(pairs: readonly LabelledPair[], favourite?: (p: LabelledPair) => number | null, isTest?: (p: LabelledPair) => boolean): AgreementReport {
-  const unit = new Map<string, { rater: string; v: number }[]>();
+  const unit = new Map<string, Map<string, number>>();
   for (const p of pairs) {
     const k = `${dimOf(p)}\u0001${pairKey(p)}`;
-    const arr = unit.get(k) ?? [];
-    arr.push({ rater: p.rater ?? "?", v: firstWon(p) });
-    unit.set(k, arr);
+    const votes = unit.get(k) ?? new Map<string, number>();
+    const rater = p.rater ?? "?";
+    if (!votes.has(rater)) votes.set(rater, firstWon(p));
+    unit.set(k, votes);
   }
   const byRater = new Map<string, LabelledPair[]>();
   for (const p of pairs) { const r = p.rater ?? "?"; const a = byRater.get(r); if (a) a.push(p); else byRater.set(r, [p]); }
@@ -277,12 +278,22 @@ export function raterAgreement(pairs: readonly LabelledPair[], favourite?: (p: L
       if (p.winner === "a") left++;
       const v = firstWon(p), k = `${dimOf(p)}\u0001${pairKey(p)}`;
       if (favourite && (!isTest || isTest(p))) { const f = favourite(p); if (f !== null) { mN++; if (f === v) mA++; } }
-      const others = (unit.get(k) ?? []).filter(u => u.rater !== rater);
-      if (others.length) {
-        const s = others.reduce((t, u) => t + u.v, 0);
-        if (2 * s !== others.length) { oN++; if ((2 * s > others.length ? 1 : 0) === v) oA++; }
+      if (seen.has(k)) {
+        sN++;
+        if (seen.get(k) === v) sA++;
+        continue;
       }
-      if (seen.has(k)) { sN++; if (seen.get(k) === v) sA++; } else seen.set(k, v);
+      seen.set(k, v);
+      const votes = unit.get(k)!;
+      const peerCount = votes.size - 1;
+      let peerFirstWins = 0;
+      for (const [peer, vote] of votes) {
+        if (peer !== rater) peerFirstWins += vote;
+      }
+      if (2 * peerFirstWins !== peerCount) {
+        oN++;
+        if ((2 * peerFirstWins > peerCount ? 1 : 0) === v) oA++;
+      }
     }
     const r: RaterStats = {
       rater, labels: ps.length,
@@ -307,19 +318,13 @@ export function raterAgreement(pairs: readonly LabelledPair[], favourite?: (p: L
   }
   const alpha = {} as AgreementReport["alpha"];
   for (const d of DIMS) {
-    // One value per rater per unit (a rater's repeats collapse to their first answer).
-    const units = [...unit.entries()].filter(([k]) => k.startsWith(`${d}\u0001`)).map(([, us]) => {
-      const first = new Map<string, number>();
-      for (const u of us) if (!first.has(u.rater)) first.set(u.rater, u.v);
-      return [...first.values()];
-    }).filter(u => u.length >= 2);
+    const units = [...unit.entries()].filter(([k, votes]) => k.startsWith(`${d}\u0001`) && votes.size >= 2)
+      .map(([, votes]) => [...votes.values()]);
     alpha[d] = { alpha: krippendorffAlphaBinary(units), units: units.length, labels: units.reduce((s, u) => s + u.length, 0) };
   }
   let pN = 0, pA = 0;
-  for (const us of unit.values()) {
-    const first = new Map<string, number>();
-    for (const u of us) if (!first.has(u.rater)) first.set(u.rater, u.v);
-    const v = [...first.values()];
+  for (const votes of unit.values()) {
+    const v = [...votes.values()];
     for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) { pN++; if (v[i] === v[j]) pA++; }
   }
   return { raters, alpha, pairwiseAgreement: pN ? { n: pN, agree: pA / pN } : null };
