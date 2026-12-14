@@ -33,3 +33,4 @@ export const wholeSuiteTriggers = [
   "**/packages/corporation/**",
   "**/spec/corp*.md",
 ];
+Object.freeze(wholeSuiteTriggers);
