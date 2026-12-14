@@ -52,6 +52,7 @@ export function localMinutes(ms: number, tz: string): number {
 }
 
 export function isQuietAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET): boolean {
+  if (!Number.isFinite(w.startHour) || !Number.isFinite(w.endHour) || w.startHour < 0 || w.startHour > 24 || w.endHour < 0 || w.endHour > 24) throw new RangeError("quiet window hours must be finite numbers from 0 to 24");
   if (w.startHour === w.endHour) return false;
   return withinQuietHours(localMinutes(ms, tz), w.startHour * 60, w.endHour * 60);
 }
