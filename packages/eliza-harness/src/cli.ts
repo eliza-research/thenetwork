@@ -4,7 +4,7 @@ import { link, pinProblems, prepare, required } from "./checkout.ts";
 const args = process.argv.slice(2);
 
 if (args.includes("--link")) {
-  link();
+  process.exitCode = link() ? 0 : 1;
 } else if (args.includes("--ready")) {
   required();
 } else if (args.includes("--pin")) {
