@@ -88,10 +88,11 @@ export function evaluateJourneySignals(opts: {
   let worstRate = 1;
   for (const style of SPEAKING_STYLES) {
     const st = signals.comprehensionByStyle[style];
-    if (st.total > 0) {
-      compPassed += st.passed;
+    if (Number.isFinite(st.total) && st.total > 0 && Number.isFinite(st.passed)) {
+      const passed = Math.max(0, Math.min(st.total, st.passed));
+      compPassed += passed;
       compTotal += st.total;
-      const rate = st.passed / st.total;
+      const rate = passed / st.total;
       if (rate < worstRate) {
         worstRate = rate;
         worstStyle = style;
