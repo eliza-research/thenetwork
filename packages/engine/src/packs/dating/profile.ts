@@ -16,17 +16,8 @@ export type Scope = { mode: "city" } | { mode: "radius"; miles: number } | { mod
 export const SLOTS = ["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fri_eve", "sat_day", "sat_eve", "sun_day", "sun_eve"] as const;
 export type Slot = (typeof SLOTS)[number];
 
-/** The five wants/self trait dimensions, in vector order (extract.ts TASTE_DIMS). */
 const TASTE_DIMS = ["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const;
 
-/**
- * A wants/self trait vector from `<dim>=<value>` tag rests, read by dimension
- * name: tag order, a duplicated dimension, an unknown dimension, or the same
- * vector stored under both the dating: and slop: namespaces must not drop or
- * permute it. The first tag for a dimension wins, matching oneDomain's
- * dating:-before-slop: precedence. Undefined unless every dimension is stated
- * with a finite, non-blank value.
- */
 function traitVector(tags: readonly string[]): number[] | undefined {
   const byDim = new Map<string, number>();
   for (const t of tags) {
