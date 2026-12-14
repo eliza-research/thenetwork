@@ -8,7 +8,7 @@
 // The OpenAI plugin leaves out slop.date: OpenAI requires plugins that suit people aged 13-17
 // (developers.openai.com/plugins/plugin-guidelines). Its copy of the hub skill is cut down to the
 // other apps, and the build fails if slop.date or a dating word is left anywhere in plugins/openai.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
 import { dirname, join, relative } from "node:path";
 import { type Plugin, appOpenAiEndpointPath, endpointHost, endpointPath, openAiManifestApp, pluginEndpoint, pluginListsSkill, skillFor } from "../packages/core/src/generated/agentEntry.ts";
@@ -65,8 +65,10 @@ export const OPENAI_EXCLUDED = /slop|dating|\bdates?\b|romantic|romance|orientat
 export function openAiExcludedFiles(root = join(ROOT, "openai")): string[] {
   const excluded: string[] = [];
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
+    // A symlinked file ships its target's text, but Dirent.isFile() is false for the link itself.
+    if (!entry.isFile() && !entry.isSymbolicLink()) continue;
     const path = join(entry.parentPath, entry.name);
+    if (entry.isSymbolicLink() && !statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
     const content = readFileSync(path);
     if (isUtf8(content) && OPENAI_EXCLUDED.test(content.toString("utf8"))) excluded.push(relative(root, path));
   }
@@ -145,6 +147,24 @@ export function build(): Map<string, string> {
   return files;
 }
 
+/** Files under the generated skills folders that a fresh build does not write: stale copies a check must not pass. */
+export function unknownSkillFiles(files: Map<string, string>, root = ROOT): string[] {
+  const unknown: string[] = [];
+  for (const plugin of Object.keys(PLUGINS)) {
+    const dir = join(root, plugin, "skills");
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+      const path = join(entry.parentPath, entry.name);
+      // A link to a folder is covered by the files under it; a broken link is itself stale.
+      if (entry.isSymbolicLink() && statSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;
+      const rel = join(plugin, "skills", relative(dir, path));
+      if (!files.has(rel)) unknown.push(rel);
+    }
+  }
+  return unknown.sort();
+}
+
 if (import.meta.main) {
   const check = process.argv.includes("--check");
   const files = build();
@@ -156,6 +176,7 @@ if (import.meta.main) {
     if (check) stale.push(rel);
     else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); console.log(`wrote plugins/${rel}`); }
   }
+  for (const rel of unknownSkillFiles(files)) stale.push(`${rel} (not generated; delete it)`);
   for (const plugin of Object.keys(PLUGINS)) {
     const dir = join(ROOT, plugin, "skills");
     const want = new Set(PLUGINS[plugin as keyof typeof PLUGINS].skills as readonly string[]);

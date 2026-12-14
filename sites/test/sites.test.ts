@@ -13,7 +13,7 @@
 // state that the generated machines reach.
 //   pnpm run test:integration sites
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { createHash } from "node:crypto";
@@ -48,7 +48,7 @@ import {
 } from "../../packages/core/src/generated/landingEntry.ts";
 import { renderJoin, renderLanding } from "../../apps/site/test/render.tsx";
 import { orderedLanesForApp, filterLanesForAge } from "../../packages/ui/src/components/LanePicker.tsx";
-import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles } from "../../plugins/build.ts";
+import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles, unknownSkillFiles } from "../../plugins/build.ts";
 import { toolDefs } from "../../packages/mcp/src/tools.ts";
 import { defaultApps as connectorApps } from "../../packages/mcp/src/apps.ts";
 
@@ -748,7 +748,24 @@ test("the OpenAI package check includes hidden and nested text outside the gener
   writeFileSync(join(root, "assets", "readme.txt"), "A romantic connection");
   writeFileSync(join(root, "plugin.json"), '{"name":"The Network"}');
   writeFileSync(join(root, "assets", "icon.png"), Buffer.concat([Buffer.from([0xff]), Buffer.from("orientation")]));
-  expect(openAiExcludedFiles(root)).toEqual([".release-copy", join("assets", "readme.txt")]);
+  writeFileSync(join(tmp, "claude-copy.md"), "slop.date dating");
+  symlinkSync(join(tmp, "claude-copy.md"), join(root, "assets", "linked.txt"));
+  expect(openAiExcludedFiles(root)).toEqual([".release-copy", join("assets", "linked.txt"), join("assets", "readme.txt")]);
+});
+
+test("the plugin check flags files under the generated skills folders that a fresh build does not write", () => {
+  const root = join(tmp, "plugin-unknown-files");
+  mkdirSync(join(root, "openai", "skills", "peon-biz"), { recursive: true });
+  mkdirSync(join(root, "claude", "skills", "ntwrk-party", "agents"), { recursive: true });
+  writeFileSync(join(root, "openai", "skills", "peon-biz", "SKILL.md"), "current");
+  writeFileSync(join(root, "openai", "skills", "peon-biz", "extra.md"), "stale copy");
+  writeFileSync(join(root, "claude", "skills", "ntwrk-party", "agents", "old.yaml"), "stale copy");
+  const files = new Map([[join("openai", "skills", "peon-biz", "SKILL.md"), "current"]]);
+  expect(unknownSkillFiles(files, root)).toEqual([
+    join("claude", "skills", "ntwrk-party", "agents", "old.yaml"),
+    join("openai", "skills", "peon-biz", "extra.md"),
+  ]);
+  expect(unknownSkillFiles(buildPlugins())).toEqual([]);
 });
 
 test("a skill cannot reintroduce the direct phone API", async () => {
