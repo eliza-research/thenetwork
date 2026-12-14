@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { startMockServices, type MockServicesHandle } from "../src/index.ts";
+import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-let mock: MockServicesHandle;
+let mock: MockServicesServer;
 
 beforeAll(async () => {
   mock = await startMockServices({ port: 0, seed: 42, startMs: Date.UTC(2026, 11, 6, 12, 0, 0) });
