@@ -82,10 +82,7 @@ export function isAllowedMediaUrl(value: string, env: DevLoopbackEnv = process.e
       !u.username &&
       !u.password &&
       u.port === "" &&
-      MEDIA_HOST_ALLOWLIST.some((d) => {
-        const host = u.hostname.replace(/\.+$/, "");
-        return host === d || host.endsWith(`.${d}`);
-      })
+      MEDIA_HOST_ALLOWLIST.some((d) => u.hostname.replace(/\.+$/, "") === d)
     ) {
       return true;
     }
