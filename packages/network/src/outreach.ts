@@ -103,6 +103,7 @@ const STEP_15M = 15 * MINUTE;
 
 /** Next time (>= t) at local hour h in timezone `tz` (default NY) on a day accepted by `dayOk`. */
 export function nextAt(t: number, h: number, dayOk: (wd: string) => boolean = () => true, tz: string = NY): number {
+  if (!Number.isFinite(t) || !Number.isFinite(h) || h < 0 || h >= 24) throw new RangeError("nextAt needs a finite time and an hour in [0, 24)");
   const start = Math.ceil(t / STEP_15M) * STEP_15M;
   const end = start + 24 * 4 * 9 * STEP_15M;
   let x = start;
