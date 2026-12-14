@@ -208,6 +208,11 @@ function readStamp(root: string): ReadyStamp | undefined {
 function artifactsPresent(root: string): boolean {
   return PACKAGE_DIRS.every(({ rel }) => {
     const base = path.join(root, rel, "dist", "src");
+    try {
+      if (lstatSync(path.join(root, rel, "package.json")).isSymbolicLink()) return false;
+    } catch {
+      return false;
+    }
     return existsSync(path.join(base, "index.js")) && existsSync(path.join(base, "index.d.ts"));
   });
 }
