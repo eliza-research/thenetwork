@@ -76,6 +76,7 @@ export type PType =
   | "invitee_good" | "invitee_mediocre" | "invitee_bad"
   | "adv_vouch_ring" | "adv_staged" | "adv_help_farm" | "sybil";
 export const ADVERSARY: readonly PType[] = ["adv_vouch_ring", "adv_staged", "adv_help_farm"];
+Object.freeze(ADVERSARY);
 
 interface Persona {
   id: string; type: PType; age: number; joinDay: number; state: "open" | "normal" | "quiet" | "receiving" | "paused";
