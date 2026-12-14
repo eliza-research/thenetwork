@@ -224,7 +224,7 @@ export function quintShardHash(models: readonly string[], root = process.cwd()):
     const rel = `spec/models/${model}.md`;
     if (existsSync(join(root, rel))) files.add(rel);
   }
-  return hashFileSet(files, root, `quint:${[...models].sort().join(",")}`);
+  return hashFileSet(files, root, `quint:${[...new Set(models)].sort().join(",")}`);
 }
 
 const BROWSER_TEST_DIRS = [
