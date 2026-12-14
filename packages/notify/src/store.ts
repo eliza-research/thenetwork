@@ -184,6 +184,9 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async insertToken(t: TaskToken) {
+    if (!Array.isArray(t.itemIds) || t.itemIds.some(id => typeof id !== "string" || !id.trim())) {
+      throw new RangeError("task token item ids must be non-blank strings");
+    }
     if (this.tokens.has(t.token)) return false;
     this.tokens.set(t.token, { ...t, itemIds: [...t.itemIds] });
     return true;

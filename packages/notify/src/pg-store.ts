@@ -210,6 +210,9 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async insertToken(t: TaskToken) {
+    if (!Array.isArray(t.itemIds) || t.itemIds.some(id => typeof id !== "string" || !id.trim())) {
+      throw new RangeError("task token item ids must be non-blank strings");
+    }
     const rows = await this.sql`
       insert into notify.task_tokens (token, person_id, item_ids, issued_at, expires_at)
       values (${t.token}, ${t.personId}, ${this.sql.array(numIds(t.itemIds), "int8")}, ${new Date(t.issuedAt)}, ${new Date(t.expiresAt)})
