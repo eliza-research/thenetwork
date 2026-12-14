@@ -410,20 +410,23 @@ export function basisOf(f: FacetProvenance): EvidenceBasis {
 /** Age of the evidence behind a fact in whole days (undefined if unknown). */
 export function factAgeDays(f: FacetProvenance, now: number): number | undefined {
   const at = typeof f.observedAt === "number" ? f.observedAt : f.validFrom;
-  return at !== undefined ? Math.max(0, Math.round((now - at) / 86_400_000)) : undefined;
+  return at !== undefined && Number.isFinite(at) && Number.isFinite(now)
+    ? Math.max(0, Math.round((now - at) / 86_400_000))
+    : undefined;
 }
 
 /** True for an unconfirmed inferred/observed fact with confidence below HYPOTHESIS_CONFIDENCE. */
 export function isHypothesis(f: FacetProvenance): boolean {
   const b = basisOf(f);
-  return (b === "inferred" || b === "observed") && f.confidence < HYPOTHESIS_CONFIDENCE;
+  return (b === "inferred" || b === "observed") && !(f.confidence >= HYPOTHESIS_CONFIDENCE);
 }
 
 /** Compact evidence tag for one-line fact lists (pass 1 v3): "[stated, conf 1, 3d]" / "[inferred via gmail, conf 0.55, 12d, HYPOTHESIS]". */
 export function evidenceTag(f: FacetProvenance, now: number): string {
   const b = basisOf(f);
   const age = factAgeDays(f, now);
-  const parts = [`${b}${f.source && b !== "stated" ? ` via ${f.source}` : ""}`, `conf ${Math.round(f.confidence * 100) / 100}`];
+  const confidence = Number.isFinite(f.confidence) ? Math.min(1, Math.max(0, f.confidence)) : 0;
+  const parts = [`${b}${f.source && b !== "stated" ? ` via ${f.source}` : ""}`, `conf ${Math.round(confidence * 100) / 100}`];
   if (age !== undefined) parts.push(`${age}d old${age > STALE_DAYS ? ", possibly stale" : ""}`);
   if (isHypothesis(f)) parts.push("HYPOTHESIS");
   return `[${parts.join(", ")}]`;
