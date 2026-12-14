@@ -146,7 +146,7 @@ export class TrafficLog {
   }
 
   clear(sessionId?: string): void {
-    if (!sessionId) {
+    if (sessionId === undefined) {
       this.ring.fill(undefined);
       this.head = 0;
       this.count = 0;
