@@ -182,7 +182,7 @@ export type Calibrator = (score: number, category: Category) => number;
 // The knots are networkPack data (fitted on Network sim labels), moved verbatim to packs/network/calibrator.ts.
 export { DEFAULT_ENJOY_BY_CATEGORY, DEFAULT_ENJOY_KNOTS } from "./packs/network/calibrator.ts";
 export function knotCalibrator(knots: [number, number][] = DEFAULT_ENJOY_KNOTS, byCategory: Partial<Record<Category, [number, number][]>> = DEFAULT_ENJOY_BY_CATEGORY): Calibrator {
-  return (score, category) => interpolate(byCategory[category] ?? knots, score);
+  return (score, category) => interpolate(Object.hasOwn(byCategory, category) ? byCategory[category] ?? knots : knots, score);
 }
 export function interpolate(knots: [number, number][], x: number): number {
   if (!knots.length) return x;
