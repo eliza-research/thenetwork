@@ -511,7 +511,6 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const maxItems = maxItemsFor(m, cfg);
   const marginal = (x: { it: AttentionItem; v: number }) => x.v - price * cfg.effortCost[x.it.effort] * (1 - x.it.enjoy);
 
-  // Greedy fill in V order around an unconditional seed (no seed = the plain best-V-first pack).
   const pack = (pool: { it: AttentionItem; v: number }[], limit: number, seed?: { it: AttentionItem; v: number }) => {
     const out: { it: AttentionItem; v: number }[] = [];
     if (limit <= 0) return out;
@@ -522,7 +521,7 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
       if (x.it.involvesMember) memberItems++;
       for (const o of x.it.others) people.add(o);
     };
-    if (seed) take(seed);
+    if (seed && !(seed.it.involvesMember && cfg.maxMemberItems <= 0)) take(seed);
     for (const x of pool) {
       if (out.length >= limit) break;
       if (x === seed) continue;
@@ -531,7 +530,6 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
       if (out.length > 0 && marginal(x) <= 0) continue;
       take(x);
     }
-    // Present in V order regardless of which item seeded the pack.
     return out.sort((a, b) => pool.indexOf(a) - pool.indexOf(b));
   };
   const evaluate = (xs: { it: AttentionItem; v: number }[]) => {
@@ -550,17 +548,13 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     const romanceAlone = lane !== undefined && !(m.prefs.romanceInDigest);
     const rom = eligible.filter(x => x.it.category === lane);
     const rest = romanceAlone ? eligible.filter(x => x.it.category !== lane) : eligible;
-    // Seed the pack with each item in turn (seed = rest[0] is the plain greedy pack): the
-    // first item taken can exclude a same-person item, and taking it unconditionally can
-    // sink the whole message below send value while the excluded item would have sent.
     for (const seed of rest) options.push(evaluate(pack(rest, maxItems, seed)));
     if (romanceAlone && rom.length) options.push(evaluate([rom[0]!]));
   }
   if (!options.length || options.every(o => !o.xs.length)) return { ...no(atCap && !eligible.length ? "cap" : eligible.length ? "no_urgent_item" : "nothing_eligible"), price };
   options.sort((a, b) => (b.utility - a.utility) || (b.xs.length - a.xs.length));
+  const best = options[0]!;
   const bar = cfg.qualityBar[m.state];
-  // A pack that clears the quality bar beats a higher-utility pack that does not.
-  const best = options.find(o => o.xs.length && Math.max(...o.xs.map(x => x.it.enjoy)) >= bar) ?? options[0]!;
   const out = {
     ...res, price, items: best.xs.map(x => x.it), values: best.xs.map(x => x.v), value: best.value, cost: best.cost, utility: best.utility,
   };
