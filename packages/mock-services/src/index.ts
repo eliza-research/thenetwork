@@ -998,6 +998,10 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   corp_gpu_github: ["/mock/corp/gpu/*", "/mock/corp/github/*"],
   age_assurance: ["/mock/age-assurance/*"],
 };
+for (const value of Object.values(SERVICE_FAULT_PATHS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(SERVICE_FAULT_PATHS);
 
 export interface MockFaultRule extends FaultRule {
   readonly id: string;
