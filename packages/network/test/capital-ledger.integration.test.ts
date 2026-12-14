@@ -34,15 +34,16 @@ test.skipIf(!pgAvailable)("a restart replays the stored capital events into the 
     expect(rt.capital.rejects().map(r => r.id)).toContain("member_joined:cap_late");
     expect(await sql`select id from network.capital_events where app_id = 'friends' and id = 'member_joined:cap_late'`).toEqual([]);
 
-    const legacy = joined("cap_late", t0);
+    const legacy = joined("cap_legacy", t0);
     await sql`insert into network.capital_events(app_id,id,type,member_id,t,event)
-      values ('friends',${legacy.id},${legacy.type},'cap_late',${new Date(t0)},${legacy}),
+      values ('friends',${legacy.id},${legacy.type},'cap_legacy',${new Date(t0)},${legacy}),
              ('friends','broken','member_joined','broken',${new Date(t1)},'{}')`;
     restarted = replica();
     await restarted.start();
     const replayed = restarted.runtimes.get("friends:nyc")!.capital;
     expect(replayed.ledger.all().map(e => [e.member, e.category, e.amount])).toEqual(live);
-    expect(replayed.rejects().map(item => item.id)).toEqual(["member_joined:cap_late", "broken"]);
+    expect(replayed.rejects().map(item => item.id)).toEqual(["broken"]);
+    expect(replayed.ledger.isEligible("cap_legacy")).toBe(true);
     expect(replayed.ledger.isEligible("cap_late")).toBe(false);
 
     // Live capital reader is wired into ConsentNetwork and reflects recorded capital across restarts.
