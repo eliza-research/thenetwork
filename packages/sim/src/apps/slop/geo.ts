@@ -16,7 +16,7 @@ export const SLOP_DEFAULT_CITIES: readonly SlopCity[] = ["sf", "nyc", "la"];
 
 export interface ZipInfo { zip: string; city: SlopCity; area: string; lat: number; lon: number }
 
-export const ZIPS: readonly ZipInfo[] = ENGINE_ZIPS.map(z => ({ zip: z.zip, city: z.market as SlopCity, area: z.area, lat: z.lat, lon: z.lon }));
+export const ZIPS: readonly ZipInfo[] = Object.freeze(ENGINE_ZIPS.map(z => Object.freeze({ zip: z.zip, city: z.market as SlopCity, area: z.area, lat: z.lat, lon: z.lon })));
 
 export const zipInfo = new Map(ZIPS.map(z => [z.zip, z]));
 export const zipsIn = (city: SlopCity): ZipInfo[] => {
