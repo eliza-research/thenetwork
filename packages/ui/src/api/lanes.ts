@@ -9,7 +9,8 @@ const domainList = (value: unknown): DomainId[] | undefined => {
   if (!Array.isArray(value)) return undefined;
   const out: DomainId[] = [];
   for (const item of value) {
-    if (isDomainId(item) && !out.includes(item)) out.push(item);
+    if (!isDomainId(item)) return undefined;
+    if (!out.includes(item)) out.push(item);
   }
   return out;
 };
