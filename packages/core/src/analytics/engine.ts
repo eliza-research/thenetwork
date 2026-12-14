@@ -655,7 +655,9 @@ export class AnalyticsEngine {
     const byActor = new Map<string, FunnelEvent[]>();
     const spendByKey = new Map<string, { channel: string; campaignId: string; desireLane: string; cents: number }>();
 
-    const keyOf = (channel: string, campaignId: string, desireLane: string) => `${channel}|${campaignId}|${desireLane}`;
+    // JSON tuple key: channel/campaignId are free-form (UTM) strings that may contain "|",
+    // so a joined key would merge distinct (channel, campaignId, desireLane) triples.
+    const keyOf = (channel: string, campaignId: string, desireLane: string) => JSON.stringify([channel, campaignId, desireLane]);
 
     for (const e of filtered) {
       const list = byActor.get(e.actorKey) ?? [];
@@ -823,7 +825,7 @@ export class AnalyticsEngine {
 
       const tId = r.templateId ?? "default";
       const pId = r.personaId ?? "system";
-      const tk = `${tId}|${pId}|${r.channel}`;
+      const tk = JSON.stringify([tId, pId, r.channel]);
       const t = templates.get(tk) ?? { templateId: tId, personaId: pId, channel: r.channel, sent: 0, delivered: 0, replied: 0, converted: 0, stopped: 0 };
       t.sent += r.sent;
       t.delivered += r.delivered;
