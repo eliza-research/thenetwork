@@ -75,14 +75,14 @@ describe("exchange listing scope", () => {
     expect(typeof actionId).toBe("string");
     const wrongSite = await call(`/exchange/zillow/v1/inquiries/${actionId}`, {
       method: "PATCH",
-      body: JSON.stringify({ status: "replied" }),
+      body: JSON.stringify({ status: "accepted" }),
     });
     expect(wrongSite.status).toBe(404);
     const sameSite = await call(`/exchange/streeteasy/v1/inquiries/${actionId}`, {
       method: "PATCH",
-      body: JSON.stringify({ status: "replied" }),
+      body: JSON.stringify({ status: "accepted" }),
     });
     expect(sameSite.status).toBe(200);
-    expect(sameSite.body?.action?.status).toBe("replied");
+    expect(sameSite.body?.action?.status).toBe("accepted");
   });
 });

@@ -701,10 +701,13 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
     assert.equal(wfIntro.status, 201);
     assert.ok(sink.events.some((e) => e.path === "/wh/jobs"));
 
+    const zilSearch = (await (await fetch(`${mock.url}/exchange/zillow/v1/search?city=nyc`)).json()) as {
+      results: Array<{ id: string }>;
+    };
     const zilRes = await fetch(`${mock.url}/exchange/zillow/v1/contact`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ listingId: "zil_1", name: "Alex", message: "Can we tour?" }),
+      body: JSON.stringify({ listingId: zilSearch.results[0]!.id, name: "Alex", message: "Can we tour?" }),
     });
     assert.equal(zilRes.status, 201);
     assert.ok(sink.events.some((e) => e.path === "/wh/exchange"));
