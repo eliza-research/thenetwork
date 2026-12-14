@@ -9,7 +9,10 @@ export interface Paired {
   mde: number;
 }
 
-const mean = (x: readonly number[]) => x.reduce((s, v) => s + v, 0) / Math.max(1, x.length);
+const mean = (x: readonly number[]) => {
+  const scale = x.reduce((s, v) => Math.max(s, Math.abs(v)), 0);
+  return scale === 0 ? 0 : (x.reduce((s, v) => s + v / scale, 0) / Math.max(1, x.length)) * scale;
+};
 const sdOf = (x: readonly number[]) => { const m = mean(x); return Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, x.length - 1)); };
 
 export function paired(a: readonly number[], b: readonly number[]): Paired {
