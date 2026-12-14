@@ -272,7 +272,7 @@ export async function handleNtwrkWorkPortalRequest(
     const res = engine.recordLl144AuditFromSamples({
       auditorName: asString(body.auditorName, "Independent Bias Auditor"),
       samples,
-      auditCurrent: body.auditCurrent !== false,
+      auditCurrent: body.auditCurrent === true,
     });
     if (!res.ok) {
       return { status: 400, body: { ok: false, code: res.code, error: res.reason } };
