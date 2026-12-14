@@ -84,9 +84,9 @@ export function checkNumbers(ids: string[]): void {
   const bad: string[] = [];
   for (const id of ids) {
     const n = id.slice(0, 4);
-    if (RESERVED.has(n)) bad.push(`${id} uses the reserved number ${n}`);
+    if (RESERVED.has(n)) bad.push(`${JSON.stringify(id)} uses the reserved number ${n}`);
     const prev = seen.get(n);
-    if (prev) bad.push(`${prev} and ${id} share the number ${n}`);
+    if (prev) bad.push(`${JSON.stringify(prev)} and ${JSON.stringify(id)} share the number ${n}`);
     else seen.set(n, id);
   }
   if (bad.length) throw new Error(`migrations: duplicate or reserved numbers in ${MIGRATIONS_DIR}: ${bad.join("; ")}. Give the later file the next free number.`);
