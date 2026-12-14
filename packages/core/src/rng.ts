@@ -6,7 +6,7 @@
 export function hash32(...parts: (string | number)[]): number {
   let h = 0x811c9dc5;
   for (const part of parts) {
-    const s = String(part);
+    const s = typeof part === "number" ? `\u0000#${part}` : part.replaceAll("\u0000", "\u0000\u0000").replaceAll("|", "\u0000|");
     for (let i = 0; i < s.length; i++) {
       h ^= s.charCodeAt(i);
       h = Math.imul(h, 0x01000193);
