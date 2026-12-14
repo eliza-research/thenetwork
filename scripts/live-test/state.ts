@@ -200,9 +200,10 @@ export function recordCaseResult(
     existing.probeKey !== def.probeKey && update.manualNotes === undefined) {
     return existing;
   }
-  const costDelta = Math.max(0, update.costUsdDelta ?? 0);
-  const reqDelta = Math.max(0, update.requestsDelta ?? 0);
-  const tokDelta = Math.max(0, update.tokensDelta ?? 0);
+  const delta = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? Math.max(0, v) : 0);
+  const costDelta = delta(update.costUsdDelta);
+  const reqDelta = delta(update.requestsDelta);
+  const tokDelta = delta(update.tokensDelta);
   const reviewed = update.status === "manual_passed" && requiresAutomatedEvidence(def) ? existing : undefined;
   const memoizedFromCaseId = reviewed?.memoizedFromCaseId ?? update.memoizedFromCaseId;
 
