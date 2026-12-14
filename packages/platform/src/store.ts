@@ -315,7 +315,7 @@ export class MemoryPeopleStore implements PeopleStore {
     await this.attachPerson(p.e164, p.id, p.joiningSession ?? null, p.at);
     return person;
   }
-  async touchPhone(e164: string, at: number) { const ph = this.phones.get(e164); if (ph) ph.lastSeenAt = at; }
+  async touchPhone(e164: string, at: number) { const ph = this.phones.get(e164); if (ph && Number.isFinite(at)) ph.lastSeenAt = ph.lastSeenAt === null ? at : Math.max(ph.lastSeenAt, at); }
   async setPhoneHold(e164: string, hold: PhoneHold | null, at?: number) {
     const ph = this.phones.get(e164);
     if (ph) { ph.hold = hold; if (hold === null && at !== undefined) ph.lastSeenAt = at; }
