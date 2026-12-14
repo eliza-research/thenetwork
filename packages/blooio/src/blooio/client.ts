@@ -238,7 +238,8 @@ export class BlooioClient {
     } else {
       url = `${this.baseUrl}/messages`;
       body.to = req.to;
-      if (req.from) body.from = req.from;
+      const from = req.from?.trim();
+      if (from) body.from = from;
     }
     let res: Response;
     try {
