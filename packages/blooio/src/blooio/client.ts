@@ -75,15 +75,24 @@ export class BlooioApiError extends Error {
   }
 }
 
+class LockedCodeSet extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const v of values) super.add(v);
+  }
+  add(): this { throw new Error("failure code set is locked"); }
+  delete(): boolean { throw new Error("failure code set is locked"); }
+  clear(): void { throw new Error("failure code set is locked"); }
+}
 /** Blooio conversation-limit codes: wait for the recipient, never retry on a timer (docs: messaging-safety). */
-export const CONVERSATION_WAIT_CODES = new Set([
+export const CONVERSATION_WAIT_CODES: ReadonlySet<string> = new LockedCodeSet([
   "conversation_awaiting_reply",
   "conversation_streak_limit",
   "conversation_inactive_paused",
   "conversation_content_restricted",
 ]);
 /** Number-level protections: stop and alert a human. */
-export const NUMBER_BLOCK_CODES = new Set([
+export const NUMBER_BLOCK_CODES: ReadonlySet<string> = new LockedCodeSet([
   "safety_new_conversations_paused",
   "safety_reply_only",
   "safety_account_review",
