@@ -32,7 +32,7 @@ export function photoViewTokenWellFormed(token: string): boolean {
   return photoTokenWellFormed(token);
 }
 
-const firstNameOf = (value: unknown): string => (typeof value === "string" && value.trim() !== "" && value.length <= 60 ? value.trim() : "");
+const firstNameOf = (value: unknown): string => (typeof value === "string" && value.trim() !== "" && value.length <= 60 && !/[\u202A-\u202E\u2066-\u2069\u200B-\u200F\uFEFF]/.test(value) ? value.trim() : "");
 
 const openKindOf = (answer: StepAnswer): ViewOpenKind => {
   if (!answer.reached) return "OpenUnreachable";
