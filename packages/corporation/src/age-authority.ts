@@ -319,7 +319,7 @@ export class AgeAuthority {
           minorSignalAt: mergedMinorAt,
           ageConflict: existing.ageConflict || r.ageConflict === true || birthDateMismatch || hasMinorAndAdult,
           barred: existing.barred || r.barred === true,
-          updatedAtMs: Math.max(existing.updatedAtMs, r.updatedAtMs),
+          updatedAtMs: Math.max(existing.updatedAtMs, Number.isFinite(r.updatedAtMs) ? r.updatedAtMs : existing.updatedAtMs),
         });
       }
     }
