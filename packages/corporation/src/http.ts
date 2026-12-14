@@ -110,6 +110,7 @@ export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseU
     if (parsed.pathname.replace(/\/+$/, "").endsWith(prefix)) {
       return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
     }
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
   } catch {
     // Keep non-standard base URL as provided.
   }
