@@ -85,6 +85,7 @@ const recentPenalty = (entries: readonly LedgerEntry[], at: number, days: number
 
 /** Invites per rolling period. Grows with vouches that worked out, shrinks after lost stakes, 0 after abuse or fraud. */
 export function vouchCapacity(rawEntries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): number {
+  if (!Number.isFinite(at)) return 0;
   const entries = uniqueEntries(rawEntries);
   const v = cfg.levers.vouch;
   if (recentPenalty(entries, at, v.abuseLockDays)) return 0;
@@ -109,6 +110,7 @@ export interface OrganizingReach {
 }
 
 export function organizingReach(rawEntries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): OrganizingReach {
+  if (!Number.isFinite(at)) return { max: cfg.levers.reach.afterAbuse, reservedForLowExposure: 0 };
   const entries = uniqueEntries(rawEntries);
   const r = cfg.levers.reach;
   if (recentPenalty(entries, at, r.abuseLockDays)) return { max: r.afterAbuse, reservedForLowExposure: 0 };
