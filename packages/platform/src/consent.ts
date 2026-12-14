@@ -103,5 +103,7 @@ export function keywordEvent(kw: Keyword, e164: string, app: AppInfo, at: number
       return { event: { ...base, app: app.id, state: "opted_in", wording: "START keyword" }, reply: app.brand.start };
     case "help":
       return { reply: app.brand.help };
+    default:
+      throw new Error(`unknown keyword: ${String(kw)}`);
   }
 }
