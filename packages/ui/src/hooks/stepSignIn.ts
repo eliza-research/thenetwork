@@ -28,7 +28,7 @@ export interface SignInFields {
 }
 
 /** The sign-in fields before the person types anything. */
-export const emptySignInFields: SignInFields = { phone: "", code: "", phoneShown: "", retryMinutes: undefined, checkRound: 0 };
+export const emptySignInFields: SignInFields = Object.freeze({ phone: "", code: "", phoneShown: "", retryMinutes: undefined, checkRound: 0 }) as SignInFields;
 
 /** What the person can do in the sign-in sub-flow. `readMode` is for the page hook, which calls it once after it loads. */
 export interface SignInHandlers {
