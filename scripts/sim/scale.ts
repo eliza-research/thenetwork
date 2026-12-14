@@ -466,7 +466,8 @@ const laneSlopes = (rungs: readonly Rung[]): Record<Work, Slope> => {
 };
 
 export const fixed = (x: number | undefined, digits = 1): string => (x !== undefined && Number.isFinite(x) ? x.toFixed(digits) : "-");
-export const pct = (x: number, n: number): string => (n ? `${((100 * x) / n).toFixed(1)}%` : "-");
+export const pct = (x: number, n: number): string =>
+  Number.isFinite(x) && Number.isFinite(n) && n > 0 && x >= 0 && x <= n ? `${((100 * x) / n).toFixed(1)}%` : "-";
 const per = (x: number | undefined, n: number): string => (x === undefined ? "-" : fixed(x / Math.max(1, n)));
 const quantile = (xs: readonly number[], q: number): number => {
   if (!xs.length) return NaN;
