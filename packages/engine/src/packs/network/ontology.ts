@@ -44,7 +44,7 @@ export function networkConstraints(boundaries: readonly Facet[]): MemberConstrai
       if (key === "age") {
         const m = /^(\d{2,3})\s*-\s*(\d{2,3})$/.exec(val);
         const lo = m ? Number(m[1]) : NaN, hi = m ? Number(m[2]) : NaN;
-        if (lo >= 18 && hi >= lo) { romance.ageMin = lo; romance.ageMax = hi; } else { romance.ageMin = Infinity; romance.ageMax = -Infinity; }
+        if (lo >= 18 && hi >= lo && hi <= 120) { romance.ageMin = lo; romance.ageMax = hi; } else { romance.ageMin = Infinity; romance.ageMax = -Infinity; }
       }
     }
   }
