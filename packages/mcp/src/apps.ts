@@ -94,7 +94,7 @@ export function defaultHostMap(apps: Record<McpAppId, McpApp>): Record<string, M
 
 /** Local dev: the site ports 5101-5104 in the order the sites use (scripts/sites-dev.ts). */
 export const devHostMap = (): Record<string, McpAppId> =>
-  Object.fromEntries(MCP_APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]]));
+  Object.fromEntries(MCP_APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a], [`[::1]:${5101 + i}`, a]]));
 
 export function mcpPath(host: McpAppId, app: McpAppId, surface: Surface): string | undefined {
   if (!hostBindsApp(connectorApp[host], connectorApp[app])) return undefined;
