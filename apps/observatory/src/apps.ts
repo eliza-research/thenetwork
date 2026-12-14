@@ -42,6 +42,10 @@ const prd = (code: ReviewReason): AppReason => ({ code, label: PRD[code], base: 
 
 /** Reason codes per app, in key order (1-8 in the review queue). ntwrk and friends keep the PRD 32.8 list. */
 export const APP_REASONS: Record<AppId, AppReason[]> = Object.fromEntries(APP_IDS.map(a => [a, REVIEW_REASONS.map(prd)])) as Record<AppId, AppReason[]>;
+for (const value of Object.values(APP_REASONS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(APP_REASONS);
 APP_REASONS.slop = [
   prd("weak_reason"), { code: "preference_mismatch", label: "Preference mismatch", base: "weak_reason" },
   { code: "safety_concern", label: "Safety concern", base: "safety" }, prd("privacy_risk"), prd("wrong_timing"), prd("tone"), prd("duplicate"), prd("other"),
@@ -71,6 +75,7 @@ export function toNetworkReason(app: AppId, code: string, note?: string): { reas
  * OBSERVATORY_REVIEW_SLA_HOURS="slop:6,peon:24" overrides them.
  */
 export const DEFAULT_SLA_HOURS: Record<AppId, number> = Object.fromEntries(APP_IDS.map(a => [a, a === "slop" ? 6 : a === "peon" ? 24 : 12])) as Record<AppId, number>;
+Object.freeze(DEFAULT_SLA_HOURS);
 export function slaHours(spec = process.env.OBSERVATORY_REVIEW_SLA_HOURS): Record<AppId, number> {
   const out = { ...DEFAULT_SLA_HOURS };
   for (const part of (spec ?? "").split(",").map(x => x.trim()).filter(Boolean)) {
@@ -88,7 +93,23 @@ export function slaHours(spec = process.env.OBSERVATORY_REVIEW_SLA_HOURS): Recor
  * view leaves them out of its summary; they show only in their own app's views, or after a typed
  * reason opens their panel (audited).
  */
-export const PRIVATE_APPS: ReadonlySet<string> = new Set(["slop"]);
+class ImmutablePrivateApps extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("PRIVATE_APPS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("PRIVATE_APPS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("PRIVATE_APPS is immutable");
+  }
+}
+
+export const PRIVATE_APPS: ReadonlySet<string> = new ImmutablePrivateApps(["slop"]);
 export const isPrivateApp = (app: string) => PRIVATE_APPS.has(app);
 
 /** The app's short banner name: "SLOP", "NTWRK". */
