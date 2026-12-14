@@ -15,7 +15,7 @@ function cutAtGrapheme(text: string, maxUnits: number): string {
 }
 
 export function cityTzLabel(city?: string | null): string {
-  const key = city?.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  const key = city?.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
   if (!key || key === "nyc" || key === "new york" || key === "new york city") return "New York time";
   const spelled: Record<string, string> = { "san francisco": "sf", "los angeles": "la" };
   return timeZoneLabel(cityTimezone(spelled[key] ?? key));
