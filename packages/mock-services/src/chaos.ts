@@ -151,7 +151,7 @@ export class ChaosEngine {
   }
 
   clear(namespace?: string): void {
-    if (!namespace) {
+    if (namespace === undefined) {
       this.rules.clear();
       this.limiter.reset();
       this.evalCounter = 0;
