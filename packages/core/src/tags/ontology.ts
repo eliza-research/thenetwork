@@ -492,7 +492,7 @@ const SORTED_RAW = [...RAW_TAGS].sort((a, b) => {
   return ia < ib ? -1 : ia > ib ? 1 : 0;
 });
 
-export const TAG_ONTOLOGY: readonly TagNode[] = SORTED_RAW.map((raw, idx) => ({
+export const TAG_ONTOLOGY: readonly TagNode[] = Object.freeze(SORTED_RAW.map((raw, idx) => Object.freeze({
   id: `${raw.facet}:${raw.slug}`,
   intId: idx,
   facet: raw.facet,
@@ -503,7 +503,7 @@ export const TAG_ONTOLOGY: readonly TagNode[] = SORTED_RAW.map((raw, idx) => ({
   sensitive: raw.sensitive === true,
   ...(raw.adultSubstance ? { adultSubstance: true } : {}),
   defaultIdfPm: raw.defaultIdfPm ?? 500,
-}));
+})));
 
 export const TAG_BY_ID: ReadonlyMap<string, TagNode> = new Map(TAG_ONTOLOGY.map(n => [n.id, n]));
 export const TAG_INT_BY_ID: ReadonlyMap<string, number> = new Map(TAG_ONTOLOGY.map(n => [n.id, n.intId]));
