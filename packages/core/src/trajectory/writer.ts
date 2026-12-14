@@ -136,6 +136,8 @@ export class BufferedTrajectoryWriter {
 
   private pending: TrajectorySpan[] = [];
   private pendingBytes = 0;
+  /** Manifest rows whose chunk is stored but whose insert has not succeeded yet. */
+  private pendingManifest: TrajectoryManifestRow[] = [];
   private readonly hotRing: { span: TrajectorySpan; personId?: string }[] = [];
   private readonly shreddedPeople = new Set<string>();
   private readonly minorPeople = new Set<string>();
@@ -160,7 +162,7 @@ export class BufferedTrajectoryWriter {
 
     if (this.flushIntervalMs > 0) {
       this.flushTimer = setInterval(() => {
-        if (this.pending.length > 0 && !this.activeFlush) {
+        if ((this.pending.length > 0 || this.pendingManifest.length > 0) && !this.activeFlush) {
           void this.flush().catch(err => this.onError?.(err as Error));
         }
       }, this.flushIntervalMs);
@@ -280,7 +282,7 @@ export class BufferedTrajectoryWriter {
     if (this.activeFlush) {
       await this.activeFlush;
     }
-    if (this.pending.length === 0) {
+    if (this.pending.length === 0 && this.pendingManifest.length === 0) {
       return { chunksWritten: 0, spansWritten: 0, objectKeys: [] };
     }
     const batch = this.pending;
@@ -297,6 +299,33 @@ export class BufferedTrajectoryWriter {
   }
 
   private async writeBatch(batch: TrajectorySpan[]): Promise<FlushResult> {
+    const progress: { storedApps: Set<TrajectoryApp>; manifestRows: TrajectoryManifestRow[] } = {
+      storedApps: new Set(),
+      manifestRows: [],
+    };
+    try {
+      return await this.writeBatchInner(batch, progress);
+    } catch (err) {
+      // A transient store failure must not drop the batch: spans whose chunk was
+      // never stored go back to the front of the queue, and manifest rows for
+      // chunks that were stored are retried on the next flush (insertBatch is an
+      // upsert on app/trace/object key, so the retry cannot double-count).
+      const retry = batch.filter(span => !progress.storedApps.has(span.app));
+      if (retry.length > 0) {
+        const cap = this.maxBatchSpans * 10;
+        const kept = retry.slice(Math.max(0, retry.length + this.pending.length - cap));
+        this.pending = [...kept, ...this.pending];
+        this.pendingBytes += kept.reduce((n, span) => n + 256 + (span.payload ? JSON.stringify(span.payload).length : 0), 0);
+      }
+      if (progress.manifestRows.length > 0) this.pendingManifest.push(...progress.manifestRows);
+      throw err;
+    }
+  }
+
+  private async writeBatchInner(
+    batch: TrajectorySpan[],
+    progress: { storedApps: Set<TrajectoryApp>; manifestRows: TrajectoryManifestRow[] },
+  ): Promise<FlushResult> {
     const byApp = new Map<TrajectoryApp, TrajectorySpan[]>();
     for (const span of batch) {
       const list = byApp.get(span.app) ?? [];
@@ -305,7 +334,21 @@ export class BufferedTrajectoryWriter {
     }
 
     const objectKeys: string[] = [];
-    const manifestRows: TrajectoryManifestRow[] = [];
+    const manifestRows = progress.manifestRows;
+    let retriedManifestSpans = 0;
+    if (this.pendingManifest.length > 0 && this.manifestStore) {
+      const rows = this.pendingManifest;
+      for (const row of rows) {
+        if (row.personId && (this.minorPeople.has(row.personId) || this.shreddedPeople.has(row.personId))) {
+          row.flags = [...new Set([...row.flags, this.minorPeople.has(row.personId) ? "minor_redacted" : "shredded"])].sort();
+          row.personId = null;
+        }
+      }
+      await this.manifestStore.insertBatch(rows);
+      this.pendingManifest = [];
+      retriedManifestSpans = rows.reduce((n, row) => n + row.spanCount, 0);
+      for (const row of rows) if (!objectKeys.includes(row.objectKey)) objectKeys.push(row.objectKey);
+    }
     const manifestRowByTrace = new Map<string, TrajectoryManifestRow>();
     const writtenSpans: { appId: TrajectoryApp; span: TrajectorySpan; hadDek: boolean }[] = [];
     let spansWritten = 0;
@@ -428,6 +471,7 @@ export class BufferedTrajectoryWriter {
         params: { [zlibConstants.ZSTD_c_compressionLevel]: this.compressionLevel },
       });
       await this.blobStore.put(objectKey, new Uint8Array(compressed), "application/zstd");
+      progress.storedApps.add(appId);
       objectKeys.push(objectKey);
       spansWritten += appSpans.length;
 
@@ -486,7 +530,7 @@ export class BufferedTrajectoryWriter {
       await this.manifestStore.insertBatch(manifestRows);
     }
 
-    return { chunksWritten: objectKeys.length, spansWritten, objectKeys };
+    return { chunksWritten: objectKeys.length, spansWritten: spansWritten + retriedManifestSpans, objectKeys };
   }
 
   private async encodeSpan(span: TrajectorySpan, dayKey: string): Promise<StoredTrajectoryRecord> {
