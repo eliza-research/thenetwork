@@ -55,12 +55,18 @@ export async function checkTcpPort(host: string, port: number, timeoutMs = 400):
   });
 }
 
-export function localPostgresPort(env: EnvMap, port = Number(env.OBSERVATORY_PG_PORT?.trim() || 54339)): number | undefined {
+const decimalPort = (raw: string | undefined): number | undefined => {
+  const trimmed = raw?.trim();
+  if (!trimmed) return 54339;
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : undefined;
+};
+
+export function localPostgresPort(env: EnvMap, port = decimalPort(env.OBSERVATORY_PG_PORT) ?? NaN): number | undefined {
   return Number.isInteger(port) && port > 0 && port <= 65535 && port !== 54329 ? port : undefined;
 }
 
 export function configuredPostgresPort(env: EnvMap): number {
-  return Number(env.OBSERVATORY_PG_PORT?.trim() || 54339);
+  return decimalPort(env.OBSERVATORY_PG_PORT) ?? NaN;
 }
 
 export function validLocalPostgresPort(port: number): boolean {
