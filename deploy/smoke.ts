@@ -55,8 +55,9 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
   try {
     const index: unknown = JSON.parse(idx.body);
     if (index && typeof index === "object" && "skills" in index && Array.isArray(index.skills)) {
-      listing = index.skills.find((entry: unknown): entry is { name: string; digest?: unknown } =>
+      const listings = index.skills.filter((entry: unknown): entry is { name: string; digest?: unknown } =>
         !!entry && typeof entry === "object" && "name" in entry && entry.name === skill);
+      listing = listings.length === 1 ? listings[0] : undefined;
     }
   } catch {
     listing = undefined;
