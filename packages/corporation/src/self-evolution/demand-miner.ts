@@ -142,7 +142,7 @@ export function buildDefaultPhaseAThreatModel(
       "Zero-privilege CI spine with separate Author and Verifier sandboxes and 4 mandatory gates",
       "Bountied 18+ adult QA (Stripe Connect USD fiat, spec:qa receipts, 0 critical defects)",
     ],
-    regulatoryFootprint: footprint,
+    regulatoryFootprint: { ...footprint, highRiskReasons: [...footprint.highRiskReasons] },
     phaseAComplete: topic.trim().length > 0,
   };
 }
