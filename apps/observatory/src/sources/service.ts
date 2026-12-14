@@ -80,18 +80,18 @@ export interface ServiceHealth {
 }
 
 const record = (v: unknown): Record<string, unknown> | undefined => (v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : undefined);
-const timeOrNull = (v: unknown): number | null | undefined => (v === null ? null : Number.isSafeInteger(v) ? v as number : undefined);
+const timeOrNull = (v: unknown): number | null | undefined => (v === null ? null : Number.isSafeInteger(v) && (v as number) >= 0 ? v as number : undefined);
 
 export function parseServiceHealth(json: unknown): ServiceHealth | undefined {
   const h = record(json), tick = record(h?.lastTick), backlog = record(h?.backlog), channelRefusals = record(record(h?.refusals)?.channel);
   const lock = h?.lockHolder === null ? null : record(h?.lockHolder);
   if (!h || typeof h.channel !== "string" || typeof h.matchingAllowed !== "boolean" || !tick || !backlog || !channelRefusals) return;
   const stored = timeOrNull(tick.stored), savedAt = timeOrNull(tick.savedAt);
-  if (stored === undefined || savedAt === undefined || !Number.isSafeInteger(backlog.outboundWaiting)) return;
+  if (stored === undefined || savedAt === undefined || !Number.isSafeInteger(backlog.outboundWaiting) || (backlog.outboundWaiting as number) < 0) return;
   if (lock !== null && typeof lock?.application !== "string") return;
   const channel: Record<string, number> = {};
   for (const [status, n] of Object.entries(channelRefusals)) {
-    if (!Number.isSafeInteger(n)) return;
+    if (!Number.isSafeInteger(n) || (n as number) < 0) return;
     channel[status] = n as number;
   }
   return { channel: h.channel, matchingAllowed: h.matchingAllowed, lastTick: { stored, savedAt },
