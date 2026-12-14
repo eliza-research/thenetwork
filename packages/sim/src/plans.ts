@@ -54,8 +54,9 @@ export const resolvePlanOptions = (o: boolean | PlanAgentOptions | undefined): R
 export function resolveActivity(text: string | undefined): ActivityType | undefined {
   if (!text) return undefined;
   const t = text.toLowerCase().trim();
+  const named = (phrase: string) => new RegExp(`(?<![a-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`).test(t);
   return activityById.get(t) ?? ACTIVITIES.find(a => a.label.toLowerCase() === t)
-    ?? ACTIVITIES.find(a => t.includes(a.label.toLowerCase()) || t.includes(a.id.replace(/_/g, " ")));
+    ?? ACTIVITIES.find(a => named(a.label.toLowerCase()) || named(a.id.replace(/_/g, " ")));
 }
 
 /** Hidden liking of an activity (harness hiddenLike): 1 a held interest or skill; 0.8 a held want it serves; 0.35 a liked family; else 0.1. */
