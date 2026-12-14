@@ -425,6 +425,7 @@ function gigDueWithinTwoDays(text: string): boolean {
 
 export function gigRateInRange(d: Pick<GigPostingDraft, "rateUnit" | "rateMinCents" | "rateMaxCents">): boolean {
   if (d.rateMinCents === undefined) return false;
+  if (d.rateMaxCents !== undefined && d.rateMaxCents < d.rateMinCents) return false;
   const specUnit = RATE_UNIT_MAP[d.rateUnit ?? "fixed"];
   return gigRateAllowed(specUnit, d.rateMinCents)
     && gigRateAllowed(specUnit, d.rateMaxCents ?? d.rateMinCents);
