@@ -106,23 +106,23 @@ function socrataFloatingTimestamp(atMs: number, timeZone: string): string {
 }
 
 const MUNICIPAL_TOPIC_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\b(?:sketch|sketching|drawing|painting|watercolor|art\s+workshop|art\s+class)\b/i, "art_type:visual_art"],
-  [/\b(?:birding|bird\s+walk|botanical|nature\s+walk|wildlife|arboretum|park\s+tour)\b/i, "interest:outdoors"],
-  [/\b(?:hike|hiking|trail\s+walk|guided\s+walk|walking\s+tour)\b/i, "interest:hiking"],
-  [/\b(?:5k|10k|run\s+club|running|jogging)\b/i, "interest:running"],
+  [/\b(?:sketch|sketching|drawing|painting|watercolor|art\s+workshops?|art\s+class(?:es)?)\b/i, "art_type:visual_art"],
+  [/\b(?:birding|bird\s+walks?|botanical|nature\s+walks?|wildlife|arboretums?|park\s+tours?)\b/i, "interest:outdoors"],
+  [/\b(?:hikes?|hiking|trail\s+walks?|guided\s+walks?|walking\s+tours?)\b/i, "interest:hiking"],
+  [/\b(?:5k|10k|run\s+clubs?|running|jogging)\b/i, "interest:running"],
   [/\b(?:yoga|pilates|tai\s+chi)\b/i, "interest:yoga"],
   [/\b(?:meditation|mindfulness)\b/i, "interest:meditation"],
   [/\b(?:chess)\b/i, "interest:chess"],
   [/\b(?:board\s+games?|tabletop)\b/i, "interest:board_games"],
-  [/\b(?:book\s+club|reading|library|author\s+talk|poetry|storytelling)\b/i, "interest:books"],
-  [/\b(?:concert|jazz|orchestra|symphony|music|acoustic)\b/i, "interest:music"],
-  [/\b(?:volunteer|volunteering|cleanup|stewardship|park\s+care)\b/i, "interest:volunteering"],
-  [/\b(?:garden|gardening|planting|compost)\b/i, "interest:gardening"],
-  [/\b(?:bike|bicycle|cycling)\b/i, "interest:cycling"],
-  [/\b(?:movie|film|cinema|screening)\b/i, "interest:film"],
-  [/\b(?:photo|photography)\b/i, "interest:photography"],
+  [/\b(?:book\s+clubs?|reading|librar(?:y|ies)|author\s+talks?|poetry|storytelling)\b/i, "interest:books"],
+  [/\b(?:concerts?|jazz|orchestras?|symphon(?:y|ies)|music|acoustic)\b/i, "interest:music"],
+  [/\b(?:volunteers?|volunteering|cleanups?|stewardship|park\s+care)\b/i, "interest:volunteering"],
+  [/\b(?:gardens?|gardening|planting|compost)\b/i, "interest:gardening"],
+  [/\b(?:bikes?|bicycles?|cycling)\b/i, "interest:cycling"],
+  [/\b(?:movies?|films?|cinemas?|screenings?)\b/i, "interest:film"],
+  [/\b(?:photos?|photography)\b/i, "interest:photography"],
   [/\b(?:pottery|ceramics?|clay)\b/i, "interest:ceramics"],
-  [/\b(?:dance|dancing|salsa|swing)\b/i, "interest:dancing"],
+  [/\b(?:dances?|dancing|salsa|swing)\b/i, "interest:dancing"],
 ];
 
 function extractMunicipalTags(
