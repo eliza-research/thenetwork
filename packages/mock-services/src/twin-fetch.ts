@@ -59,7 +59,8 @@ export function isLoopbackUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+    return LOOPBACK_HOSTS.has(host) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
   } catch {
     return false;
   }
