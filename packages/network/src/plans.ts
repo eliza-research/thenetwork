@@ -92,8 +92,10 @@ export function statedWindows(tags: readonly string[], now: number, tz = NY): pl
     const d = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + k));
     const day = DAYS3[d.getUTCDay()]!;
     for (const t of pending) {
-      const [part, dd] = t.split(":");
-      const h = PARTS[part ?? ""];
+      const [rawPart, rawDay] = t.split(":");
+      const part = rawPart?.trim().toLowerCase();
+      const dd = rawDay ? rawDay.trim().slice(0, 1).toUpperCase() + rawDay.trim().slice(1, 3).toLowerCase() : undefined;
+      const h = part && Object.hasOwn(PARTS, part) ? PARTS[part] : undefined;
       if (!h || dd !== day) continue;
       const start = fromLocal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), h[0], tz);
       const end = fromLocal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), h[1], tz);
