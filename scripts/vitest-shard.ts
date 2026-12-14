@@ -44,7 +44,7 @@ export function fileWeight(rel: string, sizeBytes = 0): number {
   if (/\.qa\.test\.tsx?$/.test(normalized)) return 25;
   if (/\.pg\.test\.tsx?$/.test(normalized)) return 18;
   if (/\.integration\.test\.tsx?$/.test(normalized)) return 12;
-  return Math.max(1, Math.min(10, Math.ceil(sizeBytes / 6000)));
+  return Math.max(1, Math.min(10, Math.ceil((Number.isNaN(sizeBytes) ? 0 : sizeBytes) / 6000)));
 }
 
 export function assignShards(entries: readonly { file: string; weight: number }[], total: number): string[][] {
