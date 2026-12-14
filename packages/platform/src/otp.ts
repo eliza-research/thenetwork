@@ -38,6 +38,7 @@ export function devOtpCodeFromEnv(env: Env = process.env): string | undefined {
   const raw = env.PLATFORM_DEV_OTP_CODE;
   if (!raw) return undefined;
   if (!devShortcutsAllowed(env)) throw new Error("PLATFORM_DEV_OTP_CODE is refused in production and outside PLATFORM_ENV=dev");
+  if (env.OTP_PROVIDER?.trim()) throw new Error("PLATFORM_DEV_OTP_CODE is refused with a real OTP_PROVIDER");
   if (!/^\d{6}$/.test(raw)) throw new Error("PLATFORM_DEV_OTP_CODE must be a 6-digit code");
   return raw;
 }
