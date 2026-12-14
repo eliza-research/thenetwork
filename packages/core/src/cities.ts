@@ -1668,6 +1668,8 @@ function estimateTravelInIndex(
  * haversine distance, primary mode speed, and geographic barrier penalties.
  */
 export function estimateTravelMinutes(city: CityId, fromArea: string, toArea: string): number {
+  const sameArea = normText(fromArea);
+  if (sameArea && sameArea === normText(toArea)) return 5;
   const idx = getCityIndex(city);
   if (!idx) return 30;
   const a = findNeighborhoodInIndex(idx, fromArea);
