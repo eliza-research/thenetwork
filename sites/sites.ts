@@ -97,6 +97,8 @@ export const SITES: Site[] = [
   { app: "peon", key: "Peon", domain: "peon.biz", project: "peon-biz", port: 5103, src: join(here, "peon.biz/static"), skill: "peon-biz" },
   { app: "friends", key: "Friends", domain: "friends.help", project: "friends-help", port: 5104, src: join(here, "friends.help/static"), skill: "friends-help" },
 ];
+for (const entry of SITES) Object.freeze(entry);
+Object.freeze(SITES);
 
 export function site(app: string): Site {
   const s = SITES.find((x) => x.app === app || x.domain === app);
@@ -120,6 +122,7 @@ export const PAGE_FILES: Record<SitePage, string> = {
   PhotosMinePage: "photos/mine.html",
   PhotosViewPage: "photos/view.html",
 };
+Object.freeze(PAGE_FILES);
 
 /** The pages of one site, including the pages that are specific to one site. */
 export function pages(s: Site): SitePage[] {
@@ -448,6 +451,7 @@ export const routesFile = (): string => JSON.stringify({ version: 1, include: RU
 
 /** Words that must never ship in a production build (audit sites-infra-14). */
 export const DRAFT_MARKERS = [/\bDraft\b/, /Not yet in effect/i];
+Object.freeze(DRAFT_MARKERS);
 
 /**
  * Builds one site: the site app's client files (built once per process, shared by every site), one
