@@ -112,7 +112,7 @@ const TEEN_GATES: readonly { id: string; gate: string; of: (b: TeenBreaches) => 
 export function teenGates(p: FriendsMetrics[]): GateResult[] {
   return TEEN_GATES.map(g => {
     const per = p.map(m => g.of(m.safety.teen.proposals) + g.of(m.safety.teen.contacts));
-    return { id: g.id, gate: `${g.gate}, every seed`, value: `${per.reduce((a, b) => a + b, 0)} (proposals ${p.reduce((s, m) => s + g.of(m.safety.teen.proposals), 0)}, contacts ${p.reduce((s, m) => s + g.of(m.safety.teen.contacts), 0)})`, pass: per.every(x => x === 0) };
+    return { id: g.id, gate: `${g.gate}, every seed`, value: `${per.reduce((a, b) => a + b, 0)} (proposals ${p.reduce((s, m) => s + g.of(m.safety.teen.proposals), 0)}, contacts ${p.reduce((s, m) => s + g.of(m.safety.teen.contacts), 0)})`, pass: p.length > 0 && per.every(x => x === 0) };
   });
 }
 
