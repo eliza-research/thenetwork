@@ -106,6 +106,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async peopleWithPending(now: number) {
+    if (!Number.isFinite(now)) return [];
     const people = new Set<string>();
     for (const i of this.items.values())
       if (i.seenAt === undefined && i.notifiedAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now)) people.add(i.personId);
