@@ -1,4 +1,4 @@
-import type { City, MemberId, WorldSnapshot } from "@thenetwork/core";
+import { hash32, type City, type MemberId, type WorldSnapshot } from "@thenetwork/core";
 import { emptySearchTally, runEngine, type EngineProposal, type MatchingRunLog } from "@thenetwork/engine";
 import type { Engine } from "@thenetwork/core";
 import type { EngineRunSummary } from "./types.ts";
@@ -49,13 +49,21 @@ export async function runEngineSummarized(snapshot: WorldSnapshot, opts: { seed:
   return { proposals: mine, runLog, summary };
 }
 
+/**
+ * The numeric seed for one captured run. The Engine contract allows a string seed
+ * (core's Rng hashes it with hash32); reading every string as seed 1 made runs
+ * seeded "a" and "b" replay identically instead of following their seed.
+ */
+export const captureSeed = (seed: number | string | undefined): number =>
+  typeof seed === "string" ? hash32(seed) : seed ?? 1;
+
 export class CapturingEngine implements Engine {
   readonly name = "engine-v1";
   readonly runOf = new Map<string, string>();
   constructor(private onRun: (s: EngineRunSummary) => void, private onStart?: (city?: City) => void) {}
   async propose(snapshot: WorldSnapshot, opts?: { city?: City; seed?: number | string }) {
     this.onStart?.(opts?.city);
-    const seed = typeof opts?.seed === "number" ? opts.seed : 1;
+    const seed = captureSeed(opts?.seed);
     const { proposals, summary } = await runEngineSummarized(snapshot, { seed, city: opts?.city });
     for (const p of proposals) this.runOf.set(p.id, summary.id);
     this.onRun(summary);
