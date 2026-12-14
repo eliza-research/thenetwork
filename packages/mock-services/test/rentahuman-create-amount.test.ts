@@ -32,20 +32,17 @@ async function request(
 async function registerSink(): Promise<string> {
   const { status, body } = await request("POST", "/_mock/webhooks/register", {
     service: "rentahuman",
-    url: "https://example.test/rentahuman-create-amount",
+    url: "http://127.0.0.1:9/rentahuman-create-amount",
   });
-  expect(status).toBe(200);
-  return String(body.sinkId);
+  expect(status).toBe(201);
+  return String((body.subscription as JsonBody).id);
 }
 
 async function bountyCreatedCount(sinkId: string): Promise<number> {
-  const { status, body } = await request(
-    "GET",
-    `/_mock/webhooks?service=rentahuman&sinkId=${encodeURIComponent(sinkId)}`,
-  );
+  const { status, body } = await request("GET", "/_mock/webhooks");
   expect(status).toBe(200);
   const history = body.history as JsonBody[];
-  return history.filter((entry) => entry.type === "bounty.created").length;
+  return history.filter((entry) => entry.subscriptionId === sinkId && entry.eventType === "bounty.created").length;
 }
 
 function createBounty(args: Record<string, unknown>) {
@@ -131,5 +128,29 @@ describe("RentAHuman create_bounty amount", () => {
     });
     expect(omitted.status).toBe(201);
     expect((omitted.body.bounty as JsonBody).totalEscrowUsd).toBe(50);
+  });
+
+  it("rejects sub-cent amounts that round to a zero charge on MCP and REST", async () => {
+    const sinkId = await registerSink();
+    for (const args of [{ budget_cents: 0.4 }, { budgetCents: 0.4 }, { total_escrow_usd: 0.001 }, { pay: { amount: 0.4 } }]) {
+      const { status, body } = await createBounty(args);
+      expect(status).toBe(200);
+      expectInvalidParams(body);
+      const rest = await request("POST", "/ops/rentahuman/bounties", { title: "Move a couch", ...args });
+      expect(rest.status).toBe(400);
+    }
+    const mixed = await createBounty({ budget_cents: 500, budgetCents: -1 });
+    expectInvalidParams(mixed.body);
+    expect(await bountyCreatedCount(sinkId)).toBe(0);
+  });
+
+  it("does not use a bounty id for a rejected request", async () => {
+    const sequence = (body: JsonBody) => parseInt(String((body.result as JsonBody).bounty_id).split("_").at(-1) ?? "", 36);
+    const first = await createBounty({ budget_cents: 500 });
+    const second = await createBounty({ budget_cents: 500 });
+    await createBounty({ budget_cents: 0 });
+    await request("POST", "/ops/rentahuman/bounties", { title: "Move a couch", budget_cents: 0.4 });
+    const third = await createBounty({ budget_cents: 500 });
+    expect(sequence(third.body) - sequence(second.body)).toBe(sequence(second.body) - sequence(first.body));
   });
 });

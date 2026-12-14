@@ -966,18 +966,25 @@ export async function handleOpsRequest(
       };
     }
 
-    const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const totalEscrowUsd = numField(args, "total_escrow_usd", 0);
-    const suppliedBudgetCents = "budget_cents" in args
-      ? numField(args, "budget_cents", Number.NaN)
-      : "budgetCents" in args
-        ? numField(args, "budgetCents", Number.NaN)
-        : Number.NaN;
-    const suppliedEscrowUsd = "total_escrow_usd" in args ? numField(args, "total_escrow_usd", Number.NaN) : Number.NaN;
+    const payAmount = typeof payObj.amount === "number" && payObj.amount > 0 ? payObj.amount : 0;
+    const explicitCents = numField(args, "budget_cents", 0) || numField(args, "budgetCents", 0);
+    const budgetCents = Math.max(
+      0,
+      explicitCents > 0
+        ? Math.round(explicitCents)
+        : payAmount > 0
+          ? Math.round(payAmount + Math.round(payAmount * RENTAHUMAN_BUYER_FEE_RATE))
+          : totalEscrowUsd > 0
+            ? Math.round(totalEscrowUsd * 100)
+            : 5000,
+    );
     if (
       (typeof payObj.amount === "number" && payObj.amount <= 0) ||
-      (!Number.isNaN(suppliedBudgetCents) && suppliedBudgetCents <= 0) ||
-      (!Number.isNaN(suppliedEscrowUsd) && suppliedEscrowUsd <= 0)
+      numField(args, "budget_cents", Number.NaN) <= 0 ||
+      numField(args, "budgetCents", Number.NaN) <= 0 ||
+      numField(args, "total_escrow_usd", Number.NaN) <= 0 ||
+      budgetCents <= 0
     ) {
       return {
         service: "rentahuman",
@@ -992,18 +999,7 @@ export async function handleOpsRequest(
         ),
       };
     }
-    const payAmount = typeof payObj.amount === "number" && payObj.amount > 0 ? payObj.amount : 0;
-    const explicitCents = numField(args, "budget_cents", 0) || numField(args, "budgetCents", 0);
-    const budgetCents = Math.max(
-      0,
-      explicitCents > 0
-        ? Math.round(explicitCents)
-        : payAmount > 0
-          ? Math.round(payAmount + Math.round(payAmount * RENTAHUMAN_BUYER_FEE_RATE))
-          : totalEscrowUsd > 0
-            ? Math.round(totalEscrowUsd * 100)
-            : 5000,
-    );
+    const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const bounty: RentAHumanBountyRecord = {
       bountyId,
       title: strField(args, "title", "Field Task"),

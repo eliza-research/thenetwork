@@ -301,7 +301,6 @@ export async function handleRentAHumanRequest(
   if ((path === "/ops/rentahuman/bounties" || path === "/ops/rentahuman/api/bounties") && req.method === "POST") {
     const body = await parseJsonBody(req);
     const nowMs = ctx.registry.clock.now();
-    const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const payObj = body.pay && typeof body.pay === "object" && !Array.isArray(body.pay)
       ? (body.pay as Record<string, unknown>)
       : {};
@@ -311,14 +310,6 @@ export async function handleRentAHumanRequest(
     const payAmt = typeof payObj.amount === "number" ? payObj.amount : 0;
     const totalEscrowUsd = typeof body.total_escrow_usd === "number" ? body.total_escrow_usd : 0;
     const explicitCents = typeof body.budgetCents === "number" ? body.budgetCents : typeof body.budget_cents === "number" ? body.budget_cents : 0;
-    if (
-      (typeof payObj.amount === "number" && payObj.amount <= 0) ||
-      (typeof body.budgetCents === "number" && body.budgetCents <= 0) ||
-      (typeof body.budget_cents === "number" && body.budget_cents <= 0) ||
-      (typeof body.total_escrow_usd === "number" && body.total_escrow_usd <= 0)
-    ) {
-      return { service: "rentahuman", response: jsonResponse({ error: "RentAHuman bounty amount must be a positive number" }, 400) };
-    }
     const budgetCents = Math.max(
       0,
       explicitCents > 0
@@ -329,6 +320,16 @@ export async function handleRentAHumanRequest(
             ? Math.round(totalEscrowUsd * 100)
             : 5000,
     );
+    if (
+      (typeof payObj.amount === "number" && payObj.amount <= 0) ||
+      (typeof body.budgetCents === "number" && body.budgetCents <= 0) ||
+      (typeof body.budget_cents === "number" && body.budget_cents <= 0) ||
+      (typeof body.total_escrow_usd === "number" && body.total_escrow_usd <= 0) ||
+      budgetCents <= 0
+    ) {
+      return { service: "rentahuman", response: jsonResponse({ error: "RentAHuman bounty amount must be a positive number" }, 400) };
+    }
+    const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const record: RentAHumanBountyRecord = {
       bountyId,
       title: strField(body, "title", "Field Task"),
