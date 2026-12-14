@@ -77,7 +77,7 @@ function findRepoRoot(startDir = import.meta.dirname): string {
 
 function assertSafeGitArg(value: string, label: string): string {
   const trimmed = value.trim();
-  if (!trimmed || trimmed.startsWith("-") || /[\s\0-\x1f\x7f]/.test(trimmed)) {
+  if (!trimmed || trimmed.startsWith("-") || /[\s\0-\x1f\x7f\u0085\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\ufeff]/.test(trimmed)) {
     throw new Error(`Invalid ${label}: "${value}"`);
   }
   return trimmed;
