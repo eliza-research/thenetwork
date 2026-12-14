@@ -483,6 +483,13 @@ export function videoMeetingTransportFromEnv(
   };
 }
 
+const bareEmail = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const angled = /<([^<>\s]+@[^<>\s]+)>/.exec(value);
+  const email = (angled?.[1] ?? value).trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+$/.test(email) ? email : undefined;
+};
+
 export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEvent | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
   const obj = payload as Record<string, unknown>;
@@ -535,7 +542,7 @@ export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEv
     obj.email,
     obj.recipient,
     firstTo,
-  ].find((v): v is string => typeof v === "string" && v.includes("@"))?.trim().toLowerCase();
+  ].map(bareEmail).find((v): v is string => v !== undefined);
   const messageId = [
     data.email_id,
     data.messageId,
@@ -686,10 +693,7 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
   const emailCandidates = isDeliveryOrFeedbackEvent
     ? [data.email, data.recipient, obj.email, obj.recipient, firstTo]
     : [data.email, data.from, data.recipient, obj.email, obj.from, obj.recipient, firstTo];
-  const email = emailCandidates
-    .find((v): v is string => typeof v === "string" && v.includes("@"))
-    ?.trim()
-    .toLowerCase();
+  const email = emailCandidates.map(bareEmail).find((v): v is string => v !== undefined);
   const messageId = [
     data.email_id,
     data.messageId,
