@@ -449,6 +449,22 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       const raised = await call("POST", "/gigs", { id: gigId, ownerId: rowan, rateMinCents: 60000 });
       expect(raised).toMatchObject({ status: 200, body: { ok: true, gig: { rateMinCents: 60000, rateMaxCents: 75000 } } });
 
+      // An unknown city is refused, not silently dropped (which would save the
+      // gig under the default NYC market) or ignored on update.
+      const badCity = await call("POST", "/gigs", {
+        ownerId: rowan,
+        title: "Landing page audit",
+        category: "dev_design",
+        rateUnit: "fixed",
+        rateMinCents: 50000,
+        rateMaxCents: 75000,
+        mode: "remote",
+        city: "austin",
+      });
+      expect(badCity).toMatchObject({ status: 400, body: { ok: false, error: "invalid_city" } });
+      const badCityUpdate = await call("POST", "/gigs", { id: gigId, ownerId: rowan, city: "new_york" });
+      expect(badCityUpdate).toMatchObject({ status: 400, body: { ok: false, error: "invalid_city" } });
+
       let snap = await loadSnapshot(sql, clock.now(), { app: "peon", city: "nyc" });
       expect(snap.members.some(m => m.id === gigSeat)).toBe(true);
       expect(snap.facets.find(f => f.id === `${gigSeat}:openings`)?.tags).toEqual(["peon:openings:1"]);
