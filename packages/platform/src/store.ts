@@ -676,6 +676,10 @@ export class MemoryPeopleStore implements PeopleStore {
 
   private pendingKey(p: { phoneHash: string; kind: PendingKind; app: AppId }) { return `${p.phoneHash}|${p.kind}|${p.kind === "share" ? p.app : "*"}`; }
   async getPending(phoneHash: string, kind: PendingKind, app?: AppId) {
+    if (kind === "share" && !app) {
+      for (const p of this.pending.values()) if (p.phoneHash === phoneHash && p.kind === kind) return { ...p };
+      return undefined;
+    }
     const x = this.pending.get(this.pendingKey({ phoneHash, kind, app: app ?? "ntwrk" }));
     return x && (!app || x.app === app) ? { ...x } : undefined;
   }
