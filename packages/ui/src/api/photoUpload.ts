@@ -48,7 +48,7 @@ const consentOf = (value: unknown): PhotoConsentShown | undefined => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const { text, version } = value as Readonly<Record<string, unknown>>;
   if (typeof text !== "string" || typeof version !== "string") return undefined;
-  if (text.trim() === "" || text.length > 2000 || !/^[A-Za-z0-9._-]{1,64}$/.test(version)) return undefined;
+  if (text.trim() === "" || text.length > 2000 || /[\u202a-\u202e\u2066-\u2069\ufeff]/.test(text) || !/^[A-Za-z0-9._-]{1,64}$/.test(version)) return undefined;
   return { text, version };
 };
 
