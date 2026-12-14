@@ -48,7 +48,8 @@ export function parseLabel(o: unknown): LabelledPair | PhotoFlag | null {
   const a = r.a, b = r.b;
   if (typeof a !== "string" || typeof b !== "string" || !a || !b || a === b || r.skip) return null;
   const w = r.winner ?? r.choice;
-  const winner = w === "a" || w === a ? "a" : w === "b" || w === b ? "b" : null;
+  const folded = typeof w === "string" ? w.trim().toLowerCase() : w;
+  const winner = w === a ? "a" : w === b ? "b" : folded === "a" ? "a" : folded === "b" ? "b" : null;
   if (!winner) return null;
   const dim = r.dim === undefined || r.dim === null || r.dim === "" ? undefined : r.dim;
   if (dim !== undefined && !isDim(dim)) return null;
