@@ -180,7 +180,7 @@ export function validateBackendOrigin(raw: string): string {
 }
 
 export function resolveCommitSha(): string {
-  const raw = (process.env.BUILD_ID ?? process.env.GITHUB_SHA ?? "").trim();
+  const raw = (process.env.BUILD_ID ?? process.env.GITHUB_SHA ?? "").trim().toLowerCase();
   return /^[a-f0-9]{40}$/.test(raw) ? raw : "0".repeat(40);
 }
 
