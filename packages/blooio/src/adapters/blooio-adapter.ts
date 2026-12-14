@@ -117,7 +117,7 @@ export class BlooioAdapter implements ChannelAdapter {
       );
     }
     const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-    const data = (obj.data && typeof obj.data === "object" ? obj.data : obj) as Record<string, unknown>;
+    const data = (obj.data && typeof obj.data === "object" && !Array.isArray(obj.data) ? obj.data : obj) as Record<string, unknown>;
     const providerMessageId =
       typeof data.id === "string" && data.id
         ? data.id
