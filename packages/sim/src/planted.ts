@@ -726,11 +726,13 @@ export function pairRecall(groups: Groups, labels: Labels): number {
 export function pearson(xs: readonly number[], ys: readonly number[]): number {
   const n = Math.min(xs.length, ys.length);
   if (n < 2) return NaN;
+  const scale = Math.max(...xs.slice(0, n).map(Math.abs), ...ys.slice(0, n).map(Math.abs)) || 1;
+  const sx = xs.map(x => x / scale), sy = ys.map(y => y / scale);
   let mx = 0, my = 0;
-  for (let i = 0; i < n; i++) { mx += xs[i]!; my += ys[i]!; }
+  for (let i = 0; i < n; i++) { mx += sx[i]!; my += sy[i]!; }
   mx /= n; my /= n;
   let sxy = 0, sxx = 0, syy = 0;
-  for (let i = 0; i < n; i++) { const dx = xs[i]! - mx, dy = ys[i]! - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+  for (let i = 0; i < n; i++) { const dx = sx[i]! - mx, dy = sy[i]! - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
   return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : NaN;
 }
 
