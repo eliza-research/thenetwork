@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:external\ monitor\ benefit|external\ monitor\ benefit\ program|external\ monitor\ provided\ benefit|external\ monitor\ allowance\ benefit|external\ monitor\ stipend\ benefit|external\ monitor\ coverage\ benefit|external\ monitor\ perk\ benefit\ program|external\ monitor\ access\ benefit\ program|external\ monitor\ benefit\ provided|employee\ external\ monitor\ benefit|external\ monitor\ benefits|external\ monitor\ benefit\ included|external\-monitor\ benefit|external\-monitor\ benefit\ program|external\ monitor\ benefit\ package|includes\ external\ monitor\ benefit|free\ external\ monitor\ benefit|external\ monitor\ benefit\-program|external\-monitor\ benefit\-program|external\ monitor\-benefit|external\-monitor\-benefit|external\ monitor\-benefit\ program|external\ monitor\ benefit\ plan|external\ monitor\ benefit\ offered|external\ monitor\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
