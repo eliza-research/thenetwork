@@ -58,12 +58,34 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   return last ? `${shown} ${last[0]!.toUpperCase()}.` : shown;
 }
 
+/**
+ * Fullwidth ASCII ("ｍａｙａ＠example.com", "ｉｎｓｔａ： ｍａｙａ．ｒｏｓｅ") folded to ASCII,
+ * one char in, one char out. The leak guard reads it through NFKC (core guard.ts
+ * plain()), so the masks must match on the folded copy; spans then apply to the
+ * original text, which keeps ordinary fullwidth prose as written.
+ */
+const foldFullwidth = (s: string) =>
+  s.replace(/[！-～　]/g, c => (c === "　" ? " " : String.fromCharCode(c.charCodeAt(0) - 0xfee0)));
+
 export function scrubText(text: string, reveal: boolean): string {
   if (reveal) return text;
   // Canary refs first: their ids can look like handles or phone numbers.
   let t = (text ?? "").replace(CANARY_REF, "(ref [private])");
-  for (const m of EXTRA) t = t.replace(m.re, (x: string, keep?: unknown) => (m.when && !m.when(x) ? x : m.keep && typeof keep === "string" ? keep + m.label : m.label));
-  const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(t.matchAll(re), match => ({
+  const folded = foldFullwidth(t);
+  const extraSpans = EXTRA.flatMap(m => Array.from(folded.matchAll(m.re), match => {
+    if (m.when && !m.when(match[0])) return null;
+    const keep = m.keep && typeof match[1] === "string" ? match[1].length : 0;
+    return { start: match.index + keep, end: match.index + match[0].length, label: m.label };
+  }).filter((s): s is { start: number; end: number; label: string } => s !== null));
+  extraSpans.sort((a, b) => a.start - b.start);
+  let masked = "";
+  let maskedEnd = 0;
+  for (const span of extraSpans) {
+    if (span.start >= maskedEnd) masked += t.slice(maskedEnd, span.start) + span.label;
+    maskedEnd = Math.max(maskedEnd, span.end);
+  }
+  t = masked + t.slice(maskedEnd);
+  const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(foldFullwidth(t).matchAll(re), match => ({
     start: match.index + (/^[\s(]/.test(match[0]) ? 1 : 0),
     end: match.index + match[0].length,
     label,
