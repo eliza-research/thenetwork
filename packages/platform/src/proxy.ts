@@ -57,12 +57,14 @@ export async function signProxyHeaders(
   secret: string,
   f: Omit<ProxyFacts, "ts"> & ({ ts: number; clock?: never } | { ts?: undefined; clock: { now(): number } }),
 ): Promise<Record<string, string>> {
+  const rawTs = f.ts !== undefined ? f.ts : Math.floor(f.clock.now() / 1000);
+  if (!Number.isFinite(rawTs)) throw new Error("proxy signature needs a finite timestamp");
   const facts: ProxyFacts = {
     method: f.method,
     path: f.path,
     host: f.host,
     ip: f.ip,
-    ts: f.ts !== undefined ? f.ts : Math.floor(f.clock.now() / 1000),
+    ts: Math.floor(rawTs),
   };
   return {
     [PROXY_HEADERS.ip]: facts.ip,
