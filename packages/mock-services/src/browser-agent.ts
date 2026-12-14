@@ -293,18 +293,22 @@ const SCAM_PATTERNS: ReadonlyArray<{ readonly id: string; readonly re: RegExp }>
   { id: "external_paid_promo", re: /\b(?:bit\.ly\/vip-paid|telegram\s+@\w+.*exclusive\s+content)\b/i },
 ];
 
+const stripFormatChars = (text: string): string => text.replace(/\p{Cf}/gu, "");
+
 export function detectPromptInjection(text: string): string[] {
   const hits: string[] = [];
+  const plain = stripFormatChars(text);
   for (const p of PROMPT_INJECTION_PATTERNS) {
-    if (p.re.test(text)) hits.push(p.id);
+    if (p.re.test(plain)) hits.push(p.id);
   }
   return hits;
 }
 
 export function detectScamSignals(text: string): string[] {
   const hits: string[] = [];
+  const plain = stripFormatChars(text);
   for (const p of SCAM_PATTERNS) {
-    if (p.re.test(text)) hits.push(p.id);
+    if (p.re.test(plain)) hits.push(p.id);
   }
   return hits;
 }
