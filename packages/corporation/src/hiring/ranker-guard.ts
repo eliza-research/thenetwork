@@ -122,7 +122,9 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
     return found;
   }
   const found: string[] = [];
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+  for (const ownKey of Reflect.ownKeys(value as Record<string, unknown>)) {
+    const k = String(ownKey);
+    const v = (value as Record<string | symbol, unknown>)[ownKey];
     const path = prefix ? `${prefix}.${k}` : k;
     if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(k.toLowerCase().replace(/[_-]/g, ""))) {
       found.push(path);
