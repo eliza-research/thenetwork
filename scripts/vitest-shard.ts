@@ -44,20 +44,23 @@ export function fileWeight(rel: string, sizeBytes = 0): number {
   if (/\.qa\.test\.tsx?$/.test(normalized)) return 25;
   if (/\.pg\.test\.tsx?$/.test(normalized)) return 18;
   if (/\.integration\.test\.tsx?$/.test(normalized)) return 12;
-  return Math.max(1, Math.min(10, Math.ceil(sizeBytes / 6000)));
+  const size = Number.isFinite(sizeBytes) && sizeBytes > 0 ? sizeBytes : 0;
+  return Math.max(1, Math.min(10, Math.ceil(size / 6000)));
 }
 
 export function assignShards(entries: readonly { file: string; weight: number }[], total: number): string[][] {
   if (!Number.isInteger(total) || total < 1) throw new Error(`Invalid shard count: ${total}`);
   const buckets: { load: number; files: string[] }[] = Array.from({ length: total }, () => ({ load: 0, files: [] }));
-  const sorted = [...entries].sort((a, b) => b.weight - a.weight || a.file.localeCompare(b.file));
+  const weightOf = (entry: { file: string; weight: number }) =>
+    Number.isFinite(entry.weight) && entry.weight > 0 ? entry.weight : 1;
+  const sorted = [...entries].sort((a, b) => weightOf(b) - weightOf(a) || a.file.localeCompare(b.file));
   for (const entry of sorted) {
     let best = 0;
     for (let i = 1; i < buckets.length; i++) {
       if (buckets[i]!.load < buckets[best]!.load) best = i;
     }
     buckets[best]!.files.push(entry.file);
-    buckets[best]!.load += entry.weight;
+    buckets[best]!.load += weightOf(entry);
   }
   return buckets.map((b) => b.files.sort());
 }
