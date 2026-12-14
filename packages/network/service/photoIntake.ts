@@ -12,6 +12,7 @@ import { isAllowedMediaUrl } from "../../blooio/src/blooio/webhook.ts";
 export const PHOTO_APP: AppId = "slop";
 export const PHOTO_MAX_PER_MESSAGE = photoMaxPerMessage;
 export const LIVE_MEMBERSHIP_STATES: readonly MembershipState[] = ["active", "paused", "onboarding"];
+Object.freeze(LIVE_MEMBERSHIP_STATES);
 
 export const PHOTO_TEXT = {
   ask: `Before I keep any photos: ${PHOTO_CONSENT.text} Reply YES PHOTOS to agree and I will text you a private link to add them. Reply NO PHOTOS and I keep none.`,
@@ -26,6 +27,7 @@ export const PHOTO_TEXT = {
   deleted: (n: number) => (n === 1 ? "I deleted your photo and the private rating made from it." : `I deleted your ${n} photos and the private rating made from them.`),
   noneToDelete: "You have no photos with me.",
 } as const;
+Object.freeze(PHOTO_TEXT);
 
 function photoBatchOf(ref: string): string {
   return createHash("sha256").update(`photo-batch:${ref}`).digest("hex").slice(0, 32);
