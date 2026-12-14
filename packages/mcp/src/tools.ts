@@ -797,10 +797,11 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   }
   if (a.app === undefined) return name === "start_signup" ? { ok: false, message: "Say which app: " + enumIds.join(", ") + "." } : { ok: true };
   if (typeof a.app !== "string") return { ok: false, message: "app must be a string." };
+  const appArg = a.app.trim().toLowerCase();
   if (name === "check_status" || name === "read_profile") {
-    if (a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only. To check another app, connect that app's own endpoint.` };
-  } else if (!enumIds.includes(a.app)) return { ok: false, message: NOT_AVAILABLE };
-  return { ok: true, app: a.app };
+    if (appArg !== host.id) return { ok: false, message: `This connection covers ${host.name} only. To check another app, connect that app's own endpoint.` };
+  } else if (!enumIds.includes(appArg)) return { ok: false, message: NOT_AVAILABLE };
+  return { ok: true, app: appArg };
 }
 
 const publicSignupUrl = (a: McpApp) => publicSignupUsesBrowser(a.id) ? `${a.links.join}?via=agent` : `${a.links.site}/SKILL.md`;
