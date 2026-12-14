@@ -172,7 +172,13 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "NODE_OPTIONS" ||
+      key === "LD_PRELOAD" ||
+      key === "DYLD_INSERT_LIBRARIES" ||
+      key === "DYLD_LIBRARY_PATH" ||
+      key === "NPM_TOKEN" ||
+      key === "NODE_AUTH_TOKEN"
     ) {
       continue;
     }
