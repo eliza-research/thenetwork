@@ -128,6 +128,7 @@ export function signAgeAssuranceToken(
   unsigned: Omit<SignedAgeAssuranceToken, "signature">,
   secret: string,
 ): SignedAgeAssuranceToken {
+  if (!secret.trim()) throw new Error("age assurance tokens need a real signing secret");
   const signature = createHmac("sha256", secret)
     .update(
       JSON.stringify([
@@ -152,6 +153,7 @@ export function verifyAgeAssuranceSignature(
   token: SignedAgeAssuranceToken,
   secret: string,
 ): boolean {
+  if (!secret.trim()) return false;
   const { signature, ...unsigned } = token;
   if (!/^[a-f0-9]{64}$/i.test(signature)) return false;
   const expected = signAgeAssuranceToken(unsigned, secret).signature;
