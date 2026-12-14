@@ -223,7 +223,7 @@ export function spelledPhone(text: string): boolean {
   const toks = text.toLowerCase().replace(/\b\d{1,2}:\d{2}\b/g, " time ").split(/[^a-z0-9]+/).filter(Boolean);
   let run = 0;
   for (const t of toks) {
-    const d = /^\d+$/.test(t) ? t : DIGIT_WORDS[t] !== undefined && t !== "o" && t !== "oh" ? DIGIT_WORDS[t]! : (t === "o" || t === "oh") && run > 0 ? "0" : null;
+    const d = /^\d+$/.test(t) ? t : Object.hasOwn(DIGIT_WORDS, t) && t !== "o" && t !== "oh" ? DIGIT_WORDS[t]! : (t === "o" || t === "oh") && run > 0 ? "0" : null;
     if (d === null) { if (run >= 7) return true; run = 0; continue; }
     run += d.length;
   }
