@@ -115,6 +115,10 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "cross-origin-resource-policy": "same-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
 };
+for (const value of Object.values(SECURITY_HEADERS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(SECURITY_HEADERS);
 export const WS_EXPIRED = 4401, WS_FORBIDDEN = 4403;
 /** Transport-level cap for all Observatory HTTP bodies (256 KiB) and per-route JSON cap (64 KiB). */
 export const MAX_API_BODY_BYTES = 256 * 1024;
@@ -280,6 +284,10 @@ export const CONTROL_ROLES: Readonly<Record<ControlCommand["type"], readonly Sta
   review: ["reviewer"], matching: [], reset: [],
   refresh: ["reviewer", "safety", "analyst"], shadow_run: ["analyst"],
 };
+for (const value of Object.values(CONTROL_ROLES)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(CONTROL_ROLES);
 const LAB_ROLES: readonly StaffRole[] = ["analyst", "engineer"];
 const ANALYTICS_ROLES: readonly StaffRole[] = ["analyst", "safety", "reviewer", "engineer"];
 const TRAJECTORY_ROLES: readonly StaffRole[] = ["analyst", "safety", "engineer"];
