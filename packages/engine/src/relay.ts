@@ -1325,5 +1325,5 @@ export interface RelayThreadMessage {
 }
 export function threadMessage(res: RelayResult): RelayThreadMessage {
   const r = res.record;
-  return { opportunityId: r.opportunityId, itemId: r.itemId, from: r.from, to: r.to, at: r.at, kind: r.kind, decision: r.decision, rendered: res.decision === "pass" ? res.rendered : null, photoIds: res.photos, reasons: r.reasons };
+  return { opportunityId: r.opportunityId, itemId: r.itemId, from: r.from, to: r.to, at: r.at, kind: r.kind, decision: r.decision, rendered: res.decision === "pass" ? res.rendered : null, photoIds: [...res.photos], reasons: [...r.reasons] };
 }
