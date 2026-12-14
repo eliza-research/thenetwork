@@ -514,6 +514,7 @@ export class MemoryPeopleStore implements PeopleStore {
   }
 
   async setWorkModes(input: SetWorkModesInput): Promise<MemberWorkModesRecord> {
+    if (!Number.isFinite(input.at) || Object.values(input.modes).some(v => v !== undefined && typeof v !== "boolean")) throw new Error("work modes must be booleans");
     const prev = this.memberWorkModes.get(input.personId) ?? DEFAULT_MEMBER_WORK_MODES;
     const record: MemberWorkModesRecord = {
       jobsSeeking: input.modes.jobsSeeking ?? prev.jobsSeeking,
