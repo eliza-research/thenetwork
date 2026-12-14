@@ -4,6 +4,7 @@ import { teenFriendCategory, teenFriendLane, teenGenerator, type MatchLane } fro
 import { teenMeetingAllowed } from "../../core/src/generated/teenIntroSwitch.ts";
 
 export const UNKNOWN_AGE_SIDE: AgeSide = { adult: false, ready: false, birthKey: 0 };
+Object.freeze(UNKNOWN_AGE_SIDE);
 
 export const ageSideOrUnknown = (m: Member | undefined): AgeSide => (m ? ageSideOf(m) : UNKNOWN_AGE_SIDE);
 
