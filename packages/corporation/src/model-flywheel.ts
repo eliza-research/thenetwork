@@ -81,10 +81,10 @@ const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 
 export function classifyBaseModelLicense(rawLicense: string): BaseModelLicense {
   const norm = rawLicense.trim().toLowerCase();
-  if (norm === "apache-2.0" || norm === "apache 2.0" || norm === "apache2" || norm === "licenseapache2") {
+  if (norm === "apache-2.0" || norm === "apache 2.0" || norm === "apache2" || norm === "licenseapache2" || norm === "apache license, version 2.0" || norm === "apache license version 2.0") {
     return "LicenseApache2";
   }
-  if (norm === "mit" || norm === "mit license" || norm === "licensemit") {
+  if (norm === "mit" || norm === "mit license" || norm === "licensemit" || norm === "mit license (mit)" || norm === "the mit license") {
     return "LicenseMit";
   }
   return "LicenseRestricted";
