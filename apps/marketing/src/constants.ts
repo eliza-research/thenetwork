@@ -939,7 +939,7 @@ const OBJECTION_SPAM_RE = /\b(spam|scam|mlm|pyramid|phishing|legit|fake|sketchy|
 const OBJECTION_PRIVACY_RE =
   /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private|how\s+did\s+you\s+(?:find|get)\s+(?:me|my)|where\s+did\s+you\s+(?:find|get)\s+(?:me|my)|who\s+gave\s+you\s+my)\b/i;
 const OBJECTION_FREE_RE =
-  /\b(how\s+much|cost|price|pricing|pay|subscription|fee|is\s+(?:it|this|that)\s+free|for\s+free|free\s+to\s+join)\b/i;
+  /\b(how\s+much|cost|price|pricing|pay|subscription|fee|is\s+(?:it|this|that)\s+free|for\s+free|free\s+to\s+join|any\s+hidden\s+charges)\b/i;
 const OBJECTION_READY_RE =
   /\b(send\s+(?:me\s+)?(?:the\s+)?link|link\??|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+in|i(?:'m|\s+am)\s+down|interested|count\s+me\s+in|comment(?:ing|ed)?\s+(?:SLOP|PEON|FRIENDS|NTWRK))\b/i;
 const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
