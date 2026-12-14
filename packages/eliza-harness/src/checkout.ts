@@ -213,11 +213,13 @@ function artifactsPresent(root: string): boolean {
 }
 
 export function ready(at: ElizaCheckout): boolean {
-  const stamp = readStamp(at.root);
-  if (!stamp || stamp.commit !== at.commit) return false;
+  const root = at.root.trim();
+  const commit = at.commit.trim().toLowerCase();
+  const stamp = readStamp(root);
+  if (!stamp || stamp.commit !== commit) return false;
   if (!PREPARED_PACKAGES.every((pkg) => stamp.packages.includes(pkg))) return false;
-  if (gitHead(at.root) !== at.commit) return false;
-  return artifactsPresent(at.root);
+  if (gitHead(root) !== commit) return false;
+  return artifactsPresent(root);
 }
 
 function readDependencies(pkgJsonPath: string): Record<string, string> {
