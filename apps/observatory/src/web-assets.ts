@@ -47,13 +47,6 @@ export async function buildWebRoutes(development: boolean): Promise<Record<strin
       .process(source, { from: stylesheet })),
   ]);
 
-  const page = (body: string | Uint8Array<ArrayBuffer>, contentType: string) => () => new Response(body, {
-    headers: {
-      "content-type": `${contentType}; charset=utf-8`,
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-    },
-  });
   const routes: Record<string, () => Response> = {
     "/": page(html, "text/html"),
     "/assets/styles.css": page(css, "text/css"),
@@ -61,9 +54,33 @@ export async function buildWebRoutes(development: boolean): Promise<Record<strin
       headers: { "content-type": "font/woff2", "cache-control": "no-store", "x-content-type-options": "nosniff" },
     }),
   };
+  // A bundled output named like a fixed route (styles.css) or another
+  // output must fail the build, not silently replace what the page loads.
+  for (const [route, handler] of Object.entries(assetRoutes(outputFiles))) {
+    if (route in routes) throw new Error(`duplicate web asset route ${route}`);
+    routes[route] = handler;
+  }
+  return routes;
+}
+
+const page = (body: string | Uint8Array<ArrayBuffer>, contentType: string) => () => new Response(body, {
+  headers: {
+    "content-type": `${contentType}; charset=utf-8`,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  },
+});
+
+/** Routes for the bundled outputs, keyed by basename under /assets. */
+export function assetRoutes(
+  outputFiles: readonly { path: string; contents: Uint8Array }[],
+): Record<string, () => Response> {
+  const routes: Record<string, () => Response> = {};
   for (const file of outputFiles) {
     const name = basename(file.path);
-    routes[`/assets/${name}`] = page(new Uint8Array(file.contents), name.endsWith(".css") ? "text/css" : "text/javascript");
+    const route = `/assets/${name}`;
+    if (route in routes) throw new Error(`duplicate web asset route ${route}`);
+    routes[route] = page(new Uint8Array(file.contents), name.endsWith(".css") ? "text/css" : "text/javascript");
   }
   return routes;
 }
