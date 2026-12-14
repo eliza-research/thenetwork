@@ -116,7 +116,7 @@ export async function authenticateStaff(req: Request, o: StaffAuthOptions): Prom
 
 export function authenticate(req: Request, o: Pick<StaffAuthOptions, "tokens"> & Partial<StaffAuthOptions>): AuthResult {
   const auth = req.headers.get("authorization");
-  const given = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  const given = auth && /^Bearer[ \t]+/i.test(auth) ? auth.replace(/^Bearer[ \t]+/i, "").trim() : "";
   if (given) for (const [tok, held] of o.tokens) {
     if (!sameToken(given, tok)) continue;
     const grants = held instanceof Set ? [...held].map(role => ({ role, app: "*" })) : held;
