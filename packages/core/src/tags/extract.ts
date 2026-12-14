@@ -104,7 +104,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
   if (!trimmed) return { tags: [], rejectedProtected: [], rejectedMinor: [] };
 
   const culturalOptIn = ctx.culturalOptIn ?? ALLOW_USER_STATED_CULTURAL_PREF;
-  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, ctx.maxTags ?? maxActiveTagsPerMember));
+  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, Number.isFinite(ctx.maxTags) ? ctx.maxTags! : maxActiveTagsPerMember));
   const quoteOpen = quoteOpenByLength(trimmed);
 
   const tags: StructuredTagRecord[] = [];

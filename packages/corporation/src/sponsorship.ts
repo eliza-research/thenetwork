@@ -740,7 +740,8 @@ export class SponsorshipEngine {
   recordAttendeeLeadShare(
     input: AttendeeRsvpLeadShareInput,
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal; optedIn: boolean }> {
-    const deal = this.deals.get(input.dealId);
+    const dealId = input.dealId.trim();
+    const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${input.dealId}'.` };
     }
@@ -787,10 +788,10 @@ export class SponsorshipEngine {
       };
     }
 
-    let dealMap = this.attendeeLeadShares.get(input.dealId);
+    let dealMap = this.attendeeLeadShares.get(dealId);
     if (!dealMap) {
       dealMap = new Map<string, StoredAttendeeLeadShare>();
-      this.attendeeLeadShares.set(input.dealId, dealMap);
+      this.attendeeLeadShares.set(dealId, dealMap);
     }
 
     const existing = dealMap.get(attendeeId);
@@ -843,14 +844,15 @@ export class SponsorshipEngine {
     }
     deal.leadShareOptInCount = activeOptInCount;
     deal.updatedAtMs = nowMs;
-    return { ok: true, deal: this.getDeal(input.dealId)!, optedIn };
+    return { ok: true, deal: this.getDeal(dealId)!, optedIn };
   }
 
   /**
    * Export sponsor recap containing ONLY verified adult attendees who explicitly toggled
    * attendeeLeadShareOptIn === true. Attendees left default-off are never included.
    */
-  exportOptInLeadShareRecap(dealId: string): SponsorshipResult<{ recap: SponsorLeadShareRecap }> {
+  exportOptInLeadShareRecap(rawDealId: string): SponsorshipResult<{ recap: SponsorLeadShareRecap }> {
+    const dealId = rawDealId.trim();
     const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };

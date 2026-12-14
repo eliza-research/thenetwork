@@ -26,12 +26,14 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   const needs = kept.filter(e => e.category === "needs_answered").length;
   if (needs) parts.push(`you answered ${n(needs, "one of the Network's asks", "of the Network's asks")}`);
 
-  const byLabel = new Map<string, number>();
+  const byLabel = new Map<string, { label: string; k: number }>();
   for (const e of kept.filter(e => e.category === "organizing")) {
     const l = e.provenance.label?.trim() || "plan";
-    byLabel.set(l, (byLabel.get(l) ?? 0) + 1);
+    const key = l.toLowerCase();
+    const cur = byLabel.get(key);
+    if (cur) cur.k += 1; else byLabel.set(key, { label: l, k: 1 });
   }
-  const organized = [...byLabel].map(([l, k]) => plural(l, k));
+  const organized = [...byLabel.values()].map(({ label, k }) => plural(label, k));
   if (organized.length) parts.push(`you organized ${joinList(organized)}`);
 
   const attended = new Set(kept.filter(e => e.category === "attendance" && e.provenance.eventType === "plan_attended").map(e => e.provenance.planId)).size;
