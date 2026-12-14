@@ -100,6 +100,7 @@ export function venueAnswerOf(action: VenueAction, answer: StepAnswer): VenueRes
     case 409:
       return { answer: "VenueClosed" };
     case 502:
+    case 504:
       return { answer: "VenueUnreachable" };
     case 503:
       return { answer: answer.code === "proxy_not_configured" ? "VenueUnreachable" : "VenueServerError" };
