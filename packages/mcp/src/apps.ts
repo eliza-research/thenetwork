@@ -84,9 +84,10 @@ export const domainsOn = (surface: Surface, host: McpAppId): DomainId[] =>
 export function defaultHostMap(apps: Record<McpAppId, McpApp>): Record<string, McpAppId> {
   const out: Record<string, McpAppId> = {};
   for (const a of Object.values(apps)) {
-    out[a.domain] = a.id; out[`www.${a.domain}`] = a.id;
+    const domain = a.domain.trim().toLowerCase().replace(/\.+$/, "");
+    out[domain] = a.id; out[`www.${domain}`] = a.id;
     // The site's Cloudflare Pages production name (founder decision 8) serves the same app.
-    const project = (PAGES_PROJECT as Record<string, string | undefined>)[a.id];
+    const project = (PAGES_PROJECT as Record<string, string | undefined>)[a.id]?.trim().toLowerCase().replace(/\.+$/, "");
     if (project) out[`${project}.pages.dev`] = a.id;
   }
   return out;
