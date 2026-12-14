@@ -13,12 +13,12 @@
 // within 60 s; otherwise it uses the socket address and its own Host map. Pure functions on Web
 // Crypto, so the site routers (Workers) can copy or import this file as it is.
 
-export const PROXY_HEADERS = {
+export const PROXY_HEADERS = Object.freeze({
   ip: "x-network-proxy-ip",
   host: "x-network-proxy-host",
   ts: "x-network-proxy-ts",
   sig: "x-network-proxy-sig",
-} as const;
+} as const);
 /** A signature older (or newer) than this is refused. */
 export const PROXY_MAX_SKEW_S = 60;
 
