@@ -60,11 +60,12 @@ export function classifyReviewHoldCategory(
   verdict: JudgeVerdictName | null | undefined,
   reason: string | null | undefined,
 ): HoldCategory {
+  const capacity = reason ? CAPACITY_HOLD_REASONS.has(reason.trim().toLowerCase().replace(/[\s-]+/g, "_")) : false;
   if (!verdict) {
     if (!reason) return "NoHold";
-    return CAPACITY_HOLD_REASONS.has(reason) ? "CapacityHold" : "SafetyHold";
+    return capacity ? "CapacityHold" : "SafetyHold";
   }
-  return holdCategoryForVerdict(toSpecVerdict(verdict), Boolean(reason && CAPACITY_HOLD_REASONS.has(reason)));
+  return holdCategoryForVerdict(toSpecVerdict(verdict), capacity);
 }
 
 export function cityIdFromNetworkId(networkId: string): string {
