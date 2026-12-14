@@ -12,4 +12,14 @@ describe("exportAnalyticsPayload JSON masking", () => {
     expect(body).not.toContain("maya@example.com");
     expect(body).toContain("nyc");
   });
+  test("a numeric contact cell is masked in JSON like in CSV, ordinary numbers keep their type", () => {
+    const data = {
+      columns: ["phone", "count"],
+      rows: [{ phone: 4155551234, count: 42 }],
+      truncated: false,
+    };
+    const { body } = exportAnalyticsPayload(data, "json");
+    expect(body).not.toContain("4155551234");
+    expect(JSON.parse(body).rows[0].count).toBe(42);
+  });
 });
