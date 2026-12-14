@@ -25,6 +25,7 @@ export const TRANSPORT_CHANNELS: readonly TransportChannelId[] = [
   "mcp",
   "web_email",
 ];
+Object.freeze(TRANSPORT_CHANNELS);
 
 export const DEFAULT_FAILOVER_ORDER: readonly TransportChannelId[] = [
   "blooio",
@@ -35,6 +36,7 @@ export const DEFAULT_FAILOVER_ORDER: readonly TransportChannelId[] = [
   "mcp",
   "web_email",
 ];
+Object.freeze(DEFAULT_FAILOVER_ORDER);
 
 export function toSpecBrandFamily(brand: BrandAppId): BrandFamily {
   switch (brand) {
