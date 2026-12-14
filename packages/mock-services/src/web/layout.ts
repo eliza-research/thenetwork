@@ -110,7 +110,10 @@ export function readCookie(req: Request, name: string): string | null {
     const idx = part.indexOf("=");
     if (idx < 0) continue;
     const k = part.slice(0, idx).trim();
-    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (k === name) {
+      const raw = part.slice(idx + 1).trim();
+      return decodeURIComponent(raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw);
+    }
   }
   return null;
 }
