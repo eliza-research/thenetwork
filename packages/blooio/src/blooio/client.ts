@@ -113,10 +113,10 @@ async function readErrorBody(res: Response): Promise<{ code?: string; message?: 
     // v4: { error: { code, message } }   v2: { error: "code", message, code? }
     if (body.error && typeof body.error === "object") {
       const e = body.error as Record<string, unknown>;
-      return { code: typeof e.code === "string" ? e.code : undefined, message: typeof e.message === "string" ? e.message : undefined };
+      return { code: typeof e.code === "string" ? e.code : typeof e.code === "number" && Number.isFinite(e.code) ? String(e.code) : undefined, message: typeof e.message === "string" ? e.message : undefined };
     }
     return {
-      code: typeof body.code === "string" ? body.code : typeof body.error === "string" ? body.error : undefined,
+      code: typeof body.code === "string" ? body.code : typeof body.code === "number" && Number.isFinite(body.code) ? String(body.code) : typeof body.error === "string" ? body.error : undefined,
       message: typeof body.message === "string" ? body.message : undefined,
     };
   } catch {
