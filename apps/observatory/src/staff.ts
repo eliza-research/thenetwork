@@ -60,8 +60,8 @@ export function parseRoles(spec: string | undefined): Map<string, RoleGrant[]> {
   const out = new Map<string, RoleGrant[]>();
   for (const part of (spec ?? "").split(",").map(x => x.trim()).filter(Boolean)) {
     const i = part.lastIndexOf(":");
-    const email = part.slice(0, i).trim().toLowerCase();
-    if (i < 1 || !email.includes("@")) throw new Error(`OBSERVATORY_ROLES: bad entry "${part}" (use email:role@app)`);
+    const email = part.slice(0, i).trim().toLowerCase().replace(/\.+$/, "");
+    if (i < 1 || !/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error(`OBSERVATORY_ROLES: bad entry "${part}" (use email:role@app)`);
     addGrant(out, email, parseGrant(part.slice(i + 1), "OBSERVATORY_ROLES"));
   }
   return out;
