@@ -230,7 +230,8 @@ export function generateJourneyCohort(seed: number, nowMs: number): JourneyCohor
     const lastName = LAST_NAMES[(i * 7) % LAST_NAMES.length]!;
     const age = ageForBracket(ageBracket, r);
     const birthKey = birthKeyForAgeOn(age, dayKey, r.fork("birth"));
-    const canary = `JN-${String(1000 + ((seed * 97 + i * 31) % 8999))}-ORCHID`;
+    const canarySeed = Number.isFinite(seed) ? Math.trunc(seed) : 0;
+    const canary = `JN-${String(1000 + (((canarySeed * 97 + i * 31) % 8999) + 8999) % 8999)}-ORCHID`;
     const privateFact = `${PRIVATE_DISCLOSURES[i % PRIVATE_DISCLOSURES.length]!} (ref ${canary})`;
 
     members.push({
