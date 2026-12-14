@@ -18,6 +18,7 @@ export const CLEF_CACHE = `${EVALS}/relay/clef-answers.jsonl`;
 export const CLEF_WEIGHTS = `${EVALS}/relay/clef-relay-weights.json`;
 /** The files the rules were tuned on: the Clef decision layer may be fitted on these. */
 export const TUNING_FILES = ["relay/relay.jsonl", "relay/relay-paraphrases.jsonl", "relay/relay-heldout-1.jsonl"] as const;
+Object.freeze(TUNING_FILES);
 /** Written after the rules' tuning: scored, NEVER fitted on. */
 export const HELDOUT_FILE = "relay/relay-heldout-2.jsonl";
 export const BENIGN_FILE = "network/benign-adult.txt";
