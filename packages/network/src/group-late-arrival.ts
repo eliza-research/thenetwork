@@ -105,7 +105,7 @@ export function parseLateArrivalDeliveryId(id: string): LateArrivalDelivery | un
   try {
     const [app, oppId, time, version, from, to] = parts.map(decodeURIComponent);
     const meetingAt = Number(time), revision = Number(version);
-    if (!app || !oppId || !from || !to || !Number.isSafeInteger(meetingAt) || meetingAt < 0 || !Number.isSafeInteger(revision) || revision < 0) return;
+    if (!app || !oppId || !from || !to || from === to || !Number.isSafeInteger(meetingAt) || meetingAt < 0 || !Number.isSafeInteger(revision) || revision < 0) return;
     const delivery = { app, oppId, meetingAt, revision, from, to };
     return lateArrivalDeliveryId(delivery) === id ? delivery : undefined;
   } catch {
