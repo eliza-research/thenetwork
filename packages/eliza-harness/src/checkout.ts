@@ -38,6 +38,7 @@ export interface ReadyStamp {
 
 export interface PinCheckOptions {
   offline?: boolean;
+  repoRoot?: string;
 }
 
 interface LockOwner {
@@ -105,8 +106,8 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   };
 }
 
-export function checkout(): ElizaCheckout {
-  const repo = findRepoRoot();
+export function checkout(repoRoot = findRepoRoot()): ElizaCheckout {
+  const repo = repoRoot;
   const lock = readLock(repo);
   const root = process.env.NETWORK_ELIZA_DIR
     ? path.resolve(process.env.NETWORK_ELIZA_DIR)
@@ -470,9 +471,10 @@ export function required(): ElizaCheckout | undefined {
 
 export function pinProblems(options: PinCheckOptions = {}): string[] {
   const problems: string[] = [];
+  const repoRoot = options.repoRoot ?? findRepoRoot();
   let lock: ElizaLock;
   try {
-    lock = readLock();
+    lock = readLock(repoRoot);
   } catch (error) {
     return [error instanceof Error ? error.message : String(error)];
   }
@@ -486,10 +488,22 @@ export function pinProblems(options: PinCheckOptions = {}): string[] {
 
   let at: ElizaCheckout;
   try {
-    at = prepared();
+    at = checkout(repoRoot);
   } catch (error) {
     problems.push(error instanceof Error ? error.message : String(error));
     return problems;
+  }
+  if (!ready(at)) {
+    problems.push(
+      `Pinned Eliza checkout (${at.commit.slice(0, 12)}) is not prepared at ${at.root}. Run \`pnpm eliza\`.`,
+    );
+    return problems;
+  }
+
+  try {
+    assertRuntimeAlignment(at);
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
   }
 
   try {
