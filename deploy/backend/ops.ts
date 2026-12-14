@@ -214,8 +214,16 @@ export function runtimeProbe(rt: {
         join network.members mb on mb.app_id = m.app_id and mb.id = m.member_id
         where m.app_id = ${rt.app.id} and m.direction = 'outbound' and m.ts > ${at}
           and mb.home_city = any(${tx.array(cities, "TEXT")}) group by m.status` as { status: string; n: number }[]).map(r => [r.status, r.n]));
-      const events = (await tx`select type, payload->>'action' as action, count(*)::int as n from network.events
-        where app_id = ${rt.app.id} and at > ${at} and type in ('review_expired', 'minor_after_contact', 'safety_action') group by 1, 2`) as { type: string; action: string | null; n: number }[];
+      // Events carry no city of their own: a review expiry belongs to its opportunity's city and a
+      // safety event to its member's home city, like the counts around this query. Unscoped, every
+      // sibling city probe of the app recounts them and raises the same alert under its own name.
+      const events = (await tx`select e.type, e.payload->>'action' as action, count(*)::int as n from network.events e
+        left join network.members mb on mb.app_id = e.app_id and mb.id = e.payload->>'memberId'
+        left join network.opportunities o on o.app_id = e.app_id and o.id = e.payload->>'oppId'
+        where e.app_id = ${rt.app.id} and e.at > ${at} and e.type in ('review_expired', 'minor_after_contact', 'safety_action')
+          and ((e.type = 'review_expired' and o.city = any(${tx.array(cities, "TEXT")}))
+            or (e.type in ('minor_after_contact', 'safety_action') and mb.home_city = any(${tx.array(cities, "TEXT")})))
+        group by 1, 2`) as { type: string; action: string | null; n: number }[];
       const reports = (await tx`select r->>'kind' as kind from network.network_state s, jsonb_array_elements(coalesce(s.state->'reports', '[]'::jsonb)) r
         where s.id = ${rt.id} and (r->>'at')::float8 > ${t}`) as { kind: string }[];
       const costWindow = new Date(dayStart - DAY);
