@@ -131,8 +131,8 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
 
   const warnings: string[] = [];
   const num = (name: string, v: string | undefined, dflt: number) => {
-    if (v === undefined || v === "") return dflt;
-    const n = Number(v);
+    if (v === undefined || v.trim() === "") return dflt;
+    const n = /^\d+$/.test(v.trim()) ? Number(v.trim()) : Number.NaN;
     if (!Number.isInteger(n) || n < 0 || n > 65535) throw new Error(`${name} must be a port number (got ${JSON.stringify(v)})`);
     return n;
   };
@@ -173,7 +173,7 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
   const ms = (name: string, dflt: number, min: number) => {
     const v = e[name];
     if (v === undefined || v.trim() === "") return dflt;
-    const x = Number(v);
+    const x = /^\d+$/.test(v.trim()) ? Number(v.trim()) : Number.NaN;
     if (!Number.isInteger(x) || x < min) throw new Error(`${name} must be a whole number of milliseconds of ${min} or more (got ${JSON.stringify(v)})`);
     return x;
   };
