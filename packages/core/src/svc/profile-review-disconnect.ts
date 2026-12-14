@@ -42,6 +42,7 @@ export function parseProfileReviewDisconnectProof(value: unknown, request: Profi
   const v = value as Record<string, unknown>;
   const all = [...keys, "purpose", "requestSha256", "userId", "organizationId", "chatId", "connectionState", "revokedAt", "issuedAt", "expiresAt"];
   if (Object.keys(v).length !== all.length || Object.keys(v).some(k => !all.includes(k))
+    || !parseProfileReviewDisconnectRequest(request)
     || keys.some(k => v[k] !== request[k as keyof ProfileReviewDisconnectRequest])
     || v.purpose !== "network-profile-review-revoked-owner-v1" || v.connectionState !== "revoked"
     || !/^[a-f0-9]{64}$/u.test(requestSha256) || v.requestSha256 !== requestSha256
