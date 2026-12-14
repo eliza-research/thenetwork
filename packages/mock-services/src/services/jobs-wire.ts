@@ -135,11 +135,11 @@ export function buildHnAlgoliaSearchPayload(
   const query = (url.searchParams.get("query") ?? "").trim();
   const tagsParam = (url.searchParams.get("tags") ?? "").trim().toLowerCase();
   const numericFilters = (url.searchParams.get("numericFilters") ?? "").trim();
-  const hitsPerPage = Math.max(
-    1,
-    Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? url.searchParams.get("limit") ?? defaultLimit) || defaultLimit),
-  );
-  const page = Math.max(0, Math.floor(Number(url.searchParams.get("page") ?? "0") || 0));
+  const whole = (raw: string | null): number | undefined =>
+    raw !== null && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : undefined;
+  const requested = whole(url.searchParams.get("hitsPerPage")) ?? whole(url.searchParams.get("limit"));
+  const hitsPerPage = Math.max(1, Math.min(50, requested || defaultLimit));
+  const page = whole(url.searchParams.get("page")) ?? 0;
   const qLower = query.toLowerCase();
   const isByDate = url.pathname.includes("search_by_date");
 
