@@ -61,6 +61,7 @@ export function latLonToHex(rawLat: number, rawLon: number, res: HexResolution =
   if (!Number.isFinite(rawLat) || !Number.isFinite(rawLon)) {
     throw new RangeError(`latLonToHex needs finite coordinates (got lat=${rawLat}, lon=${rawLon})`);
   }
+  if (!Object.hasOwn(HEX_EDGE_KM, res)) throw new RangeError(`latLonToHex needs a resolution of 5, 6 or 7 (got ${res})`);
   const lat = Math.max(-90, Math.min(90, rawLat));
   const lon = ((((rawLon + 180) % 360) + 360) % 360) - 180;
   const edgeKm = HEX_EDGE_KM[res];
