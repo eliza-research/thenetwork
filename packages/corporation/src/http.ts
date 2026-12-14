@@ -170,7 +170,7 @@ export async function corpRequest<T = Record<string, unknown>>(
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
   }
-  if (opts.timeoutMs !== undefined && opts.timeoutMs > 0 && typeof AbortSignal?.timeout === "function") {
+  if (opts.timeoutMs !== undefined && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 && typeof AbortSignal?.timeout === "function") {
     init.signal = AbortSignal.timeout(opts.timeoutMs);
   }
 
