@@ -55,8 +55,8 @@ export class MarketingEventHub {
 
   constructor(opts?: MarketingEventHubOptions) {
     this.clock = opts?.clock ?? new RealClock();
-    this.maxClients = Math.max(1, opts?.maxClients ?? DEFAULT_MAX_CLIENTS);
-    this.keepaliveMs = Math.max(100, opts?.keepaliveMs ?? DEFAULT_KEEPALIVE_MS);
+    this.maxClients = Number.isFinite(opts?.maxClients) ? Math.max(1, Math.floor(opts!.maxClients!)) : DEFAULT_MAX_CLIENTS;
+    this.keepaliveMs = Number.isFinite(opts?.keepaliveMs) ? Math.max(100, Math.floor(opts!.keepaliveMs!)) : DEFAULT_KEEPALIVE_MS;
   }
 
   clientCount(): number {
