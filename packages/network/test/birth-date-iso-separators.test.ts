@@ -23,7 +23,7 @@ test.each(["1990/05.04", "1990.05/04", "1990/13/04", "1990.02.29"])("rejects mix
 
 test.each(["2010-03-15", "2010/03/15", "2010.03.15"])("reads %s beside the name and asks again for a conflicting age", date => {
   expect(parseJoinText(`Sam, ${date}`, [], true, DAY_KEY)).toEqual({ name: "Sam", birthDate: 20100315, age: 16 });
-  expect(parseJoinText(`Sam, 24, ${date}`, [], true, DAY_KEY)).toEqual({ name: "Sam" });
+  expect(parseJoinText(`Sam, 24, ${date}`, [], true, DAY_KEY)).toEqual({ name: "Sam", ageConflict: true });
 });
 
 test("keeps the younger reading the day before the thirteenth birthday", () => {

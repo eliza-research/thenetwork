@@ -18,8 +18,8 @@ describe("two-digit-year birthdays", () => {
     const date = parseJoinText("born 05-12-92", [], true, 20261212);
     expect(date.name).toBeUndefined();
     expect(date.unclearDate?.dayFirstKey).toBe(19921205);
-    expect(parseJoinText("Sam, 29, 05/12/92", [], true, 20261212)).toEqual({ name: "Sam" });
-    expect(parseJoinText("Sam, 15, 05/12/92", [], true, 20261212)).toEqual({ name: "Sam" });
+    expect(parseJoinText("Sam, 29, 05/12/92", [], true, 20261212)).toEqual({ name: "Sam", ageConflict: true });
+    expect(parseJoinText("Sam, 15, 05/12/92", [], true, 20261212)).toEqual({ name: "Sam", ageConflict: true });
     expect(parseJoinText("Sam, 34, 05/12/92", [], true, 20261212).unclearDate?.dayFirstKey).toBe(19921205);
     expect(parseJoinText("Sam, 12, 05/12/92", [], true, 20261212).age).toBe(12);
   });
