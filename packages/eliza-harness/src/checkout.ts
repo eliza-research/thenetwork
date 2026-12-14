@@ -116,6 +116,9 @@ export function checkout(): ElizaCheckout {
     rawRemote !== undefined && rawRemote.trim() !== ""
       ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
+  if (rawRemote !== undefined && rawRemote.trim() !== "" && /^[^/@\s]+@[^/:\s]+:?$/.test(remote)) {
+    throw new Error("NETWORK_ELIZA_SOURCE must name a repository path");
+  }
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
