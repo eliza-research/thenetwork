@@ -225,7 +225,7 @@ export function shadowPrice(m: Pick<MemberAttention, "state" | "age" | "newcomer
 
 /** U(M) = Σ V_i − λ A(M). */
 export function messageUtility(values: number[], cost: number, price: number): number {
-  if (!Number.isFinite(price)) return -Infinity;
+  if (!Number.isFinite(price) || !Number.isFinite(cost) || cost < 0 || values.some(v => !Number.isFinite(v))) return -Infinity;
   return values.reduce((s, v) => s + v, 0) - price * cost;
 }
 
