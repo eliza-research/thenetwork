@@ -19,6 +19,7 @@ export interface ViewOptions { reveal?: boolean; truth?: boolean; historyBefore?
 export function historyQuery(url: string): ViewOptions["historyBefore"] | null {
   const params = new URL(url).searchParams;
   function cursor(param: string): HistoryCursor | undefined {
+    if (params.getAll(param).length > 1) throw new Error("Invalid history cursor");
     const encoded = params.get(param);
     if (encoded === null) return;
     if (!/^[A-Za-z0-9_-]{1,512}$/.test(encoded)) throw new Error("Invalid history cursor");
