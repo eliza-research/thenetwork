@@ -51,6 +51,16 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
+    // "1 hour 15 late" / "one hour fifteen late" state the compound amount
+    // without repeating the minutes unit; spell the unit out so the report
+    // and ETA grammars read the same total as "1 hour 15 minutes late".
+    .replace(/\b(\d{1,3})\s+(hours?|hrs?)\s+(\d{1,3})(?=\s+(?:late|behind(?:\s+schedule)?)\b)/gi,
+      (_, hours: string, unit: string, minutes: string) => `${hours} ${unit} ${minutes} minutes`)
+    .replace(/\b(\d{1,3})\s+(hours?|hrs?)\s+([a-z]+(?:[- ][a-z]+)?)(?=\s+(?:late|behind(?:\s+schedule)?)\b)/gi,
+      (whole, hours: string, unit: string, word: string) => {
+        const minutes = LATE_WORD_NUMBERS[word.toLowerCase()];
+        return minutes !== undefined && minutes < 60 ? `${hours} ${unit} ${minutes} minutes` : whole;
+      })
     // "I'll arrive 20 minutes late" / "arriving half an hour late" state the same
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
     .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
