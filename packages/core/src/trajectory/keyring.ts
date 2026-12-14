@@ -27,6 +27,7 @@ export function deriveMasterKek(masterKey: string): Buffer {
 }
 
 function deriveSystemDayKey(kek: Buffer, dayKey: string): Buffer {
+  if (!dayKey.trim()) throw new Error("trajectory system day key is required");
   return Buffer.from(hkdfSync("sha256", kek, Buffer.alloc(0), Buffer.from(`thenetwork-trajectory-sys:${dayKey}`), 32));
 }
 
