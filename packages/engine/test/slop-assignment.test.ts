@@ -174,4 +174,38 @@ describe("slopAssignment rounds, inbox bounds, and backup degree gating", () => 
     expect(emptyRun.apply({ type: "configureAssignment", totalRounds: 0, baseRounds: 0 })).toBe(true);
     expect(emptyRun.currentPhase).toBe("Finished");
   });
+
+  test("dead pairs do not inflate degree for backup-round eligibility", () => {
+    const input = emptyInput();
+    for (const id of ["w1", "w2", "m1", "m2", "busy"] as const) {
+      const isWoman = id.startsWith("w");
+      input.members.push(baseMember(id, {
+        homeCity: "nyc",
+        state: "normal",
+        prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] },
+      }));
+      input.facets.push(facet(id, 0, "preference", "Dating prefs", [
+        `romance:is:${isWoman ? "woman" : "man"}`,
+        `romance:seeks:${isWoman ? "man" : "woman"}`,
+        "romance:age:18-65",
+        "slop:zip:11222",
+        "slop:max_miles:10",
+      ], "agent_private"));
+    }
+    input.openOpportunities = [{ id: "open-1", participants: ["busy", "w2"], stage: "inviting" }];
+    const opts = slopOptions({ minValue: 0.4, congestion: { perMemberPerTick: 1, backupMaxDegree: 1, scarceDegree: 1 } });
+    const w = new World(input, SLOP_ENGINE_DEFAULTS, localEmbed, slopPack);
+    // Only w1-m1 and w1-m2 are assignable; the busy pairs are dead (open opportunity).
+    // Counting them gave degree(w1)=3, degree(m2)=2, so min degree 2 > backupMaxDegree 1
+    // and the backup round refused w1-m2 even though m2's only assignable partner is w1.
+    const scored: Scored[] = [
+      scoredDatePair("w1", "m1", 0.9),
+      scoredDatePair("w1", "m2", 0.8),
+      scoredDatePair("w1", "busy", 0.99),
+      scoredDatePair("m2", "busy", 0.99),
+    ];
+    const assignedPairs = slopAssign(opts, w, scored, { rng: new EngineRng(1), debt: {}, exclude: new Set() })
+      .selected.map(s => s.s.c.participants.join("|"));
+    expect([...assignedPairs].sort()).toEqual(["w1|m1", "w1|m2"]);
+  });
 });
