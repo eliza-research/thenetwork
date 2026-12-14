@@ -98,6 +98,8 @@ export const SPEED_PRESETS: Readonly<Record<Exclude<SimSpeedPreset, "paused">, n
   "1000x": 1_000_000,
   turbo: DAY,
 };
+Object.freeze(SPEEDS);
+Object.freeze(SPEED_PRESETS);
 const MAX_STRIKES = 3;
 
 function isUnifiedScenarioId(id: string | null | undefined): id is UnifiedScenarioId {
