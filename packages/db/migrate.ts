@@ -51,6 +51,9 @@ export function migrations(): Migration[] {
     .sort()
     .map(f => ({ id: f.replace(/\.sql$/, ""), file: join(MIGRATIONS_DIR, f), repeatable: false }));
   checkNumbers(numbered.map(m => m.id));
+  const numberedIds = new Set(numbered.map(m => m.id));
+  const missingRenumbered = RENUMBERED.filter(([, to]) => !numberedIds.has(to)).map(([, to]) => to);
+  if (missingRenumbered.length) throw new Error(`migrations: renumbered target(s) ${missingRenumbered.join(", ")} in ${MIGRATIONS_DIR} do not exist; fix RENUMBERED or restore the file`);
   return [
     { id: "0001_network_schema", file: join(import.meta.dirname, "schema.sql"), repeatable: true },
     { id: "0002_network_state", file: join(REPO, "packages", "network", "db", "network-state.sql"), repeatable: true },
