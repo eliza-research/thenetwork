@@ -4,7 +4,7 @@ const DEPLOYED_ENV_VALUES = new Set(["production", "prod", "staging", "stage"]);
 
 export function isDevLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean {
   const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
-  if (env.PLATFORM_ENV !== "dev" || (nodeEnv && DEPLOYED_ENV_VALUES.has(nodeEnv))) return false;
+  if (env.PLATFORM_ENV?.trim().toLowerCase() !== "dev" || (nodeEnv && DEPLOYED_ENV_VALUES.has(nodeEnv))) return false;
   const marketingEnv = env.MARKETING_ENV?.trim().toLowerCase();
   const networkEnv = env.NETWORK_ENV?.trim().toLowerCase();
   if ((marketingEnv && DEPLOYED_ENV_VALUES.has(marketingEnv)) || (networkEnv && DEPLOYED_ENV_VALUES.has(networkEnv))) {
