@@ -20,6 +20,12 @@ test("sentence-final punctuation still filters", () => {
   expect(post("vr headset benefit.").must).toEqual(onlySql);
 });
 
+test("review follow-up variants", () => {
+  for (const tail of ["vr headset-benefit", "vr-headset-benefit", "vr headset benefit-program", "vr-headset benefit-program", "vr headset-benefit program", "vr headset benefit package", "includes vr headset benefit", "free vr headset benefit"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("virtual reality").must).toEqual([...onlySql, { skill: "virtual_reality", level: 2 }]);
   expect(post("hardware support").must).toEqual([...onlySql, { skill: "hardware_support", level: 2 }]);
