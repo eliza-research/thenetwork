@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:coworking\ pass\ benefit|coworking\ pass\ benefit\ program|coworking\ pass\ provided\ benefit|coworking\ pass\ allowance\ benefit|coworking\ pass\ stipend\ benefit|coworking\ pass\ coverage\ benefit|coworking\ pass\ perk\ benefit\ program|coworking\ pass\ access\ benefit\ program|coworking\ pass\ benefit\ provided|employee\ coworking\ pass\ benefit|coworking\ pass\ benefit\ program\ provided|coworking\ pass\ benefits|coworking\ pass\ benefit\ included|coworking\-pass\ benefit|coworking\-pass\ benefit\ program|coworking\ pass\ benefit\ package|includes\ coworking\ pass\ benefit|free\ coworking\ pass\ benefit|coworking\ pass\ benefit\-program|coworking\-pass\ benefit\-program|coworking\ pass\-benefit|coworking\-pass\-benefit|coworking\ pass\-benefit\ program|coworking\ pass\ benefit\ plan|coworking\ pass\ benefit\ offered|coworking\ pass\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
