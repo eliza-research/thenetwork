@@ -32,6 +32,7 @@ export function updatePrompt(token: string): string {
 }
 
 export function assistantLink(a: Assistant, prompt: string): string {
+  if (!prompt.trim() || prompt.length > MAX_PROMPT_CHARS) throw new Error("prompt must be present and within the prompt cap");
   return updateLinkTemplate(assistantKinds[a]).replace("{q}", encodeURIComponent(prompt));
 }
 
