@@ -56,7 +56,8 @@ export interface LandingInput {
  */
 export function landingLinks(app: AppKey, { textLine, siteHost = "" }: LandingInput): LandingLinks {
   // spec/landingEntry.md, "The prompt names the host of the site that serves it"
-  const location = `${promptHost(app, siteHost)}${promptSkillPath}`;
+  const host = siteHost.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "").toLowerCase();
+  const location = `${promptHost(app, host)}${promptSkillPath}`;
   const joinMessage = `${joinMessagePrefix}${joinKeyword(app)}`;
   return {
     prompt: `${promptLead}${location}${promptTail}`,
