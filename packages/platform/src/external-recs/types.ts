@@ -114,14 +114,14 @@ export type DbAudienceCeiling = "all_ages" | "adult_18" | "adult_21";
 
 export function toDbAudienceCeiling(a: AudienceCeiling): DbAudienceCeiling {
   if (a === "AudienceAllAges") return "all_ages";
-  if (a === "AudienceAdult21") return "adult_21";
-  return "adult_18";
+  if (a === "AudienceAdult18") return "adult_18";
+  return "adult_21";
 }
 
 export function fromDbAudienceCeiling(a: DbAudienceCeiling): AudienceCeiling {
   if (a === "all_ages") return "AudienceAllAges";
-  if (a === "adult_21") return "AudienceAdult21";
-  return "AudienceAdult18";
+  if (a === "adult_18") return "AudienceAdult18";
+  return "AudienceAdult21";
 }
 
 const CHALLENGE_MARKERS =
