@@ -64,6 +64,7 @@ export function scrubSandboxEnv(
   sourceEnv: Readonly<Record<string, string | undefined>>,
   role: SandboxAgentRole,
 ): ScrubbedSandboxEnv {
+  if (role !== "author" && role !== "verifier") throw new Error(`unknown sandbox role: ${String(role)}`);
   const scrubbed: Record<string, string> = {
     NODE_ENV: "test",
     CI: "true",
