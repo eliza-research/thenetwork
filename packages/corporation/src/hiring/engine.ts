@@ -483,6 +483,15 @@ export class HiringComplianceEngine {
     const amountCents = Math.trunc(input.amountCents);
     const feeBps = Math.trunc(input.feeBps ?? 0);
 
+    if (!input.employerId.trim() || !input.employerName.trim()) {
+      return {
+        ok: false,
+        code: "INVALID_EMPLOYER_BILLING",
+        reason: "employerId and employerName are required for employer billing.",
+        state: this.getState(),
+      };
+    }
+
     if (input.invoiceId && this.invoiceIds.has(input.invoiceId)) {
       return {
         ok: false,
