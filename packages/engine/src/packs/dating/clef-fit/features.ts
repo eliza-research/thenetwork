@@ -16,6 +16,10 @@ export interface FeatureCacheRow { id: string; sha256: string; model: string; x:
 /** Clef token sizes per photo (Cloudflare's published figures, docs/results/2026-10-08-slop-pack.md I4.1); prices live in clef.ts. */
 export { CLEF_PRICE_PER_M_INPUT };
 export const CLEF_TOKENS_PER_PHOTO = { image: [1000, 1300] as const, questions: 500 };
+for (const value of Object.values(CLEF_TOKENS_PER_PHOTO)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(CLEF_TOKENS_PER_PHOTO);
 
 export function estimateCost(photos: number, model: ClefModel): { photos: number; tokens: [number, number]; usd: [number, number]; model: string } {
   const lo = photos * (CLEF_TOKENS_PER_PHOTO.image[0] + CLEF_TOKENS_PER_PHOTO.questions), hi = photos * (CLEF_TOKENS_PER_PHOTO.image[1] + CLEF_TOKENS_PER_PHOTO.questions);
