@@ -281,8 +281,14 @@ function readLockOwner(ownerFile: string): LockOwner | undefined {
     const parsed = JSON.parse(readFileSync(ownerFile, "utf8")) as Record<string, unknown>;
     if (
       typeof parsed.pid !== "number" ||
+      !Number.isInteger(parsed.pid) ||
+      parsed.pid <= 0 ||
       typeof parsed.token !== "string" ||
-      typeof parsed.startedAt !== "number"
+      !parsed.token.trim() ||
+      typeof parsed.startedAt !== "number" ||
+      !Number.isFinite(parsed.startedAt) ||
+      parsed.startedAt <= 0 ||
+      parsed.startedAt > Date.now() + 300_000
     ) {
       return undefined;
     }
