@@ -14,14 +14,19 @@ export interface SafetyReport {
   source: "message" | "check_in";
   decidedBy?: string; decidedAt?: number;
 }
-class LockedUrgentReports extends Set<ReportKind> {
+class LockedUrgentReports implements ReadonlySet<ReportKind> {
+  #values: ReadonlySet<ReportKind>;
   constructor(values: Iterable<ReportKind>) {
-    super();
-    for (const v of values) super.add(v);
+    this.#values = new Set(values);
+    Object.freeze(this);
   }
-  add(): this { throw new Error("urgent report kinds are locked"); }
-  delete(): boolean { throw new Error("urgent report kinds are locked"); }
-  clear(): void { throw new Error("urgent report kinds are locked"); }
+  get size(): number { return this.#values.size; }
+  has(value: ReportKind): boolean { return this.#values.has(value); }
+  forEach(callbackfn: (value: ReportKind, value2: ReportKind, set: ReadonlySet<ReportKind>) => void, thisArg?: unknown): void { this.#values.forEach(callbackfn, thisArg); }
+  entries(): IterableIterator<[ReportKind, ReportKind]> { return this.#values.entries(); }
+  keys(): IterableIterator<ReportKind> { return this.#values.keys(); }
+  values(): IterableIterator<ReportKind> { return this.#values.values(); }
+  [Symbol.iterator](): IterableIterator<ReportKind> { return this.#values[Symbol.iterator](); }
 }
 export const URGENT_REPORTS: ReadonlySet<ReportKind> = new LockedUrgentReports(["harassment", "unsafe", "scam", "minor", "older_than_stated"]);
 const ABSENCE = /\b(no[- ]?show(ed)?|(?:never|didn'?t|did not) (?:show(?:ed)?(?: up)?|c[ao]me|turn(?:ed)? up|arriv(?:e|ed))(?!\s+(?:me|us|you|him|her|them|up|off|around|any|much)\b)|stood (?:me|us) up)\b/i;
