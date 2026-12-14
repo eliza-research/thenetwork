@@ -163,22 +163,23 @@ export function evaluateWindowBreaches(
   thresholds: CanaryThresholds = DEFAULT_CANARY_THRESHOLDS,
 ): string[] {
   const breaches: string[] = [];
-  if (metrics.error5xxRate > thresholds.maxError5xxRate) {
+  const breached = (value: number, max: number) => !(Number.isFinite(value) && value >= 0 && value <= max);
+  if (breached(metrics.error5xxRate, thresholds.maxError5xxRate)) {
     breaches.push(`5xx_rate=${metrics.error5xxRate}>${thresholds.maxError5xxRate}`);
   }
-  if ((metrics.http429Rate ?? 0) > thresholds.maxHttp429Rate) {
+  if (breached(metrics.http429Rate ?? 0, thresholds.maxHttp429Rate)) {
     breaches.push(`429_rate=${metrics.http429Rate}>${thresholds.maxHttp429Rate}`);
   }
-  if (metrics.p95LatencyMs > thresholds.maxP95LatencyMs) {
+  if (breached(metrics.p95LatencyMs, thresholds.maxP95LatencyMs)) {
     breaches.push(`p95_ms=${metrics.p95LatencyMs}>${thresholds.maxP95LatencyMs}`);
   }
-  if (metrics.leakGuardAnomalies > thresholds.maxLeakGuardAnomalies) {
+  if (breached(metrics.leakGuardAnomalies, thresholds.maxLeakGuardAnomalies)) {
     breaches.push(`leak_guard_anomalies=${metrics.leakGuardAnomalies}`);
   }
-  if (metrics.stopRate > thresholds.maxStopRate) {
+  if (breached(metrics.stopRate, thresholds.maxStopRate)) {
     breaches.push(`stop_rate=${metrics.stopRate}>${thresholds.maxStopRate}`);
   }
-  if (metrics.heldForStaffRate > thresholds.maxHeldForStaffRate) {
+  if (breached(metrics.heldForStaffRate, thresholds.maxHeldForStaffRate)) {
     breaches.push(`held_for_staff_rate=${metrics.heldForStaffRate}>${thresholds.maxHeldForStaffRate}`);
   }
   return breaches;
