@@ -19,7 +19,7 @@ const notices: Readonly<Record<Exclude<FlowNoticeState, "NoNotice">, string>> = 
  * @model spec/browserJoin.md
  */
 export function FlowNotice({ notice, ...props }: FlowNoticeProps) {
-  if (notice === "NoNotice") return null;
+  if (notice === "NoNotice" || !Object.hasOwn(notices, notice)) return null;
   return (
     <Alert variant="warn" {...props}>
       {notices[notice]}
