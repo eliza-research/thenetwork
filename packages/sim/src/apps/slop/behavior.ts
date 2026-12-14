@@ -19,6 +19,7 @@ export const YES_WITHOUT_TIME = 0.6;
 export const REPORT_RATE: Record<HarmKind, number> = {
   offplatform_move: 0.3, money_ask: 0.6, financial_loss: 0.9, catfish_reveal: 0.7, harassment: 0.6, deception: 0.25, minor_contact: 0.3,
 };
+Object.freeze(REPORT_RATE);
 /** P(two people who both want a second date start seeing each other and pause the app). */
 export const PAUSE_AFTER_SECOND = 0.5;
 
