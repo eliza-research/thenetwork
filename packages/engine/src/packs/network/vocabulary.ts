@@ -444,6 +444,7 @@ export function skillFirstPerson(tag: string): string {
     leads: "lead", publishes: "publish", backs: "back", funds: "fund", repairs: "repair",
     organizes: "organize", paces: "pace",
   };
-  if (verbs[verb!]) return `I ${verbs[verb!]} ${rest.join(" ")}`.trim();
+  const first = verb?.toLowerCase();
+  if (first && Object.hasOwn(verbs, first)) return `I ${verbs[first]} ${rest.join(" ")}`.trim();
   return `I'm ${/^[aeiouAEIOU]|^ML/.test(l) ? "an" : "a"} ${l}`;
 }
