@@ -27,6 +27,7 @@ const wholeSeconds = (value: string | null): number | undefined => {
  * @model spec/oneStepPage.md
  */
 export async function stepCall(path: string, init: StepRequest): Promise<StepAnswer> {
+  if (init.form && (init.method !== "POST" || init.json !== undefined)) return { reached: false };
   const headers: Record<string, string> = { ...init.headers, accept: "application/json" };
   let body: string | FormData | undefined;
   if (init.form) body = init.form;
