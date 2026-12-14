@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:parental\ leave\ benefit|parental\ leave\ benefit\ program|parental\ leave\ provided\ benefit|parental\ leave\ allowance\ benefit|parental\ leave\ stipend\ benefit|parental\ leave\ coverage\ benefit|parental\ leave\ perk\ benefit\ program|parental\ leave\ access\ benefit\ program|parental\ leave\ benefit\ provided|employee\ parental\ leave\ benefit|parental\ leave\ benefit\ program\ provided|parental\ leave\ benefits|parental\ leave\ benefit\ included|parental\-leave\ benefit|parental\-leave\ benefit\ program|parental\ leave\ benefit\ package|includes\ parental\ leave\ benefit|free\ parental\ leave\ benefit|parental\ leave\ benefit\-program|parental\-leave\ benefit\-program|parental\ leave\-benefit|parental\-leave\-benefit|parental\ leave\-benefit\ program|parental\ leave\ benefit\ plan|parental\ leave\ benefit\ offered|parental\ leave\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
