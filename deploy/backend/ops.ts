@@ -151,7 +151,8 @@ const WAITING = new Set([...WAITING_STATUSES, "collected", "send_unknown"]);
 
 export function sendOutcomes(statuses: Record<string, number>): NetworkMetrics["sends24h"] {
   const out = { attempted: 0, failed: 0, refused: 0, dryRun: 0, smsFallback: 0 };
-  for (const [s, n] of Object.entries(statuses)) {
+  for (const [s, raw] of Object.entries(statuses)) {
+    const n = Number.isFinite(raw) ? Math.max(0, raw) : 0;
     if (!countSendOutcome(WAITING.has(s))) continue;
     if (s === "dry_run") out.dryRun += n;
     else if (FAILED.test(s)) { out.failed += n; out.attempted += n; }
