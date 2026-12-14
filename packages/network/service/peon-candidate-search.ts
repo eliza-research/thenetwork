@@ -30,7 +30,7 @@ type DraftRow = { reference: string; terms: CandidateTerms; staged_at: Date };
 
 const candidateSearchTag = "peon:candidate_search";
 const newReference = () => `search_${Array.from(randomBytes(8).toString("hex"), digit => "abcdefghijklmnop"[Number.parseInt(digit, 16)]).join("")}`;
-const idOf = (value: string) => value.trim().toLowerCase().replaceAll(/\s+/g, "_");
+const idOf = (value: string) => value.trim().toLowerCase().replaceAll(/[\s-]+/g, "_");
 const label = (id: string) => id.replaceAll("_", " ");
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
