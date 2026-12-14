@@ -1013,6 +1013,7 @@ export class OutboundQueue {
    */
   async inbound(address: string): Promise<number> {
     const to = normalizeAddress(address), at = new Date(this.now);
+    if (!to) return 0;
     await this.sql`insert into platform.line_conversations (line, address, last_inbound_at) values (${this.line}, ${to}, ${at})
       on conflict (line, address) do update set unanswered = 0, reengagement_used = false, last_inbound_at = excluded.last_inbound_at`;
     const rows = await this.sql`update platform.outbound set status = 'pending', next_attempt_at = ${at}, updated_at = ${at}, note = 'recipient engaged'
