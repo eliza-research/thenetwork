@@ -179,11 +179,27 @@ export class SanctionedAtsIntakeAdapter {
       };
     });
 
-    const seenRoleIds = new Set<string>();
-    const uniqueRoles = roles.filter((r) => {
-      if (seenRoleIds.has(r.roleId)) return false;
-      seenRoleIds.add(r.roleId);
+    // Distinct jobs can sanitise to the same role id ("a/b" and "a_b"):
+    // de-duplicate exact repeats, but disambiguate colliding ids instead
+    // of dropping a real role. Suffixes are assigned in canonical-URL
+    // order so a re-sync in a different order keeps the same ids.
+    const seenUrls = new Set<string>();
+    const distinctRoles = roles.filter((r) => {
+      if (seenUrls.has(r.canonicalUrl)) return false;
+      seenUrls.add(r.canonicalUrl);
       return true;
+    });
+    const byRoleId = new Map<string, EmployerRoleWithBilling[]>();
+    for (const role of distinctRoles) {
+      const group = byRoleId.get(role.roleId) ?? [];
+      group.push(role);
+      byRoleId.set(role.roleId, group);
+    }
+    const uniqueRoles = distinctRoles.map((role) => {
+      const group = byRoleId.get(role.roleId)!;
+      if (group.length === 1) return role;
+      const rank = [...group].sort((a, b) => (a.canonicalUrl < b.canonicalUrl ? -1 : 1)).indexOf(role);
+      return rank === 0 ? role : { ...role, roleId: `${role.roleId}_${rank + 1}` };
     });
     const paymentBlindRoles = uniqueRoles.map((r) => sanitizeRoleForCandidateRanking(r));
     return {
