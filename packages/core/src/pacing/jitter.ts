@@ -49,6 +49,7 @@ export function applyQuietHoursSpread(
   key: string,
   spreadWindowMs = DEFAULT_QUIET_SPREAD_WINDOW_MS,
 ): number {
+  if (!Number.isFinite(nextAllowedMs)) throw new RangeError(`next allowed time must be finite, got ${nextAllowedMs}`);
   return nextAllowedMs + quietHoursSpreadOffsetMs(key, spreadWindowMs);
 }
 
