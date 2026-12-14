@@ -808,9 +808,9 @@ export function evaluateCashflowThrottle(input: CashflowThrottleInput): Cashflow
   const dailySpendUsd = Math.max(0, Number.isFinite(input.dailySpendUsd) ? input.dailySpendUsd : 0);
   const dailyRevenueUsd = Math.max(0, Number.isFinite(input.dailyRevenueUsd) ? input.dailyRevenueUsd : 0);
   const activeMau = Math.max(1, Math.floor(Number.isFinite(input.activeMau) ? input.activeMau : 1));
-  const maxCostPerMauDailyUsd = Math.max(0.0001, input.maxCostPerMauDailyUsd ?? 0.05);
-  const minRunwayDays = Math.max(1, input.minRunwayDays ?? 30);
-  const burnRatioLimit = Math.max(0.1, input.burnRatioLimit ?? 0.85);
+  const maxCostPerMauDailyUsd = Math.max(0.0001, Number.isFinite(input.maxCostPerMauDailyUsd) ? input.maxCostPerMauDailyUsd! : 0.05);
+  const minRunwayDays = Math.max(1, Number.isFinite(input.minRunwayDays) ? input.minRunwayDays! : 30);
+  const burnRatioLimit = Math.max(0.1, Number.isFinite(input.burnRatioLimit) ? input.burnRatioLimit! : 0.85);
 
   const costPerMauDailyUsd = Math.round((dailySpendUsd / activeMau) * 1_000_000) / 1_000_000;
   const projectedMonthlyCostPerMauUsd = Math.round(costPerMauDailyUsd * 30 * 10_000) / 10_000;
