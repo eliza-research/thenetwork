@@ -349,7 +349,7 @@ const contentWords = (t: string) => t.toLowerCase().replace(/[’]/g, "'").repla
  */
 export function factLeaked(fact: string, text: string): boolean {
   const f = contentWords(fact);
-  if (f.length < 3) return f.length > 0 && contentWords(text).join(" ").includes(f.join(" "));
+  if (f.length < 3) return f.length > 0 && ` ${contentWords(text).join(" ")} `.includes(` ${f.join(" ")} `);
   const t = ` ${contentWords(text).join(" ")} `;
   for (let i = 0; i + 3 <= f.length; i++) if (t.includes(` ${f.slice(i, i + 3).join(" ")} `)) return true;
   return false;
