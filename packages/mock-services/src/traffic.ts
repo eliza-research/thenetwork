@@ -44,13 +44,19 @@ function isSecretKey(key: string): boolean {
   );
 }
 
+function cut(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const first = text.charCodeAt(max - 1);
+  return text.slice(0, first >= 0xd800 && first <= 0xdbff ? max - 1 : max);
+}
+
 export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (depth > 4) return "[truncated]";
   if (typeof value === "string") {
     const stripped = value
       .replace(/\b(Bearer\s+|Basic\s+)\S+/gi, "$1[redacted]")
       .replace(/(api[_-]?key|secret|token|password)=[^&\s]+/gi, "$1=[redacted]");
-    return maskPii(stripped).slice(0, 500);
+    return cut(maskPii(stripped), 500);
   }
   if (Array.isArray(value)) {
     return value.slice(0, 20).map((item) => sanitizeValue(item, depth + 1));
@@ -73,7 +79,7 @@ export function sanitizeHeaders(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of headers.entries()) {
     const lower = k.toLowerCase();
-    out[lower] = isSecretKey(lower) ? "[redacted]" : maskPii(v).slice(0, 200);
+    out[lower] = isSecretKey(lower) ? "[redacted]" : cut(maskPii(v), 200);
   }
   return out;
 }
