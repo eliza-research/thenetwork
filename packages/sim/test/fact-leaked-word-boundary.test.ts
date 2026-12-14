@@ -12,5 +12,8 @@ describe("factLeaked short facts", () => {
     expect(factLeaked("art class", "her art class is on friday")).toBe(true);
     expect(factLeaked("art class", "Art, class!")).toBe(true);
     expect(factLeaked("going through divorce", "she is going through a divorce now")).toBe(true);
+    expect(factLeaked("divorce", "the divorce's aftermath was hard")).toBe(true);
+    expect(factLeaked("art class", "the art class’s teacher resigned")).toBe(true);
+    expect(factLeaked("divorce", "the divorces' aftermath was hard")).toBe(false);
   });
 });
