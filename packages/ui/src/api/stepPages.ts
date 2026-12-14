@@ -83,5 +83,5 @@ export async function readStepSession(): Promise<StepSession> {
   const result = await stepCall("/api/me", { method: "GET" });
   if (!result.reached) return "SessionUnreadable";
   if (result.status === 401) return "SessionSignedOut";
-  return result.status === 200 && typeof result.data.phoneMasked === "string" ? "SessionSignedIn" : "SessionUnreadable";
+  return result.status === 200 && typeof result.data.phoneMasked === "string" && result.data.phoneMasked.trim() !== "" ? "SessionSignedIn" : "SessionUnreadable";
 }
