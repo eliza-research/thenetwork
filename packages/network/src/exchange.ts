@@ -75,7 +75,7 @@ export function canonicalExchangeRef(raw: string): string | undefined {
   return EXCHANGE_REF_RE.test(upper) ? upper : undefined;
 }
 
-export const EXCHANGE_TTL_MS: Readonly<Record<ExchangeSubCategory, number>> = {
+export const EXCHANGE_TTL_MS: Readonly<Record<ExchangeSubCategory, number>> = Object.freeze({
   housing_apt: 30 * DAY,
   housing_room_shared: 30 * DAY,
   housing_roommate_search: 45 * DAY,
@@ -91,7 +91,7 @@ export const EXCHANGE_TTL_MS: Readonly<Record<ExchangeSubCategory, number>> = {
   community_adult: 14 * DAY,
   childcare_refused: 0,
   rideshare_refused: 0,
-};
+});
 
 export function defaultExchangeTtlMs(subCategory: ExchangeSubCategory, mode: ExchangeMode): number {
   if (mode === "free" && subCategory === "items_general") return 72 * HOUR;
