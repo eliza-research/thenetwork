@@ -125,6 +125,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
+    if (!Number.isSafeInteger(weeklyCap) || weeklyCap < 0) throw new RangeError(`weeklyCap must be a whole number, got ${weeklyCap}`);
     if (this.deliveries.has(d.deliveryId)) return false;
     if (d.deliveryId.startsWith("ntf_")) {
       const pending = [...new Set(d.itemIds)].filter(id => {
