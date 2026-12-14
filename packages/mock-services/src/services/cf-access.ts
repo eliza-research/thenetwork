@@ -152,7 +152,14 @@ async function buildSelfSignedCertPem(
 }
 
 function normalizeCfDomain(team?: string): string {
-  const raw = (team ?? "twin-team").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
+  const raw = (team ?? "twin-team")
+    .trim()
+    .replace(/^(?:https?:)?[/]{2}/i, "")
+    .replace(/[/?#].*$/, "")
+    .replace(/^[^@]*@/, "")
+    .replace(/:\d+$/, "")
+    .replace(/\.+$/, "")
+    .toLowerCase();
   if (!raw) return "twin-team.cloudflareaccess.com";
   return raw.includes(".") ? raw : `${raw}.cloudflareaccess.com`;
 }
