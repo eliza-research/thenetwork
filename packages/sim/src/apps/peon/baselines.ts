@@ -142,3 +142,7 @@ export const BASELINES = {
   oracle: oracleMatcher,
   pack: packMatcher(),
 } as const;
+for (const value of Object.values(BASELINES)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(BASELINES);
