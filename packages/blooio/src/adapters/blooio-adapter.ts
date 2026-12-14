@@ -70,7 +70,8 @@ export class BlooioAdapter implements ChannelAdapter {
 
   async send(req: SendRequest): Promise<SendReceipt> {
     const receipt = await this.client.send({ ...req, from: req.from ?? this.defaultFrom });
-    const chatId = receipt.chatId ?? (req.to.startsWith("chat:") ? req.to.slice(5) : req.to);
+    const target = req.to.trim();
+    const chatId = receipt.chatId ?? (/^chat:/i.test(target) ? target.slice(5).trim() : target);
     if (this.#sentByKey.size >= MAX_RECEIPT_CACHE_ENTRIES) {
       const oldest = this.#sentByKey.keys().next().value;
       if (oldest !== undefined) this.#sentByKey.delete(oldest);
@@ -90,7 +91,8 @@ export class BlooioAdapter implements ChannelAdapter {
    */
   async receipt(req: SendRequest): Promise<SendReceipt> {
     const cached = this.#sentByKey.get(req.idempotencyKey);
-    const chatId = req.chatId ?? (req.to.startsWith("chat:") ? req.to.slice(5) : undefined) ?? cached?.chatId ?? req.to;
+    const target = req.to.trim();
+    const chatId = req.chatId ?? (/^chat:/i.test(target) ? target.slice(5).trim() : undefined) ?? cached?.chatId ?? target;
     const messageId = req.providerMessageId ?? cached?.providerMessageId;
     if (!messageId) {
       // Without a provider message id there is nothing to look up: querying by
