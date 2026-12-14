@@ -153,6 +153,36 @@ const IANA_UTC_OFFSET_HOURS: Readonly<Record<string, number>> = {
 
 const UTC_OFFSET_RE = /^(?:utc|gmt)\s*([+-])\s*(\d{1,2})(?::(\d{2}))?$/i;
 
+const intlOffsetCache = new Map<string, number | undefined>();
+
+/**
+ * Offset of a real IANA zone the table above does not list (Asia/Jakarta, America/Boise,
+ * Asia/Kathmandu, ...), via Intl at a fixed reference instant so runs stay reproducible.
+ * Without this, timezoneOk rejected every remote pair naming such a zone unless both sides
+ * spelled it identically. A name Intl does not know is still not a zone.
+ */
+function intlUtcOffsetHours(tz: string): number | undefined {
+  const cached = intlOffsetCache.get(tz);
+  if (cached !== undefined || intlOffsetCache.has(tz)) return cached;
+  let offset: number | undefined;
+  try {
+    const at = new Date(Date.UTC(2026, 0, 15, 12));
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz, hour12: false,
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    }).formatToParts(at);
+    const field = (type: string) => Number(parts.find(p => p.type === type)?.value);
+    const asUtc = Date.UTC(field("year"), field("month") - 1, field("day"), field("hour") % 24, field("minute"), field("second"));
+    const hours = (asUtc - at.getTime()) / 3_600_000;
+    if (Number.isFinite(hours) && Math.abs(hours) <= 14) offset = hours;
+  } catch {
+    offset = undefined;
+  }
+  intlOffsetCache.set(tz, offset);
+  return offset;
+}
+
 export function ianaUtcOffsetHours(tz: string): number | undefined {
   const norm = tz.trim().toLowerCase();
   if (!norm) return undefined;
@@ -165,8 +195,9 @@ export function ianaUtcOffsetHours(tz: string): number | undefined {
     if (Number.isFinite(hrs) && Number.isFinite(mins) && hrs <= 14 && mins < 60) {
       return sign * (hrs + mins / 60);
     }
+    return undefined;
   }
-  return undefined;
+  return intlUtcOffsetHours(norm);
 }
 
 export function timezoneOk(c: CandidateProfile, j: JobProfile, maxTzDiffHours = 3): boolean {
