@@ -35,7 +35,12 @@ const now = Date.UTC(2026, 9, 21, 12),
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 let admin: SQL, runtime: SQL, url: string, runtimeUrl: string;
 let owner: SuggestionOwner, connectionId: string, memberId: string;
-let role: string;
+let role: string, createdRoleOid: string | undefined;
+
+async function loginOid(tx: SQL, name: string) {
+	const [login] = await tx<{ oid: string }[]>`select oid::text as oid from pg_catalog.pg_roles where rolname = ${name}`;
+	return login?.oid;
+}
 
 async function person(app: "friends" | "slop", suffix: string) {
 	const value: SuggestionOwner = {
@@ -243,9 +248,14 @@ suite("isolated PostgreSQL completed cleanup reconciliation", () => {
 		await applySchema(url, { reset: false, lockTimeout: "5s" });
 		role = `network_retry_${parsed.pathname.slice("/network_retry_".length)}`;
 		// Canonical network_service grants/RLS are inherited by a synthetic login, never a superuser.
-		await admin.unsafe(
-			`create role ${role} login password 'synthetic_retry_only' nosuperuser nobypassrls inherit; grant network_service to ${role}`,
-		);
+		createdRoleOid = await admin.begin(async tx => {
+			await tx.unsafe(
+				`create role ${role} login password 'synthetic_retry_only' nosuperuser nobypassrls inherit; grant network_service to ${role}`,
+			);
+			const oid = await loginOid(tx, role);
+			if (!oid) throw Error("Retry fixture login is missing");
+			return oid;
+		});
 		parsed.username = role;
 		parsed.password = "synthetic_retry_only";
 		runtimeUrl = parsed.href;
@@ -262,16 +272,21 @@ suite("isolated PostgreSQL completed cleanup reconciliation", () => {
 		connectionId = randomUUID();
 	}, 30000);
 	afterAll(async () => {
-		const results = await Promise.allSettled([
-			runtime?.close(),
-			admin?.close(),
-		]);
-		const failed = results.filter((result) => result.status === "rejected");
-		if (failed.length)
-			throw new AggregateError(
-				failed,
-				"Retry fixture connections did not close",
-			);
+		try {
+			await runtime?.close();
+			if (createdRoleOid !== undefined) {
+				await admin.begin(async tx => {
+					if (await loginOid(tx, role) !== createdRoleOid) return;
+					const retiring = `network_retry_${randomUUID().replaceAll("-", "")}`;
+					await tx`alter role ${tx(role)} rename to ${tx(retiring)}`;
+					if (await loginOid(tx, retiring) !== createdRoleOid)
+						throw Error("Retry fixture login was replaced");
+					await tx`drop role ${tx(retiring)}`;
+				});
+			}
+		} finally {
+			await admin?.close();
+		}
 	});
 
 	test("V2 exact retry returns the original counts after profile removal and newer batches without any mutation", async () => {
