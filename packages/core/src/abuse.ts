@@ -16,7 +16,7 @@ export const OR_ELSE_THREAT = OR_ELSE + "(?:"
   + "(?=" + END_TERMINAL_TAIL + "|" + HARMFUL_TAIL + ")"
   + "|(?<=" + COERCIVE_LEAD + "\\bor\\s+else\\b)(?=" + MID_TERMINAL_TAIL + ")"
   + ")";
-const orElsePhrase = /\bor\s+else\b/gi;
+const orElsePhrase = /\bor(?:\s+|-)else\b/gi;
 const endTerminalTail = new RegExp("^" + END_TERMINAL_TAIL);
 const midTerminalTail = new RegExp("^" + MID_TERMINAL_TAIL);
 const coerciveLead = new RegExp(COERCIVE_LEAD + "$", "i");
