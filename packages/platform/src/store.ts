@@ -290,7 +290,7 @@ export class MemoryPeopleStore implements PeopleStore {
   private locks = new Map<string, Promise<unknown>>();
   private seq = 0;
 
-  async findPhone(e164: string) { return this.phones.get(e164); }
+  async findPhone(e164: string) { const ph = this.phones.get(e164); return ph && { ...ph }; }
   async findPhoneByHash(phoneHash: string) {
     for (const [id, h] of this.personHash) {
       if (h !== phoneHash || this.people.get(id)?.deletedAt !== null) continue;
