@@ -37,6 +37,7 @@ export interface CalendarTokenPayload {
 
 export function escapeIcsText(value: string): string {
   return value
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
