@@ -186,7 +186,7 @@ function slugify(value: string): string {
 
 export function normalizeLinkedInSlug(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
-  const urlMatch = /linkedin\.com\/in\/([^/?#]+)/i.exec(trimmed);
+  const urlMatch = /(?:^|:\/\/)(?:[a-z0-9-]+\.)*linkedin\.com\/in\/([^/?#]+)/i.exec(trimmed);
   if (urlMatch?.[1]) return urlMatch[1].replace(/^@+/, "").trim();
   return trimmed
     .replace(/^urn:li:person:/, "")
