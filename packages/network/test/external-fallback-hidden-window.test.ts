@@ -52,7 +52,8 @@ function setup(hiddenCount: number) {
     city: "nyc",
     domain: "friendship" as const,
     memberAge: 30,
-    inNetworkCandidateCount: 0,
+    inNetworkCount: 0,
+    candidateTags: ["music"],
     hoursWaited: 999,
     memberRequested: true,
     limit: 3,
@@ -63,22 +64,22 @@ function setup(hiddenCount: number) {
 describe("external fallback hidden window", () => {
   test("reads fresh recommendations past a window full of hidden ones", async () => {
     const { orchestrator, tx, input } = setup(20);
-    const result = await orchestrator.fetchExternalFallback(tx as never, input);
+    const result = await orchestrator.fetchRecommendations(tx as never, input);
     expect(result.recs.map((r) => r.id)).toEqual(["fresh-1", "fresh-2", "fresh-3"]);
   });
 
   test("estimate scores fresh items past hidden ones, not the hidden ones", async () => {
     const { orchestrator, tx, input } = setup(20);
-    const score = await orchestrator.estimateBestExternalRecScore(tx as never, {
-      ...input,
-      candidateTags: ["music"],
-    });
+    const score = await orchestrator.estimateBestExternalRecScore(
+      { ...input, candidateTags: ["music"] },
+      tx as never,
+    );
     expect(score).toBe(770);
   });
 
   test("the widened query stays capped at 60", async () => {
     const { orchestrator, tx, input, limits } = setup(100);
-    await orchestrator.fetchExternalFallback(tx as never, input);
+    await orchestrator.fetchRecommendations(tx as never, input);
     expect(limits).toEqual([60]);
   });
 });

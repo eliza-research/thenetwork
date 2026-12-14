@@ -834,6 +834,7 @@ export class ExternalFallbackOrchestrator {
 
   async estimateBestExternalRecScore(
     input: Omit<ExternalFallbackFetchInput, "inNetworkCount" | "hoursWaited" | "replay" | "replayReceivedAt" | "offset">,
+    tx: SQL | null = null,
   ): Promise<number> {
     const isMinor = !canBeMatched(input.memberAge);
     const domain: ExternalRecDomain = isMinor ? "friendship" : input.domain;
