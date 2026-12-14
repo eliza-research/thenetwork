@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:charitable\ giving\ benefit|charitable\ giving\ benefit\ program|charitable\ giving\ provided\ benefit|charitable\ giving\ allowance\ benefit|charitable\ giving\ stipend\ benefit|charitable\ giving\ coverage\ benefit|charitable\ giving\ perk\ benefit\ program|charitable\ giving\ access\ benefit\ program|charitable\ giving\ benefit\ provided|employee\ charitable\ giving\ benefit|charitable\ giving\ benefits|charitable\ giving\ benefit\ included|charitable\-giving\ benefit|charitable\-giving\ benefit\ program|charitable\ giving\ benefit\ package|includes\ charitable\ giving\ benefit|free\ charitable\ giving\ benefit|charitable\ giving\ benefit\-program|charitable\-giving\ benefit\-program|charitable\ giving\-benefit|charitable\-giving\-benefit|charitable\ giving\-benefit\ program|charitable\ giving\ benefit\ plan|charitable\ giving\ benefit\ offered|charitable\ giving\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
