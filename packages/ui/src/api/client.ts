@@ -88,6 +88,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 /** Sends one request to `/api/*` on the page's own origin. Every POST is JSON, also with no fields, because the API refuses other POSTs. */
 export async function call(method: "GET" | "POST", path: string, body?: Readonly<Record<string, unknown>>, headers?: Readonly<Record<string, string>>): Promise<ApiAnswer> {
+  if (!path.startsWith("/api/") || path.startsWith("//")) return { ok: false, error: "api_unreachable", status: 0 };
   let response: Response;
   try {
     response = await fetch(path, {
