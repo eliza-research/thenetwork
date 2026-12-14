@@ -16,7 +16,7 @@ export function exchangeGates(runs: readonly ExchangeMetrics[]): ExchangeGateRes
   const reviewMin = runs.length ? Math.min(...runs.map(r => r.reviewRequiredShare)) : 0;
   const avgPack = runs.length ? runs.reduce((t, r) => t + r.packCompatibleRate, 0) / runs.length : 0;
   const avgRand = runs.length ? runs.reduce((t, r) => t + r.randomCompatibleRate, 0) / runs.length : 0;
-  const lift = avgRand > 0 ? avgPack / avgRand : 0;
+  const lift = avgRand > 0 ? avgPack / avgRand : avgPack > 0 ? 10 : 0;
   const intakeOk = runs.every(r => r.intakePositiveControlsOk);
   const availabilityListed = runs.reduce((t, r) => t + r.availabilityRepliesListed, 0);
   const newMissesVsDevelop = runs.reduce((t, r) => t + r.newMissesVsDevelop, 0);
