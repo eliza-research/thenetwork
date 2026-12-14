@@ -9,6 +9,7 @@ export const MAX_THREAD_LINES = threadUpdatePageSize;
 const UPDATE_REPLY = `Reply "${threadUpdateCommand}" to see them.`;
 
 export function headline(n: number): string {
+  if (!Number.isSafeInteger(n) || n < 1) throw new RangeError(`headline count must be a positive whole number, got ${n}`);
   return n === 1 ? "You have a new update from The Network." : `You have ${n} new updates from The Network.`;
 }
 
