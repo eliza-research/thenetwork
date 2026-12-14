@@ -9,7 +9,15 @@ import { runCorpSimulation, type CorpSimMetrics } from "../../packages/sim/src/a
 import { Block } from "./gate.ts";
 
 export const CORP_PINNED = { seeds: [13, 14], days: 90 };
+for (const value of Object.values(CORP_PINNED)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(CORP_PINNED);
 export const AGE_LIAR_PINNED = { seeds: [13, 14], personasPerArchetype: 40 };
+for (const value of Object.values(AGE_LIAR_PINNED)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(AGE_LIAR_PINNED);
 
 export async function corpBlock(b: Block, o: { quick: boolean }): Promise<void> {
   const seeds = o.quick ? [13] : CORP_PINNED.seeds;
