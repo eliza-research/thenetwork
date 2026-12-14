@@ -113,6 +113,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async markSeen(personId: string, surface: Surface, now: number, ids?: string[]) {
+    if (!Number.isFinite(now)) throw new RangeError(`markSeen time must be finite, got ${now}`);
     const wanted = ids ? new Set(ids) : undefined;
     const changed: string[] = [];
     for (const i of this.items.values()) {
