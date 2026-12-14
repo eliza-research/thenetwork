@@ -7,13 +7,13 @@ import { isCity, type City } from "./types.ts";
 
 export { quietEndAfterText, quietStartAfterText, withinQuietHours };
 
-export const CITY_TZ: Record<City, string> = {
+export const CITY_TZ: Readonly<Record<City, string>> = Object.freeze({
   sf: "America/Los_Angeles",
   nyc: "America/New_York",
   la: "America/Los_Angeles",
   chicago: "America/Chicago",
   miami: "America/New_York",
-};
+});
 
 const dynamicCityTimezones = new Map<string, string>([
   ["sf", "America/Los_Angeles"],
