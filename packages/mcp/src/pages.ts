@@ -229,7 +229,7 @@ function safeRetryPath(path: string | undefined): string | undefined {
 }
 
 export function messagePage(at: PageApp, title: MessageTitle, text: string, status = 400, retryPath?: string) {
-  if (!Number.isInteger(status) || status < 200 || status > 599 || status === 204 || status === 304) status = 400;
+  if (!Number.isInteger(status) || status < 200 || status > 599 || status === 204 || status === 205 || status === 304) status = 400;
   const { app, siteOrigin } = pageAppOf(at);
   const view = title === "Sign in first"
     ? load(consentsInitial, "LoadedSignedOut", 0).view
