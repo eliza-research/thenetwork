@@ -18,6 +18,8 @@ export class CloudflareTurnstile implements TurnstileVerifier {
     private readonly timeoutMs = TURNSTILE_TIMEOUT_MS,
     verifyUrl?: string,
   ) {
+    if (!secret.trim()) throw new Error("Turnstile needs a secret key");
+    this.timeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : TURNSTILE_TIMEOUT_MS;
     this.verifyUrl = verifyUrl ?? resolveDevLoopbackUrl(process.env.TURNSTILE_VERIFY_URL, TURNSTILE_DEFAULT_VERIFY_URL, process.env);
   }
   async verify(token: string | undefined, ip: string, hostnames?: readonly string[], expectedAction?: string) {
