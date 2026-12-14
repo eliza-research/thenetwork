@@ -809,22 +809,23 @@ function closeDateGaps(text: string): string {
 }
 
 export function birthDateIn(text: string, dayKey: number): { birthDate?: number; birthAge?: number; unclear?: UnclearBirthDate; rest: string } {
-  const seen: { latest?: number; unclear?: UnclearBirthDate; found: boolean } = { found: false };
+  let latest: number | undefined;
+  let unclear: UnclearBirthDate | undefined;
   let marked = text;
   for (const { form, rx } of FOUND_RX) {
-    marked = marked.replace(rx, (whole: string, first: string, second: string, third: string) => {
-      const groups: DateGroups = [whole, first, second, third];
+    let found = false;
+    for (const groups of marked.matchAll(rx)) {
       const key = usableKey(calendarKey(form, groups), dayKey);
-      if (key !== undefined && (seen.latest === undefined || key > seen.latest)) seen.latest = key;
-      seen.unclear ??= unclearOf(form, groups, dayKey);
-      seen.found = true;
-      return DATE_GAP;
-    });
+      if (key !== undefined && (latest === undefined || key > latest)) latest = key;
+      unclear ??= unclearOf(form, groups, dayKey);
+      found = true;
+    }
+    if (found) marked = marked.replace(rx, DATE_GAP);
   }
-  if (!seen.found) return { rest: text };
+  if (marked === text) return { rest: text };
   const rest = closeDateGaps(marked);
-  if (seen.latest === undefined) return { ...(seen.unclear ? { unclear: seen.unclear } : {}), rest };
-  return { birthDate: seen.latest, birthAge: ageOnDay(seen.latest, dayKey), rest };
+  if (latest === undefined) return { ...(unclear ? { unclear } : {}), rest };
+  return { birthDate: latest, birthAge: ageOnDay(latest, dayKey), rest };
 }
 
 // ------------------------------------------------------------------ what a member tells us (offline)
