@@ -85,6 +85,7 @@ function assertSafeGitArg(value: string, label: string): string {
 
 export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const filePath = path.join(repoRoot, LOCK_FILE);
+  if (!statSync(filePath).isFile()) throw new Error(`${filePath}: lock path is not a regular file`);
   const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
   const remote = parsed.remote;
   const branch = parsed.branch;
