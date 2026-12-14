@@ -203,6 +203,11 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
   let seed = 13;
   let scenario: CorpDemoScenario = "base";
   let json = false;
+  const seen = new Set<string>();
+  const once = (flag: string) => {
+    if (seen.has(flag)) throw new Error(`Duplicate option '${flag}': give it once.`);
+    seen.add(flag);
+  };
 
   const takeValue = (idx: number, flag: string, inline?: string): { val: string; nextIdx: number } => {
     if (inline !== undefined) return { val: inline, nextIdx: idx };
@@ -219,6 +224,7 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
       return { help: true };
     }
     if (raw === "--json") {
+      once("--json");
       json = true;
       continue;
     }
@@ -227,6 +233,7 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
     const inline = eqIdx >= 0 ? raw.slice(eqIdx + 1) : undefined;
 
     if (flag === "--days") {
+      once("--days");
       const { val, nextIdx } = takeValue(i, "--days", inline);
       i = nextIdx;
       const parsed = Number.parseInt(val, 10);
@@ -238,6 +245,7 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
     }
 
     if (flag === "--seed") {
+      once("--seed");
       const { val, nextIdx } = takeValue(i, "--seed", inline);
       i = nextIdx;
       const parsed = Number.parseInt(val, 10);
@@ -249,6 +257,7 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
     }
 
     if (flag === "--scenario") {
+      once("--scenario");
       const { val, nextIdx } = takeValue(i, "--scenario", inline);
       i = nextIdx;
       const norm = val.trim().toLowerCase();
