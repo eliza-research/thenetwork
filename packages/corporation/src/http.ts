@@ -59,6 +59,7 @@ const SERVICE_MOCK_PREFIX: Record<CorpServiceKey, string> = {
  */
 export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseUrl?: string): string {
   const prefix = SERVICE_MOCK_PREFIX[service];
+  if (!prefix) throw new Error(`Unknown corp service '${String(service)}'`);
   let envUrl: string | undefined;
   switch (service) {
     case "treasury":
