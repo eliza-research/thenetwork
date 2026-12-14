@@ -496,9 +496,9 @@ export function rescheduleMemberRef(draft: RescheduleDraft, memberId: MemberId):
 }
 
 export const RESCHEDULE_QUEUE_PREFIX = "reschedule:";
-export const rescheduleOfferKey = (draft: RescheduleDraft, memberId: MemberId): string => `${RESCHEDULE_QUEUE_PREFIX}offer:${draft.ref}:${memberId}`;
-export const rescheduleUpdatePrefix = (oppId: string): string => `${RESCHEDULE_QUEUE_PREFIX}updated:${oppId}:r`;
-export const rescheduleUpdateKey = (oppId: string, revision: number, memberId: MemberId): string => `${rescheduleUpdatePrefix(oppId)}${revision}:${memberId}`;
+export const rescheduleOfferKey = (draft: RescheduleDraft, memberId: MemberId): string => `${RESCHEDULE_QUEUE_PREFIX}offer:${encodeURIComponent(draft.ref)}:${encodeURIComponent(memberId)}`;
+export const rescheduleUpdatePrefix = (oppId: string): string => `${RESCHEDULE_QUEUE_PREFIX}updated:${encodeURIComponent(oppId)}:r`;
+export const rescheduleUpdateKey = (oppId: string, revision: number, memberId: MemberId): string => `${rescheduleUpdatePrefix(oppId)}${revision}:${encodeURIComponent(memberId)}`;
 export const VENUE_SWAP_PREFIX = "venue-swap:";
 export const venueSwapUpdateKey = (oppId: string, revision: number, memberId: MemberId): string => `${VENUE_SWAP_PREFIX}${oppId}:r${revision}:${memberId}`;
 export const bookedUpdateKey = (key: string): boolean => key.startsWith(RESCHEDULE_QUEUE_PREFIX) || key.startsWith(VENUE_SWAP_PREFIX);
