@@ -89,7 +89,7 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const remote = parsed.remote;
   const branch = parsed.branch;
   const commit = parsed.commit;
-  if (typeof remote !== "string") {
+  if (typeof remote !== "string" || remote.includes("\\")) {
     throw new Error(`${filePath}: missing or invalid "remote"`);
   }
   if (typeof branch !== "string") {
