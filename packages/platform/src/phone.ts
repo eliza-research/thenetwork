@@ -42,6 +42,7 @@ export const maskPhone = (e164: string) => `+1 •••-•••-${e164.slice(
  * (there are only 10^10 numbers), so the suppression list and rate-limit buckets use a server key.
  */
 export function keyedHash(key: string, value: string): string {
+  if (!key.trim() || !value.trim()) throw new RangeError("keyed hash needs a key and value");
   return createHmac("sha256", key).update(value).digest("hex");
 }
 
