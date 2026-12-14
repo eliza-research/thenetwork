@@ -6,10 +6,11 @@ describe("caseLogPath punctuation collisions", () => {
     expect(caseLogPath("/logs", "a/b")).not.toBe(caseLogPath("/logs", "a_b"));
     expect(caseLogPath("/logs", "a~2fb")).not.toBe(caseLogPath("/logs", "a/b"));
     expect(caseLogPath("/logs", "case-1", "run/2")).not.toBe(caseLogPath("/logs", "case-1", "run_2"));
+    expect(caseLogPath("/logs", "a.b")).not.toBe(caseLogPath("/logs", "a", "b"));
   });
 
   test("plain ids keep their existing path", () => {
-    expect(caseLogPath("/logs", "case-1.2_x")).toBe("/logs/case-1.2_x.json");
+    expect(caseLogPath("/logs", "case-1_2-x")).toBe("/logs/case-1_2-x.json");
     expect(caseLogPath("/logs", "case-1", "run-2")).toBe("/logs/case-1.run-2.json");
   });
 });

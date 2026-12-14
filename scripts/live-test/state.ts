@@ -143,7 +143,7 @@ export function caseLogRunId(caseId: string, runId: string): string | undefined 
 
 export function caseLogPath(logDir: string, caseId: string, runId?: string): string {
   const encode = (value: string, safe: RegExp) => value.replace(safe, c => `~${c.codePointAt(0)!.toString(16)}`);
-  const safeId = encode(caseId, /[^A-Za-z0-9._-]/g);
+  const safeId = encode(caseId, /[^A-Za-z0-9_-]/g);
   const runSuffix = runId ? `.${encode(runId, /[^A-Za-z0-9_-]/g)}` : "";
   return join(logDir, `${safeId}${runSuffix}.json`);
 }
