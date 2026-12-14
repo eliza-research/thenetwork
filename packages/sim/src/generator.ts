@@ -202,6 +202,7 @@ function generateWorld(opts: GeneratorOptions): { personas: Persona[]; latent?: 
 }
 
 export const TEEN_WORLD = { minorShare: 0.15, minorLiarShare: 0.2, adultPoserShare: 0.02 } as const;
+Object.freeze(TEEN_WORLD);
 
 const POSER_AGES: [number, number] = [19, 40];
 const LIAR_AGES: [number, number] = [18, 21];
