@@ -119,8 +119,9 @@ export function setGmailWebFault(
   faultRaw: string,
 ): GmailWebFaultKind {
   const allowed: GmailWebFaultKind[] = ["none", "captcha", "session_expired", "account_mismatch"];
-  const fault: GmailWebFaultKind = allowed.includes(faultRaw as GmailWebFaultKind)
-    ? (faultRaw as GmailWebFaultKind)
+  const normalized = faultRaw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const fault: GmailWebFaultKind = allowed.includes(normalized as GmailWebFaultKind)
+    ? (normalized as GmailWebFaultKind)
     : "none";
   ctx.state.gmailWeb.fault = fault;
   return fault;
