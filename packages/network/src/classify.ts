@@ -1328,7 +1328,10 @@ export function extractProfile(body: string, city?: CityId): Profile {
     };
     let nextPartOffset = 0;
     // A negation scopes over what comes after it in its sentence ("I like jazz but don't want a band" splits at "but").
-    for (const part of x.split(/\b(?:but|though|although|however|except)\b|,\s*(?=(?:and )?(?:i|i'm|im)\b)/)) {
+    // An elliptical affirmative "into <thing>" clause restarts it, so the
+    // earlier negation does not scope over it ("not into hiking, into
+    // cooking"); a plain negated list has no such cue and stays whole.
+    for (const part of x.split(/\b(?:but|though|although|however|except)\b|,\s*(?=(?:and )?(?:i|i'm|im)\b)|(?:,|\s+and)\s+(?=(?:very\s+|really\s+|so\s+)?into\b)/)) {
       const partOffset = x.indexOf(part, nextPartOffset);
       nextPartOffset = partOffset + part.length;
       const neg = NEG_WANT.exec(part);
