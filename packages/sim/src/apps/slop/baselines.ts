@@ -46,8 +46,8 @@ export function visibleCandidates(ctx: MatcherContext, a: VisibleProfile, pool: 
 export function planDate(a: VisibleProfile, b: VisibleProfile, rng: Rng): { activity: DateActivity; options: number[]; sharedFact?: string } {
   const sharedAct = a.activities.filter(x => b.activities.includes(x));
   const activity: DateActivity = sharedAct.length ? rng.pick(sharedAct) : a.activities[0] ?? b.activities[0] ?? "drinks";
-  const bothFree = a.usuallyFree.filter(s => b.usuallyFree.includes(s)).map(slotIndex);
-  const eitherFree = Array.from(new Set([...a.usuallyFree, ...b.usuallyFree].map(slotIndex))).filter(s => !bothFree.includes(s));
+  const bothFree = a.usuallyFree.filter(s => b.usuallyFree.includes(s)).map(slotIndex).filter(s => s >= 0);
+  const eitherFree = Array.from(new Set([...a.usuallyFree, ...b.usuallyFree].map(slotIndex))).filter(s => s >= 0 && !bothFree.includes(s));
   const rest = SLOTS.map((_, i) => i).filter(i => !bothFree.includes(i) && !eitherFree.includes(i));
   const options = [...rng.shuffle(bothFree), ...rng.shuffle(eitherFree), ...rng.shuffle(rest)].slice(0, 3);
   const fact = b.shareableInterests.find(t => a.interests.includes(t)) ?? b.shareableInterests[0];
