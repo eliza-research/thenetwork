@@ -273,9 +273,8 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  // "must have SQL, no Python required" states Python is not a requirement; the negated item
-  // is not a skill the manager asked for, in either the must or the nice-to-have list.
-  const notRequired = /^(?:no|not|never|without)\s+.*\b(?:required|needed|necessary|expected)\b|^.*\b(?:not|isn['’]?t|aren['’]?t|never)\s+(?:required|needed|necessary|expected)\b|^(?:no|not|never|without)\s+\S/i;
+  const notRequired = /^(?:no|not|never|without)\s+\S|^do(?:es)?(?:\s+not|n['’]?t)\s+(?:need|require)\b|\b(?:not|isn['’]?t|aren['’]?t|never)\s+(?:a\s+)?(?:required|needed|necessary|expected|requirement|must)\b|\boptional$/i;
+  const plusSuffix = /\s+(?:is\s+)?a plus$|\s+preferred$/i;
   const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !notRequired.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
@@ -285,9 +284,8 @@ export function parsePosting(body: string): PostingDraft {
     const skills = list(section);
     if (!skills.length) continue;
     if (label[1]) {
-      // "must have SQL, Python a plus" states Python is only a plus, not a must-have.
-      const plus = skills.filter(x => /\s+(?:is\s+)?a plus$|\s+preferred$/i.test(x));
-      if (plus.length) d.nice = [...(d.nice ?? []), ...plus.map(x => slug(x.replace(/\s+(?:is\s+)?a plus$|\s+preferred$/i, ""))).filter(Boolean)];
+      const plus = skills.filter(x => plusSuffix.test(x));
+      for (const skill of plus.map(x => slug(x.replace(plusSuffix, "")))) if (skill && !d.nice?.includes(skill)) d.nice = [...(d.nice ?? []), skill];
       d.must = [...(d.must ?? []), ...skills.filter(x => !plus.includes(x)).map(x => {
         const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x);
         return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
