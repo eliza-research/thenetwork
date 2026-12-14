@@ -1312,7 +1312,7 @@ export function relayItemFromRequest(req: RelayRequest, o: { id: string; from: M
 
 export function pastContacts(records: readonly RelayRecord[], member: MemberId): MemberId[] {
   const out = new Set<MemberId>();
-  for (const r of records) if (r.decision === "pass") { if (r.from === member) out.add(r.to); if (r.to === member) out.add(r.from); }
+  for (const r of records) if (r.decision === "pass") { if (r.from === member && r.to !== member) out.add(r.to); if (r.to === member && r.from !== member) out.add(r.from); }
   return [...out].sort();
 }
 
