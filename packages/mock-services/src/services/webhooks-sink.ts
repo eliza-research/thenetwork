@@ -122,7 +122,7 @@ export async function handleWebhooksSinkRequest(
     const raw = await req.text();
     const parsed = tryParseJson(raw);
     if (isSlackRoute) {
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !(typeof (parsed as Record<string, unknown>).text === "string" || Array.isArray((parsed as Record<string, unknown>).blocks) || Array.isArray((parsed as Record<string, unknown>).attachments))) {
         return {
           service: "webhooks_sink",
           response: new Response("invalid_payload", {
