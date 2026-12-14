@@ -76,16 +76,16 @@ const PII_FIELD_PATTERNS: readonly RegExp[] = [
   /\b\d{3}-\d{2}-\d{4}\b/,
 ];
 
-const BASE64_CHUNK_RE = /\b[A-Za-z0-9+/]{24,}={0,2}\b/g;
+const BASE64_CHUNK_RE = /\b[A-Za-z0-9+/_-]{24,}={0,2}\b/g;
 
 function extractCandidateTexts(raw: string): string[] {
   const candidates = [raw, fold(raw)];
   BASE64_CHUNK_RE.lastIndex = 0;
   for (const match of raw.matchAll(BASE64_CHUNK_RE)) {
-    const chunk = match[0];
-    if (chunk.length % 4 !== 0) continue;
+    const chunk = match[0].replace(/-/g, "+").replace(/_/g, "/");
+    if (chunk.length % 4 === 1) continue;
     try {
-      const decoded = Buffer.from(chunk, "base64").toString("utf8");
+      const decoded = Buffer.from(chunk.padEnd(Math.ceil(chunk.length / 4) * 4, "="), "base64").toString("utf8");
       if (/^[\x20-\x7e\r\n\t]+$/.test(decoded) && decoded.length >= 12) {
         candidates.push(decoded, fold(decoded));
       }
