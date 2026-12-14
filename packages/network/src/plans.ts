@@ -126,8 +126,9 @@ export function activityHints(interests: readonly string[]): string[] {
  * it every invite read as unanswered, and the allowance stopped for good after the second one.
  */
 export function planLedger(memberId: MemberId, sentAt: readonly number[], replies: readonly number[] = []): AttentionLedgerEntry[] {
-  return sentAt.map((at, i) => {
-    const repliedAt = replies.reduce<number | undefined>((first, t) => t > at && (first === undefined || t < first) ? t : first, undefined);
+  const sent = [...new Set(sentAt.filter(at => Number.isFinite(at)))].sort((a, b) => a - b);
+  return sent.map((at, i) => {
+    const repliedAt = replies.reduce<number | undefined>((first, t) => Number.isFinite(t) && t > at && (first === undefined || t < first) ? t : first, undefined);
     return { messageId: `plan:${memberId}:${i}`, memberId, at, kind: "digest", itemIds: [], countsAgainstCap: true, ...(repliedAt !== undefined ? { repliedAt } : {}) };
   });
 }
