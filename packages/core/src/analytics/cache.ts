@@ -25,6 +25,7 @@ interface CacheEntry {
 
 interface ChannelSubscription {
   readonly handler: CacheSubscriber;
+  refs: number;
 }
 
 export class MemoryHotCache implements HotCache {
@@ -141,11 +142,22 @@ export class MemoryHotCache implements HotCache {
       listeners = new Set();
       this.channels.set(channel, listeners);
     }
-    const sub: ChannelSubscription = { handler };
-    listeners.add(sub);
+    let sub = [...listeners].find((entry) => entry.handler === handler);
+    if (sub) {
+      sub.refs += 1;
+    } else {
+      sub = { handler, refs: 1 };
+      listeners.add(sub);
+    }
+    const subscription = sub;
+    let released = false;
     return () => {
+      if (released) return;
+      released = true;
+      subscription.refs -= 1;
+      if (subscription.refs > 0) return;
       const current = this.channels.get(channel);
-      if (!current || !current.delete(sub)) return;
+      if (!current || !current.delete(subscription)) return;
       if (current.size === 0) this.channels.delete(channel);
     };
   }
