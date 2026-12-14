@@ -176,7 +176,9 @@ export function timezoneOk(c: CandidateProfile, j: JobProfile, maxTzDiffHours = 
   if (jobOffset === undefined) return false;
   for (const tz of c.timezones) {
     const candOffset = ianaUtcOffsetHours(tz);
-    if (candOffset !== undefined && Math.abs(candOffset - jobOffset) <= maxTzDiffHours) return true;
+    const gap = candOffset === undefined ? undefined : Math.abs(candOffset - jobOffset) % 24;
+    const diff = gap === undefined ? undefined : Math.min(gap, 24 - gap);
+    if (diff !== undefined && diff <= maxTzDiffHours) return true;
   }
   return false;
 }
