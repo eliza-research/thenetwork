@@ -2621,6 +2621,28 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(allDead.errorReason).toBe("partiful_http_404");
   });
 
+  test("Partiful Open Graph fallback keeps an apostrophe in the title and description", async () => {
+    const html = `<html><head><meta property="og:title" content="Bob's Birthday Bash"><meta property="og:description" content="Let's celebrate in Brooklyn"></head><body></body></html>`;
+    const res = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: { nyc: ["https://partiful.com/e/abcDEF1234"] },
+    }).fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: {},
+        fetchImpl: async () => textResponse(html),
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]?.title).toBe("Bob's Birthday Bash");
+    expect(res.candidates[0]?.summary).toBe("Let's celebrate in Brooklyn");
+  });
+
   test("Indeed MCP falls back to the viewjob URL when the row URL is off the external allowlist", async () => {
     const provider = new IndeedMcpJobsProvider();
     const res = await provider.fetchCandidates(
