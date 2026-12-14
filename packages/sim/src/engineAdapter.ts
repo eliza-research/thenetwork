@@ -6,7 +6,7 @@ export function createEngine(wiring: { pack?: AppPack; engine?: EngineConfigInpu
   return {
     name: "engine-v1",
     async propose(snapshot, opts) {
-      const seed = typeof opts?.seed === "number" ? opts.seed : 1;
+      const seed = typeof opts?.seed === "number" && Number.isFinite(opts.seed) ? opts.seed : 1;
       // One city per run (as MatcherScheduler.tick does): the world calls once per city, so
       // running both cities each time doubled the work and let the first city's run spend
       // budget on configurations the second call then threw away.
