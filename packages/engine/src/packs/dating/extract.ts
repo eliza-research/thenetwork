@@ -903,6 +903,7 @@ const FREE_CTX = /\b(?:free|available|open|work(?:s)? for me|good for me|can do|
 const PART_SEP = String.raw`(?:\s*,\s*and\s+|\s+and\s+|\s*\/\s*|\s*&\s*)`;
 const DAY_PART = String.raw`(?:days|afternoons?|mornings?|daytime|brunch)`;
 const EVE_PART = String.raw`(?:evenings?|nights?|eves?)`;
+const RANGE_CONNECTOR = /^(?:[.\s]*[-–—][.\s]*|\s+(?:to|through|thru)\s+)$/;
 
 function namedDaySlots(text: string): Slot[] {
   const blanked = text
@@ -917,6 +918,22 @@ function namedDaySlots(text: string): Slot[] {
     for (const m of blanked.matchAll(rx)) toks.push({ at: m.index, end: m.index + m[0].length, part });
   }
   toks.sort((a, b) => a.at - b.at);
+  {
+    const expanded: Tok[] = [];
+    let rangeOpen = false;
+    for (const k of toks) {
+      const prev = expanded[expanded.length - 1];
+      if (k.day !== undefined && prev && prev.day !== undefined && RANGE_CONNECTOR.test(blanked.slice(prev.end, k.at))) {
+        if (rangeOpen) rangeOpen = false;
+        else {
+          for (let d = (prev.day + 1) % 7; d !== k.day; d = (d + 1) % 7) expanded.push({ at: prev.end, end: prev.end, day: d });
+          rangeOpen = true;
+        }
+      } else if (k.day !== undefined) rangeOpen = false;
+      expanded.push(k);
+    }
+    toks.splice(0, toks.length, ...expanded);
+  }
   const partsByDay = new Map<number, Set<string>>();
   const bare = new Set<number>();
   const apply = (days: number[], part: string) => days.forEach(d => (partsByDay.get(d) ?? partsByDay.set(d, new Set()).get(d)!).add(part));
