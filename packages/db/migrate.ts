@@ -87,6 +87,7 @@ export function checkNumbers(ids: string[]): void {
   for (const id of ids) {
     const n = id.slice(0, 4);
     if (RESERVED.has(n)) bad.push(`${id} uses the reserved number ${n}`);
+    else if (Number(n) < 3 || Number(n) > 9000) bad.push(`${id} is outside the numbered range 0003-9000`);
     const prev = seen.get(n);
     if (prev) bad.push(`${prev} and ${id} share the number ${n}`);
     else seen.set(n, id);
