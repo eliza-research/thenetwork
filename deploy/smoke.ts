@@ -42,8 +42,11 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
   const frameOptions = home.res?.headers.get("x-frame-options");
   const contentTypeOptions = home.res?.headers.get("x-content-type-options");
   add("/ has the security headers",
-    frameAncestors?.length === 1 && frameAncestors[0] === "frame-ancestors 'none'" && hsts === "max-age=31536000; includeSubDomains"
-      && frameOptions === "DENY" && contentTypeOptions === "nosniff",
+    frameAncestors?.length === 1
+      && frameAncestors[0]?.toLowerCase().replace(/\s+/g, " ") === "frame-ancestors 'none'"
+      && hsts?.toLowerCase().replace(/\s+/g, "") === "max-age=31536000;includesubdomains"
+      && frameOptions?.trim().toLowerCase() === "deny"
+      && contentTypeOptions?.trim().toLowerCase() === "nosniff",
     `CSP: ${csp ?? "missing"}, HSTS: ${hsts ?? "missing"}, XFO: ${frameOptions ?? "missing"}, nosniff: ${contentTypeOptions ?? "missing"}`);
 
   const md = await get("/SKILL.md");
