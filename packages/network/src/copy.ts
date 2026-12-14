@@ -318,9 +318,12 @@ export function formatPreArrivalBrief(
 ): string {
   const w = cleanPhrase(when);
   const v = cleanPhrase(venue);
-  const who = opts.partner ? ` with ${cleanPhrase(opts.partner)}` : "";
-  const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
-  const landmark = opts.landmark ? ` Easy spot to meet: ${cleanPhrase(opts.landmark)}.` : "";
+  const partnerName = opts.partner ? cleanPhrase(opts.partner) : "";
+  const who = partnerName ? ` with ${partnerName}` : "";
+  const addressText = opts.address ? cleanPhrase(opts.address) : "";
+  const addr = addressText ? ` (${addressText})` : "";
+  const landmarkText = opts.landmark ? cleanPhrase(opts.landmark) : "";
+  const landmark = landmarkText ? ` Easy spot to meet: ${landmarkText}.` : "";
   const tab = opts.counterTab !== false ? " Everyone handles their own tab at the counter." : "";
   return clampSms(
     `Heads up for ${w}${who} at ${v}${addr}.${landmark}${tab} Text me here if you're running late, or anytime if anything feels off.`,
