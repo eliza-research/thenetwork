@@ -176,7 +176,9 @@ const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE
 const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN}\b`, "gi");
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
 const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
-const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
+const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+(${GIG_SLOT_NOUN})\b`, "i");
+const GIG_AUDIENCE_PEOPLE = /\b(?:for(?:\s+(?:a|an|the)\s+(?:party|event|group|wedding|dinner|lunch|gathering)\s+of)?|serving|serves|hosting|feeding|expecting|teach(?:ing)?|train(?:ing)?|coach(?:ing)?|interview(?:ing)?|tutor(?:ing)?|helping|party of|group of|event of|team of|staff of|company of|department of|crew of|catering to|(?:for\s+|serving\s+)?up to)\s*$/i;
+const GIG_SEEKING_PEOPLE = /\b(?:need|want|looking|seeking|hiring|hire)(?:\s+for)?\s*$/i;
 
 const COUNTED_GIG_TITLE = new RegExp(String.raw`\bgig(?:\s+post(?:ing)?)?\s*:\s*(?=\d+\s+${COUNTED_GIG_ROLE}\b)`, "i");
 
@@ -371,21 +373,23 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (resolved && isCity(resolved)) d.city = resolved;
   }
 
-  let slotsHit = GIG_SLOTS.exec(roles);
-  let slotsPrefix = slotsHit ? roles.slice(0, slotsHit.index) : "";
-  if (slotsHit && primary && slotsHit.index > primary.index + primary[0].length) {
-    const waiters = GIG_WAITER.test(slotsHit[0]);
-    const audience = (waiters && !GIG_WAITER.test(primary[0]))
-      || ((waiters || /\bpeople$/i.test(slotsHit[0])) && /\b(?:for|interview|train|teach|coach|serve|serving) $/i.test(roles.slice(0, slotsHit.index)));
-    if (audience) {
-      const rest = normalizeGigSlots(roles.slice(slotsHit.index + slotsHit[0].length));
-      slotsHit = /\b(?<!\.|\d,|\$\s*)(\d+)\s+(?:slots?|spots?)\b/i.exec(rest);
-      slotsPrefix = slotsHit ? rest.slice(0, slotsHit.index) : "";
+  const rangedSlots = (prefix: string) => /(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)\s*(?:[-–—]|to|or|and)\s*$/i.test(prefix);
+  for (const slotsHit of roles.matchAll(new RegExp(GIG_SLOTS.source, "gi"))) {
+    const before = roles.slice(0, slotsHit.index);
+    if (/^people$/i.test(slotsHit[2]!) && GIG_AUDIENCE_PEOPLE.test(before) && !GIG_SEEKING_PEOPLE.test(before)) continue;
+    if (primary && slotsHit.index > primary.index + primary[0].length) {
+      const waiters = GIG_WAITER.test(slotsHit[0]);
+      const audience = (waiters && !GIG_WAITER.test(primary[0]))
+        || ((waiters || /\bpeople$/i.test(slotsHit[0])) && /\b(?:for|interview|train|teach|coach|serve|serving) $/i.test(before));
+      if (audience) {
+        const rest = normalizeGigSlots(roles.slice(slotsHit.index + slotsHit[0].length));
+        const explicit = /\b(?<!\.|\d,|\$\s*)(\d+)\s+(?:slots?|spots?)\b/i.exec(rest);
+        if (explicit) d.slots = rangedSlots(rest.slice(0, explicit.index)) ? 0 : Number(explicit[1]);
+        break;
+      }
     }
-  }
-  if (slotsHit) {
-    const ranged = /(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)\s*(?:[-–—]|to|or|and)\s*$/i.test(slotsPrefix);
-    d.slots = ranged ? 0 : Number(slotsHit[1]);
+    d.slots = rangedSlots(before) ? 0 : Number(slotsHit[1]);
+    break;
   }
 
   const privateHome = gigPrivateHome(t);
