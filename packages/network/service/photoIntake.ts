@@ -100,7 +100,7 @@ export class PhotoIntake {
     if (linkRefused) {
       const reason: PhotoRefusal = linkRefused === "held" || linkRefused === "daily_limit" ? "not_member" : linkRefused;
       this.d.log?.(`[photos] a photo by text refused (${linkRefused}): dropped, not fetched, not stored`);
-      if (linkRefused !== "banned") await this.once(e164, "photo_not_adult", PHOTO_TEXT.notAdult, ref);
+      if (linkRefused === "adults_only" || linkRefused === "not_verified") await this.once(e164, "photo_not_adult", PHOTO_TEXT.notAdult, ref);
       return { outcome: "discarded", reason };
     }
     if (who.m.profile.photoConsent !== PHOTO_CONSENT.version) {
@@ -110,17 +110,29 @@ export class PhotoIntake {
     let stored = 0;
     const no: PhotoRefusal[] = [];
     const batch = photoBatchOf(ref);
-    const holderRefused = async () => {
+    const uploadRefusal = async (): Promise<PhotoRefusal | undefined> => {
+      if (await this.personBanned(e164, who.person)) return "banned";
       const current = await this.member(e164);
-      if (!current || current.person.id !== who.person.id || current.m.profile.photoConsent !== PHOTO_CONSENT.version) return true;
-      return Boolean(await this.d.links.refusal?.(who.person.id, PHOTO_APP));
+      if (!current || current.person.id !== who.person.id) return "not_member";
+      if (current.m.profile.photoConsent !== PHOTO_CONSENT.version) return "consent_required";
+      const lr = (await this.d.links.refusal?.(who.person.id, PHOTO_APP))?.reason;
+      if (!lr) return undefined;
+      return lr === "held" || lr === "daily_limit" ? "not_member" : lr;
     };
+    const holderRefused = async () => Boolean(await uploadRefusal());
     for (const url of mediaUrls.slice(0, PHOTO_MAX_PER_MESSAGE)) {
       const bytes = await this.d.fetchMedia(url, PHOTO_MAX_BYTES).catch(e => { this.d.log?.(`[photos] attachment fetch failed: ${(e as Error).message}`); return undefined; });
       if (bytes === "too_large") { no.push("too_large"); continue; }
       if (!bytes) { no.push("not_found"); continue; }
       const r = await this.d.photos.upload(who.person.id, PHOTO_APP, bytes, PHOTO_CONSENT.version, holderRefused, batch);
-      if (r.ok) { stored++; continue; }
+      if (r.ok) {
+        const late = await uploadRefusal();
+        if (!late) { stored++; continue; }
+        if (late !== "banned") await this.d.photos.remove?.(who.person.id, PHOTO_APP, r.value.id);
+        no.push(late);
+        if (AUTHORITY_REFUSALS.has(late)) break;
+        continue;
+      }
       no.push(r.reason);
       if (AUTHORITY_REFUSALS.has(r.reason)) break;
     }
