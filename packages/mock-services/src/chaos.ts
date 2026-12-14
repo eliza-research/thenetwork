@@ -168,14 +168,15 @@ export class ChaosEngine {
   }
 
   activeRulesFor(service: MockServiceName, path: string, nowMs: number, namespace?: string): ChaosRule[] {
+    if (!Number.isFinite(nowMs)) return [];
     const matched: ChaosRule[] = [];
     for (const rule of this.rules.values()) {
       if (!rule.enabled) continue;
       if (rule.namespace && rule.namespace !== namespace) continue;
       if (!mockServiceMatches(rule.service, service)) continue;
       if (!matchesPath(rule.pathPattern, path)) continue;
-      if (rule.startsAtSimMs !== undefined && nowMs < rule.startsAtSimMs) continue;
-      if (rule.expiresAtSimMs !== undefined && nowMs > rule.expiresAtSimMs) continue;
+      if (rule.startsAtSimMs !== undefined && (!Number.isFinite(rule.startsAtSimMs) || nowMs < rule.startsAtSimMs)) continue;
+      if (rule.expiresAtSimMs !== undefined && (!Number.isFinite(rule.expiresAtSimMs) || nowMs > rule.expiresAtSimMs)) continue;
       matched.push(copyChaosRule(rule));
     }
     return matched;
