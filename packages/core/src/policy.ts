@@ -52,7 +52,7 @@ const DISTANT_BIRTHDAY_TIME = `in\\s+${DISTANT_BIRTHDAY_COUNT}\\s+years?\\b`;
 export const AGE_DISTANT_BIRTHDAY_AFTER_AGE = `(?:\\s*${BIRTHDAY_AGE_MARKER})?${BIRTHDAY_SEPARATOR}${DISTANT_BIRTHDAY_TIME}`;
 export const NOT_DISTANT_BIRTHDAY = `(?!${AGE_DISTANT_BIRTHDAY_AFTER_AGE})`;
 export const AGE_BIRTHDAY_END = "(?=\\s*(?:$|[.,!?;:)]|and\\b|but\\b|lol\\b|btw\\b|tho(?:ugh)?\\b))";
-const DOTTED_AGE = /(?<![a-z])y\.o\b\.?/g;
+const DOTTED_AGE = /(?<![a-z])y\.o\b\.?/gi;
 const AFTER_DOTTED_NEAR_BIRTHDAY = new RegExp(`^${BIRTHDAY_SEPARATOR}${BIRTHDAY_TIME}${AGE_BIRTHDAY_END}`);
 const AFTER_DOTTED_DISTANT_BIRTHDAY = new RegExp(`^${BIRTHDAY_SEPARATOR}${DISTANT_BIRTHDAY_TIME}`);
 
