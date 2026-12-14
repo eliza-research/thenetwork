@@ -488,6 +488,7 @@ export class MemoryOAuthStore implements OAuthStore {
   }
 
   async forgetPerson(personId: string, app?: McpAppId) {
+    if (!personId.trim()) return [];
     for (const [id, request] of this.requests)
       if (request.personId === personId && (!app || request.app === app)) this.requests.delete(id);
     const grants = [...this.grants.values()].filter(grant => grant.personId === personId && (!app || grant.app === app));

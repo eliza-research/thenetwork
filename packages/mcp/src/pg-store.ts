@@ -395,6 +395,7 @@ export class PgOAuthStore implements OAuthStore {
   }
 
   async forgetPerson(personId: string, app?: McpAppId) {
+    if (!personId.trim()) return [];
     return this.sql.begin(async tx => {
       // Wait for any locked approval of this person before deleting the grants it might issue.
       // Drafts created under this person's grants cascade with oauth.grants (grant_id references oauth.grants on delete cascade),
