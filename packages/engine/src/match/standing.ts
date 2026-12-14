@@ -21,7 +21,7 @@ function previousObservations(rows: readonly MemberStandingRow[]): Map<string, M
   const prior = new Map<string, MemberStandingRow>();
   const duplicates = new Set<string>();
   for (const row of rows) {
-    if (!Number.isSafeInteger(row.value) || row.value < 0 || row.value > standingCeiling
+    if (!row || typeof row !== "object" || !Number.isSafeInteger(row.value) || row.value < 0 || row.value > standingCeiling
       || !Number.isSafeInteger(row.observedAt) || row.observedAt < 0 || !Array.isArray(row.evidenceIds)) continue;
     const key = standingKey(row);
     if (prior.has(key)) duplicates.add(key);
