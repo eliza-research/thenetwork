@@ -1062,7 +1062,11 @@ export function availabilityProb(ev: AvailabilityEvidence, slot: TimeSlot, now: 
   else if (any > 0) p *= 1 - A.standing.outsideFactor * any;
   // (e) learned from accepted / attended times in the same weekday-or-weekend daypart.
   let pos = 0, neg = 0;
+  const seenHistory = new Set<string>();
   for (const h of ev.history ?? []) {
+    const historyKey = `${h.at}:${h.outcome}`;
+    if (seenHistory.has(historyKey)) continue;
+    seenHistory.add(historyKey);
     if (h.at > now + 14 * DAY) continue;
     const hp = localParts(h.at, ev.tz);
     const hd = (hp.weekday + 1) % 7;
