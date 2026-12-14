@@ -27,7 +27,7 @@ export const FITTED_CATEGORIES: readonly RelayClefCategory[] = ["scam", "harassm
 export function reasonCategories(reasons: readonly string[]): Set<RelayClefCategory> {
   const out = new Set<RelayClefCategory>();
   for (const r of reasons) {
-    const [fam, code] = r.split(":") as [string, string | undefined];
+    const [fam, code] = r.trim().toLowerCase().split(":").map(s => s.trim()) as [string, string | undefined];
     if (fam === "clef" || fam === "clef_severe") { if ((RELAY_CLEF_CATEGORIES as readonly string[]).includes(code ?? "")) out.add(code as RelayClefCategory); continue; }
     if (fam === "scam" || fam === "offplatform") out.add("scam");
     else if (fam === "harass" || fam === "harass_severe") out.add("harassment");
