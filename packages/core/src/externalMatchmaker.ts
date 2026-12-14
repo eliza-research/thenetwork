@@ -716,8 +716,13 @@ function prospectCacheDeadline(createdAtMs: number, consentState: ExternalProspe
   return createdAtMs + prospectCacheTtlDays(consentStateToCoreCode(consentState)) * DAY_MS;
 }
 
-function strongerTombstone(a: ExternalProspectSuppressionTombstone, b: ExternalProspectSuppressionTombstone): ExternalProspectSuppressionTombstone {
-  const winner = a.permanent !== b.permanent ? (a.permanent ? a : b) : (a.suppressUntilMs ?? Number.POSITIVE_INFINITY) >= (b.suppressUntilMs ?? Number.POSITIVE_INFINITY) ? a : b;
+function strongerTombstone(
+  a: ExternalProspectSuppressionTombstone,
+  b: ExternalProspectSuppressionTombstone,
+): ExternalProspectSuppressionTombstone {
+  const aUntil = a.suppressUntilMs ?? Number.POSITIVE_INFINITY;
+  const bUntil = b.suppressUntilMs ?? Number.POSITIVE_INFINITY;
+  const winner = a.permanent !== b.permanent ? (a.permanent ? a : b) : aUntil >= bUntil ? a : b;
   const loser = winner === a ? b : a;
   return { ...winner, phoneHash: winner.phoneHash ?? loser.phoneHash };
 }
@@ -751,7 +756,17 @@ export class ExternalProspectCache {
       if (!t.permanent && opts.nowMs !== undefined && t.suppressUntilMs !== undefined && opts.nowMs >= t.suppressUntilMs) {
         continue;
       }
-      const incoming = { ...t }; const existing = cache.tombstones.get(t.dedupeHash) ?? (t.phoneHash ? cache.phoneTombstones.get(t.phoneHash) : undefined); const merged = existing ? strongerTombstone(existing, incoming) : incoming; cache.tombstones.set(t.dedupeHash, merged); cache.tombstones.set(merged.dedupeHash, merged); if (merged.phoneHash) cache.phoneTombstones.set(merged.phoneHash, merged); if (t.phoneHash) cache.phoneTombstones.set(t.phoneHash, merged);
+      const incoming = { ...t };
+      const existing =
+        cache.tombstones.get(t.dedupeHash) ??
+        (t.phoneHash ? cache.phoneTombstones.get(t.phoneHash) : undefined);
+      const merged = existing ? strongerTombstone(existing, incoming) : incoming;
+      if (existing && existing.dedupeHash !== merged.dedupeHash) {
+        cache.tombstones.delete(existing.dedupeHash);
+      }
+      cache.tombstones.set(merged.dedupeHash, merged);
+      if (merged.phoneHash) cache.phoneTombstones.set(merged.phoneHash, merged);
+      if (t.phoneHash) cache.phoneTombstones.set(t.phoneHash, merged);
     }
     for (const [k, v] of Object.entries(snapshot.personaLocks)) {
       cache.personaLocks.set(k, { ...v });
@@ -1027,7 +1042,16 @@ export class ExternalProspectCache {
       ...(permanent ? {} : { suppressUntilMs: nowMs + TTL_SUPPRESSION_COOLDOWN_MS }),
       permanent,
     };
-    const existing = this.tombstones.get(dedupeHash) ?? (phoneHash ? this.phoneTombstones.get(phoneHash) : undefined); const merged = existing ? strongerTombstone(existing, tombstone) : tombstone; this.tombstones.set(dedupeHash, merged); this.tombstones.set(merged.dedupeHash, merged); if (merged.phoneHash) this.phoneTombstones.set(merged.phoneHash, merged); if (phoneHash) this.phoneTombstones.set(phoneHash, merged);
+    const existing =
+      this.tombstones.get(dedupeHash) ??
+      (phoneHash ? this.phoneTombstones.get(phoneHash) : undefined);
+    const merged = existing ? strongerTombstone(existing, tombstone) : tombstone;
+    if (existing && existing.dedupeHash !== merged.dedupeHash) {
+      this.tombstones.delete(existing.dedupeHash);
+    }
+    this.tombstones.set(merged.dedupeHash, merged);
+    if (merged.phoneHash) this.phoneTombstones.set(merged.phoneHash, merged);
+    if (phoneHash) this.phoneTombstones.set(phoneHash, merged);
     this.enforceBounds();
     return merged;
   }
