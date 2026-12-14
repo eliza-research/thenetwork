@@ -35,6 +35,8 @@ export const BOAT_TYPES: readonly { type: BoatType; memoryGb: number; cpus: numb
   { type: "large", memoryGb: 16, cpus: 8, rate: 2 },
   { type: "xlarge", memoryGb: 32, cpus: 16 },
 ];
+for (const entry of BOAT_TYPES) Object.freeze(entry);
+Object.freeze(BOAT_TYPES);
 export type ProviderConfig =
   | { kind: "ssh"; boxes: PoolBox[] }
   | {
