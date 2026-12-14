@@ -45,7 +45,8 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
   if (/[\s\u0000-\u001f\u007f]/u.test(url)) throw new Error(`whitespace or control characters not allowed: ${JSON.stringify(url)}`);
   const u = new URL(url);
   if (u.protocol !== "https:") throw new Error(`not https: ${url}`);
-  if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
+  const authority = url.slice(url.indexOf("://") + 3).split(/[/?#]/, 1)[0] ?? "";
+  if (authority.includes("@") || u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
   if (u.port !== "") throw new Error(`non-default port not allowed: ${url}`);
   if (SHORTENERS.test(u.hostname)) throw new Error(`public shortener: ${u.hostname}`);
   const allowedExtra = extraHosts.some(h => h.toLowerCase() === u.hostname);
