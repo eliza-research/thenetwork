@@ -20,6 +20,7 @@ const SOURCE = join(ROOT, "..", "sites", "skills");
 
 /** Each skill name and the domain of its app (spec/brandIdentity.md:9). */
 export const SITE: Record<string, string> = Object.fromEntries(appKeys.map(app => [skillFor(app), brandFor(app).domain]));
+Object.freeze(SITE);
 export function endpointUrl(plugin: Plugin, app: AppKey): string {
   const path = endpointPath(pluginEndpoint(plugin, app), app);
   if (path === "") throw new Error(`${plugin} lists ${skillFor(app)} but has no MCP endpoint for it`);
@@ -56,6 +57,10 @@ function pluginSkills(plugin: Plugin): { skills: string[]; app: (skill: string) 
 }
 
 export const PLUGINS = { openai: pluginSkills("OpenAiPlugin"), claude: pluginSkills("ClaudePlugin") };
+for (const value of Object.values(PLUGINS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(PLUGINS);
 
 const fill = (text: string, mcpUrl: string) =>
   text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE);
