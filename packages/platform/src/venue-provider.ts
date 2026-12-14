@@ -1004,6 +1004,7 @@ export const GOOGLE_PLACES_NEW_FIELD_MASK = [
   "servesCocktails",
   "reservable",
 ].join(",");
+Object.freeze(GOOGLE_PLACES_NEW_FIELD_MASK);
 
 /** Strict Google Places API (New) Search Nearby X-Goog-FieldMask. */
 export const GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK = [
@@ -1025,6 +1026,7 @@ export const GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK = [
   "places.servesCocktails",
   "places.reservable",
 ].join(",");
+Object.freeze(GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK);
 
 async function readJsonCapped<T>(res: Response, maxBytes: number): Promise<T | undefined> {
   const raw = await readCappedText(res, maxBytes);
