@@ -282,6 +282,7 @@ export function detectAnomalies(
 
   for (let i = 1; i < sorted.length; i++) {
     const point = sorted[i]!;
+    if (!Number.isFinite(point.value)) continue;
     if (i >= minWindow) {
       const windowSlice = sorted.slice(Math.max(0, i - 14), i).map(p => p.value);
       const mean = windowSlice.reduce((sum, v) => sum + v, 0) / windowSlice.length;
