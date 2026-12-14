@@ -166,4 +166,8 @@ export function oracleMatcher(w: FriendsWorld): FriendsMatcher {
 }
 
 export const BASELINES = { random: randomWithinArea, greedy: greedyPopular, oracle: oracleMatcher } as const;
+for (const value of Object.values(BASELINES)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(BASELINES);
 export const ACTIVITY_COUNT = FRIEND_ACTIVITIES.length;
