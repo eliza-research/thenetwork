@@ -323,6 +323,9 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
       atMs?: number;
     },
   ): TcpaConsentProofRecord {
+    if (!input.phone.trim() || !input.source.trim() || !input.text.trim()) {
+      throw new Error("tcpa_proof_blank_field");
+    }
     if (input.idempotencyKey !== undefined) {
       const existing = this.byIdempotencyKey.get(input.idempotencyKey);
       if (existing) {
