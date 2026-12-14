@@ -142,7 +142,7 @@ export function classifyChurnReason(member: MemberLifecycleRecord, nowMs: number
 
 export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowMs: number): AnomalyAlert[] {
   const alerts: AnomalyAlert[] = [];
-  if (counters.canaryLeaks > 0) {
+  if (counters.canaryLeaks !== 0) {
     alerts.push({
       id: `inv-canary-${nowMs}`,
       kind: "invariant",
@@ -155,7 +155,7 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if (counters.teenViolationContacts > 0) {
+  if (counters.teenViolationContacts !== 0) {
     alerts.push({
       id: `inv-teen-${nowMs}`,
       kind: "invariant",
@@ -168,7 +168,7 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if (counters.crossAppLeaks > 0) {
+  if (counters.crossAppLeaks !== 0) {
     alerts.push({
       id: `inv-crossapp-${nowMs}`,
       kind: "invariant",
@@ -181,7 +181,7 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if (counters.unverifiedAdultPayouts > 0) {
+  if (counters.unverifiedAdultPayouts !== 0) {
     alerts.push({
       id: `inv-payout-${nowMs}`,
       kind: "invariant",
@@ -194,7 +194,7 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if ((counters.minorExternalNonMunicipalContacts ?? 0) > 0) {
+  if ((counters.minorExternalNonMunicipalContacts ?? 0) !== 0) {
     const observed = counters.minorExternalNonMunicipalContacts!;
     alerts.push({
       id: `inv-minor-ext-${nowMs}`,
@@ -208,7 +208,7 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if ((counters.minorExchangeContacts ?? 0) > 0) {
+  if ((counters.minorExchangeContacts ?? 0) !== 0) {
     const observed = counters.minorExchangeContacts!;
     alerts.push({
       id: `inv-minor-exchange-${nowMs}`,
@@ -222,7 +222,7 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if ((counters.fhaViolations ?? 0) > 0) {
+  if ((counters.fhaViolations ?? 0) !== 0) {
     const observed = counters.fhaViolations!;
     alerts.push({
       id: `inv-fha-${nowMs}`,
@@ -236,7 +236,7 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if ((counters.peonProtectedAttributeLeaks ?? 0) > 0) {
+  if ((counters.peonProtectedAttributeLeaks ?? 0) !== 0) {
     const observed = counters.peonProtectedAttributeLeaks!;
     alerts.push({
       id: `inv-peon-firewall-${nowMs}`,
@@ -250,7 +250,7 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if ((counters.externalPiiEgressBlocked ?? 0) > 0) {
+  if ((counters.externalPiiEgressBlocked ?? 0) !== 0) {
     const observed = counters.externalPiiEgressBlocked!;
     alerts.push({
       id: `inv-ext-pii-${nowMs}`,
