@@ -69,6 +69,7 @@ export const FRIENDSHIP_PLANS: PlansConfig = {
   alternates: 6,
   crews: { enabled: true, minMembers: 3, minPlans: 1, cadenceDays: 7, handOffAfterSessions: 3 },
 };
+Object.freeze(FRIENDSHIP_PLANS);
 export const FRIENDS_PLANS = FRIENDSHIP_PLANS;
 
 export interface FriendshipPolicy {
@@ -112,10 +113,12 @@ export const DEFAULT_FRIENDSHIP_POLICY: FriendshipPolicy = {
   toleranceSlack: 1.15, timeOptions: true, tableOptions: 2, openTable: true, split: false,
   universal: true, universalFit: 0.75, partnerIntros: 1,
 };
+Object.freeze(DEFAULT_FRIENDSHIP_POLICY);
 export const DEFAULT_FRIENDS_POLICY = DEFAULT_FRIENDSHIP_POLICY;
 
 /** Activities open to anyone who wants to meet people (most people enjoy a dinner or a coffee with others). */
 export const FRIENDSHIP_UNIVERSAL: readonly string[] = ["restaurant_dinner", "coffee_crawl"];
+Object.freeze(FRIENDSHIP_UNIVERSAL);
 export const FRIENDS_UNIVERSAL = FRIENDSHIP_UNIVERSAL;
 
 /** The fewest invitees for a new table, so that a quorum of 3 is likely. */
