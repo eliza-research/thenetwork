@@ -262,7 +262,12 @@ function isFreeListing(text: string): boolean {
 
 function parsePriceCents(text: string): number | null {
   if (isFreeListing(text) && !PRICE_RE.test(text)) return 0;
-  const match = PRICE_RE.exec(text);
+  // A price the seller rules out in its own clause ("not for $50, for $100")
+  // is not the listing price; the first stated price wins.
+  const match = [...text.matchAll(new RegExp(PRICE_RE.source, "gi"))].find(hit => {
+    const clause = text.slice(0, hit.index).split(/[,;.!?]/).at(-1) ?? "";
+    return !/\b(?:not|no|never|isn't|isnt|wasn't|wasnt)(?:\s+(?:selling|asking|going))?(?:\s+(?:for|at))?\s*$/i.test(clause);
+  });
   if (!match) return null;
   const raw = Number(match[1]!.replaceAll(",", ""));
   if (!Number.isFinite(raw) || raw < 0) return null;
