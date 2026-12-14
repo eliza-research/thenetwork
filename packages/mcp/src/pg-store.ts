@@ -359,6 +359,12 @@ export class PgOAuthStore implements OAuthStore {
     return Number(r!.count);
   }
 
+  async releaseHit(bucket: string, windowMs: number, at: number) {
+    const start = ts(at - (at % windowMs));
+    await this.sql`update oauth.rate_limits set count = greatest(count - 1, 0)
+      where bucket = ${bucket} and window_start = ${start} and window_ms = ${windowMs}`;
+  }
+
   async sweep(at: number) {
     const t = ts(at);
     await this.sql`delete from oauth.signup_drafts where expires_at <= ${t}`;
