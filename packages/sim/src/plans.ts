@@ -45,7 +45,7 @@ export interface PlanAgentOptions {
   capture?: Partial<CaptureModel>;
 }
 export const resolvePlanOptions = (o: boolean | PlanAgentOptions | undefined): Required<Omit<PlanAgentOptions, "capture">> & { capture: CaptureModel } | undefined =>
-  !o ? undefined : { windowPriming: true, weeklyOptIn: true, ...(o === true ? {} : o), capture: { ...DEFAULT_CAPTURE, ...(o === true ? {} : o.capture ?? {}) } };
+  !o ? undefined : { windowPriming: true, weeklyOptIn: true, ...(o === true ? {} : o), capture: { ...DEFAULT_CAPTURE, ...(o === true ? {} : o.capture ?? {}), checkIn: { ...DEFAULT_CAPTURE.checkIn, ...(o === true ? {} : o.capture?.checkIn ?? {}) } } };
 
 // ------------------------------------------------------------------------------------------------
 // Activity liking
