@@ -1741,17 +1741,13 @@ export function toCoreVenueStatus(raw: unknown): VenueStatus {
 }
 
 export function toCoreWorkIntroChannel(raw: unknown): WorkIntroChannel | undefined {
-  switch (String(raw ?? "").toLowerCase()) {
-    case "warm_email":
+  switch (String(raw ?? "").toLowerCase().replace(/[\s._-]+/g, "")) {
     case "warmemail":
       return "WarmEmail";
-    case "scheduled_video":
     case "scheduledvideo":
       return "ScheduledVideo";
-    case "relay_share":
     case "relayshare":
       return "RelayShare";
-    case "no_channel":
     case "nochannel":
       return "NoChannel";
     default:
