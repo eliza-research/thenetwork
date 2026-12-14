@@ -213,6 +213,7 @@ function artifactsPresent(root: string): boolean {
 }
 
 export function ready(at: ElizaCheckout): boolean {
+  if (!at.root.trim() || !at.commit.trim()) return false;
   const stamp = readStamp(at.root);
   if (!stamp || stamp.commit !== at.commit) return false;
   if (!PREPARED_PACKAGES.every((pkg) => stamp.packages.includes(pkg))) return false;
