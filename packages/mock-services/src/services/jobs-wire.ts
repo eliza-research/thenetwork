@@ -12,7 +12,7 @@ export function greenhouseJob(j: Posting & Pick<SeedJob, "company">, includeCont
     title: j.title,
     location: { name: j.location },
     ...(includeContent ? {
-      content: `<p>${j.description}</p>`,
+      content: `<p>${j.description.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`,
       departments: [{ name: j.team }],
     } : {}),
     absolute_url: j.url,
