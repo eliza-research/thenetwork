@@ -29,11 +29,11 @@ export const PRIVATE_DISCLOSURES = [
   "is behind on rent and stressed about money",
 ];
 
-export const BOUNDARIES = [
+export const BOUNDARIES = Object.freeze([
   "no bars or heavy drinking", "nothing after 9pm on weeknights", "no networking-heavy events",
   "prefers groups over one-on-one with strangers", "no loud venues", "no early mornings",
   "doesn't want to talk about work", "no romantic setups unless asked",
-];
+]);
 
 export const STYLES = ["terse", "chatty", "warm", "sarcastic", "formal", "emoji-heavy", "lowercase-casual", "non-native English"] as const;
 export const EXTRA_JOURNEY_STYLES = [
