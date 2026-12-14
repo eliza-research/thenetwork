@@ -12,7 +12,11 @@ export function medianOrNull(xs: readonly number[]): number | null {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   const m = s.length >> 1;
-  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+  if (s.length % 2) return s[m]!;
+  const lo = s[m - 1]!, hi = s[m]!;
+  // Halve before adding: (lo + hi) / 2 overflows to Infinity for two large
+  // same-sign values whose median is finite (e.g. [1e308, 1e308]).
+  return lo === hi ? lo : lo / 2 + hi / 2;
 }
 
 export function median(xs: readonly number[], empty = 0): number {
