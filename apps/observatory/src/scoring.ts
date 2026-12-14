@@ -43,7 +43,7 @@ export function scoreboard(opps: Iterable<ObsOpportunity>, extra: Record<string,
     let points = extra[source] ?? 0, accepted = 0, declined = 0, meetings = 0, attended = 0, slots = 0, enj = 0, enjN = 0, compatible = 0, judged = 0, unsafe = 0;
     for (const o of list) {
       points += scoreOpportunity(o).points;
-      for (const id of o.participants) {
+      for (const id of new Set(o.participants)) {
         const st = o.status[id]!;
         if (countsAsAcceptance(st)) accepted++;
         if (st === "declined") declined++;
