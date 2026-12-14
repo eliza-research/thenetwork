@@ -107,9 +107,10 @@ const FILLER = new Set(["then", "and", "dash"]);
  * ("212 555 0147", "two one two five five five, then zero one four seven").
  */
 export function contactShaped(text: string): boolean {
-  if (/[\w.+-]+@[\w-]+\.[a-z]{2,}/i.test(text) || /(^|\s)@\w{2,}/.test(text) || /\b(at|dot)\s+(gmail|yahoo|hotmail|icloud|outlook|proton)\b/i.test(text)) return true;
+  const folded = text.normalize("NFKC").replace(/[\u0660-\u0669\u06f0-\u06f9]/g, c => String(c.charCodeAt(0) % 16));
+  if (/[\w.+-]+@[\w-]+\.[a-z]{2,}/i.test(folded) || /(^|\s)@\w{2,}/.test(folded) || /\b(at|dot)\s+(gmail|yahoo|hotmail|icloud|outlook|proton)\b/i.test(folded)) return true;
   let run = 0;
-  for (const tok of text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)) {
+  for (const tok of folded.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)) {
     const lead = Object.keys(DIGIT_WORD).find(w => tok.startsWith(w) && /^\d*$/.test(tok.slice(w.length)));
     const digits = /^\d+$/.test(tok) ? tok.length : lead !== undefined ? 1 + tok.length - lead.length : -1;
     if (digits > 0) { run += digits; if (run >= 7) return true; }
