@@ -1830,8 +1830,12 @@ function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {
             }
           }
         }
-        const typeVal = safeString(obj["@type"]);
-        if (/Event$/i.test(typeVal) && typeof obj.name === "string") {
+        const rawType = obj["@type"];
+        const types = Array.isArray(rawType) ? rawType : [rawType];
+        const isEvent = types.some(
+          (entry) => typeof entry === "string" && /Event$/i.test(entry),
+        );
+        if (isEvent && typeof obj.name === "string") {
           results.push(obj);
         }
       }
