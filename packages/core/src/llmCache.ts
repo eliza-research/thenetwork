@@ -80,8 +80,8 @@ export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: Chat
   const payload = JSON.stringify([
     messages.map(m => [m.role, m.content]),
     opts?.json === true,
-    opts?.maxTokens ?? null,
-    opts?.temperature ?? null,
+    opts?.maxTokens === undefined ? null : Number.isFinite(opts.maxTokens) ? opts.maxTokens : String(opts.maxTokens),
+    opts?.temperature === undefined ? null : Number.isFinite(opts.temperature) ? opts.temperature : String(opts.temperature),
     opts?.reasoningEffort ?? null,
     opts?.promptCacheKey ?? null,
     // fallback permission changes the answer, so it is part of the key
