@@ -43,7 +43,7 @@ const delivery = (r: Row): DeliveryRecord => {
     && typeof link.bodyHash === "string" && /^[a-f0-9]{64}$/.test(link.bodyHash)) {
     d.assistantLink = { app: link.app, assistants: link.assistants, expiresAt: link.expiresAt, bodyHash: link.bodyHash };
   }
-  if (r.outcome) { d.outcome = r.outcome; d.outcomeAt = ms(r.outcome_at); }
+  if (r.outcome) { d.outcome = r.outcome; if (r.outcome_at != null) d.outcomeAt = ms(r.outcome_at); }
   return d;
 };
 
@@ -221,7 +221,7 @@ export class PgNotifyStore implements NotifyStore {
     const [r] = await this.sql`select * from notify.task_tokens where token = ${token}`;
     if (!r) return undefined;
     const t: TaskToken = { token: r.token, personId: r.person_id, itemIds: bigintArray(r.item_ids).map(toId), issuedAt: ms(r.issued_at)!, expiresAt: ms(r.expires_at)! };
-    if (r.redeemed_at) { t.redeemedAt = ms(r.redeemed_at); t.redeemedOn = r.redeemed_on; }
+    if (r.redeemed_at != null) { t.redeemedAt = ms(r.redeemed_at); t.redeemedOn = r.redeemed_on; }
     return t;
   }
 
@@ -233,7 +233,7 @@ export class PgNotifyStore implements NotifyStore {
     const rows = await this.sql`select * from notify.surface_signals where person_id = ${personId} order by surface`;
     return rows.map((r: Row) => {
       const s: SurfaceSignal = { surface: r.surface, active: r.active, acted: r.acted, ignored: r.ignored, ignoredStreak: r.ignored_streak };
-      if (r.last_used_at) s.lastUsedAt = ms(r.last_used_at);
+      if (r.last_used_at != null) s.lastUsedAt = ms(r.last_used_at);
       return s;
     });
   }
