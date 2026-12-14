@@ -604,7 +604,7 @@ export class MemoryPeopleStore implements PeopleStore {
   }
   async claimAttempt(id: string, max: number, at: number) {
     const c = this.challenges.get(id);
-    if (!c || c.consumedAt !== null || c.expiresAt <= at || c.attempts >= max) return false;
+    if (!c || c.consumedAt !== null || !Number.isFinite(at) || !Number.isInteger(max) || max <= 0 || c.expiresAt <= at || c.attempts >= max) return false;
     c.attempts++;
     return true;
   }
