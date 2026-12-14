@@ -71,7 +71,8 @@ export async function devPgUp(): Promise<string> {
 
 async function devPgUpUncached(): Promise<string> {
   const ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
-  if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1") {
+  const liveOnly = process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY?.trim().toLowerCase();
+  if (liveOnly === "1" || liveOnly === "true") {
     if (ready !== 0) throw new Error("Start the local test Postgres before running this acceptance case.");
     return DEV_PG_URL;
   }
