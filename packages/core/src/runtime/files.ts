@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 type Path = string | URL;
 const mime = new Map([
   [".css", "text/css"], [".html", "text/html"], [".js", "text/javascript"],
+  [".jpg", "image/jpeg"], [".jpeg", "image/jpeg"], [".webp", "image/webp"], [".gif", "image/gif"],
   [".json", "application/json"], [".md", "text/markdown"], [".png", "image/png"],
   [".svg", "image/svg+xml"], [".txt", "text/plain"], [".woff2", "font/woff2"],
 ]);
