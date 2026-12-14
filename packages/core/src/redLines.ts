@@ -80,6 +80,7 @@ export const GLUTEN_FREE_TOKENS: ReadonlySet<string> = new Set([
 
 export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
   "severe_allergen",
+  "anaphylaxis",
   "nut_allergy",
   "peanut_allergy",
   "shellfish_allergy",
