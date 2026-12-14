@@ -8362,9 +8362,10 @@ export class NetworkService implements RuntimeHost {
         targetType: "opportunity", targetId: enforcement.oppId, mode: "real",
         ok: enforcement.ok, app: enforcement.app, detail: summary,
       });
+      const suppressed = enforcement.ok && enforcement.suppressedMembers > 0;
       return json({
-        ok: true, ...summary, bounced: false, suppressed: enforcement.ok, stopped: enforcement.ok,
-        isMinor: enforcement.ok && evt.kind === "underage",
+        ok: true, ...summary, bounced: false, suppressed, stopped: suppressed,
+        isMinor: suppressed && evt.kind === "underage",
         ...(enforcement.oppId ? { oppId: enforcement.oppId } : { ignored: true }),
       });
     }

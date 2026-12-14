@@ -1250,6 +1250,8 @@ describe("work-email webhook response values", () => {
     expect(body.suppressed).toBe(false);
     expect(body.stopped).toBe(false);
     expect(body.suppressedMembers).toBe(0);
+    expect(body.cancelledOpps).toBe(1);
+    expect(body.isMinor).toBe(false);
     expect(audits[0]?.ok).toBe(true);
   });
 });

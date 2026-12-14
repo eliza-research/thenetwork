@@ -82,21 +82,21 @@ test.skipIf(!pgAvailable)("authenticated warm email STOP and age signals suppres
       { oppId: ntwrk, from: manager, app: "peon" }, { oppId: peon, from: candidate, email_id: "provider-ntwrk" },
       { oppId: "unknown", from: manager, text: "I am 16" },
     ]) {
-      expect.soft(await post(invalid)).toMatchObject({ suppressed: false, stopped: false, suppressedMembers: 0, cancelledOpps: 0, minorSignalPersisted: false });
+      expect.soft(await post(invalid)).toMatchObject({ suppressed: false, stopped: false, isMinor: false, suppressedMembers: 0, cancelledOpps: 0, minorSignalPersisted: false });
     }
     expect.soft(await p.stopped(p.a.id)).toBe(false);
     expect.soft(await p.stopped(p.b.id)).toBe(false);
     expect.soft(await n.stopped(n.a.id)).toBe(false);
     expect.soft(await n.stopped(n.b.id)).toBe(false);
     const signal = { oppId: workEmailTagValue(ntwrk), from: manager, reason: "private body" };
-    expect.soft(await post(signal, "stop-1")).toMatchObject({ suppressed: true, stopped: true, suppressedMembers: 1, oppId: ntwrk });
+    expect.soft(await post(signal, "stop-1")).toMatchObject({ suppressed: true, stopped: true, isMinor: false, suppressedMembers: 1, oppId: ntwrk });
     expect.soft(await n.stopped(n.b.id)).toBe(true);
     expect.soft(await n.stopped(n.a.id)).toBe(false);
     expect.soft(await p.stopped(p.b.id)).toBe(false);
     expect.soft(await service.accounts.optedIn("ntwrk", n.b.e164)).toBe(false);
     expect.soft(await service.accounts.optedIn("peon", p.b.e164)).toBe(true);
     expect.soft(await post({ oppId: peon, from: candidate, text: "I am 16", messageId: "minor-1" }))
-      .toMatchObject({ suppressed: true, stopped: true, suppressedMembers: 1, oppId: peon, minorSignalPersisted: true });
+      .toMatchObject({ suppressed: true, stopped: true, isMinor: true, suppressedMembers: 1, oppId: peon, minorSignalPersisted: true });
     expect.soft(await p.stopped(p.a.id)).toBe(true);
     expect.soft(await service.people.minorSignalOpen(p.a.personId)).toBe(true);
     expect.soft(await service.people.minorSignalOpen(n.a.personId)).toBe(false);
