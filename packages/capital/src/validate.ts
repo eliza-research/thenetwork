@@ -21,7 +21,7 @@ const STATES = new Set(["open", "normal", "quiet", "receiving", "paused"]);
 const str = (x: unknown) => typeof x === "string" && x.length > 0 && x.trim() === x;
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
 const bool = (x: unknown) => typeof x === "boolean";
-const ids = (x: unknown) => Array.isArray(x) && x.every(str);
+const ids = (x: unknown) => Array.isArray(x) && x.every(str) && new Set(x).size === x.length;
 const optIds = (x: unknown) => x === undefined || ids(x);
 const verif = (x: unknown) => Array.isArray(x) && x.every(v => VERIFICATIONS.has(v as Verification));
 const age = (x: unknown) => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 150);
