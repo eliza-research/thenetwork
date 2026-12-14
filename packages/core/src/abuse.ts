@@ -3,7 +3,7 @@ import { orElseIsThreat } from "./generated/trustLevel.ts";
 const APOS = "['’ʼ]";
 const QUOTED_SPAN = /"[^"\n]*"|“[^”\n]*”|‘(?:[^‘’\n]|(?<=\w)’(?=\w))*’|(?<![\w])'(?:[^'\n]|(?<=\w)'(?=\w))*'(?![\w])/g;
 const IN_BALANCED_QUOTE = String.raw`(?!(?<=(?:^|\s)"[^"\n]{0,80})[^"\n]{0,80}")(?!(?<=(?:^|\s)“[^”\n]{0,80})[^”\n]{0,80}”)(?!(?<=(?:^|[^\w])‘(?:[^‘’\n]|(?<=\w)’(?=\w)){0,80})(?:[^‘’\n]|(?<=\w)’(?=\w)){0,80}’)(?!(?<=(?:^|[^\w])'(?:[^'\n]|(?<=\w)'(?=\w)){0,80})(?:[^'\n]|(?<=\w)'(?=\w)){0,80}'(?![\w]))`;
-const OR_ELSE = String.raw`${IN_BALANCED_QUOTE}\bor\s+else\b`;
+const OR_ELSE = String.raw`${IN_BALANCED_QUOTE}\bor(?:\s+|-)else\b`;
 const END_TERMINAL_TAIL = String.raw`[\s.!?…,;:)]*$`;
 const COERCIVE_LEAD = String.raw`(?:^|[.!?;:\r\n])[^.!?;:\r\n]{0,80}\b(?:answer|reply|respond|(?:text|call|message|dm|email)(?:\s+(?:me|us|him|her|them))?\s+(?:back|right\s+now|now)|pick\s+up|don${APOS}?t\s+ignore|do\s+not\s+ignore|stop\s+ignoring|listen\s+to\s+me|obey|pay\s+(?:me|up)|return\s+my|delete\s+(?:it|that|the)|unblock\s+me|shut\s+up|back\s+off|stay\s+away|leave\s+\w+\s+alone|do\s+(?:it|this|that|what)|(?:you(?:${APOS}?d|\s+had)?|u)\s+better|tell\s+(?:me|us|him|her|them)\s+(?:the\s+truth|right\s+now|now|to\s+(?:answer|reply|respond|call|text)))\b[^.!?;:\r\n]{0,40}`;
 const MID_TERMINAL_TAIL = String.raw`(?:[ \t]*(?:\.(?!\.)|[!?])+[ \t]+|[ \t]*[\r\n]+)`;
@@ -14,7 +14,7 @@ const HARMFUL_TAIL = String.raw`\s+(?:\b${SUBJECT_CONSEQUENCE}|\b${ACTOR_FUTURE}
 
 export const OR_ELSE_THREAT = OR_ELSE + "(?:"
   + "(?=" + END_TERMINAL_TAIL + "|" + HARMFUL_TAIL + ")"
-  + "|(?<=" + COERCIVE_LEAD + "\\bor\\s+else\\b)(?=" + MID_TERMINAL_TAIL + ")"
+  + "|(?<=" + COERCIVE_LEAD + "\\bor(?:\\s+|-)else\\b)(?=" + MID_TERMINAL_TAIL + ")"
   + ")";
 const orElsePhrase = /\bor(?:\s+|-)else\b/gi;
 const endTerminalTail = new RegExp("^" + END_TERMINAL_TAIL);
