@@ -95,7 +95,7 @@ export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks:
         callback: callbacks.onPassed,
         "expired-callback": callbacks.onExpired,
         "error-callback": callbacks.onFailed,
-    });
+      });
     } catch {
       callbacks.onFailed();
       return;

@@ -58,10 +58,17 @@ describe(`turnstile script retry (${STORY})`, () => {
   });
 
   it("a render that throws reports failure through onFailed", async () => {
+    vi.resetModules();
+    const { mountTurnstile: mountFresh } = await import("../src/api/turnstile.ts");
+    const scripts: FakeScript[] = [];
     const fakeDocument = {
       querySelector: () => null,
       defaultView: { location: { hostname: "example.test" } },
-      createElement: () => ({ src: "", async: false, onload: null, onerror: null, remove: vi.fn() }),
+      createElement: () => {
+        const script: FakeScript = { src: "", async: false, onload: null, onerror: null, remove: vi.fn() };
+        scripts.push(script);
+        return script;
+      },
       head: { append: () => undefined },
     };
     const fakeWindow = {
@@ -76,8 +83,9 @@ describe(`turnstile script retry (${STORY})`, () => {
     vi.stubGlobal("window", fakeWindow);
     const element = { ownerDocument: fakeDocument } as unknown as HTMLElement;
     const onFailed = vi.fn();
-    mountTurnstile(element, "site-key", { onPassed: vi.fn(), onFailed, onExpired: vi.fn() });
+    mountFresh(element, "site-key", { onPassed: vi.fn(), onFailed, onExpired: vi.fn() });
+    expect(scripts).toHaveLength(1);
+    scripts[0]?.onload?.();
     await vi.waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1));
-    expect(onFailed).toHaveBeenCalledTimes(1);
   });
 });
