@@ -73,11 +73,10 @@ export function computeProofOfWorkDigest(params: {
   challengeNonce: string;
   activationCommitment?: string;
 }): string {
-  if (!params.batchId.trim() || !params.contributorId.trim() || !params.modelName.trim()) throw new Error("batchId, contributorId, and modelName must not be blank");
+  if (!params.batchId.trim() || !params.contributorId.trim() || !params.modelName.trim() || !params.challengeNonce.trim()) throw new Error("batchId, contributorId, modelName, and challengeNonce must not be blank");
+  const fields = [params.batchId, params.contributorId, params.modelName, String(Math.trunc(params.tokensProcessed)), params.activationCommitment ?? "toploc-v2"];
   return createHmac("sha256", params.challengeNonce)
-    .update(
-      `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
-    )
+    .update(fields.map(field => `${field.length}:${field}`).join(":"))
     .digest("hex")
     .slice(0, 48);
 }
