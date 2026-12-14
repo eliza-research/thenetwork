@@ -15,4 +15,12 @@ describe("overnight shift hours", () => {
   test("falls back when no range is present", () => {
     expect(parseShiftEstimatedHours("flexible hours")).toBeNaN();
   });
+
+  test("caps explicit hours at one day like the range path", () => {
+    expect(parseShiftEstimatedHours("1:00 PM - 5:00 PM (999 hours)")).toBe(4);
+    expect(parseShiftEstimatedHours("Sat 2:00 PM - 6:00 PM (25 hours)")).toBe(4);
+    expect(parseShiftEstimatedHours("(999 hours)")).toBeNaN();
+    expect(parseShiftEstimatedHours("(24 hours)")).toBe(24);
+    expect(parseShiftEstimatedHours("Sat 2:00 PM - 6:00 PM (4 hours)")).toBe(4);
+  });
 });
