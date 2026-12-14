@@ -469,6 +469,7 @@ export class MemoryOAuthStore implements OAuthStore {
   }
 
   async forgetPhone(phoneKey: string, e164: string, app?: McpAppId) {
+    if (!phoneKey.trim() || !e164.trim()) return 0;
     let n = 0;
     const removedGrantIds = new Set<string>();
     for (const [k, d] of this.signupDrafts) if (d.phoneKey === phoneKey && (!app || d.app === app)) this.signupDrafts.delete(k);

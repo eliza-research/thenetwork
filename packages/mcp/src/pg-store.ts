@@ -374,6 +374,7 @@ export class PgOAuthStore implements OAuthStore {
   }
 
   async forgetPhone(phoneKey: string, e164: string, app?: McpAppId) {
+    if (!phoneKey.trim() || !e164.trim()) return 0;
     return this.sql.begin(async tx => {
       // Wait for a locked approval before scanning grants, including any grant it just committed.
       if (app) {
