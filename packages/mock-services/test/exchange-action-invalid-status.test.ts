@@ -17,7 +17,7 @@ describe("exchange action invalid status", () => {
   const startMs = Date.UTC(2026, 10, 18, 15, 0, 0);
 
   beforeAll(async () => {
-    mock = await startMockServices({ seed: 42, clock: new SimClock({ startMs }) });
+    mock = await startMockServices({ seed: 42, clock: new SimClock(startMs) });
   });
 
   afterAll(async () => {
