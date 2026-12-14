@@ -615,7 +615,7 @@ export class VideoOutreachEngine {
   }
 
   getCall(callId: string): ManagedVideoCall | undefined {
-    const c = this.calls.get(callId);
+    const c = this.calls.get(callId.trim());
     return c
       ? {
           ...c,
@@ -706,16 +706,17 @@ export class VideoOutreachEngine {
     }
 
     // Re-scheduling an existing call id would erase its transcript, tool calls and metered cost.
-    if (input.callId !== undefined && this.calls.has(input.callId)) {
+    const explicitCallId = input.callId?.trim() || undefined;
+    if (explicitCallId !== undefined && this.calls.has(explicitCallId)) {
       return {
         ok: false,
         code: "DUPLICATE_CALL_ID",
-        reason: `Video call '${input.callId}' already exists.`,
+        reason: `Video call '${explicitCallId}' already exists.`,
       };
     }
 
     const nowMs = this.clock.now();
-    const callId = input.callId ?? this.nextFreeId("vid_call", (id) => this.calls.has(id));
+    const callId = explicitCallId ?? this.nextFreeId("vid_call", (id) => this.calls.has(id));
     const call: ManagedVideoCall = {
       callId,
       provider: input.provider ?? "simli",
