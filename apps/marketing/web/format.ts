@@ -64,7 +64,10 @@ export function humanize(value: string): string {
   return value
     .replaceAll("_", " ")
     .replace(/\b[A-Za-z0-9]+\b/g, (word) => {
-      const upper = ACRONYMS[word.toLowerCase()];
+      const key = word.toLowerCase();
+      // Own keys only: "constructor" is inherited from Object.prototype, and
+      // returning it would splice the Object constructor's source into the label.
+      const upper = Object.hasOwn(ACRONYMS, key) ? ACRONYMS[key] : undefined;
       if (upper) return upper;
       return word.charAt(0).toUpperCase() + word.slice(1);
     });
