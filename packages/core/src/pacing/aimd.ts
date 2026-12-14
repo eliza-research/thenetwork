@@ -113,11 +113,17 @@ export class AimdController {
     this.lowRemainingFloor = Math.max(0, Math.floor(opts.config.lowRemainingFloor ?? 2));
 
     const startConcurrency = opts.initial?.concurrency ?? opts.config.initialConcurrency ?? this.minConcurrency;
-    this.concurrency = Math.max(this.minConcurrency, Math.min(this.maxConcurrency, Math.floor(startConcurrency)));
-    this.paceMultiplier = Math.max(0.1, Math.min(1, opts.initial?.paceMultiplier ?? 1));
-    this.healthyStreak = Math.max(0, Math.floor(opts.initial?.healthyStreak ?? 0));
-    this.nextAllowedAtMs = opts.initial?.nextAllowedAtMs ?? 0;
-    this.lastUpdatedAtMs = opts.initial?.lastUpdatedAtMs ?? this.clock.now();
+    this.concurrency = Number.isFinite(startConcurrency)
+      ? Math.max(this.minConcurrency, Math.min(this.maxConcurrency, Math.floor(startConcurrency)))
+      : this.minConcurrency;
+    const pace = opts.initial?.paceMultiplier ?? 1;
+    this.paceMultiplier = Number.isFinite(pace) ? Math.max(0.1, Math.min(1, pace)) : 1;
+    const streak = opts.initial?.healthyStreak ?? 0;
+    this.healthyStreak = Number.isFinite(streak) ? Math.max(0, Math.floor(streak)) : 0;
+    const nextAllowed = opts.initial?.nextAllowedAtMs ?? 0;
+    this.nextAllowedAtMs = Number.isFinite(nextAllowed) ? nextAllowed : 0;
+    const lastUpdated = opts.initial?.lastUpdatedAtMs ?? this.clock.now();
+    this.lastUpdatedAtMs = Number.isFinite(lastUpdated) ? lastUpdated : this.clock.now();
   }
 
   canDispatch(): AimdDispatchWindow {
