@@ -19,7 +19,10 @@ const REPO = resolve(import.meta.dirname, "../..");
 // value with text overrides. ?? read "" as a value, and a copied .env broke `up` (mkdir of "" throws
 // ENOENT; Number("") is port 0, which the server refuses). deploy/backup/lib.ts already picks its
 // PG_BIN_DIR the same way (filter(Boolean)).
-export const DEV_PG_DIR = process.env.OBSERVATORY_PG_DIR?.trim() || join(REPO, "runs", "pg");
+const rawDevPgDir = process.env.OBSERVATORY_PG_DIR?.trim();
+export const DEV_PG_DIR = !rawDevPgDir ? join(REPO, "runs", "pg")
+  : rawDevPgDir === "~" || rawDevPgDir.startsWith("~/") ? join(process.env.HOME || REPO, rawDevPgDir.slice(1))
+  : resolve(REPO, rawDevPgDir);
 const DEV_PG_USER = process.env.USER?.trim() || "postgres";
 const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
 export const DEV_PG_URL = `${DEV_PG_SERVER}/network`;
