@@ -133,6 +133,9 @@ const textOf = (answer: StepAnswer): string => {
  * @model spec/photosCheckPage.md
  */
 export async function answerPhotoCheck(token: string, revision: number, request: CheckRequest, known: readonly number[]): Promise<CheckReply> {
+  if (!isCount(revision) || (request.answer === "pick" && !checkNumbersIn([...request.numbers], known))) {
+    return { answer: { kind: "CheckInvalid", proposedCount: 0 }, text: "", proposed: [], revision: undefined };
+  }
   const json = request.answer === "pick" ? { token, revision, answer: "pick", numbers: [...request.numbers] } : { token, revision, answer: "send" };
   const answer = await stepCall(`${pagePath}answer`, { method: "POST", json, headers: pageHeaders });
   const kind = answerKindOf(answer);
