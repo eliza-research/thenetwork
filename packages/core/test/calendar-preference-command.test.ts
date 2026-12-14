@@ -19,6 +19,17 @@ describe("calendarPreferenceCommand", () => {
     expect(calendarPreferenceCommand("calendars on")).toBeUndefined();
   });
 
+  it("leaves a non-ASCII word around the command unread, so it is not consent", () => {
+    // \W is ASCII-only, so a Cyrillic/CJK word used to be swallowed as
+    // padding: "нет calendar on" (Russian "no") enabled the calendar.
+    expect(calendarPreferenceCommand("нет calendar on")).toBeUndefined();
+    expect(calendarPreferenceCommand("不要 calendar on")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on нет")).toBeUndefined();
+    expect(calendarPreferenceCommand("нет turn calendar on")).toBeUndefined();
+    // Punctuation padding still reads as the command.
+    expect(calendarPreferenceCommand("¡calendar on!")).toBe("enabled");
+  });
+
   it("leaves a question about the command unread, so it is not consent", () => {
     expect(calendarPreferenceCommand("calendar?")).toBeUndefined();
     expect(calendarPreferenceCommand("calendar on?")).toBeUndefined();
