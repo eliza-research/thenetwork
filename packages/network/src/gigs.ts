@@ -74,6 +74,7 @@ export const GIG_SCAM_PATTERNS: readonly RegExp[] = [
   /\b(?:babysit(?:ting|ter)?|nanny|child\s*care|watch\s+my\s+(?:kid|kids|child|children|toddler|baby)|pick\s+up\s+my\s+(?:kid|kids|child|children))\b/i,
   /\b(?:firearms?|guns?|weapons?|explosives?|prescription\s+drugs?|controlled\s+substances?)\b/i,
 ];
+Object.freeze(GIG_SCAM_PATTERNS);
 
 export function detectGigScam(text: string): boolean {
   const norm = text.normalize("NFKC");
@@ -547,3 +548,4 @@ export const GIG_COPY = {
   posterProbe: (title: string, skillsSummary: string) =>
     `Someone opted in for your ${title} gig. ${skillsSummary} Want an intro? Reply yes or no. You get their name only if you say yes.`,
 };
+Object.freeze(GIG_COPY);
