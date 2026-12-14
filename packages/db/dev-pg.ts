@@ -102,6 +102,7 @@ async function devPgUpUncached(): Promise<string> {
  * platform schemas and the ledger first.
  */
 export async function applySchema(url: string, opts: { reset?: boolean; lockTimeout?: string } = {}) {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) throw new TypeError("applySchema options must be an object");
   await migrate(url, opts);
 }
 
