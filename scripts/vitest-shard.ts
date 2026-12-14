@@ -34,7 +34,10 @@ function normalizeRel(rel: string): string {
   const parts: string[] = [];
   for (const part of rel.replaceAll("\\", "/").split("/")) {
     if (part === "" || part === ".") continue;
-    if (part === "..") parts.pop();
+    if (part === "..") {
+      if (parts.length === 0 || parts[parts.length - 1] === "..") parts.push(part);
+      else parts.pop();
+    }
     else parts.push(part);
   }
   return parts.join("/");

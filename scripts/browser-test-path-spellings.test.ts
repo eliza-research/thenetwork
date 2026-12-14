@@ -15,5 +15,8 @@ describe("shard path spellings", () => {
     expect(isBrowserTestFile("packages/ui/test/x.test.ts")).toBe(false);
     expect(fileWeight("/packages/network/test/crossapp.test.ts")).toBe(60);
     expect(fileWeight("packages/network/./test/crossapp.test.ts")).toBe(60);
+    expect(isBrowserTestFile("../packages/mock-services/test/x.test.ts")).toBe(false);
+    expect(isBrowserTestFile("a/../../packages/mock-services/test/x.test.ts")).toBe(false);
+    expect(fileWeight("../../packages/network/test/crossapp.test.ts")).toBe(1);
   });
 });
