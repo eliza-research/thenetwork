@@ -74,7 +74,7 @@ function load(src: string): Promise<TurnstileApi | null> {
 /** The site key from `<meta name="turnstile-sitekey">`, or "" when the build had none (the site then has no security check). */
 export function turnstileSiteKey(doc: Document = document): string {
   const value = doc.querySelector<HTMLMetaElement>('meta[name="turnstile-sitekey"]')?.content.trim() ?? "";
-  return value.startsWith("{{") ? "" : value;
+  return value.startsWith("{{") || /\s/.test(value) ? "" : value;
 }
 
 /** Shows the widget in the element and returns the function that removes it. A script that does not load counts as a failed check. */
