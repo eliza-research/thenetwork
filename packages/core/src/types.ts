@@ -44,31 +44,31 @@ export const isAppId = (v: unknown): v is AppId => typeof v === "string" && (APP
 
 export const DOMAIN_IDS = ["dating", "friendship", "business"] as const;
 export type DomainId = (typeof DOMAIN_IDS)[number];
-export const DOMAIN_LABELS: Record<DomainId, string> = {
+export const DOMAIN_LABELS: Record<DomainId, string> = Object.freeze({
   dating: "Dating",
   friendship: "Friendship",
   business: "Business",
-};
+});
 export function isDomainId(value: unknown): value is DomainId {
   return typeof value === "string" && (DOMAIN_IDS as readonly string[]).includes(value);
 }
-export const DOMAIN_TO_APP: Record<DomainId, AppId> = {
+export const DOMAIN_TO_APP: Record<DomainId, AppId> = Object.freeze({
   dating: "slop",
   friendship: "friends",
   business: "peon",
-};
-export const APP_TO_DOMAIN: Record<AppId, DomainId | null> = {
+});
+export const APP_TO_DOMAIN: Record<AppId, DomainId | null> = Object.freeze({
   slop: "dating",
   friends: "friendship",
   peon: "business",
   ntwrk: null,
-};
-export const BRAND_DEFAULT_DOMAINS: Record<AppId, readonly DomainId[]> = {
-  slop: ["dating"],
-  peon: ["business"],
-  friends: ["friendship"],
-  ntwrk: ["dating", "friendship", "business"],
-};
+});
+export const BRAND_DEFAULT_DOMAINS: Record<AppId, readonly DomainId[]> = Object.freeze({
+  slop: Object.freeze(["dating"] as const),
+  peon: Object.freeze(["business"] as const),
+  friends: Object.freeze(["friendship"] as const),
+  ntwrk: Object.freeze(["dating", "friendship", "business"] as const),
+});
 export function toDomainId(value: string): DomainId | undefined {
   if (value === "dating" || value === "slop") return "dating";
   if (value === "friendship" || value === "friends") return "friendship";
