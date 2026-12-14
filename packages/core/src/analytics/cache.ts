@@ -141,6 +141,7 @@ export class MemoryHotCache implements HotCache {
       listeners = new Set();
       this.channels.set(channel, listeners);
     }
+    if ([...listeners].some(sub => sub.handler === handler)) return () => {};
     const sub: ChannelSubscription = { handler };
     listeners.add(sub);
     return () => {
