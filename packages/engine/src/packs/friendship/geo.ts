@@ -137,7 +137,8 @@ export function transitMinutes(a: Neighborhood, b: Neighborhood): number {
  * both stated tolerances, so some venue can fit both. It never gets worse as either tolerance grows.
  */
 export const withinTransitTolerance = (minutes: number, tolerance: number, otherTolerance: number): boolean =>
-  minutes <= tolerance + otherTolerance;
+  Number.isFinite(minutes) && minutes >= 0 && Number.isFinite(tolerance) && tolerance >= 0
+  && Number.isFinite(otherTolerance) && otherTolerance >= 0 && minutes <= tolerance + otherTolerance;
 
 // ------------------------------------------------------------------------------------------------
 // Venues (public places only; MVP: never a home, no money through the Network)
