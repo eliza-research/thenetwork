@@ -405,6 +405,7 @@ export function floorViolation(w: World, k: ScoreComponents, verdict?: JudgeVerd
   if (![k.fit, k.mutualBenefit, k.warmPath, k.novelty, k.timingFit, k.activationCost, k.interruptionCost, k.load, k.repetition, k.socialRisk, k.confidence].every(Number.isFinite)) return "non_finite_component";
   if (verdict?.dealbreaker) return "dealbreaker";
   if (verdict?.verdict === "no" && w.cfg.judge.verdictGates) return "judge_reject";
+  if (![f.fit, f.mutualBenefit, f.confidence, f.maxSocialRisk, f.judgeDimension].every(Number.isFinite)) return "non_finite_floor";
   if (k.fit < f.fit) return "fit_floor";
   if (k.mutualBenefit < f.mutualBenefit) return "mutual_benefit_floor";
   if (k.confidence < f.confidence) return "confidence_floor";
