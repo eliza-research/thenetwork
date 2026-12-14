@@ -68,7 +68,8 @@ export function currentCity(p: Persona, now: number, worldStart: number) {
  */
 export function replyDelay(p: Persona, now: number, rng: Rng, urgency = 1, worldStart?: number): number {
   const r = p.hidden.responsiveness;
-  let t = now + Math.max(0.5, rng.logNormal(r.latencyMedianMin / urgency, r.latencySigma)) * MINUTE;
+  const pace = Number.isFinite(urgency) && urgency > 0 ? urgency : 1;
+  let t = now + Math.max(0.5, rng.logNormal(r.latencyMedianMin / pace, r.latencySigma)) * MINUTE;
   for (let i = 0; i < 3; i++) {
     const city = worldStart === undefined ? p.homeCity : currentCity(p, t, worldStart);
     const h = localHour(t, city);
