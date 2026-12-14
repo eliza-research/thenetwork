@@ -401,6 +401,10 @@ export const POSTING_COPY = {
   },
   readBackClose: (title: string) => `Close your ${title} post? Intros for it that are not done yet end, and no new candidates are sent. Reply yes or no.`,
 };
+for (const value of Object.values(POSTING_COPY)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(POSTING_COPY);
 
 /** The postings of one manager in a (seat) snapshot. */
 export function postingsOf(snap: Pick<WorldSnapshot, "members" | "intents" | "facets">, managerId: MemberId): PostingRef[] {
@@ -807,6 +811,10 @@ export const SEAT_COPY = {
   checkIn: (j: SeatJob, other: string) => `Did you and ${other} talk about the ${j.title} role? Tell me how it went, and tell me if anything felt off.`,
   postingClosed: "That job is no longer open, so I've stopped that intro. I'll keep looking for you.",
 };
+for (const value of Object.values(SEAT_COPY)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(SEAT_COPY);
 
 /** The seat of an opportunity, if the engine proposed it for a job seat (participants carry the seat id). */
 export function seatIn(participants: readonly MemberId[]): MemberId | undefined { return participants.find(isSeatId); }
