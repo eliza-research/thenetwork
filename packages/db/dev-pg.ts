@@ -7,7 +7,7 @@
 import { findExecutable, spawnProcess } from "../core/src/runtime/process.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { SQL } from "../core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, migrate, migrations } from "./migrate.ts";
 
@@ -38,7 +38,7 @@ function migrationFingerprint(): string {
 
 function pgBin(name: string): string {
   const dirs = [
-    process.env.PG_BIN_DIR?.trim(),
+    ...(process.env.PG_BIN_DIR?.split(delimiter) ?? []).map(d => d.trim()),
     ...["16", "17", "18"].map(v => `/opt/homebrew/opt/postgresql@${v}/bin`),
   ].filter(Boolean);
   for (const dir of dirs) {
