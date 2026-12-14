@@ -104,9 +104,9 @@ export function isValidTimeZone(tz: string | undefined | null): tz is string {
  */
 export function resolveTimeZone(tz: string | undefined, city?: string): string | null {
   const trimmed = tz?.trim();
-  if (isValidTimeZone(trimmed)) return trimmed;
+  if (isValidTimeZone(trimmed)) return fmt(trimmed).resolvedOptions().timeZone;
   if (!city) return null;
   const normalized = city.trim().toLowerCase();
   const byCity = cityTimezone(normalized) ?? getCity(normalized)?.tz ?? CITY_TZ[normalized];
-  return isValidTimeZone(byCity) ? byCity : null;
+  return isValidTimeZone(byCity) ? fmt(byCity).resolvedOptions().timeZone : null;
 }
