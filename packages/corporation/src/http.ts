@@ -154,14 +154,14 @@ export async function corpRequest<T = Record<string, unknown>>(
     ...(opts.headers ?? {}),
     ...(reqOpts?.headers ?? {}),
   };
-  if (opts.session) {
-    headers["x-mock-session"] = opts.session;
+  if (opts.session?.trim()) {
+    headers["x-mock-session"] = opts.session.trim();
   }
-  if (opts.bearerToken) {
-    headers.authorization = `Bearer ${opts.bearerToken}`;
+  if (opts.bearerToken?.trim()) {
+    headers.authorization = `Bearer ${opts.bearerToken.trim()}`;
   }
-  if (reqOpts?.idempotencyKey) {
-    headers["Idempotency-Key"] = reqOpts.idempotencyKey;
+  if (reqOpts?.idempotencyKey?.trim()) {
+    headers["Idempotency-Key"] = reqOpts.idempotencyKey.trim();
   }
   // Never follow redirects: fetch would replay custom headers such as `x-mock-session` to the
   // redirect target, which the responding server chooses, not the operator who set the base URL.
