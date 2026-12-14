@@ -248,7 +248,7 @@ export const ASSISTANT_REDIRECT_HOSTS: Record<Exclude<AssistantKind, "web" | "lo
 export function assistantOf(client: Pick<OAuthClient, "redirectUris" | "surface"> & { name?: string | null }): AssistantKind {
   if (client.surface === "openai") return "chatgpt";
   const parsed = client.redirectUris.flatMap(u => { try { return [new URL(u)]; } catch { return []; } });
-  const hosts = parsed.map(u => u.hostname);
+  const hosts = parsed.map(u => u.hostname.toLowerCase().replace(/\.+$/, ""));
   for (const [kind, list] of Object.entries(ASSISTANT_REDIRECT_HOSTS) as [Exclude<AssistantKind, "web" | "local_agent">, string[]][])
     if (hosts.some(h => list.some(d => h === d || h.endsWith(`.${d}`)))) return kind;
   if (parsed.length > 0 && parsed.length === client.redirectUris.length && parsed.every(u => isLoopbackHost(u.hostname))) {
