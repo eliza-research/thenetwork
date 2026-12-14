@@ -39,8 +39,9 @@ export function needsBasics(p: SlopProfile): boolean {
 export function reviewReason(p: SlopProfile, o: SlopPackOptions): string | null {
   if (p.review === "confirmed") return "review_confirmed";
   const cleared = p.review === "cleared";
-  if (!cleared && p.verification.some(t => t.endsWith(":fail"))) return "verification_failed";
-  if (o.verification.required && !(p.verification.includes("verify:liveness:pass") && p.verification.includes("verify:age:pass"))) return "unverified";
+  const verification = p.verification.map(t => t.trim().toLowerCase());
+  if (!cleared && verification.some(t => t.endsWith(":fail"))) return "verification_failed";
+  if (o.verification.required && !(verification.includes("verify:liveness:pass") && verification.includes("verify:age:pass"))) return "unverified";
   if (!cleared && o.safetyGate && p.safety.some(t => o.safetyCues.includes(t))) return "safety_review";
   const T = o.trust;
   if (T.enabled) {
