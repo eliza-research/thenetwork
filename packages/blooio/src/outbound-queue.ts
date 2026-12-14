@@ -318,6 +318,7 @@ export class OutboundQueue {
       const to = normalizeAddress(i.to);
       const media = i.mediaUrls ?? [];
       if (media.length > 10 || media.some(u => !/^https:\/\/[^\s]+$/.test(u))) throw new Error(`outbound ${i.id}: attachments must be at most 10 https links`);
+      if (!i.text.trim() && media.length === 0) throw new Error(`outbound ${i.id}: text or mediaUrls required`);
       const agent = isAgentInitiated(i.kind);
       const timed = agent && i.kind !== "safety";
       const zone = resolveTimeZone(i.timeZone, i.city);
