@@ -117,7 +117,8 @@ export async function startCode(phone: string, turnstileToken?: string): Promise
 
 /** Sends the code that the person typed. */
 export async function verifyCode(phone: string, code: string): Promise<VerifyAnswer> {
-  const answer = await call("POST", "/api/auth/otp/verify", { phone, code });
+  const digits = code.replace(/[\uff10-\uff19]/g, (d) => String(d.charCodeAt(0) - 0xff10)).replace(/[\s-]/g, "");
+  const answer = await call("POST", "/api/auth/otp/verify", { phone, code: digits });
   if (answer.ok) return { result: "Verified" };
   if (answer.error === "invalid_code") return { result: "WrongCode" };
   if (answer.error === "rate_limited") return { result: "VerifyRateLimited" };
