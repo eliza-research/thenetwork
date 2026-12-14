@@ -19,6 +19,7 @@ export function memberInvitationHash(key: string, app: AppId, token: string): st
 }
 
 export function newMemberInvitation(key: string, app: AppId): { token: string; tokenHash: string } {
+  if (!key.trim()) throw new RangeError("member invitation needs a hashing key");
   const token = randomBytes(32).toString("base64url");
   return { token, tokenHash: keyedHash(key, `member_invitation:${app}:${token}`) };
 }
