@@ -33,6 +33,8 @@ export const CANONICAL_RED_LINES = [
   "vegetarian", "vegan", "severe_allergen", "wheelchair", "smoke_free",
   "low_noise", "daytime_only",
 ] as const;
+Object.freeze(TOOL_NAMES);
+Object.freeze(CANONICAL_RED_LINES);
 export type ContextInclude = "status" | "profile" | "looking_for" | "updates";
 const CONTEXT_INCLUDES: readonly ContextInclude[] = ["status", "profile", "looking_for", "updates"];
 export const connectorTool: Record<ToolName, ConnectorTool> = {
