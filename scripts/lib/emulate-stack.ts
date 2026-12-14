@@ -105,8 +105,9 @@ export const EMULATE_DEFAULT_TIME_SCALE = 60;
 export function parseEmulatePort(raw: string | undefined, fallback: number): number {
   const trimmed = raw?.trim();
   if (!trimmed) return fallback;
+  if (!/^\d+$/.test(trimmed)) return fallback;
   const parsed = Number(trimmed);
-  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535 ? parsed : fallback;
+  return parsed <= 65535 ? parsed : fallback;
 }
 
 export function resolveAllowedDevPgPort(env: NodeJS.ProcessEnv = process.env): number {
