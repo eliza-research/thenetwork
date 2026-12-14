@@ -108,8 +108,8 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
     if (typeof x !== "number" || !Number.isFinite(x) || !ok(x)) bad.push(`${path} must be ${what} (got ${String(x)})`);
   };
   const nonNeg = (n: number) => n >= 0, pos = (n: number) => n > 0, int = (n: number) => Number.isInteger(n);
-  for (const [k, v] of Object.entries(c.credit)) check(`credit.${k}`, v, nonNeg, "a number >= 0");
-  for (const [k, v] of Object.entries(c.penalty)) check(`penalty.${k}`, v, nonNeg, "a number >= 0");
+  for (const k of ["vouch", "attendance", "feedback", "help", "organizing", "needs_answered", "review"]) check(`credit.${k}`, (c.credit as Record<string, unknown>)[k], nonNeg, "a number >= 0");
+  for (const k of ["vouchStake", "noShow", "ghosting", "abuse", "fraud"]) check(`penalty.${k}`, (c.penalty as Record<string, unknown>)[k], nonNeg, "a number >= 0");
   check("vouch.valueWindowDays", c.vouch.valueWindowDays, pos, "> 0");
   check("vouch.stakeWindowDays", c.vouch.stakeWindowDays, pos, "> 0");
   check("flake.cancelCutoffHours", c.flake.cancelCutoffHours, nonNeg, ">= 0");
@@ -136,8 +136,8 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
     th.forEach((x, i) => check(`levers.effortThresholds[${i}]`, x, () => true, "a finite number"));
     if (!(th[0] < th[1] && th[1] < th[2])) bad.push("levers.effortThresholds must increase");
   }
-  for (const [k, v] of Object.entries(c.levers.vouch)) check(`levers.vouch.${k}`, v, n => int(n) && n >= 0, "an integer >= 0");
-  for (const [k, v] of Object.entries(c.levers.reach)) check(`levers.reach.${k}`, v, n => int(n) && n >= 0, "an integer >= 0");
+  for (const k of ["base", "perGood", "maxBonus", "perLost", "max", "periodDays", "abuseLockDays"]) check(`levers.vouch.${k}`, (c.levers.vouch as Record<string, unknown>)[k], n => int(n) && n >= 0, "an integer >= 0");
+  for (const k of ["base", "perSessions", "step", "max", "afterAbuse", "abuseLockDays"]) check(`levers.reach.${k}`, (c.levers.reach as Record<string, unknown>)[k], n => int(n) && n >= 0, "an integer >= 0");
   check("levers.reach.perSessions", c.levers.reach.perSessions, n => int(n) && n > 0, "an integer > 0");
   return bad;
 }
