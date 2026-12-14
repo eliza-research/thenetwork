@@ -102,6 +102,23 @@ describe("core engine matchmaking criteria upgrades", () => {
     expect((asym.unmatchedMass.get("b") ?? 0) + muAB).toBeCloseTo(budget.get("b")!, 3);
   });
 
+  test("solveChooSiowIPFP treats non-finite iters and budgets like its other non-finite inputs", () => {
+    const edges = [
+      { a: "m1", b: "m2", surplus: 0.8 },
+      { a: "m2", b: "m3", surplus: 0.4 },
+      { a: "m1", b: "m3", surplus: 0.2 },
+    ];
+    const budget = new Map<MemberId, number>([["m1", 2], ["m2", 2], ["m3", 2]]);
+    const converged = solveChooSiowIPFP(edges, budget, 0.25, 25, 0.5);
+    const nanIters = solveChooSiowIPFP(edges, budget, 0.25, NaN, 0.5);
+    expect(nanIters.iterations).toBe(converged.iterations);
+    expect(nanIters.mu.get("m1|m2")).toBeCloseTo(converged.mu.get("m1|m2")!, 9);
+
+    const infiniteBudget = solveChooSiowIPFP(edges, new Map<MemberId, number>([["m1", Infinity], ["m2", 2], ["m3", 2]]), 0.25, 25, 0.5);
+    expect(infiniteBudget.potentialA.has("m1")).toBe(false);
+    expect([...infiniteBudget.mu.keys()]).toEqual(["m2|m3"]);
+  });
+
   test("chooSiowShrinkageWeight ramps smoothly over N=6..20 and marketContextFor applies smooth equilibrium", () => {
     expect(chooSiowShrinkageWeight(5)).toBe(0);
     expect(chooSiowShrinkageWeight(6)).toBe(0);
