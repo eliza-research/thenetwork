@@ -21,7 +21,7 @@ export function median(xs: readonly number[], empty = 0): number {
 }
 
 export function topShare(values: readonly number[], frac = 0.1): number {
-  const xs = [...values].sort((a, b) => b - a);
+  const xs = values.filter((x) => Number.isFinite(x) && x >= 0).sort((a, b) => b - a);
   const sum = xs.reduce((s, x) => s + x, 0);
   if (!sum) return 0;
   const k = Math.max(1, Math.round(xs.length * frac));
