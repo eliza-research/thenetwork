@@ -942,8 +942,13 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       if (!rawId || !title || !canonicalUrl) continue;
       const salMin = typeof row.salary_min === "number" && Number.isFinite(row.salary_min) && row.salary_min > 0 ? row.salary_min : undefined;
       const salMax = typeof row.salary_max === "number" && Number.isFinite(row.salary_max) && row.salary_max > 0 ? row.salary_max : undefined;
+      // Adzuna fills salary_min/salary_max with its own Jobsworth estimate when the advert
+      // states no pay, flagged salary_is_predicted: "1" ("0" = employer-stated). A predicted
+      // estimate must not be presented or ranked as employer pay; fall back to any pay the
+      // advert itself states in its description.
+      const salaryIsPredicted = row.salary_is_predicted === "1" || row.salary_is_predicted === 1 || row.salary_is_predicted === true;
       let structuredPriceCents: number | undefined;
-      if (salMin !== undefined || salMax !== undefined) {
+      if (!salaryIsPredicted && (salMin !== undefined || salMax !== undefined)) {
         const mid = salMin !== undefined && salMax !== undefined ? (salMin + salMax) / 2 : (salMax ?? salMin)!;
         const monthlyCents = Math.round((mid * 100) / 12);
         if (monthlyCents > 0 && monthlyCents <= MAX_EXTERNAL_GIG_PRICE_CENTS) structuredPriceCents = monthlyCents;
