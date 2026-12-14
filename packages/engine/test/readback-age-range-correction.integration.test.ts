@@ -48,3 +48,22 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding single-bound age limits", () => {
+  it("reads capped and spelled bounds as the same limits as their digits", () => {
+    expect(extractSlopProfile(["I'm a woman, 30, zip 11211, looking for men at most 40, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for men at least 25 and at most 40"]).ageRange?.value).toEqual([25, 40]);
+    expect(extractSlopProfile(["looking for men maximum 40"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for men no more than 40"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for men over thirty"]).ageRange?.value).toEqual([31, 99]);
+    expect(extractSlopProfile(["looking for women under forty"]).ageRange?.value).toEqual([18, 39]);
+    expect(extractSlopProfile(["looking for men at least twenty-five"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for men 25 plus"]).ageRange?.value).toEqual([25, 99]);
+  });
+
+  it("keeps the unit guards for capped and spelled bounds", () => {
+    expect(extractSlopProfile(["looking for men at most 40 miles away"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men over thirty minutes away"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men under eighteen"]).ageRange?.value).toBeUndefined();
+  });
+});
