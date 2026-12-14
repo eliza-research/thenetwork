@@ -203,6 +203,8 @@ export function createPlatformErasureBridge(
 
   const erasePerson = async (personId: string): Promise<PlatformErasureReceipt> => {
     const normalizedId = personId.trim();
+    const prior = receipts.find((r) => r.personId === normalizedId);
+    if (prior) return { ...prior, shreddedKeyIds: [...prior.shreddedKeyIds] };
     const erasedAtMs = corp.clock.now();
     if (!normalizedId) {
       return {
