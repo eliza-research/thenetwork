@@ -148,9 +148,9 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
+import { APP_IDS, APPS, availableDomainsForAge, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
 import { isPostingCommand } from "../src/jobs.ts";
-import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "../../platform/src/accounts.ts";
+import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, materializeFallbackDomains, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "../../platform/src/accounts.ts";
 import {
   consumeMemberInvitation, findApprovedMemberInvitationReview, findMemberInvitation, holdMemberInvitation, InvitationUnavailable,
   memberInvitationHash, memberInvitationReviewId, memberInvitationReviewStatus, newMemberInvitation, purgeExpiredMemberInvitationReviews,
@@ -5670,6 +5670,7 @@ export class NetworkService implements RuntimeHost {
       state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name, profile: homeCity ? { homeCity } : {}, joinedAt: t, leftAt: null,
     };
     const joinAt = this.consentAt(ev);
+    await materializeFallbackDomains(this.people, who.id, availableDomainsForAge(Math.min(age, check.effective ?? age)), t);
     const admitted = await this.people.admitMembership(membership, { e164, app: app.id, line: ev.to ? normalizeAddress(ev.to) : null,
       state: "opted_in", source: "inbound_message", wording: ask, ref: rowId, at: joinAt }, key, null);
     if (!admitted) return "held";

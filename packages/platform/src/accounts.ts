@@ -425,6 +425,21 @@ export interface UpdateMemberDomainsResult {
   workModes?: MemberWorkModes;
 }
 
+export async function materializeFallbackDomains(store: PeopleStore, personId: string, available: readonly DomainId[], at: number, skip: readonly DomainId[] = []): Promise<void> {
+  for (const row of await store.listMemberDomains(personId)) {
+    if (row.source !== "membership_fallback" || !row.enabled || skip.includes(row.domain)) continue;
+    const eligible = available.includes(row.domain);
+    await store.setMemberDomain({
+      personId,
+      domain: row.domain,
+      enabled: eligible,
+      originBrand: row.originBrand,
+      source: eligible ? "membership_backfill" : "age_lowered",
+      at: eligible ? (row.enabledAt || at) : at,
+    });
+  }
+}
+
 export async function updateMemberDomains(input: UpdateMemberDomainsInput): Promise<UpdateMemberDomainsResult> {
   const { store, personId } = input;
   const at = input.now;
@@ -453,22 +468,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const existingMemberships = await store.memberships(personId);
   const existingFirstName = existingMemberships.find(m => m.state !== "removed" && m.firstName)?.firstName ?? null;
 
-  // Materialize any fallback-derived enabled domains before inserting new rows so fallback domains are preserved.
-  if (!banned && !held) {
-    const currentDomains = await store.listMemberDomains(personId);
-    for (const row of currentDomains) {
-      if (row.source !== "membership_fallback" || !row.enabled || disableList.includes(row.domain)) continue;
-      const eligible = availableDomains.includes(row.domain);
-      await store.setMemberDomain({
-        personId,
-        domain: row.domain,
-        enabled: eligible,
-        originBrand: row.originBrand,
-        source: eligible ? "membership_backfill" : "age_lowered",
-        at: eligible ? (row.enabledAt || at) : at,
-      });
-    }
-  }
+  if (!banned && !held) await materializeFallbackDomains(store, personId, availableDomains, at, disableList);
 
   for (const domain of enableList) {
     const allowed = canEnableDomain(toMemberDomain(domain), age ?? 0, banned, held);
@@ -1385,6 +1385,7 @@ export class Accounts {
     await this.relinkPhoneSignalsOnRejoin(person.id, phoneHash);
     const suppressed = !referredJoin && !commitBrowserSignup && await this.store.isSuppressed(phoneHash);
     const optIn: ConsentEvent = { e164: who.e164, app: app.id, state: "opted_in", source: "web_form", wording: app.consent.text, wordingVersion: app.consent.version, at };
+    await materializeFallbackDomains(this.store, person.id, availableDomainsForAge(age.effective ?? statedAge), at);
     if (!referredJoin && !commitBrowserSignup) {
       if (!await this.store.admitMembership(membership, optIn, phoneHash, who.session ?? null)) return { ok: false, error: "review" };
     }
@@ -1413,24 +1414,6 @@ export class Accounts {
     if (joinAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
     const hasChoice = input.domains !== undefined;
     const selected = resolveJoinDomains(app.id, input.domains, joinAge);
-    // Materialize fallback-derived enabled domains before writing join rows, as
-    // updateMemberDomains does: the first explicit row ends fallback derivation,
-    // so a legacy member would otherwise lose their existing enabled domain.
-    {
-      const available = availableDomainsForAge(joinAge);
-      for (const row of await this.store.listMemberDomains(person.id)) {
-        if (row.source !== "membership_fallback" || !row.enabled) continue;
-        const eligible = available.includes(row.domain);
-        await this.store.setMemberDomain({
-          personId: person.id,
-          domain: row.domain,
-          enabled: eligible,
-          originBrand: row.originBrand,
-          source: eligible ? "membership_backfill" : "age_lowered",
-          at: eligible ? (row.enabledAt || at) : at,
-        });
-      }
-    }
     for (const domain of selected) {
       await this.store.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "onboarding", at });
     }
