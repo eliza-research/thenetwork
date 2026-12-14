@@ -55,11 +55,16 @@ export function keepLinkFragment(key: KeptLinkKey, fragment: string): void {
  * @model spec/oneStepPage.md
  */
 export function takeKeptFragment(key: KeptLinkKey): string {
+  let fragment = "";
   try {
-    const fragment = window.sessionStorage.getItem(storageKey(key)) ?? "";
-    window.sessionStorage.removeItem(storageKey(key));
-    return fragment;
+    fragment = window.sessionStorage.getItem(storageKey(key)) ?? "";
   } catch {
     return "";
   }
+  try {
+    window.sessionStorage.removeItem(storageKey(key));
+  } catch {
+    return fragment;
+  }
+  return fragment;
 }
