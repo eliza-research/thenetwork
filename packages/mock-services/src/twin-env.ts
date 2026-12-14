@@ -56,6 +56,10 @@ export const DEFAULT_SIM_R2_BUCKETS = {
     secretAccessKey: "sim-trajectories-secret-access-key-03",
   },
 } as const;
+for (const value of Object.values(DEFAULT_SIM_R2_BUCKETS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(DEFAULT_SIM_R2_BUCKETS);
 
 export function buildMockServicesEnv(opts: MockServicesEnvOptions): Record<string, string>;
 export function buildMockServicesEnv(
