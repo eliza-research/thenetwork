@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 import { link, pinProblems, prepare, required } from "./checkout.ts";
 
-const args = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const separator = rawArgs.indexOf("--");
+const args = separator === -1 ? rawArgs : rawArgs.slice(0, separator);
+const positional = separator === -1 ? [] : rawArgs.slice(separator + 1);
+if (positional.length > 0) {
+  process.stderr.write("usage: cli.ts [--link | --ready | --pin [--offline]]\n");
+  process.exitCode = 1;
+} else
 
 if (args.includes("--link")) {
   link();
