@@ -70,9 +70,10 @@ export const BRAND_DEFAULT_DOMAINS: Record<AppId, readonly DomainId[]> = {
   ntwrk: ["dating", "friendship", "business"],
 };
 export function toDomainId(value: string): DomainId | undefined {
-  if (value === "dating" || value === "slop") return "dating";
-  if (value === "friendship" || value === "friends") return "friendship";
-  if (value === "business" || value === "peon") return "business";
+  const v = value.trim().toLowerCase();
+  if (v === "dating" || v === "slop") return "dating";
+  if (v === "friendship" || v === "friends") return "friendship";
+  if (v === "business" || v === "peon") return "business";
   return undefined;
 }
 export function isDatingDomain(value: string): boolean {
