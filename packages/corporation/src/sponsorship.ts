@@ -71,6 +71,8 @@ const FORBIDDEN_PII_KEYS = new Set([
   "dateofbirth",
 ]);
 
+const PII_KEY_SUFFIX = /(email|emails|emailaddress|phone|phones|phonenumber|ssn|fullname|firstname|lastname|memberid|memberids|userid|userids|birthdate|dateofbirth|streetaddress)$/;
+
 function countPiiFields(value: unknown): number {
   if (!value || typeof value !== "object") return 0;
   if (Array.isArray(value)) {
@@ -79,7 +81,7 @@ function countPiiFields(value: unknown): number {
   let count = 0;
   for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
     const norm = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (FORBIDDEN_PII_KEYS.has(norm) || /(email|phone|ssn|fullname|firstname|lastname|memberid|userid|birthdate|dateofbirth|streetaddress)$/.test(norm)) {
+    if (FORBIDDEN_PII_KEYS.has(norm) || PII_KEY_SUFFIX.test(norm)) {
       count += 1;
     } else if (val && typeof val === "object") {
       count += countPiiFields(val);

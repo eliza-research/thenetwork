@@ -16,6 +16,9 @@ describe("cohort metadata PII scan", () => {
       { contact: { emailAddress: "a@example.com" } },
       { workEmail: "a@example.com" },
       { user_id: "u_1" },
+      { contactEmailAddress: "a@example.com" },
+      { memberPhoneNumber: "555-0100" },
+      { activeMemberIds: ["m_1"] },
     ]) {
       const res = engine.createCohortCard(card(metadata));
       expect(res.ok).toBe(false);
