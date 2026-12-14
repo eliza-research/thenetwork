@@ -37,9 +37,16 @@ export class JsonlCapitalStore implements CapitalStore {
     if (!existsSync(this.path)) return { events, reads };
     let text = readFileSync(this.path, "utf8");
     if (text && !text.endsWith("\n")) {
-      // Torn tail: cut it off so the next append starts on a clean line.
-      text = text.slice(0, text.lastIndexOf("\n") + 1);
-      truncateSync(this.path, Buffer.byteLength(text));
+      // A complete final record without its newline (external writer / copy) is kept;
+      // only an unparseable torn tail is cut off so the next append starts clean.
+      const tail = text.slice(text.lastIndexOf("\n") + 1);
+      let complete = false;
+      try { JSON.parse(tail); complete = true; } catch { /* torn */ }
+      if (complete) text = `${text}\n`;
+      else {
+        text = text.slice(0, text.lastIndexOf("\n") + 1);
+        truncateSync(this.path, Buffer.byteLength(text));
+      }
     }
     const lines = text.split("\n");
     lines.pop();
