@@ -80,6 +80,9 @@ export function checkMigrationFileNames(files: readonly string[]): void {
  * exists, on conflict do nothing), or the old ledger row must be renamed in the same change.
  */
 export function checkNumbers(ids: string[]): void {
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
+    throw new TypeError("checkNumbers expects an array of migration ids");
+  }
   const seen = new Map<string, string>();
   const bad: string[] = [];
   for (const id of ids) {
