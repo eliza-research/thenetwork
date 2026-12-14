@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:parking\ garage\ benefit|parking\ garage\ benefit\ program|parking\ garage\ provided\ benefit|parking\ garage\ allowance\ benefit|parking\ garage\ stipend\ benefit|parking\ garage\ coverage\ benefit|parking\ garage\ perk\ benefit\ program|parking\ garage\ access\ benefit\ program|parking\ garage\ benefit\ provided|employee\ parking\ garage\ benefit|parking\ garage\ benefit\ program\ provided|parking\ garage\ benefits|parking\ garage\ benefit\ included|parking\-garage\ benefit|parking\-garage\ benefit\ program|parking\ garage\ benefit\ package|includes\ parking\ garage\ benefit|free\ parking\ garage\ benefit|parking\ garage\ benefit\-program|parking\-garage\ benefit\-program|parking\ garage\-benefit|parking\-garage\-benefit|parking\ garage\-benefit\ program|parking\ garage\ benefit\ plan|parking\ garage\ benefit\ offered|parking\ garage\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
