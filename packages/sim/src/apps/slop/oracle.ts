@@ -33,6 +33,7 @@ export const ORACLE_PARAMS = {
   /** Probe answer model. */
   receptivityAfterLikedDate: 0.6, fatigue: 0.8, activityMiss: 0.75, askPrimed: 1.35, sharedFactLift: 1.1, notPresent: 0.05,
 };
+Object.freeze(ORACLE_PARAMS);
 
 import { pairKey, sigmoid } from "../../stats.ts";
 export { sigmoid };
