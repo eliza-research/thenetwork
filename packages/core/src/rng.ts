@@ -62,6 +62,8 @@ export class Rng {
   }
   /** Standard normal via Box-Muller. */
   normal(mean = 0, sd = 1): number {
+    if (!Number.isFinite(mean)) return 0;
+    if (!Number.isFinite(sd) || sd <= 0) return mean;
     const u = Math.max(this.next(), 1e-12), v = this.next();
     return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
