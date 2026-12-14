@@ -20,6 +20,7 @@ export const validVerifier = (v: unknown): v is string => typeof v === "string" 
 export const validChallenge = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9\-_]{42}[AEIMQUYcgkosw048]$/.test(v);
 
 export const NO_STORE = { "cache-control": "no-store", pragma: "no-cache" };
+Object.freeze(NO_STORE);
 
 export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", ...NO_STORE, ...headers } });
