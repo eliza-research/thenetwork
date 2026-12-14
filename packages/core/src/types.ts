@@ -21,7 +21,7 @@ export const DEFAULT_MEMBER_WORK_MODES: MemberWorkModes = {
 };
 
 export type MemberId = string;
-export const LAUNCH_CITIES = ["sf", "nyc", "la", "chicago", "miami"] as const;
+export const LAUNCH_CITIES = Object.freeze(["sf", "nyc", "la", "chicago", "miami"] as const);
 export type City = (typeof LAUNCH_CITIES)[number];
 export type LaunchCity = City;
 /** Open city identifier for data-driven city expansion without widening exhaustive Record<City, ...> maps. */
@@ -38,11 +38,11 @@ export type ParticipationState = "open" | "normal" | "quiet" | "receiving" | "pa
  * Optional everywhere: absent means the single-app Network ("ntwrk"). Facts, names and contact
  * details learned in one app must never reach a message sent in another (judge: cross_app_leak).
  */
-export const APP_IDS = ["ntwrk", "slop", "peon", "friends"] as const;
+export const APP_IDS = Object.freeze(["ntwrk", "slop", "peon", "friends"] as const);
 export type AppId = (typeof APP_IDS)[number];
 export const isAppId = (v: unknown): v is AppId => typeof v === "string" && (APP_IDS as readonly string[]).includes(v);
 
-export const DOMAIN_IDS = ["dating", "friendship", "business"] as const;
+export const DOMAIN_IDS = Object.freeze(["dating", "friendship", "business"] as const);
 export type DomainId = (typeof DOMAIN_IDS)[number];
 export const DOMAIN_LABELS: Record<DomainId, string> = {
   dating: "Dating",
