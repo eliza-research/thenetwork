@@ -13,7 +13,9 @@ import https from "node:https";
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
   "127.0.0.1",
+  "127.0.0.1.",
   "localhost",
+  "localhost.",
   "::1",
   "[::1]",
 ]);
