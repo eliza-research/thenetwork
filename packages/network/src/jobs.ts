@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:moving\ expenses\ benefit|moving\ expenses\ benefit\ program|moving\ expenses\ provided\ benefit|moving\ expenses\ allowance\ benefit|moving\ expenses\ stipend\ benefit|moving\ expenses\ coverage\ benefit|moving\ expenses\ perk\ benefit\ program|moving\ expenses\ access\ benefit\ program|moving\ expenses\ benefit\ provided|employee\ moving\ expenses\ benefit|moving\ expenses\ benefit\ program\ provided|moving\ expenses\ benefits|moving\ expenses\ benefit\ included|moving\-expenses\ benefit|moving\-expenses\ benefit\ program|moving\ expenses\ benefit\ package|includes\ moving\ expenses\ benefit|free\ moving\ expenses\ benefit|moving\ expenses\ benefit\-program|moving\-expenses\ benefit\-program|moving\ expenses\-benefit|moving\-expenses\-benefit|moving\ expenses\-benefit\ program|moving\ expenses\ benefit\ plan|moving\ expenses\ benefit\ offered|moving\ expenses\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
