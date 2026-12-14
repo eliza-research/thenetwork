@@ -110,7 +110,7 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
   constructor(opts: SimulatedExternalProviderOptions = {}) {
     this.includeAdversarial = opts.includeAdversarial === true;
     this.simulateCaptchaBlock = opts.simulateCaptchaBlock === true;
-    this.extraCandidates = opts.extraCandidates ?? [];
+    this.extraCandidates = (opts.extraCandidates ?? []).map(extra => ({ ...extra }));
   }
 
   setSimulateCaptchaBlock(enabled: boolean): void {
