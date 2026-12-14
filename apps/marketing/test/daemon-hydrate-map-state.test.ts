@@ -57,15 +57,11 @@ describe("marketing daemon map-state hydration", () => {
     });
 
     await daemon.refreshQueueBackpressure();
-    // The nyc pause is live in memory, but the persisted sf pause this
-    // process never read must not be erased by the whole-map write.
     expect(daemon.isQueuePaused("nyc", "slop").paused).toBe(true);
     expect(state.persisted.get("daemon:paused_queues")).toEqual({
       "sf:peon": "queue_pressure_paused",
     });
 
-    // Once hydration succeeds, the persisted pause joins the in-memory map
-    // and the next change writes both.
     state.failHydrate = false;
     signals = [pausedSignal("nyc", "slop"), pausedSignal("la", "friends")];
     await daemon.refreshQueueBackpressure();
@@ -135,18 +131,12 @@ describe("marketing daemon map-state hydration", () => {
     });
 
     const report = await daemon.tickNow();
-    // deal-1's follow-up was already emitted today and camp-1 rebalanced
-    // a second ago, but neither persisted entry could be read. The tick
-    // must fail closed instead of treating the unread maps as empty:
-    // no duplicate follow-up, no off-cadence rebalance.
     expect(report.followUpsDue).toEqual([]);
     expect(report.campaignsProcessed[0]?.banditArmsRebalanced).toBe(0);
     expect(report.campaignsProcessed[0]?.queuePressurePaused).toBe(true);
     expect(report.campaignsProcessed[0]?.queuePressureReason).toBe(
       "runtime_state_unhydrated",
     );
-    // And neither whole-map write may erase the persisted entries this
-    // process never read.
     expect(state.persisted.get("daemon:emitted_followups")).toEqual({
       "bd:deal-1": TODAY,
     });
@@ -154,8 +144,6 @@ describe("marketing daemon map-state hydration", () => {
       "camp-1": { lastMs: NOW - 1000, obsTotal: 7 },
     });
 
-    // Once hydration succeeds the persisted entries are authoritative:
-    // the follow-up stays deduped and the cadence still holds.
     state.failHydrate = false;
     const recovered = await daemon.tickNow();
     expect(recovered.followUpsDue).toEqual([]);

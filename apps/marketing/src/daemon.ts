@@ -512,11 +512,6 @@ export class MarketingAutopilotDaemon {
     errors: string[],
     requiresHydration = false,
   ): Promise<void> {
-    // The map states are persisted as whole-map snapshots. When hydration
-    // failed, the in-memory map is only the entries seen since boot, so
-    // writing it would erase persisted entries this process never read
-    // (paused queues, emitted follow-ups, bandit cadence). Keep the change
-    // in memory; a later tick hydrates and the next write carries both.
     if (requiresHydration && !this.runtimeStateHydrated) return;
     if (typeof this.store.setRuntimeState !== "function") return;
     try {
@@ -822,13 +817,6 @@ export class MarketingAutopilotDaemon {
     let banditArmsRebalanced = 0;
     let customTickExecuted = false;
 
-    // The persisted maps are only authoritative once read. While hydration
-    // has not succeeded, the paused-queue / emitted-follow-up / bandit
-    // cadence maps hold only what loaded before the failure, so treating
-    // them as empty would re-emit an already-emitted follow-up, rebalance
-    // off-cadence, and send into a queue paused before the restart. Fail
-    // closed for this tick (bandit, follow-ups, and the campaign tick all
-    // gate on pressure.paused); the next tick retries hydration.
     const pressure = this.runtimeStateHydrated
       ? this.isQueuePaused(currentCampaign.city, currentCampaign.appId)
       : { paused: true, reason: "runtime_state_unhydrated" };
