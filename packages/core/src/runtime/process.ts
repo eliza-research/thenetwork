@@ -15,6 +15,7 @@ type Options = {
 };
 
 export function spawnProcess(argv: readonly string[], options: Options = {}) {
+  if (!argv[0]?.trim()) throw new TypeError("spawnProcess requires a command");
   const { cwd, env, stdin, stdout = "pipe", stderr = "pipe" } = options;
   const input = stdin instanceof Blob ? stdin : undefined;
   const io: SpawnOptions["stdio"] = [input ? "pipe" : (stdin as StandardIO | undefined) ?? "ignore", stdout, stderr];
