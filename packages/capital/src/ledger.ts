@@ -119,6 +119,7 @@ export class CapitalLedger {
 
   /** Sum of entry amounts up to and including `at`. Internal only: never shown to anyone. */
   balance(member: MemberId, at = Infinity): number {
+    if (Number.isNaN(at)) throw new RangeError("balance: at must not be NaN");
     let s = 0;
     for (const e of this.byMember.get(member) ?? []) if (e.t <= at) s += e.amount;
     return s;
