@@ -231,7 +231,7 @@
         "packages/mock-services/src/services/corp-compute-pool.ts"
       ],
       "status": "unverified",
-      "contractHash": "a439070d5f5648cd794e4bf79f6adaa46e3d12dbe91336754a70c206f242aff4",
+      "contractHash": "951da9ac45610c8bf5140784768a921df736e28051b888a7bf7b0aebf52f4a00",
       "notes": "Stateful fiat-first distributed compute pool & TOPLOC verification twin."
     },
     {

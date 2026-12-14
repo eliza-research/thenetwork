@@ -38,4 +38,19 @@ describe("corp-compute-pool contributor age", () => {
     expect((await create({ contributorId: "adult", tier: "webgpu", contributorAge: 30 })).status).toBe(201);
     expect((await create({ contributorId: "adult_omitted", tier: "webgpu" })).status).toBe(201);
   });
+
+  it("refuses a contributor above the maximum age and accepts the maximum age", async () => {
+    const create = (body: Record<string, unknown>) =>
+      fetch(`${mock.url}/mock/corp/compute-pool/batches`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    const above = await create({ contributorId: "above_max", tier: "webgpu", contributorAge: 121 });
+    expect(above.status).toBe(403);
+    expect(((await above.json()) as Record<string, unknown>).code).toBe("INVALID_CONTRIBUTOR_AGE");
+
+    expect((await create({ contributorId: "at_max", tier: "webgpu", contributorAge: 120 })).status).toBe(201);
+  });
 });
