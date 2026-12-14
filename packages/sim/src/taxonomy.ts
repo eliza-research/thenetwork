@@ -35,11 +35,11 @@ export const BOUNDARIES = [
   "doesn't want to talk about work", "no romantic setups unless asked",
 ];
 
-export const STYLES = ["terse", "chatty", "warm", "sarcastic", "formal", "emoji-heavy", "lowercase-casual", "non-native English"] as const;
-export const EXTRA_JOURNEY_STYLES = [
+export const STYLES = Object.freeze(["terse", "chatty", "warm", "sarcastic", "formal", "emoji-heavy", "lowercase-casual", "non-native English"] as const);
+export const EXTRA_JOURNEY_STYLES = Object.freeze([
   "genz-slang", "voice-to-text-runon", "boomer-email-sms",
   "neurodivergent-literal", "defensive-skeptical", "typo-heavy-casual",
-] as const;
-export const JOURNEY_STYLES = [...STYLES, ...EXTRA_JOURNEY_STYLES] as const;
+] as const);
+export const JOURNEY_STYLES = Object.freeze([...STYLES, ...EXTRA_JOURNEY_STYLES] as const);
 export type JourneyWritingStyle = (typeof JOURNEY_STYLES)[number];
 export type WritingStyle = JourneyWritingStyle;
