@@ -469,6 +469,9 @@ export function required(): ElizaCheckout | undefined {
 }
 
 export function pinProblems(options: PinCheckOptions = {}): string[] {
+  if (options.offline !== undefined && typeof options.offline !== "boolean") {
+    throw new TypeError(`pinProblems offline must be a boolean, got ${typeof options.offline}`);
+  }
   const problems: string[] = [];
   let lock: ElizaLock;
   try {
