@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:cpa\ exam\ benefit|cpa\ exam\ benefit\ program|cpa\ exam\ provided\ benefit|cpa\ exam\ allowance\ benefit|cpa\ exam\ stipend\ benefit|cpa\ exam\ coverage\ benefit|cpa\ exam\ perk\ benefit\ program|cpa\ exam\ access\ benefit\ program|cpa\ exam\ benefit\ provided|employee\ cpa\ exam\ benefit|cpa\ exam\ benefit\ program\ provided|cpa\ exam\ benefits|cpa\ exam\ benefit\ included|cpa\-exam\ benefit|cpa\-exam\ benefit\ program|cpa\ exam\ benefit\ package|includes\ cpa\ exam\ benefit|free\ cpa\ exam\ benefit|cpa\ exam\ benefit\-program|cpa\-exam\ benefit\-program|cpa\ exam\-benefit|cpa\-exam\-benefit|cpa\ exam\-benefit\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
