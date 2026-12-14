@@ -37,7 +37,7 @@ export function timeZoneLabel(tz?: string): string {
 }
 
 export function cleanPhrase(text: string): string {
-  return text.replace(/_/g, " ").replace(/\?/g, "").replace(/\s+/g, " ").trim();
+  return text.replace(/_/g, " ").replace(/[?？]/g, "").replace(/\s+/g, " ").trim();
 }
 
 export function clampSms(text: string, fallback?: string, maxLen = SMS_MAX_CHARS): string {
@@ -45,10 +45,10 @@ export function clampSms(text: string, fallback?: string, maxLen = SMS_MAX_CHARS
   if (normalized.length <= maxLen) return normalized;
   const candidate = fallback ? fallback.replace(/\s+/g, " ").trim() : normalized;
   if (candidate.length <= maxLen) return candidate;
-  const hasQuestion = candidate.endsWith("?");
+  const hasQuestion = /[?？]$/.test(candidate);
   const suffix = hasQuestion ? "...?" : "...";
   const cut = Math.max(0, maxLen - suffix.length);
-  const head = cutAtGrapheme(candidate, cut).replace(/[\s,.;:!?]+$/, "");
+  const head = cutAtGrapheme(candidate, cut).replace(/[\s,.;:!?？]+$/, "");
   return `${head}${suffix}`;
 }
 
