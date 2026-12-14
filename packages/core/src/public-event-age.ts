@@ -43,18 +43,19 @@ const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|no\s+minors|minors\s+(?
 export function listedEventMinimumAge(
   event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string } },
 ): number {
+  const foldSpelledAge = (field: string) => field
+    .replace(/\btwenty[- ]one\b/gi, "21")
+    .replace(/\beighteen\b/gi, "18");
   const words = [
     event.title,
     event.description ?? "",
     event.venue ?? "",
     event.listing?.venue ?? "",
     ...(event.tags ?? []),
-  ].map(ignoreListingCounts).join("\n");
+  ].map(field => ignoreListingCounts(foldSpelledAge(field))).join("\n");
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
-  const spelledMin = /\btwenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 21
-    : /\beighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 18 : 0;
-  const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
+  const cueMin = ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0;
   return Math.max(cueMin, ...explicit, ...ranged);
 }
