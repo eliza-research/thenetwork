@@ -34,8 +34,6 @@ const positiveTagNumber = (v: string | undefined): number | undefined => {
   const n = tagNumber(v);
   return n !== undefined && n > 0 ? n : undefined;
 };
-/** Miles the onboarding reader accepts (`slopRadiusMilesInBounds`): 1-200, so a finite-but-huge
- *  spelling like `radius:1e9` is not an effectively unlimited radius either. */
 const milesTagNumber = (v: string | undefined): number | undefined => {
   const n = positiveTagNumber(v);
   return n !== undefined && n <= 200 ? n : undefined;
