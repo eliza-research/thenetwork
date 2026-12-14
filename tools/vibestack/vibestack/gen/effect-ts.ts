@@ -6,11 +6,13 @@ import { fail, FLAVOR, SET_MARK } from "./types.ts";
 
 export const INTERNAL = new RegExp(`^(?:${HELPERS.join("|")})_|^initialHolds$`);
 export const FAILURES = ["Rejected", "NotAnEvent", "NotAState", "NotASender"] as const;
+Object.freeze(FAILURES);
 const OWN = [...FAILURES, "Machine", "machine", "machineOver", "stored", "apply", "decodeEvent", "decodeState", "decodeSender"] as const;
 const SCHEMAS = "Schemas";
 const STANDARD_SCHEMAS = "StandardSchemas";
 const STANDARD_JSON_SCHEMAS = "StandardJsonSchemas";
 export const ADAPTER = [...OWN, SCHEMAS, STANDARD_SCHEMAS, STANDARD_JSON_SCHEMAS, "T"];
+Object.freeze(ADAPTER);
 
 const CODEC = "adapter_codec";
 const TRANSFORM = "adapter_transform";
