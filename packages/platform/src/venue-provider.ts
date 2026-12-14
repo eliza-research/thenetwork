@@ -1844,7 +1844,7 @@ export function applyYelpTiebreakSignals(venue: VenueRecord, signals: YelpTiebre
     ...(signals.servesVegan !== undefined ? { servesVegan: signals.servesVegan } : {}),
     ...(signals.halalFriendly !== undefined ? { halalFriendly: signals.halalFriendly } : {}),
     ...(signals.glutenFreeFriendly !== undefined ? { glutenFreeFriendly: signals.glutenFreeFriendly } : {}),
-    ...(alcoholTightened ? { isAlcoholCentric: true, allAges: false, ageMin: Math.max(venue.ageMin ?? 0, 21) } : {}),
+    ...(alcoholTightened ? { isAlcoholCentric: true, allAges: false, ageMin: Math.max(Number.isFinite(venue.ageMin) ? venue.ageMin! : 0, 21) } : {}),
   };
 }
 
