@@ -175,6 +175,7 @@ export interface AppChecks {
 export type RecipientWindowKey = (line: string, recipient: string) => string;
 
 export function recipientWindowHasher(secret: string): RecipientWindowKey {
+  if (!secret?.trim()) throw new Error("recipientWindowHasher requires a non-blank secret");
   return (line, recipient) => createHmac("sha256", secret)
     .update(JSON.stringify(["outbound-recipient-window", line, recipient])).digest("hex");
 }
