@@ -381,7 +381,8 @@ export class OutboundQueue {
       const changes: StatusChange[] = [...receipts, ...await this.expireHeld()];
       if (this.o.network) await this.sql`update platform.outbound set network_id = app_id || ':nyc'
         where app_id = ${this.app} and line = ${this.line} and network_id is null`;
-      const batchLimit = Math.max(1, Math.floor(this.opt("drainBatchLimit", 200)));
+      const rawBatchLimit = this.opt("drainBatchLimit", 200);
+      const batchLimit = Number.isFinite(rawBatchLimit) ? Math.max(1, Math.floor(rawBatchLimit)) : 200;
       const rows = this.o.network
         ? await this.sql`select * from platform.outbound where app_id = ${this.app} and line = ${this.line}
             and network_id = ${this.o.network} and status = any(${this.sql.array([...DUE], "TEXT")}) and next_attempt_at <= ${new Date(this.now)} order by next_attempt_at, created_at, id limit ${batchLimit}`
