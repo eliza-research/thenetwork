@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hexGridDisk, latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
+import { buildWeeklyAvailabilityMask, hexGridDisk, latLonToHex, SpatialIndex, weeklyMaskOverlapHours, type SpatialMemberInput } from "../src/spatialIndex.ts";
 
 const member = (id: string): SpatialMemberInput => ({
   m: { id, age: 30, state: "active", homeCity: "nyc", prefs: {} } as unknown as SpatialMemberInput["m"],
@@ -28,5 +28,23 @@ describe("hexGridDisk radius", () => {
     expect(hexGridDisk(center, Number.NaN)).toEqual([center.key]);
     expect(hexGridDisk(center, -1)).toEqual([center.key]);
     expect(hexGridDisk(center, 1)).toHaveLength(7);
+  });
+});
+
+describe("weekly availability day ranges", () => {
+  test("a day range covers the days between its endpoints", () => {
+    const range = buildWeeklyAvailabilityMask(undefined, ["free mon-fri evenings"]);
+    const wed = buildWeeklyAvailabilityMask(undefined, ["wed evening"]);
+    const sat = buildWeeklyAvailabilityMask(undefined, ["sat evening"]);
+    expect(weeklyMaskOverlapHours(range, 0, wed, 0)).toBeGreaterThan(0);
+    expect(weeklyMaskOverlapHours(range, 0, sat, 0)).toBe(0);
+    const through = buildWeeklyAvailabilityMask(undefined, ["free monday through friday evenings"]);
+    const thu = buildWeeklyAvailabilityMask(undefined, ["thu evening"]);
+    expect(weeklyMaskOverlapHours(through, 0, thu, 0)).toBeGreaterThan(0);
+    const wrap = buildWeeklyAvailabilityMask(undefined, ["free fri-mon mornings"]);
+    const sun = buildWeeklyAvailabilityMask(undefined, ["sun morning"]);
+    expect(weeklyMaskOverlapHours(wrap, 0, sun, 0)).toBeGreaterThan(0);
+    const list = buildWeeklyAvailabilityMask(undefined, ["free tue/thu evenings"]);
+    expect(weeklyMaskOverlapHours(list, 0, wed, 0)).toBe(0);
   });
 });

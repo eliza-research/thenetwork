@@ -142,6 +142,40 @@ const HOUR_PATTERNS: readonly { re: RegExp; hours: readonly [number, number] }[]
   { re: /\b(evening|evenings|night|nights|dinner|after\s*work|after\s*[567])\b/i, hours: [17, 23] },
 ];
 
+const RANGE_DAY_RES: readonly { re: RegExp; day: number }[] = [
+  { re: /\b(sun|sunday|sundays)\b/gi, day: 0 },
+  { re: /\b(mon|monday|mondays)\b/gi, day: 1 },
+  { re: /\b(tue|tues|tuesday|tuesdays)\b/gi, day: 2 },
+  { re: /\b(wed|wednesday|wednesdays)\b/gi, day: 3 },
+  { re: /\b(thu|thur|thurs|thursday|thursdays)\b/gi, day: 4 },
+  { re: /\b(fri|friday|fridays)\b/gi, day: 5 },
+  { re: /\b(sat|saturday|saturdays)\b/gi, day: 6 },
+];
+
+const RANGE_CONNECTOR = /^(?:[.\s]*[-–—][.\s]*|\s+(?:to|through|thru)\s+)$/i;
+
+/** A stated day range ("mon-fri", "monday through friday") covers the days between its endpoints, wrapping the week ("fri-mon"). */
+function expandDayRanges(raw: string, days: Set<number>): void {
+  const toks: { at: number; end: number; day: number }[] = [];
+  for (const { re, day } of RANGE_DAY_RES) {
+    for (const m of raw.matchAll(re)) toks.push({ at: m.index, end: m.index + m[0].length, day });
+  }
+  toks.sort((a, b) => a.at - b.at);
+  let lastDay: number | undefined;
+  let rangeOpen = false;
+  for (let i = 0; i < toks.length; i++) {
+    const k = toks[i]!;
+    if (i > 0 && lastDay !== undefined && RANGE_CONNECTOR.test(raw.slice(toks[i - 1]!.end, k.at))) {
+      if (rangeOpen) { days.add(k.day); rangeOpen = false; }
+      else {
+        for (let d = lastDay; ; d = (d + 1) % 7) { days.add(d); if (d === k.day) break; }
+        rangeOpen = true;
+      }
+    } else { days.add(k.day); rangeOpen = false; }
+    lastDay = k.day;
+  }
+}
+
 export function buildWeeklyAvailabilityMask(
   quietHours: [number, number] | undefined,
   availabilityTexts: readonly string[] = [],
@@ -164,6 +198,7 @@ export function buildWeeklyAvailabilityMask(
     for (let p = 0; p < DAY_PATTERNS.length; p++) {
       if (DAY_PATTERNS[p]!.re.test(raw)) for (const d of DAY_PATTERNS[p]!.days) days.add(d);
     }
+    expandDayRanges(raw, days);
     const hourRanges: (readonly [number, number])[] = [];
     for (let p = 0; p < HOUR_PATTERNS.length; p++) {
       if (HOUR_PATTERNS[p]!.re.test(raw)) hourRanges.push(HOUR_PATTERNS[p]!.hours);
