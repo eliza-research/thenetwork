@@ -168,6 +168,10 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
 
 async function runCli(): Promise<void> {
   const { parseArgs } = await import("node:util");
+  if (process.argv.filter((arg) => arg === "--url" || arg.startsWith("--url=")).length > 1) {
+    console.error("refusing duplicate --url: name the database once");
+    process.exit(1);
+  }
   const { values: a } = parseArgs({ options: { url: { type: "string" }, reset: { type: "boolean", default: false } } });
   const parseHost = (u: string): string | null => {
     try {
