@@ -42,7 +42,10 @@ export function takeCloudReturn(): CloudReturn {
  * @model spec/oneStepPage.md
  */
 export function keepLinkFragment(key: KeptLinkKey, fragment: string): void {
-  if (fragment === "") return;
+  if (fragment === "") {
+    try { window.sessionStorage.removeItem(storageKey(key)); } catch { /* storage off */ }
+    return;
+  }
   try {
     window.sessionStorage.setItem(storageKey(key), fragment);
   } catch {
