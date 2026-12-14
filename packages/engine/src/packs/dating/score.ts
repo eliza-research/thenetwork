@@ -407,5 +407,7 @@ export function datePackValue(a: SlopProfile, b: SlopProfile, o: SlopPackOptions
 
 export function responsiveness(p: SlopProfile): number {
   const h = p.history;
-  return (h.yes + 0.45 * 2) / (h.yes + h.no + h.silent + 2);
+  const count = (v: number) => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+  const yes = count(h.yes), no = count(h.no), silent = count(h.silent);
+  return (yes + 0.45 * 2) / (yes + no + silent + 2);
 }
