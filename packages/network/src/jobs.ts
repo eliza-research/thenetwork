@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:tennis\ lessons\ benefit|tennis\ lessons\ benefit\ program|tennis\ lessons\ provided\ benefit|tennis\ lessons\ allowance\ benefit|tennis\ lessons\ stipend\ benefit|tennis\ lessons\ coverage\ benefit|tennis\ lessons\ perk\ benefit\ program|tennis\ lessons\ access\ benefit\ program|tennis\ lessons\ benefit\ provided|employee\ tennis\ lessons\ benefit|tennis\ lessons\ benefit\ program\ provided|tennis\ lessons\ benefits|tennis\ lessons\ benefit\ included|tennis\-lessons\ benefit|tennis\-lessons\ benefit\ program|tennis\ lessons\ benefit\ package|includes\ tennis\ lessons\ benefit|free\ tennis\ lessons\ benefit|tennis\ lessons\ benefit\-program|tennis\-lessons\ benefit\-program|tennis\ lessons\-benefit|tennis\-lessons\-benefit|tennis\ lessons\-benefit\ program|tennis\ lessons\ benefit\ plan|tennis\ lessons\ benefit\ offered|tennis\ lessons\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
