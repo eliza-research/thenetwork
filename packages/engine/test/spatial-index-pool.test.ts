@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hexGridDisk, latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
+import { buildWeeklyAvailabilityMask, hexGridDisk, latLonToHex, SpatialIndex, weeklyMaskOverlapHours, type SpatialMemberInput } from "../src/spatialIndex.ts";
 
 const member = (id: string): SpatialMemberInput => ({
   m: { id, age: 30, state: "active", homeCity: "nyc", prefs: {} } as unknown as SpatialMemberInput["m"],
@@ -28,5 +28,19 @@ describe("hexGridDisk radius", () => {
     expect(hexGridDisk(center, Number.NaN)).toEqual([center.key]);
     expect(hexGridDisk(center, -1)).toEqual([center.key]);
     expect(hexGridDisk(center, 1)).toHaveLength(7);
+  });
+});
+
+describe("weekly availability after-hours clock times", () => {
+  test("after 8pm reads as evening, not the default daytime window", () => {
+    const late = buildWeeklyAvailabilityMask(undefined, ["free weekdays after 8pm"]);
+    const morning = buildWeeklyAvailabilityMask(undefined, ["weekday mornings"]);
+    const evening = buildWeeklyAvailabilityMask(undefined, ["weekday evenings"]);
+    expect(weeklyMaskOverlapHours(late, 0, morning, 0)).toBe(0);
+    expect(weeklyMaskOverlapHours(late, 0, evening, 0)).toBeGreaterThan(0);
+    const ten = buildWeeklyAvailabilityMask(undefined, ["free weekdays after 10pm"]);
+    expect(weeklyMaskOverlapHours(ten, 0, morning, 0)).toBe(0);
+    const am = buildWeeklyAvailabilityMask(undefined, ["free weekdays after 8am"]);
+    expect(weeklyMaskOverlapHours(am, 0, morning, 0)).toBeGreaterThan(0);
   });
 });
