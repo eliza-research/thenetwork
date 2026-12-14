@@ -49,7 +49,7 @@ export function listedEventMinimumAge(
     event.venue ?? "",
     event.listing?.venue ?? "",
     ...(event.tags ?? []),
-  ].map(ignoreListingCounts).join("\n");
+  ].map(field => ignoreListingCounts(field.normalize("NFKC"))).join("\n");
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
