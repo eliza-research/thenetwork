@@ -38,7 +38,7 @@ export function firstNameOf(name: unknown): string {
   return n.length >= 1 && n.length <= 30 ? n : "Your match";
 }
 export const maskOf = (numbers: readonly number[]): number => numbers.reduce((m, n) => m | (1 << (n - 1)), 0);
-export const numbersOf = (mask: number, count: number): number[] => Array.from({ length: count }, (_, i) => i + 1).filter(n => (mask >> (n - 1)) & 1);
+export const numbersOf = (mask: number, count: number): number[] => Array.from({ length: Number.isFinite(count) ? Math.min(31, Math.max(0, Math.floor(count))) : 0 }, (_, i) => i + 1).filter(n => (mask >> (n - 1)) & 1);
 export function photoDay(at: number, timeZone: string = PHOTO_RELAY_TIME_ZONE): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
 }
