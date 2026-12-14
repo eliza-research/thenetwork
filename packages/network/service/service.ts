@@ -2657,6 +2657,7 @@ export class NetworkService implements RuntimeHost {
         const suppressProactiveForLocalAgent = explicit === "local_agent" || (localAgentActive && storedExplicit === undefined);
         return {
           personId,
+          memberId: r.id,
           to,
           timeZone: resolveTimeZone(r.time_zone ?? undefined, rt.city) ?? "America/New_York",
           quietHours: parseSavedQuietHours(rawPrefs.quietHours),
