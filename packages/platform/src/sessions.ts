@@ -37,6 +37,9 @@ export class SessionService {
   /** A new session. `startedAt` is the OTP login time (a rotation keeps it). */
   async create(app: AppId, e164: string, personId: string | null, rotatedFrom: string | null = null, startedAt?: number, expiresBefore?: number, delegatedCloud?: true): Promise<{ token: string; session: Session }> {
     const next = this.next(app, e164, personId, rotatedFrom, startedAt, expiresBefore, delegatedCloud);
+    if (!Number.isFinite(next.session.expiresAt) || next.session.expiresAt <= this.now() || next.session.startedAt > this.now()) {
+      throw new Error("session deadline already passed");
+    }
     await this.store.putSession(next.session);
     return next;
   }
