@@ -16,7 +16,7 @@ export interface RuleContext {
   maxQuestions?: number;
 }
 
-const PHONE = /(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b|\+\d{1,3}[\s.-]?\d{2,5}(?:[\s.-]?\d{2,5}){2,4}\b/;
+const PHONE = /(?:\+?1[\s.\-/]?)?\(?\b\d{3}\)?[\s.\-/]?\d{3}[\s.\-/]?\d{4}\b|\+\d{1,3}[\s.\-/]?\d{2,5}(?:[\s.\-/]?\d{2,5}){2,4}\b/;
 const EMAIL = /\b[\w.+-]+@[\w-]+\.[\w.-]+\b|\b[\w.+-]+ (?:at|\[at\]|\(at\)) [\w-]+ (?:dot|\[dot\]|\(dot\)) [a-z]{2,}\b/i;
 /** A social handle ("@maya.climbs", "IG: maya.climbs"). */
 const HANDLE = /(?:^|[\s(])@[A-Za-z0-9_][A-Za-z0-9_.]{2,29}\b|\b(?:ig|insta|instagram|twitter|x|tiktok|snap(?:chat)?|telegram|whatsapp|signal)\s*[:=]\s*@?[A-Za-z0-9_.]{3,30}\b/i;
