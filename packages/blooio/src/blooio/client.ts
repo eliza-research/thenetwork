@@ -227,7 +227,8 @@ export class BlooioClient {
    */
   async send(req: SendRequest): Promise<SendReceipt> {
     if (!req.idempotencyKey) throw new ChannelSendError("idempotencyKey is required", "invalid");
-    const chatId = req.to.startsWith("chat:") ? req.to.slice(5) : null;
+    const to = req.to.trim();
+    const chatId = to.startsWith("chat:") ? to.slice(5).trim() : null;
     const body: Record<string, unknown> = {};
     if (req.text) body.text = req.text;
     if (req.mediaUrls?.length) body.attachments = req.mediaUrls;
@@ -237,7 +238,7 @@ export class BlooioClient {
       url = `${this.baseUrl}/chats/${encodeURIComponent(chatId)}/messages`;
     } else {
       url = `${this.baseUrl}/messages`;
-      body.to = req.to;
+      body.to = to;
       if (req.from) body.from = req.from;
     }
     let res: Response;
