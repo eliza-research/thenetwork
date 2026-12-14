@@ -98,6 +98,7 @@ export interface HomeInput { homeCity: City; neighborhood?: string }
 
 /** An own-home edit cannot carry another member's identity or unrelated profile fields. */
 export function parseHome(body: Record<string, unknown>): HomeInput | undefined {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
   if (Object.keys(body).some(k => !["homeCity", "neighborhood"].includes(k))) return undefined;
   const homeCity = homeCityOf(body.homeCity);
   if (!homeCity) return undefined;
