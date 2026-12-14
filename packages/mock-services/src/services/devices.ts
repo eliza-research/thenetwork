@@ -157,6 +157,9 @@ export async function handleDevicesRequest(
     if (!dev) {
       return { service: "devices", response: jsonResponse({ error: `ADB device ${serial} not found` }, 404) };
     }
+    if (dev.platform !== "android") {
+      return { service: "devices", response: jsonResponse({ error: `ADB device ${serial} not found` }, 404) };
+    }
     if (!dev.online) {
       return { service: "devices", response: jsonResponse({ ok: false, error: "device_offline" }, 503) };
     }
