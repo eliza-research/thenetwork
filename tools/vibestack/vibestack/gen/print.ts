@@ -26,7 +26,23 @@ const SET_OPS: Record<string, (x: SetArgs) => string> = {
 };
 
 /** Every Quint operator a spec may use, beside the list helpers and builtins below: `print` refuses any other. */
-export const OPERATORS = new Set([
+class ImmutableOperators extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("OPERATORS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("OPERATORS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("OPERATORS is immutable");
+  }
+}
+
+export const OPERATORS = new ImmutableOperators([
   ...Object.keys(BINARY), ...Object.keys(SET_OPS), "union", "Set", "iuminus", "idiv", "imod", "not", "and", "or", "implies", "iff", "ite",
   "Map", "put", "set", "get", "keys", "field", "Rec", "with", "matchVariant",
   "List", "append", "concat", "length", "nth", "head", "tail", "select", "foldl",
@@ -73,6 +89,10 @@ export const LIST_HELPERS: Record<string, { init: string; step: (acc: string, bo
   listMap: { init: "List()", step: (acc, body) => `${acc}.append(${body})`, method: "map" },
   includes: { init: "false", step: (acc, body) => `${acc} or ${body}` },
 };
+for (const value of Object.values(LIST_HELPERS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(LIST_HELPERS);
 const LIST_HELPER = new RegExp(`^std_(${Object.keys(LIST_HELPERS).join("|")})_`);
 
 export const BUILTINS: Record<string, string> = {
@@ -80,6 +100,7 @@ export const BUILTINS: Record<string, string> = {
   nthOr: "(std_xs: List[a], std_i: int, std_d: a): a = if (0 <= std_i and std_i < std_xs.length()) std_xs.nth(std_i) else std_d",
   removeAt: "(std_xs: List[a], std_i: int): List[a] = if (0 <= std_i and std_i < std_xs.length()) std_xs.slice(0, std_i).concat(std_xs.slice(std_i + 1, std_xs.length())) else std_xs",
 };
+Object.freeze(BUILTINS);
 export const BUILTIN = new RegExp(`^std_(${Object.keys(BUILTINS).join("|")})_`);
 
 const MIN_SAFE_BIG = -9007199254740991n;
