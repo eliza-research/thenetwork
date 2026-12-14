@@ -414,7 +414,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   // A future-qualified 18 ("yes, 18 in June", "sure, 18 next week") is a 17-year-old now; the
   // yes-branch below must not short-circuit it into an adult confirmation. "turned 18 in June"
   // is a past birthday and stays accepted.
-  for (const m of s.matchAll(/\b(?:18|eighteen)\s+(?:in\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d+\s+(?:days?|weeks?|months?|years?))|next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|tomorrow|soon)\b/gi)) {
+  for (const m of s.matchAll(/\b(?:18|eighteen)(?:\s+years?\s+old)?\s+(?:in\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|(?:a|an|\d+)\s+(?:days?|weeks?|months?|years?))|next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|tomorrow|soon)\b/gi)) {
     if (!/\bturned\s*$/.test(s.slice(0, m.index))) return false;
   }
   if (NEGATIVE_ANSWER_RE.test(s)) return false;
