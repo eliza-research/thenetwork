@@ -1011,6 +1011,53 @@ export function normalizeLinkedinSlug(raw: string | null | undefined): string | 
   return cleaned.length > 0 && !/\s/.test(cleaned) ? cleaned : null;
 }
 
+const SOURCE_URL_ROUTE_SEGMENTS = new Set([
+  "about", "c", "channel", "company", "events", "explore", "feed", "groups", "hashtag",
+  "home", "in", "item", "p", "pages", "people", "posts", "profile", "profiles", "pub",
+  "reel", "reels", "results", "school", "search", "status", "tag", "tags", "user", "users",
+  "watch",
+]);
+
+/**
+ * True only when `handle` is one whole profile segment of `sourceUrl`
+ * (x.com/maya_chen, linkedin.com/in/jane-doe, youtube.com/@maya-builds) or its
+ * profile subdomain (maya.substack.com). A substring test attributes a reply
+ * to the wrong VIP: "ann" is inside x.com/joanna and "in"/"com" are inside
+ * every LinkedIn profile URL.
+ */
+export function sourceUrlMatchesHandle(
+  sourceUrl: string | null | undefined,
+  handle: string,
+): boolean {
+  const wanted = handle.trim().replace(/^@+/, "").toLowerCase();
+  if (!sourceUrl?.trim() || !wanted || /[\s/?#]/.test(wanted)) return false;
+  let url: URL;
+  try {
+    url = new URL(sourceUrl.trim());
+  } catch {
+    try {
+      url = new URL(`https://${sourceUrl.trim()}`);
+    } catch {
+      return false;
+    }
+  }
+  const candidates = new Set<string>();
+  const labels = url.hostname.toLowerCase().split(".");
+  if (labels.length >= 3 && labels[0] && labels[0] !== "www") candidates.add(labels[0]);
+  for (const raw of `${url.pathname}/${url.hash.replace(/^#/, "")}`.split("/")) {
+    if (!raw) continue;
+    let segment: string;
+    try {
+      segment = decodeURIComponent(raw);
+    } catch {
+      continue;
+    }
+    const normalized = segment.trim().replace(/^@+/, "").toLowerCase();
+    if (normalized && !SOURCE_URL_ROUTE_SEGMENTS.has(normalized)) candidates.add(normalized);
+  }
+  return candidates.has(wanted);
+}
+
 /**
  * Produces all canonical identifier variants for a social handle / LinkedIn URL so
  * suppression and contact-fence lookups match across Apollo, LinkedIn, X, and Playbooks.

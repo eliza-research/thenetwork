@@ -196,6 +196,7 @@ import {
   normalizeE164Phone,
   normalizeLinkedinSlug,
   PolicyViolationError,
+  sourceUrlMatchesHandle,
   supplyDemandKFloor,
 } from "./policy.ts";
 import {
@@ -1782,8 +1783,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         const emailMatch = normalizedEmail && vip.contactEmail?.trim().toLowerCase() === normalizedEmail;
         const handleMatch =
           normalizedHandle &&
-          (vip.sourceUrl?.toLowerCase().includes(normalizedHandle) ||
-            vip.name.toLowerCase() === normalizedHandle);
+          (sourceUrlMatchesHandle(vip.sourceUrl, normalizedHandle) ||
+            vip.name.trim().toLowerCase() === normalizedHandle);
         if (vip.status === "invited" && (emailMatch || handleMatch)) {
           await opts.store.updateVipProspect(vip.id, { status: "replied" }).catch(() => undefined);
           vipUpdated += 1;
