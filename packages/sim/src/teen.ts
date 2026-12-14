@@ -21,7 +21,8 @@ export function teenShape(app: string, ids: readonly string[], x: TeenShapeInput
 }
 
 export const teenMinutesAllowed = (startMinute: number, minutes: number): boolean =>
-  teenMeetingAllowed(true, false, startMinute, startMinute + minutes, false);
+  Number.isFinite(startMinute) && Number.isFinite(minutes) && minutes > 0
+  && teenMeetingAllowed(true, false, startMinute, startMinute + minutes, false);
 
 export function teenWindowAllowed(tz: string, start: number, end: number): boolean {
   if (!(end >= start)) return false;
