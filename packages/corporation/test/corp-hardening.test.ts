@@ -455,6 +455,17 @@ describe("generated ids never land on an occupied key", () => {
         totals: () => Array.from({ length: 12 }, (_, i) => corp.missions.getPromoterState(`ids_promoter_${i}`)),
       },
       {
+        name: "cohortId", prefix: "coh", duplicateCode: "DUPLICATE_COHORT_ID",
+        make: (cohortId, n) => {
+          const r = corp.sponsorship.createCohortCard({
+            cohortId, city: "nyc", category: "SponsorAdultGeneral", venueTier: "VenueAdult18", cohortSize: 30 + n, minMemberAge: 24, summary: `Adult cohort ${n}`,
+          });
+          return r.ok ? { ok: true, id: r.cohort.cohortId } : fail(r);
+        },
+        read: (id) => corp.sponsorship.getCohort(id),
+        totals: () => Array.from({ length: 12 }, (_, i) => corp.sponsorship.getCohort(`coh_${i}`)),
+      },
+      {
         name: "dealId", prefix: "deal", duplicateCode: "DUPLICATE_DEAL_ID",
         make: (dealId, n) => {
           const r = corp.sponsorship.proposeDeal({
@@ -511,7 +522,7 @@ describe("generated ids never land on an occupied key", () => {
     return n;
   };
 
-  const ID_TYPES = ["batchId", "payoutId", "campaignId", "proofId", "dealId", "proposalId", "offerId", "callId"] as const;
+  const ID_TYPES = ["batchId", "payoutId", "campaignId", "proofId", "cohortId", "dealId", "proposalId", "offerId", "callId"] as const;
 
   /**
    * The key the engine will try next for a generated id once a caller has made one explicit create.
@@ -527,7 +538,7 @@ describe("generated ids never land on an occupied key", () => {
     return `${c.prefix}_${s2 + 2 * stride - 1}`;
   };
 
-  it("covers all 8 single-use id types", () => {
+  it("covers all 9 single-use id types", () => {
     expect(cases(fundedCorp("id-collision-coverage")).map((c) => c.name)).toEqual([...ID_TYPES]);
   });
 

@@ -432,7 +432,6 @@ export class SponsorshipEngine {
       };
     }
 
-    // Re-creating an existing cohort id would silently replace the card deals reference.
     if (input.cohortId !== undefined && this.cohorts.has(input.cohortId)) {
       return {
         ok: false,
