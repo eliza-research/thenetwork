@@ -187,6 +187,11 @@ async function runCli(): Promise<void> {
     console.error("refusing to migrate malformed database URL");
     process.exit(1);
   }
+  const parsedUrl = new URL(url);
+  if (parsedUrl.searchParams.has("host") || parsedUrl.searchParams.has("hostaddr")) {
+    console.error("refusing to migrate database URL with a host parameter");
+    process.exit(1);
+  }
   if (!LOOPBACK.has(host)) {
     console.error(`refusing to migrate non-local database ${host}`);
     process.exit(1);
