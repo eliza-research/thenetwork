@@ -207,7 +207,7 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
   const takeValue = (idx: number, flag: string, inline?: string): { val: string; nextIdx: number } => {
     if (inline !== undefined) return { val: inline, nextIdx: idx };
     const next = argv[idx + 1];
-    if (next === undefined || next.startsWith("-")) {
+    if (next === undefined || (next.startsWith("-") && !/^\-\d+$/.test(next))) {
       throw new Error(`Missing value for ${flag}`);
     }
     return { val: next, nextIdx: idx + 1 };
