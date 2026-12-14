@@ -186,6 +186,7 @@ const TAG_HINTS: Record<string, string[]> = {
  * the Staten Island ferry penalty. Good enough to rank; never shown as a promise.
  */
 export function travelMinutes(a: Neighborhood | Venue, b: Neighborhood | Venue): number {
+  if (![a.lat, a.lng, b.lat, b.lng].every(Number.isFinite)) return Number.POSITIVE_INFINITY;
   const d = km(a, b);
   if (d < 1.2) return Math.round(d * 12);
   let m = 8 + 3.2 * d;
