@@ -387,11 +387,11 @@ export class SponsorshipEngine {
           reason: "Alcohol-restricted sponsorships strictly require VenueAdult21 with zero minor or under-21 attendees.",
         };
       }
-      if (youngestResolvedAge !== null && youngestResolvedAge < ALCOHOL_VENUE_MIN_AGE) {
+      if (youngestResolvedAge === null || youngestResolvedAge < ALCOHOL_VENUE_MIN_AGE) {
         return {
           ok: false,
           code: "ALCOHOL_VENUE_21_REQUIRED",
-          reason: `Alcohol-restricted venue requires all attendees aged >= ${ALCOHOL_VENUE_MIN_AGE} (youngest resolved: ${youngestResolvedAge}).`,
+          reason: `Alcohol-restricted venue requires resolved evidence that all attendees are aged >= ${ALCOHOL_VENUE_MIN_AGE} (youngest resolved: ${youngestResolvedAge ?? "none"}).`,
         };
       }
     }
