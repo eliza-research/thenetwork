@@ -22,7 +22,12 @@ import { SQL, lockDatabaseMigrations } from "../core/src/runtime/postgres.ts";
 const REPO = resolve(import.meta.dirname, "../..");
 export const MIGRATIONS_DIR = join(import.meta.dirname, "migrations");
 export const DEV_PG_PORT = Number(process.env.OBSERVATORY_PG_PORT?.trim() || 54339);
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+class LoopbackHosts extends Set<string> {
+  override has(host: string): boolean {
+    return super.has(host) || host === "0.0.0.0" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+  }
+}
+const LOOPBACK = new LoopbackHosts(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Old and new schemas share the role catalog. Coordinate dev schema changes in one database. */
 export async function withDevMigrationLock<T>(url: string, action: () => Promise<T>): Promise<T> {
