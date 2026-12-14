@@ -48,6 +48,9 @@ test("inviteVouchEvidence reads a fraction of a unit at its stated length", () =
   const recent = inviteVouchEvidence("known her a quarter of a dozen weeks, close");
   expect(recent).toEqual({ durationMonths: 0, depth: "well" });
   expect(memberInviteVouchWeak(recent!.durationMonths, recent!.depth)).toBe(true);
+  expect(inviteVouchEvidence("known her a couple dozen years, close")).toEqual({ durationMonths: 288, depth: "well" });
+  expect(inviteVouchEvidence("known her two dozen years, close")).toEqual({ durationMonths: 288, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 dozen months, close")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("known her dozens of years, close")).toBeUndefined();
   expect(inviteVouchEvidence("3 weeks and three quarters of a month, close")).toEqual({ durationMonths: 1, depth: "well" });
 });

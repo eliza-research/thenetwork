@@ -512,7 +512,6 @@ export async function handleApolloRequest(
     const revealPersonalEmails = body.reveal_personal_emails === true;
     let found = resolveApolloPerson(ctx, body);
 
-    // Backwards-compatible fallback ONLY when LivingWorld is OFF (preserves legacy LT-MKT-11 fixtures).
     // When LivingWorld is enabled, unknown lookups cleanly return `{ person: null }` without hallucinating.
     if (!found && !ctx.state.livingWorld.isEnabled()) {
       const lookupEmail = strField(body, "email").trim().toLowerCase();

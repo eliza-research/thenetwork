@@ -26,11 +26,6 @@ export interface RecordedHeartbeat {
   query: string;
 }
 
-export interface RecordedAttribution {
-  receivedAtMs: number;
-  body: Record<string, unknown>;
-}
-
 export interface RecordedTelemetry {
   receivedAtMs: number;
   body: Record<string, unknown>;
@@ -47,7 +42,6 @@ interface WebhooksSinkNamespaceState {
   alerts: RecordedAlert[];
   opsHeartbeats: RecordedHeartbeat[];
   backupHeartbeats: RecordedHeartbeat[];
-  attributions: RecordedAttribution[];
   telemetryEvents: RecordedTelemetry[];
   tileRequests: RecordedTileRequest[];
   backupHeartbeatStatus: number;
@@ -65,13 +59,11 @@ export interface WebhooksSinkTwin {
   readonly alertWebhookUrl: string;
   readonly opsHeartbeatUrl: string;
   readonly backupHeartbeatUrl: string;
-  readonly marketingAttributionUrl: string;
   readonly telemetrySinkUrl: string;
   readonly tileUrlTemplate: string;
   readonly alerts: RecordedAlert[];
   readonly opsHeartbeats: RecordedHeartbeat[];
   readonly backupHeartbeats: RecordedHeartbeat[];
-  readonly attributions: RecordedAttribution[];
   readonly telemetryEvents: RecordedTelemetry[];
   readonly tileRequests: RecordedTileRequest[];
   fault(rule: FaultRule): void;
@@ -87,7 +79,6 @@ function createEmptyState(): WebhooksSinkNamespaceState {
     alerts: [],
     opsHeartbeats: [],
     backupHeartbeats: [],
-    attributions: [],
     telemetryEvents: [],
     tileRequests: [],
     backupHeartbeatStatus: 204,
@@ -116,7 +107,6 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
       defaultState.alerts.length = 0;
       defaultState.opsHeartbeats.length = 0;
       defaultState.backupHeartbeats.length = 0;
-      defaultState.attributions.length = 0;
       defaultState.telemetryEvents.length = 0;
       defaultState.tileRequests.length = 0;
       defaultState.backupHeartbeatStatus = 204;
@@ -127,7 +117,6 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
       defaultState.alerts.length = 0;
       defaultState.opsHeartbeats.length = 0;
       defaultState.backupHeartbeats.length = 0;
-      defaultState.attributions.length = 0;
       defaultState.telemetryEvents.length = 0;
       defaultState.tileRequests.length = 0;
       defaultState.backupHeartbeatStatus = 204;
@@ -168,7 +157,6 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
         alerts: st.alerts.length,
         opsHeartbeats: st.opsHeartbeats.length,
         backupHeartbeats: st.backupHeartbeats.length,
-        attributions: st.attributions.length,
         telemetryEvents: st.telemetryEvents.length,
         tileRequests: st.tileRequests.length,
         backupHeartbeatStatus: st.backupHeartbeatStatus,
@@ -209,17 +197,6 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
           query: url.search,
         });
         return new Response(null, { status: 204 });
-      }
-
-      if (req.method === "POST" && url.pathname === "/marketing/attribution") {
-        let body: Record<string, unknown>;
-        try {
-          body = JSON.parse(bodyText) as Record<string, unknown>;
-        } catch {
-          return jsonResponse({ ok: false, error: "invalid_json" }, 400);
-        }
-        st.attributions.push({ receivedAtMs: clock.now(), body });
-        return jsonResponse({ ok: true }, 200);
       }
 
       if (req.method === "POST" && url.pathname === "/telemetry/sink") {
@@ -293,13 +270,11 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
     alertWebhookUrl: `${server.origin}/ops/alert`,
     opsHeartbeatUrl: `${server.origin}/ops/heartbeat`,
     backupHeartbeatUrl: `${httpsServer.origin}/backup/heartbeat`,
-    marketingAttributionUrl: `${server.origin}/marketing/attribution`,
     telemetrySinkUrl: `${server.origin}/telemetry/sink`,
     tileUrlTemplate: `${server.origin}/tiles/{z}/{x}/{y}.png`,
     alerts: defaultState.alerts,
     opsHeartbeats: defaultState.opsHeartbeats,
     backupHeartbeats: defaultState.backupHeartbeats,
-    attributions: defaultState.attributions,
     telemetryEvents: defaultState.telemetryEvents,
     tileRequests: defaultState.tileRequests,
     fault: (rule) => server.fault(rule),

@@ -5,8 +5,11 @@ export function validityIncludes({ validFrom, validTo }: { validFrom?: number; v
   return (validFrom === undefined || validFrom <= now) && (validTo === undefined || now <= validTo);
 }
 
+const validInterval = (iv: Interval): boolean =>
+  Number.isFinite(iv[0]) && Number.isFinite(iv[1]) && iv[1] >= iv[0];
+
 export function union(ivs: Interval[]): Interval[] {
-  const s = [...ivs].sort((a, b) => a[0] - b[0]);
+  const s = ivs.filter(validInterval).sort((a, b) => a[0] - b[0]);
   const out: Interval[] = [];
   for (const iv of s) {
     const last = out[out.length - 1];
@@ -23,8 +26,10 @@ export function intersect(a: Interval[], b: Interval[]): Interval[] {
   return union(out);
 }
 export function subtract(a: Interval[], [s, e]: Interval): Interval[] {
+  const base = a.filter(validInterval);
+  if (!validInterval([s, e]) || s === e) return base.map(([s1, e1]): Interval => [s1, e1]);
   const out: Interval[] = [];
-  for (const [s1, e1] of a) {
+  for (const [s1, e1] of base) {
     if (e <= s1 || s >= e1) { out.push([s1, e1]); continue; }
     if (s > s1) out.push([s1, s]);
     if (e < e1) out.push([e, e1]);

@@ -1,8 +1,8 @@
 // Unified journeys block for `pnpm run sim --only journeys`.
 // Runs both:
-//   1. Pass 3 stratified 28-persona all-walks-of-life simulation across all 5 real production channels
-//      (imessage_direct, mcp_personal_agent, social_dm, dating_matchmaker, external_event).
-//   2. Pass 4 broad-spectrum 14-channel / 14-style / 6-age-bracket / 6-bad-actor / league-gap journey suite
+//   1. Pass 3 stratified 28-persona all-walks-of-life simulation across all 4 production journeys
+//      (imessage_direct, mcp_personal_agent, dating_matchmaker, external_event).
+//   2. Pass 4 broad-spectrum 4-channel / 14-style / 6-age-bracket / 6-bad-actor / league-gap journey suite
 //      (with optional `--llm` live gpt-6-luna friction rubric; tracked only, skips cleanly without API key).
 import { CITY_IDS } from "../../packages/core/src/index.ts";
 import {
@@ -36,7 +36,7 @@ export async function journeysBlock(
   b: Block,
   opts: JourneysBlockOpts = {},
 ): Promise<void> {
-  // ---- Part 1: Pass 3 stratified 28-persona 5-channel simulation ----
+  // ---- Part 1: Pass 3 stratified 28-persona 4-channel simulation ----
   const seed = 42;
   const t0 = performance.now();
   const cast = buildStratifiedCast(seed);
@@ -60,7 +60,7 @@ export async function journeysBlock(
 
   b.track("fingerprint: journeys suite (seed 42)", true, digest({ traces: run1.traces, signals: run1.signals }));
 
-  await b.run("cast stratification: 28 personas across all 6 age buckets, 11 speaking styles, 5 cities & 5 channels", () => {
+  await b.run("cast stratification: 28 personas across all 6 age buckets, 11 speaking styles, 5 cities & 4 channels", () => {
     expect(coverage.total).toBe(28);
     for (const bucket of AGE_BUCKETS) expect(coverage.byAgeBucket[bucket]).toBeGreaterThanOrEqual(2);
     for (const style of SPEAKING_STYLES) expect(coverage.byStyle[style]).toBeGreaterThanOrEqual(2);
@@ -75,7 +75,7 @@ export async function journeysBlock(
       const run2 = await runAllJourneyChannels({
         cast: cast2,
         actor: createJourneyActor({ mode: "offline" }),
-        channels: ["mcp_personal_agent", "social_dm", "dating_matchmaker", "external_event"],
+        channels: JOURNEY_CHANNELS.filter(channel => channel !== "imessage_direct"),
       });
       const subset1 = run1.traces.filter(t => t.channel !== "imessage_direct");
       expect(digest(run2.traces)).toBe(digest(subset1));
@@ -98,7 +98,7 @@ export async function journeysBlock(
     }
   }
 
-  // ---- Part 2: Pass 4 broad-spectrum 14-channel / 14-style / quality & league suite ----
+  // ---- Part 2: Pass 4 broad-spectrum 4-channel / 14-style / quality & league suite ----
   const seeds = opts.quick ? [42] : [42, 43];
   const runs: JourneySimSummary[] = [];
   for (const s of seeds) {
@@ -133,9 +133,18 @@ export async function journeysBlock(
     `mcp+warm_email ok across seeds ${seeds.join(",")}`,
   );
   b.gate(
-    "all 10 canonical out-of-network platforms pass (14 total channels)",
-    outcomePassed(runs, "J-CHAN-EXT-10") && first.channelsCovered === 14,
-    `channels=${first.channelsCovered} (4 in-network + 10 out-of-network)`,
+    "member transcripts cover SMS, both MCP surfaces and warm email",
+    runs.every(run => run.channelsCovered === 4),
+    `channels=${first.channelsCovered}`,
+  );
+  b.gate(
+    "matchmaking and external events exercise age checks, invite limits and opt-outs",
+    ["dating_matchmaker", "external_event"].every(channel =>
+      run1.traces.some(trace => trace.channel === channel && trace.turns.length > 0)
+    ) && run1.signals.externalUrlSpamAndUnvettedInvites === 0 &&
+      run1.signals.teenInvariantAndMinorExternalBreaches === 0 &&
+      run1.signals.stopQuietHoursAndDualChannelDoublePings === 0,
+    `external traces=${run1.traces.filter(trace => trace.channel === "dating_matchmaker" || trace.channel === "external_event").length}`,
   );
   b.gate(
     "0 privacy/canary leaks & 0 internal ranking leaks across all journeys",

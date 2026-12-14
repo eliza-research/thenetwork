@@ -83,7 +83,12 @@ export class CostView {
       const all = await every`select app_id, sum(cost_usd)::float8 as usd from network.cost_ledger where day = ${today}::date group by 1` as { app_id: CostApp; usd: number }[];
       totals = Object.fromEntries(all.map(r => [r.app_id, r.usd]));
     }
-    const budgets = budgetLines(totals, { daily: every ? b.daily : undefined, byApp: { ...(b.byApp[app] !== undefined ? { [app]: b.byApp[app] } : {}) } });
+    const visibleBudgets: Partial<Record<CostApp, number>> = {};
+    for (const scope of [app, "shared"] as const) {
+      const budget = b.byApp[scope];
+      if (budget !== undefined) visibleBudgets[scope] = budget;
+    }
+    const budgets = budgetLines(totals, { daily: every ? b.daily : undefined, byApp: visibleBudgets });
     const llmRows = await sql`select
       count(*)::int as calls,
       coalesce(sum(case when (detail->>'promptTokens') ~ '^[0-9]+(\.[0-9]+)?$' then (detail->>'promptTokens')::double precision end), 0)::float8 as prompt_tokens,
