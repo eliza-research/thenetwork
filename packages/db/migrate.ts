@@ -185,6 +185,11 @@ async function runCli(): Promise<void> {
     url = DEV_PG_URL;
   }
   const host = parseHost(url);
+  const scheme = (() => { try { return new URL(url).protocol; } catch { return null; } })();
+  if (scheme !== "postgres:" && scheme !== "postgresql:") {
+    console.error(`refusing to migrate non-postgres database url ${scheme ?? "unparseable"}`);
+    process.exit(1);
+  }
   if (!host) {
     console.error("refusing to migrate malformed database URL");
     process.exit(1);
