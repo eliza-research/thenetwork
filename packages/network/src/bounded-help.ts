@@ -56,7 +56,8 @@ export function parseHomeHelpDraft(value: unknown): HomeHelpDraft | undefined {
   const { task, area, alternative, effortMinutes, startsAt, endsAt, expiresAt } = value;
   if (!isTask(task) || typeof area !== "string" || !NEIGHBORHOOD.has(area) || !isAlternative(alternative)
     || typeof effortMinutes !== "number" || !Number.isSafeInteger(effortMinutes) || effortMinutes <= 0 || effortMinutes > 2_147_483_647
-    || !validTime(startsAt) || !validTime(endsAt) || !validTime(expiresAt)) return;
+    || !validTime(startsAt) || !validTime(endsAt) || !validTime(expiresAt)
+    || expiresAt > startsAt || startsAt >= endsAt || effortMinutes * 60_000 > endsAt - startsAt) return;
   return { task, area, alternative, effortMinutes, startsAt, endsAt, expiresAt };
 }
 
