@@ -1,0 +1,16 @@
+import { describe, expect, test } from "vitest";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { ready } from "../src/checkout.ts";
+
+describe("harness-stamp-symlink", () => {
+  test("harness-stamp-symlink", () => {
+    const root = mkdtempSync(join(tmpdir(), "root-")); spawnSync("git", ["init", "-q", root]); spawnSync("git", ["-C", root, "-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x"]);
+    const head = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+    for (const rel of ["packages/core", "packages/plugin-network"]) { mkdirSync(join(root, rel, "dist", "src"), { recursive: true }); writeFileSync(join(root, rel, "dist", "src", "index.js"), "x"); writeFileSync(join(root, rel, "dist", "src", "index.d.ts"), "x"); }
+    mkdirSync(join(root, ".thenetwork"), { recursive: true }); const outside = join(root, "outside-stamp.json"); writeFileSync(outside, JSON.stringify({ commit: head, packages: ["@elizaos/core", "@elizaos/plugin-network"] })); symlinkSync(outside, join(root, ".thenetwork", "ready.json"));
+    expect(ready({ root, commit: head } as never)).toBe(false); rmSync(join(root, ".thenetwork", "ready.json")); writeFileSync(join(root, ".thenetwork", "ready.json"), JSON.stringify({ commit: head, packages: ["@elizaos/core", "@elizaos/plugin-network"] })); expect(ready({ root, commit: head } as never)).toBe(true);
+  });
+});
