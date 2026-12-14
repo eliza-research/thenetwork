@@ -102,6 +102,7 @@ export const ALL_EXTERNAL_CITIZEN_ARCHETYPES: readonly ExternalCitizenArchetype[
   "venue_owner_event_host",
   "dating_prospect_connector",
 ] as const;
+Object.freeze(ALL_EXTERNAL_CITIZEN_ARCHETYPES);
 
 export type FullAppExternalReplyOutcome =
   | "warm"
@@ -522,6 +523,7 @@ export const ALL_TEEN_GATE_NAMES: readonly (keyof FullAppTeenGates)[] = [
   "teen_place_contact",
   "teen_stop_equals_pre_feature",
 ] as const;
+Object.freeze(ALL_TEEN_GATE_NAMES);
 
 export function emptyTeenGates(): FullAppTeenGates {
   return {
