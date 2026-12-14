@@ -95,6 +95,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async getItems(ids: string[]) {
+    if (!Array.isArray(ids)) return [];
     return ids.map(id => this.items.get(id)).filter((i): i is InboxItem => !!i).map(i => ({ ...i }));
   }
 
