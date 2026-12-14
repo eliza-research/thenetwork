@@ -296,7 +296,7 @@ export class AgeAuthority {
           minorSignalAt: incomingMinorAt,
           ageConflict: r.ageConflict === true,
           barred: r.barred === true,
-          updatedAtMs: r.updatedAtMs,
+          updatedAtMs: Number.isFinite(r.updatedAtMs) ? r.updatedAtMs : this.clock.now(),
         });
       } else {
         const mergedReadings = Array.from(new Set([...existing.priorReadings, ...incomingReadings])).sort(
