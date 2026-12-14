@@ -140,8 +140,11 @@ function mapYelpCategory(categories: Array<{ alias?: string; title?: string }> =
 }
 
 function parseHhmm(hhmm: string): number {
+  if (!/^\d{3,4}$/.test(hhmm)) return NaN;
   const clean = hhmm.padStart(4, "0");
-  return Number(clean.slice(0, 2)) * 60 + Number(clean.slice(2, 4));
+  const hour = Number(clean.slice(0, 2)), minute = Number(clean.slice(2, 4));
+  if (minute > 59 || hour > 24 || (hour === 24 && minute !== 0)) return NaN;
+  return hour * 60 + minute;
 }
 
 function parseYelpHours(hoursList?: Array<{ open?: Array<{ day: number; start: string; end: string; is_overnight?: boolean }> }>): VenueHoursSlot[] {
