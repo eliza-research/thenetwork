@@ -27,12 +27,14 @@ import { outputLeaks, passesOutputGate } from "./leaks.ts";
 
 export const TOOL_NAMES = ["app_info", "start_signup", "check_status", "get_context", "read_profile", "submit_profile", "set_availability", "set_red_lines", "manage_domains", "get_updates", "prepare_signup",
   "list_looking_for", "pause_looking_for", "resume_looking_for", "my_photos", "photo_request"] as const;
+Object.freeze(TOOL_NAMES);
 export type ToolName = (typeof TOOL_NAMES)[number];
 export const CANONICAL_RED_LINES = [
   "strict_sober", "non_drinker", "halal", "kosher", "gluten_free",
   "vegetarian", "vegan", "severe_allergen", "wheelchair", "smoke_free",
   "low_noise", "daytime_only",
 ] as const;
+Object.freeze(CANONICAL_RED_LINES);
 export type ContextInclude = "status" | "profile" | "looking_for" | "updates";
 const CONTEXT_INCLUDES: readonly ContextInclude[] = ["status", "profile", "looking_for", "updates"];
 export const connectorTool: Record<ToolName, ConnectorTool> = {
@@ -46,6 +48,7 @@ export const connectorTool: Record<ToolName, ConnectorTool> = {
 const oauthScope: Record<ConnectorScope, Scope | null> = { NoScope: null, MembershipRead: "membership:read", ProfileWrite: "profile:write", ProfileRead: "profile:read", PhotosUse: "photos:use" };
 /** The OAuth scope that each tool needs, from the generated `scopeFor` (spec/connectorTools.md, "Public tools need no sign-in"). */
 export const TOOL_SCOPE = Object.fromEntries(TOOL_NAMES.map(t => [t, oauthScope[scopeFor(connectorTool[t])]])) as Record<ToolName, Scope | null>;
+Object.freeze(TOOL_SCOPE);
 
 export const tokenCovers = (tool: ToolName, scopes: readonly Scope[]): boolean =>
   grantCovers(connectorTool[tool], scopes.includes("membership:read"), scopes.includes("profile:write"), scopes.includes("profile:read"), scopes.includes("photos:use"));
