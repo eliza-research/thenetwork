@@ -307,6 +307,11 @@ export function validatePack(p: AppPack): AppPack {
   dup([...p.eligibility.candidatePreRules, ...p.eligibility.candidatePostRules].map(r => r.id), "candidate rule");
   dup(p.ontology.lanes.map(l => l.id), "lane");
   dup(p.ontology.objectives.map(o => o.id), "objective");
+  const consentFlows = [p.consent.default, ...Object.values(p.consent.byKind)];
+  for (const flow of consentFlows) {
+    if (flow.kind === "double_opt_in" && (!Number.isFinite(flow.expiresHours) || flow.expiresHours <= 0)) errs.push("double_opt_in expiresHours must be positive");
+    if (flow.kind === "group_rsvp" && (!Number.isSafeInteger(flow.quorum) || flow.quorum < 1 || !Number.isFinite(flow.lateJoinHours) || flow.lateJoinHours < 0)) errs.push("group_rsvp quorum/lateJoinHours invalid");
+  }
   if (errs.length) throw new Error(`invalid pack ${p.id}: ${errs.join("; ")}`);
   return p;
 }
