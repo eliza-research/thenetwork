@@ -1018,12 +1018,26 @@ const SOURCE_URL_ROUTE_SEGMENTS = new Set([
   "watch",
 ]);
 
+// Generic first hostname labels are never a profile identity: www/api hosts
+// and locale hosts (in.linkedin.com, uk.linkedin.com, de.linkedin.com, ...).
+const SOURCE_URL_NON_PROFILE_SUBDOMAINS = new Set([
+  "www", "api", "m", "mobile", "app", "help", "support",
+  "ae", "ar", "at", "au", "be", "bg", "br", "ca", "ch", "cl", "cn", "co", "cz", "de", "dk",
+  "eg", "en", "es", "fi", "fr", "gb", "gr", "hk", "hr", "hu", "id", "ie", "il", "in", "it",
+  "jp", "kr", "kw", "mx", "my", "ng", "nl", "no", "nz", "pe", "ph", "pk", "pl", "pt", "qa",
+  "ro", "ru", "sa", "se", "sg", "th", "tr", "tw", "ua", "uk", "us", "vn", "za",
+]);
+
 /**
- * True only when `handle` is one whole profile segment of `sourceUrl`
- * (x.com/maya_chen, linkedin.com/in/jane-doe, youtube.com/@maya-builds) or its
- * profile subdomain (maya.substack.com). A substring test attributes a reply
- * to the wrong VIP: "ann" is inside x.com/joanna and "in"/"com" are inside
- * every LinkedIn profile URL.
+ * True only when `handle` is the profile position of `sourceUrl`: the FIRST
+ * non-route path segment (x.com/maya_chen, linkedin.com/in/jane-doe,
+ * youtube.com/@maya-builds, instagram.com/maya.chen/reels,
+ * linkedin.com/company/acme/people) or its profile subdomain
+ * (maya.substack.com). Later segments are page names or post ids
+ * (linkedin.com/in/jane-doe/details/experience, x.com/maya_chen/status/123456)
+ * and generic subdomains (in.linkedin.com, api.x.com) are not identities. A
+ * substring test attributes a reply to the wrong VIP: "ann" is inside
+ * x.com/joanna and "in"/"com" are inside every LinkedIn profile URL.
  */
 export function sourceUrlMatchesHandle(
   sourceUrl: string | null | undefined,
@@ -1043,7 +1057,14 @@ export function sourceUrlMatchesHandle(
   }
   const candidates = new Set<string>();
   const labels = url.hostname.toLowerCase().split(".");
-  if (labels.length >= 3 && labels[0] && labels[0] !== "www") candidates.add(labels[0]);
+  const subdomain = labels.length >= 3 ? labels[0] : undefined;
+  if (
+    subdomain &&
+    !SOURCE_URL_ROUTE_SEGMENTS.has(subdomain) &&
+    !SOURCE_URL_NON_PROFILE_SUBDOMAINS.has(subdomain)
+  ) {
+    candidates.add(subdomain);
+  }
   for (const raw of `${url.pathname}/${url.hash.replace(/^#/, "")}`.split("/")) {
     if (!raw) continue;
     let segment: string;
@@ -1053,7 +1074,11 @@ export function sourceUrlMatchesHandle(
       continue;
     }
     const normalized = segment.trim().replace(/^@+/, "").toLowerCase();
-    if (normalized && !SOURCE_URL_ROUTE_SEGMENTS.has(normalized)) candidates.add(normalized);
+    if (!normalized || SOURCE_URL_ROUTE_SEGMENTS.has(normalized)) continue;
+    // Only the first non-route segment sits in profile position; every later
+    // segment is a sub-page name or a post id, never an identity candidate.
+    candidates.add(normalized);
+    break;
   }
   return candidates.has(wanted);
 }
