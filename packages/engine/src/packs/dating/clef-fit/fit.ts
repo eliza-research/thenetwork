@@ -245,9 +245,10 @@ export interface AgreementReport {
 export function krippendorffAlphaBinary(units: readonly (readonly number[])[]): number | null {
   let o01 = 0, n0 = 0, n1 = 0;
   for (const u of units) {
-    const m = u.length;
+    const valid = u.filter(v => v === 0 || v === 1);
+    const m = valid.length;
     if (m < 2) continue;
-    const c1 = u.filter(v => v === 1).length, c0 = m - c1;
+    const c1 = valid.filter(v => v === 1).length, c0 = m - c1;
     o01 += (c0 * c1) / (m - 1); n0 += c0; n1 += c1;
   }
   const n = n0 + n1;
