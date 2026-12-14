@@ -66,6 +66,15 @@ export function validateClefWeights(w: ClefWeights): ClefWeights {
     if (!h || typeof h.b !== "number" || !h.w || Object.values(h.w).some(x => !Number.isFinite(x))) throw new Error(`clef weights: bad head ${d}`);
     if (!c || !Number.isFinite(c.mean) || !(c.sd > 0)) throw new Error(`clef weights: bad calibration ${d}`);
   }
+  const probability = (x: unknown): boolean => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
+  if (!probability(w.gate?.oneAdult)) throw new Error("clef weights: bad gate");
+  if (!probability(w.bodyType?.minProb)) throw new Error("clef weights: bad bodyType");
+  const scale = w.confidence?.scale;
+  const spread = w.confidence?.singlePhotoSpread;
+  if (!(typeof scale === "number" && Number.isFinite(scale) && scale > 0)
+    || !(typeof spread === "number" && Number.isFinite(spread) && spread >= 0)) {
+    throw new Error("clef weights: bad confidence");
+  }
   if (!w.version) throw new Error("clef weights: version required");
   if (w.placeholder === false && !w.provenance) throw new Error("clef weights: a fitted file (placeholder false) needs provenance");
   return w;
