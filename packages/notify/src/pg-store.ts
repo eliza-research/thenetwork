@@ -92,12 +92,15 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async getItems(ids: string[], lock = false) {
-    const n = numIds(ids);
+    const n = numIds(ids).filter(x => BigInt(x) <= 9223372036854775807n);
     if (!n.length) return [];
     const rows = await this.sql`select * from notify.inbox_items where id = any(${this.sql.array(n, "int8")})
       ${lock ? this.sql`order by id for share` : this.sql``}`;
     const byId = new Map(rows.map((r: Row) => [toId(r.id), item(r)]));
-    return ids.map(id => byId.get(id)).filter((i): i is InboxItem => !!i);
+    return ids.map(id => {
+      const raw = fromId(id);
+      return raw ? byId.get(toId(raw.replace(/^0+(?=\d)/, ""))) : undefined;
+    }).filter((i): i is InboxItem => !!i);
   }
 
   async unseen(personId: string, now: number) {
