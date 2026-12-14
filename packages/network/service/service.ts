@@ -6040,8 +6040,20 @@ export class NetworkService implements RuntimeHost {
     });
   }
 
-  closeCase(user: StaffUser, caseId: string, note?: string, rt = this.main) {
-    return this.staffAction(rt, user, "safety", { type: "case", id: caseId }, { safety: "close_case" }, n => n.closeCase(caseId, user.id, note));
+  /** The runtime of this app that owns a safety case or report: the console sends ?app= without a
+   * city, while reports are listed from every city runtime of the app (safetyReports). */
+  private async safetyRuntime(rt: NetworkRuntime, owns: (n: NetworkRuntime["net"]) => boolean): Promise<NetworkRuntime> {
+    if (await rt.readState(owns)) return rt;
+    for (const r of this.runtimes.values()) {
+      if (r === rt || r.app.id !== rt.app.id) continue;
+      if (await r.readState(owns)) return r;
+    }
+    return rt;
+  }
+
+  async closeCase(user: StaffUser, caseId: string, note?: string, rt = this.main) {
+    const owner = await this.safetyRuntime(rt, n => n.safetyCases().some(c => c.id === caseId));
+    return this.staffAction(owner, user, "safety", { type: "case", id: caseId }, { safety: "close_case" }, n => n.closeCase(caseId, user.id, note));
   }
 
   /**
@@ -6311,11 +6323,12 @@ export class NetworkService implements RuntimeHost {
   }
 
   /** Dismiss a report: it no longer keeps the member out of matching. */
-  dismissReport(user: StaffUser, rt: NetworkRuntime, reportId: string, note: string) {
-    return this.audited(rt, user, { type: "case", id: reportId }, { safety: "dismiss_report" },
-      () => rt.unitOfWork(n => {
+  async dismissReport(user: StaffUser, rt: NetworkRuntime, reportId: string, note: string) {
+    const owner = await this.safetyRuntime(rt, n => n.safetyReports().some(r => r.id === reportId));
+    return this.audited(owner, user, { type: "case", id: reportId }, { safety: "dismiss_report" },
+      () => owner.unitOfWork(n => {
         const result = n.dismissReport(reportId, user.id, note);
-        if (result.ok) rt.unit.memberCommand = tx => dismissReportRestriction(tx, { app: rt.app.id, runtime: rt.id }, reportId);
+        if (result.ok) owner.unit.memberCommand = tx => dismissReportRestriction(tx, { app: owner.app.id, runtime: owner.id }, reportId);
         return result;
       }));
   }
