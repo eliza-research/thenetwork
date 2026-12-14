@@ -880,6 +880,21 @@ export function crewOptIn(crew: Crew, optedIn: readonly MemberId[], pcfg: PlansC
   return { ...crew, members, hostRotation: crewHostOrder(members, [...new Set(crew.hostRotation)]) };
 }
 
+/**
+ * The host for a crew session: keep the crew's turn order, skipping rotation hosts who are not
+ * seated this session (ineligible, travelling, or no longer members). Indexing a rotation that was
+ * first filtered to the seated members shifts the turn onto the wrong member, and indexing the
+ * unfiltered rotation can name a host who is not invited at all. When no rotation host is seated,
+ * fall back to rotating among the seated members.
+ */
+export function crewSessionHost(members: readonly MemberId[], hostRotation: readonly MemberId[], sessionCount: number): MemberId | undefined {
+  for (let i = 0; i < hostRotation.length; i++) {
+    const host = hostRotation[(sessionCount + i) % hostRotation.length]!;
+    if (members.includes(host)) return host;
+  }
+  return members.length ? members[sessionCount % members.length] : undefined;
+}
+
 export function crewSessionPlan(w: World, crew: Crew, now: number, venue: Venue | undefined, pcfg: PlansConfig = DEFAULT_PLANS): Plan | null {
   if (crew.handedOff) return null;
   const category = plansOf(w).lane;
@@ -901,7 +916,7 @@ export function crewSessionPlan(w: World, crew: Crew, now: number, venue: Venue 
   const teen = crew.members.some(id => isMinor(w, id));
   if (teen && (venue === undefined || venue.id !== crew.venueId || !planPlaceOffered(true, a, venue))) return null;
   const place: Plan["place"] = venue ? { name: venue.name, area: venue.area } : { name: "the usual spot" };
-  const host = teen ? undefined : crew.hostRotation[crew.sessions.length % crew.hostRotation.length];
+  const host = teen ? undefined : crewSessionHost(crew.members, crew.hostRotation, crew.sessions.length);
   const n = crew.members.length;
   const plan: Plan = {
     id: `plan_${sha256(`${crew.id}|${start}`).slice(0, 16)}`, city: crew.city, activityId: crew.activityId, ...(crew.venueId ? { venueId: crew.venueId } : {}),
