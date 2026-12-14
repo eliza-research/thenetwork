@@ -235,6 +235,7 @@ const AGENT_HOOKS = {
 const preToolHook = () => ({ matcher: GUARDED_TOOLS, hooks: [{ type: "command", command: PRE_TOOL_COMMAND, timeout: 10 }] });
 export type AgentHost = keyof typeof AGENT_HOOKS;
 export const AGENT_HOSTS = Object.keys(AGENT_HOOKS) as AgentHost[];
+Object.freeze(AGENT_HOSTS);
 
 const isObject = isRecord;
 
