@@ -17,9 +17,9 @@ import { ALL_SEED_VENUES } from "../../core/src/cities.ts";
 import { upsertVenue } from "../service/meetup-store.ts";
 
 test.runIf(pgAvailable).each([
-  { case: "backup capacity equal to the group", size: 3, backupCapacity: 3, closedHours: 0 },
-  { case: "four people at a backup for six", size: 4, backupCapacity: 6, closedHours: 0 },
-  { case: "backup closed at the first check", size: 3, backupCapacity: 6, closedHours: 8 },
+  { case: "backup capacity equal to the group", size: 3, backupCapacity: 3, closedHours: 0, grow: false },
+  { case: "four people at a backup for six", size: 4, backupCapacity: 6, closedHours: 0, grow: false },
+  { case: "backup closed at the first check", size: 3, backupCapacity: 6, closedHours: 8, grow: false },
   { case: "group grows past the booked venue", size: 4, backupCapacity: 6, closedHours: 0, grow: true },
 ])("a full booked venue moves to a backup that fits the group ($case)", async ({ size, backupCapacity, closedHours, grow }) => {
   const url = await migratedDb(`backup_pivot_hold_${size}_${backupCapacity}_${closedHours}_${grow ? "grow" : "base"}`);
