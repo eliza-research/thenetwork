@@ -133,10 +133,11 @@ export function phoneSendError(reply: Reply): Exclude<PhoneError, "ReplyCheckFai
 
 export function phonePage(at: PageApp, rid: string, o: PhonePageOptions = {}) {
   const { app, siteOrigin } = pageAppOf(at);
-  const shown = pageFor(o.reply ?? "ReplyPhone", o.turnstileSiteKey !== undefined);
+  const turnstileSiteKey = o.turnstileSiteKey?.trim() ? o.turnstileSiteKey.trim() : undefined;
+  const shown = pageFor(o.reply ?? "ReplyPhone", turnstileSiteKey !== undefined);
   if (!alwaysFieldErrorStaysOnItsPage(shown)) throw new Error(`The phone page cannot show ${o.reply} without the security check`);
-  const view = h(AuthPhoneView, { app: appKeyOf(app), siteOrigin, rid, fieldError: shown.fieldError as PhoneFieldError, turnstileSiteKey: o.turnstileSiteKey });
-  return respond(app, "Sign in", view, { turnstileSiteKey: o.turnstileSiteKey, formTargets: o.redirectOrigin ? [o.redirectOrigin] : [], status: o.reply ? 400 : 200, env: o.env });
+  const view = h(AuthPhoneView, { app: appKeyOf(app), siteOrigin, rid, fieldError: shown.fieldError as PhoneFieldError, turnstileSiteKey });
+  return respond(app, "Sign in", view, { turnstileSiteKey, formTargets: o.redirectOrigin ? [o.redirectOrigin] : [], status: o.reply ? 400 : 200, env: o.env });
 }
 
 export type CodeReply = Extract<Reply, "ReplyCode" | "ReplyCodeRejected" | "ReplyCodeResent" | "ReplyCodeResendRateLimited" | "ReplyCodeResendFailed">;
