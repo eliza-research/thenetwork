@@ -342,6 +342,7 @@ export class MemoryOAuthStore implements OAuthStore {
     const pending = this.requests.get(id);
     if (!pending || (pending.step !== "consent" && pending.step !== "enrolled") || !pending.e164 || pending.expiresAt <= at) return false;
     if (!await confirm(structuredClone(pending)) || this.requests.get(id) !== pending) return false;
+    if (writes.grant.clientId !== pending.clientId || writes.grant.app !== pending.app || writes.code.grantId !== writes.grant.id || writes.code.clientId !== pending.clientId || writes.code.redirectUri !== pending.redirectUri) return false;
 
     const prepared = structuredClone(writes);
     this.requireNewGrant(prepared.grant);

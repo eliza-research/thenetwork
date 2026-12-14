@@ -204,6 +204,8 @@ export class PgOAuthStore implements OAuthStore {
       const [pending] = await tx`select * from oauth.auth_requests
         where id = ${id} and step in ('consent', 'enrolled') and e164 is not null and expires_at > ${ts(at)} for update`;
       if (!pending || !await confirm(request(pending))) return false;
+      const approved = request(pending);
+      if (writes.grant.clientId !== approved.clientId || writes.grant.app !== approved.app || writes.code.grantId !== writes.grant.id || writes.code.clientId !== approved.clientId || writes.code.redirectUri !== approved.redirectUri) return false;
 
       await tx`delete from oauth.auth_requests where id = ${id}`;
       await insertGrant(tx, writes.grant);
