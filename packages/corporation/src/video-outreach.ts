@@ -397,10 +397,19 @@ export class ApprovedDocumentDataRoomCopilot {
 }
 
 function normalizeSuppressionKey(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}@+]+/gu, "");
+  const trimmed = value.trim();
+  const digits = trimmed.replace(/\D/g, "");
+  if (/^[+()\d][\d\s().-]*$/.test(trimmed) && digits.length >= 7) {
+    let international = trimmed.startsWith("+");
+    let national = digits;
+    if (national.startsWith("00")) {
+      international = true;
+      national = national.slice(2);
+    }
+    if (national.length === 11 && national.startsWith("1")) return national.slice(1);
+    return international ? `+${national}` : national;
+  }
+  return trimmed.toLowerCase().replace(/[^\p{L}\p{N}@+]+/gu, "");
 }
 
 export interface VideoTranscriptEntry {
