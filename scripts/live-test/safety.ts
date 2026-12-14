@@ -99,9 +99,6 @@ export function activeLiveSendFlags(env: EnvMap = process.env): string[] {
   if (env.NETWORK_CHANNEL && env.NETWORK_CHANNEL.trim() !== "") {
     active.push(`NETWORK_CHANNEL=${env.NETWORK_CHANNEL.trim()}`);
   }
-  if (env.MARKETING_LIVE_SEND === "1") active.push("MARKETING_LIVE_SEND=1");
-  if (env.MARKETING_LIVE_BILLING === "1") active.push("MARKETING_LIVE_BILLING=1");
-  if (env.MARKETING_LIVE_DEVICE === "1") active.push("MARKETING_LIVE_DEVICE=1");
   return active;
 }
 

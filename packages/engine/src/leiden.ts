@@ -65,28 +65,27 @@ export function buildAdultCsrGraph(
     }
   }
 
-  const byCityTag = new Map<string, number[]>();
+  const byCityTag = new Map<string, { tag: string; group: number[] }>();
   const globalTagCount = new Map<string, number>();
   for (let u = 0; u < V; u++) {
     const a = adults[u]!;
     const seen = new Set<string>();
     for (let t = 0; t < a.desireTags.length; t++) {
-      const tag = a.desireTags[t]!.toLowerCase();
-      if (seen.has(tag)) continue;
+      const tag = a.desireTags[t]!.trim().toLowerCase();
+      if (!tag || seen.has(tag)) continue;
       seen.add(tag);
       globalTagCount.set(tag, (globalTagCount.get(tag) ?? 0) + 1);
-      const ck = `${a.city}|${tag}`;
-      let list = byCityTag.get(ck);
-      if (!list) { list = []; byCityTag.set(ck, list); }
-      list.push(u);
+      const ck = JSON.stringify([a.city.trim().toLowerCase(), tag]);
+      let entry = byCityTag.get(ck);
+      if (!entry) { entry = { tag, group: [] }; byCityTag.set(ck, entry); }
+      entry.group.push(u);
     }
   }
 
   const RING_K = 4;
   for (const ck of [...byCityTag.keys()].sort()) {
-    const group = byCityTag.get(ck)!;
+    const { tag, group } = byCityTag.get(ck)!;
     if (group.length < 2) continue;
-    const tag = ck.slice(ck.indexOf("|") + 1);
     const freq = globalTagCount.get(tag) ?? group.length;
     const w = 0.22 / (1 + Math.log(1 + freq));
     const len = group.length;

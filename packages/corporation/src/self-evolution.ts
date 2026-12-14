@@ -128,7 +128,15 @@ export function countSignalPiiMatches(texts: readonly string[]): number {
 export function fenceUntrusted(label: string, payload: string): string {
   const safeLabel = label.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "untrusted";
   const sanitized = payload
-    .replace(/<\|(?:im_start|im_end|system|assistant|user)\|>/gi, "[redacted_control_token]")
+    // Chat-template control tokens beyond the ChatML five: developer/tool/function roles,
+    // end-of-text markers and Llama/Gemma turn markers must not survive inside the fence,
+    // where a downstream template could read them as a role boundary.
+    .replace(
+      /<\|(?:im_start|im_end|system|assistant|user|developer|tool|function|endoftext|begin_of_text|end_of_text|start_header_id|end_header_id|eot_id)\|>/gi,
+      "[redacted_control_token]",
+    )
+    .replace(/<\/?(?:start_of_turn|end_of_turn)>/gi, "[redacted_control_token]")
+    .replace(/\[\/?INST\]|<<\/?SYS>>/g, "[redacted_control_token]")
     .replace(/<\/?untrusted_input[^>]*>/gi, "[redacted_fence_tag]");
   return `<untrusted_input label="${safeLabel}">\n${sanitized}\n</untrusted_input>`;
 }
@@ -289,8 +297,6 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower.includes("engine-judge") ||
     lower.includes("model-flywheel") ||
     lower.includes("corpmodelflywheel") ||
-    lower === "apps/marketing/src/bandit.ts" ||
-    lower === "apps/marketing/src/constants.ts" ||
     lower === "scripts/clef-fit.ts" ||
     /(?:^|\/)[^/]*(?:prompt|rubric|weights|bandit|priors|clef|thresholds?)[^/]*\.(?:json|yaml|yml|toml|txt|ts|md)$/i.test(
       lower,
@@ -499,7 +505,7 @@ export class SelfEvolutionEngine {
   }
 
   getProposal(proposalId: string): ManagedEvolutionProposal | undefined {
-    const p = this.proposals.get(proposalId);
+    const p = this.proposals.get(proposalId.trim());
     return p
       ? {
           ...p,
@@ -565,7 +571,10 @@ export class SelfEvolutionEngine {
       };
     }
 
-    const minorSignalCount = Math.max(0, Math.trunc(input.minorSignalCount ?? 0));
+    // Math.max(0, NaN) is NaN and NaN > 0 is false, so a non-finite count read as "zero
+    // minor signals". An unknown count is not a clean count: fail closed.
+    const minorSignalCount = Number.isFinite(input.minorSignalCount ?? 0)
+      ? Math.max(0, Math.trunc(input.minorSignalCount ?? 0)) : 1;
     if (minorSignalCount > 0) {
       return {
         ok: false,
@@ -575,7 +584,8 @@ export class SelfEvolutionEngine {
     }
 
     const detectedPii = countSignalPiiMatches([input.topic, input.summary, ...(input.samples ?? [])]);
-    const piiFieldCount = Math.max(0, Math.trunc(input.piiFieldCount ?? 0)) + detectedPii;
+    const piiFieldCount = (Number.isFinite(input.piiFieldCount ?? 0)
+      ? Math.max(0, Math.trunc(input.piiFieldCount ?? 0)) : 1) + detectedPii;
     if (piiFieldCount > 0) {
       return {
         ok: false,
@@ -585,7 +595,7 @@ export class SelfEvolutionEngine {
     }
 
     const k = Math.trunc(input.clusterSize);
-    if (k < minClusterWantK) {
+    if (!Number.isSafeInteger(k) || k < minClusterWantK) {
       return {
         ok: false,
         code: "CLUSTER_K_TOO_SMALL",
@@ -622,16 +632,17 @@ export class SelfEvolutionEngine {
       };
     }
 
-    if (input.proposalId !== undefined && this.proposals.has(input.proposalId)) {
+    const explicitProposalId = input.proposalId?.trim() || undefined;
+    if (explicitProposalId !== undefined && this.proposals.has(explicitProposalId)) {
       return {
         ok: false,
         code: "DUPLICATE_PROPOSAL_ID",
-        reason: `Evolution proposal '${input.proposalId}' already exists.`,
+        reason: `Evolution proposal '${explicitProposalId}' already exists.`,
       };
     }
 
     const nowMs = this.clock.now();
-    const proposalId = input.proposalId ?? this.nextFreeId("evo_pr", (id) => this.proposals.has(id));
+    const proposalId = explicitProposalId ?? this.nextFreeId("evo_pr", (id) => this.proposals.has(id));
     const proposal: ManagedEvolutionProposal = {
       proposalId,
       topic: input.topic,
@@ -661,7 +672,7 @@ export class SelfEvolutionEngine {
    * - half-year adjacent capability cap (`1–2` per half-year) is not exceeded.
    */
   approveHumanScope(
-    proposalId: string,
+    rawProposalId: string,
     input: {
       threatModelComplete: boolean;
       threatModelSummary?: string;
@@ -676,6 +687,7 @@ export class SelfEvolutionEngine {
       priorHalfYearCount: number;
     },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -774,7 +786,8 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
-  synthesizeSpecPatch(proposalId: string, diffSummary = ""): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+  synthesizeSpecPatch(rawProposalId: string, diffSummary = ""): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -810,9 +823,10 @@ export class SelfEvolutionEngine {
   }
 
   verifyGates(
-    proposalId: string,
+    rawProposalId: string,
     gates: { quintPassed: boolean; dafnyPassed: boolean; simPassed: boolean; securityPassed: boolean },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -847,7 +861,8 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
-  deployCanary(proposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+  deployCanary(rawProposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -871,7 +886,7 @@ export class SelfEvolutionEngine {
   }
 
   advanceCanary(
-    proposalId: string,
+    rawProposalId: string,
     telemetry: {
       errorRate: number;
       invariantViolations: number;
@@ -883,6 +898,7 @@ export class SelfEvolutionEngine {
       reason?: string;
     },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal; rolledBack: boolean }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -942,9 +958,10 @@ export class SelfEvolutionEngine {
   }
 
   abortCanary(
-    proposalId: string,
+    rawProposalId: string,
     reason: string,
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal; rolledBack: boolean }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -979,7 +996,7 @@ export class SelfEvolutionEngine {
    * completed `spec:qa` story receipts with 0 critical UX/safety defects before staging -> prod graduation.
    */
   recordBountiedAdultQa(
-    proposalId: string,
+    rawProposalId: string,
     input: {
       adultTestersVerified: boolean;
       testerIds?: readonly string[];
@@ -992,6 +1009,7 @@ export class SelfEvolutionEngine {
       criticalDefects: number;
     },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -1068,7 +1086,8 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
-  autoMergeTier1(proposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+  autoMergeTier1(rawProposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -1110,9 +1129,10 @@ export class SelfEvolutionEngine {
   }
 
   recordHumanApproval(
-    proposalId: string,
+    rawProposalId: string,
     input: { reviewer: string; role: HumanApproverRole; reviewerAgeEvidence?: AgeEvidence },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
@@ -1143,13 +1163,14 @@ export class SelfEvolutionEngine {
   }
 
   mergeWithHumanSignOff(
-    proposalId: string,
+    rawProposalId: string,
     reviewer: string,
     humanApproved = true,
     reviewerAgeEvidence?: AgeEvidence,
     coApprover?: { reviewer: string; role?: HumanApproverRole; reviewerAgeEvidence?: AgeEvidence },
     reviewerRole: HumanApproverRole = "maintainer",
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposalId = rawProposalId.trim();
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
