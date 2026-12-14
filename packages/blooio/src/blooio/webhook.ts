@@ -74,6 +74,7 @@ export function verifyBlooioSignature(
 }
 
 export const MEDIA_HOST_ALLOWLIST = ["blooio.com", "backend.blooio.com", "api.blooio.com", "media.blooio.com"];
+Object.freeze(MEDIA_HOST_ALLOWLIST);
 export function isAllowedMediaUrl(value: string, env: DevLoopbackEnv = process.env): boolean {
   try {
     const u = new URL(value);
