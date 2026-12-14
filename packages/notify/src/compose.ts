@@ -27,6 +27,7 @@ export function composeText(items: InboxItem[], delivery: Delivery, token?: stri
     const url = assertSendableUrl(assistantLink(delivery.assistant, updatePrompt(token)));
     return `${headline(items.length)} Tap to open it in ${ASSISTANT_LABEL[delivery.assistant]}, or reply "${threadUpdateCommand}".\n${url}`;
   }
+  if (delivery.mode !== "button_page") throw new Error(`unknown delivery mode: ${(delivery as { mode: string }).mode}`);
   const url = assertSendableUrl(buttonPageLink(token, pageBase), pageBase ? [new URL(pageBase).hostname] : []);
   return `${headline(items.length)} Open it here, or reply "${threadUpdateCommand}".\n${url}`;
 }
