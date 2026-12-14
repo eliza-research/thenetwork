@@ -294,9 +294,11 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
     if (typeof stage !== "string" || !WORK_STAGES.has(stage)) throw new Error("bad_work_stage");
     out.stage = stage as UnderstoodWork["stage"];
   }
-  if (w.remoteOk !== undefined && w.remoteOk !== null) {
-    if (typeof w.remoteOk !== "boolean") throw new Error("bad_work_remote");
-    out.remoteOk = w.remoteOk;
+  const remoteOk = typeof w.remoteOk === "string" && /^(?:true|false)$/i.test(w.remoteOk.trim())
+    ? w.remoteOk.trim().toLowerCase() === "true" : w.remoteOk;
+  if (remoteOk !== undefined && remoteOk !== null) {
+    if (typeof remoteOk !== "boolean") throw new Error("bad_work_remote");
+    out.remoteOk = remoteOk;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -384,7 +386,8 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
     throw new Error("bad_dating_goal");
   }
-  const eventAsk = r.eventAsk;
+  const eventAsk = typeof r.eventAsk === "string" && /^(?:true|false)$/i.test(r.eventAsk.trim())
+    ? r.eventAsk.trim().toLowerCase() === "true" : r.eventAsk;
   if (eventAsk !== null && eventAsk !== undefined && typeof eventAsk !== "boolean") {
     throw new Error("bad_event_ask");
   }
