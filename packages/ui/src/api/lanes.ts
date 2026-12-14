@@ -29,8 +29,13 @@ const parseWorkModes = (value: unknown): MemberWorkModes | undefined => {
 const parseTags = (value: unknown): string[] | undefined => {
   if (!Array.isArray(value)) return undefined;
   const out: string[] = [];
+  const seen = new Set<string>();
   for (const item of value) {
-    if (typeof item === "string" && item.trim() && !out.includes(item)) out.push(item);
+    if (typeof item !== "string") continue;
+    const tag = item.trim();
+    if (!tag || seen.has(tag.toLowerCase())) continue;
+    seen.add(tag.toLowerCase());
+    out.push(tag);
   }
   return out;
 };
