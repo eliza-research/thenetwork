@@ -992,11 +992,11 @@ export function withPausePath(body: string): string {
 }
 
 export function digestText(lines: string[]): string {
-  // The head names the count, so only 1-3 lines are valid (engine-attention-plans-19).
-  if (lines.length < 1 || lines.length > 3) throw new Error(`digestText takes 1-3 lines, got ${lines.length}`);
-  if (lines.length === 1) return lines[0]!;
-  const head = lines.length === 2 ? "Two things for this week" : "Three things for this week";
-  return `${head}, reply with a number (or "none"):\n${lines.map((l, i) => `${i + 1}. ${l}`).join("\n")}`;
+  const clean = lines.map(l => l.trim()).filter(Boolean);
+  if (clean.length < 1 || clean.length > 3) throw new Error(`digestText takes 1-3 lines, got ${clean.length}`);
+  if (clean.length === 1) return clean[0]!;
+  const head = clean.length === 2 ? "Two things for this week" : "Three things for this week";
+  return `${head}, reply with a number (or "none"):\n${clean.map((l, i) => `${i + 1}. ${l}`).join("\n")}`;
 }
 
 // ------------------------------------------------------------------------------------------------
