@@ -18,6 +18,7 @@ export const DEFAULT_FALLBACK_CHANNELS: readonly DeliveryChannel[] = [
   "telegram",
   "mcp",
 ];
+Object.freeze(DEFAULT_FALLBACK_CHANNELS);
 
 export interface FallbackChannelSelectorOptions {
   unavailable?: Iterable<DeliveryChannel>;
