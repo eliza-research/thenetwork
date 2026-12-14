@@ -202,7 +202,7 @@ const PUBLIC_STATUS: Record<MemberStatus, PublicStatus> = {
 };
 
 export function publicStatus(state: MembershipState | undefined, review: string | null | undefined, optedOut = false): PublicStatus {
-  return PUBLIC_STATUS[connectorMembershipStatus(state ?? "", !!review, optedOut)];
+  return PUBLIC_STATUS[connectorMembershipStatus(state ?? "", !!review?.trim(), optedOut)];
 }
 
 export interface PlatformParts {
