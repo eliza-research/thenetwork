@@ -2,11 +2,13 @@ export type HumorRegister = "dry_ironic" | "absurdist" | "warm_earnest" | "nerdy
 export const HUMOR_REGISTERS: readonly HumorRegister[] = [
   "dry_ironic", "absurdist", "warm_earnest", "nerdy_wordplay", "roast_banter",
 ];
+Object.freeze(HUMOR_REGISTERS);
 
 export type SpendComfortTier = "free" | "low" | "moderate" | "high" | "unconstrained";
 export const SPEND_TIERS: readonly SpendComfortTier[] = [
   "free", "low", "moderate", "high", "unconstrained",
 ];
+Object.freeze(SPEND_TIERS);
 
 export interface DunbarOpenSlots {
   inner5: boolean;
