@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { PgNotifyStore } from "../src/pg-store.ts";
 
-describe("notify-pg-getitems-leading-zero", () => {
+describe("notify-pg-getitems-leading-zero", async () => {
   test("notify-pg-getitems-leading-zero", () => {
     const row = { id: 7, dedupe_key: "k", person_id: "p1", app_id: "ntwrk", event_type: "e", subject_id: "s", urgency: "normal", summary: "hi", created_at: new Date(1000) };
     const captured: unknown[] = [];
