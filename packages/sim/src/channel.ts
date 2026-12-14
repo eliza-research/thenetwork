@@ -72,7 +72,9 @@ export class SimChannel {
     };
     this.record(m);
     if (opts.idempotencyKey) this.sentKeys.set(opts.idempotencyKey, m);
-    if (status === "delivered") for (const cb of this.memberListeners) cb(m);
+    if (status === "delivered") for (const cb of this.memberListeners) {
+      try { cb(m); } catch { continue; }
+    }
     return m;
   }
 
@@ -98,7 +100,9 @@ export class SimChannel {
       this.systemReply(from, HELP_TEXT);
     }
     // The Network still sees keyword messages (to update state), like a real webhook.
-    for (const cb of this.networkListeners) cb(m);
+    for (const cb of this.networkListeners) {
+      try { cb(m); } catch { continue; }
+    }
     return m;
   }
 
@@ -108,7 +112,9 @@ export class SimChannel {
       from: "carrier", to, memberId: to, body, status: "delivered", system: true, meta: { type: "system" },
     };
     this.record(m);
-    for (const cb of this.memberListeners) cb(m);
+    for (const cb of this.memberListeners) {
+      try { cb(m); } catch { continue; }
+    }
   }
 
   messagesFor(memberId: MemberId): SimMessage[] { return this.byMember.get(memberId)?.slice() ?? []; }
