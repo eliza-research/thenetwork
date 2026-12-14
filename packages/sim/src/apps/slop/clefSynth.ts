@@ -137,20 +137,21 @@ export interface CurvePoint { n: number; tau: number; tauSe: number; heldOutAccu
 export function labelCurve(o: { seeds: readonly number[]; counts: readonly number[]; perCity?: number; dim?: Dim }): { points: CurvePoint[]; placeholderTau: number; ceilingTau: number } {
   const dim = o.dim ?? "overall";
   const points: CurvePoint[] = [];
-  const photos = o.seeds.map(seed => synthPhotos({ seed, perCity: o.perCity }));
-  const placeholderTau = photos.reduce((t, s) => t + tauOnTest(s, DEFAULT_CLEF_WEIGHTS, dim), 0) / photos.length;
+  const seeds = o.seeds.filter(seed => Number.isFinite(seed));
+  const photos = seeds.map(seed => synthPhotos({ seed, perCity: o.perCity }));
+  const placeholderTau = photos.length ? photos.reduce((t, s) => t + tauOnTest(s, DEFAULT_CLEF_WEIGHTS, dim), 0) / photos.length : 0;
   // Ceiling: noiseless labels (k = 50, no lapse, one rater), 20k pairs: the best this feature set can rank.
   const ceilingTau = photos.reduce((t, s, i) => {
-    const labels = synthLabels(s, { n: 20_000, dim, seed: o.seeds[i]!, raters: [{ id: "oracle", k: 50, lapse: 0 }], overlap: 0, repeat: 0 });
+    const labels = synthLabels(s, { n: 20_000, dim, seed: seeds[i]!, raters: [{ id: "oracle", k: 50, lapse: 0 }], overlap: 0, repeat: 0 });
     const { weights } = fitClefWeights(s.rows, labels, { version: "ceiling", fittedAt: "2026-10-09", l2: 0.0003, population: s.train.map(id => s.rows.get(id)!) });
     return t + tauOnTest(s, weights, dim);
-  }, 0) / photos.length;
+  }, 0) / Math.max(1, photos.length);
   for (const n of o.counts) {
     const taus: number[] = [], acc: number[] = [], ece: number[] = [], alphas: number[] = [];
     let careless = true;
     photos.forEach((s, i) => {
-      const labels = synthLabels(s, { n, dim, seed: o.seeds[i]! });
-      const { weights, report } = fitClefWeights(s.rows, labels, { version: "curve", fittedAt: "2026-10-09", seed: o.seeds[i]!, minPairs: 20, population: s.train.map(id => s.rows.get(id)!) });
+      const labels = synthLabels(s, { n, dim, seed: seeds[i]! });
+      const { weights, report } = fitClefWeights(s.rows, labels, { version: "curve", fittedAt: "2026-10-09", seed: seeds[i]!, minPairs: 20, population: s.train.map(id => s.rows.get(id)!) });
       taus.push(tauOnTest(s, weights, dim));
       const h = report.dims[dim].heldOut;
       if (h) { acc.push(h.accuracy); ece.push(h.ece); }
@@ -158,9 +159,9 @@ export function labelCurve(o: { seeds: readonly number[]; counts: readonly numbe
       if (a !== null) alphas.push(a);
       careless &&= !!report.agreement.raters.find(r => r.rater === "rater-careless")?.flags.length;
     });
-    const m = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : NaN);
+    const m = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
     const sd = Math.sqrt(taus.reduce((s, x) => s + (x - m(taus)) ** 2, 0) / Math.max(1, taus.length - 1));
-    points.push({ n, tau: m(taus), tauSe: sd / Math.sqrt(taus.length), heldOutAccuracy: m(acc), ece: m(ece), alpha: alphas.length ? m(alphas) : null, careless });
+    points.push({ n, tau: m(taus), tauSe: taus.length ? sd / Math.sqrt(taus.length) : 0, heldOutAccuracy: m(acc), ece: m(ece), alpha: alphas.length ? m(alphas) : null, careless });
   }
   return { points, placeholderTau, ceilingTau };
 }
