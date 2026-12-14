@@ -20,7 +20,7 @@ describe("wda offline screenshot and batteryInfo", () => {
         expect(body.value?.error, path).toBe("device_offline");
       }
     } finally {
-      await mock.close();
+      await mock.stop(true);
     }
   });
 });
