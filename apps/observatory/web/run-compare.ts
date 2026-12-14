@@ -9,10 +9,11 @@ export interface RunCompareSelection {
 /** The range and focus can replace runs without changing the number of rows. */
 export function reconcileRunCompare(selection: RunCompareSelection, visible: readonly { id: string }[]): RunCompareSelection {
   const visibleIds = new Set(visible.map(run => run.id));
-  const ids = visible.length >= 2 ? selection.ids.filter(id => visibleIds.has(id)) : [];
-  if (selection.model.runTotal === visible.length && ids.length === selection.ids.length) return selection;
+  const visibleCount = visibleIds.size;
+  const ids = visibleCount >= 2 ? [...new Set(selection.ids.filter(id => visibleIds.has(id)))] : [];
+  if (selection.model.runTotal === visibleCount && ids.length === selection.ids.length) return selection;
 
-  let panels = receiveRuns({ ...initial, runs: selection.model }, visible.length);
+  let panels = receiveRuns({ ...initial, runs: selection.model }, visibleCount);
   if (panels.runs.comparing) {
     for (let removed = ids.length; removed < selection.ids.length; removed++) panels = pickRun(panels, true);
   }
