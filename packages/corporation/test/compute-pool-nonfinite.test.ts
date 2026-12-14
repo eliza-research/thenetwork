@@ -23,3 +23,29 @@ describe("compute pool non-finite amounts", () => {
     expect(engine.getTotalPaidCents()).toBe(0);
   });
 });
+
+describe("compute pool payout ledger isolation", () => {
+  it("mutating the returned payout or ledger does not rewrite settled payouts", () => {
+    const engine = new ComputePoolEngine({ clock: new SimClock(START_MS) });
+    const assigned = engine.assignBatch({ ...base, tokensProcessed: 10_000 });
+    expect(assigned.ok).toBe(true);
+    if (!assigned.ok) return;
+    const verified = engine.verifyBatch(assigned.batch.batchId, {
+      toplocHash: assigned.batch.expectedToplocHash,
+    });
+    expect(verified.ok).toBe(true);
+    const paid = engine.payBatch(assigned.batch.batchId);
+    expect(paid.ok).toBe(true);
+    if (!paid.ok) return;
+    expect(paid.payout.amountCents).toBe(500);
+
+    paid.payout.amountCents = 999_999;
+    const ledger = engine.getPayoutLedger() as { amountCents: number }[];
+    ledger[0]!.amountCents = 1;
+    ledger.push({ amountCents: 123_456 });
+
+    expect(engine.getPayoutLedger()).toHaveLength(1);
+    expect(engine.getPayoutLedger()[0]!.amountCents).toBe(500);
+    expect(engine.getTotalPaidCents()).toBe(500);
+  });
+});
