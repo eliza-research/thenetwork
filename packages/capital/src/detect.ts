@@ -66,6 +66,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     const v = e.provenance.verification ?? [];
     if (e.provenance.origin === "engine" || !v.length || v.some(x => x !== "counterpart")) continue;
     for (const cp of e.provenance.counterparts) {
+      if (cp === e.member) continue;
       const [a, b] = [e.member, cp].sort() as [MemberId, MemberId];
       const k = `${a}|${b}`;
       const p = stagedPairs.get(k) ?? { a, b, plans: new Set<string>() };
