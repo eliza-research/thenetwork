@@ -85,7 +85,13 @@ function assertSafeGitArg(value: string, label: string): string {
 
 export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const filePath = path.join(repoRoot, LOCK_FILE);
-  const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
+  const lockText = readFileSync(filePath, "utf8");
+  for (const key of ["remote", "branch", "commit"]) {
+    if ((lockText.match(new RegExp(`"${key}"\\s*:`, "g")) ?? []).length > 1) {
+      throw new Error(`${filePath}: duplicate "${key}" in lock file`);
+    }
+  }
+  const parsed = JSON.parse(lockText) as Record<string, unknown>;
   const remote = parsed.remote;
   const branch = parsed.branch;
   const commit = parsed.commit;
