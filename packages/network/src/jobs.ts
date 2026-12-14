@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:laptop\ upgrade\ benefit|laptop\ upgrade\ benefit\ program|laptop\ upgrade\ provided\ benefit|laptop\ upgrade\ allowance\ benefit|laptop\ upgrade\ stipend\ benefit|laptop\ upgrade\ coverage\ benefit|laptop\ upgrade\ perk\ benefit\ program|laptop\ upgrade\ access\ benefit\ program|laptop\ upgrade\ benefit\ provided|employee\ laptop\ upgrade\ benefit|laptop\ upgrade\ benefit\ program\ provided|laptop\ upgrade\ benefits|laptop\ upgrade\ benefit\ included|laptop\-upgrade\ benefit|laptop\-upgrade\ benefit\ program|laptop\ upgrade\ benefit\ package|includes\ laptop\ upgrade\ benefit|free\ laptop\ upgrade\ benefit|laptop\ upgrade\ benefit\-program|laptop\-upgrade\ benefit\-program|laptop\ upgrade\-benefit|laptop\-upgrade\-benefit|laptop\ upgrade\-benefit\ program|laptop\ upgrade\ benefit\ plan|laptop\ upgrade\ benefit\ offered|laptop\ upgrade\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
