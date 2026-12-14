@@ -6,6 +6,7 @@ export function normalizePhone(input: unknown): string | undefined {
   if (typeof input !== "string" || input.length > 40) return undefined;
   if (/[^0-9+().\-\s]/.test(input)) return undefined;
   const trimmed = input.trim();
+  if ((trimmed.includes("(") || trimmed.includes(")")) && !/^\+?1?[\s.-]?\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}$/.test(trimmed)) return undefined;
   if (trimmed.includes("+") && !/^\+[^+]*$/.test(trimmed)) return undefined;
   const plus = trimmed.startsWith("+");
   let d = input.replace(/\D/g, "");
