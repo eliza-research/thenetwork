@@ -33,8 +33,18 @@ export const DATING_ENGINE_CONFIG: EngineConfigInput = {
   dispatch: { skipOpenOpportunities: true, billOnlySent: true },
   personalGrowthAsHobby: false,
 };
+for (const value of Object.values(DATING_ENGINE_CONFIG)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(DATING_ENGINE_CONFIG);
 export const SLOP_ENGINE_CONFIG = DATING_ENGINE_CONFIG;
 export const DATING_ENGINE_DEFAULTS: EngineConfig = resolveConfig(DATING_ENGINE_CONFIG);
+Object.freeze(DATING_ENGINE_DEFAULTS);
 export const SLOP_ENGINE_DEFAULTS = DATING_ENGINE_DEFAULTS;
 const SLOP_ATTENTION: AttentionConfig = { ...DEFAULT_ATTENTION, romanceInDigest: false };
 
@@ -159,6 +169,7 @@ export function makeDatingPack(over: DeepPartial<SlopPackOptions> = {}): AppPack
 
 export const makeSlopPack = makeDatingPack;
 export const datingPack = makeDatingPack();
+Object.freeze(datingPack);
 export const slopPack = datingPack;
 
 export { datingOptions, slopOptions, DATING_DEFAULT_OPTIONS, SLOP_DEFAULT_OPTIONS, type DatingPackOptions, type SlopPackOptions } from "./options.ts";
