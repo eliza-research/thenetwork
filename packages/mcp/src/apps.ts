@@ -84,6 +84,7 @@ export const domainsOn = (surface: Surface, host: McpAppId): DomainId[] =>
 export function defaultHostMap(apps: Record<McpAppId, McpApp>): Record<string, McpAppId> {
   const out: Record<string, McpAppId> = {};
   for (const a of Object.values(apps)) {
+    if (out[a.domain] && out[a.domain] !== a.id) throw new Error(`duplicate app domain ${a.domain}`);
     out[a.domain] = a.id; out[`www.${a.domain}`] = a.id;
     // The site's Cloudflare Pages production name (founder decision 8) serves the same app.
     const project = (PAGES_PROJECT as Record<string, string | undefined>)[a.id];
