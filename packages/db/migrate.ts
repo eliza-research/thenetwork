@@ -191,6 +191,10 @@ async function runCli(): Promise<void> {
     console.error(`refusing to migrate non-local database ${host}`);
     process.exit(1);
   }
+  if (new URL(url).pathname.replace(/^\//, "") === "") {
+    console.error("refusing to migrate a database url with no database name");
+    process.exit(1);
+  }
   const r = await migrate(url, { reset: a.reset, log: s => console.log(s) });
   console.log(JSON.stringify(r));
   process.exit(0);
