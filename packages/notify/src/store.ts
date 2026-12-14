@@ -212,6 +212,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
+    if (typeof active !== "boolean") throw new TypeError(`setActive active must be a boolean, got ${typeof active}`);
     this.sig(personId, surface).active = active;
   }
 
