@@ -231,6 +231,7 @@ export function ipBucket(ip: string): string {
   const a = ip.trim().toLowerCase();
   const v4 = parseStrictIpv4(a);
   if (v4) return v4.join(".");
+  if (/^[0-9.]+$/.test(a)) return "invalid";
   const v6 = parseIpv6Hextets(a);
   if (!v6) return a;
   if (v6[0] === 0 && v6[1] === 0 && v6[2] === 0 && v6[3] === 0 && v6[4] === 0 && v6[5] === 0xffff) {
