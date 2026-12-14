@@ -216,7 +216,13 @@ export function detectCityNeighborhood(
   const config = getCityConfig(city);
   const hay = text.toLowerCase();
   for (const entry of config.neighborhoodPatterns) {
-    if (entry.patterns.some((p) => hay.includes(p))) {
+    if (
+      entry.patterns.some((p) =>
+        new RegExp(
+          `(?<![a-z0-9])${p.replace(/[.*+?^${}()|[\]\]/g, "\\$&")}(?![a-z0-9])`,
+        ).test(hay),
+      )
+    ) {
       return entry.label;
     }
   }
