@@ -12,13 +12,13 @@ export interface MemberWorkModes {
   readonly cofounderOpen: boolean;
 }
 
-export const DEFAULT_MEMBER_WORK_MODES: MemberWorkModes = {
+export const DEFAULT_MEMBER_WORK_MODES: MemberWorkModes = Object.freeze({
   jobsSeeking: true,
   jobsOffering: false,
   gigsSeeking: false,
   gigsOffering: false,
   cofounderOpen: false,
-};
+});
 
 export type MemberId = string;
 export const LAUNCH_CITIES = ["sf", "nyc", "la", "chicago", "miami"] as const;
