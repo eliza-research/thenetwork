@@ -353,7 +353,7 @@ export function isLoopbackWebSocketUrl(rawUrl: string): boolean {
 }
 
 export function isAllowedInternalBrowserUrl(rawUrl: string): boolean {
-  if (rawUrl === "about:blank") {
+  if (rawUrl.toLowerCase() === "about:blank") {
     return true;
   }
   if (rawUrl.toLowerCase().startsWith("data:")) {
