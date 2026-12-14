@@ -299,8 +299,9 @@ export function evaluateTagHardFilters(
 }
 
 export function tagIdfPm(df: number, n: number, staticPriorPm = 500): number {
-  if (n < 20) return Math.max(200, Math.min(1000, Math.round(staticPriorPm)));
-  const raw = Math.floor(250 * Math.log(1 + n / (1 + Math.max(0, df))));
+  const prior = Number.isFinite(staticPriorPm) ? staticPriorPm : 500;
+  if (!Number.isFinite(n) || n < 20) return Math.max(200, Math.min(1000, Math.round(prior)));
+  const raw = Math.floor(250 * Math.log(1 + n / (1 + Math.max(0, Number.isFinite(df) ? df : n))));
   return Math.max(200, Math.min(1000, raw));
 }
 
