@@ -21,8 +21,9 @@ export class CloudflareTurnstile implements TurnstileVerifier {
     this.verifyUrl = verifyUrl ?? resolveDevLoopbackUrl(process.env.TURNSTILE_VERIFY_URL, TURNSTILE_DEFAULT_VERIFY_URL, process.env);
   }
   async verify(token: string | undefined, ip: string, hostnames?: readonly string[], expectedAction?: string) {
-    if (!token || token.length > 2048) return false;
-    const body = new URLSearchParams({ secret: this.secret, response: token });
+    const clean = token?.trim();
+    if (!clean || clean.length > 2048) return false;
+    const body = new URLSearchParams({ secret: this.secret, response: clean });
     if (ip && ip !== "unknown") body.set("remoteip", ip);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
