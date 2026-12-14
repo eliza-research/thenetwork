@@ -145,19 +145,23 @@ export function romanceMutual(w: World, a: MemberId, b: MemberId): boolean {
   return admits(A, B) && admits(B, A);
 }
 
+const reliabilityCount = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(0, v!) : 0);
+const reliabilityRoundedCount = (v: number | undefined): number => Math.round(reliabilityCount(v));
+
 export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
   const rel = w.reliability[id];
   if (!rel) return "RelOk";
-  const legacyNoShowStrikes = rel.noShows <= 0 ? 0
-    : firstNoShowStrikes + Math.max(0, rel.noShows - 1) * repeatNoShowStrikes;
+  const noShows = reliabilityCount(rel.noShows);
+  const legacyNoShowStrikes = noShows <= 0 ? 0
+    : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const computedStrikes = legacyNoShowStrikes
-    + Math.max(0, Math.round(rel.lateCancels4h ?? 0)) * lateCancel4hStrikes
-    + Math.max(0, Math.round(rel.lateCancels24h ?? 0)) * lateCancel24hStrikes
-    + Math.max(0, Math.round(rel.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
-    + Math.max(0, Math.round(rel.lateArrivals ?? 0)) * rescheduleChurnStrikes
-    + Math.max(0, Math.round(rel.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
-  const rawStrikes = Math.max(rel.strikes !== undefined ? Math.max(0, Math.round(rel.strikes)) : 0, computedStrikes);
-  const effective = reliabilityEffectiveStrikes(rawStrikes, Math.max(0, Math.round(rel.completedSinceLastNoShow)));
+    + reliabilityRoundedCount(rel.lateCancels4h) * lateCancel4hStrikes
+    + reliabilityRoundedCount(rel.lateCancels24h) * lateCancel24hStrikes
+    + reliabilityRoundedCount(rel.rescheduleChurn) * rescheduleChurnStrikes
+    + reliabilityRoundedCount(rel.lateArrivals) * rescheduleChurnStrikes
+    + reliabilityRoundedCount(rel.ghostAfterYes) * lateCancel4hStrikes;
+  const rawStrikes = Math.max(reliabilityRoundedCount(rel.strikes), computedStrikes);
+  const effective = reliabilityEffectiveStrikes(rawStrikes, reliabilityRoundedCount(rel.completedSinceLastNoShow));
   return reliabilityTier(effective, rel.provisionalNoShow === true);
 }
 
@@ -168,14 +172,14 @@ export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
 export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   const rel = w.reliability[id];
   if (!rel) return 1;
-  const noShows = Math.max(0, rel.noShows ?? 0);
-  const ghostAfterYes = Math.max(0, rel.ghostAfterYes ?? 0);
-  const lateCancels4h = Math.max(0, rel.lateCancels4h ?? 0);
-  const lateCancels24h = Math.max(0, rel.lateCancels24h ?? 0);
-  const lateArrivals = Math.max(0, rel.lateArrivals ?? 0);
-  const rescheduleChurn = Math.max(0, rel.rescheduleChurn ?? 0);
+  const noShows = reliabilityCount(rel.noShows);
+  const ghostAfterYes = reliabilityCount(rel.ghostAfterYes);
+  const lateCancels4h = reliabilityCount(rel.lateCancels4h);
+  const lateCancels24h = reliabilityCount(rel.lateCancels24h);
+  const lateArrivals = reliabilityCount(rel.lateArrivals);
+  const rescheduleChurn = reliabilityCount(rel.rescheduleChurn);
   const provisional = rel.provisionalNoShow === true ? 1 : 0;
-  const hasExplicitStrikes = (rel.strikes ?? 0) > 0;
+  const hasExplicitStrikes = reliabilityCount(rel.strikes) > 0;
   if (
     noShows === 0 && ghostAfterYes === 0 && lateCancels4h === 0 && lateCancels24h === 0
     && lateArrivals === 0 && rescheduleChurn === 0 && provisional === 0 && !hasExplicitStrikes
@@ -184,7 +188,7 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   }
   // completed90d is stored as 0 and never incremented; the clean streak
   // is the recovery evidence that actually moves.
-  const completed = Math.max(0, rel.completed90d ?? 0, rel.completedSinceLastNoShow ?? 0);
+  const completed = Math.max(reliabilityCount(rel.completed90d), reliabilityCount(rel.completedSinceLastNoShow));
   const weightedAdverse =
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)
@@ -194,7 +198,7 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
     + (rescheduleChurn + lateArrivals) * rescheduleChurnStrikes + ghostAfterYes * lateCancel4hStrikes;
   const countedStrikes = countedBase
     + (provisional ? (countedBase > 0 ? repeatNoShowStrikes : firstNoShowStrikes) : 0);
-  const excessStrikes = Math.max(0, (rel.strikes ?? 0) - countedStrikes);
+  const excessStrikes = Math.max(0, reliabilityCount(rel.strikes) - countedStrikes);
   const impliedNoShows = excessStrikes <= firstNoShowStrikes
     ? excessStrikes / firstNoShowStrikes
     : 1 + (excessStrikes - firstNoShowStrikes) / repeatNoShowStrikes;
