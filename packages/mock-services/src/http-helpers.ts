@@ -69,7 +69,7 @@ export function escapeXml(raw: string): string {
 }
 
 export async function parseJsonBody(req: Request): Promise<Record<string, unknown>> {
-  const text = await req.text();
+  const text = (await req.text()).replace(/^\uFEFF/, "");
   if (!text.trim()) return {};
   try {
     const parsed: unknown = JSON.parse(text);
