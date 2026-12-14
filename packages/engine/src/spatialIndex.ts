@@ -89,7 +89,7 @@ export function latLonToHex(rawLat: number, rawLon: number, res: HexResolution =
 }
 
 export function hexGridDisk(center: HexCell, k: number): string[] {
-  const ring = Number.isFinite(k) ? Math.max(0, Math.floor(k)) : 0;
+  const ring = Number.isFinite(k) ? Math.min(32, Math.max(0, Math.floor(k))) : 0;
   const out: string[] = [];
   for (let dq = -ring; dq <= ring; dq++) {
     const rLo = Math.max(-ring, -dq - ring);
