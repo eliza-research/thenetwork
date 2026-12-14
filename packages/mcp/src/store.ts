@@ -409,7 +409,7 @@ export class MemoryOAuthStore implements OAuthStore {
     return true;
   }
 
-  async putCode(c: AuthCode) { this.codes.set(c.hash, structuredClone(c)); }
+  async putCode(c: AuthCode) { if (this.codes.has(c.hash)) throw new Error("Authorization code already exists"); this.codes.set(c.hash, structuredClone(c)); }
   async getCode(hash: string) { return copy(this.codes.get(hash)); }
   async commitCodeExchange(exchange: CodeExchange) {
     const code = this.codes.get(exchange.code.hash);
