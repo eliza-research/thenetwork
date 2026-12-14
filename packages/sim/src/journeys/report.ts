@@ -45,7 +45,7 @@ function wilson95(k: number, n: number): [number, number] {
 function redactForReport(text: string): string {
   return text
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]")
-    .replace(/\+?\d[\d\s().-]{8,14}\d/g, "[redacted-phone]");
+    .replace(/(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b/g, "[redacted-phone]");
 }
 
 export function formatJourneyMarkdownReport(
