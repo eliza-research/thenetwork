@@ -32,6 +32,7 @@ export function venueBookingNoticeKey(opportunity: string, member: string, venue
 export const bookingNoticePrefix = "booking-notice:";
 
 export function bookingNoticeKey(opportunity: string, member: string, revision: number, seq: number): string {
+  if (!opportunity.trim() || !member.trim()) throw new RangeError("booking notice needs an opportunity and member");
   return bookingNoticePrefix + [opportunity, member].map(encodeURIComponent).join(":") + `:r${wholeCount(revision)}:${wholeCount(seq)}`;
 }
 
