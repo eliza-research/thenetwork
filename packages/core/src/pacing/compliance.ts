@@ -64,11 +64,11 @@ const OPT_IN_ONLY_EMAIL_COUNTRIES = new Set([
 ]);
 
 export function complianceTierOf(mode: ComplianceMode): ComplianceTier {
-  return MODE_TIERS[mode];
+  return Object.hasOwn(MODE_TIERS, mode) ? MODE_TIERS[mode] : "RED";
 }
 
 export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGateDecision {
-  const tier = MODE_TIERS[input.mode] as ComplianceTier | undefined;
+  const tier = Object.hasOwn(MODE_TIERS, input.mode) ? MODE_TIERS[input.mode] : undefined;
   if (tier === undefined) {
     return {
       allowed: false,
