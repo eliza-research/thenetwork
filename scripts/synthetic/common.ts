@@ -54,6 +54,15 @@ export const NEIGHBORHOODS: Record<City, { name: string; borough?: string }[]> =
   chicago: [],
   miami: [],
 };
+for (const value of Object.values(NEIGHBORHOODS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(NEIGHBORHOODS);
 export const BUSINESS_AREAS: Record<City, string[]> = {
   sf: ["SoMa", "Financial District", "Mission Bay", "Dogpatch", "Mission", "Hayes Valley"],
   nyc: ["Midtown", "Flatiron", "Financial District", "DUMBO", "Long Island City", "Chelsea", "SoHo"],
@@ -61,10 +70,18 @@ export const BUSINESS_AREAS: Record<City, string[]> = {
   chicago: [],
   miami: [],
 };
+for (const value of Object.values(BUSINESS_AREAS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(BUSINESS_AREAS);
 export const neighborhoodSet = (c: City) => new Set(NEIGHBORHOODS[c].map(n => n.name));
 
 /** Fictional phone area codes; local numbers are always 555-0100..555-0199 (reserved for fiction). */
 export const AREA_CODES: Record<City, string[]> = { sf: ["415", "628", "510"], nyc: ["212", "646", "917", "718", "347"], la: [], chicago: [], miami: [] };
+for (const value of Object.values(AREA_CODES)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(AREA_CODES);
 export const PHONE_RE = /^\+1-(\d{3})-555-01\d{2}$/;
 
 export type Segment = "adult" | "minor";
