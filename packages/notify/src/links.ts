@@ -32,6 +32,7 @@ export function updatePrompt(token: string): string {
 }
 
 export function assistantLink(a: Assistant, prompt: string): string {
+  if (!Object.hasOwn(assistantKinds, a)) throw new Error(`unknown assistant: ${a}`);
   return updateLinkTemplate(assistantKinds[a]).replace("{q}", encodeURIComponent(prompt));
 }
 
