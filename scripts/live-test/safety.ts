@@ -136,7 +136,7 @@ export function assertSafeLiveSend(env: EnvMap = process.env): void {
 }
 
 export function hasNonLocalHostname(origin: string): boolean {
-  const { hostname } = new URL(origin);
+  const hostname = new URL(origin).hostname.replace(/\.+$/, "");
   return hostname !== "localhost" && !hostname.endsWith(".localhost") &&
     isIP(hostname.replace(/^\[|\]$/g, "")) === 0;
 }
