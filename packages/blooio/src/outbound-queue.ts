@@ -1050,6 +1050,8 @@ export class OutboundQueue {
   }
 
   async recordCollected(tx: SQL, items: { id: string; memberId: string; to: string; kind: MessageKind; text: string }[]): Promise<void> {
+    const seenIds = new Set<string>();
+    for (const i of items) { if (!i.id.trim() || seenIds.has(i.id)) throw new Error(`collected row id must be non-blank and unique in the batch: ${i.id}`); seenIds.add(i.id); }
     const now = new Date(this.now);
     for (const i of items) {
       const to = normalizeAddress(i.to);
