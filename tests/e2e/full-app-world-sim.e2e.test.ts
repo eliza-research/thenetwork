@@ -1,5 +1,5 @@
 // Full-App Simulation Mode E2E verification over real Postgres (:54339) + real HTTP + Digital Twins.
-// Asserts Phase 0 (N=1 Cold Start) -> Phase 1 (Self-Marketing -> N=16/25+) -> Phase 2
+// Asserts Phase 0 (N=1 Cold Start) -> Phase 1 (Organic Signups -> N=16/25+) -> Phase 2
 // (Multi-Lane Dense Matching, Teen Safety & teenStop parity, Venue Pivot, Referrals, 6 Chaos Waves),
 // strict zero external egress, 0 canary/PII leaks, all 9 teen_* gates === 0, and < 20s quick runtime.
 import { describe, expect, test } from "vitest";
@@ -14,7 +14,7 @@ const TIMEOUT_MS = 120_000;
 
 describe.skipIf(!pgAvailable)("Full-App Simulation Mode E2E (Real Stack + Postgres + Zero-Egress Digital Twins)", () => {
   test(
-    "runs Phase 0 (N=1) -> Phase 1 (Self-Marketing) -> Phase 2 (Dense Multi-Lane & 6 Chaos Waves) cleanly under 20s",
+    "runs Phase 0 (N=1) -> Phase 1 (Organic Signups) -> Phase 2 (Dense Multi-Lane & 6 Chaos Waves) cleanly under 20s",
     async () => {
       const res = await runFullAppSimulation({
         seed: 7,
@@ -39,16 +39,11 @@ describe.skipIf(!pgAvailable)("Full-App Simulation Mode E2E (Real Stack + Postgr
       expect(res.phases.phase0.externalMatchmakerTriggered).toBe(true);
       expect(res.phases.phase0.supplyGapSignalsEmitted).toBeGreaterThan(0);
 
-      // Phase 1: Supply-gap steering -> Discovery/Apollo/Ads/BD DTMF/QR/VIP/Video -> Attribution -> N>=16.
-      expect(res.phases.phase1.supplyDeficitCellsRead).toBeGreaterThan(0);
-      expect(res.phases.phase1.discoverySourcesScraped).toBeGreaterThanOrEqual(8);
-      expect(res.phases.phase1.apolloEnrichCalls).toBeGreaterThan(0);
-      expect(res.phases.phase1.bdDealsVerifiedDtmf).toBeGreaterThanOrEqual(1);
-      expect(res.phases.phase1.qrBatchesCreated).toBeGreaterThanOrEqual(1);
-      expect(res.phases.phase1.vipInvitesSent).toBeGreaterThanOrEqual(1);
-      expect(res.phases.phase1.creatorVideosStaged).toBeGreaterThanOrEqual(1);
-      expect(res.phases.phase1.paidAdsCampaignsCreated).toBeGreaterThanOrEqual(4);
-      expect(res.phases.phase1.attributionWebhooksDelivered).toBeGreaterThan(0);
+      // Phase 1: adults sign up on all 4 apps and the teen cohort enrolls -> N>=16.
+      for (const app of ["ntwrk", "slop", "peon", "friends"] as const) {
+        expect(res.phases.phase1.organicSignupsByApp[app], `phase 1 signups on ${app}`).toBeGreaterThanOrEqual(3);
+      }
+      expect(res.phases.phase1.teenCohortEnrolled).toBeGreaterThanOrEqual(1);
       expect(res.phases.phase1.membersEndOfPhase1).toBeGreaterThanOrEqual(16);
 
       // Phase 2: Dense multi-lane + Blooio v4 + venue pivot + referrals + /lanes + all 6 chaos waves.

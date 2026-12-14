@@ -11,6 +11,14 @@ describe("validateUnderstood city-scoped neighborhood resolution", () => {
     expect(validateUnderstood({ area: "Edgewater" }, { city: "miami" }).area).toBe("Wynwood");
     expect(validateUnderstood({ area: "Edgewater" }, { city: "chicago" }).area).toBe("Uptown");
   });
+
+  it("rejects an area that exists only in another city when ctx.city is given", () => {
+    expect(() => validateUnderstood({ area: "Astoria" }, { city: "sf" })).toThrow("bad_area");
+    expect(() => validateUnderstood({ area: "Mission" }, { city: "nyc" })).toThrow("bad_area");
+    expect(validateUnderstood({ area: "Astoria" }, { city: "nyc" }).area).toBe("Astoria / LIC");
+    expect(validateUnderstood({ area: "Astoria" }).area).toBe("Astoria");
+    expect(validateUnderstood({ area: "Mission" }).area).toBe("Mission District");
+  });
 });
 
 describe("validateUnderstood targetCity", () => {

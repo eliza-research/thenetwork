@@ -1,6 +1,5 @@
 // spec/browserJoin.md, "Story: Confirm my own phone"
 // spec/automatedReview.md, "Story: Contact a member only after a recorded approval"
-// spec/marketingPolicy.md, "Story: Gate Apollo enrichment credits, 10-platform outreach risk, and out-of-network quality intake"
 // spec/friendIntroAge.md, "Story: Introduce teens only to close-age peers in safe friend settings"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "../../packages/core/src/index.ts";
@@ -107,12 +106,8 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     await stack?.stop();
   }, TIMEOUT_MS);
 
-  test("shares ONE MockServicesServer URL across Marketing, Observatory, and Network with strict zero-egress", async () => {
-    const mktStatus = (await fetch(`${stack.marketingUrl}/api/emulators/status`, {
-      headers: { authorization: `Bearer ${stack.tokens.marketing}` },
-    }).then((r) => r.json())) as { emulateActive?: boolean; mockBaseUrl?: string };
-    expect(mktStatus.emulateActive).toBe(true);
-    expect(mktStatus.mockBaseUrl).toBe(stack.mockUrl);
+  test("shares ONE MockServicesServer URL across Observatory and Network with strict zero-egress", async () => {
+    expect(stack.env.MOCK_SERVICES_URL).toBe(stack.mockUrl);
 
     const obsManifest = (await fetch(`${stack.observatoryUrl}/api/mocks/manifest`, {
       headers: { authorization: `Bearer ${stack.tokens.observatory}` },
@@ -276,7 +271,7 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     expect(minorAfter.isMinor).toBe(true);
   });
 
-  test("joins via real local Public Site (Turnstile + Twilio Verify OTP), converts citizen, and verifies Observatory/Marketing parity", async () => {
+  test("joins via real local Public Site (Turnstile + Twilio Verify OTP), converts citizen, and verifies Observatory parity", async () => {
     const friendsOrigin = stack.sites.friends!.origin;
     const appInfo = (await fetch(`${friendsOrigin}/api/app`).then((r) => r.json())) as {
       consentVersion?: string;
@@ -374,19 +369,13 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     });
     expect(u13Join.status).toBeGreaterThanOrEqual(400);
 
-    const [obsCitizens, mktCitizens] = await Promise.all([
-      fetch(`${stack.observatoryUrl}/api/mocks/control/citizens/${encodeURIComponent(convertedCitizenId)}`, {
-        headers: { authorization: `Bearer ${stack.tokens.observatory}` },
-      }).then((r) => r.json() as Promise<{ ok: boolean; citizen: CitizenRecord }>),
-      fetch(`${stack.marketingUrl}/api/emulators/citizens/${encodeURIComponent(convertedCitizenId)}`, {
-        headers: { authorization: `Bearer ${stack.tokens.marketing}` },
-      }).then((r) => r.json() as Promise<{ ok: boolean; citizen: CitizenRecord }>),
-    ]);
+    const obsCitizens = (await fetch(
+      `${stack.observatoryUrl}/api/mocks/control/citizens/${encodeURIComponent(convertedCitizenId)}`,
+      { headers: { authorization: `Bearer ${stack.tokens.observatory}` } },
+    ).then((r) => r.json())) as { ok: boolean; citizen: CitizenRecord };
 
     expect(obsCitizens.ok).toBe(true);
-    expect(mktCitizens.ok).toBe(true);
     expect(obsCitizens.citizen.state.convertedMemberId).toBe(convertedMemberId);
-    expect(mktCitizens.citizen.state.convertedMemberId).toBe(convertedMemberId);
 
     const stateRes = await fetch(`${stack.mockUrl}/__control/state?service=citizens`);
     expect(stateRes.status).toBe(200);

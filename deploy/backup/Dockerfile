@@ -24,7 +24,6 @@ COPY packages/network/db/network-state.sql ./packages/network/db/network-state.s
 COPY packages/mcp/db/oauth.sql ./packages/mcp/db/oauth.sql
 COPY packages/notify/db/schema.sql ./packages/notify/db/schema.sql
 COPY packages/notify/db/retention.sql ./packages/notify/db/retention.sql
-COPY apps/marketing/db/schema.sql ./apps/marketing/db/schema.sql
 
 FROM postgres:${PG_MAJOR}-bookworm
 ARG PG_MAJOR
@@ -43,7 +42,6 @@ COPY --from=dependencies --chown=postgres:postgres /app/packages/network/db/netw
 COPY --from=dependencies --chown=postgres:postgres /app/packages/mcp/db/oauth.sql ./packages/mcp/db/oauth.sql
 COPY --from=dependencies --chown=postgres:postgres /app/packages/notify/db/schema.sql ./packages/notify/db/schema.sql
 COPY --from=dependencies --chown=postgres:postgres /app/packages/notify/db/retention.sql ./packages/notify/db/retention.sql
-COPY --from=dependencies --chown=postgres:postgres /app/apps/marketing/db/schema.sql ./apps/marketing/db/schema.sql
 COPY --chown=postgres:postgres deploy/backup ./deploy/backup
 # Never root; the postgres user ships with the image and never runs a server here.
 USER postgres
