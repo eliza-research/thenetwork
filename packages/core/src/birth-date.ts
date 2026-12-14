@@ -3,6 +3,7 @@ import { HOUR } from "./clock.ts";
 const keyOfParts = (year: number, month: number, day: number): number => year * 10000 + month * 100 + day;
 
 const utcDayKeyOf = (ms: number): number => {
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8_640_000_000_000_000) throw new RangeError(`day key needs a time inside the Date range, got ${ms}`);
   const date = new Date(ms);
   return keyOfParts(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
 };
