@@ -127,6 +127,9 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
+  if (opts.reset !== undefined && typeof opts.reset !== "boolean") throw new TypeError(`migrate reset must be a boolean, got ${typeof opts.reset}`);
+  if (opts.lockTimeout !== undefined && typeof opts.lockTimeout !== "string") throw new TypeError(`migrate lockTimeout must be a string, got ${typeof opts.lockTimeout}`);
+  if (opts.log !== undefined && typeof opts.log !== "function") throw new TypeError(`migrate log must be a function, got ${typeof opts.log}`);
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
