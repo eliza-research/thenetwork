@@ -30,7 +30,7 @@ function migrationFingerprint(): string {
   if (cachedMigrationFingerprint) return cachedMigrationFingerprint;
   const h = createHash("sha256");
   for (const m of migrations()) {
-    h.update(m.id).update("\0").update(readFileSync(m.file, "utf8")).update("\0");
+    h.update(m.id).update("\0").update(m.repeatable ? "repeatable" : "once").update("\0").update(readFileSync(m.file, "utf8")).update("\0");
   }
   cachedMigrationFingerprint = h.digest("hex");
   return cachedMigrationFingerprint;
