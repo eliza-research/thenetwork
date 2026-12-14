@@ -25,7 +25,10 @@ const HEAVY_FILE_WEIGHTS: Readonly<Record<string, number>> = {
   "packages/network/test/experiment-median.integration.test.ts": 40,
 };
 
-const ISOLATION_PATTERN = /(?:@vitest-environment|happy-dom|\binstallDom\b|\bglobalThis\.\w+\s*=|\bglobalThis\[[^\]]+\]\s*=(?![=>])|\bvi\.(?:mock|doMock|stubEnv|stubGlobal|useFakeTimers)\s*\(|\bvi\.spyOn\(\s*globalThis\b|delete\s+process\.env(?:\.|\[)|process\.env\.[A-Z0-9_]+\s*=|process\.env\[[^\]]+\]\s*=(?![=>]))/;
+const MUTATION_OP = String.raw`(?:\+=|-=|\*=|\/=|%=|\*\*=|&&=|\|\|=|\?\?=|=(?![=>]))`;
+const ISOLATION_PATTERN = new RegExp(
+  String.raw`(?:@vitest-environment|happy-dom|\binstallDom\b|\bglobalThis(?:\.\w+|\[[^\]]+\])\s*${MUTATION_OP}|\bvi\.(?:mock|doMock|stubEnv|stubGlobal|useFakeTimers)\s*\(|\bvi\.spyOn\(\s*globalThis\b|delete\s+(?:process\.env|globalThis)(?:\.|\[)|\bObject\.assign\(\s*(?:process\.env|globalThis)\b|process\.env(?:\.\w+|\[[^\]]+\])?\s*${MUTATION_OP})`,
+);
 
 export type ShardKind = "node" | "browser" | "all";
 
