@@ -204,6 +204,10 @@ export const APPS: Record<AppId, AppInfo> = {
 export const APP_KEYWORDS: Record<AppId, readonly string[]> = Object.fromEntries(
   APP_IDS.map(a => [a, [a, APPS[a].domain, `www.${APPS[a].domain}`]]),
 ) as unknown as Record<AppId, readonly string[]>;
+for (const value of Object.values(APP_KEYWORDS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(APP_KEYWORDS);
 
 /** The app a whole message names (keyword routing on the shared line), or undefined. A word inside a sentence never counts. */
 export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS): AppId | undefined {
