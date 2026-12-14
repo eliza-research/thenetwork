@@ -6671,6 +6671,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 dailyActionCap: node.dailyActionCap,
                 status: node.status,
                 preserveCounters: true,
+                fromScan: true,
               }),
             );
           }

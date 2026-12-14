@@ -32,7 +32,7 @@ import { classifyTwilioLookupLineType } from "../src/antifraud.ts";
 import type { BanditRebalanceResult } from "../src/bandit.ts";
 import { syncVenueClosuresFromBridge } from "../src/bd-engine.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
-import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
+import { DeviceBridge, type DeviceScanResult, type ExecFn } from "../src/devices/bridge.ts";
 import type { FiatPayoutTransport } from "../src/fiat-payout.ts";
 import { createNetworkCoreBridge, recordContactOptOut } from "../src/network-bridge.ts";
 import type { PlatformChannelHealth, PlatformDraftResult, ReportRiskEvaluationResult } from "../src/platform-playbooks.ts";
@@ -40,7 +40,7 @@ import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { runLiveMarketingPersonaTicks } from "./marketing-persona-live.ts";
 import { computeMarketingPhoneHash, PgMarketingStore, PolicyViolationError } from "../src/store.ts";
-import type { BdDeal } from "../src/types.ts";
+import type { BdDeal, DeviceNode } from "../src/types.ts";
 import type { ParsedPlaybookLint } from "../src/validation.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
 import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
@@ -211,6 +211,20 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     });
   };
 
+  const iosScanRows = [
+    ["00008110-0011223344556677", "connected", "online"],
+    ["00008110-0011223344556678", "available (paired)", "online"],
+    ["00008110-0011223344556679", "disconnected", "offline"],
+    ["00008110-0011223344556680", "unavailable", "offline"],
+    ["00008110-0011223344556681", "unpaired", "unauthorized"],
+    ["00008110-0011223344556682", "locked", "unauthorized"],
+    ["00008110-0011223344556683", "unlocked", "offline"],
+    ["00008110-0011223344556684", "available (unpaired)", "unauthorized"],
+    ["00008110-0011223344556685", "connected (locked)", "unauthorized"],
+    ["00008110-0011223344556686", "not connected", "offline"],
+    ["00008110-0011223344556687", "not available", "offline"],
+  ] as const;
+
   const mockDeviceExec: ExecFn = (cmd) => {
     const joined = cmd.join(" ");
     if (joined.includes("adb devices -l")) {
@@ -219,6 +233,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         stdout: [
           "List of devices attached",
           "PIXEL7A9901            device usb:1-1 product:lynx model:Pixel_7a device:lynx transport_id:1",
+          "PIXEL7A9902            unauthorized usb:1-2 transport_id:2",
           "",
         ].join("\n"),
         stderr: "",
@@ -237,13 +252,15 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         stderr: "",
       });
     }
-    if (joined.includes("devicectl list devices")) {
+    if (joined === "xcrun devicectl list devices") {
       return Promise.resolve({
         exitCode: 0,
         stdout: [
           "Name              Hostname                     Identifier                             State                 Model",
           "----------------  ---------------------------  -------------------------------------  --------------------  -------------------",
-          "iPhone SE 3 NYC   iphone-se3.local             00008110-0011223344556677              connected             iPhone SE (3rd gen)",
+          ...iosScanRows.map(([serial, state], i) =>
+            `iPhone SE ${i}      ${i === 0 ? "" : "iphone.local"}    ${serial}    ${state.padEnd(22)}iPhone SE (3rd gen)`,
+          ),
         ].join("\n"),
         stderr: "",
       });
@@ -1110,15 +1127,42 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "4. Tier-2 Device Bridge: Counter-Preserving Scan, Safe Action, Thermal/Battery/Lease/Injection Guards & Expired Lease",
     async () => {
-      const scan = await api<{
-        scan: { androidCount: number; iosCount: number };
-        devices: Array<{ id: string; platform: string; serialOrUdid: string; dailyActionsUsed: number }>;
-      }>("POST", "/api/devices/scan");
+      const previouslyOnline = [
+        ["ios", "00008110-0011223344556679", "offline"],
+        ["ios", "00008110-0011223344556684", "offline"],
+        ["ios", "00008110-0011223344556688", "online"],
+        ["android", "PIXEL7A9902", "offline"],
+      ] as const;
+      for (const [platform, serialOrUdid] of previouslyOnline) {
+        const registered = await api<{ device: DeviceNode }>("POST", "/api/devices", {
+          label: `Previously connected ${serialOrUdid}`,
+          platform,
+          serialOrUdid,
+          status: "online",
+          warmupDay: 5,
+          dailyActionsUsed: 2,
+        });
+        expect(registered.status).toBe(201);
+        expect(registered.data.device.status).toBe("online");
+      }
+      const scan = await api<{ scan: DeviceScanResult; devices: DeviceNode[] }>("POST", "/api/devices/scan");
 
       expect(scan.status).toBe(200);
-      expect(scan.data.scan.androidCount).toBe(1);
-      expect(scan.data.scan.iosCount).toBe(1);
-      const androidDevice = scan.data.devices.find((d) => d.platform === "android");
+      expect(scan.data.scan.androidCount).toBe(2);
+      expect(scan.data.scan.iosCount).toBe(iosScanRows.length);
+      const inventory = await api<{ devices: DeviceNode[] }>("GET", "/api/devices");
+      expect(inventory.status).toBe(200);
+      for (const [serial, state, connection] of iosScanRows) {
+        const scanned = scan.data.scan.devices.find((d) => d.serialOrUdid === serial);
+        expect.soft(scanned?.connectionState, state).toBe(connection);
+        const saved = inventory.data.devices.find((d) => d.serialOrUdid === serial);
+        expect.soft(saved?.status, state).toBe(connection === "online" ? "online" : "offline");
+      }
+      for (const [, serial, status] of previouslyOnline) {
+        const saved = inventory.data.devices.find((d) => d.serialOrUdid === serial);
+        expect.soft(saved, serial).toMatchObject({ status, dailyActionsUsed: 2, warmupDay: 5 });
+      }
+      const androidDevice = scan.data.devices.find((d) => d.serialOrUdid === "PIXEL7A9901");
       expect(androidDevice).toBeDefined();
       if (!androidDevice) throw new Error("Missing scanned Android device");
 
