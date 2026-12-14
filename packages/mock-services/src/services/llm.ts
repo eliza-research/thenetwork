@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { jsonResponse, numField, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { LlmScriptedReply, MockSessionState } from "../state.ts";
 
-const promptCacheHitsByState = new WeakMap<MockSessionState, Map<string, number>>();
+const promptPrefixesByState = new WeakMap<MockSessionState, Map<string, string>>();
 
-function promptCacheHitsOf(state: MockSessionState): Map<string, number> {
-  let map = promptCacheHitsByState.get(state);
+function promptPrefixesOf(state: MockSessionState): Map<string, string> {
+  let map = promptPrefixesByState.get(state);
   if (!map) {
     map = new Map();
-    promptCacheHitsByState.set(state, map);
+    promptPrefixesByState.set(state, map);
   }
   return map;
 }
@@ -1609,11 +1609,13 @@ export async function handleLlmRequest(
     let computedCachedTokens = 0;
     let computedCacheWriteTokens = 0;
     if (promptCacheKey) {
-      const cacheKey = `${provider}:${promptCacheKey}`;
-      const hits = promptCacheHitsOf(ctx.state);
-      const prev = hits.get(cacheKey) ?? 0;
-      hits.set(cacheKey, prev + 1);
-      if (prev === 0) {
+      const cacheKey = JSON.stringify([provider, model, promptCacheKey]);
+      const end = messages.findIndex(m => m.role !== "system" && m.role !== "developer");
+      const prefix = end > 0 ? messages.slice(0, end) : messages;
+      const hash = createHash("sha256").update(JSON.stringify(prefix)).digest("hex");
+      const prefixes = promptPrefixesOf(ctx.state);
+      if (prefixes.get(cacheKey) !== hash) {
+        prefixes.set(cacheKey, hash);
         computedCacheWriteTokens = Math.floor(promptTokens * 0.6);
       } else {
         computedCachedTokens = Math.floor(promptTokens * 0.75);

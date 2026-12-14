@@ -215,6 +215,49 @@ export async function processDatingChatTurn(
   return { outbound, reply, webhookIds };
 }
 
+export async function recordDatingLike(
+  ctx: ServiceContext,
+  profile: SeedDatingProfile,
+  nowMs: number,
+  promptId?: string,
+  comment?: string,
+) {
+  const { app, id: profileId } = profile;
+  const l2 = getLayer2State(ctx.state);
+  const likeRec = {
+    id: ctx.registry.nextId(ctx.state, "dlike"),
+    app, profileId, promptId, comment, createdAtMs: nowMs,
+  };
+  l2.datingLikes.push(likeRec);
+  if (!profile.mutualLike) return { likeRec };
+  for (const match of l2.datingMatches.values()) {
+    if (match.app !== app || match.profileId !== profileId || match.unmatched) continue;
+    if (!isBumbleMatchExpired(match, nowMs)) return { likeRec, match };
+    l2.datingMatches.set(match.id, { ...match, unmatched: true });
+  }
+  const match: SeedDatingMatch = {
+    id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
+    app, profileId, matchedAtMs: nowMs,
+    ...(app === "bumble" ? { expiresAtMs: nowMs + 24 * 3_600_000 } : {}),
+    unmatched: false,
+    reported: false,
+    messages: comment
+      ? [{ id: ctx.registry.nextId(ctx.state, "dmsg"), sender: "agent", text: comment, sentAtMs: nowMs }]
+      : [],
+  };
+  l2.datingMatches.set(match.id, match);
+  if (ctx.state.livingWorld.isEnabled()) {
+    ctx.state.livingWorld.onDatingInteraction({
+      app, profileId, matchId: match.id, kind: "like", text: comment || undefined,
+      matchedAtMs: match.matchedAtMs, expiresAtMs: match.expiresAtMs, nowMs,
+    });
+  }
+  const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
+    type: "match.created", app, matchId: match.id, profileId, city: profile.city, matchedAtMs: match.matchedAtMs,
+  });
+  return { likeRec, match, webhookTriggered: deliveries.length ? deliveries.map(d => d.deliveryId) : undefined };
+}
+
 export async function handleDatingRequest(
   ctx: ServiceContext,
   req: Request,
@@ -316,80 +359,7 @@ export async function handleDatingRequest(
       };
     }
 
-    const likeRec = {
-      id: ctx.registry.nextId(ctx.state, "dlike"),
-      app,
-      profileId,
-      promptId,
-      comment,
-      createdAtMs: nowMs,
-    };
-    l2.datingLikes.push(likeRec);
-
-    let createdMatch: SeedDatingMatch | undefined;
-    if (profile.mutualLike) {
-      const existing = [...l2.datingMatches.values()].find(
-        (m) => m.app === app && m.profileId === profileId && !m.unmatched && !isBumbleMatchExpired(m, nowMs),
-      );
-      if (existing) {
-        createdMatch = existing;
-      } else {
-        // The fresh match replaces any expired one for this profile: mark the
-        // expired match unmatched so the match list does not return it live
-        // ahead of the fresh match.
-        for (const m of l2.datingMatches.values()) {
-          if (m.app === app && m.profileId === profileId && !m.unmatched && isBumbleMatchExpired(m, nowMs)) {
-            l2.datingMatches.set(m.id, { ...m, unmatched: true });
-          }
-        }
-        createdMatch = {
-          id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
-          app,
-          profileId,
-          matchedAtMs: nowMs,
-          ...(app === "bumble" ? { expiresAtMs: nowMs + 24 * 3_600_000 } : {}),
-          unmatched: false,
-          reported: false,
-          messages: comment
-            ? [
-                {
-                  id: ctx.registry.nextId(ctx.state, "dmsg"),
-                  sender: "agent",
-                  text: comment,
-                  sentAtMs: nowMs,
-                },
-              ]
-            : [],
-        };
-        l2.datingMatches.set(createdMatch.id, createdMatch);
-      }
-    }
-
-    let webhookTriggered: string[] | undefined;
-    if (createdMatch) {
-      if (ctx.state.livingWorld.isEnabled()) {
-        ctx.state.livingWorld.onDatingInteraction({
-          app,
-          profileId,
-          matchId: createdMatch.id,
-          kind: "like",
-          text: comment || undefined,
-          matchedAtMs: createdMatch.matchedAtMs,
-          expiresAtMs: createdMatch.expiresAtMs,
-          nowMs,
-        });
-      }
-      const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
-        type: "match.created",
-        app,
-        matchId: createdMatch.id,
-        profileId,
-        city: profile.city,
-        matchedAtMs: createdMatch.matchedAtMs,
-      });
-      if (deliveries.length > 0) webhookTriggered = deliveries.map((d) => d.deliveryId);
-    }
-
+    const { likeRec, match: createdMatch, webhookTriggered } = await recordDatingLike(ctx, profile, nowMs, promptId, comment);
     return {
       service: "dating",
       response: jsonResponse(

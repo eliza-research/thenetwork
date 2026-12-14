@@ -300,6 +300,7 @@ export interface EmailMessageRecord {
   bounceType?: "hard" | "soft";
   direction?: "outbound" | "inbound";
   inReplyTo?: string;
+  threadId?: string;
   autoReply?: boolean;
   headers?: Record<string, string>;
   opened: boolean;

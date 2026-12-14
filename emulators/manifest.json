@@ -63,7 +63,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "f247c146a8d2c50f21d894c248aaef8dfa983c8496e38418c865a1fa128fd48e"
+      "contractHash": "a210b021cd872e562c714c93dd0edc4a15d0e7506be68d529f932d58fab61f86"
     },
     {
       "service": "apollo",
@@ -82,7 +82,7 @@
         "packages/mock-services/src/services/citizens.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c3d0e5851a9c840516d168944313954db43032ee71d4100bc71a4c4fc8bcfe0"
+      "contractHash": "dd3cc86c3da05208beaa06f78d618f0f74058a0c67ad4ab3568064ff54e4536c"
     },
     {
       "service": "arxiv",
@@ -414,8 +414,8 @@
         "packages/mock-services/src/web/dating.ts"
       ],
       "status": "verified",
-      "contractHash": "debde18dfc1e4ed9a7fc07322552bf83ce9ec6f63a9f889bd88b1b1a51f0735e",
-      "verifiedAt": "2026-12-12T10:09:27.605Z",
+      "contractHash": "3b7d1e1be4edd83dc1a2a212529d0e9ec9d0b4af995f1de32be5e8169da5ea4e",
+      "verifiedAt": "2026-12-14T00:10:16.443Z",
       "verifiedEndpoints": [
         "GET /web/dating/hinge"
       ],
@@ -551,7 +551,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "f247c146a8d2c50f21d894c248aaef8dfa983c8496e38418c865a1fa128fd48e",
+      "contractHash": "a210b021cd872e562c714c93dd0edc4a15d0e7506be68d529f932d58fab61f86",
       "notes": "Stateful transactional email twin for SendGrid, Postmark, and SMTP."
     },
     {
@@ -1030,8 +1030,8 @@
         "test/twins/services/llm.ts"
       ],
       "status": "verified",
-      "contractHash": "9590f44c7b23586852140db6ae7572d1c16bd3d53ea97257073884f668e12999",
-      "verifiedAt": "2026-12-06T10:31:14.068Z",
+      "contractHash": "60cddfb4adb5efd9e91673798ca61b7318024357277d1e11a57af965574ce6ec",
+      "verifiedAt": "2026-12-14T00:10:16.472Z",
       "verifiedEndpoints": [
         "GET /llm/openai/v1/models"
       ],
@@ -1284,7 +1284,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "f247c146a8d2c50f21d894c248aaef8dfa983c8496e38418c865a1fa128fd48e"
+      "contractHash": "a210b021cd872e562c714c93dd0edc4a15d0e7506be68d529f932d58fab61f86"
     },
     {
       "service": "runway",
@@ -1372,8 +1372,8 @@
         "test/twins/services/llm.ts"
       ],
       "status": "verified",
-      "contractHash": "9590f44c7b23586852140db6ae7572d1c16bd3d53ea97257073884f668e12999",
-      "verifiedAt": "2026-12-06T10:31:14.110Z",
+      "contractHash": "60cddfb4adb5efd9e91673798ca61b7318024357277d1e11a57af965574ce6ec",
+      "verifiedAt": "2026-12-14T00:10:16.481Z",
       "verifiedEndpoints": [
         "POST /llm/surplus/v1/chat/completions"
       ],

@@ -28,7 +28,7 @@ describe("AgentMail inbox identity", () => {
       );
       assert.equal(res.status, 200);
       const json = (await res.json()) as {
-        messages: Array<{ from: string; direction?: string; subject: string }>;
+        messages: Array<{ message_id: string; thread_id: string; from: string; direction?: string; subject: string }>;
       };
       return json.messages;
     };
@@ -56,6 +56,7 @@ describe("AgentMail inbox identity", () => {
 
     for (const inboxId of ["growth@agentmail.to", "growth"]) {
       const messages = await listMessages(inboxId);
+      assert.deepEqual([...new Set(messages.map(m => m.thread_id))], [sent.json.thread_id]);
       assert.ok(
         messages.some((m) => m.subject === "Local invite" && m.direction !== "inbound"),
         `${inboxId} should list the outbound message`,
@@ -91,6 +92,13 @@ describe("AgentMail inbox identity", () => {
       "relay mail must not leak into an unrelated inbox",
     );
     const sellerMessages = await listMessages("seller@example.com");
-    assert.ok(sellerMessages.some((m) => m.subject.includes("Bike for sale")));
+    const record = sellerMessages.find(m => m.subject.includes("Bike for sale"));
+    assert.ok(record);
+    const rows = await fetch(`${mock.url}/email/agentmail/v0/inboxes/seller@example.com/threads`);
+    const { threads } = await rows.json() as { threads: { thread_id: string }[] };
+    assert.deepEqual(threads.map(t => t.thread_id), [record.thread_id]);
+    const reply = await post(`/email/agentmail/v0/inboxes/seller@example.com/messages/${record.message_id}/reply`, { text: "Yes" });
+    assert.equal(reply.status, 200);
+    assert.equal(reply.json.thread_id, record.thread_id);
   });
 });
