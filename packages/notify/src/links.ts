@@ -58,6 +58,9 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
 export function buttonPageButtons(token: string, assistants: readonly Assistant[], replyTo?: string): { label: string; href: string }[] {
   const prompt = updatePrompt(token);
   const buttons = assistants.map(a => ({ label: `Open in ${ASSISTANT_LABEL[a]}`, href: assistantLink(a, prompt) }));
-  if (replyTo) buttons.push({ label: "Reply by text", href: `sms:${replyTo}` });
+  if (replyTo) {
+    const number = replyTo.replace(/[\s().-]/g, "");
+    if (/^\+?\d+$/.test(number)) buttons.push({ label: "Reply by text", href: `sms:${number}` });
+  }
   return buttons;
 }
