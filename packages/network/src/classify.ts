@@ -1328,7 +1328,10 @@ export function extractProfile(body: string, city?: CityId): Profile {
     };
     let nextPartOffset = 0;
     // A negation scopes over what comes after it in its sentence ("I like jazz but don't want a band" splits at "but").
-    for (const part of x.split(/\b(?:but|though|although|however|except)\b|,\s*(?=(?:and )?(?:i|i'm|im)\b)/)) {
+    // An affirmative like-verb restarts the clause, so the earlier negation
+    // does not scope over it ("I hate hiking and love cooking"); a plain
+    // negated list has no such verb and stays whole.
+    for (const part of x.split(/\b(?:but|though|although|however|except)\b|,\s*(?=(?:and )?(?:i|i'm|im)\b)|,\s*(?=(?:love|like|enjoy|adore|prefer)\b)|\s+and\s+(?=(?:i\s+)?(?:love|like|enjoy|adore|prefer)\b)/)) {
       const partOffset = x.indexOf(part, nextPartOffset);
       nextPartOffset = partOffset + part.length;
       const neg = NEG_WANT.exec(part);
