@@ -28,7 +28,23 @@ export const SOURCE_KINDS: readonly ActiveSourceKind[] = [
   "eventbrite", "partiful", "luma", "personal_website", "ai_memory",
 ];
 /** Sources a minor may connect (single-player help only; never social, Gmail or location-revealing). */
-export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = new Set(["google_calendar", "spotify", "github"]);
+class ImmutableMinorAllowedSources extends Set<ActiveSourceKind> {
+  constructor(values: Iterable<ActiveSourceKind>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("MINOR_ALLOWED_SOURCES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("MINOR_ALLOWED_SOURCES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("MINOR_ALLOWED_SOURCES is immutable");
+  }
+}
+
+export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = new ImmutableMinorAllowedSources(["google_calendar", "spotify", "github"]);
 /** Public profiles the Network may look for (with consent) for the member themselves. */
 export const DISCOVERABLE_SOURCES: readonly ActiveSourceKind[] = ["linkedin", "instagram", "github", "strava", "x", "personal_website"];
 const DEFAULT_LINK: Record<ActiveSourceKind, SourceLink> = {
