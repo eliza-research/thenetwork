@@ -21,7 +21,15 @@ import { SQL, lockDatabaseMigrations } from "../core/src/runtime/postgres.ts";
 
 const REPO = resolve(import.meta.dirname, "../..");
 export const MIGRATIONS_DIR = join(import.meta.dirname, "migrations");
-export const DEV_PG_PORT = Number(process.env.OBSERVATORY_PG_PORT?.trim() || 54339);
+export function parseDevPgPort(raw: string | undefined): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) return 54339;
+  if (!/^\d+$/.test(trimmed) || Number(trimmed) < 1 || Number(trimmed) > 65535) {
+    throw new Error(`OBSERVATORY_PG_PORT must be a decimal port from 1 to 65535 (got ${JSON.stringify(raw)})`);
+  }
+  return Number(trimmed);
+}
+export const DEV_PG_PORT = parseDevPgPort(process.env.OBSERVATORY_PG_PORT);
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Old and new schemas share the role catalog. Coordinate dev schema changes in one database. */
