@@ -274,13 +274,14 @@ export function resolveDesireLane(input: {
   if (input.desireId && TAXONOMY_BY_ID.has(input.desireId)) {
     return input.desireId as AnalyticsDesireLaneId;
   }
-  const text = `${input.objective ?? ""} ${input.desireId ?? ""}`.toLowerCase();
+  const text = `${input.objective ?? ""} ${input.desireId ?? ""}`.toLowerCase().replace(/[-_]+/g, " ");
   if (text.trim().length > 0) {
     let best: { id: AnalyticsDesireLaneId; score: number } | undefined;
     for (const entry of INTENT_TAXONOMY) {
       let score = 0;
       for (const kw of entry.keywords) {
-        if (keywordPattern(kw).test(text)) score += kw.includes(" ") ? 3 : 2;
+        const phrase = kw.replace(/[-_]+/g, " ");
+        if (keywordPattern(phrase).test(text)) score += phrase.includes(" ") ? 3 : 2;
       }
       if (input.appId && entry.compatibleApps.includes(input.appId)) score += 0.5;
       if (score >= 2 && (!best || score > best.score)) {
