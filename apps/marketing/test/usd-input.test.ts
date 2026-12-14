@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { centsToUsdInputValue } from "../web/format.ts";
 
-/** The dollars an edit form shows for a stored cent amount, saved back the way the form saves it. */
 const roundTrip = (cents: number) => Math.round((Number.parseFloat(centsToUsdInputValue(cents)) || 0) * 100);
 
 describe("centsToUsdInputValue", () => {
@@ -15,9 +14,6 @@ describe("centsToUsdInputValue", () => {
     expect(roundTrip(9_999_999)).toBe(9_999_999);
   });
 
-  // The helper alone is not enough: without step="0.01" the browser's native
-  // validation (stepMismatch) blocks Save Deal for a cent amount like 250.5,
-  // and reverting the edit-form init to rounded dollars rewrites the offer.
   test("the BD deal form wires the exact value, cent step, and cent save together", () => {
     const form = readFileSync(new URL("../web/workspaces/OutreachPipelines.tsx", import.meta.url), "utf8");
     const offerInput = form.split("\n").find((line) => line.includes('id="bd-offer"'));
