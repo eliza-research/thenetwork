@@ -21,6 +21,7 @@ import type { GamingFlag, LedgerEntry, MemberId } from "./types.ts";
 import { memberControlled } from "./ledger.ts";
 
 export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: CapitalConfig = DEFAULT_CAPITAL): GamingFlag[] {
+  if (!Number.isFinite(now)) throw new RangeError("detectGaming requires a finite now");
   const d = cfg.detection;
   // Entry ids are unique and stable on replay: a duplicated entry is the same credit, not two.
   const seenIds = new Set<string>();
