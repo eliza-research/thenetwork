@@ -12,8 +12,10 @@ export interface Paired {
 const mean = (x: readonly number[]) => x.reduce((s, v) => s + v, 0) / Math.max(1, x.length);
 const sdOf = (x: readonly number[]) => { const m = mean(x); return Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, x.length - 1)); };
 
-export function paired(a: readonly number[], b: readonly number[]): Paired {
-  if (a.length !== b.length) throw new Error(`paired: ${a.length} values against ${b.length}`);
+export function paired(rawA: readonly number[], rawB: readonly number[]): Paired {
+  if (rawA.length !== rawB.length) throw new Error(`paired: ${rawA.length} values against ${rawB.length}`);
+  const pairs = rawA.map((x, i) => [x, rawB[i]!] as const).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+  const a = pairs.map(([x]) => x), b = pairs.map(([, y]) => y);
   const n = a.length, d = a.map((x, i) => b[i]! - x);
   const diff = mean(d), sd = n > 1 ? sdOf(d) : NaN, se = sd / Math.sqrt(n);
   const t = tq(T975, 1.96, n - 1);
@@ -24,7 +26,8 @@ export function paired(a: readonly number[], b: readonly number[]): Paired {
 
 const f = (x: number, d = 3) => (Number.isFinite(x) ? Number(x.toFixed(d)).toString() : "-");
 
-export function meanInterval(xs: readonly number[], unit = "seed"): string {
+export function meanInterval(rawXs: readonly number[], unit = "seed"): string {
+  const xs = rawXs.filter(Number.isFinite);
   const n = xs.length, m = mean(xs), se = n > 1 ? sdOf(xs) / Math.sqrt(n) : NaN, t = tq(T975, 1.96, n - 1);
   return `${f(m, 2)} per ${unit} (95% CI ${f(m - t * se, 2)} to ${f(m + t * se, 2)}, n ${n} ${unit}s)`;
 }
