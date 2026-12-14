@@ -268,7 +268,7 @@ export function prob(x: unknown): number | undefined {
   return !(v >= 0 && v <= 1) ? undefined : v;
 }
 
-export const str = (x: unknown, max = 4000): string => (typeof x === "string" ? x.trim().slice(0, max) : "");
+export const str = (x: unknown, max = 4000): string => (typeof x === "string" ? [...x.trim()].slice(0, max).join("") : "");
 
 /** Lenient parse of a cited-facts array (bad entries are dropped, never fatal). */
 export function parseCitedFacts(x: unknown, max = 12): CitedFact[] {
