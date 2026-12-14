@@ -45,7 +45,7 @@ export const PLAN_VENUES: PlanVenue[] = VENUES.map(v => ({
 export const PLAN_VENUE_AGES: plans.VenueAges = plans.venueAgesIn(PLAN_VENUES);
 
 export function planVenuesForCity(city: City): PlanVenue[] {
-  if (city === "nyc") return PLAN_VENUES;
+  if (city === "nyc") return [...PLAN_VENUES];
   return seedVenuesForCity(city)
     .filter(v => v.status === "active" && v.public)
     .map(raw => {
