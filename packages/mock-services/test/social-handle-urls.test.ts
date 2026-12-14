@@ -23,4 +23,13 @@ describe("normalizeSocialHandle profile URLs", () => {
     expect(normalizeSocialHandle("https://evilx.com/TestUser")).not.toBe("testuser");
     expect(normalizeSocialHandle("https://x.com.evil.com/TestUser")).not.toBe("testuser");
   });
+
+  it("does not collapse non-profile URLs to a shared handle", () => {
+    expect(normalizeSocialHandle("https://instagram.com/p/abc123")).not.toBe("p");
+    expect(normalizeSocialHandle("https://instagram.com/p/abc123")).not.toBe(
+      normalizeSocialHandle("https://instagram.com/p/xyz789"),
+    );
+    expect(normalizeSocialHandle("https://x.com/i/status/123")).not.toBe("i");
+    expect(normalizeSocialHandle("https://www.reddit.com/r/somesub")).not.toBe("r");
+  });
 });
