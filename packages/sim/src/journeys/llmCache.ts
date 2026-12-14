@@ -122,7 +122,7 @@ export class JourneyLLMCache {
       if (!trimmed) continue;
       try {
         const parsed = JSON.parse(trimmed) as JourneyLLMCacheEntry;
-        if (parsed && typeof parsed.key === "string" && typeof parsed.status === "number") {
+        if (parsed && typeof parsed.key === "string" && Number.isSafeInteger(parsed.status) && parsed.status >= 200 && parsed.status <= 599 && "body" in parsed) {
           this.entries.set(parsed.key, parsed);
         }
       } catch {
