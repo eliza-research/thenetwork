@@ -49,6 +49,15 @@ export const OUTREACH = {
   /** Founder decision 1: the send window after the member's daily slot (12:00 local by default, up to 2 h spread). */
   sendWindowHours: DEFAULT_ATTENTION.sendTime.windowHours,
 } as const;
+for (const value of Object.values(OUTREACH)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(OUTREACH);
 
 /**
  * What a send is, for the send-time checks:
