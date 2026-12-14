@@ -910,18 +910,20 @@ export function computeBanditAllocations(
 
   const dayOfCampaign = input.dayOfCampaign ?? 1;
   const directNoShowRate = input.directNoShowRate ?? 0;
-  const agencyArm = evaluated.find((a) => a.track === "agency_reserve");
-  const agencyAlive =
-    agencyArm !== undefined &&
-    agencyArm.state !== "halted_safety" &&
-    agencyArm.state !== "auto_killed";
+  const agencyArms = evaluated.filter(
+    (a) =>
+      a.track === "agency_reserve" &&
+      a.state !== "halted_safety" &&
+      a.state !== "auto_killed",
+  );
+  const agencyAlive = agencyArms.length > 0;
 
   let agencyLockedCents = 0;
   let agencyReallocatedSliceCents = 0;
   let agencySurgeTriggered = false;
   let agencyReserveReallocatedTo: string | null = null;
 
-  if (agencyAlive && agencyArm) {
+  if (agencyAlive) {
     const reserveSlice = Math.min(policy.agencyReserveCents, safeAvailableCents);
     const directNoShowBps = Math.round(directNoShowRate * 10_000);
     const customThreshold = Math.round(policy.day15AgencyNoShowThreshold * 10_000);
@@ -1027,12 +1029,16 @@ export function computeBanditAllocations(
   const exploitDist = distributeLargestRemainder(exploitPoolCents, exploitWeights);
   const exploreDist = distributeLargestRemainder(explorePoolCents, exploreWeights);
 
+  const agencyDist = distributeLargestRemainder(
+    agencyLockedCents,
+    agencyArms.map((a) => ({ key: a.armKey, weight: 1 })),
+  );
   const rawCents = new Map<string, number>();
   for (const arm of evaluated) {
     if (arm.state === "halted_safety" || arm.state === "auto_killed") {
       rawCents.set(arm.armKey, 0);
     } else if (arm.track === "agency_reserve") {
-      rawCents.set(arm.armKey, agencyLockedCents);
+      rawCents.set(arm.armKey, agencyDist.get(arm.armKey) ?? 0);
     } else {
       const reallocatedBonus =
         agencyReserveReallocatedTo === arm.armKey ? agencyReallocatedSliceCents : 0;
