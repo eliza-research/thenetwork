@@ -190,12 +190,16 @@ function brandsCss(): string {
   })
   const fixed = parsed[0]!.fixed
   const at = (brand: BrandId) => `[data-brand="${brand}"]`
+  // A scheme class below a nested brand belongs to that brand, not to an outer one: without the
+  // exclusion both brands' descendant rules match it and the later brand in `brandIds` wins.
+  const descendant = (brand: BrandId, scheme: Scheme) =>
+    `${at(brand)} .${scheme}:not(:where([data-brand], ${at(brand)} [data-brand] *))`
   return [
     rule([":root"], fixed),
     ...parsed.map(({ brand, light }) => rule([at(brand)], light)),
     `@media (prefers-color-scheme: dark) {\n${parsed.map(({ brand, dark }) => rule([`${at(brand)}:not(.light, .light *)`], dark, "  ")).join("")}}\n`,
-    ...parsed.map(({ brand, light }) => rule([`:where(.light) ${at(brand)}`, `${at(brand)}.light`, `${at(brand)} .light`], light)),
-    ...parsed.map(({ brand, dark }) => rule([`:where(.dark) ${at(brand)}`, `${at(brand)}.dark`, `${at(brand)} .dark`], dark)),
+    ...parsed.map(({ brand, light }) => rule([`:where(.light) ${at(brand)}`, `${at(brand)}.light`, descendant(brand, "light")], light)),
+    ...parsed.map(({ brand, dark }) => rule([`:where(.dark) ${at(brand)}`, `${at(brand)}.dark`, descendant(brand, "dark")], dark)),
   ].join("")
 }
 
