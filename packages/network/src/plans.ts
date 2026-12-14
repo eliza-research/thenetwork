@@ -114,7 +114,7 @@ export function statedWindows(tags: readonly string[], now: number, tz = NY): pl
 
 /** Activities a member named in a check-in ("into live music"): interest tags -> plan activity ids. */
 export function activityHints(interests: readonly string[]): string[] {
-  const ts = new Set(interests);
+  const ts = new Set(interests.map(t => t.trim().toLowerCase()));
   return plans.ACTIVITIES.filter(a => a.tags.some(t => ts.has(t))).map(a => a.id);
 }
 
