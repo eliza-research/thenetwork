@@ -29,6 +29,14 @@ describe("compliance copy lint reads plain disclosure spellings", () => {
     }
     expect(aiDisclosure("Hello from SoHo, see you Saturday.").violations).toContain("missing_ai_disclosure");
     expect(aiDisclosure("Our AI research team wrote this by hand.").violations).toContain("missing_ai_disclosure");
+    for (const text of [
+      "This note was not written by AI.",
+      "This message was never sent by AI.",
+      "This note wasn't drafted by AI.",
+    ]) {
+      expect(aiDisclosure(text).violations).toContain("missing_ai_disclosure");
+      expect(aiDisclosure(text).violations).toContain("prohibited_claim");
+    }
   });
 
   test("opt_out and manage-your-preferences footers satisfy the unsubscribe check", () => {
