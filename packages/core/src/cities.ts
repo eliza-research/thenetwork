@@ -1575,7 +1575,7 @@ export function getCityIds(): CityId[] {
 }
 
 export function seedVenuesForCity(city: CityId): VenueRecord[] {
-  return (getCity(city)?.seedVenues ?? []).filter(venue => venue.status === "active");
+  return (getCity(city)?.seedVenues ?? []).filter(venue => venue.status === "active").map(venue => ({ ...venue }));
 }
 
 function findNeighborhoodInIndex(idx: CityIndex, area: string): CityNeighborhood | undefined {
