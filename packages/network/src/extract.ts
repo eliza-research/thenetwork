@@ -92,6 +92,7 @@ export function resolveKnownArea(area: string, city?: City): string | undefined 
   const low = foldAreaKey(area);
   if (!low) return undefined;
   const citySpec = city ? getCity(city) : undefined;
+  if (city && !citySpec) return undefined;
   if (citySpec) {
     for (const n of citySpec.neighborhoods) {
       if (n.name === area) return n.name;
