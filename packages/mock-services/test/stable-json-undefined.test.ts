@@ -10,5 +10,8 @@ describe("stableJsonStringify", () => {
     );
     expect(stableJsonStringify({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
     expect(JSON.parse(stableJsonStringify({ a: undefined, list: [undefined] }))).toEqual({ list: [null] });
+    expect(stableJsonStringify({ toJSON: 1 })).toBe('{"toJSON":1}');
+    expect(stableJsonStringify({ a: { toJSON: () => undefined }, b: 1 })).toBe('{"b":1}');
+    expect(stableJsonStringify({ a: [{ toJSON: () => undefined }] })).toBe('{"a":[null]}');
   });
 });

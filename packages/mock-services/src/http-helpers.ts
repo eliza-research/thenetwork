@@ -37,20 +37,34 @@ export function jsonResponse(
   });
 }
 
-export function stableJsonStringify(value: unknown): string {
-  if (value !== null && typeof value === "object" && "toJSON" in value) {
-    return stableJsonStringify((value as { toJSON: () => unknown }).toJSON());
+function stableJsonValue(value: unknown, key: string): string | undefined {
+  let resolved = value;
+  if (resolved !== null && (typeof resolved === "object" || typeof resolved === "function")) {
+    const toJSON = (resolved as { toJSON?: unknown }).toJSON;
+    if (typeof toJSON === "function") {
+      resolved = (toJSON as (this: unknown, key: string) => unknown).call(resolved, key);
+    }
   }
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null";
+  if (resolved === null || typeof resolved !== "object") {
+    return JSON.stringify(resolved);
   }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableJsonStringify(item)).join(",")}]`;
+  if (resolved instanceof Number || resolved instanceof String || resolved instanceof Boolean) {
+    return JSON.stringify(resolved.valueOf());
   }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined && typeof v !== "function" && typeof v !== "symbol")
+  if (Array.isArray(resolved)) {
+    return `[${resolved
+      .map((item, index) => stableJsonValue(item, String(index)) ?? "null")
+      .join(",")}]`;
+  }
+  const entries = Object.entries(resolved as Record<string, unknown>)
+    .map(([k, v]) => [k, stableJsonValue(v, k)] as const)
+    .filter((entry): entry is readonly [string, string] => entry[1] !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJsonStringify(v)}`).join(",")}}`;
+  return `{${entries.map(([k, rendered]) => `${JSON.stringify(k)}:${rendered}`).join(",")}}`;
+}
+
+export function stableJsonStringify(value: unknown): string {
+  return stableJsonValue(value, "") ?? "null";
 }
 
 export function sha256Hex(raw: string | Uint8Array): string {
