@@ -108,6 +108,9 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
 export function checkout(): ElizaCheckout {
   const repo = findRepoRoot();
   const lock = readLock(repo);
+  if (/^~[^/]/.test(process.env.NETWORK_ELIZA_DIR?.trim() ?? "")) {
+    throw new Error("NETWORK_ELIZA_DIR ~user is not expanded; use an absolute path");
+  }
   const root = process.env.NETWORK_ELIZA_DIR
     ? path.resolve(process.env.NETWORK_ELIZA_DIR)
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
