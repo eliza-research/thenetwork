@@ -70,9 +70,23 @@ export class Block {
   }
 }
 
+/** JSON with object keys sorted at every depth, so key order alone never changes the text. */
+function stableJson(x: unknown): string {
+  if (Array.isArray(x)) return `[${x.map(stableJson).join(",")}]`;
+  if (x !== null && typeof x === "object") {
+    const toJSON = (x as { toJSON?: unknown }).toJSON;
+    if (typeof toJSON === "function") return stableJson(toJSON.call(x));
+    const entries = Object.entries(x)
+      .filter(([, v]) => v !== undefined && typeof v !== "function" && typeof v !== "symbol")
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(x) ?? "null";
+}
+
 /** A short digest of a run's outputs: `pnpm run sim --json` before and after a refactor must match. */
 export function digest(x: unknown): string {
-  return hashForNode("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
+  return hashForNode("sha256").update(stableJson(x)).digest("hex").slice(0, 16);
 }
 
 export function print(g: Gate): void {
