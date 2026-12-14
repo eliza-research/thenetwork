@@ -73,6 +73,9 @@ export function computeProofOfWorkDigest(params: {
   challengeNonce: string;
   activationCommitment?: string;
 }): string {
+  if (!Number.isSafeInteger(params.tokensProcessed) || params.tokensProcessed < 0) {
+    throw new RangeError("tokensProcessed must be a non-negative integer");
+  }
   return createHmac("sha256", params.challengeNonce)
     .update(
       `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
