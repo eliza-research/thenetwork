@@ -38,8 +38,9 @@ export function resolveConsent(last: ConsentLast): ConsentState | undefined {
 /** Pick the two last events from a list (the memory store and tests). Ties go to the later entry. */
 export function lastEvents(events: readonly ConsentEvent[], e164: string, app: AppId): ConsentLast {
   const out: ConsentLast = {};
+  const wanted = e164.trim();
   for (const e of events) {
-    if (e.e164 !== e164) continue;
+    if (e.e164.trim() !== wanted) continue;
     if (e.app === app && (!out.app || e.at >= out.app.at)) out.app = e;
     if (e.app === null && (!out.global || e.at >= out.global.at)) out.global = e;
   }
