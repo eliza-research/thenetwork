@@ -16,7 +16,7 @@ import {
 } from "../../core/src/generated/otpLimits.ts";
 import type { AppId, AppInfo } from "./apps.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
-import { otpConfigProblems } from "./otp-config.ts";
+import { otpConfigProblems, otpCredential } from "./otp-config.ts";
 import { isSyntheticPhone, keyedHash, maskPhone, safeEqual } from "./phone.ts";
 import type { PeopleStore } from "./store.ts";
 
@@ -76,8 +76,10 @@ export class TwilioVerifyProvider implements OtpProvider {
   private readonly useCustomFriendlyName: boolean;
   private readonly baseUrl: string;
   constructor(env: Env = process.env, private readonly fetchFn: typeof fetch = fetch, private readonly timeoutMs = 10_000) {
-    const { OTP_PROVIDER, TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_VERIFY_SERVICE_SID: service } = env;
-    if (OTP_PROVIDER !== "twilio") throw new Error("TwilioVerifyProvider needs OTP_PROVIDER=twilio");
+    if (env.OTP_PROVIDER !== "twilio") throw new Error("TwilioVerifyProvider needs OTP_PROVIDER=twilio");
+    const sid = otpCredential(env.TWILIO_ACCOUNT_SID);
+    const token = otpCredential(env.TWILIO_AUTH_TOKEN);
+    const service = otpCredential(env.TWILIO_VERIFY_SERVICE_SID);
     if (!sid || !token || !service) throw new Error("TwilioVerifyProvider needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID");
     this.auth = `Basic ${btoa(`${sid}:${token}`)}`;
     this.service = service;

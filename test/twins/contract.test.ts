@@ -466,7 +466,13 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
   test("Twilio Verify v2 twin via TwilioVerifyProvider with TWILIO_VERIFY_BASE_URL: auth, 403/60204, 429, stateful check & cap", async () => {
     const env = { ...devEnv(), OTP_PROVIDER: "twilio" };
 
-    const badProvider = new TwilioVerifyProvider({ ...env, TWILIO_AUTH_TOKEN: "wrong-token" });
+    for (const key of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"]) {
+      const send = async () => new TwilioVerifyProvider({ ...env, [key]: " \t " }).send("+15551002000", APPS.ntwrk);
+      await expect(send()).rejects.toThrow(key);
+    }
+    expect(fleet.traffic("twilio-verify")).toHaveLength(0);
+
+    const badProvider = new TwilioVerifyProvider({ ...env, TWILIO_AUTH_TOKEN: ` ${fleet.twilioVerify.authToken} ` });
     await expect(badProvider.send("+15551002000", APPS.ntwrk)).rejects.toThrow(/401/);
 
     fleet.twilioVerify.setRejectCustomFriendlyName(true);
