@@ -44,7 +44,7 @@ export function summarizeWebhooksSinkState(state: MockSessionState): Record<stri
     total: st.events.length,
     byKind,
     backupHeartbeatStatus: st.backupHeartbeatStatus,
-    recent: st.events.slice(-50),
+    recent: st.events.slice(-50).map(e => ({ ...e })),
   };
 }
 
