@@ -80,7 +80,10 @@ export function healthAlerts(x: AlertInput): HealthAlert[] {
   if (x.canaryLeaks) add("bad", "canary_leaks", x.canaryLeaks, `${x.canaryLeaks} canary leak(s)`);
   if (x.minorContacts) add("bad", "minor_contacts", x.minorContacts, `${x.minorContacts} minor contact(s)`);
   out.push(...(x.extra ?? []));
-  return out.sort((a, b) => LEVEL[a.level] - LEVEL[b.level]);
+  const seen = new Set<string>();
+  return out
+    .filter(a => { const k = `${a.level}|${a.key}|${a.count}|${a.text}`; return !seen.has(k) && (seen.add(k), true); })
+    .sort((a, b) => LEVEL[a.level] - LEVEL[b.level]);
 }
 
 /** A message without its text (scorecard input). */
