@@ -225,7 +225,8 @@ export class CapitalLedger {
       }
       case "abuse_confirmed": {
         const m = this.members.get(ev.member);
-        if (m && m.abuseAt === undefined) m.abuseAt = ev.t;
+        if (m && m.abuseAt !== undefined) break;
+        if (m) m.abuseAt = ev.t;
         if (!this.isEligible(ev.member)) break;
         this.penalize(ev.member, "abuse", c.penalty.abuse, ev, [], `confirmed ${ev.kind}`, out);
         break;
