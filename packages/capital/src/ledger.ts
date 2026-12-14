@@ -56,6 +56,8 @@ export class CapitalLedger {
   private readonly helps = new Map<string, HelpRec>();
   private readonly seen = new Set<string>();
   private readonly reversed = new Set<string>();
+  /** Fraud penalty waiting for a known member to become eligible again (counterparts of the ring). */
+  private readonly pendingFraud = new Map<MemberId, MemberId[]>();
   private readonly staffReads: StaffRead[] = [];
   private readonly rejects: Rejection[] = [];
   private lastT = -Infinity;
@@ -168,6 +170,12 @@ export class CapitalLedger {
             if (invitee.vouchedBy === ev.member && vouchStakeMayTake(invitee.stakePending, invitee.stakeTaken, this.isEligible(ev.member))) {
               this.takeStake(inviteeId, invitee, ev, out);
             }
+          }
+          const pending = this.pendingFraud.get(ev.member);
+          if (pending) {
+            this.pendingFraud.delete(ev.member);
+            const recentFraud = (this.byMember.get(ev.member) ?? []).some(e => e.category === "fraud" && ev.t - e.t < c.antiGaming.periodDays * DAY);
+            if (!recentFraud) this.penalize(ev.member, "fraud", c.penalty.fraud, ev, pending, "gaming confirmed by review", out);
           }
         }
         break;
@@ -337,7 +345,15 @@ export class CapitalLedger {
             const dependent = e.provenance.basis !== undefined && this.reversed.has(e.provenance.basis);
             if (capitalFraudReverses(involved, dependent)) this.reverse(m, e.id, ev, "clawback: credit found to be fraudulent", out);
           }
-            if (!this.isEligible(m)) continue;
+            if (!this.isEligible(m)) {
+              // Clawbacks above still settle the credits, but a member who is not eligible now
+              // (minor or unknown age) gets no penalty entry yet. Like a pending vouch stake,
+              // the penalty waits and is taken when eligibility returns on an age update,
+              // instead of being lost with the 90-day lever lock it drives.
+              if (this.members.has(m) && !this.pendingFraud.has(m)) this.pendingFraud.set(m, [...set].filter(x => x !== m));
+              continue;
+            }
+            this.pendingFraud.delete(m);
           // One fraud penalty per member per period: several review cases about the same ring only claw back.
           const recentFraud = (this.byMember.get(m) ?? []).some(e => e.category === "fraud" && ev.t - e.t < c.antiGaming.periodDays * DAY);
           if (!recentFraud) this.penalize(m, "fraud", c.penalty.fraud, ev, [...set].filter(x => x !== m), "gaming confirmed by review", out);
