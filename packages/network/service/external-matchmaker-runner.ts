@@ -7,6 +7,7 @@ import {
   canInviteExternalProspectToNetwork,
   CityMatchmakerRegistry,
   computeProspectHmacHash,
+  computeProspectPhoneHash,
   containsUrlOrBrandSpam,
   DAY,
   DEFAULT_MATCHMAKER_REGISTRY,
@@ -19,6 +20,7 @@ import {
   HOUR,
   isMinor,
   LeakGuard,
+  normalizeProspectPhone,
   parseExternalProspectReply,
   personaStatusToCoreCode,
   prospectConsentSingleOnly,
@@ -1220,7 +1222,7 @@ export class ExternalMatchmakerRunner {
       throw new Error("ExternalMatchmakerRunner requires PLATFORM_HASH_KEY (at least 16 characters)");
     }
     this.hmacSecret = resolvedSecret;
-    this.platformPhoneHash = opts.platformPhoneHash ?? (phone => computeProspectHmacHash(this.hmacSecret, `phone:${phone}`));
+    this.platformPhoneHash = opts.platformPhoneHash ?? (phone => computeProspectPhoneHash(this.hmacSecret, phone));
     this.prospectCache = opts.prospectCache ?? new ExternalProspectCache(this.hmacSecret);
     this.perPlatformHourlyLimit = opts.perPlatformHourlyLimit
       ?? parsePositiveIntEnv(this.env, "NETWORK_EXTERNAL_MATCHMAKER_PLATFORM_HOURLY_LIMIT", 10);
@@ -1278,7 +1280,13 @@ export class ExternalMatchmakerRunner {
   }
 
   async computePhoneHash(phoneE164: string): Promise<string> {
-    return computeProspectHmacHash(this.hmacSecret, phoneE164.replace(/\s+/g, ""));
+    const normalized = normalizeProspectPhone(phoneE164);
+    return this.platformPhoneHash(normalized);
+  }
+
+  private async computeLegacyPhoneHash(phoneE164: string): Promise<string> {
+    const normalized = normalizeProspectPhone(phoneE164);
+    return computeProspectHmacHash(this.hmacSecret, normalized);
   }
 
   /** Explicitly record a STOP / opt-out / red-flag tombstone so the prospect is never contacted again. */
@@ -1314,13 +1322,21 @@ export class ExternalMatchmakerRunner {
     now: number,
     phoneE164?: string,
   ): Promise<boolean> {
+    const normalizedPhone = phoneE164 ? normalizeProspectPhone(phoneE164) : undefined;
+    const legacyHash = normalizedPhone ? await this.computeLegacyPhoneHash(normalizedPhone) : undefined;
+    const cachePhoneHash = normalizedPhone ? await computeProspectPhoneHash(this.hmacSecret, normalizedPhone) : undefined;
     if (this.prospectCache.isSuppressed(dedupeHash, phoneHash, now)) return true;
+    if (cachePhoneHash && cachePhoneHash !== phoneHash && this.prospectCache.isSuppressed(dedupeHash, cachePhoneHash, now)) {
+      return true;
+    }
+    if (legacyHash && legacyHash !== phoneHash && this.prospectCache.isSuppressed(dedupeHash, legacyHash, now)) {
+      return true;
+    }
     if (this.meetup) {
-      // Existing prospects use an unprefixed hash. Platform opt-outs use the phone: namespace.
+      // Canonical rows use the platform phone: namespace; keep legacy unprefixed lookup for older rows.
       if (phoneHash && await this.meetup.isPhoneHashSuppressed(phoneHash)) return true;
-      if (phoneE164) {
-        const platformHash = await this.platformPhoneHash(phoneE164.replace(/\s+/g, ""));
-        if (await this.meetup.isPhoneHashSuppressed(platformHash)) return true;
+      if (legacyHash && legacyHash !== phoneHash && await this.meetup.isPhoneHashSuppressed(legacyHash)) {
+        return true;
       }
       const rows = await this.meetup.sql<{ dedupe_hash: string }[]>`
         select dedupe_hash from platform.external_prospect_suppressions
@@ -2199,7 +2215,6 @@ export class ExternalMatchmakerRunner {
       }
 
       // Prospect qualified as a verified 18+ adult with positive interest!
-      qualifiedCount += 1;
       const prospectPlatform = recruitingChannelToProspectPlatform(selectedCandidate.channel);
       const cacheUpsert = await this.prospectCache.upsertProspect({
         id: `ep_${req.city}_${selectedCandidate.platformCandidateId}`,
@@ -2255,7 +2270,35 @@ export class ExternalMatchmakerRunner {
             expiresAt: this.clock.now() + 30 * DAY,
             nowMs: this.clock.now(),
           }).catch(() => ({ ok: false as const, reason: "expired" as const }));
-          if (pgProspect.ok) storedProspectId = pgProspect.id;
+          if (!pgProspect.ok) {
+            if (pgProspect.reason === "suppressed" || pgProspect.reason === "red_flagged" || pgProspect.reason === "underage") {
+              const cacheReason: SuppressionReason = pgProspect.reason === "underage"
+                ? "underage"
+                : pgProspect.reason === "red_flagged"
+                  ? "red_flag"
+                  : "stopped";
+              this.prospectCache.purgeWithSuppression(selectedDedupeHash, cacheReason, this.clock.now(), true, {
+                phoneHash,
+                city: req.city,
+              });
+            }
+            blocked.push({
+              reason: pgProspect.reason === "suppressed" || pgProspect.reason === "red_flagged"
+                ? "suppressed_tombstone"
+                : pgProspect.reason === "underage"
+                  ? "minor_reply_detected"
+                  : "platform_error",
+              channel: selectedCandidate.channel,
+              candidateId: selectedCandidate.platformCandidateId,
+              memberId: req.memberId,
+              ticketId,
+              detail: pgProspect.reason,
+              timestampMs: this.clock.now(),
+            });
+            await advance("closed", { closedReason: pgProspect.reason });
+            continue;
+          }
+          storedProspectId = pgProspect.id;
         } else if (req.appId === "career") {
           await this.meetup.upsertCareerExternalReferral({
             id: `career_ref_${ticketId}`,
@@ -2268,6 +2311,7 @@ export class ExternalMatchmakerRunner {
           }).catch(() => {});
         }
       }
+      qualifiedCount += 1;
 
       await advance("prospect_soft_yes", { prospectDedupeHash: selectedDedupeHash });
       await advance("pair_review_desk");
@@ -2437,7 +2481,7 @@ export class ExternalMatchmakerRunner {
           detail: warmInvite.ok ? "quality_gate_failed" : warmInvite.reason,
           timestampMs: this.clock.now(),
         });
-        if (memberReview.safetyOrRedFlag) {
+        if (memberReview.safetyOrRedFlag || memberReview.catfishOrAgeMismatch) {
           await this.writeSuppressionTombstone(selectedDedupeHash, phoneHash, req.city, "red_flag", this.clock.now());
           tombstonesCreated += 1;
         }
