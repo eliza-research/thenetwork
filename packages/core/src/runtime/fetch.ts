@@ -22,6 +22,11 @@ export function fetchWithHost(input: string | URL | Request, init?: RequestInit)
       const raw = incoming.rawHeaders;
       for (let i = 0; i < raw.length; i += 2) headers.append(raw[i]!, raw[i + 1]!);
       const status = incoming.statusCode!;
+      if (status < 200 || status > 599) {
+        incoming.resume();
+        reject(new RangeError(`fetchWithHost: unsupported response status ${status}`));
+        return;
+      }
       const noBody = request.method === "HEAD" || status === 204 || status === 205 || status === 304;
       const body = noBody ? null : Readable.toWeb(incoming) as ReadableStream<Uint8Array<ArrayBuffer>>;
       if (noBody) incoming.resume();
