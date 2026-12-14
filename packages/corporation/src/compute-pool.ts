@@ -218,7 +218,9 @@ export class ComputePoolEngine {
   }
 
   getPayoutLedger(): readonly ComputePayoutEntry[] {
-    return this.payoutLedger;
+    // Copies, like getBatch: the live array would let a caller rewrite or
+    // fabricate settled payouts and change getTotalPaidCents() after the fact.
+    return this.payoutLedger.map((p) => ({ ...p }));
   }
 
   getTotalPaidCents(): number {
@@ -430,7 +432,7 @@ export class ComputePoolEngine {
       paidAtMs: nowMs,
     };
     this.payoutLedger.push(payout);
-    return { ok: true, batch: this.getBatch(batchId)!, payout };
+    return { ok: true, batch: this.getBatch(batchId)!, payout: { ...payout } };
   }
 }
 
