@@ -159,6 +159,7 @@ describe("createLiveFiatPayoutTransport", () => {
   });
 
   test("classifies 4xx/429 and missing credentials as no_effect, and 408/5xx/network errors as unknown", async () => {
+    // Note: 409/429 are transient and classify as unknown below (see t409/t429).
     const missing = createLiveFiatPayoutTransport({ env: {} });
     expect((await missing.dispatch(stripeClaim)).kind).toBe("no_effect");
     expect((await missing.dispatch(tremendousClaim)).kind).toBe("no_effect");
@@ -167,7 +168,21 @@ describe("createLiveFiatPayoutTransport", () => {
       env: { TREMENDOUS_API_KEY: "k" },
       fetchFn: () => Promise.resolve(new Response("rate limited", { status: 429 })),
     });
-    expect((await t429.dispatch(tremendousClaim)).kind).toBe("no_effect");
+    // A rate limit is transient: no_effect is terminal (claimFiatPayout never re-dispatches a
+    // stored payout), so a 429 must stay unknown/in-doubt for readback reconciliation.
+    expect((await t429.dispatch(tremendousClaim)).kind).toBe("unknown");
+
+    const t409 = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "k" },
+      fetchFn: () => Promise.resolve(new Response("idempotency conflict", { status: 409 })),
+    });
+    expect((await t409.dispatch(stripeClaim)).kind).toBe("unknown");
+
+    const t422 = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "k" },
+      fetchFn: () => Promise.resolve(new Response("unprocessable", { status: 422 })),
+    });
+    expect((await t422.dispatch(stripeClaim)).kind).toBe("no_effect");
 
     const t502 = createLiveFiatPayoutTransport({
       env: { STRIPE_SECRET_KEY: "k" },
