@@ -982,6 +982,8 @@ function slotsIn(text: string): Slot[] {
     if (!weekendDay && !weekendEve) WEEKEND.forEach(s => out.add(s));
   }
   namedDaySlots(text).forEach(s => out.add(s));
+  if (/\b(?:every ?day|everyday|daily|any day|all week)\b/.test(text)) SLOTS.forEach(s => out.add(s));
+  if (/\bevery (?:evening|night|eve)\b/.test(text)) [...WEEKNIGHTS, "sat_eve", "sun_eve"].forEach(s => out.add(s as Slot));
   if (!out.size && /\b(?:any ?(?:night|evening)|most (?:nights|evenings)|evenings|nights)\b/.test(text)) [...WEEKNIGHTS, "sat_eve", "sun_eve"].forEach(s => out.add(s as Slot));
   if (/\b(?:any ?time|whenever|always free|anytime really|wide open)\b/.test(text)) SLOTS.forEach(s => out.add(s));
   return SLOTS.filter(s => out.has(s));
