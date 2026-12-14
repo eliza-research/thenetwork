@@ -106,7 +106,7 @@ export async function saveLanes(
   extras?: LanesSaveExtras,
 ): Promise<LanesSaveResult> {
   const jsonBody: Record<string, unknown> = {
-    enable: [...new Set(enable)],
+    enable: [...new Set(enable)].filter((d) => !disable.includes(d)),
     disable: [...new Set(disable)],
     ...(extras?.workModes ? { workModes: extras.workModes } : {}),
     ...(extras?.exchangeEnabled !== undefined ? { exchangeEnabled: extras.exchangeEnabled } : {}),
