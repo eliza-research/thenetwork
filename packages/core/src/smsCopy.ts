@@ -125,9 +125,9 @@ export function formatTopOneVenueSuggestion(
   if (opts.exhausted) {
     return "Looks like my picks aren't hitting the mark. Want to name a public spot you like nearby, or try again next week?";
   }
-  const v = cleanPhrase(venue);
-  const a = cleanPhrase(area);
-  const w = cleanPhrase(when);
+  const v = cleanPhrase(venue) || "a public spot";
+  const a = cleanPhrase(area) || "the area";
+  const w = cleanPhrase(when) || "this week";
   const partner = opts.partner ? cleanPhrase(opts.partner) || undefined : undefined;
   const whyText = opts.why ? cleanPhrase(opts.why) : "";
   const why = whyText ? ` (${whyText})` : "";
