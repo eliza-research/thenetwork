@@ -115,7 +115,7 @@ export class CapitalLedger {
   all(): readonly LedgerEntry[] { return [...this.log]; }
 
   /** Audit trail of staff reads (a copy: callers cannot erase it). Reads return copies so the ledger's own lists cannot be changed. */
-  audit(): readonly StaffRead[] { return this.staffReads.map(r => ({ ...r })); }
+  audit(): readonly StaffRead[] { return this.staffReads.map(r => Object.freeze({ ...r })); }
 
   /** Sum of entry amounts up to and including `at`. Internal only: never shown to anyone. */
   balance(member: MemberId, at = Infinity): number {
