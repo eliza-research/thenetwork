@@ -85,12 +85,28 @@ export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
   "shellfish_allergy",
 ]);
 
-export const WHEELCHAIR_TOKENS: ReadonlySet<string> = new Set([
+class ImmutableAccessibilityTokens extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("WHEELCHAIR_TOKENS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("WHEELCHAIR_TOKENS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("WHEELCHAIR_TOKENS is immutable");
+  }
+}
+
+export const WHEELCHAIR_TOKENS: ReadonlySet<string> = new ImmutableAccessibilityTokens([
   "wheelchair",
   "wheelchair_accessible",
 ]);
 
-export const LOW_WALKING_TOKENS: ReadonlySet<string> = new Set([
+export const LOW_WALKING_TOKENS: ReadonlySet<string> = new ImmutableAccessibilityTokens([
   "low_walking",
   "mobility",
   "no_hiking",
