@@ -52,6 +52,9 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       formal: ${{ steps.filter.outputs.formal }}
       browser: ${{ steps.filter.outputs.browser }}
@@ -61,13 +64,24 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Find the develop head that the last started push run tested
+        # A newer push replaces a waiting run, so compare against the last run that started, not this push's parent.
+        id: base
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          started="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/vibespec.yml/runs?branch=develop&event=push&per_page=30" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"in_progress\" or .status == \"completed\") and .conclusion != \"cancelled\")][0].head_sha // empty")" || started=""
+          echo "before=${started:-$BEFORE}" >> "$GITHUB_OUTPUT"
       - name: Classify Vibestack changes
         id: filter
         shell: bash
         env:
           REF: ${{ github.ref }}
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.before || '' }}
+          BASE_SHA: ${{ steps.base.outputs.before || '' }}
         run: |
           all_true() {
             printf 'formal=true\nbrowser=true\n' >> "$GITHUB_OUTPUT"
