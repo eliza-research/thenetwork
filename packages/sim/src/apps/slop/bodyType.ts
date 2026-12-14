@@ -25,14 +25,17 @@ export function bodyPref(id: MemberId, m: BodyTypeModel): BodyType[] | undefined
   return r.sample([...BODY_TYPES], 2).sort();
 }
 /** Whether a person with a preference states it to the agent. */
-export const bodyPrefStated = (id: MemberId, m: BodyTypeModel): boolean => new Rng(hash32("slop-body-stated", id)).next() < m.statedShare;
+export const bodyPrefStated = (id: MemberId, m: BodyTypeModel): boolean => new Rng(hash32("slop-body-stated", id)).next() < (Number.isFinite(m.statedShare) ? Math.min(1, Math.max(0, m.statedShare)) : BODY_TYPE_DEFAULTS.statedShare);
 /** Attraction-latent term of a toward b (0 without a preference). */
 export function bodyTerm(a: MemberId, b: MemberId, m: BodyTypeModel): number {
   const pref = bodyPref(a, m);
   return pref ? (pref.includes(trueBodyType(b)) ? m.weight : -m.weight) : 0;
 }
 /** What the simulated rater reports. */
+const shareOr = (value: number, fallback: number): number =>
+  Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
+
 export function ratedBodyType(id: MemberId, m: BodyTypeModel): BodyType {
   const r = new Rng(hash32("slop-body-rated", id)), t = trueBodyType(id);
-  return r.next() < m.raterAccuracy ? t : r.pick(BODY_TYPES.filter(x => x !== t));
+  return r.next() < shareOr(m.raterAccuracy, BODY_TYPE_DEFAULTS.raterAccuracy) ? t : r.pick(BODY_TYPES.filter(x => x !== t));
 }
