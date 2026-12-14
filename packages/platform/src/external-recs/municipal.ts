@@ -222,6 +222,7 @@ export function parseMunicipalOpenDataRows(
     const url = resolveMunicipalLink(row.link ?? row.url ?? row.event_url, city);
 
     const stableId = idPart || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48);
+    if (out.some(candidate => candidate.id === `muni_${city}_${stableId}`)) continue;
     out.push({
       id: `muni_${city}_${stableId}`,
       provider: "municipal_opendata",
