@@ -420,7 +420,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
 }
 
 function gigDueWithinTwoDays(text: string): boolean {
-  for (const hit of text.matchAll(/\b(?:tomorrow|next[- ]day|next (?:2|two) days|(?:within|in) (?:(?:2|two) days|24\s*(?:h|hrs?|hours?))|(?:(?:within|in) )?48\s*(?:h|hrs?|hours?))\b/gi)) {
+  for (const hit of text.matchAll(/\b(?:tomorrow|next[- ]day|next (?:2|two) days|(?:within|in) (?:(?:2|two) days|24\s*(?:h|hrs?|hours?))|(?:(?:within|in) )?48\s*(?:h|hrs?|hours?)|(?:(?:24|48)[- ]hours?|(?:2|two)[- ]days?)\s+(?:turnaround|deadline))\b/gi)) {
     const before = text.slice(0, hit.index).replace(/\s+\$[\d,.]+(?:\/(?:hr|hour|day))?\s*$/i, "");
     const after = text.slice(hit.index + hit[0].length);
     if (/\b(?:not|never|no|pay(?:s|ment)?|paid|payout)(?:\s+(?:due|needed|required|is|will be|you))?\s*$/i.test(before)) continue;
