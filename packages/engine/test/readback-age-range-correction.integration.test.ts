@@ -48,3 +48,29 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding negated single age bounds", () => {
+  it("reads a negated floor as the floor it states", () => {
+    expect(extractSlopProfile(["I'm a woman, 30, zip 11211, looking for men nobody under 25, within 10 miles, something casual."]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for men no one under 25"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for men no younger than 25"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for men not under 25"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for men not younger than 25"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for women nobody younger than 30"]).ageRange?.value).toEqual([30, 99]);
+  });
+
+  it("reads a negated cap as the cap it states", () => {
+    expect(extractSlopProfile(["looking for men not older than 40"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for men nobody older than 40"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for men not younger than 25 and not older than 40"]).ageRange?.value).toEqual([25, 40]);
+  });
+
+  it("keeps plain bounds and the unit guards", () => {
+    expect(extractSlopProfile(["looking for men over 30"]).ageRange?.value).toEqual([31, 99]);
+    expect(extractSlopProfile(["looking for women under 40"]).ageRange?.value).toEqual([18, 39]);
+    expect(extractSlopProfile(["looking for men no older than 40"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for men nobody over 40"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for men nobody under 25 miles away"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men not younger than 25 minutes away"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men not older than 17"]).ageRange?.value).toBeUndefined();
+  });
