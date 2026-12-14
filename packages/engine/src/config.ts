@@ -416,10 +416,17 @@ export function attentionConfigHash(cfg: AttentionConfig): string {
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? U[] : T[K] extends object ? DeepPartial<T[K]> : T[K] };
 export type EngineConfigInput = DeepPartial<EngineConfig>;
 
+function cloneConfig<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(cloneConfig) as T;
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cloneConfig(v)])) as T;
+  }
+  return value;
+}
 function merge<T>(base: T, over: any): T {
-  if (over === undefined) return base;
-  if (Array.isArray(base) || typeof base !== "object" || base === null) return over as T;
-  const out: any = { ...base };
+  if (over === undefined) return cloneConfig(base);
+  if (Array.isArray(base) || typeof base !== "object" || base === null) return cloneConfig(over) as T;
+  const out: any = cloneConfig(base);
   for (const k of Object.keys(over)) out[k] = merge((base as any)[k], over[k]);
   return out;
 }
