@@ -157,6 +157,7 @@ export function evaluateWeatherAndClosurePivot(input: {
 
   const backupUsable =
     Boolean(input.backupVenue) &&
+    input.backupVenue!.id !== input.primaryVenue.id &&
     input.backupVenue!.status === "active" &&
     (!input.weather.outdoorBlocked || input.backupVenue!.weatherSensitive !== true);
   const shouldPivot = evaluateBackupPivotV2(
