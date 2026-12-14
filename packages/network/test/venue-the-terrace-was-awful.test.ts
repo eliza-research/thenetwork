@@ -1,0 +1,9 @@
+import { describe, expect, test } from "vitest";
+import { classify, extractRedLineTags, feedbackOf, venueFeedbackOf } from "../src/classify.ts";
+
+describe("venue-the-terrace-was-awful", () => {
+  test("venue-the-terrace-was-awful", () => {
+    expect(venueFeedbackOf("The terrace was awful").venueSentiment).toBe("disliked");
+    expect(venueFeedbackOf("The patio was awful").venueSentiment).toBe("disliked");
+  });
+});
