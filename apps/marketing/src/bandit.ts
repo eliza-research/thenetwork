@@ -360,8 +360,8 @@ export function sampleStandardGamma(rng: Rng, shape: number): number {
 }
 
 export function sampleBeta(rng: Rng, alpha: number, beta: number): number {
-  const safeAlpha = Math.max(1e-3, alpha);
-  const safeBeta = Math.max(1e-3, beta);
+  const safeAlpha = Math.max(1e-3, Number.isFinite(alpha) ? alpha : 1);
+  const safeBeta = Math.max(1e-3, Number.isFinite(beta) ? beta : 1);
   const g1 = sampleStandardGamma(rng, safeAlpha);
   const g2 = sampleStandardGamma(rng, safeBeta);
   const sum = g1 + g2;
