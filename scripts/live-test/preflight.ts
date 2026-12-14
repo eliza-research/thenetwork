@@ -1,11 +1,10 @@
 import { createConnection } from "node:net";
 import { BACKEND_HEALTH_CASE_ID } from "./backend-health-receipt.ts";
-import { isAbsolute } from "node:path";
 import { stagedCalendarTarget } from "./calendar.ts";
+import { caseTests } from "./case-evidence.ts";
 import { ACCOUNT_ERASURE_CASE_ID, CORE_SHARED_LINE_CASE_ID, FRIENDS_SIGNED_PLAN_CASE, MATCHMAKER_ROUTING_CASE_ID, TEEN_POLICY_CASE_ID } from "./manifest.ts";
 import { PUBLIC_PARKS_CASE_ID } from "./public-parks-receipt.ts";
 import { SIGNED_VENUE_CASE_ID } from "./signed-venue-receipt.ts";
-import { parseMarketingPersonaPostgresPort } from "./marketing-personas-contract.ts";
 import {
   inspectSafetyStatus,
   isProductionDomainUrl,
@@ -94,6 +93,24 @@ export function findMissingEnv(requirements: readonly string[], env: EnvMap): st
   return missing;
 }
 
+function requiresLocalFixture(def: CaseDefinition): boolean {
+  return Boolean(def.requiresPostgres && caseTests[def.id]?.length)
+    || def.probeKey === "nyc_pair_acceptance"
+    || def.probeKey === "observatory_read_login_acceptance"
+    || def.probeKey === "observatory_cost_acceptance"
+    || def.probeKey === "external_event_review_acceptance"
+    || def.probeKey === "venue_catalog_audit"
+    || def.probeKey === "day_of_coordination_probe"
+    || def.id === FRIENDS_SIGNED_PLAN_CASE
+    || def.id === TEEN_POLICY_CASE_ID
+    || def.id === CORE_SHARED_LINE_CASE_ID
+    || def.id === ACCOUNT_ERASURE_CASE_ID
+    || def.id === SIGNED_VENUE_CASE_ID
+    || def.id === BACKEND_HEALTH_CASE_ID
+    || def.id === MATCHMAKER_ROUTING_CASE_ID
+    || def.id === PUBLIC_PARKS_CASE_ID;
+}
+
 export async function runPreflight(
   manifestCases: readonly CaseDefinition[],
   options: PreflightOptions = {},
@@ -104,27 +121,7 @@ export async function runPreflight(
   const selected = manifestCases.filter(c =>
     (!options.suite || c.suite === options.suite) && (options.phase === undefined || c.phase === options.phase));
   const hasDatabaseUrl = Boolean(env.NETWORK_DATABASE_URL?.trim());
-  const needsLocalPostgres = !hasDatabaseUrl ||
-    selected.some(c =>
-      c.probeKey === "marketing_cache_acceptance"
-      || c.probeKey === "marketing_budget_acceptance"
-      || c.probeKey === "marketing_discovery_acceptance"
-      || c.probeKey === "marketing_objection_acceptance"
-      || c.probeKey === "marketing_lockdown_acceptance"
-      || c.probeKey === "marketing_playbook_intake_acceptance"
-      || c.probeKey === "marketing_queue_pressure_acceptance"
-      || c.probeKey === "observatory_cost_acceptance"
-      || c.probeKey === "external_event_review_acceptance"
-      || c.probeKey === "venue_catalog_audit"
-      || c.probeKey === "day_of_coordination_probe"
-      || c.id === FRIENDS_SIGNED_PLAN_CASE
-      || c.id === TEEN_POLICY_CASE_ID
-      || c.id === CORE_SHARED_LINE_CASE_ID
-      || c.id === ACCOUNT_ERASURE_CASE_ID
-      || c.id === SIGNED_VENUE_CASE_ID
-      || c.id === BACKEND_HEALTH_CASE_ID
-      || c.id === MATCHMAKER_ROUTING_CASE_ID
-      || c.id === PUBLIC_PARKS_CASE_ID);
+  const needsLocalPostgres = !hasDatabaseUrl || selected.some(requiresLocalFixture);
   const localPostgresReachable = options.postgresReachableOverride ??
     (options.skipNetworkChecks || !needsLocalPostgres ? "skipped" :
       postgresPort !== undefined && await checkTcpPort("127.0.0.1", postgresPort));
@@ -135,11 +132,9 @@ export async function runPreflight(
   const siteUrl = env.LIVE_TEST_SITE_URL?.trim() || undefined;
   const backendUrl = env.LIVE_TEST_BACKEND_URL?.trim() || undefined;
   const effectiveBaseUrl = baseUrl || siteUrl || backendUrl;
-  const marketingUrl = env.LIVE_TEST_MARKETING_URL?.trim() || undefined;
   const baseUrlProductionBlocked = [baseUrl, siteUrl, backendUrl].some(
     u => u !== undefined && isProductionDomainUrl(u),
   );
-  const marketingUrlProductionBlocked = marketingUrl ? isProductionDomainUrl(marketingUrl) : false;
 
   const safety = inspectSafetyStatus(env);
   const budgetConfig = parseBudgetConfig(env, options.budgetOverrides);
@@ -170,19 +165,6 @@ export async function runPreflight(
       const target = stagedCalendarTarget(env);
       if (target.kind === "blocked") reasons.push(target.reason);
     }
-    if (def.probeKey === "marketing_personas_live") {
-      const port = parseMarketingPersonaPostgresPort(env.OBSERVATORY_PG_PORT);
-      if (env.LT_MKT_02_LIVE !== "1") reasons.push("Set LT_MKT_02_LIVE=1 to opt in to the ten paid draft requests.");
-      if (env.LT_MKT_02_SURPLUS_ENV_FILE && !isAbsolute(env.LT_MKT_02_SURPLUS_ENV_FILE)) {
-        reasons.push("LT_MKT_02_SURPLUS_ENV_FILE must be an absolute path.");
-      }
-      if (port === undefined) {
-        reasons.push("Set OBSERVATORY_PG_PORT to an explicit local test port other than 54329.");
-      } else if (env.NETWORK_DATABASE_URL?.trim() && !options.skipNetworkChecks &&
-        options.postgresReachableOverride === undefined && !await checkTcpPort("127.0.0.1", port)) {
-        reasons.push(`The Marketing qualification requires Postgres on 127.0.0.1:${port}.`);
-      }
-    }
     if (def.probeKey === "staged_update_handoff_probe") {
       const target = selectStagedUpdateHandoffSite(env);
       if (target.kind === "blocked" && missingEnv.length === 0) reasons.push(target.reason);
@@ -199,27 +181,10 @@ export async function runPreflight(
     if (def.requiresBaseUrl && !effectiveBaseUrl) {
       if (!missingEnv.includes("LIVE_TEST_BASE_URL")) missingEnv.push("LIVE_TEST_BASE_URL");
     }
-    if (def.requiresMarketingUrl && !marketingUrl) {
-      if (!missingEnv.includes("LIVE_TEST_MARKETING_URL")) {
-        missingEnv.push("LIVE_TEST_MARKETING_URL");
-      }
-    }
     if (def.requiresBaseUrl && def.mutating && baseUrlProductionBlocked) {
       reasons.push(`LIVE_TEST_BASE_URL (${effectiveBaseUrl}) is a production domain and case is mutating.`);
     }
-    if (def.requiresMarketingUrl && def.mutating && marketingUrlProductionBlocked) {
-      reasons.push(
-        `LIVE_TEST_MARKETING_URL (${marketingUrl}) is a production domain and case is mutating.`,
-      );
-    }
-    if (def.probeKey === "marketing_cache_acceptance" && (postgresPort === undefined || localPostgresReachable === false)) {
-      reasons.push("Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.");
-    } else if ((def.probeKey === "marketing_budget_acceptance" || def.probeKey === "marketing_lockdown_acceptance") &&
-      (postgresPort === undefined || localPostgresReachable === false)) {
-      reasons.push(postgresPort === undefined
-        ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
-        : `The Marketing fixture needs loopback PostgreSQL on 127.0.0.1:${postgresPort}.`);
-    } else if (def.probeKey === "observatory_cost_acceptance" || def.probeKey === "observatory_read_login_acceptance") {
+    if (def.probeKey === "observatory_cost_acceptance" || def.probeKey === "observatory_read_login_acceptance") {
       if (postgresPort === undefined) {
         reasons.push("Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329.");
       } else if (localPostgresReachable === false) {
@@ -232,19 +197,7 @@ export async function runPreflight(
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
         : "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339).");
     } else if (def.requiresPostgres) {
-      const requiresLocalPostgres = def.id === FRIENDS_SIGNED_PLAN_CASE
-        || def.id === TEEN_POLICY_CASE_ID
-        || def.id === CORE_SHARED_LINE_CASE_ID
-        || def.id === ACCOUNT_ERASURE_CASE_ID
-        || def.id === SIGNED_VENUE_CASE_ID
-        || def.id === BACKEND_HEALTH_CASE_ID
-        || def.id === MATCHMAKER_ROUTING_CASE_ID
-        || def.id === PUBLIC_PARKS_CASE_ID
-        || def.probeKey === "external_event_review_acceptance"
-        || def.probeKey === "marketing_discovery_acceptance"
-        || def.probeKey === "marketing_playbook_intake_acceptance"
-        || def.probeKey === "marketing_queue_pressure_acceptance"
-        || def.probeKey === "marketing_objection_acceptance";
+      const requiresLocalPostgres = requiresLocalFixture(def);
       let casePostgresReachable = requiresLocalPostgres ? localPostgresReachable : postgresReachable;
       if (requiresLocalPostgres && options.postgresReachableOverride === undefined && postgresPort === undefined) {
         casePostgresReachable = false;
@@ -326,11 +279,9 @@ export async function runPreflight(
     },
     infrastructure: {
       ...(postgresPort !== undefined ? { postgresPort } : {}),
-      postgresReachable,
+      postgresReachable: needsLocalPostgres ? localPostgresReachable : postgresReachable,
       ...(baseUrl ? { baseUrl } : {}),
       baseUrlProductionBlocked,
-      ...(marketingUrl ? { marketingUrl } : {}),
-      marketingUrlProductionBlocked,
     },
     safety,
     budget: {

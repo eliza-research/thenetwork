@@ -289,27 +289,26 @@ export class SponsorshipEngine {
     return c ? { ...c, tags: [...c.tags] } : undefined;
   }
 
-  getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
-    const d = this.deals.get(dealId);
-    return d
-      ? {
-          ...d,
-          state: { ...d.state },
-          ...(d.coi ? { coi: { ...d.coi } } : {}),
-          ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
-          messages: [...d.messages],
-        }
-      : undefined;
-  }
-
-  listDeals(): ManagedSponsorshipDeal[] {
-    return [...this.deals.values()].map((d) => ({
+  private cloneDeal(d: ManagedSponsorshipDeal): ManagedSponsorshipDeal {
+    return {
       ...d,
       state: { ...d.state },
       ...(d.coi ? { coi: { ...d.coi } } : {}),
       ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
-      messages: [...d.messages],
-    }));
+      // Message and proof objects were shared: editing a returned message amount or the
+      // proof attendance/hashes rewrote the stored deal settlement reads from.
+      messages: d.messages.map((m) => ({ ...m })),
+      ...(d.proof ? { proof: { ...d.proof, mediaHashes: [...d.proof.mediaHashes] } } : {}),
+    };
+  }
+
+  getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
+    const d = this.deals.get(dealId);
+    return d ? this.cloneDeal(d) : undefined;
+  }
+
+  listDeals(): ManagedSponsorshipDeal[] {
+    return [...this.deals.values()].map((d) => this.cloneDeal(d));
   }
 
   createCohortCard(input: CreateCohortCardInput): SponsorshipResult<{ cohort: SponsorCohortCard }> {
@@ -405,7 +404,7 @@ export class SponsorshipEngine {
       };
     }
 
-    if (k < minSponsorCohortK) {
+    if (!Number.isFinite(k) || k < minSponsorCohortK) {
       return {
         ok: false,
         code: "K_ANONYMITY_VIOLATION",
@@ -712,7 +711,7 @@ export class SponsorshipEngine {
       };
     }
     const deposit = Math.trunc(opts.escrowDepositedCents ?? deal.state.escrowCents);
-    if (deposit < deal.state.escrowCents) {
+    if (!Number.isFinite(deposit) || deposit < deal.state.escrowCents) {
       return {
         ok: false,
         code: "INSUFFICIENT_ESCROW",
@@ -741,7 +740,8 @@ export class SponsorshipEngine {
   recordAttendeeLeadShare(
     input: AttendeeRsvpLeadShareInput,
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal; optedIn: boolean }> {
-    const deal = this.deals.get(input.dealId);
+    const dealId = input.dealId.trim();
+    const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${input.dealId}'.` };
     }
@@ -788,10 +788,10 @@ export class SponsorshipEngine {
       };
     }
 
-    let dealMap = this.attendeeLeadShares.get(input.dealId);
+    let dealMap = this.attendeeLeadShares.get(dealId);
     if (!dealMap) {
       dealMap = new Map<string, StoredAttendeeLeadShare>();
-      this.attendeeLeadShares.set(input.dealId, dealMap);
+      this.attendeeLeadShares.set(dealId, dealMap);
     }
 
     const existing = dealMap.get(attendeeId);
@@ -844,14 +844,15 @@ export class SponsorshipEngine {
     }
     deal.leadShareOptInCount = activeOptInCount;
     deal.updatedAtMs = nowMs;
-    return { ok: true, deal: this.getDeal(input.dealId)!, optedIn };
+    return { ok: true, deal: this.getDeal(dealId)!, optedIn };
   }
 
   /**
    * Export sponsor recap containing ONLY verified adult attendees who explicitly toggled
    * attendeeLeadShareOptIn === true. Attendees left default-off are never included.
    */
-  exportOptInLeadShareRecap(dealId: string): SponsorshipResult<{ recap: SponsorLeadShareRecap }> {
+  exportOptInLeadShareRecap(rawDealId: string): SponsorshipResult<{ recap: SponsorLeadShareRecap }> {
+    const dealId = rawDealId.trim();
     const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
@@ -891,7 +892,8 @@ export class SponsorshipEngine {
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
     }
-    const attendanceConfirmed = proof.attendanceCount > 0 && proof.mediaHashes.length > 0;
+    const attendanceConfirmed = Number.isSafeInteger(proof.attendanceCount) && proof.attendanceCount > 0
+      && proof.mediaHashes.length > 0 && proof.mediaHashes.every((h) => typeof h === "string" && h.trim().length > 0);
     const ev: SponsorshipEvent = {
       type: "verifyFulfillment",
       attendanceConfirmed,

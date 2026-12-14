@@ -50,7 +50,6 @@ async function main() {
     const stack = await bootEmulateStack({
       ephemeral: false,
       withSites: !process.argv.includes("--no-sites"),
-      withMarketing: !process.argv.includes("--no-marketing"),
       withObservatory: !process.argv.includes("--no-observatory"),
       verbose: process.argv.includes("--verbose"),
     });
@@ -64,7 +63,6 @@ async function main() {
         `  mock services ${stack.mockUrl}  (citizens: /__control/citizens)`,
         `  platform API  ${stack.apiUrl}  (/api/*, /webhooks/*, /mcp, /oauth/*)`,
         `  staff API     ${stack.staffUrl}  (Authorization: Bearer ${stack.tokens.admin})`,
-        ...(stack.marketingUrl ? [`  marketing     ${stack.marketingUrl}/#token=${encodeURIComponent(stack.tokens.marketing)}`] : []),
         ...(stack.observatoryOpenUrl ? [`  observatory   ${stack.observatoryOpenUrl}`] : []),
         ...siteLines,
         "",
