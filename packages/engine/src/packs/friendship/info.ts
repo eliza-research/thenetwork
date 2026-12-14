@@ -38,7 +38,9 @@ export type FriendsInfo = FriendshipInfo;
 const FRIEND_GENDER: Readonly<Record<string, StatedGender>> = { woman: "GenderWoman", man: "GenderMan", nonbinary: "GenderNonbinary" };
 const FRIEND_OPENNESS: Readonly<Record<string, FriendOpenness>> = { women: "FriendsWithWomen", men: "FriendsWithMen", anyone: "FriendsWithAnyone" };
 function friendStatementOf(gender: string | undefined, openGender: string | undefined): FriendStatement {
-  return { friendGender: FRIEND_GENDER[gender ?? ""] ?? "GenderUnstated", friendOpenness: FRIEND_OPENNESS[openGender ?? ""] ?? friendOpennessUnanswered };
+  const stated = gender && Object.hasOwn(FRIEND_GENDER, gender) ? FRIEND_GENDER[gender] : undefined;
+  const openness = openGender && Object.hasOwn(FRIEND_OPENNESS, openGender) ? FRIEND_OPENNESS[openGender] : undefined;
+  return { friendGender: stated ?? "GenderUnstated", friendOpenness: openness ?? friendOpennessUnanswered };
 }
 
 export const VERIFY_PASS = "pass";
