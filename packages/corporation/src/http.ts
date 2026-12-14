@@ -149,11 +149,13 @@ export async function corpRequest<T = Record<string, unknown>>(
   const fetchFn = opts.fetchImpl ?? globalThis.fetch;
   const base = (opts.baseUrl ?? "").replace(/\/+$/, "");
   const fullPath = appendCorpQueryParams(path, reqOpts);
-  const headers: Record<string, string> = {
-    accept: "application/json",
-    ...(opts.headers ?? {}),
-    ...(reqOpts?.headers ?? {}),
-  };
+  const reserved = new Set(["authorization", "content-type", "idempotency-key", "x-mock-session"]);
+  const headers: Record<string, string> = { accept: "application/json" };
+  for (const source of [opts.headers ?? {}, reqOpts?.headers ?? {}]) {
+    for (const [k, v] of Object.entries(source)) {
+      if (!reserved.has(k.toLowerCase())) headers[k] = v;
+    }
+  }
   if (opts.session) {
     headers["x-mock-session"] = opts.session;
   }
