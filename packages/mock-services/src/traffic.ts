@@ -119,6 +119,7 @@ export class TrafficLog {
     status?: number;
     sinceSeq?: number;
     limit?: number;
+    earliest?: boolean;
   } = {}): MockTrafficEntry[] {
     const requested = opts.limit !== undefined && Number.isFinite(opts.limit) ? opts.limit : 200;
     const limit = Math.max(1, Math.min(2000, Math.floor(requested)));
@@ -134,7 +135,9 @@ export class TrafficLog {
       if (opts.status !== undefined && entry.status !== opts.status) continue;
       results.push(entry);
     }
-    const sliced = results.length > limit ? results.slice(results.length - limit) : results;
+    const sliced = results.length > limit
+      ? (opts.earliest ? results.slice(0, limit) : results.slice(results.length - limit))
+      : results;
     return sliced.map((entry) => structuredClone(entry));
   }
 
@@ -193,13 +196,18 @@ export function createTrafficSseResponse(
         controller.enqueue(encoder.encode(payload));
       };
       if (opts.sinceSeq !== undefined) {
-        for (const existing of traffic.query({
-          sessionId: opts.sessionId,
-          service: opts.service,
-          sinceSeq: opts.sinceSeq,
-          limit: 100,
-        })) {
-          send(existing);
+        let cursor = opts.sinceSeq;
+        for (;;) {
+          const page = traffic.query({
+            sessionId: opts.sessionId,
+            service: opts.service,
+            sinceSeq: cursor,
+            limit: 100,
+            earliest: true,
+          });
+          for (const existing of page) send(existing);
+          if (page.length < 100) break;
+          cursor = page[page.length - 1]!.seq;
         }
       }
       controller.enqueue(encoder.encode(": connected\n\n"));
