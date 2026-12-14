@@ -83,11 +83,15 @@ export const domainsOn = (surface: Surface, host: McpAppId): DomainId[] =>
 /** The default Host header map: each domain, its www name and its Pages name. Dev ports are added by the caller. */
 export function defaultHostMap(apps: Record<McpAppId, McpApp>): Record<string, McpAppId> {
   const out: Record<string, McpAppId> = {};
+  const claim = (host: string, id: McpAppId) => {
+    if (out[host] !== undefined && out[host] !== id) throw new Error(`host ${host} is claimed by both ${out[host]} and ${id}`);
+    out[host] = id;
+  };
   for (const a of Object.values(apps)) {
-    out[a.domain] = a.id; out[`www.${a.domain}`] = a.id;
+    claim(a.domain, a.id); claim(`www.${a.domain}`, a.id);
     // The site's Cloudflare Pages production name (founder decision 8) serves the same app.
     const project = (PAGES_PROJECT as Record<string, string | undefined>)[a.id];
-    if (project) out[`${project}.pages.dev`] = a.id;
+    if (project) claim(`${project}.pages.dev`, a.id);
   }
   return out;
 }
