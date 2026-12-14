@@ -88,10 +88,10 @@ export class Scheduler {
           continue;
         }
       }
+      const h = this.handlers.get(next.kind);
+      if (!h) throw new Error(`no handler for event kind ${next.kind}`);
       const due = this.queue.pop()!;
       this.clock.set(Math.max(due.at, this.clock.now()));
-      const h = this.handlers.get(due.kind);
-      if (!h) throw new Error(`no handler for event kind ${due.kind}`);
       await h(due);
       this.processed++;
     }
