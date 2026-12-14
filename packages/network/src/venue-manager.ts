@@ -459,7 +459,8 @@ export class VenueManager {
     neighborhood: string,
   ): VenueRecord {
     const cleanName = name.trim();
-    const slug = slugify(cleanName);
+    const slug = slugify(cleanName).replace(/-+$/g, "");
+    if (!cleanName || !slug) throw new Error("recordOrganicMention: a venue name with letters or digits is required");
     for (const v of this.catalog.values()) {
       if (v.city === city && slugify(v.name) === slug) {
         return cloneVenue(v);
