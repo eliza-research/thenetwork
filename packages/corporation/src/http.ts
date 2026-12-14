@@ -93,7 +93,7 @@ export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseU
       break;
   }
 
-  const raw = (explicitBaseUrl ?? envUrl ?? "").trim().replace(/\/+$/, "");
+  const raw = (explicitBaseUrl?.trim() ? explicitBaseUrl : envUrl ?? "").trim().replace(/\/+$/, "");
   if (!raw) {
     throw new Error(`Missing baseUrl for corp service '${service}'; set explicit baseUrl or CORP_*_BASE_URL env var.`);
   }
