@@ -54,7 +54,8 @@ export async function confirmNumberChange(code: string): Promise<ConfirmAnswer> 
   if (!result.reached || unreachable(result)) return { answer: "PhoneConfirmUnreachable" };
   if (result.status === 200) {
     const { phoneMasked } = result.data;
-    return { answer: "PhoneConfirmMoved", ...(typeof phoneMasked === "string" ? { phoneMasked } : {}) };
+    const shown = typeof phoneMasked === "string" ? phoneMasked.trim() : "";
+    return { answer: "PhoneConfirmMoved", ...(shown !== "" && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(shown) ? { phoneMasked: shown } : {}) };
   }
   if (result.status === 401) return { answer: "PhoneConfirmSignedOut" };
   return { answer: confirmRefusals[`${result.status} ${result.code}`] ?? "PhoneConfirmFailed" };
