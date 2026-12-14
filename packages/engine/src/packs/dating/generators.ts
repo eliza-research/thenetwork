@@ -57,7 +57,7 @@ export function dateTags(p: SlopProfile): EntityTags {
       ...(p.goal === "casual" ? [] : known("wants_kids", v.wantsKids)),
       ...typeTags(p.wants), ...plans,
     ],
-    interests: p.interests,
+    interests: [...p.interests],
   };
 }
 
