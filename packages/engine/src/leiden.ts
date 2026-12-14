@@ -627,6 +627,7 @@ export function computeAdamicAdar(
     for (const x of [...direct.keys()].sort()) {
       if (minors.has(x) || holds.has(x) || paused.has(x)) continue;
       const sx = direct.get(x)!;
+      if (!Number.isFinite(sx) || sx <= 0) continue;
       const xNbrs = positive.get(x);
       if (!xNbrs || xNbrs.size <= 1) continue;
       const invLogDeg = 1 / Math.log(1 + xNbrs.size);
@@ -635,6 +636,7 @@ export function computeAdamicAdar(
       for (let k = 0; k < cap; k++) {
         const [b, sb] = entries[k]!;
         if (b === a || minors.has(b) || holds.has(b) || paused.has(b) || direct.has(b)) continue;
+        if (!Number.isFinite(sb) || sb <= 0) continue;
         if (blocked.has(canonicalPairKey(a, b))) continue;
         scores.set(b, (scores.get(b) ?? 0) + sx * sb * invLogDeg);
       }
