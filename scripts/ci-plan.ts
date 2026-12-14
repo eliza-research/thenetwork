@@ -111,7 +111,7 @@ export function plan(
   const reaches = trigger.event === "push" ? "the commits since the last develop run that started reach" : "the change reaches";
   const changed = changes(since);
   if (!changed) return { ...everything, ...after, reason: `${since} is not available to compare: the whole suite` };
-  const code = changed.filter((file) => !docs.test(file));
+  const code = changed.filter((file) => !docs.test(file) && !/^[^/]+\.md$/i.test(file));
   if (!code.length) return { ...fastOnly, fast: false, reason: `${changed.length} changed documentation file(s): nothing to run` };
   const forced = changed.find((file) => wholeSuiteTriggers.some((glob) => matchesGlob(file, glob)));
   if (forced) {
