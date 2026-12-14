@@ -48,8 +48,9 @@ const appKeys: Readonly<Record<AppId, AppKey>> = { ntwrk: "Ntwrk", slop: "Slop",
 
 /** The path kind of a path that the Worker decides, or undefined for a path that is only a static file. */
 export function workerPathKind(pathname: string): PathKind | undefined {
-  if (RETIRED_SITE_PATHS.includes(pathname)) return "SettingsPath";
-  if (RETIRED_SIGNUP_PATHS.includes(pathname)) return "JoinPath";
+  const lowered = pathname.toLowerCase();
+  if (RETIRED_SITE_PATHS.includes(lowered)) return "SettingsPath";
+  if (RETIRED_SIGNUP_PATHS.includes(lowered)) return "JoinPath";
   if (pathname.startsWith(updateHandoffPrefix) && TOKEN_PATTERN.test(pathname.slice(updateHandoffPrefix.length))) return "UpdateHandoffPath";
   if (pathname === updateHandoffRoot || pathname.startsWith(updateHandoffPrefix) || pathname.startsWith(updateHandoffAssetPath)) return "MalformedUpdateHandoffPath";
   if (isBackendPath(pathname)) return "BackendPath";
