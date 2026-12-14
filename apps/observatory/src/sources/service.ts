@@ -323,10 +323,10 @@ export function serviceAlerts(h: ServiceHealth | { error: string }, now: number)
   if ("error" in h) return [{ level: "bad", key: "service_down", count: 0, text: `Network service unreachable: ${h.error}. Review and safety actions cannot run.` }];
   const out: HealthAlert[] = [];
   const last = h.lastTick.stored ?? h.lastTick.savedAt;
-  const late = last === null ? null : now - last;
-  const ago = late === null ? "never" : late < 120_000 ? `${Math.max(0, Math.round(late / 1000))} s ago` : `${Math.round(late / 60_000)} min ago`;
-  if (late === null || late > SERVICE_TICK_WARN) {
-    out.push({ level: late === null || late > SERVICE_TICK_BAD ? "bad" : "warn", key: "service_tick", count: late === null ? 0 : Math.round(late / 60_000), text: `Network service: last tick ${ago} (expected every minute)` });
+  const late = last === null || !Number.isFinite(now) || !Number.isFinite(last) ? null : now - last;
+  const ago = late === null ? "never" : late < 0 ? "in the future" : late < 120_000 ? `${Math.max(0, Math.round(late / 1000))} s ago` : `${Math.round(late / 60_000)} min ago`;
+  if (late === null || late < 0 || late > SERVICE_TICK_WARN) {
+    out.push({ level: late === null || late < 0 || late > SERVICE_TICK_BAD ? "bad" : "warn", key: "service_tick", count: late === null || late < 0 ? 0 : Math.round(late / 60_000), text: `Network service: last tick ${ago} (expected every minute)` });
   }
   for (const [status, n] of Object.entries(h.refusals.channel)) if (n > 0) out.push({ level: "warn", key: `service_channel:${status}`, count: n, text: `Network service: ${n} message(s) ${status.replace(/_/g, " ")} by the channel` });
   if (h.backlog.outboundWaiting > 0) out.push({ level: "info", key: "service_outbound", count: h.backlog.outboundWaiting, text: `Network service: ${h.backlog.outboundWaiting} message(s) waiting to be delivered` });
