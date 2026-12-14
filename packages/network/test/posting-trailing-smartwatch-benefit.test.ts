@@ -20,6 +20,13 @@ test("sentence-final punctuation still filters", () => {
   expect(post("smartwatch benefit.").must).toEqual(onlySql);
 });
 
+test("review follow-up variants", () => {
+  for (const tail of ["smartwatch benefit-program", "smartwatch-benefit program", "smartwatch benefit package", "includes smartwatch benefit", "free smartwatch benefit", "smartwatch  benefit", "smartwatch\tbenefit", "smartwatch\u00a0benefit", "smartwatch  benefit  program"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+  expect(post("hardware  support").must).toEqual([...onlySql, { skill: "hardware_support", level: 2 }]);
+});
+
 test("adjacent real skills survive", () => {
   expect(post("hardware support").must).toEqual([...onlySql, { skill: "hardware_support", level: 2 }]);
   expect(post("fitness coaching").must).toEqual([...onlySql, { skill: "fitness_coaching", level: 2 }]);
