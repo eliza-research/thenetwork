@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:tutoring\ service\ benefit|tutoring\ service\ benefit\ program|tutoring\ service\ provided\ benefit|tutoring\ service\ allowance\ benefit|tutoring\ service\ stipend\ benefit|tutoring\ service\ coverage\ benefit|tutoring\ service\ perk\ benefit\ program|tutoring\ service\ access\ benefit\ program|tutoring\ service\ benefit\ provided|employee\ tutoring\ service\ benefit|tutoring\ service\ benefits|tutoring\ service\ benefit\ included|tutoring\-service\ benefit|tutoring\-service\ benefit\ program|tutoring\ service\ benefit\ package|includes\ tutoring\ service\ benefit|free\ tutoring\ service\ benefit|tutoring\ service\ benefit\-program|tutoring\-service\ benefit\-program|tutoring\ service\-benefit|tutoring\-service\-benefit|tutoring\ service\-benefit\ program|tutoring\ service\ benefit\ plan|tutoring\ service\ benefit\ offered|tutoring\ service\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
