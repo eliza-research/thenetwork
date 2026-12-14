@@ -235,7 +235,7 @@ const EMPTY_EDGES: readonly TagRelationEdge[] = [];
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 export function ancestorsOf(tagId: string): readonly TagAncestor[] {
-  return ANCESTORS_BY.get(tagId) ?? EMPTY_ANCESTORS;
+  return [...(ANCESTORS_BY.get(tagId) ?? EMPTY_ANCESTORS)];
 }
 
 export function descendantsOf(tagId: string): ReadonlySet<string> {
