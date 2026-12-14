@@ -16,6 +16,12 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("review follow-up variants", () => {
+  for (const tail of ["debt counseling benefits", "debt counseling benefit included", "debt counseling benefit provided", "employee debt counseling benefit", "debt counseling benefit program provided", "debt-counseling benefit", "debt counseling benefit."]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("financial planning").must).toEqual([...onlySql, { skill: "financial_planning", level: 2 }]);
   expect(post("credit analysis").must).toEqual([...onlySql, { skill: "credit_analysis", level: 2 }]);
