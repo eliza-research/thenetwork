@@ -101,6 +101,10 @@ const POSITIVE_INTENT_RE =
   /\b(?:sounds\s+(?:great|good|interesting|awesome|cool|fun)|let'?s\s+(?:chat|talk|connect|do\s+it|meet)|love\s+to|happy\s+to|count\s+me\s+in|send\s+(?:me\s+)?(?:the\s+)?(?:link|details|invite)|sign\s+me\s+up|open\s+to\s+(?:chatting|hearing|connecting|meeting)|yes\b|i(?:'m|\s+am)\s+(?:in|down|interested)|can\s+we\s+talk|tell\s+me\s+more)\b/i;
 const READY_TO_JOIN_RE =
   /\b(?:send\s+(?:me\s+)?(?:the\s+)?link|sign\s+me\s+up|where\s+do\s+i\s+join|count\s+me\s+in|i(?:'m|\s+am)\s+(?:in|down)|ready\s+to\s+join|let'?s\s+do\s+it)\b/i;
+// A negated ready phrase ("never sign me up", "don't count me in") is a refusal, not
+// readiness: the bare phrases above match inside it, so it must be read first.
+const NEGATED_READY_RE =
+  /\b(?:(?:don'?t|do\s+not|never|won'?t|wouldn'?t|will\s+not|would\s+not)\s+(?:ever\s+)?(?:sign\s+me\s+up|count\s+me\s+in|send\s+(?:me\s+)?(?:the\s+)?(?:link|details|invite))|(?:don'?t|do\s+not)\s+want\s+(?:you\s+)?to\s+(?:sign\s+me\s+up|send\s+(?:me\s+)?(?:the\s+)?(?:link|details|invite)))\b/i;
 
 const SKEPTICAL_OBJECTION_KEYS = new Set<SocialObjectionKey>([
   "are_you_ai",
@@ -401,7 +405,10 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
   }
 
   const bareNo = cleanedText.length > 0 && isBareNoText(cleanedText);
-  const refusalDecline = cleanedText.length > 0 && isSoftDeclineText(cleanedText);
+  const refusalDecline =
+    cleanedText.length > 0 &&
+    (isSoftDeclineText(cleanedText) ||
+      NEGATED_READY_RE.test(cleanedText.replace(/\u2019/g, "'")));
   if (refusalDecline || bareNo) {
     return makeClassification("soft_decline", cleanedText, refusalDecline ? "soft_decline_refusal" : "soft_decline_bare_no", {
       isRefusalDecline: refusalDecline,
