@@ -121,6 +121,18 @@ export class Notifier {
 
   constructor(readonly store: NotifyStore, private readonly directory: RecipientDirectory, cfg: Partial<SchedulerConfig> = {}) {
     this.cfg = { ...DEFAULT_CONFIG, ...cfg };
+    const numeric: Array<[string, number, boolean]> = [
+      ["urgentDelayMs", this.cfg.urgentDelayMs, true],
+      ["digestDelayMs", this.cfg.digestDelayMs, true],
+      ["weeklyCap", this.cfg.weeklyCap, false],
+      ["outcomeWindowMs", this.cfg.outcomeWindowMs, false],
+      ["tokenTtlMs", this.cfg.tokenTtlMs, false],
+    ];
+    for (const [name, value, zeroAllowed] of numeric) {
+      if (!Number.isFinite(value) || value < 0 || (!zeroAllowed && value === 0)) throw new RangeError(`scheduler config ${name} is invalid: ${value}`);
+    }
+    if (!Number.isSafeInteger(this.cfg.weeklyCap)) throw new RangeError(`scheduler config weeklyCap is invalid: ${this.cfg.weeklyCap}`);
+    if (typeof this.cfg.isQuiet !== "function" || typeof this.cfg.rand !== "function") throw new RangeError("scheduler config isQuiet and rand must be functions");
   }
 
   /** The connector is the authority for membership-read access in the digest's app. */
