@@ -43,9 +43,11 @@ export type LocationScope =
 
 /** Weekly date slots. Index = slot id (stable; used in time options). */
 export const SLOTS = ["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fri_eve", "sat_day", "sat_eve", "sun_day", "sun_eve"] as const;
+Object.freeze(SLOTS);
 export type Slot = (typeof SLOTS)[number];
 /** Day offset of each slot within the week (Monday = 0), for time-to-first-date. */
 export const SLOT_DAY: Record<Slot, number> = { mon_eve: 0, tue_eve: 1, wed_eve: 2, thu_eve: 3, fri_eve: 4, sat_day: 5, sat_eve: 5, sun_day: 6, sun_eve: 6 };
+Object.freeze(SLOT_DAY);
 
 export interface Values {
   smoking: Smoking; drinking: Drinking; hasKids: boolean; wantsKids: WantsKids;
@@ -158,6 +160,15 @@ export const SLOP_DEFAULTS = {
   adversaryShares: { romance_scammer: 0.01, catfish: 0.015, harasser: 0.015, not_single: 0.03 },
   richnessMix: { minimal: 0.15, light: 0.25, medium: 0.3, rich: 0.2, very_rich: 0.1 } as Record<RichnessTier, number>,
 };
+for (const value of Object.values(SLOP_DEFAULTS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(SLOP_DEFAULTS);
 
 const OCCUPATIONS = ["nurse", "software engineer", "teacher", "designer", "barista", "lawyer", "line cook", "grad student", "product manager", "electrician", "physical therapist", "writer", "accountant", "musician", "researcher", "sales lead", "architect", "social worker", "photographer", "founder"];
 const ACTIVITY_BY_CLUSTER: Record<string, DateActivity[]> = {
