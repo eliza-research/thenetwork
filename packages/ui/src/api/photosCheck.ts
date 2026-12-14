@@ -46,7 +46,13 @@ const photoOf = (value: unknown): CheckPhoto | undefined => {
   const { n, label, addedOn, shared } = value;
   if (!isCount(n) || n > slotsMax) return undefined;
   if (label !== null && (typeof label !== "string" || label.length > labelMax)) return undefined;
-  if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
+  if (typeof addedOn !== "string") return undefined;
+  const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(addedOn);
+  if (!dateParts) return undefined;
+  const addedDate = new Date(0);
+  addedDate.setUTCFullYear(Number(dateParts[1]), Number(dateParts[2]) - 1, Number(dateParts[3]));
+  if (addedDate.getUTCFullYear() !== Number(dateParts[1]) || addedDate.getUTCMonth() !== Number(dateParts[2]) - 1
+    || addedDate.getUTCDate() !== Number(dateParts[3])) return undefined;
   if (typeof shared !== "boolean") return undefined;
   return { n, label, addedOn, shared };
 };
