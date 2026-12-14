@@ -103,6 +103,7 @@ export function parseDomainCommand(text: string): DomainCommand | null {
     return { action: "list", domains: [] };
   }
   if (PERSONAL_PAUSE_PREFIX_RE.test(norm)) return null;
+  if (/\b(?:don'?t|do not|never|not)\s+(?:enable|disable|turn|switch|add|join|start|stop|pause|remove|leave|drop|activate|deactivate|resume|include)\b/.test(norm)) return null;
   const hasDisable = DOMAIN_DISABLE_CUE.test(norm);
   const hasEnable = DOMAIN_ENABLE_CUE.test(norm);
   if (!hasDisable && !hasEnable) return null;
