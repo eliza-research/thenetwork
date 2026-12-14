@@ -886,6 +886,7 @@ export function resolveLlmBaseUrl(
   if (isBlockedLlmHost(parsed.hostname)) {
     return defaultUrl;
   }
+  if (parsed.hostname.endsWith(".")) parsed.hostname = parsed.hostname.replace(/\.+$/, "");
   const normalized = parsed.href.replace(/\/+$/, "");
   if (defaultUrl) {
     const defaultHost = new URL(defaultUrl).hostname.toLowerCase();
