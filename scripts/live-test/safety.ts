@@ -238,6 +238,10 @@ export function assertWithinBudget(
   estimatedAdditionalUsd = 0,
   additionalRequests = 0,
 ): void {
+  const amounts = [budget.limitUsd, budget.spentUsd, budget.requests, budget.maxRequests, estimatedAdditionalUsd, additionalRequests];
+  if (amounts.some((v) => !Number.isFinite(v)) || budget.spentUsd < 0 || budget.requests < 0) {
+    throw new LiveTestSafetyError("budget_exceeded", "Budget state and estimates must be finite, with non-negative spend and request counts");
+  }
   const projectedUsd = budget.spentUsd + Math.max(0, estimatedAdditionalUsd);
   if (budget.spentUsd >= budget.limitUsd || projectedUsd > budget.limitUsd + 1e-9) {
     throw new LiveTestSafetyError(
