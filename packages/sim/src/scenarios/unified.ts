@@ -322,6 +322,7 @@ export const UNIFIED_SCENARIOS: readonly UnifiedScenarioPreset[] = [
 
 export const UNIFIED_SCENARIO_MAP: Readonly<Record<UnifiedScenarioId, UnifiedScenarioPreset>> =
   Object.fromEntries(UNIFIED_SCENARIOS.map(s => [s.id, s])) as Record<UnifiedScenarioId, UnifiedScenarioPreset>;
+Object.freeze(UNIFIED_SCENARIO_MAP);
 
 export function getUnifiedScenario(id: UnifiedScenarioId): UnifiedScenarioPreset {
   return UNIFIED_SCENARIO_MAP[id];
