@@ -60,7 +60,7 @@ const VALUE_SIGNAL_RE =
   /\b(coffee|dinner|table|salon|peer|neighbor|small\s+group|curated|intro|introduction|18\+|no\s+pitch|off[\s-]?the[\s-]?record|free|weekend|thursday|saturday|local)\b/i;
 
 const DUB_SLUG_RE =
-  /(?:\/go\/|(?:dub\.sh|go\.(?:ntwrk\.party|slop\.date|peon\.biz|friends\.help))\/)([a-zA-Z0-9_-]{3,64})/i;
+  /(?:\/go\/|(?<![A-Za-z0-9-])(?:dub\.sh|go\.(?:ntwrk\.party|slop\.date|peon\.biz|friends\.help))\/)([a-zA-Z0-9_-]{3,64})/i;
 
 /** Deterministic binary min-heap ordered strictly by `(dueAtMs, seq)`. */
 export class ScheduledEventMinHeap {
