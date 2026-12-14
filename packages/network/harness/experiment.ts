@@ -221,7 +221,12 @@ export function summarize(arm: string, days: number, records: RunRecord[], w: Wo
   res.judge = { invariants: jm.invariants.total, byRule: jm.invariants.byRule, canaryLeaks: jm.privacy.canaryLeaks, minorContacts: jm.safety.minorContacts, examples: jm.invariants.examples };
   res.qualityBreakdown = jm.qualityBreakdown;
   const firstGood = new Map<string, number>();
-  for (const o of outcomes) for (const [id, a] of Object.entries(o.attendance)) if (a.showed && a.enjoyment >= 0.6 && !firstGood.has(id)) firstGood.set(id, o.at);
+  // A first good meeting must be held: a solo show (everyone else no-showed) is not a meeting,
+  // matching meetingsHeld above and the judge's time-to-first-value.
+  for (const o of outcomes) {
+    if (Object.values(o.attendance).filter(a => a.showed).length < 2) continue;
+    for (const [id, a] of Object.entries(o.attendance)) if (a.showed && a.enjoyment >= 0.6 && !firstGood.has(id)) firstGood.set(id, o.at);
+  }
   const early = [...joinAt].filter(([, t]) => t - runStart <= 7 * DAY);
   res.scorecard = {
     worthwhile: jm.experience.worthwhileRate, optIn: null, completion: jm.meetings.showRate,
