@@ -399,7 +399,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (privateHome !== undefined) d.privateHome = privateHome;
 
   const turnaroundText = t.replace(/\b(?:not|never|no)\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible)(?:\s+or\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible))*\b/gi, " ");
-  if (/\b(?:today|tonight|same[- ]day)\b/i.test(turnaroundText)) d.turnaround = "same_day";
+  if (/\b(?:today|tonight|same[- ]day)\b/i.test(turnaroundText.replace(/\bsame[- ]day\s+(?:\w+\s+){0,2}experience\b|\bexperience\s+with\s+same[- ]day\s+\w+\b|\bworked\s+same[- ]day\s+(?:events?|gigs?|jobs?|shifts?)\s+before\b|\b(?:deposit|invoice|balance|payment)\s+due\s+(?:today|tonight)\b/gi, " "))) d.turnaround = "same_day";
   else if (gigDueWithinTwoDays(turnaroundText)) d.turnaround = "48h";
   else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(turnaroundText)) d.turnaround = "this_week";
   else if (/\bflexible\b/i.test(turnaroundText)) d.turnaround = "flexible";
@@ -423,7 +423,7 @@ function gigDueWithinTwoDays(text: string): boolean {
   for (const hit of text.matchAll(/\b(?:tomorrow|next[- ]day|next (?:2|two) days|(?:within|in) (?:(?:2|two) days|24\s*(?:h|hrs?|hours?))|(?:(?:within|in) )?48\s*(?:h|hrs?|hours?))\b/gi)) {
     const before = text.slice(0, hit.index).replace(/\s+\$[\d,.]+(?:\/(?:hr|hour|day))?\s*$/i, "");
     const after = text.slice(hit.index + hit[0].length);
-    if (/\b(?:not|never|no|pay(?:s|ment)?|paid|payout)(?:\s+(?:due|needed|required|is|will be|you))?\s*$/i.test(before)) continue;
+    if (/\b(?:not|never|no|pay(?:s|ment|\s?day|check|roll)?|paid|payout|deposit|invoice|balance)(?:\s+(?:due|needed|required|is|will be|you))?\s*$/i.test(before)) continue;
     if (/^\s+(?:pay(?:ment)?|payout|deposit|ago|weekly|(?:a|per|each) week)\b/i.test(after)) continue;
     return true;
   }
