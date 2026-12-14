@@ -556,8 +556,8 @@ export class MemoryPeopleStore implements PeopleStore {
   async putShareGrant(g: ShareGrant) { this.grants.set(`${g.personId}:${g.fromApp}:${g.toApp}`, { ...g }); }
   async shareGrants(personId: string) { return [...this.grants.values()].filter(g => g.personId === personId).map(g => ({ ...g })); }
 
-  async block(from: string, to: string, originApp: AppId, at: number) { this.blocks.set(`${from}:${to}`, { from, to, originApp, at }); }
-  async isBlocked(a: string, b: string) { return this.blocks.has(`${a}:${b}`) || this.blocks.has(`${b}:${a}`); }
+  async block(from: string, to: string, originApp: AppId, at: number) { this.blocks.set(JSON.stringify([from, to]), { from, to, originApp, at }); }
+  async isBlocked(a: string, b: string) { return this.blocks.has(JSON.stringify([a, b])) || this.blocks.has(JSON.stringify([b, a])); }
 
   readonly bans: Ban[] = [];
   private readonly banProjectionAt = new Map<string, number>();
