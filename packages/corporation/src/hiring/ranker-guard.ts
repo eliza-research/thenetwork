@@ -188,11 +188,12 @@ export function scoreCandidateForRole(
 ): CandidateRoleScore {
   assertPaymentBlindDto(roleDto);
 
-  const candSkills = new Set(candidate.skills.map((s) => s.trim().toLowerCase()));
+  const canon = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, "_");
+  const candSkills = new Set(candidate.skills.map(canon));
   // Each distinct skill counts once: repeating a skill (in any case or padding) in the
   // intake lists must not inflate the hit ratio and buy a higher rank.
   const distinctSkills = (skills: readonly string[]) =>
-    [...new Set(skills.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+    [...new Set(skills.map(canon).filter(Boolean))];
   const req = distinctSkills(roleDto.requiredSkills);
   const nice = distinctSkills(roleDto.niceSkills);
 
@@ -206,7 +207,7 @@ export function scoreCandidateForRole(
 
   const locationMatch =
     roleDto.workMode === "remote" ||
-    candidate.city.trim().toLowerCase() === roleDto.city.trim().toLowerCase() ||
+    canon(candidate.city) === canon(roleDto.city) ||
     (candidate.acceptsRemote && roleDto.workMode === "hybrid");
   const locationScore = locationMatch ? 500 : 0;
 
