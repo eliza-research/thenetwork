@@ -78,8 +78,8 @@ async function devPgUpUncached(): Promise<string> {
   if (ready !== 0) {
     if (!existsSync(join(DEV_PG_DIR, "PG_VERSION"))) {
       mkdirSync(DEV_PG_DIR, { recursive: true });
-      const code = await sh([pgBin("initdb"), "-D", DEV_PG_DIR, "-U", DEV_PG_USER, "-A", "trust", "-E", "UTF8", "--no-locale"], true);
-      if (code !== 0) throw new Error("initdb failed");
+      const code = await sh([pgBin("initdb"), "-D", DEV_PG_DIR, "-U", DEV_PG_USER, "-A", "trust", "-E", "UTF8", "--no-locale"]);
+      if (code !== 0) throw new Error(`initdb failed for ${DEV_PG_DIR} (see the initdb output above)`);
     }
     const socketOption = process.platform === "win32" ? "" : " -k /tmp";
     const code = await sh([pgBin("pg_ctl"), "-D", DEV_PG_DIR, "-o", `-p ${DEV_PG_PORT}${socketOption}`, "-l", join(DEV_PG_DIR, "server.log"), "-w", "start"], true);
