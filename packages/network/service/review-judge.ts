@@ -6,7 +6,7 @@ import {
   cityDailyRequestCeiling, defaultShardsPerCity, holdCategoryForCall, holdCategoryForVerdict, judgeCallDeadlineMs,
   judgeCallDecision, judgeCallsPerRun, judgeClaimDecision, judgeLeaseMs, judgeMinLeadMs, judgmentRetained,
   maxCityRequestCeiling, minorRubricRequiresFrontierModel, reviewJudgmentRetentionMs, safetyHoldKillTripped,
-  shardBudgetMicros, shardRequestQuota, type HoldCategory, type JudgeCall, type JudgeVerdict,
+  shardBudgetMicros, shardCanReserve, shardRequestQuota, type HoldCategory, type JudgeCall, type JudgeVerdict,
 } from "../../core/src/generated/automatedReview.ts";
 import { sha256, stableStringify } from "../../engine/src/hash.ts";
 import {
@@ -125,17 +125,18 @@ export async function reserveReviewJudgeShard(
   tx: SQL,
   input: ShardReservationInput,
 ): Promise<ShardReservationResult> {
-  const safeReserve = Math.max(1, Math.trunc(input.reserveMicros));
+  const safeReserve = Math.trunc(input.reserveMicros);
   const shardCount = effectiveReviewShardCount(
     input.cityRequestLimit,
     input.cityBudgetMicros,
     safeReserve,
     input.shardCount ?? defaultShardsPerCity,
   );
-  const perShardReqCap = Math.max(1, shardRequestQuota(input.cityRequestLimit, shardCount));
-  const perShardBudgetCap = Math.max(safeReserve, shardBudgetMicros(input.cityBudgetMicros, shardCount));
+  const perShardReqCap = shardRequestQuota(input.cityRequestLimit, shardCount);
+  const perShardBudgetCap = shardBudgetMicros(input.cityBudgetMicros, shardCount);
   const primaryShard = pickReviewJudgeShard(input.oppId, input.revision, shardCount);
-  const probeCount = Math.min(shardCount, 4);
+  const canOpenShard = shardCanReserve(0, perShardReqCap, 0, safeReserve, perShardBudgetCap);
+  const probeCount = canOpenShard ? Math.min(shardCount, 4) : 0;
   const nowDate = new Date(input.nowMs);
 
   let lastShardId = primaryShard;
@@ -174,7 +175,7 @@ export async function reserveReviewJudgeShard(
     lastMicros = Number(cur?.spent_micros ?? perShardBudgetCap);
   }
 
-  const budgetFull = lastMicros + safeReserve > perShardBudgetCap;
+  const budgetFull = safeReserve <= 0 || lastMicros + safeReserve > perShardBudgetCap;
   return {
     reserved: false,
     shardId: lastShardId,

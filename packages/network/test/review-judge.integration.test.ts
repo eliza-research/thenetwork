@@ -250,6 +250,26 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     });
   }, T);
 
+  test.each([
+    { cityBudget: "0.009999", callsExpected: 0 },
+    { cityBudget: "0.010000", callsExpected: 1 },
+  ])("the first review reservation respects a city budget of $cityBudget USD", async ({ cityBudget, callsExpected }) => {
+    const { calls, judge } = countingJudge(async () => reply("approve", "none"));
+    await withItem(judge, async fx => {
+      await settle(fx);
+      expect(calls).toHaveLength(callsExpected);
+      expect(await requestsToday(fx)).toBe(callsExpected);
+      if (!callsExpected) {
+        expect(await rowsOf(fx)).toEqual([]);
+        expect(await outbound(fx)).toBe(0);
+      }
+    }, {
+      NETWORK_REVIEW_JUDGE_BUDGET_USD: "4",
+      NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "400",
+      NETWORK_REVIEW_JUDGE_CITY_BUDGET_USD: cityBudget,
+    });
+  }, T);
+
   test("a request counter at NETWORK_REVIEW_JUDGE_MAX_REQUESTS makes no call and holds the item as request limit reached", async () => {
     const { calls, judge } = countingJudge(async () => reply("approve", "none"));
     await withItem(judge, async fx => {
