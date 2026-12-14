@@ -69,3 +69,4 @@ export const networkPack: AppPack = {
   },
   plans: { lane: "social", activities: ACTIVITIES },
 };
+Object.freeze(networkPack);
