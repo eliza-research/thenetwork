@@ -1834,6 +1834,8 @@ export const QA_RUNNERS: readonly QaRunner[] = [
   gradleRunner,
   vitestRunner,
 ];
+for (const entry of QA_RUNNERS) Object.freeze(entry);
+Object.freeze(QA_RUNNERS);
 
 export function selectQaRunner(relFile: string, ownerLang?: TargetLang): QaRunner {
   const normalized = relFile.replaceAll("\\", "/");
