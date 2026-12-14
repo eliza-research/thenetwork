@@ -59,7 +59,7 @@ function normalizeProviderCode(code: ExternalOpenResult | undefined): ProviderCl
 function cloneVenue(v: VenueRecord): VenueRecord {
   const personaPriors: VenueRecord["personaPriors"] = {};
   for (const [k, p] of Object.entries(v.personaPriors)) {
-    personaPriors[k] = { alpha: p.alpha, beta: p.beta };
+    Object.defineProperty(personaPriors, k, { value: { alpha: p.alpha, beta: p.beta }, enumerable: true, writable: true, configurable: true });
   }
   return {
     ...v,
