@@ -22,7 +22,7 @@ const OTHER_POSSESSIVE_RE = new RegExp(
   "u",
 );
 const WHOLE_READ_RE = new RegExp(
-  `^(?:my|the|his|her|their|your|ur|(?:[\\p{L}][\\p{L}'-]*\\s+)?[\\p{L}][\\p{L}'-]*(?:'s|s'))\\s+${SAVED_MODS_PATTERN}${APP_SLOT_PATTERN}${SAVED_MODS_PATTERN}profiles?${SAVED_TAIL_PATTERN}$`,
+  `^(?:my|the|his|her|their|your|ur|(?:[\\p{L}][\\p{L}'-]*\\s+)*[\\p{L}][\\p{L}'-]*(?:'s|s'))\\s+${SAVED_MODS_PATTERN}${APP_SLOT_PATTERN}${SAVED_MODS_PATTERN}profiles?${SAVED_TAIL_PATTERN}$`,
   "u",
 );
 
