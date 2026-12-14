@@ -28,9 +28,9 @@ import { pairKey, type World } from "./world.ts";
 // The Network's pass-3 prompt moved verbatim to packs/network/prompts.ts (networkPack.judge.deep).
 export { DEEP_PROMPT_VERSION, DEEP_SYSTEM } from "./packs/network/prompts.ts";
 
-export const RUBRIC_KEYS = [
+export const RUBRIC_KEYS = Object.freeze([
   "mutual_benefit", "reciprocity", "intent_timing", "logistics", "stage_fit", "values_energy", "novelty", "evidence_quality", "risk_safety",
-] as const;
+] as const);
 export type RubricKey = typeof RUBRIC_KEYS[number];
 
 /** Pass-3 messages on the "private" context (pass3-deep-v2). */
