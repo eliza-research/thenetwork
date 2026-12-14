@@ -40,7 +40,8 @@ function pgBin(name: string): string {
   const dirs = [
     process.env.PG_BIN_DIR?.trim(),
     ...["16", "17", "18"].map(v => `/opt/homebrew/opt/postgresql@${v}/bin`),
-  ].filter(Boolean);
+  ].filter(Boolean).map(dir => dir === "~" ? process.env.HOME ?? dir
+    : dir!.startsWith("~/") && process.env.HOME ? `${process.env.HOME}/${dir!.slice(2)}` : dir);
   for (const dir of dirs) {
     const p = `${dir}/${name}`;
     if (existsSync(p)) return p;
