@@ -97,6 +97,7 @@ export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: Re
 }
 
 export function recordReliabilityChange(before: ReliabilityEvidence, kind: ReliabilityChangeKind): ReliabilityEvidence {
+  before = { ...before, noShows: roundedCount(before.noShows), lateCancels4h: roundedCount(before.lateCancels4h), lateCancels24h: roundedCount(before.lateCancels24h), lateArrivals: roundedCount(before.lateArrivals), ghostAfterYes: roundedCount(before.ghostAfterYes), completedSinceLastNoShow: roundedCount(before.completedSinceLastNoShow) };
   const strikes = rawStrikes(before);
   switch (kind) {
     case "provisional_no_show":
