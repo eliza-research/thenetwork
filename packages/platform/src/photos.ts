@@ -55,6 +55,8 @@ export async function photoRaterFromEnv(
 export type PhotoType = "image/jpeg" | "image/png" | "image/webp";
 export const PHOTO_TYPES: readonly PhotoType[] = ["image/jpeg", "image/png", "image/webp"];
 export const PHOTO_APPS: readonly AppId[] = ["slop"];
+Object.freeze(PHOTO_TYPES);
+Object.freeze(PHOTO_APPS);
 export const PHOTO_MAX_BYTES = uploadMaxBytes;
 export const PHOTO_MAX_PER_PERSON = uploadMaxPerPerson;
 export const PHOTO_VIEW_TTL_MS = 5 * 60_000;
