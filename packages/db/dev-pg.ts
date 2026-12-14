@@ -25,15 +25,12 @@ const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:$
 export const DEV_PG_URL = `${DEV_PG_SERVER}/network`;
 const TEST_TEMPLATE_DB = "thenetwork_test_template";
 
-let cachedMigrationFingerprint: string | undefined;
-function migrationFingerprint(): string {
-  if (cachedMigrationFingerprint) return cachedMigrationFingerprint;
+export function migrationFingerprint(): string {
   const h = createHash("sha256");
   for (const m of migrations()) {
     h.update(m.id).update("\0").update(readFileSync(m.file, "utf8")).update("\0");
   }
-  cachedMigrationFingerprint = h.digest("hex");
-  return cachedMigrationFingerprint;
+  return h.digest("hex");
 }
 
 function pgBin(name: string): string {
