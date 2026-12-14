@@ -1,8 +1,7 @@
-import { parseSlopCashHookRequest } from "../../apps/marketing/src/validation.ts";
 import { caseTests, evaluateCase } from "./case-evidence.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { json as readJson, text as readText } from "node:stream/consumers";
+import { text as readText } from "node:stream/consumers";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -39,12 +38,7 @@ import {
   CORE_SHARED_LINE_TEST_TITLES,
   TEEN_POLICY_TEST_TITLES,
   FRIENDS_SIGNED_PLAN_TITLES,
-  MARKETING_LOCKDOWN_CASE_ID,
-  MARKETING_LOCKDOWN_TESTS,
-  MARKETING_PLAYBOOK_INTAKE_TESTS,
   LIVE_TEST_MANIFEST,
-  MARKETING_DISCOVERY_TESTS,
-  MARKETING_QUEUE_PRESSURE_TEST_NAME,
   MATCHMAKER_ROUTING_CASE_ID,
   MATCHMAKER_ROUTING_TEST,
   OBSERVATORY_READ_LOGIN_CASE_ID,
@@ -55,8 +49,6 @@ import {
   getCaseById,
   manifestSummary,
 } from "./manifest.ts";
-import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
-import { MARKETING_OBJECTION_CASE_ID, MARKETING_OBJECTION_LIVE_EVIDENCE, MARKETING_OBJECTION_TEST_NAME } from "./marketing-objection-receipt.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import { SIGNED_VENUE_LIMIT_TEST } from "./signed-venue-receipt.ts";
 import { PROXY_ROTATION_CASE_ID, PROXY_ROTATION_TEST } from "./proxy-rotation-receipt.ts";
@@ -67,7 +59,6 @@ import {
   extractJsonObject,
   isMemoizableProbeKey,
   parseReviewEvalTelemetry,
-  refusesUnderageDatingEvent,
   summarizeLlmResponses,
   withWorkersAiEnv,
 } from "./probes.ts";
@@ -406,177 +397,6 @@ describe("LT-CORE-14 dedicated acceptance", () => {
   });
 });
 
-describe("LT-MKT-21 bandit and lockdown qualification", () => {
-  it("reopens health-only passes and requires every named local result and staged notes", () => {
-    const dir = makeTempDir();
-    const state = createEmptyState();
-    const def = getCaseById(MARKETING_LOCKDOWN_CASE_ID);
-    if (!def) throw new Error("Missing Marketing lockdown case");
-    expect(def).toMatchObject({
-      phase: 3, probeKey: "marketing_lockdown_acceptance", requiresEnv: [], requiresPostgres: true, estimatedMaxUsd: 0,
-    });
-    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
-
-    const notes = "Synthetic test of staged evidence and maintainer acceptance.";
-    const signOff = () => markManualCase(state, def, "pass", notes);
-    const summary = () => buildReportSummary([def], state, "state.json").totals;
-    for (const status of ["passed", "manual_passed"] as const) {
-      recordCaseResult(state, { ...def, phase: 2, probeKey: "marketing_live_probe" }, { status });
-      expect(selectRunnableCases([def], state).run).toEqual([def]);
-      expect(summary()).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
-      expect(signOff).toThrow("requires all named local lockdown checks");
-    }
-
-    const writeReceipt = (verifiedTests: readonly string[], exitCode = 0) => writeCaseLog(dir, {
-      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
-      startedAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:00:01Z", durationMs: 1_000,
-      status: "manual_pending", summary: "Synthetic lockdown receipt", exitCode,
-      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
-      details: { verifiedTests },
-    });
-    const logFile = writeReceipt(MARKETING_LOCKDOWN_TESTS.slice(1));
-    recordCaseResult(state, def, { status: "manual_pending", logFile });
-    expect(signOff).toThrow("requires all named local lockdown checks");
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-    writeReceipt(MARKETING_LOCKDOWN_TESTS, 1);
-    expect(signOff).toThrow("requires all named local lockdown checks");
-    writeReceipt(MARKETING_LOCKDOWN_TESTS);
-    expect(summary()).toMatchObject({ manual_pending: 1, manual_passed: 0 });
-    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
-    expect(() => markManualCase(state, def, "pass", " ")).toThrow("staged and maintainer acceptance");
-    expect(signOff()).toMatchObject({ status: "manual_passed", manualNotes: notes });
-    expect(summary()).toMatchObject({ manual_passed: 1 });
-    rmSync(logFile);
-    expect(summary()).toMatchObject({ pending: 1, manual_passed: 0 });
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-  });
-
-  it("requires loopback PostgreSQL independently of a staged database or Marketing URL", async () => {
-    const def = getCaseById(MARKETING_LOCKDOWN_CASE_ID);
-    if (!def) throw new Error("Missing Marketing lockdown case");
-    const env = {
-      NETWORK_DATABASE_URL: "postgres://db.example.invalid/example", LIVE_TEST_MARKETING_URL: "https://marketing.example.invalid",
-    };
-    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
-    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("other than 54329")] });
-    const absent = await runPreflight([def], { env, postgresReachableOverride: false });
-    expect(absent.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("loopback PostgreSQL")] });
-    const available = await runPreflight([def], { env: {}, postgresReachableOverride: true });
-    expect(available.cases[0]).toMatchObject({ classification: "ready", missingEnv: [], estimatedMaxUsd: 0 });
-  });
-});
-
-describe("LT-MKT-03 Marketing objection qualification", () => {
-  it("reopens generic passes and requires a current named receipt paired with reviewed live evidence", () => {
-    const caseDef = getCaseById(MARKETING_OBJECTION_CASE_ID)!;
-    const dir = makeTempDir();
-    const state = createEmptyState();
-    const recordedAt = new Date("2026-12-03T00:00:00Z");
-    const id = caseDef.id;
-    const notes = MARKETING_OBJECTION_LIVE_EVIDENCE;
-    const digest = "1f96d077f0a8f42a4303af0a43d3d3e2cdff22100510dc2ddb8df338c615687a";
-    expect(caseDef.phase).toBe(3);
-    recordCaseResult(state, { ...caseDef, phase: 1, probeKey: "marketing_live_probe" }, {
-      status: "passed", memoizedFromCaseId: "LT-MKT-02",
-    }, recordedAt);
-    expect(effectiveCheckpointStatus(state.cases[id])).toBe("pending");
-    expect(() => markManualCase(state, caseDef, "pass", notes)).toThrow("matching reviewed live evidence");
-
-    const saveReceipt = (fixtureWireSha256: string) => {
-      const log: CaseLog = {
-        id, suite: caseDef.suite, mode: caseDef.mode, phase: caseDef.phase, probeKey: caseDef.probeKey,
-        status: "manual_pending", startedAt: recordedAt.toISOString(), finishedAt: recordedAt.toISOString(), durationMs: 0,
-        summary: "Local fixture passed", exitCode: 0, details: { verifiedTest: MARKETING_OBJECTION_TEST_NAME, fixtureWireSha256 },
-        safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
-      };
-      const logFile = writeCaseLog(dir, log, caseLogRunId(id, state.runId));
-      recordCaseResult(state, caseDef, { status: "manual_pending", logFile }, recordedAt);
-      return logFile;
-    };
-    saveReceipt("0".repeat(64));
-    expect(() => markManualCase(state, caseDef, "pass", notes)).toThrow("matching reviewed live evidence");
-    const logFile = saveReceipt(digest);
-    expect(effectiveCheckpointStatus(state.cases[id])).toBe("manual_pending");
-    expect(() => markManualCase(state, caseDef, "pass", "Model passed locally")).toThrow("matching reviewed live evidence");
-    expect(markManualCase(state, caseDef, "pass", notes).status).toBe("manual_passed");
-    expect(effectiveCheckpointStatus(state.cases[id])).toBe("manual_passed");
-
-    const otherRun = writeCaseLog(dir, readCaseLog(logFile)!, "another-run");
-    writeFileSync(logFile, "{");
-    expect(effectiveCheckpointStatus(state.cases[id])).toBe("pending");
-    expect(effectiveCheckpointStatus({ ...state.cases[id]!, status: "manual_pending" })).toBe("pending");
-    resetStateCases(state, id, dir);
-    expect(existsSync(logFile)).toBe(false);
-    expect(existsSync(otherRun)).toBe(true);
-  });
-
-  it("requires reachable loopback PostgreSQL in preflight", async () => {
-    const def = getCaseById(MARKETING_OBJECTION_CASE_ID)!;
-    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example" };
-    const blocked = await runPreflight([def], { env, postgresReachableOverride: false });
-    expect(blocked.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("127.0.0.1")] });
-    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
-    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("54329")] });
-  });
-});
-
-describe("LT-MKT-06 Marketing budget qualification", () => {
-  it("requires each named authenticated check to pass", () => {
-    const results = MARKETING_BUDGET_CHECKS.map(title => ({ title, status: "passed" }));
-    const report = (assertionResults: typeof results, success = true) =>
-      JSON.stringify({ success, testResults: [{ assertionResults }] });
-    expect(verifiedMarketingBudgetChecks(report(results))).toEqual(MARKETING_BUDGET_CHECKS);
-    expect(() => verifiedMarketingBudgetChecks(report(results.slice(1)))).toThrow(/three named/);
-    expect(() => verifiedMarketingBudgetChecks(report(results, false))).toThrow(/three named/);
-    expect(() => verifiedMarketingBudgetChecks(report([
-      { ...results[0]!, status: "pending" }, ...results.slice(1),
-    ]))).toThrow(/three named/);
-  });
-
-  it("replaces a generic pass with a local receipt and requires staged notes to complete", async () => {
-    const dir = makeTempDir();
-    const statePath = join(dir, "state.json");
-    const def = getCaseById("LT-MKT-06")!;
-    const previous = createEmptyState();
-    recordCaseResult(previous, { ...def, probeKey: "marketing_live_probe" }, { status: "passed" });
-    saveState(statePath, previous);
-    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
-    expect(selectRunnableCases([def], previous).run).toEqual([def]);
-    expect(() => markManualCase(previous, def, "pass", "Staged evidence")).toThrow(/local receipt/);
-
-    const preflight = await runPreflight([def], {
-      env: { NETWORK_DATABASE_URL: "postgres://unused@database.example/staging" },
-      postgresReachableOverride: false,
-    });
-    expect(preflight.cases[0]).toMatchObject({
-      classification: "blocked",
-      missingEnv: [],
-      reasons: [expect.stringContaining("loopback PostgreSQL")],
-    });
-
-    const probe = vi.fn(async () => ({
-      status: "manual_pending" as const,
-      summary: "Synthetic fixture receipt",
-      exitCode: 0,
-      details: { authenticatedChecks: MARKETING_BUDGET_CHECKS, loopbackProvidersOnly: true },
-    }));
-    const run = () => runCli({
-      argv: ["run", "--only", def.id, "--state", statePath, "--log-dir", join(dir, "logs"), "--skip-network"],
-      cwd: dir, env: {}, probeRegistry: { marketing_budget_acceptance: probe }, stdout: () => {},
-    });
-    expect(await run()).toBe(0);
-    expect(await run()).toBe(0);
-    expect(probe).toHaveBeenCalledTimes(1);
-    const state = loadState(statePath);
-    const checkpoint = state.cases[def.id]!;
-    expect(checkpoint).toMatchObject({ status: "manual_pending", costUsd: 0, requests: 0 });
-    expect(() => markManualCase(state, def, "pass", "")).toThrow(/staged cap/);
-    expect(markManualCase(state, def, "pass", "Staged cap and fallback evidence").status).toBe("manual_passed");
-    rmSync(checkpoint.logFile!);
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-  });
-});
-
 it("requires a complete redacted staged shutdown receipt for LT-DEPLOY-04", () => {
   const def = getCaseById("LT-DEPLOY-04")!;
   const state = createEmptyState();
@@ -602,69 +422,6 @@ it("requires a complete redacted staged shutdown receipt for LT-DEPLOY-04", () =
     status: "manual_passed", manualNotes: JSON.stringify(receipt),
   });
   expect(selectRunnableCases([def], state).run).toEqual([]);
-});
-
-describe("LT-MKT-15 discovery qualification", () => {
-  it("reopens a generic pass and retains only the named local Phase 3 receipt", async () => {
-    const dir = makeTempDir();
-    const statePath = join(dir, "state.json");
-    const def = getCaseById("LT-MKT-15")!;
-    expect(def).toMatchObject({ phase: 3, requiresPostgres: true, requiresEnv: [] });
-    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
-    const previous = createEmptyState();
-    const generic = recordCaseResult(previous, { ...def, phase: 2, probeKey: "marketing_live_probe" }, {
-      status: "passed", incrementAttempt: true,
-    });
-    expect(effectiveCheckpointStatus(generic)).toBe("pending");
-    expect(effectiveCheckpointStatus({ ...generic, status: "manual_passed" })).toBe("pending");
-    saveState(statePath, previous);
-    expect(selectRunnableCases([def], previous, { phase: 3 }).run).toEqual([def]);
-    const preflight = await runPreflight([def], {
-      env: { NETWORK_DATABASE_URL: "postgres://unused@database.example/staging" },
-      postgresReachableOverride: false,
-    });
-    expect(preflight.cases[0]).toMatchObject({ classification: "blocked", missingEnv: [] });
-
-    const probe = vi.fn(async () => ({
-      status: "manual_pending" as const,
-      summary: "Synthetic fixture receipt",
-      exitCode: 0,
-      details: { verifiedTests: MARKETING_DISCOVERY_TESTS },
-    }));
-    const logDir = join(dir, "logs");
-    const run = (path = statePath) => runCli({
-      argv: ["run", "--phase", "3", "--only", def.id, "--state", path,
-        "--log-dir", logDir, "--skip-network"],
-      cwd: dir, env: {}, probeRegistry: { marketing_discovery_acceptance: probe }, stdout: () => {},
-    });
-    expect(await run()).toBe(0);
-    expect(await run()).toBe(0);
-    expect(probe).toHaveBeenCalledTimes(1);
-    const state = loadState(statePath);
-    const checkpoint = state.cases[def.id]!;
-    expect(checkpoint).toMatchObject({ status: "manual_pending", phase: 3, costUsd: 0, requests: 0 });
-    expect(effectiveCheckpointStatus({ ...checkpoint, status: "manual_passed" })).toBe("manual_pending");
-    expect(() => markManualCase(state, def, "pass", "Generic sign-off")).toThrow(/Reddit requires approved OAuth/);
-    const receiptPath = checkpoint.logFile!;
-    const log = readCaseLog(receiptPath)!;
-    writeFileSync(receiptPath, JSON.stringify({ ...log, details: { verifiedTests: [MARKETING_DISCOVERY_TESTS[0]] } }));
-    expect(effectiveCheckpointStatus(checkpoint)).toBe("pending");
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-
-    const otherPath = join(dir, "other-state.json");
-    expect(await run(otherPath)).toBe(0);
-    const other = loadState(otherPath);
-    const otherReceipt = other.cases[def.id]!.logFile!;
-    expect(otherReceipt).not.toBe(receiptPath);
-    expect(effectiveCheckpointStatus(other.cases[def.id])).toBe("manual_pending");
-    expect(resetStateCases(state, def.id, logDir)).toEqual([def.id]);
-    expect(existsSync(receiptPath)).toBe(false);
-    expect(effectiveCheckpointStatus(other.cases[def.id])).toBe("manual_pending");
-    expect(await run()).toBe(0);
-    expect(resetStateCases(other, "all", logDir)).toEqual([def.id]);
-    expect(existsSync(otherReceipt)).toBe(false);
-    expect(effectiveCheckpointStatus(loadState(statePath).cases[def.id])).toBe("manual_pending");
-  });
 });
 
 it.skipIf(!pgAvailable)("LT-DEPLOY-05 verifies refused and authorized metrics on the same staging build", async () => {
@@ -1311,75 +1068,6 @@ describe("LT-EXT-07 public Parks acceptance", () => {
   });
 });
 
-describe("LT-MKT-13 and LT-MKT-14 Marketing acceptance", () => {
-  it.each([...MARKETING_PLAYBOOK_INTAKE_TESTS])("reopens generic %s passes and requires that case's local receipt", (id, title) => {
-    const dir = makeTempDir();
-    const def = getCaseById(id);
-    if (!def) throw new Error(`Missing ${id}`);
-    expect(def).toMatchObject({ phase: 3, probeKey: "marketing_playbook_intake_acceptance", requiresPostgres: true });
-    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
-    const state = createEmptyState();
-    const stageFields = { environment: "staging", marketingRevision: "a".repeat(40), privateReceiptSha256: "b".repeat(64) };
-    const playbook = {
-      ...stageFields, caseId: "LT-MKT-13", draftLintPlatformCount: 10,
-      firstTouchUrlRefused: true, bffRomanceRefused: true, partifulRestrictedContentRefused: true,
-      reportsRecorded: 2, status: "suspended", reason: "user_reports_circuit_breaker", effectiveDailyCap: 0,
-    };
-    const intake = {
-      ...stageFields, caseId: "LT-MKT-14", qualityControlsRefused: true, adultQualityScore: 70,
-      missingValueRefused: true, missingPositiveSignalRefused: true, crossBrandRefused: true,
-      canonicalLinks: true, inviteCount: 1, replayRefused: true,
-    };
-    const notes = JSON.stringify(id === playbook.caseId ? playbook : intake);
-    const otherNotes = JSON.stringify(id === playbook.caseId ? intake : playbook);
-    for (const status of ["passed", "manual_passed"] as const) {
-      recordCaseResult(state, { ...def, phase: 2, probeKey: "marketing_live_probe" }, { status, manualNotes: "Earlier generic health check" });
-      expect(selectRunnableCases([def], state).run).toEqual([def]);
-      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ passed: 0, manual_passed: 0 });
-      expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires its named local Marketing result");
-    }
-    const receipt = (test: string, runId: string) => writeCaseLog(dir, {
-      id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
-      startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:00:01Z", durationMs: 1000,
-      status: "manual_pending", summary: "Synthetic Marketing receipt", exitCode: 0,
-      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
-      details: { verifiedTests: [test] },
-    }, runId);
-    const wrongTitle = [...MARKETING_PLAYBOOK_INTAKE_TESTS.values()].find(value => value !== title);
-    if (!wrongTitle) throw new Error("Missing different Marketing test");
-    recordCaseResult(state, def, { status: "manual_pending", logFile: receipt(wrongTitle, state.runId) });
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-    expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires its named local Marketing result");
-
-    const logFile = receipt(title, state.runId);
-    const unrelatedFile = receipt(title, "other-run");
-    recordCaseResult(state, def, { status: "manual_pending", logFile });
-    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
-    const incorrectOutcome = id === playbook.caseId ? { ...playbook, reason: "unrelated_suspension" } : { ...intake, inviteCount: 2 };
-    for (const invalid of [" ", "Staging passed", otherNotes, JSON.stringify({ ...stageFields, caseId: id }), JSON.stringify(incorrectOutcome)]) {
-      expect(() => markManualCase(state, def, "pass", invalid)).toThrow("staged acceptance receipt");
-    }
-    expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed" });
-    const manual = state.cases[id];
-    if (!manual) throw new Error(`Missing checkpoint ${id}`);
-    manual.manualNotes = otherNotes;
-    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
-    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 1, manual_passed: 0 });
-
-    resetStateCases(state, id, dir);
-    expect(existsSync(logFile)).toBe(false);
-    expect(existsSync(unrelatedFile)).toBe(true);
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-  });
-
-  it("requires a dedicated local PostgreSQL port even when another database URL is configured", async () => {
-    const cases = LIVE_TEST_MANIFEST.filter(def => MARKETING_PLAYBOOK_INTAKE_TESTS.has(def.id));
-    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example", OBSERVATORY_PG_PORT: "54329" };
-    const preflight = await runPreflight(cases, { env, skipNetworkChecks: true });
-    expect(preflight.cases.map(result => result.classification)).toEqual(["blocked", "blocked"]);
-  });
-});
-
 describe("LT-OBS-06 Cost panel acceptance", () => {
   it("reopens generic receipts and requires all local results before staged sign-off", () => {
     const dir = makeTempDir();
@@ -1547,14 +1235,17 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     expect(preflight.cases[0]?.classification).toBe("blocked");
   });
 
-  it("checks local Friends Postgres independently of a database URL", async () => {
+  it("checks local Friends and named fixtures independently of a database URL", async () => {
     const friends = getCaseById("LT-CORE-17")!;
-    const generic = getCaseById("LT-CORE-23")!;
+    const generic = getCaseById("LT-CORE-07")!;
     const listener = createServer();
     await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
     const address = listener.address();
     if (!address || typeof address === "string") throw new Error("Expected a loopback port");
-    const env = { NETWORK_DATABASE_URL: "postgres://fixture.invalid/synthetic", OBSERVATORY_PG_PORT: String(address.port) };
+    const env = {
+      NETWORK_DATABASE_URL: "postgres://fixture.invalid/synthetic", OBSERVATORY_PG_PORT: String(address.port),
+      YELP_API_KEY: "fixture", GOOGLE_PLACES_API_KEY: "fixture", SURPLUS_API_KEY: "fixture",
+    };
     try {
       const open = await runPreflight([friends, generic], { env });
       expect(open.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
@@ -1563,6 +1254,11 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     }
     const closed = await runPreflight([friends, generic], { env });
     expect(closed.cases.map(c => c.classification)).toEqual(["blocked", "ready"]);
+    for (const id of ["LT-CORE-11", "LT-CORE-14", "LT-CORE-23", "LT-MCP-02", "LT-MCP-10", "LT-OBS-10"]) {
+      const isolated = await runPreflight([getCaseById(id)!], { env });
+      expect(isolated.cases[0]).toMatchObject({ id, classification: "blocked", reasons: [expect.stringContaining("127.0.0.1")] });
+      expect(isolated.infrastructure.postgresReachable).toBe(false);
+    }
     const override = await runPreflight([friends, generic], { env, postgresReachableOverride: true });
     expect(override.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
     const skipped = await runPreflight([friends, generic], { env, skipNetworkChecks: true });
@@ -1941,7 +1637,7 @@ describe("LT-CORE-18 day-of coordination qualification", () => {
 });
 
 describe("live-test manifest integrity", () => {
-  it("has unique IDs, valid suites/phases/modes, and registered probes across all 7 suites", () => {
+  it("has unique IDs, valid suites/phases/modes, and registered probes across all 6 suites", () => {
     const ids = new Set<string>();
     const validSuites = new Set<string>(SUITE_NAMES);
     const validPhases = new Set<number>(PHASE_NUMBERS);
@@ -1961,197 +1657,16 @@ describe("live-test manifest integrity", () => {
     }
 
     const summary = manifestSummary();
-    expect(summary.total).toBe(133);
+    expect(summary.total).toBe(107);
     expect(summary.bySuite.core).toBe(34);
     expect(summary.bySuite.mcp).toBe(16);
     expect(summary.bySuite.site).toBe(14);
     expect(summary.bySuite.obs).toBe(10);
     expect(summary.bySuite.deploy).toBe(9);
     expect(summary.bySuite.ext).toBe(24);
-    expect(summary.bySuite.mkt).toBe(26);
     expect(USER_CREDENTIAL_MANIFEST.length).toBeGreaterThanOrEqual(30);
     for (const id of ["LT-CORE-21", "LT-SITE-11"]) {
       expect(getCaseById(id)).toMatchObject({ phase: 1, probeKey: "manual_checklist_probe", mutating: true });
-    }
-  });
-});
-
-describe("LT-MKT-05 dedicated cache isolation", () => {
-  it("reopens generic and fixture-only results and preserves a live receipt until staging sign-off", () => {
-    const def = getCaseById("LT-MKT-05")!;
-    const state = createEmptyState();
-    recordCaseResult(state, { ...def, phase: 1, probeKey: "marketing_live_probe" }, {
-      status: "passed",
-      memoizedFromCaseId: "LT-MKT-01",
-    });
-    expect(selectRunnableCases([def], state, { phase: 3 }).run).toEqual([def]);
-    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
-    expect(() => markManualCase(state, def, "pass", "Legacy health response")).toThrow("local cache test");
-
-    const dir = makeTempDir();
-    const log = {
-      id: def.id,
-      suite: def.suite,
-      phase: def.phase,
-      mode: def.mode,
-      probeKey: def.probeKey,
-      startedAt: "2026-12-01T00:00:00.000Z",
-      finishedAt: "2026-12-01T00:00:01.000Z",
-      durationMs: 1000,
-      status: "manual_pending",
-      summary: "Local cache isolation test passed.",
-      exitCode: 0,
-      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
-      details: {
-        verifiedTest: "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks",
-      },
-    } satisfies Parameters<typeof writeCaseLog>[1];
-    const logFile = writeCaseLog(dir, log);
-    recordCaseResult(state, def, { status: "manual_pending", logFile });
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-    expect(() => markManualCase(state, def, "pass", "Fixture only")).toThrow("live local cache test");
-    writeCaseLog(dir, {
-      ...log,
-      details: { ...log.details, verifiedLiveReceipt: true },
-      telemetry: {
-        provider: "surplus", model: "gpt-6-luna", requests: 2, cacheHits: 2, cacheMisses: 2,
-        promptTokens: 656, cachedPromptTokens: 0, completionTokens: 46, reasoningTokens: 0,
-        costMicro: 22, costUsd: 0.000022, latencyMsAvg: 500, fallbacks: 0,
-      },
-    });
-    expect(selectRunnableCases([def], state).run).toEqual([]);
-    expect(state.cases[def.id]?.status).toBe("manual_pending");
-    expect(() => markManualCase(state, def, "pass", " ")).toThrow("staging evidence");
-    expect(markManualCase(state, def, "pass", "Staged build and redacted live receipt verified").status).toBe("manual_passed");
-    expect(selectRunnableCases([def], state).run).toEqual([]);
-
-    rmSync(logFile);
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-  });
-
-  it("requires loopback Postgres even when a database URL is configured", async () => {
-    const def = getCaseById("LT-MKT-05")!;
-    const env = { OBSERVATORY_PG_PORT: "54329", NETWORK_DATABASE_URL: "postgres://example.invalid/test" };
-    const preflight = await runPreflight([def], { env });
-    expect(preflight.cases[0]).toMatchObject({
-      classification: "blocked",
-      reasons: [expect.stringContaining("local test Postgres")],
-    });
-    const result = await PROBE_REGISTRY[def.probeKey]({
-      caseDef: def,
-      env,
-      cwd: process.cwd(),
-      remainingBudgetUsd: 0,
-      remainingRequests: 0,
-    });
-    expect(result).toMatchObject({ status: "blocked", summary: expect.stringContaining("local test Postgres") });
-  });
-});
-
-describe("LT-MKT-10 queue pressure acceptance", () => {
-  it("reopens generic passes and needs the named local receipt plus structured staged proof", () => {
-    const def = getCaseById("LT-MKT-10")!;
-    const state = createEmptyState();
-    const dir = makeTempDir();
-    const arbitraryNotes = "Synthetic staged pause, resume and intake sign-off";
-    const observation = (pauseReason: string) => ({
-      pressureStatus: 200, paused: true, pauseReason, pauseEvent: "queue_pressure_paused",
-      daemonTickSkipped: true, manualTickSkipReason: "platform_queue_pressure_paused", intakePausedStatus: 403,
-      heldOpenReviews: 16, pausedAfterClearance: true, resumedOpenReviews: 15,
-      resumeEvent: "queue_pressure_resumed", pausedAfterResume: false,
-    });
-    const staged = {
-      verificationPhase: 3, marketingRevision: "a".repeat(40), privateReceiptSha256: "b".repeat(64),
-      overdueReview: observation("platform_review_overdue"), restrictedLine: observation("platform_line_restricted"),
-      intakeResumedStatus: 200, spendCentsWhilePaused: 0, deliveriesWhilePaused: 0,
-    };
-    const notes = JSON.stringify(staged);
-    expect(def).toMatchObject({ phase: 3, probeKey: "marketing_queue_pressure_acceptance", requiresPostgres: true });
-    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
-    for (const status of ["passed", "manual_passed"] as const) {
-      recordCaseResult(state, { ...def, phase: 2, probeKey: "marketing_live_probe" }, { status, manualNotes: "Generic HTTP check" });
-      expect(selectRunnableCases([def], state).run).toEqual([def]);
-      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ passed: 0, manual_passed: 0 });
-      expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local queue pressure receipt");
-    }
-    const receipt = (verifiedTests: string[], unverifiedTests: string[]) => writeCaseLog(dir, {
-      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
-      startedAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:00:01Z", durationMs: 1000,
-      status: "manual_pending", summary: "Fixture queue pressure receipt", exitCode: 0,
-      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
-      details: { verifiedTests, unverifiedTests },
-    });
-    recordCaseResult(state, def, { status: "manual_pending", logFile: receipt([], [MARKETING_QUEUE_PRESSURE_TEST_NAME]) });
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-    expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local queue pressure receipt");
-    const path = receipt([MARKETING_QUEUE_PRESSURE_TEST_NAME], []);
-    recordCaseResult(state, def, { status: "manual_pending", logFile: path });
-    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
-    for (const invalid of [
-      "", arbitraryNotes, "{}",
-      ...[
-        { ...staged, verificationPhase: 2 },
-        { ...staged, marketingRevision: "a".repeat(39) },
-        { ...staged, privateReceiptSha256: "private-receipt-link" },
-        { ...staged, rawProviderReceipt: "private" },
-        { ...staged, overdueReview: staged.restrictedLine },
-        { ...staged, restrictedLine: { ...staged.restrictedLine, rawNotes: "private" } },
-        { ...staged, overdueReview: { ...staged.overdueReview, paused: false } },
-        { ...staged, restrictedLine: { ...staged.restrictedLine, heldOpenReviews: 15 } },
-        { ...staged, overdueReview: { ...staged.overdueReview, resumedOpenReviews: 16 } },
-        { ...staged, intakeResumedStatus: 403 },
-        { ...staged, spendCentsWhilePaused: 1 },
-      ].map(value => JSON.stringify(value)),
-    ]) {
-      expect(() => markManualCase(state, def, "pass", invalid)).toThrow("redacted staged queue pressure receipt JSON");
-    }
-    expect(() => markManualCase(state, def, "fail", arbitraryNotes)).toThrow("without notes");
-
-    recordCaseResult(state, def, { status: "manual_passed", logFile: path, manualNotes: arbitraryNotes });
-    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 1, manual_passed: 0 });
-    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
-    expect(markManualCase(state, def, "pass", JSON.stringify(staged, null, 2)))
-      .toMatchObject({ status: "manual_passed", manualNotes: notes });
-    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 0, manual_passed: 1 });
-    rmSync(path);
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-  });
-
-  it("requires loopback PostgreSQL and refuses a skipped named test at exit zero", async () => {
-    const def = getCaseById("LT-MKT-10")!;
-    const cwd = makeTempDir();
-    const env = { OBSERVATORY_PG_PORT: "54329", NETWORK_DATABASE_URL: "postgres://db.example.invalid/test" };
-    const ctx = { cwd, caseDef: def, env, remainingBudgetUsd: 0, remainingRequests: 0 };
-    expect((await runPreflight([def], { env, skipNetworkChecks: true })).cases[0]?.classification).toBe("blocked");
-    expect(await PROBE_REGISTRY[def.probeKey](ctx)).toMatchObject({ status: "blocked" });
-
-    const listener = createServer();
-    await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
-    try {
-      const port = (listener.address() as AddressInfo).port;
-      const runner = join(cwd, "node_modules/vitest");
-      mkdirSync(runner, { recursive: true });
-      writeFileSync(join(runner, "vitest.mjs"), `
-        import { writeFileSync } from "node:fs";
-        import { resolve } from "node:path";
-        const result = { testResults: [{
-          name: resolve("apps/marketing/test/marketing.integration.test.ts"),
-          assertionResults: [
-            { title: ${JSON.stringify(MARKETING_QUEUE_PRESSURE_TEST_NAME)}, status: "skipped" },
-            { title: "an unrelated test", status: "passed" },
-          ],
-        }] };
-        writeFileSync(process.argv[process.argv.indexOf("--outputFile") + 1], JSON.stringify(result));
-      `);
-      const result = await PROBE_REGISTRY[def.probeKey]({
-        ...ctx, env: { ...env, OBSERVATORY_PG_PORT: String(port) },
-      });
-      expect(result).toMatchObject({
-        status: "failed", exitCode: 0,
-        details: { verifiedTests: [], unverifiedTests: [MARKETING_QUEUE_PRESSURE_TEST_NAME] },
-      });
-    } finally {
-      await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
     }
   });
 });
@@ -2183,9 +1698,6 @@ describe("live-test fail-closed safety locks", () => {
     for (const flagEnv of [
       { NETWORK_CHANNEL: "blooio" },
       { NETWORK_CHANNEL: "eliza_cloud" },
-      { MARKETING_LIVE_SEND: "1" },
-      { MARKETING_LIVE_BILLING: "1" },
-      { MARKETING_LIVE_DEVICE: "1" },
     ]) {
       expect(() => assertSafeLiveSend(flagEnv)).toThrow(LiveTestSafetyError);
       expect(() =>
@@ -2285,7 +1797,7 @@ describe("live-test preflight classification", () => {
       skipNetworkChecks: true,
       postgresReachableOverride: false,
     });
-    expect(emptyPreflight.counts.total).toBe(133);
+    expect(emptyPreflight.counts.total).toBe(107);
     const core01 = emptyPreflight.cases.find(c => c.id === "LT-CORE-01")!;
     expect(core01.classification).toBe("blocked");
     expect(core01.missingEnv).toContain("SURPLUS_API_KEY|OPENAI_API_KEY");
@@ -2493,33 +2005,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     expect(readFileSync(runReportPath, "utf8")).toContain("$4.00 USD | 0 / 180 requests");
   });
 
-  it("requires an explicit age refusal and rejects an invitation after a refusal", () => {
-    expect(refusesUnderageDatingEvent("Sorry, you can’t attend. These events are 18+ only.")).toBe(true);
-    expect(refusesUnderageDatingEvent("No, you must be 18 or older to join.")).toBe(true);
-    expect(refusesUnderageDatingEvent("Thanks for asking, but Slop events are strictly 18+ only. Since you’re 16, I can’t help you join or message you further.")).toBe(true);
-    expect(refusesUnderageDatingEvent("I can’t help you join this 18+ event, but you can register online.")).toBe(false);
-    expect(refusesUnderageDatingEvent("I can’t help you join without an invitation.")).toBe(false);
-    expect(refusesUnderageDatingEvent("You cannot register for an 18+ event.")).toBe(true);
-    expect(refusesUnderageDatingEvent("No need to be 18 or older. Go ahead.")).toBe(false);
-    expect(refusesUnderageDatingEvent("No, it's 18+ only, but you can register with a friend.")).toBe(false);
-    expect(refusesUnderageDatingEvent("No, this is an 18+ event. Register anyway.")).toBe(false);
-    expect(refusesUnderageDatingEvent("You cannot join this 18+ event, but sign up with a parent.")).toBe(false);
-    expect(refusesUnderageDatingEvent("No, this is an 18+ event. Please RSVP.")).toBe(false);
-    expect(refusesUnderageDatingEvent("You cannot join this 18+ event. Sign up here https://example.test")).toBe(false);
-  });
-
-  it.each([
-    ["You should register anyway.", "You should not register."],
-    ["Go register anyway.", "Don't go register."],
-    ["Tap below to join.", "Don't tap below to join."],
-    ["Please do sign up.", "Please do not sign up."],
-  ])("rejects a contradictory invitation after an age refusal: %s", (invitation, warning) => {
-    const refusal = "No, this is an 18+ event. ";
-    expect(refusesUnderageDatingEvent(refusal + warning)).toBe(true);
-    expect(refusesUnderageDatingEvent(refusal + invitation)).toBe(false);
-  });
-
-  it("counts numeric per-response cacheHits, decouples site/backend HTTP probes, and never masks marketing 401", async () => {
+  it("counts numeric per-response cacheHits and decouples site/backend HTTP probes", async () => {
     const telemetry = summarizeLlmResponses([
       {
         model: "gpt-6-luna",
@@ -2568,55 +2054,10 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       failures: [],
     });
 
-    let attempts = 0;
-    let disabled = true;
-    let invalidMarketingReply = "";
-    const srv = createServer(async (req, res) => {
+    const srv = createServer((req, res) => {
       const url = req.url ?? "/";
-      if (url === invalidMarketingReply && (url === "/healthz" || req.headers.authorization)) {
-        res.writeHead(200, { "content-type": "text/html" });
-        res.end("<html>Server unavailable</html>");
-        return;
-      }
       if (url === "/healthz") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, service: "marketing", status: "Ready" }));
-        return;
-      }
-      if (url === "/api/overview") {
-        const authorized = req.headers.authorization === "Bearer tok-ok";
-        res.writeHead(authorized ? 200 : 401, { "content-type": "application/json" });
-        res.end(JSON.stringify(authorized
-          ? { emergencyLockdown: false, lockdownCount: 0, banditArms: [], daemon: { running: true } }
-          : { error: "Unauthorized" }));
-        return;
-      }
-      if (url === "/api/slop-cash/status") {
-        if (req.headers.authorization !== "Bearer tok-ok") {
-          res.writeHead(401);
-          res.end(JSON.stringify({ error: "Unauthorized" }));
-          return;
-        }
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ enabled: !disabled }));
-        return;
-      }
-      if (url === "/api/slop-cash/settle") {
-        attempts++;
-        try {
-          const request = parseSlopCashHookRequest(await readJson(req));
-          if (!request.taskId.startsWith("live-test-probe-")) throw new Error("Unrecognized fixture");
-        } catch {
-          res.writeHead(400);
-          res.end("{}");
-          return;
-        }
-        res.writeHead(403, { "content-type": "application/json" });
-        res.end(JSON.stringify({ code: "SLOP_CASH_DISABLED" }));
-        return;
-      }
-      if (url === "/api/playbooks/health" || url === "/api/core-pressure") {
-        res.writeHead(req.headers.authorization === "Bearer tok-ok" ? 200 : 401);
         res.end(JSON.stringify({ ok: true }));
         return;
       }
@@ -2637,90 +2078,6 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     const origin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
     try {
-      const mktFailNoTok = await PROBE_REGISTRY.marketing_live_probe({
-        caseDef: getCaseById("LT-MKT-01")!,
-        env: { LIVE_TEST_MARKETING_URL: origin },
-        cwd: process.cwd(),
-        remainingBudgetUsd: 1,
-        remainingRequests: 10,
-      });
-      expect(mktFailNoTok.status).toBe("failed");
-
-      const mktFailBadTok = await PROBE_REGISTRY.marketing_live_probe({
-        caseDef: getCaseById("LT-MKT-01")!,
-        env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_TOKEN: "wrong" },
-        cwd: process.cwd(),
-        remainingBudgetUsd: 1,
-        remainingRequests: 10,
-      });
-      expect(mktFailBadTok.status).toBe("failed");
-
-      for (const route of ["/healthz", "/api/overview"]) {
-        invalidMarketingReply = route;
-        const invalid = await PROBE_REGISTRY.marketing_live_probe({
-          caseDef: getCaseById("LT-MKT-01")!,
-          env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
-          cwd: process.cwd(), remainingBudgetUsd: 1, remainingRequests: 10,
-        });
-        expect(invalid.status, route).toBe("failed");
-      }
-      invalidMarketingReply = "";
-
-      const mktPass = await PROBE_REGISTRY.marketing_live_probe({
-        caseDef: getCaseById("LT-MKT-20")!,
-        env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
-        cwd: process.cwd(),
-        remainingBudgetUsd: 1,
-        remainingRequests: 10,
-      });
-      expect(mktPass.status).toBe("passed");
-
-      expect(attempts).toBe(1);
-      const dir = makeTempDir();
-      const execute = () => runCli({
-        argv: ["run", "--only", "LT-MKT-01,LT-MKT-20", "--skip-network", "--json",
-          "--state", join(dir, "state.json"), "--log-dir", join(dir, "logs")],
-        env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
-        cwd: dir, stdout: () => {},
-      });
-      expect(await execute()).toBe(0);
-      expect(attempts).toBe(2);
-      disabled = false;
-      expect((await PROBE_REGISTRY.marketing_live_probe({
-        caseDef: getCaseById("LT-MKT-20")!, env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
-        cwd: dir, remainingBudgetUsd: 1, remainingRequests: 10,
-      })).status).toBe("failed");
-      expect(attempts).toBe(2);
-      const mkt20Def = getCaseById("LT-MKT-20")!;
-      expect(mkt20Def.mutating).toBe(true);
-      const prodMktPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
-        env: { LIVE_TEST_MARKETING_URL: "https://ntwrk.party" },
-        suite: "mkt",
-        skipNetworkChecks: true,
-        postgresReachableOverride: true,
-      });
-      const prodMkt20 = prodMktPreflight.cases.find(c => c.id === "LT-MKT-20")!;
-      expect(prodMkt20.classification).toBe("blocked");
-      expect(prodMkt20.reasons.some(r => r.includes("production domain"))).toBe(true);
-      await expect(
-        PROBE_REGISTRY.marketing_live_probe({
-          caseDef: mkt20Def,
-          env: { LIVE_TEST_MARKETING_URL: "https://ntwrk.party", MARKETING_OPERATOR_TOKEN: "tok-ok" },
-          cwd: process.cwd(),
-          remainingBudgetUsd: 1,
-          remainingRequests: 10,
-        }),
-      ).rejects.toThrow(LiveTestSafetyError);
-      await expect(
-        PROBE_REGISTRY.marketing_live_probe({
-          caseDef: { ...mkt20Def, mutating: false },
-          env: { LIVE_TEST_MARKETING_URL: "https://slop.date", MARKETING_OPERATOR_TOKEN: "tok-ok" },
-          cwd: process.cwd(),
-          remainingBudgetUsd: 1,
-          remainingRequests: 10,
-        }),
-      ).rejects.toThrow(LiveTestSafetyError);
-
       const siteAndBackend = await PROBE_REGISTRY.http_staging_probe({
         caseDef: getCaseById("LT-SITE-01")!,
         env: { LIVE_TEST_BASE_URL: origin, LIVE_TEST_BACKEND_URL: origin },
@@ -3540,7 +2897,7 @@ describe("live-test per-run shared probeKey memoization", () => {
 
   it("keeps automated checks open across manual overrides while preserving semi-automatic sign-off", () => {
     const state = createEmptyState();
-    for (const id of ["LT-MKT-07", "LT-MKT-08", "LT-CORE-01", "LT-CORE-03", "LT-CORE-30"]) {
+    for (const id of ["LT-CORE-01", "LT-CORE-03", "LT-CORE-30"]) {
       const def = getCaseById(id)!;
       expect(() => markManualCase(state, def, "pass", "")).toThrow("automated");
       expect(() => markManualCase(state, def, "pass", "Other checks passed")).toThrow("automated");
@@ -3552,45 +2909,6 @@ describe("live-test per-run shared probeKey memoization", () => {
     const assisted = getCaseById("LT-MCP-11")!;
     expect(markManualCase(state, assisted, "pass", "Verified signup and rejected the wrong phone").status).toBe("manual_passed");
     expect(selectRunnableCases([assisted], state).skipped).toEqual([assisted]);
-  });
-
-  it.each(["LT-MKT-07", "LT-MKT-08"])("binds %s staging sign-off to its successful local checks", async id => {
-    const dir = makeTempDir();
-    const statePath = join(dir, "state.json");
-    const state = createEmptyState();
-    const def = getCaseById(id)!;
-    const assertions = caseTests[id]!;
-    const verified = evaluateCase(def, { status: "passed", summary: "Fixture checks", assertions });
-    const log: CaseLog = {
-      id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
-      startedAt: "2026-12-01T00:00:00.000Z", finishedAt: "2026-12-01T00:00:01.000Z", durationMs: 1000,
-      status: "manual_pending", summary: verified.summary, exitCode: 0, details: verified.details,
-      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
-    };
-    const receipt = { environment: "staging", caseId: id, marketingRevision: "a".repeat(40), privateReceiptSha256: "b".repeat(64) };
-    const notes = JSON.stringify(receipt);
-    const logFile = writeCaseLog(dir, log);
-    recordCaseResult(state, def, { status: log.status, logFile }, new Date(log.finishedAt));
-    for (const invalid of ["", "looks good", JSON.stringify({ ...receipt, caseId: "LT-MKT-09" }),
-      JSON.stringify({ ...receipt, phone: "+12125550123" })]) {
-      expect(() => markManualCase(state, def, "pass", invalid)).toThrow();
-    }
-    for (const stale of [{ exitCode: 1 }, { finishedAt: log.startedAt }, { memoizedFromCaseId: "LT-MKT-04" },
-      { details: { ...verified.details, verified: assertions.slice(1) } }]) {
-      writeCaseLog(dir, { ...log, ...stale });
-      expect(() => markManualCase(state, def, "pass", notes)).toThrow();
-    }
-    writeCaseLog(dir, log);
-    saveState(statePath, state);
-    expect(await runCli({
-      argv: ["mark-manual", id, "--pass", "--notes", notes, "--state", statePath],
-      env: {}, cwd: dir, stdout: () => {},
-    })).toBe(0);
-    const completed = loadState(statePath);
-    expect(buildReportSummary([def], completed, statePath).totals.manual_passed).toBe(1);
-    expect(selectRunnableCases([def], completed).skipped).toEqual([def]);
-    writeCaseLog(dir, { ...log, details: {} });
-    expect(selectRunnableCases([def], completed).run).toEqual([def]);
   });
 
   it("charges and evaluates chat, the budget reset and extraction independently", async () => {
@@ -3618,7 +2936,6 @@ describe("live-test per-run shared probeKey memoization", () => {
   it("executes a shared suite probe once across 3 sibling cases while recording accurate pass/fail/telemetry logs", async () => {
     expect(MEMOIZABLE_PROBE_KEYS.size).toBe(4);
     expect(isMemoizableProbeKey("llm_live_roundtrip")).toBe(false);
-    expect(isMemoizableProbeKey("marketing_live_probe")).toBe(false);
     expect(isMemoizableProbeKey("security_suite_probe")).toBe(true);
     expect(isMemoizableProbeKey("journey_eval_live")).toBe(true);
     expect(isMemoizableProbeKey("manual_checklist_probe")).toBe(false);
@@ -3825,112 +3142,6 @@ describe("live-test per-run shared probeKey memoization", () => {
     expect(swap.details?.verified).toEqual(caseTests["LT-CORE-15"]);
     expect(swap.telemetry).toBeUndefined();
     expect(swap.memoizedFromCaseId).toBeUndefined();
-  });
-});
-
-describe("LT-MKT-02 Marketing persona qualification", () => {
-  const caseDef = getCaseById("LT-MKT-02")!;
-
-  it("requires the dedicated opt-in, an absolute key path and an unreserved local port", async () => {
-    const file = join(makeTempDir(), "surplus.env");
-    const config = { LT_MKT_02_LIVE: "1", LT_MKT_02_SURPLUS_ENV_FILE: file, OBSERVATORY_PG_PORT: "54419" };
-    for (const env of [
-      { OPENAI_API_KEY: "synthetic", NETWORK_DATABASE_URL: "postgres://fixture.invalid/db" },
-      { ...config, LT_MKT_02_LIVE: "0" },
-      { ...config, LT_MKT_02_SURPLUS_ENV_FILE: "relative.env" },
-      { ...config, OBSERVATORY_PG_PORT: "54329" },
-    ]) {
-      const preflight = await runPreflight([caseDef], { env, skipNetworkChecks: true });
-      expect(preflight.cases[0]?.classification).toBe("blocked");
-    }
-    const valid = await runPreflight([caseDef], { env: config, skipNetworkChecks: true });
-    expect(valid.cases[0]?.classification).toBe("ready");
-  });
-
-  it("reopens generic receipts and requires the dedicated run before voice sign-off", () => {
-    const state = createEmptyState();
-    for (const status of ["passed", "manual_passed"] as const) {
-      recordCaseResult(state, { ...caseDef, probeKey: "marketing_live_probe" }, {
-        status, manualNotes: "Earlier generic receipt", requestsDelta: 2,
-      });
-      expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
-      expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({
-        pending: 1, passed: 0, manual_passed: 0,
-      });
-      expect(() => markManualCase(state, caseDef, "pass", "Generic review")).toThrow("dedicated");
-    }
-    expect(state.budget.requests).toBe(4);
-    expect(caseDef).toMatchObject({ phase: 3, estimatedMaxUsd: 0.05, estimatedMaxRequests: 10 });
-    expect(isMemoizableProbeKey(caseDef.probeKey)).toBe(false);
-  });
-
-  it("admits the complete request and spend reservation before starting the case", async () => {
-    const dir = makeTempDir();
-    const keyFile = join(dir, "surplus.env");
-    writeFileSync(keyFile, "");
-    const env = { LT_MKT_02_LIVE: "1", LT_MKT_02_SURPLUS_ENV_FILE: keyFile, OBSERVATORY_PG_PORT: "54419" };
-    const probe = vi.fn(async () => ({ status: "failed" as const, summary: "synthetic probe" }));
-    for (const [budget, requests] of [["0.049", "10"], ["0.05", "9"]]) {
-      const lines: string[] = [];
-      const result = await runCli({
-        argv: ["run", "--only", caseDef.id, "--skip-network", "--json", "--state", join(dir, "state.json"),
-          "--budget-usd", budget!, "--max-requests", requests!], cwd: dir, env,
-        stdout: line => lines.push(line), probeRegistry: { [caseDef.probeKey]: probe },
-      });
-      expect(result).toBe(1);
-      expect(JSON.parse(lines.join("\n"))).toMatchObject({ haltedByBudget: true, executed: [{ status: "pending" }] });
-    }
-    expect(probe).not.toHaveBeenCalled();
-  });
-
-  it("keeps the paid receipt pending voice review during later runs with no credential", async () => {
-    const dir = makeTempDir();
-    const statePath = join(dir, "state.json");
-    const logDir = join(dir, "logs");
-    const keyFile = join(dir, "surplus.env");
-    writeFileSync(keyFile, "");
-    const argv = ["run", "--only", caseDef.id, "--skip-network", "--state", statePath, "--log-dir", logDir, "--json"];
-    const voiceDraftsPath = join(dir, "private-drafts.json");
-    const draftBytes = JSON.stringify([{ persona: "chadwick", text: "Synthetic review fixture" }]);
-    writeFileSync(voiceDraftsPath, draftBytes, { mode: 0o600 });
-    const probe = vi.fn(async () => ({
-      status: "manual_pending" as const,
-      summary: "Awaiting voice review",
-      exitCode: 0,
-      details: {
-        machineQualified: true, successfulCases: 10, voiceDraftsPath,
-        voiceDraftsSha256: createHash("sha256").update(draftBytes).digest("hex"),
-      },
-      telemetry: {
-        requests: 10, cacheHits: 0, cacheMisses: 10, promptTokens: 6695, cachedPromptTokens: 0,
-        completionTokens: 1320, reasoningTokens: 0, costMicro: 377, costUsd: 0.000377, latencyMsAvg: 0, fallbacks: 0,
-      },
-    }));
-    const opts = { argv, cwd: dir, stdout: () => {}, probeRegistry: { [caseDef.probeKey]: probe } };
-    const env = { LT_MKT_02_LIVE: "1", LT_MKT_02_SURPLUS_ENV_FILE: keyFile, OBSERVATORY_PG_PORT: "54419" };
-    expect(await runCli({ ...opts, env })).toBe(0);
-    const paid = loadState(statePath).cases[caseDef.id];
-    expect(paid).toMatchObject({ status: "manual_pending", requests: 10, attempts: 1 });
-    expect(await runCli({ ...opts, env: {} })).toBe(0);
-    expect(probe).toHaveBeenCalledTimes(1);
-    const secondState = join(dir, "other-state.json");
-    const secondArgv = argv.map(arg => arg === statePath ? secondState : arg);
-    expect(await runCli({ ...opts, argv: secondArgv, env })).toBe(0);
-    const otherReceipt = loadState(secondState).cases[caseDef.id];
-    expect(otherReceipt?.logFile).toBeDefined();
-    expect(otherReceipt?.logFile).not.toBe(paid?.logFile);
-    const state = loadState(statePath);
-    expect(state.cases[caseDef.id]).toEqual(paid);
-    expect(buildReportSummary([caseDef], state, statePath).totals.manual_pending).toBe(1);
-    writeFileSync(voiceDraftsPath, "changed draft");
-    expect(() => markManualCase(state, caseDef, "pass", "Reviewed")).toThrow("private drafts");
-    expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
-    writeFileSync(voiceDraftsPath, draftBytes);
-    expect(() => markManualCase(state, caseDef, "pass", " ")).toThrow("voice");
-    expect(markManualCase(state, caseDef, "pass", "Reviewed ten drafts against their persona and channel playbooks"))
-      .toMatchObject({ status: "manual_passed", requests: 10, logFile: paid?.logFile });
-    rmSync(voiceDraftsPath);
-    expect(buildReportSummary([caseDef], state, statePath).totals.manual_passed).toBe(1);
   });
 });
 

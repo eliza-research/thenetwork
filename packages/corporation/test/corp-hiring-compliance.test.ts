@@ -426,4 +426,43 @@ describe("Issue #1691: Enterprise B2B Hiring Wedge (ntwrk.work, NY GBL Art. 11, 
     expect(auditRes?.status).toBe(200);
     expect((auditRes?.body.bundle as Record<string, unknown>).piiFreeVerified).toBe(true);
   });
+
+  it("counts each distinct role skill once, so repeating a skill cannot inflate the rank score", () => {
+    const candidate = {
+      candidateId: "cand_go",
+      city: "nyc",
+      skills: ["go"],
+      seniority: "senior" as const,
+      minCompCents: 0,
+      acceptsRemote: true,
+    };
+    const role: EmployerRoleWithBilling = {
+      roleId: "role_dup_skills",
+      employerId: "emp_acme",
+      companyName: "Acme Labs",
+      title: "Backend Engineer",
+      city: "nyc",
+      workMode: "remote",
+      compMinCents: 0,
+      compMaxCents: 0,
+      requiredSkills: ["go", "rust"],
+      niceSkills: ["go", "python"],
+      seniority: "senior",
+      department: "engineering",
+      sourceAts: "direct_intake",
+      canonicalUrl: "https://example.com/roles/role_dup_skills",
+      verifiedEmployer: true,
+      billingKind: "BillingOrganicUnpaid",
+      monthlySaasCents: 0,
+      placementFeeCents: 0,
+      placementFeeBps: 0,
+      isPaidEmployer: false,
+    };
+    const repeated: EmployerRoleWithBilling = {
+      ...role,
+      requiredSkills: ["go", "Go", " go ", "rust"],
+      niceSkills: ["go", "GO", "go", "python"],
+    };
+    expect(rankRolesPaymentBlind(candidate, [repeated])).toEqual(rankRolesPaymentBlind(candidate, [role]));
+  });
 });

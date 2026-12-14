@@ -28,7 +28,6 @@ const ALL_SHARD_SPECS: readonly ShardSpec[] = [
 const BROWSER_TEST_PREFIXES = [
   "tests/e2e/",
   "tests/qa/",
-  "apps/marketing/test/",
   "packages/mock-services/test/",
   "sites/test/",
   "test/",
@@ -41,7 +40,7 @@ const WIDE_IMPACT_PREFIXES = [
   "packages/mcp/src/",
   "packages/db/",
 ] as const;
-const docs = /^(docs\/(?!marketing\/)|research\/|\.agents\/|\.claude\/|[^/]+\.md$)/;
+const docs = /^(docs\/|research\/|\.agents\/|\.claude\/|[^/]+\.md$)/;
 
 function changesSince(since: string): string[] | undefined {
   const diff = spawnSync("git", ["diff", "--name-only", "--no-renames", "-z", since, "HEAD"], { encoding: "utf8" });

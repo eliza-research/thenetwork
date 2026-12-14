@@ -117,30 +117,6 @@ export async function handleWebhooksSinkRequest(
     return { service: "webhooks_sink", response: new Response(null, { status: 204 }) };
   }
 
-  if (req.method === "POST" && path === "/webhooks-sink/marketing/attribution") {
-    const raw = await req.text();
-    let parsed: Record<string, unknown>;
-    try {
-      const val: unknown = JSON.parse(raw);
-      if (!val || typeof val !== "object" || Array.isArray(val)) {
-        return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
-      }
-      parsed = val as Record<string, unknown>;
-    } catch {
-      return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
-    }
-    ctx.state.webhooksSink.attributions.push({ receivedAtMs: nowMs, body: parsed });
-    getWebhooksSinkTwinState(ctx.state).events.push({
-      kind: "marketing_attribution",
-      method: req.method,
-      path,
-      receivedAtMs: nowMs,
-      bodyText: raw,
-      bodyJson: parsed,
-    });
-    return { service: "webhooks_sink", response: jsonResponse({ ok: true }, 200) };
-  }
-
   return {
     service: "webhooks_sink",
     response: jsonResponse({ ok: false, error: `Unknown sink path: ${req.method} ${path}` }, 404),

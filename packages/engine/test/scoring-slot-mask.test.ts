@@ -36,6 +36,22 @@ describe("availability slot mask", () => {
     expect(overlap([], "calendar usually free Tue/Thu evenings", [], "thu evening")).toBeGreaterThan(0);
   });
 
+  test("a day range covers the days between its endpoints", () => {
+    expect(overlap([], "mon-fri evenings", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "monday through friday mornings", [], "thu morning")).toBeGreaterThan(0);
+    expect(overlap([], "Mon.-Fri. evenings", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "fri-mon mornings", [], "sun morning")).toBeGreaterThan(0);
+    expect(overlap([], "mon-fri evenings", [], "sat evening")).toBe(0);
+    expect(overlap([], "tue/thu evenings", [], "wed evening")).toBe(0);
+    expect(overlap([], "mon-wed-fri evenings", [], "tue evening")).toBeGreaterThan(0);
+    expect(overlap([], "mon-wed-fri evenings", [], "thu evening")).toBe(0);
+    expect(overlap([], "mon-wed-fri evenings", [], "fri evening")).toBeGreaterThan(0);
+    expect(overlap([], "mon to fri evenings", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "mon thru fri evenings", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "tue. evenings", [], "tue evening")).toBeGreaterThan(0);
+    expect(overlap([], "tue. evenings", [], "wed evening")).toBe(0);
+  });
+
   test("the existing free:mon_eve form still parses", () => {
     expect(overlap(["free:mon_eve"], "mon_eve", ["free:mon_eve"], "mon_eve")).toBe(1);
     expect(overlap(["free:mon_eve"], "mon_eve", ["free:thu_eve"], "thu_eve")).toBe(0);
