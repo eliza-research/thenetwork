@@ -319,7 +319,9 @@ export function publicEvents(snap: Pick<WorldSnapshot, "now" | "members" | "face
     for (let w = 0; w < 2; w++) for (let k = 0; k < perWeek; k++) {
       const tag = tags[(k + (week + w) * perWeek) % Math.max(1, tags.length)];
       if (!tag) continue;
-      const start = (week + w) * 7 * DAY + ((k % 6) + 1) * DAY + eveHour * HOUR; // ~7pm local
+      const rawStart = (week + w) * 7 * DAY + ((k % 6) + 1) * DAY + eveHour * HOUR;
+      const localHour = Number(new Intl.DateTimeFormat("en-US", { timeZone: CITY_TZ[city], hour: "numeric", hourCycle: "h23" }).format(rawStart)) % 24;
+      const start = localHour === 18 ? rawStart + HOUR : rawStart;
       if (start < snap.now) continue;
       events.push({ id: `ev:${city}:${week + w}:${k}`, title: `${tag.replace(/_/g, " ")} night`, city, start, end: start + 3 * HOUR, tags: [tag], category: "social" });
     }
