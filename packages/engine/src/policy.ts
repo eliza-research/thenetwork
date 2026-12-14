@@ -702,7 +702,7 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
 export function lorenz(xs: number[], pointsInput = 10): number[] {
   // A NaN sample poisoned every later point and a NaN point count returned no curve at
   // all; fairness metrics then reported NaN shares.
-  const points = Number.isFinite(pointsInput) ? Math.max(1, Math.floor(pointsInput)) : 10;
+  const points = Number.isFinite(pointsInput) ? Math.min(1000, Math.max(1, Math.floor(pointsInput))) : 10;
   const s = xs.filter(x => Number.isFinite(x)).map(x => Math.max(0, x)).sort((a, b) => a - b);
   const sum = s.reduce((a, b) => a + b, 0) || 1;
   const out: number[] = [];
