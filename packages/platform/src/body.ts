@@ -8,7 +8,10 @@
 export async function readCapped(req: Pick<Request, "headers" | "body">, max: number): Promise<Uint8Array<ArrayBuffer> | "too_large"> {
   if (!Number.isFinite(max) || max < 0) return "too_large";
   const declared = req.headers.get("content-length");
-  if (declared !== null && declared.split(",").some((part) => !/^\d+$/.test(part.trim()) || Number(part.trim()) > max)) return "too_large";
+  if (declared !== null) {
+    const parts = declared.split(",").map((part) => part.trim());
+    if (new Set(parts).size > 1 || parts.some((part) => !/^\d+$/.test(part) || Number(part) > max)) return "too_large";
+  }
   if (!req.body) return new Uint8Array(new ArrayBuffer(0));
   const reader = req.body.getReader();
   const parts: Uint8Array[] = [];
