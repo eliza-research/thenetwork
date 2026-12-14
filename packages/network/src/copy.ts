@@ -407,8 +407,10 @@ export function formatWeatherPivot(
 }
 
 export function formatExternalFlakeRecovery(opts: { activity?: string; venue?: string } = {}): string {
-  const act = opts.activity ? ` for ${cleanPhrase(opts.activity)}` : "";
-  const at = opts.venue ? ` at ${cleanPhrase(opts.venue)}` : "";
+  const activity = opts.activity ? cleanPhrase(opts.activity) : "";
+  const venue = opts.venue ? cleanPhrase(opts.venue) : "";
+  const act = activity ? ` for ${activity}` : "";
+  const at = venue ? ` at ${venue}` : "";
   return clampSms(
     `Ugh, looks like tonight's external RSVPs${act}${at} flaked — really sorry about that. Feel free to grab a snack or head out whenever you want; I'll prioritize a curated in-network match for you next.`,
     "Looks like tonight's external RSVPs flaked — really sorry about that. Head out whenever you want; I'll prioritize a curated match next."
