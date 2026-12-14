@@ -1156,7 +1156,7 @@ export function decideHostedEventConversion(
   if (!canBeMatched(actor.ageAtStart) || actor.isAdversarial) {
     return { rsvped: false, attended: false, convertedToSignup: false };
   }
-  const shared = actor.interests.filter((t) => eventTags.includes(t)).length;
+  const shared = new Set(actor.interests.filter((t) => eventTags.includes(t))).size;
   const rsvpProb = clamp01(0.68 + shared * 0.14 - actor.skepticism * 0.25);
   const rsvped = rng.bool(rsvpProb);
   if (!rsvped) return { rsvped: false, attended: false, convertedToSignup: false };
