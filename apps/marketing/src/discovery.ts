@@ -2113,11 +2113,13 @@ export function parsePartifulEvents(
   }
 
   if (out.length === 0) {
+    const ogTitleMatch =
+      /<meta[^>]+property=["']og:title["'][^>]+content=(?:"([^"]+)"|'([^']+)')/i.exec(body);
     const ogTitle =
-      /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i.exec(body)?.[1] ??
-      /<title>([\s\S]*?)<\/title>/i.exec(body)?.[1];
-    const ogDesc =
-      /<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i.exec(body)?.[1];
+      ogTitleMatch?.[1] ?? ogTitleMatch?.[2] ?? /<title>([\s\S]*?)<\/title>/i.exec(body)?.[1];
+    const ogDescMatch =
+      /<meta[^>]+property=["']og:description["'][^>]+content=(?:"([^"]+)"|'([^']+)')/i.exec(body);
+    const ogDesc = ogDescMatch?.[1] ?? ogDescMatch?.[2];
     const title = cleanText(ogTitle, 160);
     if (title) {
       const desc = cleanText(ogDesc, 200);

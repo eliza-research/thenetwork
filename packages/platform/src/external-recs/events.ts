@@ -938,10 +938,13 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           continue;
         }
         const ld = extractJsonLdEvents(html)[0];
+        const ogTitleMatch =
+          /<meta[^>]+property=["']og:title["'][^>]+content=(?:"([^"]+)"|'([^']+)')/i.exec(html);
         const title = stripInlineContacts(
           cleanExternalSnippet(
             ld?.name ??
-              /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i.exec(html)?.[1] ??
+            ogTitleMatch?.[1] ??
+            ogTitleMatch?.[2] ??
               /<title>([\s\S]*?)<\/title>/i.exec(html)?.[1],
             140,
           ),
@@ -950,11 +953,11 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
         const { startsAt, isPast } = parseEventDateTime(ld?.startDate, ctx.clock.now());
         if (isPast) continue;
         const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ld?.location), 100));
+        const ogDescMatch =
+          /<meta[^>]+property=["']og:description["'][^>]+content=(?:"([^"]+)"|'([^']+)')/i.exec(html);
         const summary = stripInlineContacts(
           cleanExternalSnippet(
-            ld?.description ??
-              /<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i.exec(html)?.[1] ??
-              "",
+            ld?.description ?? ogDescMatch?.[1] ?? ogDescMatch?.[2] ?? "",
             220,
           ),
         ) || `Member-submitted public Partiful event in ${getCity(query.city)?.shortName ?? query.city}`;
