@@ -221,7 +221,7 @@ export function parseMunicipalOpenDataRows(
     const isAllAgesSafe = minAge === 0 && !ALCOHOL_OR_NIGHTLIFE_RE.test(combined) && venue.length > 0;
     const url = resolveMunicipalLink(row.link ?? row.url ?? row.event_url, city);
 
-    const stableId = idPart || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48);
+    const stableId = idPart || [title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48), startsAt ?? "", venue.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24)].filter(part => part !== "").join("-");
     if (out.some(candidate => candidate.id === `muni_${city}_${stableId}`)) continue;
     out.push({
       id: `muni_${city}_${stableId}`,
