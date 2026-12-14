@@ -101,9 +101,10 @@ export class AimdController {
     readonly initial?: Partial<AimdSnapshot>;
   }) {
     this.clock = opts.clock;
-    this.minConcurrency = Math.max(1, Math.floor(opts.config.minConcurrency ?? 1));
-    this.maxConcurrency = Math.max(this.minConcurrency, Math.floor(opts.config.maxConcurrency));
-    this.additiveStep = Math.max(1, Math.floor(opts.config.additiveStep ?? 1));
+    const num = (v: number | undefined, d: number) => (v !== undefined && Number.isFinite(v) ? v : d);
+    this.minConcurrency = Math.max(1, Math.floor(num(opts.config.minConcurrency, 1)));
+    this.maxConcurrency = Math.max(this.minConcurrency, Math.floor(num(opts.config.maxConcurrency, this.minConcurrency)));
+    this.additiveStep = Math.max(1, Math.floor(num(opts.config.additiveStep, 1)));
     const factor = opts.config.decreaseFactor ?? 0.5;
     this.decreaseFactor = Number.isFinite(factor) ? Math.max(0.1, Math.min(0.95, factor)) : 0.5;
     this.healthyWindow = Math.max(1, Math.floor(opts.config.healthyWindow ?? 10));
