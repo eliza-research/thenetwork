@@ -131,9 +131,13 @@ function runCommand(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
+  const env = { ...process.env, ...options.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("GIT_CONFIG_") || key === "GIT_SSH_COMMAND" || key === "GIT_ASKPASS" || key === "GIT_EXTERNAL_DIFF") delete env[key];
+  }
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    env: options.env,
+    env,
     encoding: "utf8",
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
   });
