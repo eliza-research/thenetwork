@@ -54,7 +54,7 @@ const shareOf = (value: unknown): HoldingShare | undefined => {
   if (!isRecord(value) || typeof value.firstName !== "string" || typeof value.shareRef !== "string" || !photoTokenWellFormed(value.shareRef)) return undefined;
   const firstName = value.firstName.trim();
   if (firstName.length < 1 || firstName.length > 30) return undefined;
-  const wire = typeof value.state === "string" ? (wireStates[value.state] ?? "WireUnknown") : "WireUnknown";
+  const wire = typeof value.state === "string" ? (Object.hasOwn(wireStates, value.state) ? wireStates[value.state] : "WireUnknown") : "WireUnknown";
   return { firstName, access: grantAccessOf(wire), shareRef: value.shareRef };
 };
 
