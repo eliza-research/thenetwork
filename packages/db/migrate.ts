@@ -129,6 +129,9 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
+  if (opts.lockTimeout !== undefined && !/^[1-9]\d*(ms|s|min|h)?$/.test(opts.lockTimeout.trim())) {
+    throw new Error(`invalid lockTimeout: ${opts.lockTimeout}`);
+  }
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
