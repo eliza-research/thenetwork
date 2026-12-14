@@ -113,6 +113,6 @@ export function organizingReach(rawEntries: readonly LedgerEntry[], at: number, 
   const r = cfg.levers.reach;
   if (recentPenalty(entries, at, r.abuseLockDays)) return { max: r.afterAbuse, reservedForLowExposure: 0 };
   const reversed = new Set(entries.filter(e => e.provenance.reverses && e.t <= at).map(e => e.provenance.reverses!));
-  const sessions = entries.filter(e => e.category === "organizing" && e.t <= at && !reversed.has(e.id)).length;
+  const sessions = new Set(entries.filter(e => e.category === "organizing" && e.t <= at && !reversed.has(e.id)).map(e => e.provenance.planId ?? e.id)).size;
   return reachFromBands(Math.floor(sessions / r.perSessions), r.base, r.step, r.max);
 }
