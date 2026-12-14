@@ -113,7 +113,9 @@ export function LanePicker({
       if (!domainAllowedForAge(ID_TO_MEMBER_DOMAIN[domain], 15)) disabledSet.add(domain);
     }
   }
-  const hasRestricted = minorOnly || ordered.some((domain) => domain !== "friendship" && disabledSet.has(domain));
+  // Only an age restriction earns the under-18 note and "18+ only" tags;
+  // a lane disabled because this surface does not offer it is not an age claim.
+  const hasRestricted = minorOnly;
   const controlled = onChange !== undefined;
 
   const toggle = (domain: DomainId, checked: boolean) => {
@@ -161,8 +163,8 @@ export function LanePicker({
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex items-baseline justify-between gap-2 text-sm font-medium text-card-foreground">
                   <span>{copy.label}</span>
-                  {adultOnly && (restricted || liveAgeHint) ? (
-                    <span data-lane-adult-only={domain} hidden={!restricted} className="text-xs font-normal text-muted-foreground">
+                  {adultOnly && (minorOnly || liveAgeHint) ? (
+                    <span data-lane-adult-only={domain} hidden={!minorOnly} className="text-xs font-normal text-muted-foreground">
                       18+ only
                     </span>
                   ) : null}
