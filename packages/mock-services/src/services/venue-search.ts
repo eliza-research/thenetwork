@@ -35,7 +35,17 @@ function coordinates(latitude: unknown, longitude: unknown) {
 export function googleSearchCircle(region: unknown) {
   if (region === undefined) return undefined;
   if (!region || typeof region !== "object") return null;
-  if (!("circle" in region)) return "rectangle" in region ? undefined : null;
+  if ("circle" in region && "rectangle" in region) return null;
+  if (!("circle" in region)) {
+    if (!("rectangle" in region)) return null;
+    const { rectangle } = region;
+    if (!rectangle || typeof rectangle !== "object") return null;
+    const rect = rectangle as { low?: unknown; high?: unknown };
+    const low = rect.low && typeof rect.low === "object" ? coordinates((rect.low as { latitude?: unknown }).latitude, (rect.low as { longitude?: unknown }).longitude) : null;
+    const high = rect.high && typeof rect.high === "object" ? coordinates((rect.high as { latitude?: unknown }).latitude, (rect.high as { longitude?: unknown }).longitude) : null;
+    if (!low || !high || low.latitude > high.latitude) return null;
+    return undefined;
+  }
   const { circle } = region;
   if (!circle || typeof circle !== "object" || !("center" in circle)) return null;
   const { center } = circle;
