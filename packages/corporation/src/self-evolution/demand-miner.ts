@@ -97,10 +97,10 @@ export interface DemandMiningReport {
   readonly dropped: readonly DroppedDemandCluster[];
 }
 
-const FAIR_HOUSING_RE = /\b(?:sublet|sublease|apartment|roommate|housing|lease|rental|landlord)\b/i;
-const LICENSING_RE = /\b(?:broker|escrow|alcohol|liquor|medical|legal|financial|securities|staffing|recruiting)\b/i;
-const INSURANCE_RE = /\b(?:boat|yacht|charter|maritime|ski|climb|skydiving|carpool|rideshare|firearm|combat)\b/i;
-const YOUTH_SAFETY_RE = /\b(?:teen|minor|school|campus|high\s*school|underage|youth)\b/i;
+const FAIR_HOUSING_RE = /\b(?:sublet|sublease|apartment|roommate|housing|lease|rental|landlord)s?\b/i;
+const LICENSING_RE = /\b(?:broker|escrow|alcohol|liquor|medical|legal|financial|securities|staffing|recruiting)s?\b/i;
+const INSURANCE_RE = /\b(?:boat|yacht|charter|maritime|ski|climb|skydiving|carpool|rideshare|firearm|combat)s?\b/i;
+const YOUTH_SAFETY_RE = /\b(?:teen|minor|school|campus|high\s*school|underage|youth)s?\b/i;
 
 export function assessRegulatoryFootprint(topic: string, summaries: readonly string[]): RegulatoryFootprint {
   const combined = `${topic} ${summaries.join(" ")}`;
