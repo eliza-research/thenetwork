@@ -57,7 +57,7 @@ export function capitalWiring(ledger = new CapitalLedger(), o: { reader?: boolea
     // A rejected event is kept with its id and reason (capital-3): the harness fails on any.
     try { ledger.record(e); return true; } catch (err) { rejected++; rejects.push({ id: e.id, reason: err instanceof Error ? err.message.slice(0, 120) : "rejected" }); return false; }
   };
-  return { ledger, onLedger, counts, rejected: () => rejected, rejects: () => [...rejects], ...(o.reader === false ? {} : { capital: ledgerReader(ledger) }) };
+  return { ledger, onLedger, get counts() { return { ...counts }; }, rejected: () => rejected, rejects: () => [...rejects], ...(o.reader === false ? {} : { capital: ledgerReader(ledger) }) };
 }
 
 /** The committed log in replay order: event time, then the kind priority of spec/contributionHistory.md. */
