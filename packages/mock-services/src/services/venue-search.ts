@@ -19,7 +19,8 @@ export function yelpVenueQuery(args: Record<string, unknown>) {
   return {
     search: name ? undefined : query,
     matches(label: string, location?: string) {
-      if (!name || label.toLowerCase() !== name) return false;
+      const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]+/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      if (!name || fold(label) !== fold(name)) return false;
       if (!city) return true;
       return !!location && (resolveCity(location) ?? location.toLowerCase()) === (resolveCity(city) ?? city);
     },
