@@ -1516,6 +1516,7 @@ function rebuildDerivedRegistryCaches(): void {
 /** Register a new city spec (or override an existing one) so expanding to city #6+ is a single call. */
 export function registerCity(spec: CitySpec): void {
   const id = spec.id.trim().toLowerCase();
+  if (!id) throw new Error("registerCity needs a non-blank city id");
   const normalizedSpec: CitySpec = id === spec.id ? spec : { ...spec, id };
   registry.set(id, normalizedSpec);
   indexRegistry.set(id, buildCityIndex(normalizedSpec));
