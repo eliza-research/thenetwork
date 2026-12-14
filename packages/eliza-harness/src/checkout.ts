@@ -95,13 +95,13 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   if (typeof branch !== "string") {
     throw new Error(`${filePath}: missing or invalid "branch"`);
   }
-  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit.trim())) {
+  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/i.test(commit.trim())) {
     throw new Error(`${filePath}: "commit" must be a 40-char lowercase hex SHA`);
   }
   return {
     remote: assertSafeGitArg(remote, `${filePath} "remote"`),
     branch: assertSafeGitArg(branch, `${filePath} "branch"`),
-    commit: commit.trim(),
+    commit: commit.trim().toLowerCase(),
   };
 }
 
