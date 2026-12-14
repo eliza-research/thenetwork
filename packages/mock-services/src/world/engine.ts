@@ -147,7 +147,7 @@ export function clampToWakingHours(
   if (parts.hour >= wakingStartHour && parts.hour < wakingEndHour) {
     return candidateMs;
   }
-  const jitterHours = Math.max(0, Math.min(55, Math.floor(minuteJitter))) / 60;
+  const jitterHours = (Number.isFinite(minuteJitter) ? Math.max(0, Math.min(55, Math.floor(minuteJitter))) : 0) / 60;
   if (parts.hour < wakingStartHour) {
     return Math.max(
       candidateMs,
