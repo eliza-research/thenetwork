@@ -219,7 +219,7 @@ export function detectCityNeighborhood(
     if (
       entry.patterns.some((p) =>
         new RegExp(
-          `(?<![a-z0-9])${p.replace(/[.*+?^${}()|[\]\]/g, "\\$&")}(?![a-z0-9])`,
+          `(?<![a-z0-9])${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`,
         ).test(hay),
       )
     ) {
