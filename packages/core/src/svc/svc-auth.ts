@@ -54,7 +54,7 @@ export async function svcCanonical(
   id: string,
   body: string,
 ): Promise<string> {
-  return `${method.toUpperCase()}\n${path}\n${ts}\n${id}\n${await sha256Hex(body)}`;
+  return JSON.stringify([method.toUpperCase(), path, ts, id, await sha256Hex(body)]);
 }
 
 function assertSecret(secret: string | undefined): asserts secret is string {
