@@ -87,13 +87,12 @@ export function countUtcBusinessDays(startMs: number, endMs: number): number {
   if (endMs <= startMs) return 0;
   const startDay = Math.floor(startMs / DAY);
   const endDay = Math.floor(endMs / DAY);
-  let businessDays = 0;
-  for (let d = startDay + 1; d <= endDay; d += 1) {
+  const span = endDay - startDay;
+  let businessDays = Math.floor(span / 7) * 5;
+  for (let d = endDay - (span % 7) + 1; d <= endDay; d += 1) {
     // 1970-01-01 (day 0) was Thursday (4); Sunday=0, Saturday=6
     const dow = ((d + 4) % 7 + 7) % 7;
-    if (dow !== 0 && dow !== 6) {
-      businessDays += 1;
-    }
+    if (dow !== 0 && dow !== 6) businessDays += 1;
   }
   return businessDays;
 }
