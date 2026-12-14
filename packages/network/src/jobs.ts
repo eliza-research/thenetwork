@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:summer\ fridays\ benefit|summer\ fridays\ benefit\ program|summer\ fridays\ provided\ benefit|summer\ fridays\ allowance\ benefit|summer\ fridays\ stipend\ benefit|summer\ fridays\ coverage\ benefit|summer\ fridays\ perk\ benefit\ program|summer\ fridays\ access\ benefit\ program|summer\ fridays\ benefit\ provided|employee\ summer\ fridays\ benefit|summer\ fridays\ benefit\ program\ provided|summer\ fridays\ benefits|summer\ fridays\ benefit\ included|summer\-fridays\ benefit|summer\-fridays\ benefit\ program|summer\ fridays\ benefit\ package|includes\ summer\ fridays\ benefit|free\ summer\ fridays\ benefit|summer\ fridays\ benefit\-program|summer\-fridays\ benefit\-program|summer\ fridays\-benefit|summer\-fridays\-benefit|summer\ fridays\-benefit\ program|summer\ fridays\ benefit\ plan|summer\ fridays\ benefit\ offered|summer\ fridays\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
