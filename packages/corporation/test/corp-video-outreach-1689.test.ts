@@ -400,3 +400,38 @@ describe("Issue #1689 — Disclosed AI Video Outreach: C2PA Provenance, Approved
     expect(engine.verifyInvariants()).toBe(true);
   });
 });
+
+it("one opt-out halts matching pending calls and recording buffers without stopping unrelated calls", () => {
+  const engine = new VideoOutreachEngine({ clock: new SimClock(START_MS) });
+  const schedule = (callId: string, counterpartyId: string, counterpartyName: string) => engine.scheduleCall({
+    callId,
+    counterpartyId,
+    counterpartyName,
+    kind: "OutreachSponsor",
+    relationship: "PreExistingWarm",
+    recipientAge: 31,
+    accreditedVerified: false,
+    isB2BContact: true,
+    hasExplicitOptIn: true,
+    onSuppressionList: false,
+  });
+  for (const id of ["stop", "pending", "disclosed", "connected"]) {
+    expect(schedule(id, "member-a", id).ok).toBe(true);
+  }
+  expect(schedule("other", "member-b", "City Park").ok).toBe(true);
+  for (const id of ["disclosed", "connected"]) {
+    expect(engine.deliverDisclosure(id, DEFAULT_AI_DISCLOSURE_TEXT).ok).toBe(true);
+  }
+  expect(engine.connectCall("connected").ok).toBe(true);
+  expect(engine.startRecording("connected", { hostConsented: true, recipientConsented: true }).ok).toBe(true);
+  expect(engine.haltOnOptOut("stop").ok).toBe(true);
+  for (const id of ["stop", "pending", "disclosed", "connected"]) {
+    expect(engine.getCall(id)?.state).toMatchObject({ phase: "CallHalted", recordingBufferActive: false });
+  }
+  expect(engine.deliverDisclosure("pending", DEFAULT_AI_DISCLOSURE_TEXT).ok).toBe(false);
+  expect(engine.connectCall("disclosed").ok).toBe(false);
+  expect(engine.getCall("other")?.state.phase).toBe("CallScheduled");
+  engine.addToSuppressionList(" city park ");
+  expect(engine.getCall("other")?.state.phase).toBe("CallHalted");
+  expect(engine.verifyInvariants()).toBe(true);
+});
