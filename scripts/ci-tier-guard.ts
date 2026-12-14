@@ -241,21 +241,37 @@ function parseCliArgs(argv: readonly string[]) {
   return { baseRef, headRef, pathsArg, json, autonomous, draft, approvals, tsApproved, checkCodeowners };
 }
 
+function readGitDiffRange(range: string): { changedPaths: string[]; diffText: string } {
+  const nameOutput = execFileSync("git", ["diff", "--name-only", range], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const changedPaths = nameOutput
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const diffText = execFileSync("git", ["diff", "-U0", range], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return { changedPaths, diffText };
+}
+
 function readGitDiff(baseRef: string, headRef: string): { changedPaths: string[]; diffText: string } {
   const range = baseRef ? `${baseRef}...${headRef}` : `${headRef}~1..${headRef}`;
   try {
-    const nameOutput = execFileSync("git", ["diff", "--name-only", range], { encoding: "utf8" });
-    const changedPaths = nameOutput
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const diffText = execFileSync("git", ["diff", "-U0", range], {
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    });
-    return { changedPaths, diffText };
+    return readGitDiffRange(range);
   } catch {
-    return { changedPaths: [], diffText: "" };
+    // A shallow PR checkout may not carry origin/<base>; the merge commit's
+    // first parent is the base tip, so its diff still names the PR changes.
+    // If that also fails, the guard must block: an unreadable diff is not an
+    // empty diff, and classifying it as Tier 1 would pass unexamined changes.
+    if (baseRef) {
+      try {
+        return readGitDiffRange(`${headRef}~1..${headRef}`);
+      } catch {
+        // Fall through to the fail-closed error below.
+      }
+    }
+    throw new Error(`could not read the change diff for range ${range}`);
   }
 }
 
@@ -271,9 +287,15 @@ function main(): void {
       .filter(Boolean);
   } else {
     const base = args.baseRef || (process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : "");
-    const gitDiff = readGitDiff(base, args.headRef);
-    changedPaths = gitDiff.changedPaths;
-    diffText = gitDiff.diffText;
+    try {
+      const gitDiff = readGitDiff(base, args.headRef);
+      changedPaths = gitDiff.changedPaths;
+      diffText = gitDiff.diffText;
+    } catch (error) {
+      console.error(`[ci-tier-guard] BLOCK ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+      return;
+    }
   }
 
   let codeownersContent: string | undefined;
