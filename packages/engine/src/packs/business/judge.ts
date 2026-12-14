@@ -181,6 +181,10 @@ export const peonJudge: JudgePack = {
   buildContext: (w, c) => peonJudgeContext(w, c),
   hardGate: (w, c) => peonHardGate(w, c),
 };
+Object.freeze(peonJudge.rubric.compact);
+Object.freeze(peonJudge.rubric.matchable);
+Object.freeze(peonJudge.rubric);
+Object.freeze(peonJudge);
 export const BUSINESS_JUDGE_VERSION = PEON_JUDGE_VERSION;
 export const BUSINESS_GIG_JUDGE_VERSION = PEON_GIG_JUDGE_VERSION;
 export const BUSINESS_COFOUNDER_JUDGE_VERSION = PEON_COFOUNDER_JUDGE_VERSION;
