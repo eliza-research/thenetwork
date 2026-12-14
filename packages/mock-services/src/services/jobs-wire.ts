@@ -99,7 +99,7 @@ function matchesHnNumericFilters(item: { createdAtMs: number; points: number }, 
   const clauses = rawFilters.split(",").map((s) => s.trim()).filter(Boolean);
   for (const clause of clauses) {
     const m = /^(created_at_i|points)\s*(>=|<=|>|<|=)\s*(\d+(?:\.\d+)?)$/.exec(clause);
-    if (!m) continue;
+    if (!m) return false;
     const field = m[1]!;
     const op = m[2]!;
     const target = Number(m[3]!);
