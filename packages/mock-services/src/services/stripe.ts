@@ -614,6 +614,9 @@ export async function handleStripeRequest(
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
       }
+      if (body.currency !== undefined && typeof body.currency !== "string") {
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", param: "currency", message: "Invalid currency: must be a string" } }, 400, headers), rateLimit: rateMeta };
+      }
       if (currency !== fa.currency.toLowerCase()) {
         return {
           service: "stripe",
@@ -627,7 +630,7 @@ export async function handleStripeRequest(
             },
             400,
             headers,
-            ),
+          ),
           rateLimit: rateMeta,
         };
       }

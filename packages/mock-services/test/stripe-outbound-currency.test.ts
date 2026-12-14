@@ -89,6 +89,19 @@ describe("stripe treasury outbound payment currency", () => {
     expect(history.history.filter((h) => h.service === "stripe" && h.eventType === "treasury.outbound_payment.posted")).toHaveLength(0);
   });
 
+  test("a non-string currency is rejected and the balance is untouched", async () => {
+    const before = await financialAccountBalance(mock, "fa_default_ops");
+    const res = await postOutboundPayment(mock, {
+      financial_account: "fa_default_ops",
+      amount: 1000,
+      currency: 123,
+    });
+    expect(res.status).toBe(400);
+    expect((res.json.error as { type: string }).type).toBe("invalid_request_error");
+    expect(await financialAccountBalance(mock, "fa_default_ops")).toBe(before);
+    expect(await listOutboundPayments(mock)).toHaveLength(0);
+  });
+
   test("a payment in the account currency succeeds and debits the balance", async () => {
     const before = await financialAccountBalance(mock, "fa_default_ops");
     const res = await postOutboundPayment(mock, {
