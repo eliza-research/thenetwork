@@ -315,7 +315,7 @@ const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|coul
 // An ISO date may carry a 12-hour clock ("2026-10-10 3:00 pm", "2026-10-10 at
 // 3pm"): the am/pm is part of the stated time, as in CLOCK_TIME_RX, and must
 // not be dropped (3:00 pm is 15:00 local, never 03:00).
-const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3])(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)?(?![a-z])/i;
+const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3])(?::([0-5]\d))?(?::[0-5]\d)?\s*(?:(?:to|-|–)\s*\d{1,2}(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)?(?![a-z])/i;
 const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
 function parseClockTime(text: string, preferEvening = true): { hour: number; minute: number } | undefined {

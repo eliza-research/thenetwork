@@ -42,6 +42,21 @@ test("reads am/pm after an ISO date like the same clock time without the date", 
   });
 });
 
+test("reads a range or seconds tail before the meridiem after an ISO date", () => {
+  for (const text of [
+    "Move it to 2026-10-10 3-4pm",
+    "Move it to 2026-10-10 3:00-4:00pm",
+    "Move it to 2026-10-10 3 to 4 pm",
+    "Move it to 2026-10-10 3:00:30 pm",
+  ]) {
+    expect(proposed(text), text).toEqual({
+      kind: "request",
+      originalAt: ORIGINAL_AT,
+      proposedAt: SAT_3PM,
+    });
+  }
+});
+
 test("keeps the 24-hour reading when an ISO date has no am/pm", () => {
   expect(proposed("Move it to 2026-10-10 15:00")).toEqual({
     kind: "request",
