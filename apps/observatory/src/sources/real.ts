@@ -1766,7 +1766,7 @@ function parsePersonaStats(raw: unknown, fallback?: unknown): Record<string, { a
   if (!src || typeof src !== "object") return {};
   const out: Record<string, { alpha: number; beta: number }> = {};
   for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
-    if (v && typeof v === "object" && typeof (v as any).alpha === "number" && typeof (v as any).beta === "number") {
+    if (v && typeof v === "object" && Number.isFinite((v as any).alpha) && Number.isFinite((v as any).beta)) {
       out[k] = { alpha: (v as any).alpha, beta: (v as any).beta };
     }
   }
@@ -1774,25 +1774,28 @@ function parsePersonaStats(raw: unknown, fallback?: unknown): Record<string, { a
 }
 
 export function obsVenueFromRow(r: any): ObsVenue {
+  const num = (v: unknown, fallback: number) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
+  const count = (v: unknown) => Math.max(0, Math.trunc(num(v ?? 0, 0)));
+  const score = (v: unknown) => Math.min(100, Math.max(0, num(v ?? 70, 70)));
   return {
     id: String(r.id),
     city: r.city as City,
     neighborhood: String(r.neighborhood ?? ""),
     name: String(r.name),
     address: String(r.address ?? ""),
-    lat: Number(r.lat),
-    lng: Number(r.lon),
+    lat: num(r.lat, 0),
+    lng: num(r.lon, 0),
     category: String(r.category),
-    priceTier: Number(r.price_tier ?? 2) as VenuePriceTier,
+    priceTier: Math.min(4, Math.max(1, Math.trunc(num(r.price_tier ?? 2, 2)))) as VenuePriceTier,
     status: toCoreVenueStatus(r.status),
-    ...(r.yelp_rating != null ? { yelpRating: Number(r.yelp_rating) } : {}),
-    ...(r.yelp_review_count != null ? { yelpReviewCount: Number(r.yelp_review_count) } : {}),
-    groupScore: Number(r.group_score ?? 70),
-    dateScore: Number(r.date_score ?? 70),
-    visitCount: Number(r.visit_count ?? 0),
-    overallLikes: Number(r.overall_likes ?? 0),
-    overallDislikes: Number(r.overall_dislikes ?? 0),
-    closureReports: Number(r.closure_reports ?? 0),
+    ...(r.yelp_rating != null && Number.isFinite(Number(r.yelp_rating)) ? { yelpRating: Number(r.yelp_rating) } : {}),
+    ...(r.yelp_review_count != null ? { yelpReviewCount: count(r.yelp_review_count) } : {}),
+    groupScore: score(r.group_score),
+    dateScore: score(r.date_score),
+    visitCount: count(r.visit_count),
+    overallLikes: count(r.overall_likes),
+    overallDislikes: count(r.overall_dislikes),
+    closureReports: count(r.closure_reports),
     arrivalLandmark: String(r.arrival_landmark ?? ""),
     personaStats: parsePersonaStats(r.persona_stats, r.persona_priors),
     ...(r.source ? { source: String(r.source) } : {}),
