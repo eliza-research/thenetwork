@@ -24,7 +24,7 @@ const DATING: MemberCheck = { category: SLOP_LANE, role: "peer", format: "one_to
 const profilesOf = (w: World) => slopProfiles(w.input);
 
 export function firstOf(a: SlopProfile, b: SlopProfile, now: number): [SlopProfile, SlopProfile] {
-  const fresh = (p: SlopProfile) => (p.history.lastAskAt !== undefined && now - p.history.lastAskAt < 7 * DAY ? p.history.lastAskAt : -Infinity);
+  const fresh = (p: SlopProfile) => (p.history.lastAskAt !== undefined && p.history.lastAskAt <= now && now - p.history.lastAskAt < 7 * DAY ? p.history.lastAskAt : -Infinity);
   const fa = fresh(a), fb = fresh(b);
   if (fa !== fb) return fa > fb ? [a, b] : [b, a];
   const ra = responsiveness(a), rb = responsiveness(b);
