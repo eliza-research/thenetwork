@@ -37,4 +37,6 @@ test("a day range keeps the days between its endpoints in free slots", () => {
   expect(freeSlots(["I am free fri-sun evenings"])).toEqual(["fri_eve", "sat_eve", "sun_eve"]);
   expect(freeSlots(["I am free mon-wed-fri evenings"])).toEqual(["mon_eve", "tue_eve", "wed_eve", "fri_eve"]);
   expect(freeSlots(["I am free tue/thu evenings"])).toEqual(["tue_eve", "thu_eve"]);
+  expect(freeSlots(["I am free mon-mon evenings"])).toEqual(["mon_eve"]);
+  expect(freeSlots(["I am free fri-fri evenings"])).toEqual(["fri_eve"]);
 });

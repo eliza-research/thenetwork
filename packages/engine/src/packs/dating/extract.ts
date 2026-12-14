@@ -923,7 +923,7 @@ function namedDaySlots(text: string): Slot[] {
     let rangeOpen = false;
     for (const k of toks) {
       const prev = expanded[expanded.length - 1];
-      if (k.day !== undefined && prev && prev.day !== undefined && RANGE_CONNECTOR.test(blanked.slice(prev.end, k.at))) {
+      if (k.day !== undefined && prev && prev.day !== undefined && prev.day !== k.day && RANGE_CONNECTOR.test(blanked.slice(prev.end, k.at))) {
         if (rangeOpen) rangeOpen = false;
         else {
           for (let d = (prev.day + 1) % 7; d !== k.day; d = (d + 1) % 7) expanded.push({ at: prev.end, end: prev.end, day: d });
