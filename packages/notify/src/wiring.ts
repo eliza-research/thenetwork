@@ -2,7 +2,7 @@
 // this package: each target declares a small structural interface and these functions fill it.
 
 import type { Notifier } from "./scheduler.ts";
-import type { Channel } from "./types.ts";
+import { CHANNELS, type Channel } from "./types.ts";
 import type { Clock } from "../../core/src/clock.ts";
 import type { RecipientCheck } from "../../blooio/src/outbound-queue.ts";
 
@@ -56,7 +56,7 @@ export function selectFallbackChannel(
   const unavailable = new Set<Channel>(opts.unavailable ?? []);
   const available = opts.available !== undefined ? new Set<Channel>(opts.available) : null;
   const usable = (ch: Channel): boolean => !unavailable.has(ch) && (available === null || available.has(ch));
-  if (usable(preferred)) return preferred;
+  if (CHANNELS.includes(preferred) && usable(preferred)) return preferred;
   const order = opts.fallbackOrder ?? DEFAULT_CHANNEL_FALLBACK_ORDER;
   for (const candidate of order) {
     if (candidate !== preferred && usable(candidate)) return candidate;
