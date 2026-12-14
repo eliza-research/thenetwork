@@ -720,6 +720,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       }
       workModes = next;
     }
+    if (enable?.some(d => disable?.includes(d))) {
+      return { ok: false, message: "A domain cannot be both enabled and disabled in one call." };
+    }
     if ((!enable || !enable.length) && (!disable || !disable.length) && !workModes) {
       return { ok: false, message: "Provide at least one domain to enable or disable, or work_modes." };
     }
