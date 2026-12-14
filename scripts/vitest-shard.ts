@@ -124,19 +124,31 @@ function runVitestBatch(files: readonly string[], maxWorkers: number, isolate: b
   return res.status ?? 1;
 }
 
-function parseArgs(argv: readonly string[]) {
+export function parseArgs(argv: readonly string[]) {
   let kind: ShardKind = "all";
   let shard = "1/1";
   let changedBase: string | undefined;
   let maxWorkers = 4;
   let forceIsolate = false;
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--kind" && argv[i + 1]) kind = argv[++i] as ShardKind;
-    else if (arg === "--shard" && argv[i + 1]) shard = argv[++i]!;
-    else if (arg === "--changed" && argv[i + 1]) changedBase = argv[++i];
-    else if (arg === "--max-workers" && argv[i + 1]) maxWorkers = Number(argv[++i]);
-    else if (arg === "--isolate") forceIsolate = true;
+    const arg = argv[i]!;
+    // Accept the --flag=value spelling every other CLI takes; silently
+    // ignoring it (or a typo'd flag) ran every shard of every kind instead
+    // of the one shard that was asked for.
+    const eq = arg.indexOf("=");
+    const flag = eq > 0 ? arg.slice(0, eq) : arg;
+    const inline = eq > 0 ? arg.slice(eq + 1) : undefined;
+    const value = () => {
+      const v = inline ?? argv[++i];
+      if (v === undefined) throw new Error(`Missing value for ${flag}`);
+      return v;
+    };
+    if (flag === "--kind") kind = value() as ShardKind;
+    else if (flag === "--shard") shard = value();
+    else if (flag === "--changed") changedBase = value();
+    else if (flag === "--max-workers") maxWorkers = Number(value());
+    else if (flag === "--isolate" && inline === undefined) forceIsolate = true;
+    else throw new Error(`Unknown argument: ${arg}`);
   }
   const [indexStr, totalStr] = shard.split("/");
   const index = Number(indexStr);
