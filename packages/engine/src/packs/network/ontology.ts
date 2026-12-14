@@ -178,7 +178,7 @@ export function parseOntologyTags(facets: readonly Facet[]): ParsedOntologyTags 
     let facetRole: string | undefined;
     let facetDom: string | undefined;
     for (const raw of f.tags) {
-      const t = raw.trim().toLowerCase();
+      const t = raw.trim().toLowerCase().replace(/:\s+/g, ":");
       if (t.startsWith("spend:")) {
         const v = t.slice(6);
         if (SPEND_SET.has(v)) out.spendTier = v as SpendComfortTier;
