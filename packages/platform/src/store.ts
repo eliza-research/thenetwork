@@ -118,6 +118,7 @@ export type PhoneMoveResult = "ok" | "number_in_use" | "no_phone" | "stale_reque
  * rule such as "at most once in 30 days" (service.ts stopHint) still holds after a purge.
  */
 export const LONG_RATE_WINDOWS: Readonly<Record<string, number>> = { stop_hint: stopHintWindowMs };
+Object.freeze(LONG_RATE_WINDOWS);
 const rateKind = (bucket: string) => bucket.split(":", 1)[0]!;
 
 /** A rate-limit rule for hit(): a hit over `limit` in the window, or within `minGapMs` of the last counted hit, is refused and not counted. */
