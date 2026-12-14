@@ -106,7 +106,7 @@ export async function call(method: "GET" | "POST", path: string, body?: Readonly
     json = null;
   }
   const object = isRecord(json) ? json : undefined;
-  if (response.ok) return object ? { ok: true, data: object } : { ok: false, error: "api_unreachable", status: response.status };
+  if (response.ok) return object ? { ok: true, data: object } : response.status === 204 || response.status === 205 ? { ok: true, data: {} } : { ok: false, error: "api_unreachable", status: response.status };
   if (response.status === 401) return { ok: false, error: "unauthorized", status: 401 };
   if (response.status === 429) return { ok: false, error: "rate_limited", status: 429 };
   const named = object && typeof object.error === "string" ? platformErrors[object.error] : undefined;
