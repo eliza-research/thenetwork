@@ -69,7 +69,7 @@ function standingFromTags(tags: readonly string[], statedAt: number): StandingAv
   for (const t of tags) {
     const raw = t.startsWith(FTT.free) ? t.slice(FTT.free.length) : t.startsWith(FT.free) ? t.slice(FT.free.length) : undefined;
     if (raw === undefined) continue;
-    const s = SLOT_TIME[raw as FriendshipSlot];
+    const s = Object.hasOwn(SLOT_TIME, raw) ? SLOT_TIME[raw as FriendshipSlot] : undefined;
     if (s) out.push({ byDay: [s.day], startHour: s.hour, endHour: s.hour + 3, source: "onboarding", statedAt });
   }
   return out;
