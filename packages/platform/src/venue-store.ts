@@ -96,7 +96,10 @@ export function noiseLevelFromDb(raw: unknown): NoiseLevel {
 }
 
 export function workIntroChannelToDb(channel: WorkIntroChannelValue): PersistedWorkIntroChannel {
-  return WORK_CHANNEL_TO_DB[channel];
+  const key = String(channel).trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const normalized = key === "warmemail" ? "warm_email" : key === "scheduledvideo" ? "scheduled_video" : key === "relayshare" ? "relay_share" : key;
+  if (!Object.hasOwn(WORK_CHANNEL_TO_DB, normalized)) throw new RangeError("unknown work intro channel");
+  return WORK_CHANNEL_TO_DB[normalized as WorkIntroChannelValue];
 }
 
 async function withApp<T>(pool: SQL, appId: AppId, fn: (tx: SQL) => Promise<T>): Promise<T> {
