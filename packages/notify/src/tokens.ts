@@ -29,8 +29,15 @@ export function newToken(rand: (max: number) => number = randomInt): string {
   return `T-${s}`;
 }
 
-/** Pull a token out of free text the assistant passes along ("update T-7F3K9Q please"). */
+/**
+ * Pull a token out of free text the assistant passes along ("update T-7F3K9Q please").
+ * A token retyped in two halves ("T-7F3 K9Q", "T-7F3-K9Q") is the same token, so it
+ * reads back in the compact spelling; uneven groups and glued alphanumerics do not.
+ */
 export function findToken(text: string): string | undefined {
-  const m = text.toUpperCase().match(/(?<![A-Z0-9])T-[2-9A-HJKMNP-TV-Z]{6}(?![A-Z0-9])/);
-  return m?.[0];
+  const m = text.toUpperCase().match(
+    /(?<![A-Z0-9])T-([2-9A-HJKMNP-TV-Z]{3})[ -]([2-9A-HJKMNP-TV-Z]{3})(?![A-Z0-9]|-[A-Z0-9])|(?<![A-Z0-9])T-[2-9A-HJKMNP-TV-Z]{6}(?![A-Z0-9])/,
+  );
+  if (!m) return undefined;
+  return m[1] ? `T-${m[1]}${m[2]}` : m[0];
 }
