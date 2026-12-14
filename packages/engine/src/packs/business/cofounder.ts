@@ -553,4 +553,5 @@ export const peonCofounderGenerator: GeneratorSpec = {
     return out;
   },
 };
+Object.freeze(peonCofounderGenerator);
 export const businessCofounderGenerator = peonCofounderGenerator;
