@@ -1161,6 +1161,17 @@ export function buildCrowdExpectationCopy(
   });
 }
 
+const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+function cutAtGrapheme(text: string, maxUnits: number): string {
+  let out = "";
+  for (const { segment } of graphemeSegmenter.segment(text)) {
+    if (out.length + segment.length > maxUnits) break;
+    out += segment;
+  }
+  return out;
+}
+
 export function buildPostEventExternalInviteMessage(
   gateInput: InviteExternalEventAttendeeInput,
   params: PostEventInviteCopyParams
@@ -1170,8 +1181,8 @@ export function buildPostEventExternalInviteMessage(
   }
   const firstName = cleanPhrase(extractFirstName(params.attendeeFirstName)) || "there";
   const anchorName = cleanPhrase(extractFirstName(params.anchorFirstName)) || "Our host";
-  const title = cleanPhrase(params.eventTitle).slice(0, 60);
-  const venue = cleanPhrase(params.venueName).slice(0, 50);
+  const title = cutAtGrapheme(cleanPhrase(params.eventTitle), 60);
+  const venue = cutAtGrapheme(cleanPhrase(params.venueName), 50);
   const url = params.inviteUrl.trim();
   const full = `Hey ${firstName}, thanks for coming to ${title} at ${venue}! ${anchorName} said you brought great energy. We run small local hangouts through The Network — if you'd like an invite for future ones, here's your link: ${url}. No pressure either way. Reply STOP anytime.`;
   const compact = `Hey ${firstName}, thanks for coming! ${anchorName} said you brought great energy. Here's your invite link for future small local hangouts: ${url}. No pressure. Reply STOP anytime.`;
