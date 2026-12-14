@@ -100,7 +100,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 export async function readAuthLookup(): Promise<AuthLookup> {
   for (let attempt = 0; ; attempt++) {
     const answer = await call("GET", "/api/auth/mode");
-    if (answer.ok) return answer.data.mode === "cloud" ? "ModeCloud" : "ModeOtp";
+    if (answer.ok) return answer.data.mode === "cloud" ? "ModeCloud" : answer.data.mode === "otp" ? "ModeOtp" : "LookupFailed";
     if (answer.status === 404 || attempt >= 2) return "LookupFailed";
     await wait(1000 * 2 ** attempt);
   }
