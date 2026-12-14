@@ -21,6 +21,7 @@ import { appDirAt, APP_DIR_PATH } from "../../device.ts";
 import { installQuintEvaluator } from "../../doctor.ts";
 import { machineRules, vibestackConfig, withWorkspaceBarrels } from "../../eslint.ts";
 import { explored, isFreshDist } from "../../explore.ts";
+import { decide, shellWrites } from "../../guard.ts";
 import { prove } from "../../machine.ts";
 import { findSecrets, redactPayload, redactStringSecrets, redactUrl } from "../../redact.ts";
 import remoteCache, { resolvePrefix } from "../../remote-cache.ts";
@@ -618,5 +619,20 @@ describe("vite.ts, conformance.ts, conform.ts, machine.ts, util.ts, remote-cache
       "dist/index.html": "<html></html>\n",
     });
     expect(isFreshDist(root)).toBe(false);
+  });
+});
+
+describe("guard.ts both-streams redirect fixes", () => {
+  it("sees >&word and 1>&word as writes, but not descriptor duplication or closing", () => {
+    const root = makeTempDir("vibestack-guard-");
+    writeTree(root, { "package.json": "{}", "pnpm-workspace.yaml": "", "gen/package.json": "{}" });
+    for (const line of ["echo x >& gen/out.ts", "echo x >&gen/out.ts", "echo x 1>& gen/out.ts", "echo x 1>&gen/out.ts"]) {
+      expect(shellWrites(line, root)).toEqual([path.join(root, "gen/out.ts")]);
+      expect(decide({ tool: "Bash", command: line, cwd: root }).kind).toBe("deny");
+    }
+    for (const line of ["echo x >&2", "echo x >&-", "echo x 2>&1", "echo x 1>&2", "echo x 2>& gen/out.ts"]) {
+      expect(shellWrites(line, root)).toEqual([]);
+      expect(decide({ tool: "Bash", command: line, cwd: root }).kind).toBe("allow");
+    }
   });
 });
