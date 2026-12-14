@@ -43,13 +43,14 @@ export function parseAllowlist(raw: string | undefined): string[] {
 }
 
 export function normalizeRecipient(kind: RecipientKind, target: string): string {
-  const trimmed = target.trim();
+  const trimmed = target.trim().normalize("NFKC");
   if (!trimmed) return "";
   if (kind === "phone") {
     const hasPlus = trimmed.startsWith("+");
-    const digits = trimmed.replace(/\D+/g, "");
+    const rawDigits = trimmed.replace(/\D+/g, "");
+    const digits = rawDigits.startsWith("00") || rawDigits.startsWith("011") ? rawDigits.replace(/^(?:00|011)/, "") : rawDigits;
     if (!digits) return "";
-    if (hasPlus) return `+${digits}`;
+    if (hasPlus || digits !== rawDigits) return `+${digits}`;
     if (digits.length === 10) return `+1${digits}`;
     if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
     return `+${digits}`;
