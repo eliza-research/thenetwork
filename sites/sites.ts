@@ -373,8 +373,8 @@ export function fill(text: string, env: Record<string, string | undefined> = pro
   if (hubMcp !== PRODUCTION_HUB_MCP) {
     const hubBase = hubMcp.endsWith("/mcp") ? hubMcp.slice(0, -"/mcp".length) : new URL(hubMcp).origin;
     filled = filled
-      .replace(/https:\/\/ntwrk\.party\/mcp(?=[/\s"'`<>?#)]|$)/g, hubMcp)
-      .replace(/https:\/\/ntwrk\.party\/oauth(?=[/\s"'`<>?#)]|$)/g, `${hubBase}/oauth`);
+      .replace(/https:\/\/ntwrk\.party\.?(?::443)?\/mcp(?=[/\s"'`<>?#)]|$)/gi, hubMcp)
+      .replace(/https:\/\/ntwrk\.party\.?(?::443)?\/oauth(?=[/\s"'`<>?#)]|$)/gi, `${hubBase}/oauth`);
   }
   const staging = stagingSiteOrigins(env);
   if (Object.keys(staging).length) {
