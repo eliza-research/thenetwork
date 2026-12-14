@@ -312,7 +312,14 @@ export function publicEvents(snap: Pick<WorldSnapshot, "now" | "members" | "face
     const ids = new Set(snap.members.filter(m => m.homeCity === city && m.age >= 18).map(m => m.id));
     if (ids.size === 0) continue;
     const counts = new Map<string, number>();
-    for (const f of snap.facets) if (ids.has(f.memberId) && f.kind === "interest" && f.tags[0]) counts.set(f.tags[0], (counts.get(f.tags[0]) ?? 0) + 1);
+    const counted = new Set<string>();
+    for (const f of snap.facets) {
+      if (!ids.has(f.memberId) || f.kind !== "interest" || !f.tags[0]) continue;
+      const key = `${f.memberId}\u0000${f.tags[0]}`;
+      if (counted.has(key)) continue;
+      counted.add(key);
+      counts.set(f.tags[0], (counts.get(f.tags[0]) ?? 0) + 1);
+    }
     const tags = [...counts.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
     const week = Math.floor(snap.now / (7 * DAY));
     const eveHour = EVE_UTC_HOUR_BY_TZ[CITY_TZ[city]] ?? 23;
