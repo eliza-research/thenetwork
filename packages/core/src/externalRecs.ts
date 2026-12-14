@@ -24,7 +24,7 @@ import {
   type ExternalRecKind,
 } from "./generated/externalFallback.ts";
 import { computeDensityTier } from "./generated/suggestionFlow.ts";
-import { LeakGuard } from "./guard.ts";
+import { LeakGuard, textVariants } from "./guard.ts";
 import { hammingDistance64, simHash64 } from "./pacing/compliance.ts";
 import { canBeMatched, isMinor } from "./policy.ts";
 import { listedEventMinimumAge } from "./public-event-age.ts";
@@ -537,10 +537,11 @@ export function screenExternalRecommendation(
   }
 
   // Stage 3: Scam, contraband, SHAFT, and Fair Housing compliance
-  if (EXTERNAL_SCAM_RE.test(combined)) {
+  const folded = textVariants(combined);
+  if (folded.some(v => EXTERNAL_SCAM_RE.test(v))) {
     return { ok: false, stage: 3, reason: "scam_pattern" };
   }
-  if (SHAFT_BLOCK_RE.test(combined)) {
+  if (folded.some(v => SHAFT_BLOCK_RE.test(v))) {
     return { ok: false, stage: 3, reason: "shaft_blocked" };
   }
   const contraband = checkExchangeContraband(combined);
@@ -575,7 +576,7 @@ export function screenExternalRecommendation(
   }
 
   // Stage 5: Age/audience ceiling & SimHash64 near-duplicate filter
-  const tags = [...new Set((raw.tags ?? []).filter(t => t.trim().length > 0))].sort();
+  const tags = [...new Set((raw.tags ?? []).map(t => t.trim().toLowerCase()).filter(t => t.length > 0))].sort();
   const minAge = listedEventMinimumAge({ title, description: summary, venue: raw.venue, tags });
   const vettedAllAges = raw.kind === "ExtPublicMunicipalEvent" && raw.vettedAllAges === true && minAge === 0;
   const audienceCeiling: AudienceCeiling =
@@ -604,7 +605,7 @@ export function screenExternalRecommendation(
       title,
       summary,
       url: urlCheck.url,
-      ...(raw.venue ? { venue: raw.venue.trim() } : {}),
+      ...(raw.venue?.trim() ? { venue: raw.venue.trim() } : {}),
       ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
       ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
       ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),
@@ -732,6 +733,10 @@ function recTagLane(domain: ExternalRecDomain): TagLaneContext {
   return "Friend";
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string | undefined {
   if (rec.venue) {
     const direct = findNeighborhood(city, rec.venue);
@@ -741,12 +746,14 @@ function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string
   if (!spec) return undefined;
   const hay = `${rec.venue ?? ""} ${rec.title} ${rec.summary}`.toLowerCase();
   // Longest match wins, as in findNeighborhood: "mission" must not shadow "mission bay".
+  // Whole-word match only, as in findNeighborhood: a neighborhood name inside another
+  // word ("mission" in "admission") is not a location mention.
   let best: string | undefined;
   let bestLen = 0;
   for (const n of spec.neighborhoods) {
     for (const cand of [n.name, ...n.aliases.filter(a => a.length >= 4)]) {
       const needle = cand.toLowerCase();
-      if (needle.length > bestLen && hay.includes(needle)) {
+      if (needle.length > bestLen && new RegExp(`\\b${escapeRegExp(needle)}\\b`).test(hay)) {
         best = n.name;
         bestLen = needle.length;
       }

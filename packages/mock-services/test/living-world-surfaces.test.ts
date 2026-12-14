@@ -212,7 +212,7 @@ describe("Living World surfaces & Wave 2A emulator P0 fixes", () => {
       body: JSON.stringify({ advanceMs: 24 * 3_600_000 }),
     });
 
-    // Verify SendGrid HMAC-SHA256 signature matches apps/marketing/src/server.ts verification
+    // Verify SendGrid HMAC-SHA256 signature
     const sgHook = receiver.received.find((r) => r.path === "/webhooks/sendgrid");
     expect(sgHook).toBeDefined();
     const sgTs = Number(sgHook!.headers["x-twilio-email-event-webhook-timestamp"]);

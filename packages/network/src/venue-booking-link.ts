@@ -21,15 +21,18 @@ interface VenueBooking {
 export const venueBookingNoticePrefix = "venue-booking:";
 const cofounderRevealPrefix = `${cofounderDeliveryIdPrefix}reveal:`;
 
+const wholeCount = (value: number): number => Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+
 export function venueBookingNoticeKey(opportunity: string, member: string, venue: string, revision = 0): string {
+  const rev = wholeCount(revision);
   return venueBookingNoticePrefix + [opportunity, member, venue].map(encodeURIComponent).join(":")
-    + (revision > 0 ? `:r${revision}` : "");
+    + (rev > 0 ? `:r${rev}` : "");
 }
 
 export const bookingNoticePrefix = "booking-notice:";
 
 export function bookingNoticeKey(opportunity: string, member: string, revision: number, seq: number): string {
-  return bookingNoticePrefix + [opportunity, member].map(encodeURIComponent).join(":") + `:r${revision}:${seq}`;
+  return bookingNoticePrefix + [opportunity, member].map(encodeURIComponent).join(":") + `:r${wholeCount(revision)}:${wholeCount(seq)}`;
 }
 
 export function bookingNoticeRevision(id: string): number {
@@ -67,16 +70,13 @@ export function venueBookingLink(
   city?: CityId,
 ): string | undefined {
   if (typeof bookingOrVenueName === "string") {
-    const query = bookingOrVenueName.trim().toLowerCase();
+    const norm = (value: string) => value.trim().toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").replace(/[.!]+$/, "");
+    const query = norm(bookingOrVenueName);
     if (!query) return undefined;
-    const nyc = !recipientOrCity || recipientOrCity === "nyc"
-      ? VENUES.find(venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query)
-      : undefined;
+    const matches = (venue: { name: string; id: string }) => norm(venue.name) === query || norm(venue.id) === query;
+    const nyc = !recipientOrCity || recipientOrCity === "nyc" ? VENUES.find(matches) : undefined;
     if (nyc?.bookingUrl) return nyc.bookingUrl;
-    return seedBookingUrl(
-      venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query,
-      recipientOrCity,
-    );
+    return seedBookingUrl(matches, recipientOrCity);
   }
   const booking = bookingOrVenueName;
   if (booking.publicEventRevision || booking.plan?.eventId || booking.seat) return;

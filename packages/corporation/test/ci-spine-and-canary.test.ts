@@ -43,7 +43,7 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
   it("normalizes path traversal tricks (.., backslashes, double percent-encoding, null bytes) and classifies runtime behavioral configs as Tier2Protected", () => {
     const traversalTargets = [
       "packages/core/src/../src/policy.ts",
-      "apps\\marketing\\..\\..\\spec\\lock.json",
+      "apps\\observatory\\..\\..\\spec\\lock.json",
       "apps/foo/%2e%2e/%2e%2e/packages/core/src/guard.ts",
       "apps/foo/%252e%252e/%252e%252e/.github/workflows/ci.yml",
       "../../../etc/passwd",
@@ -55,7 +55,7 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
       expect(cls.autoMergeAllowed).toBe(false);
     }
 
-    expect(normalizeRepoPath("apps\\marketing\\..\\..\\spec\\lock.json")).toEqual({
+    expect(normalizeRepoPath("apps\\observatory\\..\\..\\spec\\lock.json")).toEqual({
       normalized: "spec/lock.json",
       traversalEscape: false,
     });
@@ -65,8 +65,6 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
     const runtimeConfigPaths = [
       "prompts/review-judge.txt",
       "weights/clef-weights.json",
-      "apps/marketing/src/bandit.ts",
-      "apps/marketing/src/constants.ts",
       "scripts/sim.ts",
       "spec/lock.json",
       ".github/CODEOWNERS",
