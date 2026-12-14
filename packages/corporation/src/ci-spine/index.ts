@@ -246,7 +246,7 @@ export class ZeroTrustCiSpineRunner {
         reason: "Independent Verifier Agent must author its own test path distinct from the Author's repro test.",
       };
     }
-    if (input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
+    if (!Number.isSafeInteger(input.verifier.independentAssertionsCount) || input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
       return {
         ok: false,
         code: "VERIFIER_ASSERTIONS_INCOMPLETE",
