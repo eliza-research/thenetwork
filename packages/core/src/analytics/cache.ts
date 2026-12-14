@@ -160,5 +160,6 @@ export class MemoryHotCache implements HotCache {
 
   clear(): void {
     this.store.clear();
+    this.channels.clear();
   }
 }
