@@ -562,6 +562,7 @@ export class MemoryPeopleStore implements PeopleStore {
   readonly bans: Ban[] = [];
   private readonly banProjectionAt = new Map<string, number>();
   async ban(b: Ban, options?: { deduplicateScope?: boolean }) {
+    if (b.scope !== "phone" && b.scope !== "person") throw new Error("unknown ban scope");
     const recordBan = async () => {
       if (options?.deduplicateScope && b.personId && (await this.staffBans(b.personId, b.scope, b.phoneHash ? [b.phoneHash] : [])).length) return;
       const currentHash = b.personId && this.people.get(b.personId)?.deletedAt === null ? this.personHash.get(b.personId) ?? "" : "";
