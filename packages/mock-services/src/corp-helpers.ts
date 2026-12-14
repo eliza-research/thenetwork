@@ -120,7 +120,7 @@ export function paginateCorpList<T>(items: readonly T[], url: URL): PaginatedSli
 
   let offset = 0;
   if (rawCursor !== null && rawCursor.trim() !== "") {
-    const parsed = wholeNumber(rawCursor.trim().replace(/^c_/, ""));
+    const parsed = wholeNumber(rawCursor.trim().replace(/^c_/i, ""));
     if (parsed !== null) {
       offset = Math.min(parsed, total);
     }
