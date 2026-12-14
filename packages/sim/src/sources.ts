@@ -408,4 +408,10 @@ function observe(p: Persona, kind: ActiveSourceKind, link: SourceLink, ctx: ObsC
   return out;
 }
 
-function fmtH(x: number): string { const hh = Math.floor(x) % 24; const mm = Math.round((x - Math.floor(x)) * 60); return `${hh % 12 === 0 ? 12 : hh % 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${hh < 12 ? "am" : "pm"}`; }
+export function fmtH(x: number): string {
+  // Round once, in minutes, and wrap the day: rounding the minute part on
+  // its own reads 7.999 as "7:60am" instead of carrying into 8am.
+  const total = ((Math.round(x * 60) % 1440) + 1440) % 1440;
+  const hh = Math.floor(total / 60), mm = total % 60;
+  return `${hh % 12 === 0 ? 12 : hh % 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${hh < 12 ? "am" : "pm"}`;
+}
