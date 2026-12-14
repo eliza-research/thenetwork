@@ -77,14 +77,17 @@ export function photosAllowed(d: MemberDetail): "ok" | "never_minor" | "needs_ve
 export function datingPrefs(facets: Facet[]): DatingPrefs {
   const t = tagsOf(facets);
   const one = (p: string) => after(t, p)[0];
-  const age = one("romance:age:")?.split("-").map(Number);
+  const ageText = one("romance:age:");
+  const ageMatch = ageText === undefined ? null : /^(\d+)-(\d+)$/.exec(ageText);
+  const age = ageMatch ? [Number(ageMatch[1]), Number(ageMatch[2])] : undefined;
   const values: Record<string, string> = {};
   for (const k of ["smoking", "drinking", "has_kids", "wants_kids", "religion", "religion_importance", "politics"]) { const v = one(`slop:${k}:`); if (v !== undefined) values[k] = v; }
-  const miles = one("slop:max_miles:");
+  const milesText = one("slop:max_miles:");
+  const miles = milesText !== undefined && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(milesText) ? Number(milesText) : undefined;
   return {
     ...(one("romance:is:") ? { is: one("romance:is:") } : {}), seeks: after(t, "romance:seeks:"),
-    ...(age?.length === 2 && age.every(Number.isFinite) ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
-    ...(one("slop:scope:") ? { scope: one("slop:scope:") } : {}), ...(miles !== undefined && Number.isFinite(Number(miles)) ? { maxMiles: Number(miles) } : {}),
+    ...(age && age[0]! >= 18 && age[1]! <= 99 && age[0]! < age[1]! ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
+    ...(one("slop:scope:") ? { scope: one("slop:scope:") } : {}), ...(miles !== undefined && miles >= 1 && miles <= 200 ? { maxMiles: miles } : {}),
     ...(one("slop:goal:") ? { goal: one("slop:goal:") } : {}),
     values, dealbreakers: after(t, "slop:dealbreaker:"), activities: after(t, "slop:activity:"), free: after(t, "slop:free:"),
     verification: t.filter(x => x.startsWith("verify:")), safety: t.filter(x => x.startsWith("safety:")),
