@@ -58,6 +58,8 @@ export function toWireComputeTier(tier: ComputeTier): WireComputeTier {
       return "verified_bounty_fiat";
     case "ConsumerOAuthPool":
       return "consumer_oauth_pool";
+    default:
+      throw new Error(`unknown compute tier: ${String(tier)}`);
   }
 }
 
