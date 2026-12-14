@@ -83,7 +83,7 @@ describe("travelPresenceCommand the-day end after an explicit month", () => {
     expect(through?.dates?.to).toBe("2026-12-16");
     const from = travelPresenceCommand("I'll be in SF from Dec 10 until the 14th", nov2026);
     expect(from?.dates?.from).toBe("2026-12-10");
-    expect(from?.dates?.to).toBe("2026-12-15");
+    expect(from?.dates?.to).toBe("2026-12-14");
   });
 
   it("still asks for dates when no month is named or the range is reversed", () => {
