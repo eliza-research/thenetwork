@@ -110,7 +110,7 @@ export async function saveLanes(
     disable: [...disable],
     ...(extras?.workModes ? { workModes: extras.workModes } : {}),
     ...(extras?.exchangeEnabled !== undefined ? { exchangeEnabled: extras.exchangeEnabled } : {}),
-    ...(extras?.tags !== undefined ? { tags: [...extras.tags] } : {}),
+    ...(extras?.tags !== undefined ? { tags: [...new Set(extras.tags.map((tag) => tag.trim()).filter(Boolean))] } : {}),
   };
   const result = await stepCall("/api/me/domains", { method: "POST", json: jsonBody });
   if (!result.reached || unreachable(result)) return { answer: "SaveUnreachable" };
