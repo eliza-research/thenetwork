@@ -134,6 +134,13 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async recordDeliveryIn(tx: SQL, d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    const link = d.assistantLink;
+    if (link !== undefined && (typeof link.app !== "string" || !link.app || !Array.isArray(link.assistants)
+      || link.assistants.length === 0 || !link.assistants.every(isAssistant)
+      || new Set(link.assistants).size !== link.assistants.length
+      || !Number.isSafeInteger(link.expiresAt) || typeof link.bodyHash !== "string" || !/^[a-f0-9]{64}$/.test(link.bodyHash))) {
+      throw new Error("assistantLink must name an app, distinct assistants, a finite expiry and a sha256 body hash");
+    }
     const ids = tx.array(numIds(d.itemIds), "int8");
     const sentAt = new Date(d.sentAt);
     if (d.deliveryId.startsWith("ntf_")) {
