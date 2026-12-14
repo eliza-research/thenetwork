@@ -65,7 +65,8 @@ export function turnstileScriptUrl(env: Record<string, string | undefined> = pro
   if (!raw) return "";
   try {
     const parsed = new URL(raw);
-    const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1" || parsed.hostname === "[::1]";
+    const host = parsed.hostname.replace(/\.+$/, "");
+    const loopback = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || host === "localhost" || host === "::1" || host === "[::1]";
     if (parsed.protocol !== "http:" || !loopback || parsed.username || parsed.password || parsed.hash) return "";
     if (parsed.pathname !== "/turnstile/v0/api.js") return "";
     return `${parsed.origin}${parsed.pathname}`;
