@@ -27,14 +27,11 @@ export function jsonResponse(
   status = 200,
   headers: Record<string, string> = {},
 ): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      ...CORS_HEADERS,
-      "content-type": "application/json; charset=utf-8",
-      ...headers,
-    },
-  });
+  const merged: Record<string, string> = {};
+  for (const [key, value] of Object.entries({ ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", ...headers })) {
+    merged[key.toLowerCase()] = value;
+  }
+  return new Response(JSON.stringify(data), { status, headers: merged });
 }
 
 export function stableJsonStringify(value: unknown): string {
