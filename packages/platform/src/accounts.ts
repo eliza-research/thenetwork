@@ -270,7 +270,9 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     const trimmed = v.trim();
     if (!trimmed) continue;
     if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
-    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes(".."))) return "invalid";
+    // "//host/path" passed the safe-path regex but is a protocol-relative URL: stored
+    // attribution must stay a same-site path, never an off-site redirect target.
+    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";
     out[k as keyof SignupAttribution] = trimmed;
   }
   if (!out.qrCode && out.qrBatch) out.qrCode = out.qrBatch;

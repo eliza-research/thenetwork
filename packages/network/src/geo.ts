@@ -197,8 +197,15 @@ export function travelMinutes(a: Neighborhood | Venue, b: Neighborhood | Venue):
   return Math.round(m);
 }
 
+const foldArea = (name: string) => name.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ").toLowerCase();
+const NEIGHBORHOOD_BY_FOLDED = new Map(NEIGHBORHOODS.map(n => [foldArea(n.name), n]));
+
+export function canonicalNeighborhood(name: string | undefined): Neighborhood | undefined {
+  return name ? NEIGHBORHOOD_BY_FOLDED.get(foldArea(name)) : undefined;
+}
+
 export function neighborhood(name: string | undefined): Neighborhood {
-  return (name && NEIGHBORHOOD.get(name)) || NEIGHBORHOOD.get("Midtown")!;
+  return canonicalNeighborhood(name) || NEIGHBORHOOD.get("Midtown")!;
 }
 
 /**
@@ -249,7 +256,7 @@ export function meetingSpot(
     if (best) return { venue: best.venue, minutes: best.minutes, worst: best.worst };
     return undefined;
   }
-  const known = areasIn.filter((a): a is string => !!a && NEIGHBORHOOD.has(a));
+  const known = areasIn.map(a => canonicalNeighborhood(a)?.name).filter((a): a is string => !!a);
   const areas = known.length ? known : ["Midtown"];
   const homes = areas.map(neighborhood);
   const pool = VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans) && !opts?.excludeIds?.has(x.id));
@@ -284,7 +291,7 @@ export function nearbyVenues(
       .slice(0, n)
       .map(x => x.v);
   }
-  const home = neighborhood(area && NEIGHBORHOOD.has(area) ? area : "Midtown");
+  const home = neighborhood(area);
   return VENUES.filter(v => (rosterHasMinor ? v.allAges : v.adultPlans) && !exclude.has(v.id))
     .map(v => ({ v, s: travelMinutes(home, v) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) }))
     .sort((a, b) => a.s - b.s).slice(0, n).map(x => x.v);
@@ -389,9 +396,8 @@ export function allNeighborhoods(): Neighborhood[] {
 
 export function findCityNeighborhood(area: string | undefined, city?: City): { city: City; neighborhood: Neighborhood } | undefined {
   if (!area) return undefined;
-  if ((!city || city === "nyc") && NEIGHBORHOOD.has(area)) {
-    return { city: "nyc", neighborhood: NEIGHBORHOOD.get(area)! };
-  }
+  const nyc = (!city || city === "nyc") ? canonicalNeighborhood(area) : undefined;
+  if (nyc) return { city: "nyc", neighborhood: nyc };
   const cities: readonly City[] = city ? [city] : CITY_IDS;
   for (const c of cities) {
     const found = findNeighborhood(c, area);
@@ -403,8 +409,8 @@ export function findCityNeighborhood(area: string | undefined, city?: City): { c
 }
 
 export function travelMinutesInCity(city: City, fromArea: string, toArea: string): number {
-  if (city === "nyc" && NEIGHBORHOOD.has(fromArea) && NEIGHBORHOOD.has(toArea)) {
-    return travelMinutes(NEIGHBORHOOD.get(fromArea)!, NEIGHBORHOOD.get(toArea)!);
-  }
+  const from = city === "nyc" ? canonicalNeighborhood(fromArea) : undefined;
+  const to = city === "nyc" ? canonicalNeighborhood(toArea) : undefined;
+  if (from && to) return travelMinutes(from, to);
   return estimateTravelMinutes(city, fromArea, toArea);
 }

@@ -155,16 +155,16 @@ export class DefaultPhoneCarrierChecker implements PhoneCarrierChecker {
   private readonly blockedCarriers: Set<string>;
 
   constructor(blockedCarriers: readonly string[] = ["google_voice", "textnow", "bandwidth_voip", "burner"]) {
-    this.blockedCarriers = new Set(blockedCarriers.map((c) => c.trim().toLowerCase()));
+    this.blockedCarriers = new Set(blockedCarriers.map((c) => c.trim().toLowerCase().replace(/[\s-]+/g, "_")));
   }
 
   checkLine(phoneNumber?: string, hintedLineType?: string, explicitIsVoip?: boolean): PhoneCarrierLookupResult {
-    const lineType = (hintedLineType ?? "mobile").trim().toLowerCase();
+    const lineType = (hintedLineType ?? "mobile").trim().toLowerCase().replace(/[\s-]+/g, "_");
     const isVoip =
       explicitIsVoip === true ||
       VOIP_LINE_TYPES.has(lineType) ||
       this.blockedCarriers.has(lineType) ||
-      (phoneNumber !== undefined && phoneNumber.trim().length > 0 && !/^\+?[1-9]\d{6,14}$/.test(phoneNumber.trim()));
+      (phoneNumber !== undefined && phoneNumber.trim().length > 0 && !/^\+?[1-9]\d{6,14}$/.test(phoneNumber.replace(/[\s().-]/g, "")));
     return {
       lineType: lineType || "unknown",
       isVoip,
@@ -279,6 +279,7 @@ export class MissionsEngine {
   private readonly promoterStates = new Map<string, MissionRecord>();
   private readonly promoterW9OnFile = new Set<string>();
   private readonly proofs = new Map<string, MissionProofSubmission>();
+  private readonly activeProofByPromoter = new Map<string, string>();
   private readonly agencyActivations = new Map<string, AgencyActivationRecord>();
   private readonly seenQrCodes = new Set<string>();
   private readonly seenNonces = new Set<string>();
@@ -729,6 +730,7 @@ export class MissionsEngine {
       state: { ...next },
     };
     this.proofs.set(proofId, proof);
+    this.activeProofByPromoter.set(input.promoterId, proofId);
     return { ok: true, proof: this.getProof(proofId)! };
   }
 
@@ -747,6 +749,9 @@ export class MissionsEngine {
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    if (this.activeProofByPromoter.get(proof.promoterId) !== proofId) {
+      return { ok: false, code: "PROOF_NOT_ACTIVE", reason: `Proof '${proofId}' is not the promoter's active mission proof.` };
     }
     const daysElapsed =
       opts.explicitDaysElapsed !== undefined
@@ -855,6 +860,9 @@ export class MissionsEngine {
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    if (this.activeProofByPromoter.get(proof.promoterId) !== proofId) {
+      return { ok: false, code: "PROOF_NOT_ACTIVE", reason: `Proof '${proofId}' is not the promoter's active mission proof.` };
     }
     const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
     const effectiveW9 = opts?.w9OnFile ?? (this.promoterW9OnFile.has(proof.promoterId) || current.w9OnFile);
@@ -972,7 +980,7 @@ export class MissionsEngine {
   }): MissionsResult<{ activation: AgencyActivationRecord }> {
     const totalFeeCents = Math.trunc(input.totalFeeCents);
     const scheduledAttendees = Math.trunc(input.scheduledAttendees);
-    if (totalFeeCents <= 0 || scheduledAttendees <= 0) {
+    if (!Number.isSafeInteger(totalFeeCents) || !Number.isSafeInteger(scheduledAttendees) || totalFeeCents <= 0 || scheduledAttendees <= 0) {
       return {
         ok: false,
         code: "INVALID_AGENCY_ACTIVATION",
@@ -1040,7 +1048,7 @@ export class MissionsEngine {
       };
     }
     const noShowCount = Math.trunc(input.noShowCount);
-    if (noShowCount < 0 || noShowCount > rec.scheduledAttendees) {
+    if (!Number.isFinite(noShowCount) || noShowCount < 0 || noShowCount > rec.scheduledAttendees) {
       return {
         ok: false,
         code: "INVALID_NO_SHOW_COUNT",
@@ -1048,7 +1056,7 @@ export class MissionsEngine {
       };
     }
     const daysSinceActivation =
-      input.explicitDaysSinceActivation !== undefined
+      input.explicitDaysSinceActivation !== undefined && Number.isFinite(input.explicitDaysSinceActivation)
         ? Math.trunc(input.explicitDaysSinceActivation)
         : Math.floor(Math.max(0, this.clock.now() - rec.activatedAtMs) / DAY);
     const noShowRateBps = Math.round((noShowCount / rec.scheduledAttendees) * 10_000);
@@ -1092,6 +1100,9 @@ export class MissionsEngine {
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    if (this.activeProofByPromoter.get(proof.promoterId) !== proofId) {
+      return { ok: false, code: "PROOF_NOT_ACTIVE", reason: `Proof '${proofId}' is not the promoter's active mission proof.` };
     }
     const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
     const ev: MissionEvent = { type: "revokeMission" };
@@ -1139,13 +1150,20 @@ export class MissionsEngine {
       const tracked = this.banditArms.get(a.armId);
       return !(tracked && tracked.pulls >= 20 && tracked.stopRate > 0.1);
     });
-    const pool = eligible.length > 0 ? eligible : arms;
+    const seenArmIds = new Set<string>();
+    const pool = (eligible.length > 0 ? eligible : arms).filter((a) => {
+      if (seenArmIds.has(a.armId)) return false;
+      seenArmIds.add(a.armId);
+      return true;
+    });
     const scoreOf = (a: { armId: string; rewardRate?: number }): number => {
       const tracked = this.banditArms.get(a.armId);
       if (tracked && tracked.pulls > 0) return tracked.empiricalRewardRate;
-      return a.rewardRate ?? 0;
+      const rate = a.rewardRate ?? 0;
+      return Number.isFinite(rate) ? Math.max(0, Math.min(1, rate)) : 0;
     };
-    if (this.rng.bool(exploreProb)) {
+    const explore = Number.isFinite(exploreProb) ? Math.max(0, Math.min(1, exploreProb)) : 0;
+    if (this.rng.bool(explore)) {
       return this.rng.pick(pool).armId;
     }
     let best = pool[0]!;
