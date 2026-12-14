@@ -394,6 +394,15 @@ export class IntakeBridge {
       });
   }
 
+  private async phoneStopped(hashes: readonly (string | null | undefined)[], email?: string | null): Promise<boolean> {
+    if (!this.store.isPhoneHashSuppressed) return false;
+    const linked = email ? await this.store.listPlatformPhoneHashesForEmail(email.trim().toLowerCase()) : [];
+    for (const hash of new Set([...hashes, ...linked])) {
+      if (hash && await this.store.isPhoneHashSuppressed(hash)) return true;
+    }
+    return false;
+  }
+
   async scoreAndRecordCandidate(input: IntakeScoreInput): Promise<IntakeScoreResult> {
     const idKind = input.identifierKind ?? inferContactIdentifierKind(input.contactIdentifier);
     const handleInfo =
@@ -438,7 +447,8 @@ export class IntakeBridge {
       existingSuppression = await this.store.isContactSuppressed(hash);
       if (existingSuppression) break;
     }
-    if (existingSuppression) {
+    const legacyPhoneHash = phone && this.env.PLATFORM_HASH_KEY ? computeMarketingPhoneHash(phone, this.env.PLATFORM_HASH_KEY) : null;
+    if (existingSuppression || (phone && await this.phoneStopped([contactHash, legacyPhoneHash]))) {
       fencedStatus = "suppressed";
     } else if (this.bridge) {
       const fence =
@@ -539,7 +549,13 @@ export class IntakeBridge {
       }
       const linkedHuman = await this.store.getHumanByHmac(hash);
       if (linkedHuman) {
-        if (linkedHuman.stopped || linkedHuman.banned) recipientSuppressed = true;
+        const [phoneHash, platformHash] = await Promise.all([
+          this.store.getHumanPhoneHash?.(linkedHuman.id),
+          this.store.getHumanPlatformPhoneHash(linkedHuman.id),
+        ]);
+        if (linkedHuman.stopped || linkedHuman.banned || await this.phoneStopped([phoneHash, platformHash], linkedHuman.contactEmail)) {
+          recipientSuppressed = true;
+        }
         if (linkedHuman.lowestAge !== null && linkedHuman.lowestAge < 18) recipientMinor = true;
         if (linkedHuman.contactEmail) {
           const emailHash =
@@ -568,6 +584,7 @@ export class IntakeBridge {
     };
 
     await inspectContactHash(candidate.contactHash);
+    if (await this.phoneStopped([candidate.contactHash])) recipientSuppressed = true;
 
     const recipientAddr = input.recipientAddress?.trim();
     if (recipientAddr) {
@@ -589,6 +606,8 @@ export class IntakeBridge {
         createHash("sha256").update(`${legacyKind}:${recipientAddr.trim().toLowerCase()}`).digest("hex");
       const legacyPhoneHash =
         phone && this.env.PLATFORM_HASH_KEY ? computeMarketingPhoneHash(phone, this.env.PLATFORM_HASH_KEY) : null;
+      if (phone && await this.phoneStopped([primaryHash, legacyPhoneHash])) recipientSuppressed = true;
+      if (idKind === "email" && await this.phoneStopped([], recipientAddr)) recipientSuppressed = true;
       const extraHashes = new Set([
         primaryHash,
         ...canonicalContactHashes(idKind, hashInput, this.env, handleInfo?.platform ?? null),

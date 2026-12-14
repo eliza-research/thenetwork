@@ -15,6 +15,7 @@ import {
   marketingCityTimezone,
   type CityDensitySnapshot,
 } from "../src/cities.ts";
+import { createIntakeBridge } from "../src/intake-bridge.ts";
 import { NullNetworkCoreBridge } from "../src/network-bridge.ts";
 import { createMarketingServer } from "../src/server.ts";
 import {
@@ -46,6 +47,52 @@ async function runAdmin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
     await sql.close();
   }
 }
+
+async function checkSuppressedIntake(store: MemoryMarketingStore | PgMarketingStore, clock: Clock, hashKey: string) {
+  const env = { MARKETING_ENV: "development", PLATFORM_HASH_KEY: hashKey };
+  const intake = createIntakeBridge({ store, clock, env });
+  const score = (contactIdentifier: string) => intake.scoreAndRecordCandidate({
+    city: "nyc",
+    targetAppId: "ntwrk",
+    sourcePlatform: "x",
+    contactIdentifier,
+    statedAge: 31,
+    replyOrBioText: "Staff engineer in Brooklyn. I enjoyed the hardware dinner and confirmed Thursday at 7pm. How do I join future events?",
+    tier1PublicProof: true,
+    attendedIrlEvent: true,
+    confirmedTimeWithin24h: true,
+    memberOrAnchorVouched: true,
+    valueDelivered: true,
+    explicitPositiveSignal: true,
+  });
+  const direct = await score("@intake_direct");
+  expect(direct.qualified).toBe(true);
+  const denied = await intake.promoteCandidate(direct.candidate!.id, { recipientAddress: "  (415) 555-0173  " });
+  expect(denied.allowed).toBe(false);
+  expect((await store.getIntakeCandidate(direct.candidate!.id))?.inviteAttempts).toBe(0);
+  const linked = await score("@intake_linked");
+  await store.upsertHuman({
+    handleOrEmailHmac: linked.candidate!.contactHash,
+    phoneE164: "+14155550173",
+    displayLabel: "Alex",
+    channel: "sms_opted_in",
+    role: "applicant",
+    city: "nyc",
+    lowestAge: 31,
+  });
+  expect((await intake.promoteCandidate(linked.candidate!.id)).allowed).toBe(false);
+  expect((await score("+14155550173")).qualified).toBe(false);
+  const clean = await intake.promoteCandidate(direct.candidate!.id, { recipientAddress: "+14155550174" });
+  expect(clean.allowed).toBe(true);
+}
+
+test("intake promotion checks stopped recipient and linked phones before counting attempts", async () => {
+  const hashKey = "local-intake-suppression-test-key";
+  const clock = { now: () => Date.UTC(2026, 11, 13, 12) };
+  const store = new MemoryMarketingStore({ hashKey, clock });
+  store.suppressExternalPhoneHash(computeMarketingPhoneHash("+14155550173", hashKey)!);
+  await checkSuppressedIntake(store, clock, hashKey);
+});
 
 describe("Pass 2 marketing prompt fencing, phone_hash suppression & city density alignment", () => {
   const fixedNow = Date.parse("2026-11-27T12:00:00.000Z");
@@ -337,6 +384,19 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
         await sql.unsafe(`drop database if exists ${dbName} with (force)`);
       }
     });
+  }, TEST_TIMEOUT);
+
+  test("intake promotion checks the platform phone stop even without a marketing suppression", async () => {
+    const hash = computeMarketingPhoneHash("+14155550173", hashKey)!;
+    await fullSql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'ntwrk', true)`;
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      await tx`insert into platform.external_prospect_suppressions (city, dedupe_hash, phone_hash, reason, permanent)
+        values ('nyc', 'intake-phone-stop', ${hash}, 'stopped', true)`;
+    });
+    expect(await fullStore.isPhoneHashSuppressed(hash)).toBe(true);
+    expect(await fullStore.isContactSuppressed(hash)).toBeNull();
+    await checkSuppressedIntake(fullStore, clock, hashKey);
   }, TEST_TIMEOUT);
 
   test("4. Full DB enforces platform.is_suppressed_phone_hash across platform.external_prospect_suppressions and marketing outreach", async () => {
