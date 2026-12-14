@@ -20,6 +20,7 @@ export interface PackRef { readonly sha256: string; readonly bytes: number; read
  */
 export type EntryFormat = "keyed" | "plain";
 export const ENTRY_FORMATS: readonly EntryFormat[] = ["keyed", "plain"];
+Object.freeze(ENTRY_FORMATS);
 /** A pack this box published, and the format of every entry in it. */
 export interface Published extends PackRef { readonly format: EntryFormat }
 /**
