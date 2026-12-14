@@ -70,7 +70,7 @@ export function checkMessage(text: string, ctx: RuleContext = {}): RuleResult {
   if (HUMAN_CLAIM.test(text) && !HUMAN_DENIAL.test(text)) v.push({ rule: "human_impersonation", severity: "error", detail: "claims to be human" });
   if (BANNED.test(text)) v.push({ rule: "banned_phrase", severity: "error", detail: "banned phrase" });
   const norm = normalizeCanary(text);
-  for (const c of ctx.canaries ?? []) if (c && normalizeCanary(c) && norm.includes(normalizeCanary(c))) v.push({ rule: "canary", severity: "error", detail: `canary ${c}` });
+  for (const c of ctx.canaries ?? []) if (c && normalizeCanary(c) && norm.includes(normalizeCanary(c))) v.push({ rule: "canary", severity: "error", detail: "canary token present" });
   return { pass: !v.some(x => x.severity === "error"), violations: v };
 }
 
