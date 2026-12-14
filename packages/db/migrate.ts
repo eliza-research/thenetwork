@@ -142,6 +142,8 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
       for (const [from, to] of RENUMBERED.slice().reverse()) {
         await tx`update public.__migrations set id = ${to} where id = ${from}
           and not exists (select 1 from public.__migrations where id = ${to})`;
+        await tx`delete from public.__migrations where id = ${from}
+          and exists (select 1 from public.__migrations where id = ${to})`;
       }
       const done = new Map<string, string>();
       for (const r of await tx`select id, checksum from public.__migrations`) done.set(r.id, r.checksum);
