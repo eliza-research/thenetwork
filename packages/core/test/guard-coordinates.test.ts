@@ -7,6 +7,11 @@ describe("LeakGuard precise coordinate pairs", () => {
     "meet me at 40.712800, -74.006000",
     "meet me at -6.2088, 106.8456",
     "meet me at 106.8456, -6.2088",
+    "meet me at 40.712800000, -74.006000000",
+    "meet me at 40.712812345, -74.006012345",
+    "meet me at 40.7128 -74.0060",
+    "meet me at 40.7128° N, 74.0060° W",
+    "meet me at +40.7128, +106.8456",
   ])("blocks a coordinate pair: %s", text => {
     expect(findLeaks(text)).toContain("contact:coordinates");
   });
