@@ -52,9 +52,10 @@ const normalizeRef = (token: string): string => (token.startsWith("#") ? token.s
 export function memberFactCommand(text: string): MemberFactCommand | undefined {
   const line = text.trim();
   const command = line.replace(/[.!]$/, "");
-  if (ALIAS.test(command)) return { kind: "list", page: 1 };
-  if (!PREFIX.test(line)) return;
-  const list = LIST.exec(command);
+  const read = command.replace(/^please[ \t]+/i, "").replace(/(?:[ \t]*,[ \t]*|[ \t]+)(?:please|thanks|thank you)\??$/i, "");
+  if (ALIAS.test(read)) return { kind: "list", page: 1 };
+  if (!PREFIX.test(line) && !LIST.test(read)) return;
+  const list = LIST.exec(read);
   if (list) {
     const page = list[1] ? Number(list[1]) : 1;
     return Number.isSafeInteger(page) && page <= LAST_PAGE ? { kind: "list", page } : { kind: "invalid" };
