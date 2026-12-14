@@ -49,6 +49,8 @@ export function fileWeight(rel: string, sizeBytes = 0): number {
 
 export function assignShards(entries: readonly { file: string; weight: number }[], total: number): string[][] {
   if (!Number.isInteger(total) || total < 1) throw new Error(`Invalid shard count: ${total}`);
+  const bad = entries.find((entry) => !Number.isFinite(entry.weight) || entry.weight < 0);
+  if (bad) throw new Error(`Invalid shard weight for ${bad.file}: ${bad.weight}`);
   const buckets: { load: number; files: string[] }[] = Array.from({ length: total }, () => ({ load: 0, files: [] }));
   const sorted = [...entries].sort((a, b) => b.weight - a.weight || a.file.localeCompare(b.file));
   for (const entry of sorted) {
