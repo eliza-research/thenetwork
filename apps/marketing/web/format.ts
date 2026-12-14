@@ -1,11 +1,27 @@
 export function formatUsdCents(cents: number | undefined | null): string {
-  const val = typeof cents === "number" && Number.isFinite(cents) ? cents / 100 : 0;
-  return `$${val.toLocaleString("en-US", { minimumFractionDigits: val < 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  const raw = typeof cents === "number" && Number.isFinite(cents) ? cents / 100 : 0;
+  const val = Object.is(raw, -0) ? 0 : raw;
+  const abs = Math.abs(val);
+  const rounded = Math.round(abs * 100) / 100;
+  // Whole amounts of $100+ stay compact ("$100", "$-150"); anything with cents
+  // keeps both decimal places ("$100.50", not "$100.5"), and a value that
+  // rounds to zero never shows a minus sign ("$0.00", not "$-0.00").
+  const showCents = abs < 100 || !Number.isInteger(rounded);
+  const body = (rounded === 0 ? 0 : val).toLocaleString("en-US", {
+    minimumFractionDigits: showCents ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+  return `$${body}`;
 }
 
 export function formatMicrosUsd(micros: number | undefined | null): string {
   const usd = typeof micros === "number" && Number.isFinite(micros) ? micros / 1_000_000 : 0;
-  return `$${usd.toFixed(usd === 0 || usd >= 1 ? 2 : 4)}`;
+  const abs = Math.abs(usd);
+  // Sub-dollar amounts keep 4 places, but one that rounds up to a dollar
+  // ("$1.0000") or down to zero ("$-0.0000") uses the ordinary form.
+  const digits = usd === 0 || abs >= 1 || Math.abs(Number(usd.toFixed(4))) >= 1 ? 2 : 4;
+  const fixed = usd.toFixed(digits);
+  return `$${Number(fixed) === 0 ? Math.abs(Number(fixed)).toFixed(digits) : fixed}`;
 }
 
 export function formatDurationMs(ms: number | null | undefined): string | undefined {
