@@ -74,7 +74,7 @@ export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknow
   }
   if (value !== null && typeof value === "object") {
     let leakDetected = false;
-    const out: Record<string, unknown> = {};
+    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       if (SENSITIVE_KEYS.has(key.toLowerCase())) {
         out[key] = "[redacted]";
