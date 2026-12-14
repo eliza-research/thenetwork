@@ -34,6 +34,7 @@ const HARD_PACKS = ["friends", "slop"] as const;
 
 export const shippedConfig = (pack: AppPack, seed: number): EngineConfigInput => ({ ...appWiring(pack.id).engine, seed });
 export const PRIMARY_LANE: Readonly<Record<string, MatchLane>> = { ntwrk: "Intro", slop: "Date", peon: "Hire", friends: "Friend" };
+Object.freeze(PRIMARY_LANE);
 export const lanesOf = (pack: AppPack): MatchLane[] => PLANTED_LANES.filter(lane => laneOffered(pack.id, lane));
 export const packOf = (app: AppId): AppPack => appWiring(app).pack ?? networkPack;
 const flatEmbed = (): number[] => [1];
