@@ -15,7 +15,7 @@
 // numbered file in migrations/, never in a baseline.
 import { fileAt } from "../core/src/runtime/files.ts";
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL, lockDatabaseMigrations } from "../core/src/runtime/postgres.ts";
 
@@ -129,6 +129,9 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const invalid = list.find((m) => { try { decoder.decode(readFileSync(m.file)); return false; } catch { return true; } });
+  if (invalid) throw new Error(`migration ${invalid.id} is not valid UTF-8 text`);
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
