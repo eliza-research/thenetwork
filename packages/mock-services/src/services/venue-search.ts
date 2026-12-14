@@ -49,7 +49,8 @@ export function googleSearchCircle(region: unknown) {
 export function yelpSearchParams(params: URLSearchParams) {
   const latitude = params.get("latitude")?.trim();
   const longitude = params.get("longitude")?.trim();
-  const center = latitude && longitude ? coordinates(Number(latitude), Number(longitude)) : undefined;
+  const decimal = (v: string) => (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(v) ? Number(v) : NaN);
+  const center = latitude && longitude ? coordinates(decimal(latitude), decimal(longitude)) : undefined;
   if (!center && (latitude !== undefined || longitude !== undefined)) return null;
   const radius = Number(params.get("radius"));
   const limit = Number(params.get("limit"));
