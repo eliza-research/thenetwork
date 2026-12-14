@@ -28,7 +28,7 @@ function stemWord(w: string): string {
 export function tokenize(text: string): string[] {
   const folded = foldText(text);
   return (folded.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])
-    .filter(w => w.length > 1 && !STOP.has(w))
+    .filter(w => (w.length > 1 || /[^\x00-\x7F]/.test(w)) && !STOP.has(w))
     .map(stemWord);
 }
 
