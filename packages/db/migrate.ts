@@ -129,6 +129,11 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  for (let i = 0; i < list.length; i++) {
+    if (/\b(?:create\s+(?:unique\s+)?index|drop\s+index|reindex)\s+concurrently\b/i.test(texts[i])) {
+      throw new Error(`migration ${list[i].id} builds an index concurrently, which cannot run inside the migration transaction`);
+    }
+  }
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
