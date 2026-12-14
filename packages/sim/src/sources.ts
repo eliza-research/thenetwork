@@ -202,7 +202,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** Plausible role + employer type for a persona when the generator did not fix one (sim worlds). */
 export function inferredRole(p: Persona): { occupation: string; sector: string } {
-  const sk = p.hidden.skills.find(s => ROLE_BY_SKILL[s]);
+  const sk = p.hidden.skills.find(s => Object.hasOwn(ROLE_BY_SKILL, s));
   const cl = cluster(p.hidden.interests[0] ?? "");
   const [role, sector] = ROLE_BY_CLUSTER[cl] ?? ["office manager", "small business"];
   return { occupation: sk ? ROLE_BY_SKILL[sk]! : role, sector: sk && ["ml_engineering", "hardware_eng", "design", "fundraising"].includes(sk) ? "tech startup" : sector };
