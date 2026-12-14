@@ -240,7 +240,12 @@ function exchangeItemsRelevant(a: ExchangeItem, b: ExchangeItem): boolean {
   return false;
 }
 
-function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boolean {
+export function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boolean {
+  // A present-but-non-finite date can never be shown to line up: NaN comparisons are all false,
+  // so NaN event dates / availability windows used to read as compatible with everything.
+  for (const d of [a.eventDate, b.eventDate, a.availableFrom, a.availableTo, b.availableFrom, b.availableTo]) {
+    if (d !== undefined && !Number.isFinite(d)) return false;
+  }
   if (a.eventDate !== undefined && b.eventDate !== undefined) {
     if (Math.abs(a.eventDate - b.eventDate) > DAY) return false;
   }
