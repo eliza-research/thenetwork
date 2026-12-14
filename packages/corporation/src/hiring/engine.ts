@@ -77,7 +77,7 @@ export const NTWRK_WORK_BRAND_NAME = "Network Talent";
 export const NTWRK_WORK_DOMAIN = "ntwrk.work";
 export const NTWRK_WORK_SENDER_BRAND: HiringSenderBrand = "BrandNetworkTalent";
 
-const FORBIDDEN_DATING_SENDER_RE = /\b(slop\.date|brandslop|chadwick|sloane)\b/i;
+const FORBIDDEN_DATING_SENDER_RE = /\b(slop[\s_.-]*date|brand[\s_-]*slop|chadwick|sloane)\b/i;
 
 /**
  * Count UTC business days (Monday-Friday) elapsed between `startMs` and `endMs`.
