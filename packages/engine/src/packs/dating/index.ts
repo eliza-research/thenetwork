@@ -78,7 +78,7 @@ export function makeDatingPack(over: DeepPartial<SlopPackOptions> = {}): AppPack
             const parts = v.split("-");
             const bound = (x: string | undefined) => (x === undefined || x.trim() === "" ? NaN : Number(x));
             const [lo, hi] = [bound(parts[0]), bound(parts[1])];
-            if (parts.length === 2 && Number.isInteger(lo) && Number.isInteger(hi) && lo >= 18 && hi >= lo) { romance.ageMin = lo; romance.ageMax = Math.min(hi, 120); }
+            if (parts.length === 2 && Number.isInteger(lo) && Number.isInteger(hi) && lo >= 18 && lo <= 120 && hi >= lo) { romance.ageMin = lo; romance.ageMax = Math.min(hi, 120); }
           }
         }
         return { dealbreakers, romance };

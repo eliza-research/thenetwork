@@ -9,7 +9,7 @@ describe("dating ontology romance constraints", () => {
     expect(c.romance).toEqual({ is: ["woman"], seeks: ["man"], ageMin: 25, ageMax: 35 });
   });
   test("a blank, non-finite or reversed age bound keeps the default range", () => {
-    for (const age of ["25-", "-35", "abc-def", "25-Infinity", "35-25", "25-35-45", "0-35"]) {
+    for (const age of ["25-", "-35", "abc-def", "25-Infinity", "35-25", "25-35-45", "0-35", "150-200", "121-130"]) {
       const c = constraints([`romance:age:${age}`]);
       expect([c.romance?.ageMin, c.romance?.ageMax]).toEqual([18, 120]);
     }
