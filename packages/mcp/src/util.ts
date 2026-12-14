@@ -68,6 +68,11 @@ export function cookieValue(header: string | null, name: string): string | undef
 
 export const isLoopbackHost = (hostname: string) => {
   const host = hostname.toLowerCase().replace(/\.$/, "");
+  // The whole 127.0.0.0/8 block is loopback (RFC 1122), not only 127.0.0.1:
+  // a dev server or native-app redirect on 127.0.0.2 is still this machine.
+  // Canonical dotted quads only, so an octal-looking spelling is not read as one.
+  const v4 = /^127\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(host);
+  if (v4) return v4.slice(1).every(octet => Number(octet) <= 255);
   return host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes(".."))
-    || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+    || host === "[::1]" || host === "::1";
 };
