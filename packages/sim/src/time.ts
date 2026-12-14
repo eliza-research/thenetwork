@@ -25,7 +25,8 @@ export function nextLocalHour(t: number, city: City | string, hour: number): num
     const diff = hour - localHour(guess, city);
     guess += (diff > 12 ? diff - 24 : diff < -12 ? diff + 24 : diff) * HOUR;
   }
-  return guess < t ? guess + DAY : Math.max(t, Math.floor(guess / MINUTE) * MINUTE);
+  const atMinute = Math.floor(guess / MINUTE) * MINUTE;
+  return atMinute < t ? atMinute + DAY : atMinute;
 }
 
 export function fmtLocal(t: number, city: City | string): string {
