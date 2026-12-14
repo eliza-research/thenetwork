@@ -15,6 +15,7 @@ export { CapitalLedger };
 /** The base organizing reach and the floor effort (levers off): what the Network does without a reader. */
 export const BASE_REACH = 8;
 export const FLOOR_EFFORT: NetworkEffort = { conciergeResearchDepth: 3, intentReSearchDays: 3, planBuildingOptions: 3 };
+Object.freeze(FLOOR_EFFORT);
 
 /**
  * What the Network reads from the NC ledger at run time. Every function is about ONE member's own
