@@ -112,7 +112,7 @@ export function parseEmulatePort(raw: string | undefined, fallback: number): num
 export function resolveAllowedDevPgPort(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.OBSERVATORY_PG_PORT?.trim();
   if (raw) {
-    const parsed = Number(raw);
+    const parsed = /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
       throw new Error(`Invalid OBSERVATORY_PG_PORT: ${raw}`);
     }
