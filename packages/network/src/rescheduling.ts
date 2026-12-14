@@ -339,7 +339,7 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
 function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const clock = parseClockTime(text, preferEvening);
   if (clock) return clock;
-  const daypartText = text.replace(/\b(?:not|never|no)\s+(?:morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|tonight|night)\b/gi, " ");
+  const daypartText = text.replace(/\b(?:not|never|no)\s+(?:(?:in\s+)?the\s+)?(?:morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|tonight|night)\b/gi, " ");
   for (const [rx, hour] of DAYPART_HOUR) {
     if (rx.test(daypartText)) return { hour, minute: 0 };
   }
