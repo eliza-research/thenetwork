@@ -792,10 +792,18 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
       send_code_attempts: [{ channel: "sms" }, { channel: "sms" }],
     });
 
+    const mismatch = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: new URLSearchParams({ VerificationSid: started.sid, To: "+12125550187", Code: otpRec!.code }),
+    });
+    expect(mismatch.status).toBe(404);
+    expect(await mismatch.json()).toMatchObject({ code: 20404 });
+
     const goodRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
       headers: verifyHeaders,
-      body: new URLSearchParams({ To: phone, Code: otpRec!.code }).toString(),
+      body: new URLSearchParams({ VerificationSid: started.sid, To: phone, Code: otpRec!.code }),
     });
     expect(goodRes.status).toBe(200);
     expect(await goodRes.json()).toMatchObject({ status: "approved", valid: true });

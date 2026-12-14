@@ -32,7 +32,7 @@ function pending(request: VerifyRequest, to: string, sid?: string) {
       }
     }
   }
-  if (!record || record.accountSid !== accountSid || record.serviceSid !== serviceSid || record.status !== "pending") {
+  if (!record || record.accountSid !== accountSid || record.serviceSid !== serviceSid || record.status !== "pending" || (sid && to && record.to !== to)) {
     return;
   }
   if (nowMs >= record.expiresAtMs) {
