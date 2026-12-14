@@ -5,7 +5,7 @@ type Posting = Pick<SeedJob, "id" | "title" | "location" | "team" | "description
 export function greenhouseJob(j: Posting & Pick<SeedJob, "company">, includeContent: boolean, idx: number) {
   const parsedNum = Number.parseInt(j.id.replace(/\D+/g, ""), 10);
   const numericId = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : 4_000_000 + idx + 1;
-  const iso = new Date(j.postedAtMs).toISOString();
+  const iso = new Date(Number.isFinite(j.postedAtMs) && j.postedAtMs >= 0 && j.postedAtMs <= 8_640_000_000_000_000 ? j.postedAtMs : 0).toISOString();
   return {
     id: numericId,
     internal_job_id: numericId + 100_000,
