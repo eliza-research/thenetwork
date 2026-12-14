@@ -16,6 +16,10 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("sentence-final punctuation still filters", () => {
+  expect(post("election day off benefit.").must, "election day off benefit.").toEqual(onlySql);
+});
+
 test("adjacent real skills survive", () => {
   expect(post("scheduling coordination").must).toEqual([...onlySql, { skill: "scheduling_coordination", level: 2 }]);
   expect(post("community outreach").must).toEqual([...onlySql, { skill: "community_outreach", level: 2 }]);
