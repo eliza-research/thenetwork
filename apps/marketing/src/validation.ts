@@ -1533,17 +1533,19 @@ export function parseDiscoveryRequest(raw: unknown): ParsedDiscoveryRequest {
     b.includeVipBd !== undefined
       ? reqBool(b.includeVipBd, "includeVipBd")
       : optBool(b.includeVipBdSources, "includeVipBdSources");
+  const unique = (values: string[] | undefined) =>
+    values === undefined ? undefined : [...new Set(values)];
   return {
     city,
     desireLane,
     limitPerSource: optInt(b.limitPerSource, "limitPerSource", 1, 50),
-    redditSubreddits: optStringArray(b.redditSubreddits, "redditSubreddits", 10),
-    youtubeChannelIds: optStringArray(b.youtubeChannelIds, "youtubeChannelIds", 10),
-    includeSources: rawSources,
+    redditSubreddits: unique(optStringArray(b.redditSubreddits, "redditSubreddits", 10)),
+    youtubeChannelIds: unique(optStringArray(b.youtubeChannelIds, "youtubeChannelIds", 10)),
+    includeSources: unique(rawSources),
     includeVipBd,
     autoPersist: optBool(b.autoPersist, "autoPersist"),
     campaignId: optString(b.campaignId, "campaignId", 128),
-    categories: optStringArray(b.categories, "categories", 20)?.map((c) => c.toLowerCase()),
+    categories: unique(optStringArray(b.categories, "categories", 20)?.map((c) => c.toLowerCase())),
   };
 }
 
