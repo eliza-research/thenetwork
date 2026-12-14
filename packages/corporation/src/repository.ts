@@ -1,9 +1,10 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { utcDayKey, utcIsoString } from "./age-authority.ts";
 
-export type CorpAppId = "ntwrk" | "slop" | "peon" | "friends" | "shared";
+export const CORP_APP_IDS = ["ntwrk", "slop", "peon", "friends", "shared"] as const;
+export type CorpAppId = typeof CORP_APP_IDS[number];
 export type CorpDemandAppId = "ntwrk" | "slop" | "friends";
-export type CorpVideoAppId = "ntwrk" | "slop" | "peon" | "friends" | "marketing";
+export type CorpVideoAppId = CorpAppId;
 
 export type TreasuryLedgerEntryType =
   | "revenue"
@@ -117,7 +118,8 @@ export interface VideoSessionRow {
   id: string;
   provider: "simli" | "livekit" | "daily" | "custom";
   city: string;
-  appId: CorpVideoAppId;
+  // Historical snapshots retain the original owner. New sessions use CorpVideoAppId.
+  appId: CorpVideoAppId | "marketing";
   status: "created" | "active" | "ended" | "failed" | "cancelled";
   durationSeconds: number;
   costCents: number;
@@ -240,11 +242,13 @@ function assertCheck(cond: boolean, message: string): void {
 }
 
 function isFiniteTruncAtLeast(value: number, min: number): boolean {
-  return Number.isFinite(value) && value >= min && Math.trunc(value) >= min;
+  // Cents, units and counts are whole: a fractional 10.5c stored in memory while the PG
+  // adapter truncates it to 10 made the two repositories disagree on the same row.
+  return Number.isSafeInteger(value) && value >= min;
 }
 
 function isFiniteEpsilonScaled(value: number): boolean {
-  return isFiniteTruncAtLeast(value, 1) && value <= 200 && Math.trunc(value) <= 200;
+  return isFiniteTruncAtLeast(value, 1) && value <= 200;
 }
 
 function assemblyVoteKey(proposalId: string, voterId: string): string {
@@ -271,7 +275,7 @@ export class MemoryCorpRepository implements CorpRepository {
   private costPerMauDaily = new Map<string, CostPerMauDailyRow>();
 
   async insertTreasuryLedger(row: TreasuryLedgerRow): Promise<void> {
-    assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
+    assertCheck(Number.isSafeInteger(row.amountCents), "treasury_ledger.amount_cents must be a whole number of cents");
     assertCheck(
       isFiniteTruncAtLeast(row.balanceAfterCents, 0),
       "treasury_ledger.balance_after_cents must be >= 0",
@@ -516,7 +520,7 @@ function formatDayValue(value: unknown): string {
 export function createPgCorpRepository(sql: SQL): CorpRepository {
   const repo: CorpRepository = {
     async insertTreasuryLedger(row) {
-      assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
+      assertCheck(Number.isSafeInteger(row.amountCents), "treasury_ledger.amount_cents must be a whole number of cents");
       assertCheck(isFiniteTruncAtLeast(row.balanceAfterCents, 0), "treasury_ledger.balance_after_cents must be >= 0");
       await sql`
         insert into corp.treasury_ledger (
@@ -825,7 +829,7 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
         id: String(r.id),
         provider: String(r.provider) as VideoSessionRow["provider"],
         city: String(r.city),
-        appId: String(r.app_id) as CorpVideoAppId,
+        appId: String(r.app_id) as VideoSessionRow["appId"],
         status: String(r.status) as VideoSessionRow["status"],
         durationSeconds: Number(r.duration_seconds),
         costCents: Number(r.cost_cents),

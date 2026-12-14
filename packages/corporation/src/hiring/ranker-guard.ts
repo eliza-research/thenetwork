@@ -87,6 +87,10 @@ const FORBIDDEN_BILLING_KEYS = new Set([
   "sponsorBidCents",
 ]);
 
+const FORBIDDEN_BILLING_KEYS_NORMALIZED = new Set(
+  [...FORBIDDEN_BILLING_KEYS].map((k) => k.toLowerCase().replace(/[_-]/g, "")),
+);
+
 function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
   if (!value || typeof value !== "object") return [];
   if (Array.isArray(value)) {
@@ -96,10 +100,31 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
     }
     return found;
   }
+  if (value instanceof Map) {
+    const found: string[] = [];
+    for (const [k, v] of value.entries()) {
+      const key = String(k);
+      const path = prefix ? `${prefix}.${key}` : key;
+      if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(key.toLowerCase().replace(/[_-]/g, ""))) {
+        found.push(path);
+      }
+      found.push(...findForbiddenBillingKeys(v, path));
+    }
+    return found;
+  }
+  if (value instanceof Set) {
+    const found: string[] = [];
+    let i = 0;
+    for (const v of value.values()) {
+      found.push(...findForbiddenBillingKeys(v, `${prefix}[${i}]`));
+      i += 1;
+    }
+    return found;
+  }
   const found: string[] = [];
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     const path = prefix ? `${prefix}.${k}` : k;
-    if (FORBIDDEN_BILLING_KEYS.has(k)) {
+    if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(k.toLowerCase().replace(/[_-]/g, ""))) {
       found.push(path);
     }
     found.push(...findForbiddenBillingKeys(v, path));
@@ -121,6 +146,8 @@ export function assertPaymentBlindDto(dto: unknown): asserts dto is PaymentBlind
  * Explicit allowlist projection stripping ALL employer subscription tier, fee, and paid-status
  * fields before a role reaches candidate matching or ranking.
  */
+const finiteCents = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : 0);
+
 export function sanitizeRoleForCandidateRanking(role: EmployerRoleWithBilling): PaymentBlindRoleDto {
   const dto: PaymentBlindRoleDto = Object.freeze({
     roleId: role.roleId,
@@ -129,8 +156,8 @@ export function sanitizeRoleForCandidateRanking(role: EmployerRoleWithBilling): 
     title: role.title,
     city: role.city,
     workMode: role.workMode,
-    compMinCents: Math.max(0, Math.trunc(role.compMinCents)),
-    compMaxCents: Math.max(0, Math.trunc(role.compMaxCents)),
+    compMinCents: finiteCents(role.compMinCents),
+    compMaxCents: finiteCents(role.compMaxCents),
     requiredSkills: Object.freeze([...role.requiredSkills]),
     niceSkills: Object.freeze([...role.niceSkills]),
     seniority: role.seniority,
@@ -162,8 +189,12 @@ export function scoreCandidateForRole(
   assertPaymentBlindDto(roleDto);
 
   const candSkills = new Set(candidate.skills.map((s) => s.trim().toLowerCase()));
-  const req = roleDto.requiredSkills.map((s) => s.trim().toLowerCase()).filter(Boolean);
-  const nice = roleDto.niceSkills.map((s) => s.trim().toLowerCase()).filter(Boolean);
+  // Each distinct skill counts once: repeating a skill (in any case or padding) in the
+  // intake lists must not inflate the hit ratio and buy a higher rank.
+  const distinctSkills = (skills: readonly string[]) =>
+    [...new Set(skills.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  const req = distinctSkills(roleDto.requiredSkills);
+  const nice = distinctSkills(roleDto.niceSkills);
 
   const reqHits = req.filter((s) => candSkills.has(s)).length;
   const niceHits = nice.filter((s) => candSkills.has(s)).length;
@@ -179,7 +210,8 @@ export function scoreCandidateForRole(
     (candidate.acceptsRemote && roleDto.workMode === "hybrid");
   const locationScore = locationMatch ? 500 : 0;
 
-  const compMatch = roleDto.compMaxCents === 0 || roleDto.compMaxCents >= candidate.minCompCents;
+  const compMaxCents = finiteCents(roleDto.compMaxCents);
+  const compMatch = compMaxCents === 0 || compMaxCents >= finiteCents(candidate.minCompCents);
   const compScore = compMatch ? 500 : 0;
 
   const rawFitBps = Math.max(0, Math.min(10_000, reqScore + niceScore + seniorityScore + locationScore + compScore));

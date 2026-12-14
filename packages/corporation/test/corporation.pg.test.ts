@@ -235,7 +235,7 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
       id: "vs_pg_1",
       provider: "simli",
       city: "nyc",
-      appId: "marketing",
+      appId: "shared",
       status: "ended",
       durationSeconds: 240,
       costCents: 180,
@@ -380,7 +380,7 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
     await expectCheckViolation(() => sql`
       insert into corp.video_sessions (
         id, provider, city, app_id, status, duration_seconds, cost_cents, ai_disclosure_shown, minor_excluded
-      ) values ('bad_minor_vs', 'simli', 'nyc', 'marketing', 'created', 0, 0, true, false)
+      ) values ('bad_minor_vs', 'simli', 'nyc', 'shared', 'created', 0, 0, true, false)
     `);
     await expectCheckViolation(() => sql`
       insert into corp.evolution_proposals (
