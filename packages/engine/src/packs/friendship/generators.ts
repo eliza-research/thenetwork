@@ -52,6 +52,7 @@ const byStanding = (a: MatchProfile, b: MatchProfile): number => a.standing - b.
  * cooldowns). Undefined when one pair has none. The planner's repeats and same_table_again use it.
  */
 export function familiarCircle(w: World, ids: readonly MemberId[]): Circle | undefined {
+  if (new Set(ids).size !== ids.length) return undefined;
   const profiles: MatchProfile[] = [];
   for (const id of ids) {
     const profile = w.match.profileIn(id, "Friend");
