@@ -160,6 +160,10 @@ export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {
 }
 
 export async function devPgDown() {
+  if (existsSync(join(DEV_PG_DIR, "PG_VERSION")) && !existsSync(join(DEV_PG_DIR, "postmaster.pid"))) {
+    devPgUpCache = undefined;
+    return;
+  }
   devPgUpCache = undefined;
   await sh([pgBin("pg_ctl"), "-D", DEV_PG_DIR, "-m", "fast", "stop"], true);
 }
