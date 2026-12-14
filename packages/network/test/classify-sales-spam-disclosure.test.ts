@@ -59,6 +59,8 @@ describe("third-party sales_spam disclosure classification", () => {
       ["I'm not selling anything and here's my calendly.", true],
       ["Not sure if you're interested — book a demo with me.", true],
       ["Don't hesitate to book a demo with me.", true],
+      ["Don't you want to book a demo with me?", true],
+      ["Wouldn't you want to hop on a quick demo?", true],
       ["I'm not, in any way, selling my services.", false],
     ];
     for (const [text, expected] of rows) {
