@@ -674,6 +674,25 @@ function getCachedProspectHmacKey(hmacSecret: string): Promise<CryptoKey> {
   return keyPromise;
 }
 
+export function normalizeProspectPhone(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^[0-9+().\-\s]+$/.test(trimmed)) {
+    const hasPlus = trimmed.startsWith("+");
+    if (!hasPlus || /^\+[^+]*$/.test(trimmed)) {
+      let digits = trimmed.replace(/\D/g, "");
+      if (hasPlus && !digits.startsWith("1")) {
+        return trimmed.replace(/\s+/g, "");
+      }
+      if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+      if (digits.length === 10 && /^[2-9]\d{2}[2-9]\d{6}$/.test(digits)) {
+        return `+1${digits}`;
+      }
+    }
+  }
+  return trimmed.replace(/\s+/g, "");
+}
+
 export async function computeProspectHmacHash(hmacSecret: string, normalizedValue: string): Promise<string> {
   if (!hmacSecret || hmacSecret.length < 16) {
     throw new Error("Prospect HMAC secret must be at least 16 characters");
@@ -682,6 +701,12 @@ export async function computeProspectHmacHash(hmacSecret: string, normalizedValu
   const canonical = normalizedValue.trim().toLowerCase();
   const sig = await crypto.subtle.sign("HMAC", key, TEXT_ENCODER.encode(canonical));
   return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Canonical platform phone hash (`phone:<e164>`), matching Accounts.phoneHash. */
+export async function computeProspectPhoneHash(hmacSecret: string, phoneE164: string): Promise<string> {
+  const normalized = normalizeProspectPhone(phoneE164);
+  return computeProspectHmacHash(hmacSecret, `phone:${normalized}`);
 }
 
 export interface UpsertExternalProspectInput {
@@ -861,8 +886,12 @@ export class ExternalProspectCache {
       this.hmacSecret,
       `${input.sourcePlatform}:${input.platformHandleKey}`
     );
-    const phoneHash = input.phoneE164
-      ? await computeProspectHmacHash(this.hmacSecret, input.phoneE164.replace(/\s+/g, ""))
+    const normalizedPhone = input.phoneE164 ? normalizeProspectPhone(input.phoneE164) : undefined;
+    const phoneHash = normalizedPhone
+      ? await computeProspectPhoneHash(this.hmacSecret, normalizedPhone)
+      : undefined;
+    const legacyPhoneHash = normalizedPhone
+      ? await computeProspectHmacHash(this.hmacSecret, normalizedPhone)
       : undefined;
 
     if (!Number.isInteger(input.statedAge) || !canBeMatched(input.statedAge)) {
@@ -878,7 +907,11 @@ export class ExternalProspectCache {
     const promotesExpirySuppression = consentPurgeReason !== undefined && savedSuppression?.reason === "expired";
     const effectivePhoneHash = phoneHash ?? existing?.phoneHash ?? (promotesExpirySuppression ? savedSuppression?.phoneHash : undefined);
 
-    if (this.isSuppressed(dedupeHash, effectivePhoneHash, input.nowMs) && !promotesExpirySuppression) {
+    if (
+      (this.isSuppressed(dedupeHash, effectivePhoneHash, input.nowMs) ||
+        (legacyPhoneHash !== undefined && this.isSuppressed(dedupeHash, legacyPhoneHash, input.nowMs))) &&
+      !promotesExpirySuppression
+    ) {
       return { ok: false, reason: "suppressed", dedupeHash };
     }
 
