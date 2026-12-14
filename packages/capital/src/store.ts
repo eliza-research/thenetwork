@@ -41,7 +41,7 @@ export class JsonlCapitalStore implements CapitalStore {
       text = text.slice(0, text.lastIndexOf("\n") + 1);
       truncateSync(this.path, Buffer.byteLength(text));
     }
-    const lines = text.split("\n");
+    const lines = text.replace(/^\uFEFF/, "").split("\n");
     lines.pop();
     lines.forEach((line, i) => {
       if (!line.trim()) return;
