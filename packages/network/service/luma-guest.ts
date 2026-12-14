@@ -75,7 +75,8 @@ export async function readLumaGuest(input: {
     if (!isObject(guest) || guest.id !== input.guestId) {
       return { kind: "unavailable" };
     }
-    const rawStatus = guest.approval_status !== undefined ? guest.approval_status : guest.status;
+    const rawStatusValue = guest.approval_status !== undefined ? guest.approval_status : guest.status;
+    const rawStatus = typeof rawStatusValue === "string" ? rawStatusValue.trim().toLowerCase().replace(/[\s-]+/g, "_") : rawStatusValue;
     const rawAnswers = guest.registration_answers !== undefined ? guest.registration_answers : guest.custom_answers;
     if (!isGuestStatus(rawStatus)
       || (guest.phone_number !== undefined && guest.phone_number !== null && typeof guest.phone_number !== "string")
