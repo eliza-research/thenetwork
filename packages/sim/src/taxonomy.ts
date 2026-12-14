@@ -4,18 +4,18 @@
 
 export { DESIRES, desireById, INTERESTS, NEIGHBORHOODS, SKILLS, type DesireDef, type InterestDef, type SkillDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 
-export const FIRST_NAMES = [
+export const FIRST_NAMES = Object.freeze([
   "Maya", "Sam", "Theo", "Priya", "Jonah", "Lena", "Marcus", "Aiko", "Diego", "Nora", "Felix", "Imani",
   "Ravi", "Hana", "Owen", "Sofia", "Kofi", "Elena", "Jun", "Talia", "Mateo", "Zara", "Eli", "Noor",
   "Ines", "Caleb", "Yara", "Arjun", "Mira", "Luca", "Amara", "Ezra", "Wren", "Tomas", "Leila", "Kai",
   "Bea", "Omar", "Iris", "Rafael", "Jade", "Nikhil", "Ada", "Hugo", "Sana", "Milo", "Vera", "Dev",
   "Rosa", "Finn", "Lucia", "Idris", "Gwen", "Pablo", "Esme", "Anton", "Tessa", "Kenji", "Maren", "Silas",
-];
-export const LAST_NAMES = [
+]);
+export const LAST_NAMES = Object.freeze([
   "Okafor", "Chen", "Alvarez", "Nakamura", "Patel", "Kowalski", "Haddad", "Reyes", "Lindqvist", "Mensah",
   "Rossi", "Kim", "Fischer", "Abara", "Novak", "Sato", "Delgado", "Byrne", "Ivanova", "Osei", "Moreau",
   "Takahashi", "Silva", "Nguyen", "Hoffman", "Larsen", "Mehta", "Quinn", "Barros", "Yilmaz",
-];
+]);
 
 /** Agent-private disclosures. Each persona that has one also gets a unique canary token. */
 export const PRIVATE_DISCLOSURES = [
