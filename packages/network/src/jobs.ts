@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:volunteer\ day\ benefit|volunteer\ day\ benefit\ program|volunteer\ day\ provided\ benefit|volunteer\ day\ allowance\ benefit|volunteer\ day\ stipend\ benefit|volunteer\ day\ coverage\ benefit|volunteer\ day\ perk\ benefit\ program|volunteer\ day\ access\ benefit\ program|volunteer\ day\ benefit\ provided|employee\ volunteer\ day\ benefit|volunteer\ day\ benefit\ program\ provided|volunteer\ day\ benefits|volunteer\ day\ benefit\ included|volunteer\-day\ benefit|volunteer\-day\ benefit\ program|volunteer\ day\ benefit\ package|includes\ volunteer\ day\ benefit|free\ volunteer\ day\ benefit|volunteer\ day\ benefit\-program|volunteer\-day\ benefit\-program|volunteer\ day\-benefit|volunteer\-day\-benefit|volunteer\ day\-benefit\ program|volunteer\ day\ benefit\ plan|volunteer\ day\ benefit\ offered|volunteer\ day\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
