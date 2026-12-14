@@ -129,7 +129,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  if (parsedUrl && (parsedUrl.searchParams.has("host") || parsedUrl.searchParams.has("hostaddr"))) {
+  if (parsedUrl && [...parsedUrl.searchParams.keys()].some(key => ["host", "hostaddr", "port", "user", "username", "password", "dbname", "database"].includes(key.toLowerCase()))) {
     throw new Error("migrate: database url must not carry a host or hostaddr query parameter");
   }
   const list = migrations();
