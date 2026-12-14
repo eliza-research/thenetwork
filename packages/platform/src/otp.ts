@@ -170,6 +170,10 @@ export const OTP_LIMITS: OtpLimits = {
   verifyPerPhonePerHour: otpChecksPerPhoneHour,
   verifyPerIpPerHour: otpChecksPerIpHour,
 };
+for (const value of Object.values(OTP_LIMITS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(OTP_LIMITS);
 
 function parseStrictIpv4(host: string): [number, number, number, number] | null {
   const parts = host.split(".");
