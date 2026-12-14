@@ -225,7 +225,9 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
 const TAXONOMY_BY_ID = new Map<string, IntentTaxonomyEntry>(INTENT_TAXONOMY.map(entry => [entry.id, entry]));
 
 export function getIntentTaxonomy(laneId: string): IntentTaxonomyEntry | undefined {
-  return TAXONOMY_BY_ID.get(laneId);
+  const entry = TAXONOMY_BY_ID.get(laneId);
+  if (!entry) return undefined;
+  return { ...entry, compatibleApps: [...entry.compatibleApps], networkCategories: [...entry.networkCategories], subTags: [...entry.subTags], keywords: [...entry.keywords] };
 }
 
 export function isKnownDesireLane(laneId: string): laneId is AnalyticsDesireLaneId {
