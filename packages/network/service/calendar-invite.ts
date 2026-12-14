@@ -17,7 +17,13 @@ type CalendarRequest = { localStart?: string };
 
 export function calendarInviteRequest(text: string): CalendarRequest | undefined {
   const match = /^(?:please )?(?:send me (?:a |the )?|i (?:want|need) (?:a |the )?|i(?:['’]d| would) like (?:a |the )?)?calendar invite(?: for (?:my|our) meeting)?(?: on (\d{4}-\d{2}-\d{2}) at ((?:[01]\d|2[0-3]):[0-5]\d))?(?: for (?:my|our) meeting)?(?:,? (?:please|thanks|thank you))?[.!?]?$/i.exec(text.trim().replace(/\s+/g, " "));
-  if (match) return match[1] ? { localStart: `${match[1]} ${match[2]}` } : {};
+  if (match) {
+    if (!match[1]) return {};
+    const [year, month, day] = match[1].split("-").map(Number);
+    const date = new Date(Date.UTC(year!, month! - 1, day!));
+    const real = date.getUTCFullYear() === year && date.getUTCMonth() === month! - 1 && date.getUTCDate() === day;
+    return real ? { localStart: `${match[1]} ${match[2]}` } : undefined;
+  }
 }
 
 function cityTz(city?: string | null): string {
