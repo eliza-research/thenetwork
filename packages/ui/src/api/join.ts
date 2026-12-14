@@ -90,7 +90,7 @@ export async function readSession(receipt?: string): Promise<SessionAnswer> {
   const blocked: BlockReason = result !== "MayNotJoin" || typeof reason !== "string" ? "NoBlock" : (serverReasons[reason] ?? "OtherReason");
   const prefill = receipt && app === "peon" && view && result === "MayJoin" ? recordField(answer.data, "joinPrefill") : undefined;
   const joinPrefill = prefill && typeof prefill.firstName === "string" && typeof prefill.viaAgent === "boolean"
-    ? { firstName: prefill.firstName, viaAgent: prefill.viaAgent } : undefined;
+    ? { firstName: prefill.firstName.trim(), viaAgent: prefill.viaAgent } : undefined;
   return { result, account, reason: blocked, ...(view ? { signupView: view } : {}), ...(app === "peon" ? { peon: true } : {}), ...(joinPrefill ? { joinPrefill } : {}) };
 }
 
@@ -138,8 +138,9 @@ const joinRefusals: Readonly<Partial<Record<ApiError, JoinOutcome>>> = {
 export async function joinApp(body: JoinBody): Promise<JoinAnswer> {
   const answer = await call("POST", "/api/join", { ...body });
   if (answer.ok) {
-    const firstName = recordField(answer.data, "membership")?.firstName;
-    return { result: "JoinedOk", ...(typeof firstName === "string" ? { firstName } : {}) };
+    const saved = recordField(answer.data, "membership")?.firstName;
+    const firstName = typeof saved === "string" ? saved.trim() : "";
+    return { result: "JoinedOk", ...(firstName ? { firstName } : {}) };
   }
   const refusal = joinRefusals[answer.error];
   return refusal ? { result: refusal } : { result: "JoinFailed", error: answer.error };
