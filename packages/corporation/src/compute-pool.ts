@@ -75,7 +75,7 @@ export function computeProofOfWorkDigest(params: {
 }): string {
   return createHmac("sha256", params.challengeNonce)
     .update(
-      `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
+      `${params.batchId.trim()}:${params.contributorId.trim()}:${params.modelName.trim()}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment?.trim() || "toploc-v2"}`,
     )
     .digest("hex")
     .slice(0, 48);
