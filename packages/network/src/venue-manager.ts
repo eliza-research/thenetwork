@@ -556,7 +556,8 @@ export class VenueManager {
     for (const [id, list] of state.visited ?? []) this.visited.set(id, new Set(list));
     this.rejected.clear();
     for (const [id, list] of state.rejected ?? []) this.rejected.set(id, new Set(list));
-    this.externalFetchCount = state.externalFetchCount ?? 0;
-    this.openCheckCount = state.openCheckCount ?? 0;
+    const countOf = (n: number | undefined) => Number.isSafeInteger(n) && n! >= 0 ? n! : 0;
+    this.externalFetchCount = countOf(state.externalFetchCount);
+    this.openCheckCount = countOf(state.openCheckCount);
   }
 }
