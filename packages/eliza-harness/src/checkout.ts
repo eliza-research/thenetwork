@@ -87,13 +87,17 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const filePath = path.join(repoRoot, LOCK_FILE);
   const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
   const remote = parsed.remote;
-  const branch = parsed.branch;
+  let branch = parsed.branch;
   const commit = parsed.commit;
   if (typeof remote !== "string") {
     throw new Error(`${filePath}: missing or invalid "remote"`);
   }
   if (typeof branch !== "string") {
     throw new Error(`${filePath}: missing or invalid "branch"`);
+  }
+  branch = branch.trim().replace(/^refs\/heads\//, "");
+  if (branch.startsWith("refs/tags/")) {
+    throw new Error(`${filePath}: "branch" must be a branch, not a tag: "${branch}"`);
   }
   if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit.trim())) {
     throw new Error(`${filePath}: "commit" must be a 40-char lowercase hex SHA`);
