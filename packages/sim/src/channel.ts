@@ -108,7 +108,9 @@ export class SimChannel {
       from: "carrier", to, memberId: to, body, status: "delivered", system: true, meta: { type: "system" },
     };
     this.record(m);
-    for (const cb of this.memberListeners) cb(m);
+    for (const cb of this.memberListeners) {
+      try { cb(m); } catch { continue; }
+    }
   }
 
   messagesFor(memberId: MemberId): SimMessage[] { return this.byMember.get(memberId)?.slice() ?? []; }
