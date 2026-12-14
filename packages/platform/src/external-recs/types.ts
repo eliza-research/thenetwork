@@ -144,7 +144,7 @@ const SNIPPET_NAMED_ENTITIES: Readonly<Record<string, string>> = {
 
 export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
-  return raw
+  const cleaned = raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos|nbsp);/g, (whole, body: string) => {
       if (!body.startsWith("#")) return SNIPPET_NAMED_ENTITIES[body] ?? whole;
@@ -157,8 +157,11 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
     })
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+    .trim();
+  const limit = maxLen === Infinity ? cleaned.length : Number.isFinite(maxLen) ? Math.max(0, Math.floor(maxLen)) : 0;
+  const cut = cleaned.slice(0, limit);
+  // A cut through a surrogate pair would leave a lone high surrogate at the end.
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
 export function stripInlineContacts(text: string): string {
