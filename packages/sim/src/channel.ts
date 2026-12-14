@@ -38,6 +38,9 @@ export class SimChannel {
   private networkListeners: ((m: SimMessage) => void)[] = [];
 
   constructor(private clock: Clock, private opts: ChannelOptions = {}) {
+    if (opts.failureRate !== undefined && (!Number.isFinite(opts.failureRate) || opts.failureRate < 0 || opts.failureRate > 1)) {
+      throw new RangeError("failureRate must be between 0 and 1");
+    }
     this.rng = new Rng(`channel:${opts.seed ?? 0}`);
   }
 
