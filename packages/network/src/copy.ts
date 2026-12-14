@@ -513,7 +513,11 @@ const CITY_TZ_LABEL: Record<string, string> = {
 
 export function timezoneLabel(cityOrTz?: CityId | string): string {
   if (!cityOrTz) return "local time";
-  const direct = CITY_TZ_LABEL[cityOrTz];
+  // IANA names and city ids are case-insensitive here, as in core timeZoneLabel:
+  // "utc", "america/new_york" and " America/Chicago " name the same zones as
+  // their canonical spellings instead of falling back to local time.
+  const key = cityOrTz.trim().toLowerCase();
+  const direct = Object.entries(CITY_TZ_LABEL).find(([name]) => name.toLowerCase() === key)?.[1];
   if (direct) return direct;
   const tz = cityTimezone(cityOrTz);
   if (tz && CITY_TZ_LABEL[tz]) return CITY_TZ_LABEL[tz]!;
