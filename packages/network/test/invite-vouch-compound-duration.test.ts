@@ -8,6 +8,14 @@ describe("invite vouch compound duration without and", () => {
     expect(inviteVouchEvidence("I've known her 1 year, 6 months, we are close")).toEqual({ durationMonths: 18, depth: "well" });
   });
 
+  it("reads both parts of a dash-separated compound duration", () => {
+    expect(inviteVouchEvidence("I've known her 2 years – 3 months, we are close")).toEqual({ durationMonths: 27, depth: "well" });
+    expect(inviteVouchEvidence("I've known her 2 years - 3 months, we are close")).toEqual({ durationMonths: 27, depth: "well" });
+    expect(inviteVouchEvidence("I've known her 2 years — 3 months, we are close")).toEqual({ durationMonths: 27, depth: "well" });
+    expect(inviteVouchEvidence("I've known her 2 years 3-months, we are close")).toEqual({ durationMonths: 27, depth: "well" });
+    expect(inviteVouchEvidence("I've known her 2 years – 3 months ago we met in person, we are close")).toEqual({ durationMonths: 24, depth: "well" });
+  });
+
   it("still reads the and form and the single-unit form", () => {
     expect(inviteVouchEvidence("I've known her 2 years and 3 months, we are close")).toEqual({ durationMonths: 27, depth: "well" });
     expect(inviteVouchEvidence("I've known her 2 years, we are close")).toEqual({ durationMonths: 24, depth: "well" });
