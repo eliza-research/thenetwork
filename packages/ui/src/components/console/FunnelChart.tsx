@@ -54,6 +54,8 @@ export function FunnelChart({
     );
   }
 
+  const cleanCount = (value: number | undefined) => value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
+  steps = steps.map((step) => ({ ...step, count: cleanCount(step.count), ...(step.comparisonCount === undefined ? {} : { comparisonCount: cleanCount(step.comparisonCount) }) }));
   const peakCount = Math.max(1, ...steps.map((step) => step.count));
   const baseCount = steps[0].count > 0 ? steps[0].count : peakCount;
   const hasComparison = steps.some((step) => step.comparisonCount !== undefined);
