@@ -212,7 +212,10 @@ export class BlooioClient {
   async listNumbers(): Promise<BlooioLine[]> { return (await this.#get<{ data: BlooioLine[] }>("/me/numbers")).data; }
   async listChannels(): Promise<Page<BlooioChannel>> { return this.#get("/channels?limit=200"); }
   async getChannelCapabilities(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/capabilities`); }
-  async getChannelSettings(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/settings`); }
+  async getChannelSettings(line: string): Promise<unknown> {
+    if (!line.trim()) throw new Error("getChannelSettings requires a line");
+    return this.#get(`/channels/${encodeURIComponent(line.trim())}/settings`);
+  }
   async listWebhooks(): Promise<Page<BlooioWebhook>> { return this.#get("/webhooks?limit=200"); }
   async listWebhookVersions(): Promise<unknown> { return this.#get("/webhooks/versions"); }
   async getMessageStatus(chatId: string, messageId: string): Promise<unknown> {
