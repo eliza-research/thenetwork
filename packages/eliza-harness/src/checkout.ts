@@ -327,7 +327,11 @@ async function alone<T>(at: ElizaCheckout, work: () => Promise<T>): Promise<T> {
   const lockDir = `${at.root}.building`;
   const ownerFile = path.join(lockDir, "owner.json");
   const token = randomBytes(12).toString("hex");
-  mkdirSync(path.dirname(at.root), { recursive: true });
+  try {
+    mkdirSync(path.dirname(at.root), { recursive: true });
+  } catch {
+    throw new Error(`NETWORK_ELIZA_DIR parent is not a directory: ${path.dirname(at.root)}`);
+  }
 
   await acquireLock(lockDir, ownerFile);
   const ownerTmp = path.join(lockDir, `owner.${process.pid}.${token}.tmp`);
