@@ -129,6 +129,10 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  for (let i = 0; i < list.length; i++) {
+    const stripped = texts[i].replace(/^\uFEFF/, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/--.*$/gm, "").trim();
+    if (!stripped) throw new Error(`migration ${list[i].id} is empty`);
+  }
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
