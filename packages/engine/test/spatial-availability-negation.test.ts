@@ -18,6 +18,8 @@ describe("buildWeeklyAvailabilityMask negation", () => {
     expect(hours(["not free weekends, free weekday evenings"])).toBe(30);
     expect(hours(["free weekday evenings, not Friday"])).toBe(24);
     expect(hours(["free weekends except sun morning"])).toBe(24);
+    expect(hours(["not free on weekends, free evenings"])).toBe(30);
+    expect(hours(["busy weekends; evenings work"])).toBe(30);
   });
 
   it("leaves positive availability unchanged", () => {

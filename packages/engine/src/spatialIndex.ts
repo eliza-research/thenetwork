@@ -197,7 +197,7 @@ export function buildWeeklyAvailabilityMask(
       const hourRanges = availHours(text);
       if (!days.size && !hourRanges.length) return;
       const activeDays = days.size ? [...days] : inheritedDays.length ? inheritedDays : [0, 1, 2, 3, 4, 5, 6];
-      if (days.size) inheritedDays = [...days];
+      if (days.size && !refusedClause) inheritedDays = [...days];
       if (refusedClause) {
         refusedAny = true;
         setAvailWindow(refused, activeDays, hourRanges.length ? hourRanges : [[0, 24]]);
