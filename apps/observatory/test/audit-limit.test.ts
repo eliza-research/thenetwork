@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -21,6 +21,17 @@ describe("audit list limit", () => {
     expect((await audit.list({ limit: -1 })).map(e => e.action)).toEqual(["read_4"]);
     expect((await audit.list({ limit: 1.5 })).map(e => e.action)).toEqual(["read_4"]);
     expect((await audit.list({ limit: 0 })).map(e => e.action)).toEqual(["read_4"]);
+    await audit.close();
+  });
+
+  test("a failed first mkdir is retried on the next write instead of failing every later write", async () => {
+    dir = await mkdtemp(join(tmpdir(), "obs-audit-mkdir-"));
+    await writeFile(join(dir, "audit"), "not a directory");
+    const audit = new FileAudit(join(dir, "audit"));
+    await expect(audit.write({ at: 1_700_000_000_000, actor: "staff@example.org", roles: ["admin"], action: "first", ok: true })).rejects.toThrow();
+    await rm(join(dir, "audit"));
+    await audit.write({ at: 1_700_000_000_001, actor: "staff@example.org", roles: ["admin"], action: "second", ok: true });
+    expect((await audit.list()).map((e) => e.action)).toEqual(["second"]);
     await audit.close();
   });
 });

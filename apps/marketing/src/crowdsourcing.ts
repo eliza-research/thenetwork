@@ -382,7 +382,8 @@ export function parseShiftEstimatedHours(shiftHours: string): number {
     const endMin = parseClockTimeMinutes(rangeMatch[2]);
     if (startMin !== null && endMin !== null) {
       let diff = endMin - startMin;
-      if (diff <= 0) diff += 12 * 60;
+      const explicitMeridiem = /(?:am|pm)/i.test(rangeMatch[1]) && /(?:am|pm)/i.test(rangeMatch[2]);
+      if (diff <= 0) diff += (explicitMeridiem ? 24 : 12) * 60;
       if (diff > 0 && diff <= 24 * 60) {
         return Number((diff / 60).toFixed(2));
       }

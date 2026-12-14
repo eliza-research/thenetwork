@@ -87,7 +87,9 @@ export class TrafficLog {
   private readonly listeners = new Set<(entry: MockTrafficEntry) => void>();
 
   constructor(maxEntries = 10_000) {
-    this.maxEntries = Math.max(100, Math.floor(maxEntries));
+    this.maxEntries = Number.isFinite(maxEntries)
+      ? Math.min(100_000, Math.max(100, Math.floor(maxEntries)))
+      : 10_000;
     this.ring = new Array<MockTrafficEntry | undefined>(this.maxEntries);
   }
 
@@ -104,11 +106,11 @@ export class TrafficLog {
     if (this.count < this.maxEntries) this.count += 1;
     for (const listener of this.listeners) {
       try {
-        listener(entry);
+        listener(structuredClone(entry));
       } catch {
       }
     }
-    return entry;
+    return structuredClone(entry);
   }
 
   query(opts: {
@@ -132,10 +134,8 @@ export class TrafficLog {
       if (opts.status !== undefined && entry.status !== opts.status) continue;
       results.push(entry);
     }
-    if (results.length > limit) {
-      return results.slice(results.length - limit);
-    }
-    return results;
+    const sliced = results.length > limit ? results.slice(results.length - limit) : results;
+    return sliced.map((entry) => structuredClone(entry));
   }
 
   subscribe(fn: (entry: MockTrafficEntry) => void): () => void {

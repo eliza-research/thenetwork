@@ -4,6 +4,7 @@ import { SimClock } from "../../../packages/core/src/clock.ts";
 import { startMockServices } from "../../../packages/mock-services/src/index.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
+  MarketingComplianceRuntime,
   isDeployedEnvironment,
   isExplicitDevOrTestEnvironment,
   resolveMockBaseUrl,
@@ -86,6 +87,54 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
         MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4100",
       }),
     ).toBe("http://127.0.0.1:4100");
+  });
+
+  test("#1: hosting-platform deploy markers win over an explicit dev/test env name", () => {
+    const platformMarkers = [
+      { RAILWAY_ENVIRONMENT: "production" },
+      { RAILWAY_PROJECT_ID: "project" },
+      { RAILWAY_SERVICE_ID: "service" },
+      { CF_PAGES: "1" },
+      { CLOUDFLARE_ENV: "production" },
+      { FLY_APP_NAME: "marketing" },
+      { RENDER: "true" },
+      { VERCEL: "1" },
+      { HEROKU_APP_NAME: "marketing" },
+      { KUBERNETES_SERVICE_HOST: "10.0.0.1" },
+      { AWS_EXECUTION_ENV: "AWS_ECS_FARGATE" },
+      { ECS_CONTAINER_METADATA_URI: "http://169.254.170.2/v4" },
+      { K_SERVICE: "marketing" },
+    ];
+    for (const marker of platformMarkers) {
+      for (const envName of [{ NODE_ENV: "development" }, { NODE_ENV: "test" }, { MARKETING_ENV: "local" }]) {
+        const env = { ...envName, ...marker };
+        expect(resolveRuntimeEnvironment(env)).toBe("production");
+        expect(isDeployedEnvironment(env)).toBe(true);
+        expect(isExplicitDevOrTestEnvironment(env)).toBe(false);
+        expect(resolveMockBaseUrl({ ...env, MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4100" })).toBeNull();
+      }
+    }
+    expect(() => new MarketingComplianceRuntime({
+      env: { NODE_ENV: "development", RAILWAY_ENVIRONMENT: "production" },
+    })).toThrow("must be configured in staging/production");
+    expect(resolveRuntimeEnvironment({ NODE_ENV: "test", MARKETING_LIVE_BILLING: "1" })).toBe("test");
+    // GOOGLE_CLOUD_PROJECT is routinely set on local gcloud/ADC machines, so it
+    // stays in the weaker deploy-marker tier that an explicit dev name overrides.
+    expect(
+      resolveRuntimeEnvironment({ NODE_ENV: "development", GOOGLE_CLOUD_PROJECT: "marketing" }),
+    ).toBe("dev");
+    expect(
+      isExplicitDevOrTestEnvironment({ NODE_ENV: "development", GOOGLE_CLOUD_PROJECT: "marketing" }),
+    ).toBe(true);
+    expect(
+      resolveMockBaseUrl({
+        NODE_ENV: "development",
+        GOOGLE_CLOUD_PROJECT: "marketing",
+        MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4100",
+      }),
+    ).toBe("http://127.0.0.1:4100");
+    expect(resolveRuntimeEnvironment({ GOOGLE_CLOUD_PROJECT: "marketing" })).toBe("production");
+    expect(resolveRuntimeEnvironment({ NODE_ENV: "development" })).toBe("dev");
   });
 
   test("#1: server fails closed on webhooks, replay windows, /api/sim/*, and localOperator when PLATFORM_ENV=production or env vars omitted", async () => {

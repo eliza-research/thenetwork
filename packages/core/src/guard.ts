@@ -208,7 +208,7 @@ const NUMBER_WORDS: Record<string, string> = {
 };
 
 /** Decimal digits of any script ("٢١٢", "२१२") as ASCII digits. */
-function asciiDigits(s: string): string {
+export function asciiDigits(s: string): string {
   return s.replace(/\p{Nd}/gu, c => {
     if (c >= "0" && c <= "9") return c;
     let cp = c.codePointAt(0)!;
@@ -765,7 +765,18 @@ export class LeakGuard {
     }
     if (o.contacts ?? this.contacts) {
       const approved = o.contactAllow;
-      const contactText = approved?.length ? text.replace(/\S+/gu, token => approved.includes(token) ? " " : token) : text;
+// An approved token keeps its exemption when sentence punctuation wraps it
+      // ("Join here: https://…/abc123." or "(https://…/abc123)"): peel the wrapping
+      // punctuation and compare the core, so a longer link that merely contains an
+      // approved one ("https://…/abc123.evil.com") is still checked whole.
+      const contactText = approved?.length ? text.replace(/\S+/gu, token => {
+        if (approved.includes(token)) return " ";
+        const lead = /^[[({<"'“‘]+/u.exec(token)?.[0] ?? "";
+        const rest = token.slice(lead.length);
+        const trail = /[.,;:!?)\]}>"'”’]+$/u.exec(rest)?.[0] ?? "";
+        const core = rest.slice(0, rest.length - trail.length);
+        return core && approved.includes(core) ? `${lead} ${trail}` : token;
+      }) : text;
       const variants = approved?.length || this.allow.length ? undefined : cachedContacts;
       for (const name of findContactKinds(contactText, { allow: this.allow, variants })) reasons.add(`contact:${name}`);
     }
