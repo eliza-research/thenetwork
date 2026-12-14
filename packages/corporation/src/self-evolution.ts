@@ -188,7 +188,6 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
 
   const stack: string[] = [];
   for (const seg of working.split("/")) {
-    // Windows strips trailing dots and spaces per segment, so ".. " and "..." are dot segments too.
     const compact = seg.replace(/ /g, "");
     if (!seg || /^\.{1}$/.test(compact) || /^\.{3,}$/.test(compact)) continue;
     if (compact === "..") {
