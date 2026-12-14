@@ -2,10 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DAY } from "@thenetwork/core";
+import { DAY, type Facet } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { inferDomain } from "../src/apps.ts";
+import { memberFacets } from "../src/appProfile.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { ObsCitySummary, ObsState, SafetyInfo, SearchHit, UnifiedProfile360 } from "../src/types.ts";
 import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
@@ -28,6 +29,29 @@ describe("inferDomain helper", () => {
     expect(inferDomain({ app: "friends", category: "social" })).toBe("friendship");
     expect(inferDomain({ app: "ntwrk", category: "hobby" })).toBe("friendship");
     expect(inferDomain({})).toBe("friendship");
+  });
+});
+
+describe("memberFacets dating gate", () => {
+  const facet = (id: string, tags: string[]): Facet =>
+    ({ id, memberId: "n-dating", kind: "preference", value: id, tags, scope: "matchable", provenance: "said" }) as unknown as Facet;
+  const facets = [
+    facet("romance", ["romance:seeks:woman"]),
+    facet("verify", ["verify:age:fail"]),
+    facet("safety", ["safety:report"]),
+    facet("slop", ["slop:goal:long_term"]),
+    facet("slop-cased", ["SLOP:goal:serious"]),
+    facet("romance-cased", ["Romance:seeks:woman"]),
+    facet("verify-cased", ["Verify:age:pass"]),
+    facet("safety-cased", ["SAFETY:report"]),
+    facet("climbing", ["climbing"]),
+    facet("score", ["appearance:overall=0.81"]),
+  ];
+  test("dating facts stay hidden in every app until a reveal; scores never show", () => {
+    for (const app of ["ntwrk", "friends", "peon", "slop"])
+      expect(memberFacets(app, facets, false).map(f => f.id)).toEqual(["climbing"]);
+    expect(memberFacets("ntwrk", facets, true).map(f => f.id))
+      .toEqual(["romance", "verify", "safety", "slop", "slop-cased", "romance-cased", "verify-cased", "safety-cased", "climbing"]);
   });
 });
 
