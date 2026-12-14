@@ -41,7 +41,7 @@ export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
 
 export function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
-  const re = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const re = /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(html)) !== null) {
     const raw = (match[1] ?? "").trim();
