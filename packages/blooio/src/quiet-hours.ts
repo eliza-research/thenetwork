@@ -31,7 +31,7 @@ export interface QuietWindow {
   endHour: number;
 }
 
-export const DEFAULT_QUIET: QuietWindow = { startHour: 21, endHour: 9 };
+export const DEFAULT_QUIET: QuietWindow = Object.freeze({ startHour: 21, endHour: 9 }) as QuietWindow;
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
 function fmt(tz: string): Intl.DateTimeFormat {
