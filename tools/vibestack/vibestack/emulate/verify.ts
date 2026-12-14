@@ -356,7 +356,18 @@ function diffNodes(
   }
 
   if (expected.kind === "array" && actual.kind === "array") {
-    if (expected.empty || actual.empty) return;
+    // A capture with no items records no item shape, so actual items cannot be checked.
+    if (expected.empty) return;
+    if (actual.empty) {
+      issues.push({
+        path,
+        kind: "type-mismatch",
+        expected: describeShape(expected),
+        actual: describeShape(actual),
+        message: `${path}: expected ${describeShape(expected)}, got empty array`,
+      });
+      return;
+    }
     const itemIssues: ShapeDiffIssue[] = [];
     diffNodes(expected.item, actual.item, `${path}[]`, itemIssues, allowExtraKeys);
     for (const issue of itemIssues) {
