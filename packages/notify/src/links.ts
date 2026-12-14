@@ -50,7 +50,7 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
   if (SHORTENERS.test(u.hostname)) throw new Error(`public shortener: ${u.hostname}`);
   const allowedExtra = extraHosts.some(h => h.toLowerCase() === u.hostname);
   if (!ALLOWED_HOSTS.has(u.hostname) && !allowedExtra) throw new Error(`host not allowed: ${u.hostname}`);
-  if (url.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${url.length}`);
+  if (u.href.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${u.href.length}`);
   return url;
 }
 
