@@ -1716,7 +1716,10 @@ export function parseYoutubeRss(
     );
     const description = cleanText(extractXmlTag(entry, "media:description"), 220);
     const viewsRaw = extractXmlAttr(entry, "media:statistics", "views");
-    const views = viewsRaw ? Number.parseInt(viewsRaw, 10) : 0;
+    // A malformed views attribute ("abc", "-5", "5000abc") must not become NaN,
+    // a negative count, or a partial parse that earns the score bonus below.
+    const parsedViews = /^\d+$/.test(viewsRaw.trim()) ? Number(viewsRaw.trim()) : 0;
+    const views = Number.isSafeInteger(parsedViews) ? parsedViews : 0;
     const combined = `${authorName} ${title} ${description}`;
     const isStreetInterview = /(street interview|vox pop|dating in|ask |sidetalk|on the street)/i.test(
       combined,
