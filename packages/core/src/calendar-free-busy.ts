@@ -55,7 +55,9 @@ function interval(value: unknown): CalendarInterval | undefined {
 export function readCalendarFreeBusy(
   scope: CalendarFreeBusyScope, localOptIn: boolean, eligibleOwner: boolean, authority?: CalendarFreeBusyAuthority,
 ): CalendarAvailabilityEvidence | undefined {
-  if (!authority || !localOptIn || !eligibleOwner || !timestamp(scope.now)) return;
+  if (!authority || !localOptIn || !eligibleOwner || !timestamp(scope.now)
+    || typeof scope.app !== "string" || !scope.app.trim()
+    || typeof scope.memberId !== "string" || !scope.memberId.trim()) return;
   try {
     const current = authority({ ...scope });
     if (!current) return;
