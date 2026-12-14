@@ -17,8 +17,8 @@ import type { DomainId, McpAppId, Surface } from "./apps.ts";
 
 export type Scope = "apps:read" | "membership:read" | "profile:write" | "profile:read" | "photos:use";
 export const FINISH_SIGNUP_REDIRECT_URI = "urn:thenetwork:finish-signup";
-export const DEFAULT_SCOPES = defaultScopes.map(scope => scopeName(scope) as Scope);
-export const SCOPES = connectorScopes.map(scope => scopeName(scope) as Scope);
+export const DEFAULT_SCOPES: readonly Scope[] = Object.freeze(defaultScopes.map(scope => scopeName(scope) as Scope));
+export const SCOPES: readonly Scope[] = Object.freeze(connectorScopes.map(scope => scopeName(scope) as Scope));
 export const scopesOn = (app: McpAppId): Scope[] => connectorScopes.filter(scope => scopeOfferedOn(scope, app === "slop")).map(scope => scopeName(scope) as Scope);
 export type ClientAuthMethod = "none" | "client_secret_basic" | "client_secret_post";
 
