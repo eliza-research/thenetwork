@@ -194,6 +194,7 @@ interface Ranked { circle: GroupCircle; min: number; nsw: number; mean: number; 
 export function normalizeComposePool(pool: ComposeOptions["pool"]): ComposeOptions["pool"] {
   const byId = new Map<MemberId, number>();
   for (const p of pool) {
+    if (!p.id.trim()) continue;
     const affinity = Number.isFinite(p.affinity) ? Math.max(0, Math.min(1, p.affinity)) : 0;
     const prev = byId.get(p.id);
     if (prev === undefined || affinity > prev) byId.set(p.id, affinity);
