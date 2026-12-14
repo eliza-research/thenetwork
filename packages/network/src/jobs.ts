@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:bereavement\ leave\ benefit|bereavement\ leave\ benefit\ program|bereavement\ leave\ provided\ benefit|bereavement\ leave\ allowance\ benefit|bereavement\ leave\ stipend\ benefit|bereavement\ leave\ coverage\ benefit|bereavement\ leave\ perk\ benefit\ program|bereavement\ leave\ access\ benefit\ program|bereavement\ leave\ benefit\ provided|employee\ bereavement\ leave\ benefit|bereavement\ leave\ benefits|bereavement\ leave\ benefit\ included|bereavement\-leave\ benefit|bereavement\-leave\ benefit\ program|bereavement\ leave\ benefit\ package|includes\ bereavement\ leave\ benefit|free\ bereavement\ leave\ benefit|bereavement\ leave\ benefit\-program|bereavement\-leave\ benefit\-program|bereavement\ leave\-benefit|bereavement\-leave\-benefit|bereavement\ leave\-benefit\ program|bereavement\ leave\ benefit\ plan|bereavement\ leave\ benefit\ offered|bereavement\ leave\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
