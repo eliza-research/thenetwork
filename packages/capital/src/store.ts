@@ -45,6 +45,7 @@ export class JsonlCapitalStore implements CapitalStore {
     lines.pop();
     lines.forEach((line, i) => {
       if (!line.trim()) return;
+      if ((line.match(/"(?:event|read)"\s*:/g) ?? []).length > 1) throw new Error(`capital store ${this.path}: line ${i + 1} has duplicate record keys`);
       let rec: unknown;
       try { rec = JSON.parse(line); } catch (err) {
         throw new Error(`capital store ${this.path}: bad line ${i + 1}: ${(err as Error).message}`);
