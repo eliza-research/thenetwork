@@ -118,8 +118,9 @@ export function helpStatusOf(answer: StepAnswer): { status: HelpStatus; signedOu
   if (answer.status === 401) return { status: "StatusUnknown", signedOut: true };
   if (answer.status === 409) return { status: "StatusClosed", signedOut: false };
   if (answer.status !== 200 || answer.data.ok !== true || typeof answer.data.addressSaved !== "boolean") return { status: "StatusUnknown", signedOut: false };
-  if (answer.data.role === "helper") return { status: answer.data.addressSaved ? "StatusHelper" : "StatusClosed", signedOut: false };
-  if (answer.data.role === "requester") return { status: answer.data.addressSaved ? "StatusRequesterSaved" : "StatusRequester", signedOut: false };
+  const role = typeof answer.data.role === "string" ? answer.data.role.trim() : answer.data.role;
+  if (role === "helper") return { status: answer.data.addressSaved ? "StatusHelper" : "StatusClosed", signedOut: false };
+  if (role === "requester") return { status: answer.data.addressSaved ? "StatusRequesterSaved" : "StatusRequester", signedOut: false };
   return { status: "StatusUnknown", signedOut: false };
 }
 
