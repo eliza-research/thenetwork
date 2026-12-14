@@ -2,7 +2,7 @@
 export type Interval = [number, number];
 
 export function validityIncludes({ validFrom, validTo }: { validFrom?: number; validTo?: number }, now: number): boolean {
-  return (validFrom === undefined || validFrom <= now) && (validTo === undefined || now <= validTo);
+  return Number.isFinite(now) && (validFrom === undefined || validFrom <= now) && (validTo === undefined || now <= validTo);
 }
 
 const validInterval = (iv: Interval): boolean =>
