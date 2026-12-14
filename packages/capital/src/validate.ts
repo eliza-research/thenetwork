@@ -35,7 +35,8 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
   const need = (ok: boolean, what: string) => (ok ? undefined : what);
   switch (e.type as CapitalEvent["type"]) {
     case "member_joined":
-      return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null") ?? need(e.vouchedBy === undefined || str(e.vouchedBy), "vouchedBy");
+      return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null") ?? need(e.vouchedBy === undefined || str(e.vouchedBy), "vouchedBy")
+        ?? need(e.vouchedBy !== e.member, "vouchedBy must not be the member");
     case "age_updated":
       return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null");
     case "member_activated": case "data_shared": case "help_asked":
@@ -57,14 +58,16 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
         ?? need(ORIGINS.has(e.origin as string), "origin") ?? need(bool(e.publicVenue), "publicVenue") ?? need(optIds(e.confirmers), "confirmers");
     case "help_given":
-      return need(str(e.helper), "helper") ?? need(str(e.recipient), "recipient") ?? need(str(e.helpId), "helpId");
+      return need(str(e.helper), "helper") ?? need(str(e.recipient), "recipient") ?? need(str(e.helpId), "helpId")
+        ?? need(e.helper !== e.recipient, "helper must not be the recipient");
     case "help_confirmed":
       return need(str(e.helpId), "helpId") ?? need(str(e.recipient), "recipient") ?? need(bool(e.useful), "useful");
     case "organized":
       return need(str(e.organizer), "organizer") ?? need(str(e.planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
         ?? need(ids(e.attendees), "attendees") ?? need(typeof e.label === "string", "label");
     case "need_answered":
-      return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label");
+      return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label")
+        ?? need(e.confirmedBy !== e.member, "confirmedBy must not be the member");
     case "review_completed":
       return need(str(e.member), "member") ?? need(typeof e.items === "number" && Number.isInteger(e.items) && e.items >= 0, "items must be an integer, 0 or more");
     case "fraud_confirmed":
