@@ -685,13 +685,31 @@ export async function handleStripeRequest(
       const limit = Math.max(1, Math.min(100, Math.floor(limitParam)));
       const allMatched = [...ctx.state.stripeTransfers.values()]
         .filter((t) => !transferGroupFilter || t.transfer_group === transferGroupFilter);
-      const list = allMatched.slice(0, limit).map((t) => ({
+      const startingAfter = url.searchParams.get("starting_after")?.trim() || "";
+      let startIndex = 0;
+      if (startingAfter) {
+        const cursorIndex = allMatched.findIndex((t) => t.id === startingAfter);
+        if (cursorIndex < 0) {
+          return {
+            service: "stripe",
+            response: jsonResponse(
+              { error: { type: "invalid_request_error", code: "resource_missing", message: `No such transfer: '${startingAfter}'` } },
+              400,
+              headers,
+            ),
+            rateLimit: rateMeta,
+          };
+        }
+        startIndex = cursorIndex + 1;
+      }
+      const page = allMatched.slice(startIndex, startIndex + limit);
+      const list = page.map((t) => ({
         ...t,
         reversals: { object: "list", data: t.reversals },
       }));
       return {
         service: "stripe",
-        response: jsonResponse({ object: "list", data: list, has_more: allMatched.length > limit }, 200, headers),
+        response: jsonResponse({ object: "list", data: list, has_more: startIndex + list.length < allMatched.length }, 200, headers),
         rateLimit: rateMeta,
       };
     }

@@ -122,7 +122,7 @@ export class SanctionedAtsIntakeAdapter {
         kind: "ExtJobOrGig",
         publicTags: [...(input.tags ?? [])],
         audienceCeiling: "AudienceAdult18",
-        limit: Math.max(1, Math.min(50, Math.trunc(input.maxResults ?? 20))),
+        limit: Number.isFinite(input.maxResults) ? Math.max(1, Math.min(50, Math.trunc(input.maxResults!))) : 20,
       },
       {
         clock: this.clock,
@@ -143,7 +143,7 @@ export class SanctionedAtsIntakeAdapter {
       };
     }
 
-    const employerId = input.employerId ?? `emp_${check.system}_${check.slug}`;
+    const employerId = input.employerId?.trim() || `emp_${check.system}_${check.slug}`;
     const companyName = input.companyName ?? check.slug;
 
     const roles: EmployerRoleWithBilling[] = res.candidates.map((cand) => {
@@ -179,12 +179,18 @@ export class SanctionedAtsIntakeAdapter {
       };
     });
 
-    const paymentBlindRoles = roles.map((r) => sanitizeRoleForCandidateRanking(r));
+    const seenRoleIds = new Set<string>();
+    const uniqueRoles = roles.filter((r) => {
+      if (seenRoleIds.has(r.roleId)) return false;
+      seenRoleIds.add(r.roleId);
+      return true;
+    });
+    const paymentBlindRoles = uniqueRoles.map((r) => sanitizeRoleForCandidateRanking(r));
     return {
       ok: true,
       system: check.system,
       slug: check.slug,
-      roles,
+      roles: uniqueRoles,
       paymentBlindRoles,
     };
   }
