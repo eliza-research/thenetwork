@@ -78,6 +78,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async addDelivered(input: InboxItemInput, d: Parameters<NotifyStore["addDelivered"]>[1]) {
+    if (!Number.isFinite(d.sentAt) || typeof d.countsTowardCap !== "boolean") throw new Error("addDelivered needs a finite sentAt and a boolean countsTowardCap");
     return this.sql.begin(async tx => {
       const r = await this.insertItem(tx, input, d.sentAt, true);
       if (r.item.notifiedAt !== undefined) return r;

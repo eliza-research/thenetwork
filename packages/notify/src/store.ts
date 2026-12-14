@@ -148,6 +148,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async addDelivered(input: InboxItemInput, d: Parameters<NotifyStore["addDelivered"]>[1]) {
+    if (!Number.isFinite(d.sentAt) || typeof d.countsTowardCap !== "boolean") throw new Error("addDelivered needs a finite sentAt and a boolean countsTowardCap");
     const r = await this.addItem(input, d.sentAt);
     if (r.item.notifiedAt === undefined && !this.deliveries.has(d.deliveryId)) this.insertDelivery({ ...d, personId: input.personId, itemIds: [r.item.id] });
     return r;
