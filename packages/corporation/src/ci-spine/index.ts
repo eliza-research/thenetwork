@@ -232,7 +232,7 @@ export class ZeroTrustCiSpineRunner {
         reason: "Both authorAgentId and verifierAgentId must be non-empty.",
       };
     }
-    if (authorId === verifierId) {
+    if (authorId.toLowerCase() === verifierId.toLowerCase()) {
       return {
         ok: false,
         code: "SAME_AGENT_ROLE_VIOLATION",
