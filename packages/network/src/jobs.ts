@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:driving\ lessons\ benefit|driving\ lessons\ benefit\ program|driving\ lessons\ provided\ benefit|driving\ lessons\ allowance\ benefit|driving\ lessons\ stipend\ benefit|driving\ lessons\ coverage\ benefit|driving\ lessons\ perk\ benefit\ program|driving\ lessons\ access\ benefit\ program|driving\ lessons\ benefit\ provided|employee\ driving\ lessons\ benefit|driving\ lessons\ benefit\ program\ provided|driving\ lessons\ benefits|driving\ lessons\ benefit\ included|driving\-lessons\ benefit|driving\-lessons\ benefit\ program|driving\ lessons\ benefit\ package|includes\ driving\ lessons\ benefit|free\ driving\ lessons\ benefit|driving\ lessons\ benefit\-program|driving\-lessons\ benefit\-program|driving\ lessons\-benefit|driving\-lessons\-benefit|driving\ lessons\-benefit\ program|driving\ lessons\ benefit\ plan|driving\ lessons\ benefit\ offered|driving\ lessons\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
