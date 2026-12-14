@@ -46,7 +46,6 @@ test("a late answer for the previous person does not replace the person now show
     await show(second);
     expect(person.mock.calls.map(([id]) => id)).toEqual([first, second]);
 
-    // The person now shown answers first, then the previous person's late answer lands.
     await act(async () => { pending.get(second)!({ status: 200, data: summary(second, 52), error: "" }); });
     expect(box.textContent).toContain("Lowest age 52");
     await act(async () => { pending.get(first)!({ status: 200, data: summary(first, 41), error: "" }); });
