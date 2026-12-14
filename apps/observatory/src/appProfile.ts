@@ -31,17 +31,12 @@ export const isScoreFacet = (f: Facet) => isRating(f) || f.tags.some(t => SCORE.
 const DATING = /^(romance|slop|verify|safety):/;
 const isDating = (f: Facet) => f.tags.some(t => DATING.test(t));
 
-/** Dating-pack preference tags that stay hidden on unified ntwrk until revealed. */
-const DATING_PACK = /^slop:/;
-
 /** The facets a member detail may carry for this app: never a score; dating facts only while revealed. */
-export function memberFacets(app: string, facets: Facet[], revealed: boolean): Facet[] {
+export function memberFacets(_app: string, facets: Facet[], revealed: boolean): Facet[] {
   return facets.filter(f => {
     if (isScoreFacet(f)) return false;
     if (revealed) return true;
-    if (app === "slop") return !isDating(f);
-    if (app === "ntwrk") return !f.tags.some(t => DATING_PACK.test(t));
-    return true;
+    return !isDating(f);
   });
 }
 
