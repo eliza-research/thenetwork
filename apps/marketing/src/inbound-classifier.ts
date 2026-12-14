@@ -68,7 +68,7 @@ const STRONG_HARD_BOUNCE_TEXT_RE =
   /\b(address not found|undeliverable|undelivered mail returned to sender|delivery status notification\s*\(failure\)|mail delivery failed|55[0-4][\s-]+5\.\d+\.\d+|user unknown|recipient(?: address)? rejected|message not delivered|mailbox unavailable|no such user|permanent failure|unrouteable address)\b/i;
 const CONTEXT_HARD_BOUNCE_TEXT_RE = /\b(55[0-4]\b|5\.\d+\.\d+|does not exist)\b/i;
 const STRONG_SOFT_BOUNCE_TEXT_RE =
-  /\b(delivery incomplete|delivery status notification\s*\(delay\)|mailbox full|over mail(?:box)? quota|temporarily deferred|temporary (?:delivery\s+)?failure|45[0-2][\s-]+4\.\d+\.\d+|greylisted|transient bounce|soft bounce)\b/i;
+  /\b(delivery incomplete|delivery status notification\s*\(delay\)|mailbox full|over mail(?:box)? quota|temporarily deferred|temporary (?:delivery\s+)?failure|45[0-2][\s-]+4\.\d+\.\d+|greylisted|greylisting in effect|transient bounce|soft bounce)\b/i;
 const CONTEXT_SOFT_BOUNCE_TEXT_RE =
   /\b(mailbox (?:is|temporarily)\s+full|over quota|try again later|rate limit exceeded|45[0-2]\b|4\.\d+\.\d+)\b/i;
 const DSN_FRAMING_RE =
