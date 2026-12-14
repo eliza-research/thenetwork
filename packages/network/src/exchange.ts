@@ -72,7 +72,9 @@ export function newExchangeRef(): string {
 
 export function canonicalExchangeRef(raw: string): string | undefined {
   const upper = raw.trim().toUpperCase();
-  return EXCHANGE_REF_RE.test(upper) ? upper : undefined;
+  if (EXCHANGE_REF_RE.test(upper)) return upper;
+  const grouped = /^EX\s*-\s*((?:[A-P]\s*){12})$/.exec(upper);
+  return grouped ? `EX-${grouped[1]!.replace(/\s+/g, "")}` : undefined;
 }
 
 export const EXCHANGE_TTL_MS: Readonly<Record<ExchangeSubCategory, number>> = {
@@ -369,7 +371,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     return { kind: "command", command: { kind: "list_mine" } };
   }
 
-  const lifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?(?:(?:listing|draft)\s+)?(EX-[A-Pa-p]{12})[.!]?$/i.exec(command);
+  const lifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?(?:(?:listing|draft)\s+)?(EX\s*-\s*(?:[A-Pa-p]\s*){12})[.!]?$/i.exec(command);
   const normalizeAction = (verb: string): ExchangeLifecycleAction => {
     const v = verb.toLowerCase().replace(/\s+/g, " ");
     if (v === "unpause") return "resume";
