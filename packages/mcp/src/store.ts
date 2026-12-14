@@ -144,7 +144,10 @@ function grantStillMatches(saved: Grant | undefined, expected: Grant): boolean {
 }
 
 function preparedTokensLive(write: TokenPairWrite, at: number): boolean {
-  return write.tokens.every(token => token.expiresAt > at && token.expiresAt <= write.grant.expiresAt);
+  const [first, second] = write.tokens;
+  return first.hash !== second.hash
+    && ((first.kind === "access" && second.kind === "refresh") || (first.kind === "refresh" && second.kind === "access"))
+    && write.tokens.every(token => token.expiresAt > at && token.expiresAt <= write.grant.expiresAt);
 }
 
 /** Recheck the exact authorized rows under the store's write boundary. */
