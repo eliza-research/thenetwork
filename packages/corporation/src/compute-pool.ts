@@ -73,6 +73,7 @@ export function computeProofOfWorkDigest(params: {
   challengeNonce: string;
   activationCommitment?: string;
 }): string {
+  if (!params.challengeNonce.trim() || !params.batchId.trim() || !params.contributorId.trim() || !params.modelName.trim()) throw new Error("compute proof-of-work needs a nonce, batch, contributor and model");
   return createHmac("sha256", params.challengeNonce)
     .update(
       `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
