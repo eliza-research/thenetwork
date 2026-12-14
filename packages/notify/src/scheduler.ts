@@ -67,7 +67,7 @@ export interface SchedulerConfig {
   rand: (max: number) => number;
 }
 
-export const DEFAULT_CONFIG: SchedulerConfig = {
+export const DEFAULT_CONFIG: SchedulerConfig = Object.freeze({
   urgentDelayMs: 5 * 60_000,
   digestDelayMs: 4 * 3600_000,
   weeklyCap: 2,
@@ -75,7 +75,7 @@ export const DEFAULT_CONFIG: SchedulerConfig = {
   tokenTtlMs: TOKEN_TTL_MS,
   isQuiet: (ms, tz, quiet) => isQuietAt(ms, tz, quiet),
   rand: randomInt,
-};
+});
 
 function requireSummary(input: InboxItemInput): void {
   if (!input.summary.trim()) throw new Error("inbox item needs a summary");
