@@ -16,6 +16,10 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("review follow-up form", () => {
+  expect(post("home security benefit program provided").must, "home security benefit program provided").toEqual(onlySql);
+});
+
 test("adjacent real skills survive", () => {
   expect(post("security operations").must).toEqual([...onlySql, { skill: "security_operations", level: 2 }]);
   expect(post("facilities management").must).toEqual([...onlySql, { skill: "facilities_management", level: 2 }]);
