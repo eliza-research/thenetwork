@@ -54,7 +54,7 @@ export class JsonlCapitalStore implements CapitalStore {
         const keys = Object.keys(obj);
         const payload = obj.event ?? obj.read;
         const plain = typeof payload === "object" && payload !== null && !Array.isArray(payload);
-        if (keys.length === 1 && plain && obj.event) { events.push(obj.event); return; }
+        if (keys.length === 1 && plain && obj.event && typeof obj.event.id === "string" && obj.event.id) { events.push(obj.event); return; }
         if (keys.length === 1 && plain && obj.read) { reads.push(obj.read); return; }
       }
       throw new Error(`capital store ${this.path}: line ${i + 1} is neither an event nor a read`);
