@@ -976,8 +976,9 @@ export async function runCorpDemoSimulation(
 }
 
 function fmtUsd(cents: number): string {
-  const sign = cents < 0 ? "-" : "";
-  const abs = Math.abs(cents);
+  const whole = Number.isFinite(cents) ? Math.round(cents) : 0;
+  const sign = whole < 0 ? "-" : "";
+  const abs = Math.abs(whole);
   const dollars = Math.floor(abs / 100);
   const rem = String(abs % 100).padStart(2, "0");
   return `${sign}$${dollars.toLocaleString("en-US")}.${rem}`;
