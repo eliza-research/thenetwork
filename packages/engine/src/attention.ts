@@ -754,7 +754,12 @@ function itemFor(p: EngineProposal, member: MemberId, stage: "first" | "partner"
  * member's yes needs only the partner's; a group probe (quorum, parallel) the member's own.
  */
 export function itemAcceptance(p: Pick<EngineProposal, "participants" | "acceptance">, member: MemberId, stage: "first" | "partner", cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  const acc = (id: MemberId) => p.acceptance?.[id] ?? cfg.acceptancePrior;
+  const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+  const acc = (id: MemberId): number => {
+    const v = p.acceptance?.[id] ?? cfg.acceptancePrior;
+    if (Number.isFinite(v)) return clamp01(v);
+    return Number.isFinite(cfg.acceptancePrior) ? clamp01(cfg.acceptancePrior) : 0;
+  };
   if (stage === "partner" || p.participants.length !== 2) return acc(member);
   return p.participants.reduce((x, id) => x * acc(id), 1);
 }
