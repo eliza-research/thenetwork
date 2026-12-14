@@ -30,6 +30,7 @@ export const FILES = {
   members: "members.jsonl", facets: "facets.jsonl", intents: "intents.jsonl", presence: "presence.jsonl",
   edges: "edges.jsonl", hidden: "hidden_truth.jsonl", manifest: "manifest.json",
 } as const;
+Object.freeze(FILES);
 
 /** Real neighborhood names. NYC entries carry their borough. */
 export const NEIGHBORHOODS: Record<City, { name: string; borough?: string }[]> = {
@@ -149,19 +150,33 @@ export interface Manifest {
 type Exhaustive<U, L extends readonly U[]> = [Exclude<U, L[number]>] extends [never] ? L : never;
 const tuple = <U>() => <L extends readonly U[]>(l: Exhaustive<U, L>) => l;
 export const CITIES = ["sf", "nyc"] as const satisfies readonly NetworkCity[];
+Object.freeze(CITIES);
 export const STATES = tuple<ParticipationState>()(["open", "normal", "quiet", "receiving", "paused"] as const);
+Object.freeze(STATES);
 export const SCOPES = tuple<PrivacyScope>()(["agent_private", "matchable", "shareable", "opportunity_specific"] as const);
+Object.freeze(SCOPES);
 export const PROVENANCES = tuple<Provenance>()(["said", "connected_source", "inferred", "vouched"] as const);
+Object.freeze(PROVENANCES);
 export const FACET_KINDS = tuple<FacetKind>()(["interest", "skill", "offer", "desire", "goal", "boundary", "trait", "fact", "resource", "preference", "availability_pattern"] as const);
+Object.freeze(FACET_KINDS);
 export const CATEGORIES = tuple<Category>()(["social", "professional", "romance", "hobby", "help", "events", "growth"] as const);
+Object.freeze(CATEGORIES);
 export const EDGE_TYPES = tuple<EdgeType>()(["invited_by", "vouched_for", "knows", "met", "introduced", "helped", "hosted", "enjoyed", "would_interact_again", "group_only", "avoid", "blocked"] as const);
+Object.freeze(EDGE_TYPES);
 export const SOURCE_KINDS_ALL = tuple<SourceKind>()(["chat", "vouch", "ai_memory", "gmail", "google_calendar", "linkedin", "x", "instagram", "github", "strava", "spotify", "eventbrite", "partiful", "luma", "personal_website"] as const);
+Object.freeze(SOURCE_KINDS_ALL);
 export const SENSITIVE_CATEGORIES = tuple<SensitiveCategory>()(["health", "finances", "religion", "sexuality", "relationship", "children"] as const);
+Object.freeze(SENSITIVE_CATEGORIES);
 export const SOURCE_STATUSES = tuple<SourceStatus>()(["connected", "confirmed", "pending_confirmation", "rejected", "revoked"] as const);
+Object.freeze(SOURCE_STATUSES);
 export const SOURCE_LINKS = tuple<SourceLink>()(["oauth", "profile_url", "paste", "found_profile"] as const);
+Object.freeze(SOURCE_LINKS);
 export const FORMATS = ["one_to_one", "small_group", "event"] as const;
+Object.freeze(FORMATS);
 export const PRESENCE_TYPES = ["home", "routine", "temporary"] as const;
+Object.freeze(PRESENCE_TYPES);
 export const INTENT_STATUS = ["active", "paused", "closed"] as const;
+Object.freeze(INTENT_STATUS);
 
 /** Keys that exist only in hidden truth and must never appear in public files. */
 export const HIDDEN_ONLY_KEYS = [
@@ -170,6 +185,7 @@ export const HIDDEN_ONLY_KEYS = [
   "richness", "observationTruth", "truth", "personaTexture", "knowledge",
   "gender", "workplace", "personaPublic",
 ];
+Object.freeze(HIDDEN_ONLY_KEYS);
 
 export const readJsonl = async <T = any>(path: string): Promise<T[]> =>
   (await fileAt(path).text()).split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as T);
