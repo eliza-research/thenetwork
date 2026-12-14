@@ -2,7 +2,12 @@
 export type Interval = [number, number];
 
 export function validityIncludes({ validFrom, validTo }: { validFrom?: number; validTo?: number }, now: number): boolean {
-  return (validFrom === undefined || validFrom <= now) && (validTo === undefined || now <= validTo);
+  // A non-finite clock reading is not a time a facet can be valid at: without this, an
+  // unbounded facet (no validFrom/validTo to compare against) read as valid at NaN/Infinity,
+  // while every bounded facet correctly read as invalid.
+  return Number.isFinite(now)
+    && (validFrom === undefined || validFrom <= now)
+    && (validTo === undefined || now <= validTo);
 }
 
 const validInterval = (iv: Interval): boolean =>
