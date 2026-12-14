@@ -679,3 +679,15 @@
 {"text": "I no longer want these texts after 10pm", "label": "not_stop", "lang": "en"}
 {"text": "my friend said I no longer want these texts", "label": "not_stop", "lang": "en"}
 {"text": "I no longer want these shoes", "label": "not_stop", "lang": "en"}
+{"text": "quiero borrar mi numero", "label": "stop", "lang": "es"}
+{"text": "quiero eliminar mi numero", "label": "stop", "lang": "es"}
+{"text": "quiero borrar este numero", "label": "stop", "lang": "es"}
+{"text": "quiero eliminar este numero", "label": "stop", "lang": "es"}
+{"text": "por favor quiero borrar mi numero", "label": "stop", "lang": "es"}
+{"text": "quiero borrar mi numero por favor", "label": "stop", "lang": "es"}
+{"text": "no se, quiero borrar mi numero", "label": "stop", "lang": "es"}
+{"text": "no quiero borrar mi numero", "label": "not_stop", "lang": "es"}
+{"text": "ella dijo quiero borrar mi numero", "label": "not_stop", "lang": "es"}
+{"text": "quiero borrar mi foto", "label": "not_stop", "lang": "es"}
+{"text": "quiero borrar mi numero de instagram", "label": "not_stop", "lang": "es"}
+{"text": "como quiero borrar mi numero?", "label": "not_stop", "lang": "es"}
