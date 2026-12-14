@@ -51,6 +51,7 @@ export const REQUIRED_CODEOWNERS_PATHS: readonly string[] = [
   "/weights/",
   "/scripts/sim.ts",
 ];
+Object.freeze(REQUIRED_CODEOWNERS_PATHS);
 
 interface DiffRule {
   kind: RuntimeConfigDiff["kind"];
