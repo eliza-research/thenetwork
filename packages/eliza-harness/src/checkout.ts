@@ -208,7 +208,9 @@ function readStamp(root: string): ReadyStamp | undefined {
 function artifactsPresent(root: string): boolean {
   return PACKAGE_DIRS.every(({ rel }) => {
     const base = path.join(root, rel, "dist", "src");
-    return existsSync(path.join(base, "index.js")) && existsSync(path.join(base, "index.d.ts"));
+    const pkgJson = path.join(root, rel, "package.json");
+    return existsSync(pkgJson) && lstatSync(pkgJson).isFile()
+      && existsSync(path.join(base, "index.js")) && existsSync(path.join(base, "index.d.ts"));
   });
 }
 
