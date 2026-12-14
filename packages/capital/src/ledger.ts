@@ -227,7 +227,8 @@ export class CapitalLedger {
         const m = this.members.get(ev.member);
         if (m && m.abuseAt === undefined) m.abuseAt = ev.t;
         if (!this.isEligible(ev.member)) break;
-        this.penalize(ev.member, "abuse", c.penalty.abuse, ev, [], `confirmed ${ev.kind}`, out);
+        const recentAbuse = (this.byMember.get(ev.member) ?? []).some(e => e.category === "abuse" && e.provenance.outcome === `confirmed ${ev.kind}` && ev.t - e.t < c.antiGaming.periodDays * DAY);
+        if (!recentAbuse) this.penalize(ev.member, "abuse", c.penalty.abuse, ev, [], `confirmed ${ev.kind}`, out);
         break;
       }
       case "plan_accepted": {
