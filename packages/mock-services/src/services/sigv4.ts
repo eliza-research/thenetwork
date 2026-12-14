@@ -130,7 +130,10 @@ export function decodeAwsChunkedIfNeeded(req: Request, raw: Uint8Array): Uint8Ar
     out.push(raw.subarray(offset, offset + chunkLen));
     offset += chunkLen + 2;
   }
-  if (!terminated) return null;
+  if (!terminated) {
+    const declared = Number(req.headers.get("x-amz-decoded-content-length"));
+    return raw.byteLength === 0 && declared === 0 ? raw : null;
+  }
   const total = out.reduce((n, b) => n + b.byteLength, 0);
   if (total !== Number(req.headers.get("x-amz-decoded-content-length"))) return null;
   const merged = new Uint8Array(total);

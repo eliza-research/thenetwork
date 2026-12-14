@@ -161,7 +161,12 @@ export async function handleS3Request(
   if (!decodedBodyBytes) {
     return {
       service: "s3",
-      response: s3XmlError("IncompleteBody", "The aws-chunked body is truncated or malformed.", url.pathname, 400),
+      response: s3XmlError(
+        "IncompleteBody",
+        "The aws-chunked body is truncated or malformed.",
+        url.pathname,
+        400,
+      ),
       requestSummary: { bucket, key },
       responseSummary: { status: 400, code: "IncompleteBody" },
     };
