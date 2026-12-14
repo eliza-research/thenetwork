@@ -1547,14 +1547,17 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     expect(preflight.cases[0]?.classification).toBe("blocked");
   });
 
-  it("checks local Friends Postgres independently of a database URL", async () => {
+  it("checks local Friends and named fixtures independently of a database URL", async () => {
     const friends = getCaseById("LT-CORE-17")!;
-    const generic = getCaseById("LT-CORE-23")!;
+    const generic = getCaseById("LT-CORE-07")!;
     const listener = createServer();
     await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
     const address = listener.address();
     if (!address || typeof address === "string") throw new Error("Expected a loopback port");
-    const env = { NETWORK_DATABASE_URL: "postgres://fixture.invalid/synthetic", OBSERVATORY_PG_PORT: String(address.port) };
+    const env = {
+      NETWORK_DATABASE_URL: "postgres://fixture.invalid/synthetic", OBSERVATORY_PG_PORT: String(address.port),
+      YELP_API_KEY: "fixture", GOOGLE_PLACES_API_KEY: "fixture", SURPLUS_API_KEY: "fixture",
+    };
     try {
       const open = await runPreflight([friends, generic], { env });
       expect(open.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
@@ -1563,6 +1566,11 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     }
     const closed = await runPreflight([friends, generic], { env });
     expect(closed.cases.map(c => c.classification)).toEqual(["blocked", "ready"]);
+    for (const id of ["LT-CORE-11", "LT-CORE-14", "LT-CORE-23", "LT-MCP-02", "LT-MCP-10", "LT-OBS-10"]) {
+      const isolated = await runPreflight([getCaseById(id)!], { env });
+      expect(isolated.cases[0]).toMatchObject({ id, classification: "blocked", reasons: [expect.stringContaining("127.0.0.1")] });
+      expect(isolated.infrastructure.postgresReachable).toBe(false);
+    }
     const override = await runPreflight([friends, generic], { env, postgresReachableOverride: true });
     expect(override.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
     const skipped = await runPreflight([friends, generic], { env, skipNetworkChecks: true });

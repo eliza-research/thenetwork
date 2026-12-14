@@ -302,6 +302,24 @@ describe("slop extract steady-state selfAge gating and peon criteria copy", () =
     expect(calls).toBe(1);
   });
 
+  test("a worker sees both ends of the confirmed gig rate down to the cent", () => {
+    const input = emptyInput();
+    input.members.push(baseMember("worker"), baseMember("gig:p1:1"));
+    input.facets.push(
+      facet("worker", 0, "fact", "Worker", ["peon:entity:gig_worker", "peon:gig_cat:dev_design"]),
+      facet("gig:p1:1", 0, "fact", "Design", ["peon:entity:gig", "peon:gig_cat:dev_design", "peon:gig_rate:hourly:5001-5049", "peon:mode:remote"]),
+    );
+    const w = new World(input, resolveConfig({}), localEmbed);
+    const cand: Candidate = {
+      key: "worker-gig", kind: "intro", generator: "peon", category: "professional",
+      participants: ["worker", "gig:p1:1"], roles: { worker: "seeker", "gig:p1:1": "provider" }, format: "one_to_one",
+      objective: "Design", city: "nyc", channels: new Set(), evidence: {}, fit: 1, benefit: {},
+      warm: 0, alternates: [], exploration: false, safetyClass: "low", timeSensitive: false,
+      riskText: "design", lane: "Gig",
+    };
+    expect(peonLeadBits(w, cand, "worker")?.join(" ")).toContain("$50.01-$50.49/hr");
+  });
+
   test("peonLeadBits renders warm human-readable must-have summary for employers", () => {
     const input = emptyInput();
     input.members.push(baseMember("cand"), baseMember("job"));

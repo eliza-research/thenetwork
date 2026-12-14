@@ -16,6 +16,14 @@ import { SelfEvolutionEngine, type ManagedEvolutionProposal } from "../self-evol
 export const QA_W9_THRESHOLD_CENTS = 50_000; // $500 YTD
 const CALIFORNIA_CITIES = new Set(["sf", "san francisco", "la", "los angeles", "san diego", "san jose", "oakland"]);
 
+/** "San Francisco, CA", "San  Francisco", "S.F." and "Fresno, California" are all California. */
+function isCaliforniaQaCity(city: string): boolean {
+  const norm = city.trim().toLowerCase().replace(/\./g, "").replace(/\s+/g, " ");
+  const suffix = /(?:,\s*|\s+)(ca|california)$/.exec(norm);
+  if (suffix) return true;
+  return CALIFORNIA_CITIES.has(norm.replace(/,$/, ""));
+}
+
 export type QaPayoutRail = "stripe_connect_express" | "slop_cash" | "crypto_usdc";
 
 export interface AdultQaTester {
@@ -103,6 +111,19 @@ export class BountiedAdultQaLoop {
       };
     }
 
+    if (
+      !Number.isSafeInteger(tester.ytdPaidUsdCents) ||
+      tester.ytdPaidUsdCents < 0 ||
+      !Number.isSafeInteger(tester.bountyUsdCents) ||
+      tester.bountyUsdCents < 0
+    ) {
+      return {
+        ok: false,
+        code: "INVALID_QA_BOUNTY",
+        reason: "QA tester ytdPaidUsdCents and bountyUsdCents must be whole non-negative cent amounts.",
+      };
+    }
+
     // 3. W-9 required when YTD + current bounty >= $500.
     const projectedYtd = Math.max(0, Math.trunc(tester.ytdPaidUsdCents)) + Math.max(0, Math.trunc(tester.bountyUsdCents));
     if (projectedYtd >= QA_W9_THRESHOLD_CENTS && !tester.w9OnFile) {
@@ -114,8 +135,7 @@ export class BountiedAdultQaLoop {
     }
 
     // 4. CA AB5 W-2 agency routing for California cities.
-    const cityNorm = tester.city.trim().toLowerCase();
-    if (CALIFORNIA_CITIES.has(cityNorm) && !tester.caAb5W2AgencyEnrolled) {
+    if (isCaliforniaQaCity(tester.city) && !tester.caAb5W2AgencyEnrolled) {
       return {
         ok: false,
         code: "CA_AB5_W2_AGENCY_REQUIRED",
@@ -142,19 +162,31 @@ export class BountiedAdultQaLoop {
         reason: "Both receiptId and browserAgentTraceDigest are required.",
       };
     }
+    const receiptId = receipt.receiptId.trim();
+    if ((this.receiptsByProposal.get(proposalId) ?? []).some((r) => r.receiptId === receiptId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_QA_RECEIPT_ID",
+        reason: `QA receipt '${receiptId}' is already recorded for proposal '${proposalId}'.`,
+      };
+    }
     const stored: SpecQaReceipt = {
       ...receipt,
+      receiptId,
       defects: receipt.defects.map((d) => ({ ...d })),
       completedAtMs: this.clock.now(),
     };
     const list = this.receiptsByProposal.get(proposalId) ?? [];
     list.push(stored);
     this.receiptsByProposal.set(proposalId, list);
-    return { ok: true, receipt: stored };
+    return { ok: true, receipt: { ...stored, defects: stored.defects.map((d) => ({ ...d })) } };
   }
 
   getReceipts(proposalId: string): readonly SpecQaReceipt[] {
-    return (this.receiptsByProposal.get(proposalId) ?? []).map((r) => ({ ...r, defects: [...r.defects] }));
+    return (this.receiptsByProposal.get(proposalId) ?? []).map((r) => ({
+      ...r,
+      defects: r.defects.map((d) => ({ ...d })),
+    }));
   }
 
   /**
@@ -193,7 +225,7 @@ export class BountiedAdultQaLoop {
         }
       }
       if (receipt.specQaPassed && receipt.defects.every((d) => d.severity !== "critical")) {
-        passedStories.add(receipt.storyId);
+        passedStories.add(receipt.storyId.trim());
       }
     }
 
@@ -206,7 +238,16 @@ export class BountiedAdultQaLoop {
       };
     }
 
-    const missingStories = requiredStoryIds.filter((s) => !passedStories.has(s));
+    const requiredStories = [...new Set(requiredStoryIds.map((s) => s.trim()).filter(Boolean))];
+    if (requiredStories.length === 0) {
+      return {
+        ok: false,
+        code: "QA_RECEIPTS_INCOMPLETE",
+        reason: "At least one required story ID must be named before the QA gate can pass.",
+        criticalDefects: [],
+      };
+    }
+    const missingStories = requiredStories.filter((s) => !passedStories.has(s));
     if (missingStories.length > 0) {
       return {
         ok: false,
