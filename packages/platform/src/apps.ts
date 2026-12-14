@@ -286,7 +286,7 @@ export function parseNetworkId(id: string): { app: AppId; city: string } | undef
  * <project>.pages.dev serves the site before (and besides) its own domain, so it is a host of that app.
  * Preview deployments (<hash>.<project>.pages.dev) are never hosts: they must not reach production.
  */
-export const PAGES_PROJECT: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" };
+export const PAGES_PROJECT: Readonly<Record<AppId, string>> = Object.freeze({ ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" });
 
 /** Explicit staging authorities. Never inferred from visitor headers or used in production builds. */
 export function stagingSiteOrigins(env: Record<string, string | undefined> = process.env): Partial<Record<AppId, string>> {
