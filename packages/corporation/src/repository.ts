@@ -496,6 +496,7 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async restore(snap: CorpRepositorySnapshot): Promise<void> {
+    if (snap.version !== 1) throw new Error("Unsupported corporation snapshot");
     const staged = new MemoryCorpRepository();
     for (const r of snap.treasuryLedger) await staged.insertTreasuryLedger(r);
     for (const r of snap.ownershipUnits) await staged.upsertOwnershipUnit(r);
@@ -1062,6 +1063,7 @@ function postgresRepository(sql: SQL, inTransaction: boolean): CorpRepository {
     },
 
     async restore(snap) {
+      if (snap.version !== 1) throw new Error("Unsupported corporation snapshot");
       if (!inTransaction) return sql.begin(async tx => {
         await tx`set transaction isolation level serializable`;
         await tx`lock table corp.day_receipts in share row exclusive mode`;
@@ -1073,7 +1075,6 @@ function postgresRepository(sql: SQL, inTransaction: boolean): CorpRepository {
         }
         await target.restore(snap);
       });
-      if (snap.version !== 1) throw new Error("Unsupported corporation snapshot");
       for (const [index, entry] of (snap.dayReceipts ?? []).entries()) {
         await sql`insert into corp.day_receipts (day_id, revision, input_hash, report)
           values (${entry.report.dayId}, ${index + 1}, ${entry.inputHash}, ${entry.report}::jsonb)`;

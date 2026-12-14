@@ -571,6 +571,11 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
     });
 
     const before = await repo.snapshot();
+    const unsupported = await createMemoryCorpRepository().snapshot();
+    Reflect.set(unsupported, "version", 2);
+    await expect(repo.restore(unsupported)).rejects.toThrow(/unsupported corporation snapshot/i);
+    expect(await repo.snapshot()).toEqual(before);
+
     const corruptSnap = {
       ...before,
       treasuryLedger: [

@@ -287,6 +287,10 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
     });
 
     const snap1: CorpRepositorySnapshot = await repo.snapshot();
+    const unsupported = structuredClone(snap1);
+    Reflect.set(unsupported, "version", 2);
+    await expect(repo.restore(unsupported)).rejects.toThrow(/unsupported corporation snapshot/i);
+    expect(await repo.snapshot()).toEqual(snap1);
     expect(snap1.treasuryLedger).toHaveLength(1);
     expect(snap1.ownershipUnits).toHaveLength(1);
     expect(snap1.memberAssemblyVotes).toHaveLength(1);
