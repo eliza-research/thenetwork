@@ -175,7 +175,7 @@ export function filterExcludedEmployers(
   if (needles.length === 0) return [...items];
   return items.filter((item) => {
     const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${item.url}`.toLowerCase();
-    return !needles.some((needle) => haystack.includes(needle));
+    return !needles.some((needle) => new RegExp(`(?<![a-z0-9])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`).test(haystack));
   });
 }
 
