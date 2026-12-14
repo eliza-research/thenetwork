@@ -13,6 +13,7 @@ export const FUNNEL_STAGES = [
   "first_irl_meeting",
   "retained_d30",
 ] as const;
+Object.freeze(FUNNEL_STAGES);
 
 export type FunnelStage = (typeof FUNNEL_STAGES)[number];
 
@@ -27,6 +28,7 @@ export const CHURN_REASON_CODES = [
   "churn_explicit_stop",
   "retained_core_value",
 ] as const;
+Object.freeze(CHURN_REASON_CODES);
 
 export type ChurnReasonCode = (typeof CHURN_REASON_CODES)[number];
 
@@ -155,6 +157,7 @@ export interface FunnelResult {
 }
 
 export const COHORT_HORIZONS = [1, 3, 7, 14, 30] as const;
+Object.freeze(COHORT_HORIZONS);
 
 export type CohortHorizonDay = (typeof COHORT_HORIZONS)[number];
 
