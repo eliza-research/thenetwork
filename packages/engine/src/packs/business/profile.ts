@@ -62,7 +62,6 @@ export type PeonProfile = BusinessProfile;
 
 /** A fact from a connected source or a member's vouch: reviewed (spec/memberStanding.md), not only stated. */
 const trustedSource = (f: Facet): boolean => f.provenance === "connected_source" || f.provenance === "vouched";
-/** A numeric tag value, or undefined when blank/non-finite (schema.ts: numbers are plain integers). */
 const tagNumber = (v: string | undefined): number | undefined => {
   if (v === undefined || v.trim() === "") return undefined;
   const n = Number(v);
