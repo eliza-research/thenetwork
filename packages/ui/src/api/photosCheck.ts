@@ -73,7 +73,7 @@ const proposalOf = (data: Readonly<Record<string, unknown>>): CheckProposal | un
   const named = checkNumbersIn(proposed, numbers);
   if (!named) return undefined;
   const name = toFirstName.trim();
-  return { toFirstName: name, notice: notice.replaceAll("{{recipient}}", name), revision, photos: [...shown].sort((a, b) => a.n - b.n), proposed: named };
+  return { toFirstName: name, notice: notice.replaceAll("{{recipient}}", () => name), revision, photos: [...shown].sort((a, b) => a.n - b.n), proposed: named };
 };
 
 const openKindOf = (answer: StepAnswer): CheckOpenAnswerKind => {
