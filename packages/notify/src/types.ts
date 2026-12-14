@@ -14,8 +14,9 @@ export type LocalAgentSurface = "local_agent";
 export type AgentSurface = Assistant | LocalAgentSurface;
 
 export const ASSISTANTS: readonly Assistant[] = ["chatgpt", "claude", "grok"];
-export const isAssistant = (s: Surface): s is Assistant => (ASSISTANTS as readonly Surface[]).includes(s);
-export const isLocalAgentSurface = (s: Surface): s is LocalAgentSurface => s === "local_agent";
+const surfaceKey = (s: Surface): string => String(s).trim().toLowerCase().replace(/[- ]+/g, "_");
+export const isAssistant = (s: Surface): s is Assistant => (ASSISTANTS as readonly string[]).includes(surfaceKey(s));
+export const isLocalAgentSurface = (s: Surface): s is LocalAgentSurface => surfaceKey(s) === "local_agent";
 export const isAgentSurface = (s: Surface): s is AgentSurface => isAssistant(s) || isLocalAgentSurface(s);
 
 /**
