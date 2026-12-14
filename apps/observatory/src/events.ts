@@ -106,9 +106,9 @@ export function membersOf(row: Pick<EventRow, "actor_type" | "actor_id" | "objec
   if (row.actor_type === "member" && row.actor_id) ids.add(row.actor_id);
   if (row.object_type === "member" && row.object_id) ids.add(row.object_id);
   for (const k of ["memberId", "from", "newMemberId", "out", "in", "target", "by"]) if (typeof p[k] === "string") ids.add(p[k] as string);
-  if (Array.isArray(p.participants)) for (const x of p.participants) ids.add(String(x));
+  if (Array.isArray(p.participants)) for (const x of p.participants) if (typeof x === "string" && x) ids.add(x);
   // gate_reason: the members of an engine proposal the gates stopped.
-  if (Array.isArray(p.members)) for (const x of p.members) ids.add(String(x));
+  if (Array.isArray(p.members)) for (const x of p.members) if (typeof x === "string" && x) ids.add(x);
   if (p.attendance && typeof p.attendance === "object") for (const x of Object.keys(p.attendance)) ids.add(x);
   return [...ids];
 }
