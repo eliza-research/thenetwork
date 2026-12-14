@@ -451,21 +451,75 @@ export const COLUMNS: { id: string; title: string; states: string[] }[] = [
   { id: "met", title: "Met", states: ["COMPLETED", "FEEDBACK_COLLECTED"] },
   { id: "closed", title: "Closed", states: ["REJECTED_IN_REVIEW", "DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "ABANDONED", "QUORUM_FAILED", "SAFETY_HOLD", "DISPUTED"] },
 ];
+for (const value of Object.values(COLUMNS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(COLUMNS);
 export const STATE_GROUPS: [StateGroup, string, string[]][] = [
   ["review", "In review", COLUMNS[0]!.states],
   ["open", "Open", [...COLUMNS[1]!.states, ...COLUMNS[2]!.states, ...COLUMNS[3]!.states]],
   ["met", "Met", COLUMNS[4]!.states],
   ["closed", "Closed", COLUMNS[5]!.states],
 ];
+for (const value of Object.values(STATE_GROUPS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(STATE_GROUPS);
 const GROUP_OF = new Map<string, StateGroup>(STATE_GROUPS.flatMap(([g, , sts]) => sts.map(s => [s, g] as [string, StateGroup])));
 export const stateGroupOf = (state: string): StateGroup => GROUP_OF.get(state) ?? "open";
 /** Open (not yet resolved) states. A member in one is busy: the Network does not double-book them. */
-export const OPEN = new Set(["PROPOSED", "IN_REVIEW", "INVITING", "PARTIALLY_ACCEPTED", "MUTUALLY_ACCEPTED", "QUORUM_MET", "SCHEDULED"]);
-export const INACTIVE_PARTICIPANT_STATUS: ReadonlySet<ParticipantStatus> = new Set(["unavailable", "declined", "cancelled_with_notice"]);
+class ImmutableOpenStates extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("OPEN is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("OPEN is immutable");
+  }
+  clear(): void {
+    throw new TypeError("OPEN is immutable");
+  }
+}
+
+export const OPEN = new ImmutableOpenStates(["PROPOSED", "IN_REVIEW", "INVITING", "PARTIALLY_ACCEPTED", "MUTUALLY_ACCEPTED", "QUORUM_MET", "SCHEDULED"]);
+class ImmutableInactiveParticipantStatus extends Set<ParticipantStatus> {
+  constructor(values: Iterable<ParticipantStatus>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("INACTIVE_PARTICIPANT_STATUS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("INACTIVE_PARTICIPANT_STATUS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("INACTIVE_PARTICIPANT_STATUS is immutable");
+  }
+}
+
+export const INACTIVE_PARTICIPANT_STATUS: ReadonlySet<ParticipantStatus> = new ImmutableInactiveParticipantStatus(["unavailable", "declined", "cancelled_with_notice"]);
 import { DAY, HOUR } from "../../../packages/core/src/clock.ts";
 export { DAY, HOUR };
 const DEFAULT_CITY_FILTER = "all";
 export const DEFAULT_FILTERS: Filters = { range: "7d", borough: "all", members: "all", origin: "all", stateGroup: "all", domains: { ...DEFAULT_DOMAINS } };
+for (const value of Object.values(DEFAULT_FILTERS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(DEFAULT_FILTERS);
 
 function inferDomainClient(input: { app?: string; category?: string; generator?: string; workIntroChannel?: unknown }): DomainId {
   if (input.app === "slop" || input.category === "romance" || /^(?:slop_|dating_)/i.test(input.generator ?? "")) return "dating";
