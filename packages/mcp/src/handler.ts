@@ -42,8 +42,8 @@ import { isDevLoopbackUrl } from "../../core/src/dev-loopback.ts";
 import { isCity } from "../../core/src/types.ts";
 
 export const LATEST_PROTOCOL = "2026-07-28";
-export const MODERN_PROTOCOLS = ["2026-07-28"] as const;
-export const LEGACY_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
+export const MODERN_PROTOCOLS = Object.freeze(["2026-07-28"] as const);
+export const LEGACY_PROTOCOLS = Object.freeze(["2025-11-25", "2025-06-18", "2025-03-26"] as const);
 const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_CAPS = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_INFO = { name: "the-network", title: "The Network", version: "1.0.0" };
