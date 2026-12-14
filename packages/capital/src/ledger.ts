@@ -204,7 +204,7 @@ export class CapitalLedger {
       }
       case "safety_flag": {
         const m = this.members.get(ev.member);
-        if (m) m.safetyFlagged = true;
+        if (m && ev.serious) m.safetyFlagged = true;
         break;
       }
       case "member_removed": {
