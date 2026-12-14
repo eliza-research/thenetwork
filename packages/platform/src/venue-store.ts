@@ -91,8 +91,8 @@ export function noiseLevelToDb(noise: NoiseLevel): string {
 }
 
 export function noiseLevelFromDb(raw: unknown): NoiseLevel {
-  const key = String(raw ?? "conversational");
-  return NOISE_FROM_DB[key] ?? "conversational";
+  const key = String(raw ?? "conversational").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return Object.hasOwn(NOISE_FROM_DB, key) ? NOISE_FROM_DB[key]! : "conversational";
 }
 
 export function workIntroChannelToDb(channel: WorkIntroChannelValue): PersistedWorkIntroChannel {
