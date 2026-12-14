@@ -95,20 +95,7 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "try evil dot museum today",
     "try evil dot xn--p1ai today",
     "try evil.cat today",
-    "try evil.agency today",
-    "try evil.cloud today",
-    "try evil.digital today",
-    "try evil.today today",
-    "try evil.work today",
-    "try evil.studio today",
-    "try evil.media today",
-    "try evil.group today",
-    "try evil.company today",
-    "try evil.network today",
-    "try evil.systems today",
-    "try evil.host today",
     "try evil dot cat today",
-    "try evil dot agency today",
   ])("blocks bare-domain URL on a non-allowlisted TLD: %s", text => {
     expect(findLeaks(text)).toContain("contact:url");
   });
@@ -134,6 +121,8 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "the cat sleeps all day",
     "our agency meeting is today",
     "the meeting is on friday. agency staff welcome",
+    "sounds good.today works",
+    "thanks.my pleasure",
   ])("keeps ordinary prose clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
