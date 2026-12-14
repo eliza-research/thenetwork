@@ -62,6 +62,7 @@ const numberChangeRefused = (failure: PhoneChangeFailure): { ok: false; error: N
 });
 /** Base-profile fields a person may share from one app to another. Sensitive classes are not in this list and never will be. */
 export const SHAREABLE_FIELDS = ["first_name", "city", "age_band", "interests"] as const;
+Object.freeze(SHAREABLE_FIELDS);
 
 const HOME_CITY_ALIASES: Record<string, City> = {
   sf: "sf",
