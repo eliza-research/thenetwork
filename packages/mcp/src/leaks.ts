@@ -19,7 +19,7 @@ const PHONE_OR_EMAIL = new Set(["phone", "email", "email_spelled"]);
  * home-help plan).
  */
 export const INTERNAL_ID =
-  /\b(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|ban|hh)(?:_[a-z0-9_-]+|[-:.][a-z0-9][a-z0-9_-]{3,})/i;
+  /\b(?:(?:mem|opp|rcp|grt|prp|dcr|vv|rsvp|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|mm|tkt|inb|pfr|pfc|lst|xrec|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|hh|act|ma|ep|plan|ext|tag|iso|gig|ex|ban)_[a-z0-9_-]+|(?:mem|opp|rcp|grt|prp|dcr|vv|rsvp|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|mm|tkt|inb|pfr|pfc|lst|xrec|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|hh)[-:.][a-z0-9][a-z0-9_-]{2,}|(?:act|ma|ep|plan|ext|tag|iso|gig|ex|ban)[-:.](?=[a-z0-9_-]*\d)(?=[a-z0-9_-]*[a-z])[a-z0-9][a-z0-9_-]{5,})/i;
 
 /** An ISO timestamp in prose ("2026-10-08T19:30"): machine data, never model-visible text. */
 export const ISO_TIMESTAMP = /\b\d{4}-\d{2}-\d{2}t\d{2}:\d{2}/i;
