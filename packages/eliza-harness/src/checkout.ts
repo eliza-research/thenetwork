@@ -197,6 +197,7 @@ function readStamp(root: string): ReadyStamp | undefined {
   if (!existsSync(file)) return undefined;
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    if (Object.keys(parsed).some((key) => key !== "commit" && key !== "packages")) return undefined;
     if (typeof parsed.commit !== "string" || !Array.isArray(parsed.packages)) return undefined;
     const packages = parsed.packages.filter((p): p is string => typeof p === "string");
     return { commit: parsed.commit, packages };
