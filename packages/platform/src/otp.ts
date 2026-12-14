@@ -246,7 +246,7 @@ export type OtpStart = { ok: true } | { ok: false; error: "rate_limited"; retryA
 function validOtpLimit(value: number | undefined, fallback: number, allowZero = false): number {
   if (value === undefined || !Number.isFinite(value)) return fallback;
   const floored = Math.floor(value);
-  return floored > 0 || (allowZero && floored === 0) ? floored : fallback;
+  return floored > 0 || (allowZero && floored === 0) ? Math.min(floored, 1_000_000_000_000) : fallback;
 }
 
 export class OtpService {
