@@ -88,7 +88,7 @@ export function resolveStateBackendConfig(
     return { kind: "local" };
   }
   const accountId = trimmedEnv(env, "CLOUDFLARE_ACCOUNT_ID");
-  if (trimmedEnv(env, "ALCHEMY_STATE_STORE") === "cloudflare") {
+  if (trimmedEnv(env, "ALCHEMY_STATE_STORE")?.toLowerCase() === "cloudflare") {
     return { kind: "cloudflare", ...(accountId ? { accountId } : {}) };
   }
   const bucket = trimmedEnv(env, "R2_STATE_BUCKET");
@@ -105,7 +105,8 @@ export function resolveStateBackendConfig(
     };
   }
   if (stageTarget.kind === "production" || stageTarget.kind === "staging") {
-    if (trimmedEnv(env, "ALCHEMY_ALLOW_LOCAL_STATE") === "1") {
+    const allowLocalState = trimmedEnv(env, "ALCHEMY_ALLOW_LOCAL_STATE")?.toLowerCase();
+    if (allowLocalState === "1" || allowLocalState === "true" || allowLocalState === "yes") {
       return { kind: "local" };
     }
     throw new Error(
