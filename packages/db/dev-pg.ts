@@ -70,6 +70,7 @@ export async function devPgUp(): Promise<string> {
 }
 
 async function devPgUpUncached(): Promise<string> {
+  if (DEV_PG_USER === "root") throw new Error("the dev postgres cannot run as root; set USER to a non-root role");
   const ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
   if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1") {
     if (ready !== 0) throw new Error("Start the local test Postgres before running this acceptance case.");
