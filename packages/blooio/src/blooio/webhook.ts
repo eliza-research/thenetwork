@@ -98,7 +98,7 @@ export function isAllowedMediaUrl(value: string, env: DevLoopbackEnv = process.e
 type Obj = Record<string, unknown>;
 const isPlainObject = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : undefined);
 const toMs = (v: number | undefined, fallback: number): number =>
   v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v;
 
