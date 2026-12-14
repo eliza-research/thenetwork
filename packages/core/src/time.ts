@@ -14,6 +14,7 @@ export const CITY_TZ: Record<City, string> = {
   chicago: "America/Chicago",
   miami: "America/New_York",
 };
+Object.freeze(CITY_TZ);
 
 const dynamicCityTimezones = new Map<string, string>([
   ["sf", "America/Los_Angeles"],
