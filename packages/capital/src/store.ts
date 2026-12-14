@@ -30,7 +30,7 @@ export class MemoryCapitalStore implements CapitalStore {
  * during the append) is cut off on load: that event was never applied. Any other bad line throws.
  */
 export class JsonlCapitalStore implements CapitalStore {
-  constructor(readonly path: string) {}
+  constructor(readonly path: string) { if (!path.trim()) throw new Error("capital store path must not be blank"); }
 
   load() {
     const events: CapitalEvent[] = [], reads: StaffRead[] = [];
