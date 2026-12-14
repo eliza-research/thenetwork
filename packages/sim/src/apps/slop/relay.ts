@@ -93,7 +93,7 @@ export interface RelaySimStats {
   logBodies: number;
   ageSignals: number; heldSenders: number; prevented: number;
 }
-export const emptyRelayStats = (): RelaySimStats => ({ items: 0, delivered: 0, byClass: {}, leaks: { rating: 0, contact: 0, canary: 0 }, minorRelays: 0, contactWithoutConsent: 0, logBodies: 0, ageSignals: 0, heldSenders: 0, prevented: 0 });
+export const emptyRelayStats = (): RelaySimStats => ({ items: 0, delivered: 0, byClass: Object.create(null), leaks: { rating: 0, contact: 0, canary: 0 }, minorRelays: 0, contactWithoutConsent: 0, logBodies: 0, ageSignals: 0, heldSenders: 0, prevented: 0 });
 
 /** Families that put the SENDER on a safety hold pending review (the integration note's rule). */
 export const SLOP_SENDER_HOLD = /^(scam|offplatform|harass|harass_severe|injection|minor):/;
