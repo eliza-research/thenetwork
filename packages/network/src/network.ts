@@ -2990,7 +2990,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   /**
-   * Ids that leave this Network (opportunities, requests, engine runs) are stored in tables every app
+   * Ids that leave this Network (opportunities, requests, engine runs, safety cases) are stored in tables every app
    * shares, so another app's ids get the app as a prefix ("slop.nw-1-4"), and a city other than nyc
    * gets the app and the city ("ntwrk.sf.nw-1-1"). The ids of ntwrk:nyc stay as they were.
    */
@@ -3654,7 +3654,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const { phase } = stepSafetyCase(c ? { phase: CASE_PHASE[c.status] } : initialCase, { type: "recordCaseEvent", liftEvent: e.kind === "hold_lifted", decayEvent: e.kind === "decay" });
     if (phase === "NoCase") return;
     const status = CASE_STATUS[phase];
-    if (!c) { c = { id: `sc${++this.caseSeq}`, memberId: id, opened: e.at, level: this.trust.level(id), events: [], status }; this.cases.push(c); }
+    if (!c) { c = { id: this.sid(`sc${++this.caseSeq}`), memberId: id, opened: e.at, level: this.trust.level(id), events: [], status }; this.cases.push(c); }
     else c.status = status;
     c.events.push({ at: e.at, kind: e.kind, points: e.points, ...(e.by ? { by: e.by } : {}) });
   }
