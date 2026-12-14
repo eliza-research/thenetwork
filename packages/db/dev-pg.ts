@@ -73,7 +73,9 @@ export async function devPgUp(): Promise<string> {
 async function devPgUpUncached(): Promise<string> {
   if (existsSync(DEV_PG_DIR)) {
     const realDir = realpathSync(DEV_PG_DIR);
-    if (realDir === "/" || realDir === homedir() || realDir === REPO) {
+    const realHome = existsSync(homedir()) ? realpathSync(homedir()) : homedir();
+    const realRepo = existsSync(REPO) ? realpathSync(REPO) : REPO;
+    if (realDir === "/" || realDir === realHome || realDir === realRepo) {
       throw new Error(`OBSERVATORY_PG_DIR must not resolve to ${realDir}`);
     }
   }
