@@ -20,13 +20,13 @@ import {
 import type { SitePage } from "../../../core/src/generated/sitePages.ts";
 
 /** The `data-brand` value of the design system for each app of the brand record. */
-export const brandIdFor: Record<AppKey, BrandId> = Object.fromEntries(
+export const brandIdFor: Record<AppKey, BrandId> = Object.freeze(Object.fromEntries(
   appKeys.map((app) => {
     const id = brandIds.find((brand) => brand === designBrandId(app));
     if (!id) throw new Error(`designBrandId(${app}) is not a design-system brand`);
     return [app, id];
   }),
-) as Record<AppKey, BrandId>;
+) as Record<AppKey, BrandId>);
 
 /** What the landing page of one site sends: the prompt, the skill URL it names, and the join message to the shared line. */
 export interface LandingLinks {
