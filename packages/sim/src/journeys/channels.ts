@@ -2284,6 +2284,7 @@ export const IN_NETWORK_CHANNELS = [
   "mcp_openai",
   "warm_email",
 ] as const;
+Object.freeze(IN_NETWORK_CHANNELS);
 export type InNetworkChannelId = (typeof IN_NETWORK_CHANNELS)[number];
 
 export const OUT_OF_NETWORK_CHANNELS = CANONICAL_OUTREACH_PLATFORMS;
@@ -2293,6 +2294,7 @@ export const ALL_JOURNEY_CHANNELS = [
   ...IN_NETWORK_CHANNELS,
   ...OUT_OF_NETWORK_CHANNELS,
 ] as const;
+Object.freeze(ALL_JOURNEY_CHANNELS);
 export type JourneyChannelId = (typeof ALL_JOURNEY_CHANNELS)[number];
 
 export interface McpSurfaceCheckResult {
