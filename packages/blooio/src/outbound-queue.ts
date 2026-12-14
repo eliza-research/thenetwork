@@ -1097,6 +1097,8 @@ export class OutboundQueue {
    * row is not parked for leak review in this app.
    */
   async decideLeak(id: string, decision: "release" | "drop", actor: string): Promise<StatusChange | undefined> {
+    if (decision !== "release" && decision !== "drop") throw new Error(`unknown leak decision: ${String(decision)}`);
+    if (!actor.trim()) throw new Error("leak decision requires an actor");
     const [r] = await this.sql`select * from platform.outbound where id = ${id} and app_id = ${this.app} and line = ${this.line} and status = 'parked_leak_review'`;
     if (!r) return undefined;
     const row = this.rowOf(r);
