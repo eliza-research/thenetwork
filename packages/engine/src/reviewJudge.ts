@@ -134,6 +134,7 @@ export const holdEveryItem: { inline: InlineReviewJudge; judge: ReviewJudge } = 
     judge: async () => ({ verdict: "flag", reason: "other_concern", explanation: "held for staff by the test judge", model: "simulated", promptVersion: REVIEW_JUDGE_PROMPT_VERSION }),
   },
 };
+Object.freeze(holdEveryItem);
 
 const ROLE_TEXT = "You review one proposed introduction for The Network before anyone is contacted. Staff do not read approved items.";
 
