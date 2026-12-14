@@ -1016,17 +1016,19 @@ export type MockFaultRuleInput = FaultRuleInput & {
 export function safeMatchesPathGlob(pattern: string, pathname: string): boolean {
   if (pattern === "*" || pattern === "**") return true;
   if (!pattern.includes("*") && !pattern.includes("?")) return pathname === pattern;
+  const patternChars = [...pattern];
+  const pathnameChars = [...pathname];
   let pi = 0;
   let si = 0;
   let starIdx = -1;
   let matchIdx = 0;
-  while (si < pathname.length) {
-    const pc = pattern[pi];
+  while (si < pathnameChars.length) {
+    const pc = patternChars[pi];
     if (pc === "*") {
-      while (pattern[pi] === "*") pi += 1;
+      while (patternChars[pi] === "*") pi += 1;
       starIdx = pi - 1;
       matchIdx = si;
-    } else if (pc === "?" || pc === pathname[si]) {
+    } else if (pc === "?" || pc === pathnameChars[si]) {
       pi += 1;
       si += 1;
     } else if (starIdx !== -1) {
@@ -1037,8 +1039,8 @@ export function safeMatchesPathGlob(pattern: string, pathname: string): boolean 
       return false;
     }
   }
-  while (pattern[pi] === "*") pi += 1;
-  return pi === pattern.length;
+  while (patternChars[pi] === "*") pi += 1;
+  return pi === patternChars.length;
 }
 
 class MockFaultArmory extends FaultArmory {
