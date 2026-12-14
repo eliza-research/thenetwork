@@ -212,6 +212,19 @@ describe("Pass 2 engine fixes", () => {
     );
     expect(validated.distance?.value).toEqual({ mode: "multi", markets: ["chicago", "miami"] });
 
+    // An explicit exact-age preference is a degenerate [n, n] range: the reader prompt allows it
+    // ("exactly 30") and isDegenerateAgeRange downstream only drops it without exact wording,
+    // so the validator must not reject it (that threw away the whole reading after retries).
+    const exactAge = validateSlopReading(
+      { ageRange: { value: [30, 30], quote: "exactly 30" } },
+      "looking for someone exactly 30",
+    );
+    expect(exactAge.ageRange?.value).toEqual([30, 30]);
+    expect(() => validateSlopReading(
+      { ageRange: { value: [35, 25], quote: "35-25" } },
+      "ages 35-25",
+    )).toThrow("bad_value:ageRange");
+
     const complete = extractSlopProfile([
       "I'm a 28 year old woman looking for men 25-35 within 5 mi of 11211",
       "Looking for something long term, no smokers, love climbing, down for coffee on a first date",

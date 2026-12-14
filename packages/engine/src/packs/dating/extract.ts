@@ -1329,7 +1329,7 @@ export function validateSlopReading(raw: unknown, text: string): SlopLlmReading 
     const ok =
       k === "gender" ? isG(value)
       : k === "seeks" ? Array.isArray(value) && value.length > 0 && value.every(isG)
-      : k === "ageRange" ? Array.isArray(value) && value.length === 2 && value.every(x => Number.isInteger(x) && x >= 18 && x <= 99) && (value[0] as number) < (value[1] as number)
+      : k === "ageRange" ? Array.isArray(value) && value.length === 2 && value.every(x => Number.isInteger(x) && x >= 18 && x <= 99) && (value[0] as number) <= (value[1] as number)
       : k === "distance" ? !!value && typeof value === "object" && (
         (value as Distance).mode === "city"
         || ((value as Distance).mode === "radius" && isMiles((value as { miles: unknown }).miles))
