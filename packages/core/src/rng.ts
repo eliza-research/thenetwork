@@ -100,7 +100,10 @@ export class EngineRng {
   }
   int(n: number): number { return Math.floor(this.next() * n); }
   range(lo: number, hi: number): number { return lo + this.next() * (hi - lo); }
-  chance(p: number): boolean { return this.next() < p; }
+  chance(p: number): boolean {
+    if (!Number.isFinite(p) || p < 0 || p > 1) throw new RangeError(`EngineRng.chance probability must be between 0 and 1, got ${p}`);
+    return this.next() < p;
+  }
   pick<T>(arr: readonly T[]): T {
     if (arr.length === 0) throw new Error("pick from empty array");
     return arr[this.int(arr.length)]!;
