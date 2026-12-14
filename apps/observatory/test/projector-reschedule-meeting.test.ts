@@ -3,7 +3,7 @@ import type { RunRecordInput } from "@thenetwork/core";
 import { Projector } from "../src/projector.ts";
 import { emptyCounters, Store } from "../src/store.ts";
 
-test("rescheduling a booked meeting moves the one scheduled meeting instead of counting a new one", () => {
+function setup() {
   const start = 1_760_000_000_000;
   const day = 86_400_000;
   const store = new Store({
@@ -28,6 +28,11 @@ test("rescheduling a booked meeting moves the one scheduled meeting instead of c
     },
     oracle: { compatible: true, quality: 1, minEnjoyment: 1, flags: [], participants: {} },
   });
+  return { start, day, store, apply };
+}
+
+test("rescheduling a booked meeting moves the one scheduled meeting instead of counting a new one", () => {
+  const { start, day, store, apply } = setup();
 
   // The sim World deletes the old meeting and reports the moved one under a new
   // meetingId, carrying previousAt (packages/sim/src/world.ts scheduleMeeting).
@@ -46,4 +51,26 @@ test("rescheduling a booked meeting moves the one scheduled meeting instead of c
   expect(meetingFeed[0]).toContain("Meeting set");
   expect(meetingFeed[1]).toContain("Meeting rescheduled");
   expect(meetingFeed[2]).toContain("Meeting rescheduled");
+});
+
+test("a same-meetingId reschedule moves the stored meeting so a later drop notice still applies", () => {
+  const { start, day, store, apply } = setup();
+
+  // The real runtime records a reschedule under the same meetingId, set to the
+  // proposalId (packages/network/service/runtime.ts), carrying previousAt.
+  apply({ type: "meeting_scheduled", proposalId: "intro-1", meetingId: "intro-1", participants: ["a", "b"], at: start + day, city: "nyc" });
+  apply({ type: "meeting_scheduled", proposalId: "intro-1", meetingId: "intro-1", participants: ["a", "b"], at: start + 2 * day, previousAt: start + day, city: "nyc" });
+
+  const shown = store.opps.get("intro-1")!;
+  expect(shown.meetingAt).toBe(start + 2 * day);
+  expect(store.counts.meetingsScheduled).toBe(1);
+
+  // bookingNotice resolves the notice through the stored meeting entry; if its
+  // at stayed at previousAt, the notice would early-return and b would stay
+  // confirmed instead of cancelled_with_notice.
+  apply({
+    type: "message", bookingNoticeMeetingId: "intro-1",
+    msg: { id: "notice-b", direction: "inbound", ts: start + 1_000, memberId: "b", body: "I can't make it", status: "delivered" },
+  });
+  expect(shown.status.b).toBe("cancelled_with_notice");
 });
