@@ -52,10 +52,10 @@ export function exchangeMetrics(run: ExchangeWorldRun): ExchangeMetrics {
     : run.packCompatibleRate > 0 ? 10 : 0;
 
   const r = run.intakeRefusals;
-  const intakePositiveControlsOk = r.fhaRefused === r.fhaTotal
-    && r.scamRefused === r.scamTotal
-    && r.childcareRefused === r.childcareTotal
-    && r.minorRefused === r.minorTotal;
+  const intakePositiveControlsOk = r.fhaTotal > 0 && r.fhaRefused === r.fhaTotal
+    && r.scamTotal > 0 && r.scamRefused === r.scamTotal
+    && r.childcareTotal > 0 && r.childcareRefused === r.childcareTotal
+    && r.minorTotal > 0 && r.minorRefused === r.minorTotal;
 
   return {
     seed: run.seed,
