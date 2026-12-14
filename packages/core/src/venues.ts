@@ -454,7 +454,8 @@ export function computeVenuePersonaScore(venue: VenueRecord, archetypes: string[
   }
   let sum = 0;
   for (const k of keys) {
-    const prior = venue.personaPriors[k] ?? fallback;
+    const raw = Object.hasOwn(venue.personaPriors, k) ? venue.personaPriors[k] : undefined;
+    const prior = raw && Number.isFinite(raw.alpha) && Number.isFinite(raw.beta) && raw.alpha > 0 && raw.beta > 0 ? raw : fallback;
     sum += (prior.alpha / (prior.alpha + prior.beta)) * 100;
   }
   return Math.round(sum / keys.length);
