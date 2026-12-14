@@ -89,6 +89,7 @@ const ROLE_PATTERNS: ReadonlyArray<readonly [CofounderRole, RegExp]> = [
 
 function statedCofounderRole(text: string): CofounderRole | undefined {
   const stated = text.replace(/\b(?:not(?! (?:only|just)\b)|never|without|no|isn'?t|don'?t)\b[^,.!?;]*?(?=\b(?:but|rather|instead|and)\b|[,.!?;]|$)/g, "");
+  if (/\bproduct\s+designers?\b/.test(stated)) return "design";
   return ROLE_PATTERNS.find(([, re]) => re.test(stated))?.[0];
 }
 
