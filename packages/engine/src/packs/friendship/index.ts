@@ -32,6 +32,7 @@ export const friendshipGeo: GeoModel = {
     return withinTransitTolerance(transitMinutesInCity(city, ia.home, ib.home), ia.tolerance, ib.tolerance) ? null : "beyond_transit_tolerance";
   },
 };
+Object.freeze(friendshipGeo);
 export const friendsGeo = friendshipGeo;
 
 let elig: EligibilityPolicy | undefined;
@@ -91,6 +92,7 @@ export const friendshipPack: AppPack = {
   },
   plans: { lane: "social", activities: ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)) },
 };
+Object.freeze(friendshipPack);
 export const friendsPack = friendshipPack;
 
 export { FRIENDSHIP_PLANS, FRIENDS_PLANS, DEFAULT_FRIENDSHIP_POLICY, DEFAULT_FRIENDS_POLICY, friendshipPartnerEligible, friendsPartnerEligible, planFriendshipWeek, planFriendsWeek, nextSameSlot, type FriendshipPolicy, type FriendsPolicy, type FriendshipPlan, type FriendsPlan, type FriendshipWeek, type FriendsWeek, type FriendshipWeekInput, type FriendsWeekInput } from "./planner.ts";
