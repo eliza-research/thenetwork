@@ -159,7 +159,8 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
   cmd: { readonly ref?: string; readonly index?: number; readonly query?: string },
 ): ExchangeTargetResolution<T> {
   if (cmd.ref) {
-    const exact = items.find(i => i.ref === cmd.ref);
+    const wanted = canonicalExchangeRef(cmd.ref) ?? cmd.ref;
+    const exact = items.find(i => i.ref === wanted);
     return exact ? { ok: true, item: exact } : { ok: false, reason: "not_found" };
   }
   if (cmd.index !== undefined) {
