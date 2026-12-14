@@ -98,10 +98,10 @@ export function statusText(status: StatusLine, agent: AgentId, links: Pick<Landi
 }
 
 /** The path and the link text of each page that the footer can link. */
-export const sitePageLinks: Partial<Record<SitePage, { href: string; label: string }>> = {
-  LandingPage: { href: "/", label: "Home" },
-  PrivacyPage: { href: "/privacy", label: "Privacy" },
-  TermsPage: { href: "/terms", label: "Terms" },
-  NotFoundPage: { href: "/404", label: "Not found" },
-  JoinPage: { href: "/join", label: "Join" },
-};
+export const sitePageLinks: Partial<Record<SitePage, { href: string; label: string }>> = Object.freeze({
+  LandingPage: Object.freeze({ href: "/", label: "Home" }),
+  PrivacyPage: Object.freeze({ href: "/privacy", label: "Privacy" }),
+  TermsPage: Object.freeze({ href: "/terms", label: "Terms" }),
+  NotFoundPage: Object.freeze({ href: "/404", label: "Not found" }),
+  JoinPage: Object.freeze({ href: "/join", label: "Join" }),
+});
