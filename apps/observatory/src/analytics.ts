@@ -650,7 +650,9 @@ export function exportAnalyticsPayload(data: unknown, format: "json" | "csv"): {
       columns: sql.columns.map(c => maskPii(String(c))),
       rows: sql.rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [
         maskPii(k),
-        typeof v === "string" ? maskPii(v) : v !== null && typeof v === "object" ? maskPii(JSON.stringify(v)) : v,
+        typeof v === "string" ? maskPii(v)
+          : typeof v === "number" ? (maskPii(String(v)) === String(v) ? v : maskPii(String(v)))
+          : v !== null && typeof v === "object" ? maskPii(JSON.stringify(v)) : v,
       ]))),
     };
     return { body: JSON.stringify(masked, null, 2), contentType: "application/json; charset=utf-8" };
