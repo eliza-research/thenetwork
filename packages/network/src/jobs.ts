@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:outdoor\ patio\ benefit|outdoor\ patio\ benefit\ program|outdoor\ patio\ provided\ benefit|outdoor\ patio\ allowance\ benefit|outdoor\ patio\ stipend\ benefit|outdoor\ patio\ coverage\ benefit|outdoor\ patio\ perk\ benefit\ program|outdoor\ patio\ access\ benefit\ program|outdoor\ patio\ benefit\ provided|employee\ outdoor\ patio\ benefit|outdoor\ patio\ benefit\ program\ provided|outdoor\ patio\ benefits|outdoor\ patio\ benefit\ included|outdoor\-patio\ benefit|outdoor\-patio\ benefit\ program|outdoor\ patio\ benefit\ package|includes\ outdoor\ patio\ benefit|free\ outdoor\ patio\ benefit|outdoor\ patio\ benefit\-program|outdoor\-patio\ benefit\-program|outdoor\ patio\-benefit|outdoor\-patio\-benefit|outdoor\ patio\-benefit\ program|outdoor\ patio\ benefit\ plan|outdoor\ patio\ benefit\ offered|outdoor\ patio\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
