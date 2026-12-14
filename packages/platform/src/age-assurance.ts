@@ -128,6 +128,7 @@ export function signAgeAssuranceToken(
   unsigned: Omit<SignedAgeAssuranceToken, "signature">,
   secret: string,
 ): SignedAgeAssuranceToken {
+  if (!secret.trim() || !Number.isFinite(unsigned.issuedAtMs) || !Number.isFinite(unsigned.expiresAtMs) || unsigned.expiresAtMs <= unsigned.issuedAtMs) throw new RangeError("age assurance token needs a secret and a live window");
   const signature = createHmac("sha256", secret)
     .update(
       JSON.stringify([
