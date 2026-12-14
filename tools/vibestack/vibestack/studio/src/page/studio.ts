@@ -28,6 +28,7 @@ export interface Working { file: string; base: string | null; orig: string | nul
 /** A story or rule on the page: `<file>#<number>`, or `<file>#head` for the title. */
 export const ui = (file: string, id: number | "head") => `${file}#${id}`;
 export const STUDIO_VIEWS = ["specs", "states", "components", "split", "prototypes"] as const;
+Object.freeze(STUDIO_VIEWS);
 export type StudioView = (typeof STUDIO_VIEWS)[number];
 
 export interface ProtoPickDraft {
