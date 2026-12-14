@@ -55,7 +55,11 @@ export class JsonlCapitalStore implements CapitalStore {
         const payload = obj.event ?? obj.read;
         const plain = typeof payload === "object" && payload !== null && !Array.isArray(payload);
         if (keys.length === 1 && plain && obj.event) { events.push(obj.event); return; }
-        if (keys.length === 1 && plain && obj.read) { reads.push(obj.read); return; }
+        if (keys.length === 1 && plain && obj.read) {
+          const r = obj.read as unknown as Record<string, unknown>;
+          if (typeof r.t !== "number" || !Number.isFinite(r.t) || typeof r.staff !== "string" || !r.staff.trim() || typeof r.role !== "string" || !r.role.trim() || typeof r.reason !== "string" || !r.reason.trim() || typeof r.member !== "string" || !r.member.trim()) throw new Error(`capital store ${this.path}: line ${i + 1} is a malformed staff read`);
+          reads.push(obj.read); return;
+        }
       }
       throw new Error(`capital store ${this.path}: line ${i + 1} is neither an event nor a read`);
     });
