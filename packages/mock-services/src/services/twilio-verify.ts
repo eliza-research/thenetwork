@@ -109,7 +109,7 @@ export function twilioVerify(request: VerifyRequest) {
         code: request.nextCode(sequence),
         status: "pending",
         attempts: 0,
-        maxAttempts: request.maxAttempts,
+        maxAttempts: Number.isFinite(request.maxAttempts) && request.maxAttempts > 0 ? Math.floor(request.maxAttempts) : 5,
         createdAtMs: nowMs,
         expiresAtMs: nowMs + request.ttlMs,
         updatedAtMs: nowMs,
