@@ -266,9 +266,15 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   if (usd && (GIG_BAD_RATE_PREFIX.test(prefix) || /\b(?:no|not|never|without|instead of)\s*$/i.test(prefix)
     || /\$\s*\d|\d\s+dollars?\b/i.test(tail) || /^(?:-|–|—|to)\s*[+–—$.\d-]/i.test(tail))) return { conflict: true };
   if ((lead || usd) && (/\b(?:not|no|without)\s+(?:an?\s+)?$/i.test(prefix.slice(0, lead?.index ?? prefix.length))
-    || /^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year)|weekly|monthly|annually|yearly)\b/i.test(tail)
     || /\b(?:hourly|daily|fixed|flat)\s+rate\b/i.test(tail)
     || (!dollars && /^(?:-|–|—|to)\s*[-–—$+]/i.test(tail)))) return { conflict: true };
+  const unitTokens = [lead?.[1], range[3], range[4], range[5], range[8], range[9], range[10]]
+    .filter((t): t is string => Boolean(t)).map(t => t.toLowerCase());
+  const periodUnit = unitTokens.some(t => ["hr", "hour", "hourly", "day", "daily"].includes(t))
+    && !unitTokens.some(t => ["fixed", "flat", "total"].includes(t));
+  if (/^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year|annum)|per\s+(?:two|2)\s+weeks?)\b/i.test(tail)) return { conflict: true };
+  if (!periodUnit && /^(?:weekly|monthly|annually|yearly|bi[- ]?weekly|(?:every|each)\s+(?:wk|week|mo|month|yr|year|(?:two|2)\s+weeks?)|for\s+the\s+(?:week|month|year))\b/i.test(tail)) return { conflict: true };
+  if (/\b(?:weekly|monthly|annually|yearly|annual|bi[- ]?weekly|per[- ](?:week|month|year))\s+(?:rate|pay|fee|salary|wage)\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i.test(prefix)) return { conflict: true };
   const duration = (lead || usd) && /(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*$/i.test(range[0]) && /^(?:hours?|hrs?|days?|weeks?|mins?|minutes?)\b/i.test(tail);
   if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
