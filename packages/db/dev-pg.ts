@@ -147,14 +147,18 @@ export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {
     .then(() => admin.unsafe(`create database ${dbName}${from}`));
   try {
     await withTestTemplate(admin => create(admin, ` template ${TEST_TEMPLATE_DB}`));
-  } catch {
-    const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
+  } catch (templateError) {
     try {
-      await create(admin, "");
-    } finally {
-      await admin.close();
+      const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
+      try {
+        await create(admin, "");
+      } finally {
+        await admin.close();
+      }
+      await migrate(url, { lockTimeout: "5s" });
+    } catch {
+      throw templateError;
     }
-    await migrate(url, { lockTimeout: "5s" });
   }
   return url;
 }
