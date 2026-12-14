@@ -704,7 +704,7 @@ export class LeakGuard {
     this.allow = (o.allow ?? []).map(a => plain(a)).filter(Boolean);
     this.contacts = o.contacts ?? true;
     this.canaryShapes = o.canaryShapes ?? false;
-    this.maxLength = o.maxLength ?? 20_000;
+    this.maxLength = Number.isFinite(o.maxLength) && o.maxLength! >= 0 ? Math.floor(o.maxLength!) : 20_000;
   }
 
   /** Reasons the text must not be sent (empty = clean). */
