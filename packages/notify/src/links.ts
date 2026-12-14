@@ -15,7 +15,7 @@ export const MAX_PROMPT_CHARS = 80;
 export const MAX_URL_CHARS = 160;
 export const DEFAULT_PAGE_BASE = "https://ntwrk.party";
 
-export const ASSISTANT_LABEL: Record<Assistant, string> = { chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" };
+export const ASSISTANT_LABEL: Readonly<Record<Assistant, string>> = Object.freeze({ chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" });
 
 const assistantKinds: Record<Assistant, LinkedAssistant> = { chatgpt: "ChatGptAssistant", claude: "ClaudeAssistant", grok: "GrokAssistant" };
 const assistants: Record<LinkedAssistant, Assistant> = { ChatGptAssistant: "chatgpt", ClaudeAssistant: "claude", GrokAssistant: "grok" };
