@@ -125,6 +125,13 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
+    const link = d.assistantLink;
+    if (link !== undefined && (typeof link.app !== "string" || !link.app.trim() || !Array.isArray(link.assistants)
+      || link.assistants.length === 0 || !link.assistants.every(a => a === "chatgpt" || a === "claude" || a === "grok")
+      || new Set(link.assistants).size !== link.assistants.length
+      || !Number.isSafeInteger(link.expiresAt) || typeof link.bodyHash !== "string" || !/^[a-f0-9]{64}$/.test(link.bodyHash))) {
+      throw new RangeError("delivery assistant link is malformed");
+    }
     if (this.deliveries.has(d.deliveryId)) return false;
     if (d.deliveryId.startsWith("ntf_")) {
       const pending = [...new Set(d.itemIds)].filter(id => {
