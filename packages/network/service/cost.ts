@@ -111,6 +111,7 @@ export const DEFAULT_RATES: CostRates = {
   smsUsd: defaultSmsMicros / costMicrosPerUsd,
   blooioLines: defaultBlooioLines,
 };
+Object.freeze(DEFAULT_RATES);
 
 type Env = Record<string, string | undefined>;
 const num = (env: Env, k: string): number | undefined => {
