@@ -978,7 +978,7 @@ export class Accounts {
       for (const [k, s] of [...this.memBoundarySignals.entries()]) {
         if (s.subjectPhoneHash !== oldHash) continue;
         this.memBoundarySignals.delete(k);
-        const nextKey = `${newHash}:${s.reporterHash}:${s.appId}:${s.kind}`;
+        const nextKey = JSON.stringify([newHash, s.reporterHash, s.appId, s.kind]);
         const existing = this.memBoundarySignals.get(nextKey);
         this.memBoundarySignals.set(nextKey, {
           ...s,
