@@ -19,6 +19,7 @@ export const PROXY_HEADERS = {
   ts: "x-network-proxy-ts",
   sig: "x-network-proxy-sig",
 } as const;
+Object.freeze(PROXY_HEADERS);
 /** A signature older (or newer) than this is refused. */
 export const PROXY_MAX_SKEW_S = 60;
 
