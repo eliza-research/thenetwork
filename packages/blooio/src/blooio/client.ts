@@ -273,11 +273,12 @@ export class BlooioClient {
     const rawId = typeof r.id === "string" && r.id.trim() ? r.id : typeof r.message_id === "string" && r.message_id.trim() ? r.message_id : undefined;
     const id = rawId?.trim();
     if (!id) throw new ChannelSendError("Blooio accepted send without a message id", "retryable", res.status);
-    if (this.requireKnownSendStatus && (typeof r.status !== "string" || !STATUSES.has(r.status))) throw new ChannelSendError("Blooio accepted send without a known status", "retryable", res.status);
+    const status = typeof r.status === "string" ? r.status.trim().toLowerCase() : r.status;
+    if (this.requireKnownSendStatus && (typeof status !== "string" || !STATUSES.has(status))) throw new ChannelSendError("Blooio accepted send without a known status", "retryable", res.status);
     return {
       providerMessageId: id,
       chatId: typeof r.chat_id === "string" && r.chat_id.trim() ? r.chat_id.trim() : chatId ?? undefined,
-      status: toStatus(r.status),
+      status: toStatus(status),
       transport: toTransport(r.protocol),
       replayed: res.status === 200,
     };
