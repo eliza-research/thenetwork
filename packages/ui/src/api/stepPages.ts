@@ -50,7 +50,7 @@ export async function stepCall(path: string, init: StepRequest): Promise<StepAns
   return {
     reached: true,
     status: response.status,
-    code: typeof data.error === "string" ? data.error : "",
+    code: typeof data.error === "string" ? data.error.trim() : "",
     data,
     retryAfterSeconds: wholeSeconds(response.headers.get("retry-after")),
   };
