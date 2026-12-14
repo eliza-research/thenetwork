@@ -230,6 +230,8 @@ export interface OAuthStore {
 
   /** Count one hit in a fixed window. Returns the count with this hit. */
   hit(bucket: string, windowMs: number, at: number): Promise<number>;
+  /** Release one hit counted by hit() in the same fixed window (a reservation that did not count). */
+  releaseHit?(bucket: string, windowMs: number, at: number): Promise<void>;
   /**
    * Delete everything that names a phone (its grants of one app or of every app, with their codes and
    * tokens, and its sign-in requests): the person left the app or deleted everything. Returns the grants deleted.
@@ -451,6 +453,12 @@ export class MemoryOAuthStore implements OAuthStore {
     const cur = this.windows.get(bucket);
     if (!cur || cur.start !== start) { this.windows.set(bucket, { start, count: 1, windowMs }); return 1; }
     return ++cur.count;
+  }
+
+  async releaseHit(bucket: string, windowMs: number, at: number) {
+    const start = at - (at % windowMs);
+    const cur = this.windows.get(bucket);
+    if (cur?.start === start && cur.windowMs === windowMs && cur.count > 0) cur.count--;
   }
 
   async sweep(at: number) {
