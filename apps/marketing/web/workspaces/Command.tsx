@@ -23,7 +23,7 @@ import {
   type MeterRow,
 } from "@thenetwork/ui";
 import type { DiscoveredLead } from "../../src/types.ts";
-import { formatDurationMs, formatMicrosUsd, formatPct, formatUsdCents, humanize } from "../format.ts";
+import { formatDurationMs, formatMicrosUsd, formatPct, formatUsdCents, humanize, parseUsdToCents } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
 import { CommandOperatorTools } from "./OperatorTools.tsx";
 
@@ -155,6 +155,17 @@ export function CommandWorkspace() {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "");
+    const monthlyBudgetCents = parseUsdToCents(campMonthlyUsd);
+    const dailyCapCents = parseUsdToCents(campDailyUsd);
+    const maxTaskCents = parseUsdToCents(campMaxTaskUsd);
+    if (
+      monthlyBudgetCents === null || monthlyBudgetCents < 100 ||
+      dailyCapCents === null || dailyCapCents < 100 ||
+      maxTaskCents === null || maxTaskCents < 100
+    ) {
+      marketingStore.pushToast("destructive", "Enter each budget as a dollar amount of at least $1, with at most two decimal places.");
+      return;
+    }
     await runAction("create-campaign", async () => {
       const res = await marketingStore.api.createCampaign({
         name: cleanName,
@@ -162,9 +173,9 @@ export function CommandWorkspace() {
         city: campCity,
         appId: campAppId,
         riskDial: campDial,
-        monthlyBudgetCents: Math.max(100, Math.round((Number.parseFloat(campMonthlyUsd) || 10000) * 100)),
-        dailyCapCents: Math.max(100, Math.round((Number.parseFloat(campDailyUsd) || 500) * 100)),
-        maxTaskCents: Math.max(100, Math.round((Number.parseFloat(campMaxTaskUsd) || 1500) * 100)),
+        monthlyBudgetCents,
+        dailyCapCents,
+        maxTaskCents,
         status: "active",
       });
       const created = res.campaign as { id?: string } | undefined;
@@ -732,15 +743,15 @@ export function CommandWorkspace() {
             <div className="grid grid-cols-3 gap-2">
               <div className="flex flex-col gap-1">
                 <Label htmlFor="camp-monthly" className="text-xs">Monthly ($)</Label>
-                <Input id="camp-monthly" type="number" min="1" value={campMonthlyUsd} onChange={(e) => setCampMonthlyUsd(e.target.value)} className="h-8 text-xs" />
+                <Input id="camp-monthly" type="number" min="1" step="0.01" value={campMonthlyUsd} onChange={(e) => setCampMonthlyUsd(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="camp-daily" className="text-xs">Daily Cap ($)</Label>
-                <Input id="camp-daily" type="number" min="1" value={campDailyUsd} onChange={(e) => setCampDailyUsd(e.target.value)} className="h-8 text-xs" />
+                <Input id="camp-daily" type="number" min="1" step="0.01" value={campDailyUsd} onChange={(e) => setCampDailyUsd(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="camp-task" className="text-xs">Max Task ($)</Label>
-                <Input id="camp-task" type="number" min="1" value={campMaxTaskUsd} onChange={(e) => setCampMaxTaskUsd(e.target.value)} className="h-8 text-xs" />
+                <Input id="camp-task" type="number" min="1" step="0.01" value={campMaxTaskUsd} onChange={(e) => setCampMaxTaskUsd(e.target.value)} className="h-8 text-xs" />
               </div>
             </div>
             <div className="flex justify-end gap-2">
