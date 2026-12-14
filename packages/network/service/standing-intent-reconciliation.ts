@@ -67,7 +67,7 @@ export async function reconcileLegacyIntentRows(tx: SQL, app: string, homes: rea
       and m.home_city = any(${tx.array(validHomes, "TEXT")}) and m.account_status = 'active' and not m.opted_out
       and pm.state = 'active' and pm.review is null and p.deleted_at is null
       and exists (select 1 from platform.matching_ages a where a.app_id = m.app_id and a.member_id = m.id
-        and not a.banned and not a.staff_held and not a.report_held)
+        and not a.banned)
     order by p.id, i.id for update of i, m, pm, p`;
   const updates: { id: string; member_id: string; status: "paused" | "closed"; previous_status: string }[] = [];
   for (const row of rows) {

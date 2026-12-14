@@ -202,7 +202,7 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
     }
   });
 
-  test("reconcileLegacyIntentRows binds app.age_as_of and skips banned, staff-held, and report-held owners in platform.matching_ages", async () => {
+  test("reconcileLegacyIntentRows binds app.age_as_of, skips banned owners, and still applies restrictive PauseControl and CloseControl for staff-held and report-held owners", async () => {
     const now = clock.now();
     const createdAt = new Date(now - DAY);
     await sql`insert into network.intents (app_id, id, member_id, objective, category, status, horizon_days, created_at)
@@ -230,8 +230,8 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
         expect([...rows]).toEqual([
           { id: "int-auth-banned", status: "active" },
           { id: "int-auth-clean", status: "paused" },
-          { id: "int-auth-report-held", status: "active" },
-          { id: "int-auth-staff-held", status: "active" },
+          { id: "int-auth-report-held", status: "paused" },
+          { id: "int-auth-staff-held", status: "closed" },
         ]);
       });
     } finally {
@@ -239,7 +239,7 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
     }
   });
 
-  test("NetworkRuntime first normal save persists legacyIntentRowsReconciled while skipping safety-held members and control-character keys", async () => {
+  test("NetworkRuntime first normal save persists legacyIntentRowsReconciled while applying restrictive controls for safety-held members, skipping banned members, and ignoring control-character keys", async () => {
     const service = new NetworkService({
       url,
       clock,
@@ -251,8 +251,10 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
     });
     const cleanPhone = "+12125550941";
     const heldPhone = "+12125550942";
+    const bannedRuntimePhone = "+12125550944";
     let joinedCleanId = "";
     let joinedHeldId = "";
+    let joinedBannedId = "";
     try {
       await service.start();
       const joinedClean = await service.accounts.join(APPS.friendship, { e164: cleanPhone, personId: null }, {
@@ -271,16 +273,28 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
         interests: ["hiking"],
         consent: { sms: true, wording: APPS.friendship.consent.text },
       });
-      if (!joinedClean.ok || !joinedHeld.ok) throw new Error("Fixture join failed");
+      const joinedBanned = await service.accounts.join(APPS.friendship, { e164: bannedRuntimePhone, personId: null }, {
+        firstName: "Jordan",
+        age: 31,
+        homeCity: "nyc",
+        neighborhood: "Chelsea",
+        interests: ["hiking"],
+        consent: { sms: true, wording: APPS.friendship.consent.text },
+      });
+      if (!joinedClean.ok || !joinedHeld.ok || !joinedBanned.ok) throw new Error("Fixture join failed");
       joinedCleanId = joinedClean.membership.memberId;
       joinedHeldId = joinedHeld.membership.memberId;
+      joinedBannedId = joinedBanned.membership.memberId;
 
       const now = clock.now();
       await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at)
         values (${joinedHeld.membership.personId}::uuid, 'friendship', ${randomUUID()}::uuid, ${new Date(now - HOUR)})`;
+      await sql`insert into platform.bans (id, scope, person_id, reason, banned_by, at)
+        values (${randomUUID()}, 'person', ${joinedBanned.membership.personId}::uuid, 'runtime ban fixture', 'staff-1', ${new Date(now - HOUR)})`;
       await sql`insert into network.intents (app_id, id, member_id, objective, category, status, horizon_days, created_at)
         values ('friendship', 'int-runtime-clean', ${joinedCleanId}, 'Trail running', 'hobby', 'active', 60, ${new Date(now - HOUR)}),
-               ('friendship', 'int-runtime-held', ${joinedHeldId}, 'Trail running', 'hobby', 'active', 60, ${new Date(now - HOUR)})`;
+               ('friendship', 'int-runtime-held', ${joinedHeldId}, 'Trail running', 'hobby', 'active', 60, ${new Date(now - HOUR)}),
+               ('friendship', 'int-runtime-banned', ${joinedBannedId}, 'Trail running', 'hobby', 'active', 60, ${new Date(now - HOUR)})`;
 
       const runtime = service.runtimes.get("friendship:nyc")!;
       await runtime.unitOfWork(() => {});
@@ -291,12 +305,16 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
       delete legacyState.legacyIntentRowsReconciled;
       const cleanBase = legacyState.members.find(m => m.id === joinedCleanId)!;
       const heldBase = legacyState.members.find(m => m.id === joinedHeldId)!;
+      const bannedBase = legacyState.members.find(m => m.id === joinedBannedId)!;
       cleanBase.intentControls = {
         "stored:int-runtime-clean": "CloseControl",
         "stored:corrupt\u0007key": "PauseControl",
       };
       heldBase.intentControls = {
         "stored:int-runtime-held": "CloseControl",
+      };
+      bannedBase.intentControls = {
+        "stored:int-runtime-banned": "CloseControl",
       };
       legacyState.members.push({
         ...cleanBase,
@@ -307,20 +325,21 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
       await runtime.unitOfWork(() => {});
 
       const rows = await sql<{ id: string; status: string }[]>`select id, status from network.intents
-        where app_id = 'friendship' and id in ('int-runtime-clean', 'int-runtime-held') order by id`;
+        where app_id = 'friendship' and id in ('int-runtime-clean', 'int-runtime-held', 'int-runtime-banned') order by id`;
       expect([...rows]).toEqual([
+        { id: "int-runtime-banned", status: "active" },
         { id: "int-runtime-clean", status: "closed" },
-        { id: "int-runtime-held", status: "active" },
+        { id: "int-runtime-held", status: "closed" },
       ]);
       const [saved] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friendship:nyc'`;
       expect(saved?.state.legacyIntentRowsReconciled).toBe(true);
     } finally {
       await service.close();
-      await sql`delete from network.intents where app_id = 'friendship' and id in ('int-runtime-clean', 'int-runtime-held')`;
+      await sql`delete from network.intents where app_id = 'friendship' and id in ('int-runtime-clean', 'int-runtime-held', 'int-runtime-banned')`;
     }
   });
 
-  test("legacy controls skipped because the owner was safety-held during the first normal save stay permanently skipped in network.intents after the hold lifts", async () => {
+  test("restrictive CloseControl and PauseControl on a safety-held member reconcile on the first normal save so lifting the hold never leaves the intent active", async () => {
     const service = new NetworkService({
       url,
       clock,
@@ -328,18 +347,18 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
       photoStorage: null,
       notify: false,
       env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "friends:nyc" }],
+      networks: [{ id: "friendship:nyc" }],
     });
     const heldPhone = "+12125550943";
     try {
       await service.start();
-      const joinedHeld = await service.accounts.join(APPS.friends, { e164: heldPhone, personId: null }, {
+      const joinedHeld = await service.accounts.join(APPS.friendship, { e164: heldPhone, personId: null }, {
         firstName: "Taylor",
         age: 32,
         homeCity: "nyc",
         neighborhood: "Chelsea",
         interests: ["cycling"],
-        consent: { sms: true, wording: APPS.friends.consent.text },
+        consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       if (!joinedHeld.ok) throw new Error("Fixture join failed");
       const memberId = joinedHeld.membership.memberId;
@@ -347,43 +366,90 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
 
       const now = clock.now();
       await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at)
-        values (${personId}::uuid, 'friends', ${randomUUID()}::uuid, ${new Date(now - HOUR)})`;
+        values (${personId}::uuid, 'friendship', ${randomUUID()}::uuid, ${new Date(now - HOUR)})`;
       await sql`insert into network.intents (app_id, id, member_id, objective, category, status, horizon_days, created_at)
-        values ('friends', 'int-held-permanent-skip', ${memberId}, 'Cycling partner', 'hobby', 'active', 60, ${new Date(now - HOUR)})`;
+        values ('friendship', 'int-held-close', ${memberId}, 'Cycling partner', 'hobby', 'active', 60, ${new Date(now - HOUR)}),
+               ('friendship', 'int-held-pause', ${memberId}, 'Bouldering partner', 'hobby', 'active', 60, ${new Date(now - HOUR)})`;
 
-      const runtime = service.runtimes.get("friends:nyc")!;
+      const runtime = service.runtimes.get("friendship:nyc")!;
       await runtime.unitOfWork(() => {});
 
-      const [prior] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friends:nyc'`;
+      const [prior] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friendship:nyc'`;
       const legacyState = prior!.state;
       legacyState.savedAt = now;
       delete legacyState.legacyIntentRowsReconciled;
       const heldBase = legacyState.members.find(m => m.id === memberId)!;
       heldBase.intentControls = {
-        "stored:int-held-permanent-skip": "CloseControl",
+        "stored:int-held-close": "CloseControl",
+        "stored:int-held-pause": "PauseControl",
       };
-      await sql`update network.network_state set state = ${legacyState}::jsonb where id = 'friends:nyc'`;
+      await sql`update network.network_state set state = ${legacyState}::jsonb where id = 'friendship:nyc'`;
 
       await runtime.unitOfWork(() => {});
 
-      const [duringHold] = await sql<{ status: string }[]>`select status from network.intents
-        where app_id = 'friends' and id = 'int-held-permanent-skip'`;
-      expect(duringHold?.status).toBe("active");
+      const duringHold = await sql<{ id: string; status: string }[]>`select id, status from network.intents
+        where app_id = 'friendship' and id in ('int-held-close', 'int-held-pause') order by id`;
+      expect([...duringHold]).toEqual([
+        { id: "int-held-close", status: "closed" },
+        { id: "int-held-pause", status: "paused" },
+      ]);
 
       await sql`delete from platform.staff_safety_holds where person_id = ${personId}::uuid`;
       clock.advance(HOUR);
       await runtime.unitOfWork(() => {});
 
-      const [afterHoldLifted] = await sql<{ status: string }[]>`select status from network.intents
-        where app_id = 'friends' and id = 'int-held-permanent-skip'`;
-      expect(afterHoldLifted?.status).toBe("active");
+      const afterHoldLifted = await sql<{ id: string; status: string }[]>`select id, status from network.intents
+        where app_id = 'friendship' and id in ('int-held-close', 'int-held-pause') order by id`;
+      expect([...afterHoldLifted]).toEqual([
+        { id: "int-held-close", status: "closed" },
+        { id: "int-held-pause", status: "paused" },
+      ]);
 
-      const [savedAfterLift] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friends:nyc'`;
+      const [savedAfterLift] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friendship:nyc'`;
       expect(savedAfterLift?.state.legacyIntentRowsReconciled).toBe(true);
-      expect(savedAfterLift?.state.members.find(m => m.id === memberId)?.intentControls?.["stored:int-held-permanent-skip"]).toBe("CloseControl");
+      expect(savedAfterLift?.state.members.find(m => m.id === memberId)?.intentControls?.["stored:int-held-close"]).toBe("CloseControl");
     } finally {
       await service.close();
-      await sql`delete from network.intents where app_id = 'friends' and id = 'int-held-permanent-skip'`;
+      await sql`delete from network.intents where app_id = 'friendship' and id in ('int-held-close', 'int-held-pause')`;
     }
+  });
+});
+
+describe("standing intent legacy reconciliation input guards (pure)", () => {
+  test("reconcileLegacyIntentRows exits before issuing any SQL query when app, clock bounds, homes, state, or tokens are invalid", async () => {
+    let queries = 0;
+    const rejectingTx = Object.assign(
+      () => {
+        queries += 1;
+        return Promise.reject(new Error("unexpected SQL query"));
+      },
+      {
+        array: () => {
+          queries += 1;
+          throw new Error("unexpected SQL array");
+        },
+      },
+    ) as unknown as SQL;
+    const now = 1_760_000_000_000;
+    const baseMember = {
+      id: "member-pure-1",
+      intentControls: { "stored:int-1": "CloseControl" as const },
+    };
+
+    await reconcileLegacyIntentRows(rejectingTx, "invalid-app", ["nyc"], { savedAt: now, members: [baseMember] } as unknown as NetworkState, now, new Set());
+    await reconcileLegacyIntentRows(rejectingTx, "friendship", ["nyc"], { savedAt: 253_402_300_800_000, members: [baseMember] } as unknown as NetworkState, 300_000_000_000_000, new Set());
+    await reconcileLegacyIntentRows(rejectingTx, "friendship", ["nyc"], { savedAt: -1, members: [baseMember] } as unknown as NetworkState, now, new Set());
+    await reconcileLegacyIntentRows(rejectingTx, "friendship", ["nyc"], { savedAt: now, members: [baseMember] } as unknown as NetworkState, now - 1, new Set());
+    await reconcileLegacyIntentRows(rejectingTx, "friendship", ["sf\u0000", ""], { savedAt: now, members: [baseMember] } as unknown as NetworkState, now, new Set());
+    await reconcileLegacyIntentRows(rejectingTx, "friendship", ["nyc"], null as unknown as NetworkState, now, new Set());
+    await reconcileLegacyIntentRows(rejectingTx, "friendship", ["nyc"], {
+      savedAt: now,
+      members: [
+        { id: "member-pure-1", intentControls: { "stored:bad\u0000": "CloseControl", "stored:surr\ud800": "PauseControl" } },
+        { id: "member-inactive", intentControls: { "stored:int-2": "CloseControl" } },
+      ],
+    } as unknown as NetworkState, now, new Set(["member-inactive"]));
+
+    expect(queries).toBe(0);
   });
 });
