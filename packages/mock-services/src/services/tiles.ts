@@ -82,6 +82,13 @@ export function handleTilesRequest(
       responseSummary: { status: 304 },
     };
   }
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get("range")?.trim() ?? "");
+  if (range && req.method === "GET") {
+    const start = Number(range[1]);
+    const end = range[2] ? Math.min(Number(range[2]), png.byteLength - 1) : png.byteLength - 1;
+    if (start > end) return { service: "tiles", response: new Response(null, { status: 416, headers: { ...baseHeaders, "content-range": `bytes */${png.byteLength}` } }), requestSummary: { z, x, y }, responseSummary: { status: 416 } };
+    return { service: "tiles", response: new Response(new Uint8Array(png.subarray(start, end + 1)), { status: 206, headers: { ...baseHeaders, "content-length": String(end - start + 1), "content-range": `bytes ${start}-${end}/${png.byteLength}` } }), requestSummary: { z, x, y }, responseSummary: { status: 206 } };
+  }
   return {
     service: "tiles",
     response: new Response(req.method === "HEAD" ? null : new Uint8Array(png), {
