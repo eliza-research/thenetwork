@@ -71,6 +71,7 @@ export function weeklySlotBitmask(w: World, id: MemberId): number {
 }
 
 export function weeklySlotJaccardPm(maskA: number, maskB: number): number {
+  if (!Number.isSafeInteger(maskA) || !Number.isSafeInteger(maskB) || maskA < 0 || maskB < 0 || maskA > 0x1fffff || maskB > 0x1fffff) return 500;
   const a = maskA & 0x1fffff;
   const b = maskB & 0x1fffff;
   if (a === 0 || b === 0) return 500;
