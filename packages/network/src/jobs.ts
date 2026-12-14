@@ -62,6 +62,7 @@ export interface PostingRef { id: string; seat: MemberId; title: string; active:
 
 export const MAX_OPENINGS = maxOpenings;
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
+const skillSlug = (s: string) => slug(s.replace(/\+\+/g, "pp").replace(/#/g, "sharp"));
 const WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
@@ -327,9 +328,9 @@ export function parsePosting(body: string): PostingDraft {
     if (label[1]) {
       d.must = [...(d.must ?? []), ...skills.map(x => {
         const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x);
-        return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
+        return { skill: skillSlug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
       }).filter(x => x.skill)];
-    } else d.nice = [...(d.nice ?? []), ...skills.map(slug).filter(Boolean)];
+    } else d.nice = [...(d.nice ?? []), ...skills.map(skillSlug).filter(Boolean)];
     const end = start + section.length;
     roleText = roleText.slice(0, label.index) + " ".repeat(end - label.index) + roleText.slice(end);
   }
