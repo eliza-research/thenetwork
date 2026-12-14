@@ -187,7 +187,8 @@ function normalizeGigSlots(text: string): string {
 export function gigSlotAnswer(body: string): number | undefined {
   const text = normalizeGigSlots(body.trim().replace(/[.!]$/, "") + " slots");
   const hit = GIG_SLOTS.exec(text);
-  return hit?.index === 0 ? Number(hit[1]) : undefined;
+  const slots = hit?.index === 0 ? Number(hit[1]) : undefined;
+  return slots !== undefined && slots >= 1 ? slots : undefined;
 }
 
 export function isGigCommand(body: string): boolean {
