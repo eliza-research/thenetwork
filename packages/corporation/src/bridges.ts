@@ -88,7 +88,11 @@ export function bridgeSupplyDemandToCorporation(
   const evolutionProposals: ManagedEvolutionProposal[] = [];
   const skippedEvolutionClusters: SkippedEvolutionCluster[] = [];
 
+  const seenCities = new Set<string>();
   for (const signal of supplyDemand) {
+    const cityKey = signal.city.trim().toLowerCase();
+    if (seenCities.has(cityKey)) continue;
+    seenCities.add(cityKey);
     const unmatched = Math.max(0, Math.trunc(signal.unmatchedIntents));
     const belowThreshold = Math.max(0, Math.trunc(signal.belowThresholdIntents));
     const unmetGap = unmatched + belowThreshold;
