@@ -817,10 +817,10 @@ export function castCoverageSummary(cast: readonly JourneyPersona[]): {
   const byChannel = Object.fromEntries(JOURNEY_CHANNELS.map(k => [k, 0])) as Record<JourneyChannel, number>;
 
   for (const p of cast) {
-    byAgeBucket[p.ageBucket]++;
-    byStyle[p.speakingStyle]++;
-    byCity[p.city]++;
-    for (const ch of p.channels) byChannel[ch]++;
+    if (Object.hasOwn(byAgeBucket, p.ageBucket)) byAgeBucket[p.ageBucket]++;
+    if (Object.hasOwn(byStyle, p.speakingStyle)) byStyle[p.speakingStyle]++;
+    if (Object.hasOwn(byCity, p.city)) byCity[p.city]++;
+    for (const ch of p.channels) if (Object.hasOwn(byChannel, ch)) byChannel[ch]++;
   }
   return { total: cast.length, byAgeBucket, byStyle, byCity, byChannel };
 }
