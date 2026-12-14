@@ -318,8 +318,9 @@ export function summarizeIntentDemand(
   const buckets = new Map<string, { appId: AppId; city: string; desireLane: AnalyticsDesireLaneId; open: number; fulfilled: number }>();
   for (const req of requests) {
     const desireLane = resolveDesireLane(req);
-    const key = `${req.appId}:${req.city}:${desireLane}`;
-    const bucket = buckets.get(key) ?? { appId: req.appId, city: req.city, desireLane, open: 0, fulfilled: 0 };
+    const city = req.city.trim().toLowerCase();
+    const key = `${req.appId}:${city}:${desireLane}`;
+    const bucket = buckets.get(key) ?? { appId: req.appId, city, desireLane, open: 0, fulfilled: 0 };
     if (req.fulfilled) bucket.fulfilled += 1;
     else bucket.open += 1;
     buckets.set(key, bucket);
