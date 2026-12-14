@@ -143,8 +143,9 @@ and closes it at the end. Set `VIBESTACK_TWINS_URL` to use an existing
 loopback server. Both checkouts and the browser must run on the same host.
 
 The shared API signs in to a new synthetic run and approves its demo
-challenge. The Network browser agent uses the Search field, submits the
-form and reads the result from the accessibility tree. The check verifies
+challenge. The Network browser agent finds the field by its site-specific
+accessible name (default `Search`), submits the form and reads the result
+from the accessibility tree. The check verifies
 the saved query and resets the run. It needs no model or provider account.
 The regular `test:browser-agents` suite still uses the built-in HTTP twins.
 

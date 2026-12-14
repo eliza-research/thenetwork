@@ -54,7 +54,7 @@ function installChromiumWithFallback(): number {
   return corepackRes.status ?? pnpmRes.status ?? 1;
 }
 
-type Exercise = (task: { url: string; query: string }) => Promise<string>;
+type Exercise = (task: { id?: string; title?: string; url: string; query: string; searchLabel?: string }) => Promise<string>;
 type LocalServer = { origin: string; close(): Promise<void> };
 
 // spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
@@ -77,11 +77,11 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
     }
     const verified = await client.rehearseWebsiteTwins({
       baseUrl, sites,
-      async exercise({ url, query }) {
+      async exercise({ url, query, searchLabel = "Search" }) {
         const agent = await BrowserAgentRunner.launch({ browser });
         try {
           assert.equal((await agent.browser_navigate(url)).status, "ok");
-          assert.equal((await agent.browser_type({ label: "Search", exact: true }, query)).status, "ok");
+          assert.equal((await agent.browser_type({ label: searchLabel, exact: true }, query)).status, "ok");
           assert.equal((await agent.browser_click({ role: "button", name: "Search", exact: true })).status, "ok");
           const snapshot = await agent.browser_snapshot();
           assert.equal(snapshot.status, "ready");
