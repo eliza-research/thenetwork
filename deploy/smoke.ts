@@ -14,7 +14,13 @@ export interface Check { name: string; ok: boolean; detail: string }
 
 export async function smoke(base: string, app: string, opts: { api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
   const f = opts.fetchFn ?? fetch;
-  const origin = base.replace(/\/+$/, "");
+  let parsed: URL;
+  try { parsed = new URL(base); } catch { throw new Error(`smoke base must be a bare origin: ${base}`); }
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password
+    || parsed.search || parsed.hash || (parsed.pathname !== "/" && parsed.pathname !== "")) {
+    throw new Error(`smoke base must be a bare origin: ${base}`);
+  }
+  const origin = parsed.origin;
   if (!isAppId(app)) throw new Error(`unknown app ${app}`);
   if (opts.cloudAuth && origin !== NETWORK_FRESH_PERSON_SITES[app]) {
     return [{ name: "Cloud auth smoke uses this app's fresh-person Pages origin", ok: false, detail: `expected ${NETWORK_FRESH_PERSON_SITES[app]}` }];
