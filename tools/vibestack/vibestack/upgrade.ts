@@ -61,6 +61,7 @@ export const GITIGNORE_ENTRIES = [
   ...GENERATED_AGENT_IGNORES,
   `/${REGISTRY}*`,
 ];
+Object.freeze(GITIGNORE_ENTRIES);
 
 export interface ManagedManifest {
   version: string;
