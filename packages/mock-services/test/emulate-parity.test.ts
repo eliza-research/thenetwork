@@ -11,6 +11,7 @@ import { createServer as createObservatoryServer } from "../../../apps/observato
 import { auditThenetworkExternalServices, REPO_ROOT } from "../../../scripts/vibestack-emulate.ts";
 import { EventbriteEventsProvider, LumaEventsProvider } from "../../platform/src/external-recs/events.ts";
 import { parseMunicipalOpenDataRows, MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
+import { YelpMcpVenueProvider } from "../../platform/src/venue-provider.ts";
 import { TwinFleet } from "../../../test/twins/fleet.ts";
 import { extractWavTranscriptTag } from "../../../tools/vibestack/vibestack/emulate/fixtures.ts";
 import {
@@ -160,6 +161,88 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       body: JSON.stringify({ all: true }),
     });
     expect(res.status).toBe(200);
+  });
+
+  it("keeps a venue closed across Google and Yelp until a valid reopening", async () => {
+    const place = "gp_nyc_bleecker_roasters";
+    const toggle = (body: string) => fetch(`${mock.url}/_mock/venues/${place}/status`, {
+      method: "POST", headers: { "content-type": "application/json" }, body,
+    });
+    const closed = await toggle('{"status":"closed_temporary"}');
+    expect(closed.status).toBe(200);
+    const { yelpId } = await closed.json();
+    const google = () => fetch(`${mock.url}/google/places/v1/places/${place}`).then(res => res.json());
+    const yelp = () => fetch(`${mock.url}/venues/yelp/v3/businesses/${yelpId}`).then(res => res.json());
+    for (const body of ['{"status":"CLOSED"}', '{"status":{"toString":null}}', '{"status":', "null", "{}"]) {
+      expect((await toggle(body)).status).toBe(400);
+    }
+    expect(await google()).toMatchObject({ businessStatus: "CLOSED_TEMPORARILY" });
+    expect(await yelp()).toMatchObject({ is_closed: true });
+    expect((await toggle('{"status":"OPERATIONAL"}')).status).toBe(200);
+    expect(await google()).toMatchObject({ businessStatus: "OPERATIONAL" });
+    expect(await yelp()).toMatchObject({ is_closed: false });
+  });
+
+  it.each(["mounted", "standalone"])("%s venue searches reject invalid centers and keep Yelp pages distinct", async target => {
+    const { googleBaseUrl, googleApiKey, yelpBaseUrl, yelpApiKey } = standalone.venues;
+    const google = target === "mounted" ? `${mock.url}/google/places/v1` : googleBaseUrl;
+    const yelp = target === "mounted" ? `${mock.url}/venues/yelp/v3` : yelpBaseUrl;
+    const search = (query: string) => fetch(`${yelp}/businesses/search?${query}`, {
+      headers: { authorization: `Bearer ${yelpApiKey}` },
+    });
+    for (const method of ["searchNearby", "searchText"]) {
+      for (const center of [{ latitude: 400.73, longitude: -74 }, { latitude: 40.73 }, null]) {
+        const key = method === "searchNearby" ? "locationRestriction" : "locationBias";
+        const res = await fetch(`${google}/places:${method}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": googleApiKey, "x-goog-fieldmask": "places.id" },
+          body: JSON.stringify({ textQuery: "coffee", [key]: { circle: { center, radius: 10000 } } }),
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: { status: "INVALID_ARGUMENT" } });
+      }
+    }
+    for (const query of ["latitude=400.73&longitude=-74", "latitude=40.73", "latitude=&longitude=", "latitude=40&longitude=-181"]) {
+      expect((await search(query)).status).toBe(400);
+    }
+    const page = async (offset: number) => {
+      const res = await search(`latitude=40.73&longitude=-74&radius=10000&limit=1&offset=${offset}`);
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const first = await page(0);
+    const second = await page(1);
+    expect(first.total).toBeGreaterThan(1);
+    expect(second.total).toBe(first.total);
+    expect(first.businesses[0].id).not.toBe(second.businesses[0].id);
+    expect((await page(first.total)).businesses).toEqual([]);
+  });
+
+  it.each(["mounted", "standalone"])("%s Yelp fallback cannot supply or cache another venue's signals", async target => {
+    const { yelpMcpUrl, yelpApiKey } = standalone.venues;
+    const url = target === "mounted" ? `${mock.url}/mcp/yelp` : yelpMcpUrl;
+    const options = { clock, url, apiKey: yelpApiKey, env: { PLATFORM_ENV: "dev" } };
+    const provider = new YelpMcpVenueProvider(options);
+    const agent = new YelpMcpVenueProvider({ ...options, toolName: "yelp_agent" });
+    const known = target === "mounted"
+      ? { id: "gp_nyc_bleecker_roasters", yelpId: "yelp_nyc_bleecker_roasters", name: "Bleecker Roasters" }
+      : { id: "yelp-twin-yelp-cafe-01", yelpId: "twin-yelp-cafe-01", name: "Bleecker Twin Espresso" };
+    const venue = { ...known, city: "nyc", neighborhood: "West Village" };
+    for (const missing of [
+      { id: "unknown-place", yelpId: "unknown-business", name: "Absent Cafe", city: "nyc" },
+      { id: "annex", name: `${venue.name} Annex`, city: "nyc" },
+      { id: "other-city", name: venue.name, city: "sf" },
+    ]) {
+      const lookup = { ...missing, neighborhood: venue.neighborhood };
+      expect(await provider.getVenueTiebreakSignals(lookup)).toBeNull();
+      expect(await provider.getVenueTiebreakSignals(lookup)).toBeNull();
+      expect(await agent.getVenueTiebreakSignals(lookup)).toBeNull();
+    }
+    const expected = { cacheHit: false, reviewCount: target === "mounted" ? 412 : 342 };
+    expect(await provider.getVenueTiebreakSignals(venue)).toMatchObject(expected);
+    expect(await provider.getVenueTiebreakSignals(venue)).toMatchObject({ cacheHit: true });
+    expect(await agent.getVenueTiebreakSignals(venue)).toMatchObject(expected);
+    expect(await provider.getVenueTiebreakSignals({ id: "by-name", name: venue.name, city: venue.city, neighborhood: "" })).toMatchObject(expected);
   });
 
   const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>
