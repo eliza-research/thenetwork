@@ -32,7 +32,11 @@ export async function stepCall(path: string, init: StepRequest): Promise<StepAns
   if (init.form) body = init.form;
   else if (init.method === "POST") {
     headers["content-type"] = "application/json";
-    body = JSON.stringify(init.json ?? {});
+    try {
+      body = JSON.stringify(init.json ?? {});
+    } catch {
+      return { reached: false };
+    }
   }
   let response: Response;
   try {
