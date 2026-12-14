@@ -100,8 +100,11 @@ export function buildC2paProvenance(input: {
   streamBinding?: "live_avatar_stream" | "consented_recording";
   badgeLabel?: string;
 }): C2paProvenanceMetadata {
+  if (!input.callId?.trim() || !input.disclosureText?.trim() || !Number.isFinite(input.atMs) || input.atMs <= 0) {
+    throw new Error("C2PA provenance requires a call id, disclosure text and a finite signing time");
+  }
   const streamBinding = input.streamBinding ?? "live_avatar_stream";
-  const badgeLabel = input.badgeLabel ?? DEFAULT_AI_VISIBLE_BADGE;
+  const badgeLabel = input.badgeLabel?.trim() ? input.badgeLabel : DEFAULT_AI_VISIBLE_BADGE;
   const syntheticDisclosureAssertion =
     streamBinding === "consented_recording"
       ? C2PA_SYNTHETIC_RECORDING_ASSERTION
