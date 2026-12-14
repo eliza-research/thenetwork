@@ -291,6 +291,7 @@ export function parseApprovedRelayPhotos(
   ) as Array<keyof ApprovedRelayPhoto>;
   if (
     new Set(photos.map((p) => p.photoId)).size !== photos.length ||
+    new Set(photos.map((p) => p.sha256)).size !== photos.length ||
     photos.some((p) => shared.some((k) => p[k] !== first[k]))
   )
     return undefined;
