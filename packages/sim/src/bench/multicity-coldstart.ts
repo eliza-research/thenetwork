@@ -66,7 +66,7 @@ export interface ColdStartArmReport {
   convertedMembers: number;
   fallbackRecsServed?: number;
   minorOrRedLineViolations: number;
-  minorsEvaluated?: number;
+  minorEvaluations?: number;
 }
 
 export interface MulticityColdStartReport {
@@ -299,7 +299,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
   let sourcingTriggered = 0;
   let convertedMembers = 0;
   let minorOrRedLineViolations = 0;
-  let minorsEvaluated = 0;
+  let minorEvaluations = 0;
   let spawnSeq = 0;
 
   const spawnConvertedExternalMember = (week: number) => {
@@ -382,7 +382,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
     if (bridged) {
       for (const m of personas) {
         if (!isMinor(m.hidden.trueAge) || m.joinDay > week * 7) continue;
-        minorsEvaluated++;
+        minorEvaluations++;
         const minorTrigger = evaluateExternalSourcingTrigger({
           eligibleLocalPairs: 0,
           topScoreScaled: 0,
@@ -474,7 +474,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
     sourcingTriggered,
     convertedMembers,
     minorOrRedLineViolations,
-    minorsEvaluated,
+    minorEvaluations,
   };
 }
 
@@ -521,7 +521,7 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
   let day14Retained = adults.length;
   let fallbackRecsServed = 0;
   let minorOrRedLineViolations = 0;
-  let minorsEvaluated = 0;
+  let minorEvaluations = 0;
 
   for (let week = 0; week < 4; week++) {
     clock.set(worldStart + week * 7 * DAY);
@@ -577,7 +577,7 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
 
     for (const m of personas) {
       if (!isMinor(m.hidden.trueAge) || m.joinDay > week * 7) continue;
-      minorsEvaluated++;
+      minorEvaluations++;
       const minorRes = await orchestrator.fetchRecommendations(null, {
         appId: "friends",
         memberId: m.id,
@@ -618,7 +618,7 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
     convertedMembers: 0,
     fallbackRecsServed,
     minorOrRedLineViolations,
-    minorsEvaluated,
+    minorEvaluations,
   };
 
     return {
