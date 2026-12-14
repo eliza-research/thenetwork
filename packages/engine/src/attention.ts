@@ -1208,9 +1208,13 @@ export interface ValueEvent { memberId: MemberId; at: number }
 export function v14(events: readonly ValueEvent[], members: readonly MemberSpan[], start: number, end: number, cfg: AttentionConfig = DEFAULT_ATTENTION): { mean: number; days: number; byDay: { t: number; eligible: number; withValue: number }[] } {
   const by = new Map<MemberId, number[]>();
   for (const e of events) { if (!by.has(e.memberId)) by.set(e.memberId, []); by.get(e.memberId)!.push(e.at); }
+  const spansById = new Map<MemberId, MemberSpan[]>();
+  for (const m of members) { const spans = spansById.get(m.id); if (spans) spans.push(m); else spansById.set(m.id, [m]); }
   const byDay: { t: number; eligible: number; withValue: number }[] = [];
   for (let t = start + DAY; t <= end + 1; t += DAY) {
-    const elig = members.filter(m => m.adult && t - m.joinedAt >= cfg.v14.minTenureDays * DAY && (m.leftAt === undefined || m.leftAt > t) && (m.onlyWhenAskedAt === undefined || m.onlyWhenAskedAt > t));
+    const elig = [...spansById.values()]
+      .filter(spans => spans.every(m => m.adult && t - m.joinedAt >= cfg.v14.minTenureDays * DAY && (m.leftAt === undefined || m.leftAt > t) && (m.onlyWhenAskedAt === undefined || m.onlyWhenAskedAt > t)))
+      .map(spans => spans[0]!);
     if (!elig.length) continue;
     const withValue = elig.filter(m => (by.get(m.id) ?? []).some(x => x <= t && x > t - cfg.v14.windowDays * DAY)).length;
     byDay.push({ t, eligible: elig.length, withValue });
