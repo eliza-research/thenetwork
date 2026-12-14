@@ -149,3 +149,7 @@ export const STANDING_COPY = {
     `Your assistant paused “${summary}” in ${app}. No new searches for it. Reply UNDO to turn it back on.${inProgress ? " An introduction already in progress continues. Reply CLOSE to close that too." : ""}`,
   agentResumed: (summary: string, app: string) => `Your assistant turned “${summary}” back on in ${app}. Reply UNDO to pause it again.`,
 };
+for (const value of Object.values(STANDING_COPY)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(STANDING_COPY);
