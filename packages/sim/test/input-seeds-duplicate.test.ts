@@ -6,4 +6,10 @@ describe("simulationSeeds duplicates and blank entries", () => {
     expect(simulationSeeds("1,1,2-3,3", true)).toEqual([1, 2, 3]);
     expect(simulationSeeds("1,2,", true)).toEqual([1, 2]);
   });
+
+  it("the seed cap counts unique seeds, not duplicate selections", () => {
+    expect(simulationSeeds("1-6000,1-6000", true)).toHaveLength(6000);
+    expect(() => simulationSeeds("1-10000,10001", true)).toThrow(RangeError);
+    expect(() => simulationSeeds("1-10001")).toThrow(RangeError);
+  });
 });

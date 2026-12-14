@@ -20,10 +20,23 @@ export function simulationSeeds(value: string | undefined, commaList = false): n
     const first = simulationNumber(pair?.[1] ?? selection);
     const last = pair ? simulationNumber(pair[2]) : first;
     const count = Math.floor(last - first) + 1;
-    if (!Number.isFinite(first) || !Number.isFinite(last) || count < 1 || count > MAX_REPORTED_SEEDS - seeds.length) {
+    let overlap = 0;
+    for (const seed of seen) {
+      const offset = seed - first;
+      if (Number.isInteger(offset) && offset >= 0 && offset < count) overlap++;
+    }
+    if (!Number.isFinite(first) || !Number.isFinite(last) || count < 1 || count - overlap > MAX_REPORTED_SEEDS - seeds.length) {
       throw new RangeError("--seeds must select finite numbers or ascending ranges, up to 10,000 seeds.");
     }
-    for (let offset = 0; offset < count; offset++) { const seed = first + offset; if (!seen.has(seed)) { seen.add(seed); seeds.push(seed); } }
+    for (let offset = 0; offset < count; offset++) {
+      const seed = first + offset;
+      if (seen.has(seed)) continue;
+      if (seeds.length >= MAX_REPORTED_SEEDS) {
+        throw new RangeError("--seeds must select finite numbers or ascending ranges, up to 10,000 seeds.");
+      }
+      seen.add(seed);
+      seeds.push(seed);
+    }
   }
   return seeds;
 }
