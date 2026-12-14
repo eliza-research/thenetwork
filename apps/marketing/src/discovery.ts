@@ -265,6 +265,10 @@ function buildProfilesRecord(): Record<string, CityDiscoveryProfile> {
 }
 
 export const CITY_DISCOVERY_PROFILES: Record<string, CityDiscoveryProfile> = buildProfilesRecord();
+for (const value of Object.values(CITY_DISCOVERY_PROFILES)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(CITY_DISCOVERY_PROFILES);
 
 function resolveCityProfile(city?: string): CityDiscoveryProfile {
   const pack = requireCityPack(city && city.trim().length > 0 ? city : "nyc");
