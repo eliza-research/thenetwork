@@ -66,7 +66,10 @@ export function validateClefWeights(w: ClefWeights): ClefWeights {
     if (!h || typeof h.b !== "number" || !h.w || Object.values(h.w).some(x => !Number.isFinite(x))) throw new Error(`clef weights: bad head ${d}`);
     if (!c || !Number.isFinite(c.mean) || !(c.sd > 0)) throw new Error(`clef weights: bad calibration ${d}`);
   }
-  if (!w.version) throw new Error("clef weights: version required");
+  if (!(w.gate?.oneAdult >= 0 && w.gate.oneAdult <= 1)) throw new Error("clef weights: bad gate");
+  if (!(w.bodyType?.minProb >= 0 && w.bodyType.minProb <= 1)) throw new Error("clef weights: bad bodyType");
+  if (!Number.isFinite(w.confidence?.scale) || w.confidence.scale <= 0 || !Number.isFinite(w.confidence?.singlePhotoSpread) || w.confidence.singlePhotoSpread < 0) throw new Error("clef weights: bad confidence");
+  if (!w.version?.trim()) throw new Error("clef weights: version required");
   if (w.placeholder === false && !w.provenance) throw new Error("clef weights: a fitted file (placeholder false) needs provenance");
   return w;
 }
