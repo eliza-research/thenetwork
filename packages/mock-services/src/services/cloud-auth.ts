@@ -509,7 +509,7 @@ export async function handleCloudLogin(
     const challenge = fields.get("challenge") ?? fields.get("code_challenge") ?? "";
     const stateParam = fields.get("state") ?? "";
     const networkSite = target?.origin ?? fields.get("networkSite") ?? fields.get("redirect_uri") ?? "http://127.0.0.1:5103";
-    const phone = fields.get("phone") ?? "+12125550170";
+    const phone = (fields.get("phone") ?? "+12125550170").trim();
     if (req.method === "POST" || fields.get("auto") === "1") {
       const callback = parseSafeCallbackUrl(networkSite, !target && fields.has("redirect_uri") ? undefined : "/api/auth/cloud/callback");
       if (!callback) return { service: "cloud_auth", response: jsonResponse({ error: "invalid_redirect_uri" }, 400) };
@@ -521,6 +521,9 @@ export async function handleCloudLogin(
           response: new Response(null, { status: 302, headers: { location: callback.href, "cache-control": "no-store" } }),
           responseSummary: { denied: true, callback: callback.pathname },
         };
+      }
+      if (!/^\+[1-9]\d{6,14}$/.test(phone)) {
+        return { service: "cloud_auth", response: jsonResponse({ error: "invalid_phone" }, 400) };
       }
       if (!challenge || !stateParam || (target && ![challenge, stateParam].every(s => /^[a-f0-9]{64}$/.test(s)))) {
         return { service: "cloud_auth", response: jsonResponse({ error: "invalid_challenge_or_state" }, 400) };
