@@ -304,8 +304,12 @@ function defaultUnitRandom(): number {
  * Retry-After is honoured (up to 5 min) even when it is longer than the backoff.
  */
 export function backoffMs(n: number, baseMs = 1000, retryAfterMs?: number, rand: () => number = defaultUnitRandom): number {
-  const exp = Math.min(MAX_BACKOFF_MS, baseMs * 2 ** n);
-  const jittered = exp * (0.5 + 0.5 * rand());
+  const step = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  const base = Number.isFinite(baseMs) && baseMs > 0 ? baseMs : 1000;
+  const exp = Math.min(MAX_BACKOFF_MS, base * 2 ** step);
+  const roll = rand();
+  const unit = Number.isFinite(roll) ? Math.min(1, Math.max(0, roll)) : 0;
+  const jittered = exp * (0.5 + 0.5 * unit);
   return retryAfterMs !== undefined && retryAfterMs >= 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.max(retryAfterMs, jittered * 0.5)) : jittered;
 }
 const retryAfterOf = (clock: Clock, h?: Headers): number | undefined => {
