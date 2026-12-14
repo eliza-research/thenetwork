@@ -121,7 +121,8 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
   ["0094_matching_signup_eligibility", "0095_matching_signup_eligibility"],
 ];
 
-const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
+export const migrationChecksum = (text: string) => createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
+const checksum = migrationChecksum;
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
