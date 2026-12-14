@@ -251,8 +251,8 @@ export class IdempotencyConflictError extends Error {
 }
 
 /** Statuses that still wait for the worker (the console's backlog). */
-export const WAITING = ["pending", "retry_scheduled", "deferred_quiet_hours", "held_awaiting_reply", "sending", "unknown_acceptance"];
-export const GATEWAY_WAITING = ["collected", "send_unknown"];
+export const WAITING = Object.freeze(["pending", "retry_scheduled", "deferred_quiet_hours", "held_awaiting_reply", "sending", "unknown_acceptance"]);
+export const GATEWAY_WAITING = Object.freeze(["collected", "send_unknown"]);
 export type TurnReceiptOutcome = "accepted" | "unknown" | "rejected";
 export function gatewayReceiptMoves(outcome: TurnReceiptOutcome): string[] {
   return [...GATEWAY_WAITING, "failed_unknown"].filter(status => gatewayReceiptApplies(status, outcome));
