@@ -37,6 +37,7 @@ export const PRODUCTION_SCAN_DIRS: readonly string[] = [
   "apps/site/src",
   "deploy",
 ];
+Object.freeze(PRODUCTION_SCAN_DIRS);
 
 /** Source files containing static browse-link catalogs, generated prompt URLs, or simulator fixtures rather than outbound HTTP calls. */
 const NON_API_CATALOG_FILES = new Set([
