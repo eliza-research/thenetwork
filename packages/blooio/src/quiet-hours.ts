@@ -51,13 +51,22 @@ export function localMinutes(ms: number, tz: string): number {
   return h * 60 + m;
 }
 
+function checkQuietArgs(ms: number, w: QuietWindow): void {
+  const hour = (h: number) => Number.isInteger(h) && h >= 0 && h <= 23;
+  if (!Number.isFinite(ms) || !hour(w.startHour) || !hour(w.endHour)) {
+    throw new RangeError("quiet hours need a finite time and window hours in 0..23");
+  }
+}
+
 export function isQuietAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET): boolean {
+  checkQuietArgs(ms, w);
   if (w.startHour === w.endHour) return false;
   return withinQuietHours(localMinutes(ms, tz), w.startHour * 60, w.endHour * 60);
 }
 
 /** The first instant at or after `ms` that is outside quiet hours. */
 export function nextAllowedAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET, spread?: QuietSpreadOptions): number {
+  checkQuietArgs(ms, w);
   if (!isQuietAt(ms, tz, w)) return ms;
   const end = w.endHour * 60;
   let cursor = Temporal.Instant.fromEpochMilliseconds(Math.floor(ms)).toZonedDateTimeISO(tz);
