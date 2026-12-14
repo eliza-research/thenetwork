@@ -156,7 +156,8 @@ export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {
         await admin.close();
       }
       await migrate(url, { lockTimeout: "5s" });
-    } catch {
+    } catch (fallbackError) {
+      if (templateError !== null && typeof templateError === "object") (templateError as { cause?: unknown }).cause ??= fallbackError;
       throw templateError;
     }
   }
