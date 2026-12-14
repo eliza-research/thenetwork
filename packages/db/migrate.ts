@@ -122,6 +122,8 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
   ["0093_privacy_replay_stop_and_claim", "0094_privacy_replay_stop_and_claim"],
   ["0094_matching_signup_eligibility", "0095_matching_signup_eligibility"],
 ];
+for (const entry of RENUMBERED) Object.freeze(entry);
+Object.freeze(RENUMBERED);
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
