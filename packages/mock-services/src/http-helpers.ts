@@ -90,7 +90,7 @@ export async function parseFormBody(req: Request): Promise<Record<string, string
       const parsed = JSON.parse(text) as Record<string, unknown>;
       const out: Record<string, string> = {};
       for (const [k, v] of Object.entries(parsed)) {
-        out[k] = typeof v === "string" ? v : String(v ?? "");
+        out[k] = typeof v === "string" ? v : v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
       }
       return out;
     } catch {
