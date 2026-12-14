@@ -86,10 +86,13 @@ export function compareCounts(want: Record<string, number>, got: Record<string, 
  * Write), never the photo bucket's.
  */
 export function backupBucketFromEnv(env: Record<string, string | undefined> = process.env): ObjectStore {
-  const endpoint = env.BACKUP_R2_ENDPOINT ?? (env.BACKUP_R2_ACCOUNT_ID ? `https://${env.BACKUP_R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : undefined);
-  const { BACKUP_R2_BUCKET: bucket, BACKUP_R2_ACCESS_KEY_ID: accessKeyId, BACKUP_R2_SECRET_ACCESS_KEY: secretAccessKey } = env;
+  const accountId = env.BACKUP_R2_ACCOUNT_ID?.trim();
+  const endpoint = env.BACKUP_R2_ENDPOINT?.trim() || (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
+  const bucket = env.BACKUP_R2_BUCKET?.trim();
+  const accessKeyId = env.BACKUP_R2_ACCESS_KEY_ID?.trim();
+  const secretAccessKey = env.BACKUP_R2_SECRET_ACCESS_KEY?.trim();
   if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) throw new Error("the backup bucket needs BACKUP_R2_ENDPOINT (or BACKUP_R2_ACCOUNT_ID), BACKUP_R2_BUCKET, BACKUP_R2_ACCESS_KEY_ID and BACKUP_R2_SECRET_ACCESS_KEY");
-  if (env.R2_BUCKET && env.R2_BUCKET === bucket) throw new Error("BACKUP_R2_BUCKET must not be the photo bucket (R2_BUCKET)");
+  if (env.R2_BUCKET?.trim() && env.R2_BUCKET.trim() === bucket) throw new Error("BACKUP_R2_BUCKET must not be the photo bucket (R2_BUCKET)");
   return new ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey, region: "auto" });
 }
 
