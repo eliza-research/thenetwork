@@ -394,14 +394,16 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
     inherit: true,
   });
 
-  if (!existsSync(path.join(at.root, "packages", "core", "gen"))) {
+  const coreGen = path.join(at.root, "packages", "core", "gen");
+  if (!existsSync(coreGen) || !lstatSync(coreGen).isDirectory()) {
     mustRun(process.execPath, ["vibestack/spec.ts", "gen", "--owner", "core"], {
       cwd: at.root,
       env,
       inherit: true,
     });
   }
-  if (!existsSync(path.join(at.root, "packages", "plugin-network", "gen", "network.effect.vibe"))) {
+  const networkGen = path.join(at.root, "packages", "plugin-network", "gen", "network.effect.vibe");
+  if (!existsSync(networkGen) || !lstatSync(networkGen).isFile()) {
     mustRun(process.execPath, ["vibestack/spec.ts", "gen", "--owner", "network"], {
       cwd: at.root,
       env,
