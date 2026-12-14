@@ -20,4 +20,10 @@ describe("validateCapitalEvent id and count hygiene", () => {
     expect(validateCapitalEvent({ id: "e1", t: 1, type: "review_completed", member: "m1", items: 2.5 })).toBeDefined();
     expect(validateCapitalEvent({ id: "e1", t: 1, type: "review_completed", member: "m1", items: 3 })).toBeUndefined();
   });
+}
+  it("reports an unknown BigInt or Symbol type instead of throwing", () => {
+    expect(validateCapitalEvent({ id: "e1", t: 1, type: 10n })).toContain("unknown type");
+    expect(validateCapitalEvent({ id: "e1", t: 1, type: Symbol("x") })).toContain("unknown type");
+    expect(validateCapitalEvent({ id: "e1", t: 1, type: "nope" })).toContain("unknown type");
+  });
 });
