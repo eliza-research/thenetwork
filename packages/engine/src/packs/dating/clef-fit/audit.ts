@@ -42,7 +42,7 @@ function stats(xs: number[]) {
 }
 
 export function auditRatings(members: readonly AuditMember[], o: { minN?: number; threshold?: number } = {}): AuditReport {
-  const minN = o.minN ?? 15, threshold = o.threshold ?? 0.8;
+  const minN = Number.isFinite(o.minN) && o.minN! > 0 ? Math.ceil(o.minN!) : 15, threshold = Number.isFinite(o.threshold) ? o.threshold! : 0.8;
   const rated = members.filter(m => Number.isFinite(m.overall));
   const all = stats(rated.map(m => m.overall));
   const quint = ratingQuintiles(new Map(rated.map(m => [m.id, m.overall])));
