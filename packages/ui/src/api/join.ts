@@ -138,8 +138,9 @@ const joinRefusals: Readonly<Partial<Record<ApiError, JoinOutcome>>> = {
 export async function joinApp(body: JoinBody): Promise<JoinAnswer> {
   const answer = await call("POST", "/api/join", { ...body });
   if (answer.ok) {
-    const firstName = recordField(answer.data, "membership")?.firstName;
-    return { result: "JoinedOk", ...(typeof firstName === "string" ? { firstName } : {}) };
+    const rawName = recordField(answer.data, "membership")?.firstName;
+    const firstName = typeof rawName === "string" ? rawName.trim() : "";
+    return { result: "JoinedOk", ...(firstName !== "" && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(firstName) ? { firstName } : {}) };
   }
   const refusal = joinRefusals[answer.error];
   return refusal ? { result: refusal } : { result: "JoinFailed", error: answer.error };
