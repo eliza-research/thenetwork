@@ -113,8 +113,12 @@ export class BlooioAdapter implements ChannelAdapter {
     if (reportedMessageId && reportedMessageId !== messageId) {
       throw new ChannelSendError("Blooio receipt lookup returned a mismatched message id", "retryable");
     }
+    const reportedChatId = nonBlank(data.chat_id);
+    if (reportedChatId && reportedChatId !== chatId) {
+      throw new ChannelSendError("Blooio receipt lookup returned a mismatched chat id", "retryable");
+    }
     const providerMessageId = reportedMessageId ?? messageId;
-    const resolvedChatId = nonBlank(data.chat_id) ?? chatId;
+    const resolvedChatId = reportedChatId ?? chatId;
     const status = normalizeReceiptStatus(data.status);
     if (!status) {
       throw new ChannelSendError("Blooio receipt lookup returned no known status", "retryable");
