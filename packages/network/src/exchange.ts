@@ -94,6 +94,7 @@ export const EXCHANGE_TTL_MS: Readonly<Record<ExchangeSubCategory, number>> = {
 };
 
 export function defaultExchangeTtlMs(subCategory: ExchangeSubCategory, mode: ExchangeMode): number {
+  if (EXCHANGE_TTL_MS[subCategory] === 0) return 0;
   if (mode === "free" && subCategory === "items_general") return 72 * HOUR;
   if (mode === "iso") return 30 * DAY;
   return EXCHANGE_TTL_MS[subCategory] || 14 * DAY;
