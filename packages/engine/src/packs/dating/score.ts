@@ -362,10 +362,7 @@ const EMPTY_DATE_IDF: TagIdfTable = { totalProfiles: 0, idfPm: new Map() };
 
 export function slotGradientPermille(a: SlopProfile, b: SlopProfile): number {
   if (!a.free.length || !b.free.length) return datePackScale;
-  let shared = 0;
-  for (let i = 0; i < a.free.length; i++) {
-    if (b.free.includes(a.free[i]!)) shared++;
-  }
+  const shared = [...new Set(a.free)].filter(slot => b.free.includes(slot)).length;
   if (shared === 1 && (a.free.length >= 2 || b.free.length >= 2)) return 960;
   return datePackScale;
 }
