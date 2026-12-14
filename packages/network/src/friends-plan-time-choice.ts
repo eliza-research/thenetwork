@@ -11,6 +11,7 @@ const WHOLE_OFFER_REJECTION = /^(?:(?:sorry|thanks|thank you|yes|yeah|yep|sure|i
 const exactTimes = (window: FriendsPlanWindow) => Number.isSafeInteger(window.start) && Number.isSafeInteger(window.end);
 
 export function friendsPlanProbeDeliveryKey(oppId: string, revision: number, memberId: string): string {
+  if (!oppId.trim() || !memberId.trim() || !Number.isSafeInteger(revision) || revision < 0) throw new RangeError("friends plan delivery needs real ids and a whole revision");
   return friendPlanProbeDeliveryPrefix + [oppId, revision, memberId].map(encodeURIComponent).join(":");
 }
 
