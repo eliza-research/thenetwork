@@ -77,7 +77,7 @@ export function isStepAheadPeerIntent(it: { details?: string }): boolean {
 }
 
 export function objectivesFor(text: string, details?: string, category?: string): ExtendedObjectiveDef[] {
-  if (category === "romance") return [objectiveById.get("dating")!];
+  if (category?.trim().toLowerCase() === "romance") return [objectiveById.get("dating")!];
   const tags = new Set(detailTags(details));
   if (tags.has("moonshot_8rung") || tags.has("step_ahead_peer")) return [objectiveById.get("step_ahead_career_mentor")!];
   const byText = OBJECTIVES.filter(o => !o.romance && o.pattern.test(text));
@@ -91,10 +91,11 @@ export function connectionTypeForObjective(id: string): ConnectionOntologyType {
 }
 
 export function connectionTypeForIntent(i: { objective: string; details?: string; category: string }): ConnectionOntologyType {
-  if (i.category === "romance") return "dating";
+  const category = i.category.trim().toLowerCase();
+  if (category === "romance") return "dating";
   const defs = objectivesFor(i.objective, i.details, i.category);
   if (defs.length > 0) return defs[0]!.connectionType;
-  switch (i.category) {
+  switch (category) {
     case "professional": return "work_hiring";
     case "help": return "local_mutual_aid";
     case "events": return "event_travel_companion";
