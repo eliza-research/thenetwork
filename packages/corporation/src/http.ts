@@ -127,7 +127,7 @@ export function appendCorpQueryParams(path: string, reqOpts?: CorpRequestOptions
   }
   if (reqOpts.query) {
     for (const [k, v] of Object.entries(reqOpts.query)) {
-      if (v !== undefined) params.set(k, String(v));
+      if (v !== undefined && (typeof v !== "number" || Number.isFinite(v))) params.set(k, String(v));
     }
   }
   const qs = params.toString();
