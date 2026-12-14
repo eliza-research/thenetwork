@@ -450,9 +450,12 @@ export function withPostSelectionJudge(
 
 export function resolveConfig(input: EngineConfigInput = {}): EngineConfig {
   const cfg = merge(DEFAULT_CONFIG, input);
-  if (cfg.exploration.rate < 0 || cfg.exploration.rate > cfg.exploration.maxShare)
+  if (!Number.isFinite(cfg.exploration.rate) || !Number.isFinite(cfg.exploration.maxShare)
+    || cfg.exploration.maxShare < 0 || cfg.exploration.maxShare > 1
+    || cfg.exploration.rate < 0 || cfg.exploration.rate > cfg.exploration.maxShare)
     throw new Error(`exploration.rate must be within [0, maxShare=${cfg.exploration.maxShare}]`);
-  if (cfg.group.minSize < 3 || cfg.group.maxSize > 6 || cfg.group.minSize > cfg.group.maxSize)
+  if (!Number.isInteger(cfg.group.minSize) || !Number.isInteger(cfg.group.maxSize)
+    || cfg.group.minSize < 3 || cfg.group.maxSize > 6 || cfg.group.minSize > cfg.group.maxSize)
     throw new Error("group size must be within 3..6 (Section 33.4)");
   if (cfg.judge.postSelection && typeof cfg.judge.postSelection === "object") {
     const { minConfidence, maxConfidence, backups } = cfg.judge.postSelection;
