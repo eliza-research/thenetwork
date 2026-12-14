@@ -120,6 +120,7 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   check("antiGaming.pairDecay", ag.pairDecay, n => n > 0 && n <= 1, "in (0, 1]");
   check("antiGaming.pairWindowDays", ag.pairWindowDays, pos, "> 0");
   check("antiGaming.controlledPairWindowDays", ag.controlledPairWindowDays, pos, "> 0");
+  if (Number.isFinite(ag.controlledPairWindowDays) && Number.isFinite(ag.pairWindowDays) && ag.controlledPairWindowDays < ag.pairWindowDays) bad.push("antiGaming.controlledPairWindowDays must be at least antiGaming.pairWindowDays");
   for (const k of ["vouch", "attendance", "feedback", "help", "organizing", "needs_answered", "review"] as EarnCategory[]) check(`antiGaming.categorySoftN.${k}`, ag.categorySoftN[k], pos, "> 0");
   check("antiGaming.periodDays", ag.periodDays, pos, "> 0");
   check("antiGaming.periodCap", ag.periodCap, nonNeg, ">= 0");
