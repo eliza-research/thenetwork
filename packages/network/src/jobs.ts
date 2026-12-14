@@ -92,7 +92,7 @@ function refusedRole(role: string): RegExp {
 const REFUSED_CONTRACT = refusedRole("(?:independent )?contract(?:ors?)?");
 const REFUSED_INTERN = refusedRole("(?:(?:paid|unpaid|spring|summer|fall|winter) ){0,2}intern(?:ship)?s?");
 const REFUSED_NEW_GRAD = refusedRole(NEW_GRAD);
-const REFUSED_SENIORITY = /\b(?:(?:not|no|never)(?:\s+longer)?|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|level\s*[1-5])\b/gi;
+const REFUSED_SENIORITY = /\b(?:(?:not|no|never)(?:\s+longer)?|non)[- ]+(?:an?\s+)?(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|level\s*[1-5])\b/gi;
 const ROLE_NAME = `(?:intern(?:ship)?s?|contractors?|${NEW_GRAD})`;
 const COLLEAGUE = String.raw`(?:(?!(?:and|or)\b)[\w-]+ ){0,3}${ROLE_NAME}\b`;
 const OTHER_ROLES = new RegExp(
