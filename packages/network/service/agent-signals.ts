@@ -25,11 +25,15 @@ const PHASE: Record<string, AgentSignalPhase> = { proposed: "SignalWaiting", con
 export function parseAgentSignals(input: unknown): AgentSignal[] | undefined {
   if (!Array.isArray(input) || input.length > 20) return;
   const signals: AgentSignal[] = [];
+  const seen = new Set<string>();
   for (const signal of input) {
     if (!signal || typeof signal !== "object" || Array.isArray(signal) || Object.keys(signal).length !== 2) return;
     const { kind, evidence } = signal as Record<string, unknown>;
     if (!KINDS.includes(kind as AgentSignalKind) || typeof evidence !== "string" || !evidence.trim() || evidence.length > 500) return;
-    signals.push({ kind: kind as AgentSignalKind, evidence });
+    const key = `${kind as string}\u0000${evidence.trim()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    signals.push({ kind: kind as AgentSignalKind, evidence: evidence.trim() });
   }
   return signals;
 }
