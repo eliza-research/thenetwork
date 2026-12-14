@@ -42,6 +42,7 @@ export class SessionService {
   }
 
   private next(app: AppId, e164: string, personId: string | null, rotatedFrom: string | null, startedAt?: number, expiresBefore?: number, delegatedCloud?: true): { token: string; session: Session } {
+    if (!e164.trim()) throw new RangeError("session needs a phone number");
     const token = `${delegatedCloud ? "cloud." : ""}${newToken()}`, at = this.now(), started = startedAt ?? at;
     const expiresAt = sessionDeadline(at, started, this.opts.ttlMs ?? SESSION_TTL_MS, this.opts.maxMs ?? SESSION_MAX_MS,
       expiresBefore !== undefined, expiresBefore ?? 0);
