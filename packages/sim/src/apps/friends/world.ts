@@ -398,7 +398,24 @@ export function slotOfCrew(c: Crew, tz = NYC_TZ): (typeof SLOTS)[number] {
   return `${map[day]}_${part}` as (typeof SLOTS)[number];
 }
 export const VENUES = nycVenues(FRIEND_ACTIVITIES);
-export const VENUE_BY_ID = new Map(VENUES.map(v => [v.id, v]));
+class ImmutableVenueById extends Map<string, (typeof VENUES)[number]> {
+  constructor(entries: Iterable<readonly [string, (typeof VENUES)[number]]>) {
+    super();
+    for (const [key, value] of entries) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("VENUE_BY_ID is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("VENUE_BY_ID is immutable");
+  }
+  clear(): void {
+    throw new TypeError("VENUE_BY_ID is immutable");
+  }
+}
+
+Object.freeze(VENUES);
+export const VENUE_BY_ID = new ImmutableVenueById(VENUES.map(v => [v.id, v] as const));
 const VENUE_HOOD = new Map(VENUES.map(v => [v.id, hood(v.area)!.id]));
 const CITY_VENUES_CACHE = new Map<City, typeof VENUES>([["nyc", VENUES]]);
 const CITY_VENUE_BY_ID_CACHE = new Map<City, Map<string, (typeof VENUES)[number]>>([["nyc", VENUE_BY_ID]]);
