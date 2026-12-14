@@ -127,7 +127,7 @@ export interface AtsBoardConfig {
  * Curated high-velocity NYC, SF, and LA startup/tech ATS boards using official keyless JSON
  * endpoints (Greenhouse, Lever, Ashby). Bounded per metro so queries stay fast and focused.
  */
-export const CURATED_STARTUP_ATS_BOARDS: readonly AtsBoardConfig[] = [
+export const CURATED_STARTUP_ATS_BOARDS: readonly AtsBoardConfig[] = Object.freeze([
   // NYC-anchored & hybrid
   { system: "ashby", slug: "ramp", companyName: "Ramp", cities: ["nyc", "sf", "miami"] },
   { system: "ashby", slug: "linear", companyName: "Linear", cities: ["nyc", "sf"] },
@@ -159,7 +159,7 @@ export const CURATED_STARTUP_ATS_BOARDS: readonly AtsBoardConfig[] = [
   { system: "greenhouse", slug: "tempus", companyName: "Tempus", cities: ["chicago"] },
   { system: "greenhouse", slug: "cameo", companyName: "Cameo", cities: ["chicago", "la"] },
   { system: "ashby", slug: "replit", companyName: "Replit", cities: ["sf", "nyc", "miami"] },
-];
+].map(board => Object.freeze({ ...board, ...(board.cities ? { cities: Object.freeze([...board.cities]) } : {}) })));
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
   return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
