@@ -2486,19 +2486,15 @@ const FOURSQUARE_OS_SEED_BY_CITY: Readonly<Record<LaunchCity, readonly VenueReco
  * without requiring multi-GB downloads or external API calls.
  */
 export function foursquareOsSeedCatalog(city?: CityId): VenueRecord[] {
-  if (city === undefined) {
-    return Object.values(FOURSQUARE_OS_SEED_BY_CITY).flat().map(v => ({
-      ...v,
-      hours: v.hours.map(h => ({ ...h })),
-      personaPriors: { ...v.personaPriors },
-    }));
-  }
-  const key = city.trim().toLowerCase() as LaunchCity;
-  const list = FOURSQUARE_OS_SEED_BY_CITY[key];
-  if (!list) return [];
-  return list.map(v => ({
+  const copy = (v: VenueRecord): VenueRecord => ({
     ...v,
     hours: v.hours.map(h => ({ ...h })),
-    personaPriors: { ...v.personaPriors },
-  }));
+    personaPriors: Object.fromEntries(Object.entries(v.personaPriors).map(([k, p]) => [k, { ...p }])),
+    ...(v.cuisineTags ? { cuisineTags: [...v.cuisineTags] } : {}),
+    ...(v.hobbies ? { hobbies: [...v.hobbies] } : {}),
+  });
+  if (city === undefined) return Object.values(FOURSQUARE_OS_SEED_BY_CITY).flat().map(copy);
+  const key = city.trim().toLowerCase() as LaunchCity;
+  const list = FOURSQUARE_OS_SEED_BY_CITY[key];
+  return list ? list.map(copy) : [];
 }
