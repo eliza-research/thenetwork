@@ -682,7 +682,8 @@ export function intentText(i: Intent): string {
 
 export function provenanceWeight(f: Facet): number {
   const p = f.provenance === "said" || f.provenance === "vouched" ? 1 : f.provenance === "connected_source" ? 0.95 : 0.8;
-  return p * (0.6 + 0.4 * Math.max(0, Math.min(1, f.confidence)));
+  const confidence = Number.isNaN(f.confidence) ? 0 : Math.max(0, Math.min(1, f.confidence));
+  return p * (0.6 + 0.4 * confidence);
 }
 
 // ---- interval helpers (moved to interval.ts, a leaf module the geo models share) ----
