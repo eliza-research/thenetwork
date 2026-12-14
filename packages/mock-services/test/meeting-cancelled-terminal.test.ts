@@ -69,6 +69,16 @@ describe("meeting cancelled terminal", () => {
     expect((await getMeeting(id)).status).toBe("cancelled");
   });
 
+  it("refuses to revive a cancelled meeting via PATCH with an unparseable startTime", async () => {
+    const id = await createCancelledMeeting();
+
+    const result = await patchMeeting(id, { startTime: "not-a-date" });
+
+    expect(result.status).toBe(409);
+    expect(result.data.error).toBe("meeting_cancelled");
+    expect((await getMeeting(id)).status).toBe("cancelled");
+  });
+
   it("refuses to revive a cancelled meeting via PATCH status scheduled", async () => {
     const id = await createCancelledMeeting();
 

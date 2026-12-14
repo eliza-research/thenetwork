@@ -803,9 +803,9 @@ export async function handleWorkCommsRequest(
         const wouldChange =
           (typeof body.title === "string" && body.title.trim()) ||
           (typeof body.topic === "string" && body.topic.trim()) ||
-          (typeof body.startAt === "number" && Number.isFinite(body.startAt)) ||
-          (typeof body.startAtMs === "number" && Number.isFinite(body.startAtMs)) ||
-          (typeof body.startTime === "string" && Number.isFinite(Date.parse(body.startTime))) ||
+          body.startAt !== undefined ||
+          body.startAtMs !== undefined ||
+          body.startTime !== undefined ||
           (typeof body.durationMinutes === "number" && body.durationMinutes > 0) ||
           Array.isArray(body.participants) ||
           body.status === "scheduled" ||
