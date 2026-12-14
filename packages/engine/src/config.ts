@@ -561,10 +561,14 @@ export const DEFAULT_PLANS: PlansConfig = {
 export type PlansConfigInput = DeepPartial<PlansConfig>;
 export function resolvePlans(input: PlansConfigInput = {}): PlansConfig {
   const cfg = merge(DEFAULT_PLANS, input);
-  if (cfg.size.min < 3 || cfg.size.max > 6 || cfg.size.min > cfg.size.max) throw new Error("plans.size must be within 3..6 (D15, PRD 33.4)");
+  if (!Number.isInteger(cfg.size.min) || !Number.isInteger(cfg.size.max)
+    || cfg.size.min < 3 || cfg.size.max > 6 || cfg.size.min > cfg.size.max) throw new Error("plans.size must be within 3..6 (D15, PRD 33.4)");
   if (cfg.size.partner !== 2) throw new Error("plans.size.partner is 2 (D15)");
-  if (cfg.crews.minPlans < 1 || cfg.crews.minPlans > 2) throw new Error("plans.crews.minPlans is 1 or 2");
-  if (cfg.quorum.group < cfg.size.min || cfg.quorum.group > cfg.size.max) throw new Error("plans.quorum.group must be within the group size");
+  if (!Number.isInteger(cfg.size.target) || cfg.size.target < cfg.size.min || cfg.size.target > cfg.size.max)
+    throw new Error("plans.size.target must be within the group size");
+  if (!Number.isInteger(cfg.crews.minPlans) || cfg.crews.minPlans < 1 || cfg.crews.minPlans > 2) throw new Error("plans.crews.minPlans is 1 or 2");
+  if (!Number.isInteger(cfg.quorum.group) || cfg.quorum.group < cfg.size.min || cfg.quorum.group > cfg.size.max) throw new Error("plans.quorum.group must be within the group size");
+  if (cfg.quorum.partner !== cfg.size.partner) throw new Error("plans.quorum.partner is the partner size (2)");
   return cfg;
 }
 export function plansConfigHash(cfg: PlansConfig): string {
