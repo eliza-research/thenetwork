@@ -31,7 +31,21 @@ export interface MemberFactView {
 }
 
 const PREFIX = /^(?:show[ \t]+my[ \t]+facts|(?:correct|edit)[ \t]+fact|(?:remove|delete)[ \t]+fact|set[ \t]+fact[ \t]+scope|confirm[ \t]+fact[ \t]+edit|cancel[ \t]+fact[ \t]+edit)\b/i;
-const LIST = /^show[ \t]+my[ \t]+facts(?:[ \t]+page[ \t]+([1-9]\d{0,15}))?$/i;
+const LIST = /^show[ \t]+my[ \t]+facts(?:[ \t]+page[ \t]+([1-9]\d{0,15}|[1-9]\d{0,2}(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth))?$/i;
+const PAGE_WORDS: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6,
+  seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12,
+};
+function pageOf(token: string): number | undefined {
+  const word = PAGE_WORDS[token.toLowerCase()];
+  if (word !== undefined) return word;
+  const ordinal = /^([1-9]\d{0,2})(st|nd|rd|th)$/i.exec(token);
+  if (!ordinal) return Number(token);
+  const page = Number(ordinal[1]);
+  const suffix = page % 100 >= 11 && page % 100 <= 13 ? "th"
+    : page % 10 === 1 ? "st" : page % 10 === 2 ? "nd" : page % 10 === 3 ? "rd" : "th";
+  return ordinal[2]!.toLowerCase() === suffix ? page : undefined;
+}
 const ALIAS = /^what[ \t]+do[ \t]+you[ \t]+know[ \t]+about[ \t]+me\??$/i;
 const REF_TOKEN = "(pfr_[a-p]{32}|#?[1-9]\\d{0,3})";
 const CORRECT = new RegExp(`^(?:correct|edit)[ \\t]+fact[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(.+)$`, "i");
@@ -56,8 +70,8 @@ export function memberFactCommand(text: string): MemberFactCommand | undefined {
   if (!PREFIX.test(line)) return;
   const list = LIST.exec(command);
   if (list) {
-    const page = list[1] ? Number(list[1]) : 1;
-    return Number.isSafeInteger(page) && page <= LAST_PAGE ? { kind: "list", page } : { kind: "invalid" };
+    const page = list[1] ? pageOf(list[1]) : 1;
+    return page !== undefined && Number.isSafeInteger(page) && page <= LAST_PAGE ? { kind: "list", page } : { kind: "invalid" };
   }
   const correct = CORRECT.exec(line);
   if (correct) {
