@@ -101,9 +101,9 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
-  [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|valets?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
+  [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|valets?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
-  [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread|bookkeep|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
+  [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread(?:er|ers|ing)?|bookkeep(?:er|ers|ing)?|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
   [/\bpainters?\b/i, "labor_moving"],
 ];
@@ -266,9 +266,15 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   if (usd && (GIG_BAD_RATE_PREFIX.test(prefix) || /\b(?:no|not|never|without|instead of)\s*$/i.test(prefix)
     || /\$\s*\d|\d\s+dollars?\b/i.test(tail) || /^(?:-|–|—|to)\s*[+–—$.\d-]/i.test(tail))) return { conflict: true };
   if ((lead || usd) && (/\b(?:not|no|without)\s+(?:an?\s+)?$/i.test(prefix.slice(0, lead?.index ?? prefix.length))
-    || /^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year)|weekly|monthly|annually|yearly)\b/i.test(tail)
     || /\b(?:hourly|daily|fixed|flat)\s+rate\b/i.test(tail)
     || (!dollars && /^(?:-|–|—|to)\s*[-–—$+]/i.test(tail)))) return { conflict: true };
+  const unitTokens = [lead?.[1], range[3], range[4], range[5], range[8], range[9], range[10]]
+    .filter((t): t is string => Boolean(t)).map(t => t.toLowerCase());
+  const periodUnit = unitTokens.some(t => ["hr", "hour", "hourly", "day", "daily"].includes(t))
+    && !unitTokens.some(t => ["fixed", "flat", "total"].includes(t));
+  if (/^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year|annum)|per\s+(?:two|2)\s+weeks?)\b/i.test(tail)) return { conflict: true };
+  if (!periodUnit && /^(?:weekly|monthly|annually|yearly|bi[- ]?weekly|(?:every|each)\s+(?:wk|week|mo|month|yr|year|(?:two|2)\s+weeks?)|for\s+the\s+(?:week|month|year))\b/i.test(tail)) return { conflict: true };
+  if (/\b(?:weekly|monthly|annually|yearly|annual|bi[- ]?weekly|per[- ](?:week|month|year))\s+(?:rate|pay|fee|salary|wage)\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i.test(prefix)) return { conflict: true };
   const duration = (lead || usd) && /(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*$/i.test(range[0]) && /^(?:hours?|hrs?|days?|weeks?|mins?|minutes?)\b/i.test(tail);
   if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
@@ -332,9 +338,17 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const roleText = roles.replace(GIG_SLOTS, hit => hit.replace(/handymen$/i, "handyman").replace(/waitresses$/i, "waitress").replace(/(?<!s)s$/i, ""));
   const primary = GIG_WAITER.test(roleText) ? REQUESTED_GIG_ROLE.exec(roleText) : undefined;
   const named = primary?.[1];
-  const category = (named && CATEGORY_HINTS.find(([rx]) => rx.test(named)))
-    || CATEGORY_HINTS.find(([rx]) => rx.test(roleText));
-  if (category) d.category = category[1];
+  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(roles.replace(GIG_REFUSED_MODE, ","));
+  if (titleHit && titleHit[1]!.trim().length >= 2) d.title = titleHit[1]!.trim().toLowerCase();
+  const titled = d.title
+    ? CATEGORY_HINTS.map(([rx, cat]) => ({ cat, at: rx.exec(d.title!)?.index ?? -1 })).filter(hit => hit.at >= 0).sort((a, b) => a.at - b.at)[0]
+    : undefined;
+  if (titled) d.category = titled.cat;
+  else {
+    const category = (named && CATEGORY_HINTS.find(([rx]) => rx.test(named)))
+      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText));
+    if (category) d.category = category[1];
+  }
   let refusedRemote = false;
   let refusedOnsite = false;
   const modeText = t.replace(GIG_REFUSED_MODE, refused => {
@@ -358,6 +372,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
 
   let slotsHit = GIG_SLOTS.exec(roles);
+  let slotsPrefix = slotsHit ? roles.slice(0, slotsHit.index) : "";
   if (slotsHit && primary && slotsHit.index > primary.index + primary[0].length) {
     const waiters = GIG_WAITER.test(slotsHit[0]);
     const audience = (waiters && !GIG_WAITER.test(primary[0]))
@@ -365,9 +380,13 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (audience) {
       const rest = normalizeGigSlots(roles.slice(slotsHit.index + slotsHit[0].length));
       slotsHit = /\b(?<!\.|\d,|\$\s*)(\d+)\s+(?:slots?|spots?)\b/i.exec(rest);
+      slotsPrefix = slotsHit ? rest.slice(0, slotsHit.index) : "";
     }
   }
-  if (slotsHit) d.slots = Number(slotsHit[1]);
+  if (slotsHit) {
+    const ranged = /(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)\s*(?:[-–—]|to|or|and)\s*$/i.test(slotsPrefix);
+    d.slots = ranged ? 0 : Number(slotsHit[1]);
+  }
 
   const privateHome = gigPrivateHome(t);
   if (privateHome !== undefined) d.privateHome = privateHome;
@@ -383,11 +402,6 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
   if (skills.length) d.skills = skills;
 
-  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(roles.replace(GIG_REFUSED_MODE, ","));
-  if (titleHit) {
-    const raw = titleHit[1]!.trim();
-    if (raw.length >= 2) d.title = raw.toLowerCase();
-  }
   return d;
 }
 

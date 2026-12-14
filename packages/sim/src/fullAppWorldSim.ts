@@ -1400,7 +1400,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     if (fsqSeed.length > 0) providersHit.add("foursquare_os");
 
     const yelpMcp = new YelpMcpVenueProvider({ clock, env: netEnv });
-    const yelpTiebreak = fsqSeed[0] ? await yelpMcp.getVenueTiebreakSignals(fsqSeed[0]) : null;
+    const seedSignals = fsqSeed[0] ? await yelpMcp.getVenueTiebreakSignals(fsqSeed[0]) : null;
+    const yelpTiebreak = seedSignals ?? (gVenues[0] ? await yelpMcp.getVenueTiebreakSignals(gVenues[0]) : null);
     if (yelpTiebreak) providersHit.add("yelp_mcp");
 
     const reqBeforeProbes = simMode.mock.requests.list().length;

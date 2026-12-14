@@ -1,0 +1,44 @@
+import { expect, test } from "vitest";
+import { fromLocal } from "@thenetwork/core";
+import { plans } from "@thenetwork/engine";
+import { availabilityTags } from "../src/classify.ts";
+import { Mini } from "./mini.ts";
+
+test("a stated day part stays with its own day group in availability tags", () => {
+  expect(availabilityTags("free mornings on weekdays and evenings on weekends")).toEqual([
+    "evening:Sun", "morning:Mon", "morning:Tue", "morning:Wed", "morning:Thu", "morning:Fri", "evening:Sat",
+  ]);
+  expect(availabilityTags("free evenings on weekdays, mornings on weekends")).toEqual([
+    "morning:Sun", "evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu", "evening:Fri", "morning:Sat",
+  ]);
+  expect(availabilityTags("free mornings on Saturday and evenings on Sunday")).toEqual(["evening:Sun", "morning:Sat"]);
+  expect(availabilityTags("free evenings on Tuesday and mornings on Saturday")).toEqual(["evening:Tue", "morning:Sat"]);
+  expect(availabilityTags("evenings on Tue and Thu")).toEqual(["evening:Tue", "evening:Thu"]);
+  expect(availabilityTags("mornings and evenings on weekends")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
+});
+
+test("a weekly check-in with two day-part groups stores each part with its own days", async () => {
+  // spec/product/stories.md, "Story F17 — Schedule a meeting": use stated availability.
+  // spec/planFormation.md, "The member's latest weekly answer takes precedence"
+  const tz = "America/New_York";
+  const clockDay = (day: number, hour: number) => fromLocal(2026, 10, day, hour, tz);
+  const mini = new Mini([{ id: "a", name: "Ana", age: 30 }], { growth: false, matchingEnabled: false });
+  mini.clock.set(clockDay(25, 13));
+  await mini.onboard("a");
+  await mini.say("a", "WEEKLY");
+  expect(await mini.runUntil(() => mini.to("a").some(message => message.meta.checkIn), 10 * 60 * 60 * 1000)).toBe(true);
+
+  const now = clockDay(26, 13);
+  mini.clock.set(now);
+  await mini.say("a", "I'm free mornings on weekdays and evenings on weekends.");
+  const member = mini.net.exportState().members.find(m => m.id === "a");
+  expect(member?.availability?.at(-1)?.tags).toEqual([
+    "evening:Sun", "morning:Mon", "morning:Tue", "morning:Wed", "morning:Thu", "morning:Fri", "evening:Sat",
+  ]);
+  const window = (day: number, hour: number) => ({ start: clockDay(day, hour), end: clockDay(day, hour + 1) });
+  // Tuesday morning and Saturday evening match the stated windows; Tuesday evening does not.
+  expect(plans.planWindowMatchesStated(member?.stated, window(27, 9), now)).toBe(true);
+  expect(plans.planWindowMatchesStated(member?.stated, window(27, 18), now)).toBe(false);
+  expect(plans.planWindowMatchesStated(member?.stated, window(31, 18), now)).toBe(true);
+  expect(plans.planWindowMatchesStated(member?.stated, window(31, 9), now)).toBe(false);
+});

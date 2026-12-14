@@ -9,6 +9,8 @@ import { RELAY_CLEF_QUESTIONS, relayClefState } from "../../engine/src/relayClef
 import { resolveMcpTurnstileScript } from "../../mcp/src/pages.ts";
 import { calendarSchedulingBridgeFromEnv } from "../../network/service/calendar-scheduling.ts";
 import { videoMeetingTransportFromEnv } from "../../network/service/work-comms.ts";
+import { APPS } from "../../platform/src/apps.ts";
+import { TwilioVerifyProvider } from "../../platform/src/otp.ts";
 import { MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
 import { MeetupEventsProvider } from "../../platform/src/external-recs/events.ts";
 import { DeviceBridge } from "../../../apps/marketing/src/devices/bridge.ts";
@@ -68,6 +70,39 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     expect(tileRes.headers.get("content-type")).toBe("image/png");
     const pngBytes = new Uint8Array(await tileRes.arrayBuffer());
     expect(Array.from(pngBytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
+  test("the simulated Twilio account owns the configured Verify service", async () => {
+    const { TWILIO_ACCOUNT_SID: account, TWILIO_AUTH_TOKEN: token, TWILIO_VERIFY_SERVICE_SID: service } = sim.env;
+    const headers = { authorization: `Basic ${btoa(`${account}:${token}`)}` };
+    const active = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${account}.json`, { headers });
+    const binding = await fetch(`https://verify.twilio.com/v2/Services/${service}`, { headers });
+    expect([active.status, binding.status]).toEqual([200, 200]);
+    expect(await active.json()).toMatchObject({ sid: account, status: "active" });
+    expect(await binding.json()).toMatchObject({ sid: service, account_sid: account });
+  });
+
+  test("Verify rejects a mismatched account, token or service without sending or consuming a code", async () => {
+    const phone = "+12125550109";
+    const provider = new TwilioVerifyProvider(sim.env);
+    const { ref } = await provider.send(phone, APPS.peon);
+    const state = sim.mock.registry.session("default").twilioVerify;
+    const pending = state.bySid.get(ref!);
+    expect(pending?.status).toBe("pending");
+    for (const [field, value, status] of [
+      ["TWILIO_ACCOUNT_SID", "AC_OTHER", 401],
+      ["TWILIO_AUTH_TOKEN", "wrong", 401],
+      ["TWILIO_VERIFY_SERVICE_SID", "VA_OTHER", 404],
+    ] as const) {
+      const other = new TwilioVerifyProvider({ ...sim.env, [field]: value });
+      await expect(other.send(phone, APPS.peon)).rejects.toThrow(`twilio verify send failed (${status})`);
+      expect(await other.check(phone, pending!.code, ref)).toBe(false);
+    }
+    expect(state.records).toHaveLength(1);
+    expect(pending?.sends).toHaveLength(1);
+    expect(pending?.attempts).toBe(0);
+    expect(await provider.check(phone, pending!.code, ref)).toBe(true);
+    expect(await provider.check(phone, pending!.code, ref)).toBe(false);
   });
 
   test("R2 SigV4 object store works with @aws-sdk/client-s3 and returns exact R2 400 XML on unauthenticated GET", async () => {

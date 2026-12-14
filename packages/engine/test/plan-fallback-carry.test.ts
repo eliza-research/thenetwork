@@ -1,0 +1,49 @@
+import { describe, expect, test } from "vitest";
+import { planFallback, type Plan, type PlanRun } from "../src/plans.ts";
+
+const NOW = Date.UTC(2026, 11, 16, 15, 0, 0);
+const DAY = 24 * 60 * 60 * 1000;
+
+const plan: Plan = {
+  id: "plan_test",
+  city: "nyc",
+  activityId: "group_run",
+  place: { name: "Central Park" },
+  window: { start: NOW + 3 * DAY, end: NOW + 3 * DAY + 60 * 60 * 1000 },
+  invited: ["a", "b", "c", "d"],
+  alternates: [],
+  partner: false,
+  size: { min: 3, target: 4, max: 6 },
+  quorum: 3,
+  probeDeadline: NOW + DAY,
+  score: 0,
+  u: {},
+  familiar: {},
+  createdAt: NOW,
+  category: "social",
+};
+
+const runWithYes = (yes: string[]): PlanRun => ({
+  plan,
+  answers: Object.fromEntries(plan.invited.map(id => [id, yes.includes(id) ? "yes" as const : "no" as const])),
+  bench: [],
+  stage: "closed",
+});
+
+describe("planFallback carry", () => {
+  test("two yes-sayers rescued by a smaller partner plan still carry their demand", () => {
+    const { fallback, carry } = planFallback(runWithYes(["a", "b"]), NOW, []);
+    expect(fallback.kind).toBe("smaller");
+    expect(carry).toEqual([
+      { memberId: "a", activityId: "group_run", until: NOW + 10 * DAY },
+      { memberId: "b", activityId: "group_run", until: NOW + 10 * DAY },
+    ]);
+  });
+
+  test("three yes-sayers rescued by a smaller group still carry their demand", () => {
+    const { fallback, carry } = planFallback(runWithYes(["a", "b", "c"]), NOW, []);
+    expect(fallback.kind).toBe("smaller");
+    expect(carry.map(c => c.memberId)).toEqual(["a", "b", "c"]);
+    expect(carry.every(c => c.activityId === "group_run" && c.until === NOW + 10 * DAY)).toBe(true);
+  });
+});
