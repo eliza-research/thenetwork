@@ -73,8 +73,9 @@ export async function readApp(): Promise<AppAnswer> {
   const answer = await call("GET", "/api/app");
   if (!answer.ok) return { read: false, unreachable: answer.error === "api_unreachable" };
   const { joinMode, minJoinAge } = answer.data;
-  if ((joinMode !== "open" && joinMode !== "invite" && joinMode !== "waitlist") || !Number.isSafeInteger(minJoinAge)) return { read: false, unreachable: false };
-  return { read: true, inviteOnly: joinMode === "invite", minJoinAge: minJoinAge as number };
+  const mode = typeof joinMode === "string" ? joinMode.trim() : joinMode;
+  if ((mode !== "open" && mode !== "invite" && mode !== "waitlist") || !Number.isSafeInteger(minJoinAge)) return { read: false, unreachable: false };
+  return { read: true, inviteOnly: mode === "invite", minJoinAge: minJoinAge as number };
 }
 
 /** Reads the session: signed out, unreadable, or what the signed-in account may do. */
