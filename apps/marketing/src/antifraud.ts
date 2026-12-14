@@ -347,11 +347,10 @@ export function computeCappedCreatorBonusCents(input: {
   readonly verifiedNycAdultT2Joins: number;
   readonly maxBonusCents?: number;
 }): number {
-  const cap = Math.max(0, Math.floor(input.maxBonusCents ?? 30_000));
-  const viewsPay = Math.floor(
-    (Math.max(0, input.viewsD14) * Math.max(0, input.rateCentsPer1kViews)) / 1000,
-  );
-  const conversionCap = Math.max(0, Math.floor(input.verifiedNycAdultT2Joins)) * 1_000;
+  const finite = (value: number) => (Number.isFinite(value) ? Math.max(0, value) : 0);
+  const cap = Math.floor(finite(input.maxBonusCents ?? 30_000));
+  const viewsPay = Math.floor((finite(input.viewsD14) * finite(input.rateCentsPer1kViews)) / 1000);
+  const conversionCap = Math.floor(finite(input.verifiedNycAdultT2Joins)) * 1_000;
   return Math.max(0, Math.min(cap, viewsPay, conversionCap));
 }
 
