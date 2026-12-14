@@ -1129,6 +1129,7 @@ export const SIM_PHASE_DAY_BUDGET = {
   phase2Days: 5,
   phase3MinDays: 14,
 } as const;
+Object.freeze(SIM_PHASE_DAY_BUDGET);
 
 export function simPhone(index: number): string {
   return `+1212555${String(1000 + index).padStart(4, "0")}`;
