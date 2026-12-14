@@ -300,7 +300,7 @@ export function validatePack(p: AppPack): AppPack {
     const minors: unknown = l.minors;
     if (minors !== "never" && !(minors === "teenFriendship" && teenFriendCategory(packApp, l.id))) errs.push(`lane ${l.id} cannot admit minors`);
   }
-  const dup = (xs: string[], what: string) => { const s = new Set<string>(); for (const x of xs) { if (s.has(x)) errs.push(`duplicate ${what} ${x}`); s.add(x); } };
+  const dup = (xs: string[], what: string) => { const s = new Set<string>(); for (const x of xs) { if (!x.trim()) errs.push(`blank ${what} id`); if (s.has(x)) errs.push(`duplicate ${what} ${x}`); s.add(x); } };
   dup(p.generators.map(g => g.name), "generator");
   dup(p.eligibility.memberRules.map(r => r.id), "member rule");
   dup(p.eligibility.pairRules.map(r => r.id), "pair rule");
