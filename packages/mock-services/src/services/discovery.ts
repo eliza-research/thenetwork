@@ -1661,10 +1661,13 @@ export async function handleDiscoveryRequest(
       if (bySearch.length > 0) filtered = bySearch;
     }
     const sortParam = (url.searchParams.get("sort") ?? "").toLowerCase();
+    const [sortField, sortDirection] = sortParam.split(":");
+    const sortSign = sortDirection === "asc" ? 1 : -1;
     const sorted = [...filtered].sort((a, b) =>
-      sortParam.startsWith("works_count")
-        ? b.works_count - a.works_count
-        : b.cited_by_count - a.cited_by_count,
+      sortSign *
+      (sortField === "works_count"
+        ? a.works_count - b.works_count
+        : a.cited_by_count - b.cited_by_count),
     );
     const results = sorted.slice(paging.offset, paging.offset + paging.limit).map((a) => a.record);
     return {
