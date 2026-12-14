@@ -742,18 +742,18 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         if (!seen.has(v)) { seen.add(v); include.push(v); }
       }
     }
-    if (a.update_token !== undefined && (typeof a.update_token !== "string" || !UPDATE_TOKEN.test(a.update_token.trim().toUpperCase())))
+    if (a.update_token !== undefined && (typeof a.update_token !== "string" || !UPDATE_TOKEN.test(a.update_token.normalize("NFKC").trim().toUpperCase())))
       return { ok: false, message: "update_token must look like T-7F3K9Q." };
     return {
       ok: true, app: host.id,
       ...(include ? { include } : {}),
-      ...(typeof a.update_token === "string" ? { token: a.update_token.trim().toUpperCase() } : {}),
+      ...(typeof a.update_token === "string" ? { token: a.update_token.normalize("NFKC").trim().toUpperCase() } : {}),
     };
   }
   if (name === "list_looking_for" || changesLookingFor) {
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     if (!changesLookingFor) return { ok: true, app: host.id };
-    const ref = typeof a.ref === "string" ? a.ref.trim().toUpperCase() : "";
+    const ref = typeof a.ref === "string" ? a.ref.normalize("NFKC").trim().toUpperCase() : "";
     if (!STANDING_INPUT_REF.test(ref)) return { ok: false, message: "ref must look like INT-DPJKAAMBLCNE, from list_looking_for." };
     return { ok: true, app: host.id, ref };
   }
@@ -767,7 +767,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   }
   if (name === "get_updates") {
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
-    if (a.update_token !== undefined && (typeof a.update_token !== "string" || !UPDATE_TOKEN.test(a.update_token.trim().toUpperCase())))
+    if (a.update_token !== undefined && (typeof a.update_token !== "string" || !UPDATE_TOKEN.test(a.update_token.normalize("NFKC").trim().toUpperCase())))
       return { ok: false, message: "update_token must look like T-7F3K9Q." };
     let feedback: ExternalFeedbackInput | undefined;
     if (a.feedback !== undefined) {
@@ -791,7 +791,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     }
     return {
       ok: true, app: host.id,
-      ...(typeof a.update_token === "string" ? { token: a.update_token.trim().toUpperCase() } : {}),
+      ...(typeof a.update_token === "string" ? { token: a.update_token.normalize("NFKC").trim().toUpperCase() } : {}),
       ...(feedback ? { feedback } : {}),
     };
   }
