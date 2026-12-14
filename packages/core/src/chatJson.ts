@@ -45,7 +45,7 @@ export type ChatJsonResult<T> =
  * errors from `afterAttempt` and `grow` are ignored, so a paid, valid reply is never discarded.
  */
 export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], parse: (raw: unknown) => T, o: ChatJsonOptions = {}): Promise<ChatJsonResult<T>> {
-  const attempts = o.attempts ?? 2;
+  const attempts = o.attempts !== undefined && !Number.isNaN(o.attempts) ? o.attempts : 2;
   const clock = o.clock ?? new RealClock();
   const deadlineMs = o.deadlineMs ?? 0;
   const deadlineEnabled = hasDeadline(o.deadlineMs !== undefined, deadlineMs);
