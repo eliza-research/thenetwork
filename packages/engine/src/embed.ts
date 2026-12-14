@@ -22,6 +22,8 @@ function foldText(text: string): string {
 }
 
 function stemWord(w: string): string {
+  if (w.length > 4 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
+  if (w.length > 4 && w.endsWith("sses")) return w.slice(0, -2);
   return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 }
 
