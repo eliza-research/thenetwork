@@ -83,7 +83,7 @@ export async function verifyProxyHeaders(req: Request, secret: string | undefine
   if (!secret || !Number.isFinite(nowS)) return undefined;
   const h = req.headers;
   const ip = h.get(PROXY_HEADERS.ip), host = h.get(PROXY_HEADERS.host), ts = h.get(PROXY_HEADERS.ts), sig = h.get(PROXY_HEADERS.sig);
-  if (!ip || !host || !ts || !sig || !/^\d{1,12}$/.test(ts) || ip.length > 64 || host.length > 253) return undefined;
+  if (!ip || !host || !ts || !sig || !/^\d{1,12}$/.test(ts) || ip.length > 64 || host.length > 253 || ip !== ip.trim() || host !== host.trim() || /\s/.test(ip) || /\s/.test(host)) return undefined;
   const t = Number(ts);
   if (Math.abs(nowS - t) > PROXY_MAX_SKEW_S) return undefined;
   const want = await proxySignature(secret, { method: req.method, path: signedPath(new URL(req.url)), host, ip, ts: t });
