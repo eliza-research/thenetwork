@@ -77,7 +77,7 @@ function inferSeniority(title: string): EmployerRoleWithBilling["seniority"] {
   if (/\bprincipal\b/.test(lower)) return "principal";
   if (/\bstaff\b/.test(lower)) return "staff";
   if (/\bsenior\b|\bsr\.?\b/.test(lower)) return "senior";
-  if (/\bjunior\b|\bentry\b|\bnew grad\b/.test(lower)) return "junior";
+  if (/\bjunior\b|\bentry\b|\bnew[ -]grad\b|\bintern(ship)?\b/.test(lower)) return "junior";
   return "mid";
 }
 
