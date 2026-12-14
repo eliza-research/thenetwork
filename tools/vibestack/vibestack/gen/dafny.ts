@@ -8,7 +8,23 @@ import { refinedTarget, SENDER, type Param, type Transition } from "./classify.t
 import { BUILTIN, LIST_HELPERS, OPERATORS } from "./print.ts";
 import { fail, type Json } from "./types.ts";
 
-export const DAFNY_KEYWORDS: ReadonlySet<string> = new Set([
+class ImmutableDafnyKeywords extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("DAFNY_KEYWORDS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("DAFNY_KEYWORDS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("DAFNY_KEYWORDS is immutable");
+  }
+}
+
+export const DAFNY_KEYWORDS: ReadonlySet<string> = new ImmutableDafnyKeywords([
   "seq", "set", "map", "multiset", "iset", "imap",
   "var", "method", "function", "predicate", "lemma",
   "class", "trait", "module", "import", "export",
