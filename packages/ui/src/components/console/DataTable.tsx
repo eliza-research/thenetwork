@@ -34,7 +34,7 @@ export function DataTable({ columns, caption, empty, className, children, ...pro
       {caption ? <TableCaption>{caption}</TableCaption> : null}
       <TableHeader>
         <TableRow>
-          {columns.map((column) => (
+          {columns.filter((column, place) => columns.findIndex((other) => other.key === column.key) === place).map((column) => (
             <TableHead key={column.key} title={column.title} className={cn(column.numeric && "text-right")}>
               {column.hideLabel ? <VisuallyHidden>{column.label}</VisuallyHidden> : column.label}
             </TableHead>
