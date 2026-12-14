@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startMockServices, type MockServices } from "../src/index.ts";
+import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-let mock: MockServices;
+let mock: MockServicesServer;
 let base: string;
 
 beforeAll(async () => {
@@ -9,7 +9,7 @@ beforeAll(async () => {
   base = mock.url + "/mock/corp/treasury";
 });
 afterAll(async () => {
-  await mock.close();
+  await mock.stop(true);
 });
 
 async function post(path: string, body: Record<string, unknown>) {
