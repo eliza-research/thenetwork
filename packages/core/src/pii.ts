@@ -13,7 +13,7 @@ const LONG_DIGITS = /\d{6,}/g;
  * or one group per line: member text is multiline, and a line break separates groups like a space). */
 const US_SSN = /\b\d{3}(?:[-‐‑‒–—− \t\u00a0.]|[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*)\d{2}(?:[-‐‑‒–—− \t\u00a0.]|[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*)\d{4}\b/g;
 // Keep punctuation separate from horizontal spacing so a period followed by a space ends a group.
-const NUMBER_SEPARATOR = String.raw`(?:[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*|[ \t\u00a0]+|[.‐‑‒–—−-])`;
+const NUMBER_SEPARATOR = String.raw`(?:[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*|[ \t\u00a0]+|[.‐‑‒–—−_-])`;
 const NUMBER_SEPARATORS = new RegExp(NUMBER_SEPARATOR, "g");
 /** ISO 13616 IBAN (15-34 alphanumeric chars and at least 10 digits). */
 const IBAN = new RegExp(String.raw`\b[A-Z]{2}\d{2}(?:${NUMBER_SEPARATOR}?[A-Z0-9]{2,4}){2,7}(?:${NUMBER_SEPARATOR}?[A-Z0-9]{1,4})?\b`, "gi");
