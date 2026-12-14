@@ -23,7 +23,9 @@ import { PLANTED_LANES, PLANTED_WORLDS, plantedEngineInput, type PlantedWorld } 
 import { Block } from "./gate.ts";
 
 export const LADDER_QUICK = [1_000, 2_000, 5_000, 10_000, 20_000] as const;
+Object.freeze(LADDER_QUICK);
 export const LADDER_FULL = [...LADDER_QUICK, 50_000, 100_000] as const;
+Object.freeze(LADDER_FULL);
 const EVERY_LANE_UP_TO = 20_000;
 const SAMPLE = 200;
 const ORACLE_UP_TO = 20_000;
