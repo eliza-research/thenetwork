@@ -124,16 +124,20 @@ export const TAG_LANE_TO_SPEC: Readonly<Record<TagLaneContext, SpecTagContext>> 
   Housing: "TagHousing",
 };
 
+const tagKey = (value: string): string => String(value).trim().toLowerCase().replace(/[\s-]+/g, "_");
+
 export function toSpecFilterMode(mode: TagFilterMode): SpecTagFilterMode {
-  if (mode === "hard") return "FilterHard";
-  if (mode === "soft") return "FilterSoft";
+  const key = tagKey(mode);
+  if (key === "hard") return "FilterHard";
+  if (key === "soft") return "FilterSoft";
   return "FilterInfo";
 }
 
 export function toSpecProvenance(prov: TagProvenance): SpecTagProvenance {
-  if (prov === "explicit_user") return "ProvenanceExplicit";
-  if (prov === "connected_source") return "ProvenanceConnected";
-  if (prov === "vouched") return "ProvenanceVouched";
+  const key = tagKey(prov);
+  if (key === "explicit_user") return "ProvenanceExplicit";
+  if (key === "connected_source") return "ProvenanceConnected";
+  if (key === "vouched") return "ProvenanceVouched";
   return "ProvenanceInferred";
 }
 
