@@ -57,11 +57,13 @@ function pad4(n: number): string {
 }
 
 export function utcDayKey(ms: number): string {
+  if (!Number.isFinite(ms)) throw new RangeError("utcDayKey requires a finite timestamp");
   const p = utcDatePartsFromMs(ms);
   return `${pad4(p.year)}-${pad2(p.month)}-${pad2(p.day)}`;
 }
 
 export function utcIsoString(ms: number): string {
+  if (!Number.isFinite(ms)) throw new RangeError("utcIsoString requires a finite timestamp");
   const p = utcDatePartsFromMs(ms);
   return `${pad4(p.year)}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}.${pad3(p.msPart)}Z`;
 }
