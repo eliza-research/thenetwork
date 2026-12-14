@@ -745,17 +745,46 @@ export class SponsorshipEngine {
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${input.dealId}'.` };
     }
+
+    const attendeeId = input.attendeeId.trim();
+    if (!attendeeId) {
+      return { ok: false, code: "INVALID_ATTENDEE", reason: "attendeeId must be non-empty." };
+    }
+
+    const optedIn = input.attendeeLeadShareOptIn === true;
+    const existingDealMap = this.attendeeLeadShares.get(dealId);
+    const existing = existingDealMap?.get(attendeeId);
+
+    if (!optedIn && existingDealMap && existing !== undefined) {
+      if (
+        deal.state.phase !== "SponsorActive" &&
+        deal.state.phase !== "SponsorFulfilled" &&
+        deal.state.phase !== "SponsorSettled"
+      ) {
+        return {
+          ok: false,
+          code: "LEAD_SHARE_PHASE_INVALID",
+          reason: `Attendee lead-share preferences cannot be updated while deal is in phase ${deal.state.phase}.`,
+        };
+      }
+      const nowMs = this.clock.now();
+      existingDealMap.set(attendeeId, {
+        attendeeId,
+        attendeeLeadShareOptIn: false,
+        workEmail: "",
+        recordedAtMs: nowMs,
+        countedInSpec: existing.countedInSpec,
+      });
+      this.syncLeadShareCounts(deal, existingDealMap, nowMs);
+      return { ok: true, deal: this.getDeal(dealId)!, optedIn: false };
+    }
+
     if (deal.state.phase !== "SponsorActive" && deal.state.phase !== "SponsorFulfilled") {
       return {
         ok: false,
         code: "LEAD_SHARE_PHASE_INVALID",
         reason: `Attendee lead-share preferences can only be recorded while deal is active or fulfilled (current: ${deal.state.phase}).`,
       };
-    }
-
-    const attendeeId = input.attendeeId.trim();
-    if (!attendeeId) {
-      return { ok: false, code: "INVALID_ATTENDEE", reason: "attendeeId must be non-empty." };
     }
 
     const minAge = deal.state.category === "SponsorAlcoholRestricted" ? ALCOHOL_VENUE_MIN_AGE : ADULT_AGE;
@@ -770,7 +799,6 @@ export class SponsorshipEngine {
       return { ok: false, code, reason: ageCheck.reason };
     }
 
-    const optedIn = input.attendeeLeadShareOptIn === true;
     if (deal.state.hasMinorAttendees) {
       return {
         ok: false,
@@ -788,13 +816,12 @@ export class SponsorshipEngine {
       };
     }
 
-    let dealMap = this.attendeeLeadShares.get(dealId);
+    let dealMap = existingDealMap;
     if (!dealMap) {
       dealMap = new Map<string, StoredAttendeeLeadShare>();
       this.attendeeLeadShares.set(dealId, dealMap);
     }
 
-    const existing = dealMap.get(attendeeId);
     const nowMs = this.clock.now();
 
     if (optedIn) {
@@ -833,10 +860,19 @@ export class SponsorshipEngine {
         attendeeLeadShareOptIn: false,
         workEmail: "",
         recordedAtMs: nowMs,
-        countedInSpec: existing?.countedInSpec ?? false,
+        countedInSpec: false,
       });
     }
 
+    this.syncLeadShareCounts(deal, dealMap, nowMs);
+    return { ok: true, deal: this.getDeal(dealId)!, optedIn };
+  }
+
+  private syncLeadShareCounts(
+    deal: ManagedSponsorshipDeal,
+    dealMap: Map<string, StoredAttendeeLeadShare>,
+    nowMs: number,
+  ): void {
     deal.leadShareRsvpCount = dealMap.size;
     let activeOptInCount = 0;
     for (const rec of dealMap.values()) {
@@ -844,7 +880,23 @@ export class SponsorshipEngine {
     }
     deal.leadShareOptInCount = activeOptInCount;
     deal.updatedAtMs = nowMs;
-    return { ok: true, deal: this.getDeal(dealId)!, optedIn };
+  }
+
+  purgeAttendeeLeadShares(personId: string): number {
+    const normalizedId = personId.trim();
+    if (!normalizedId) return 0;
+    let purged = 0;
+    const nowMs = this.clock.now();
+    for (const [dealId, dealMap] of this.attendeeLeadShares.entries()) {
+      if (dealMap.delete(normalizedId)) {
+        purged += 1;
+        const deal = this.deals.get(dealId);
+        if (deal) {
+          this.syncLeadShareCounts(deal, dealMap, nowMs);
+        }
+      }
+    }
+    return purged;
   }
 
   /**
@@ -857,11 +909,26 @@ export class SponsorshipEngine {
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
     }
+    if (deal.state.phase === "SponsorClosed") {
+      return {
+        ok: false,
+        code: "DEAL_CLOSED",
+        reason: `Cannot export attendee lead-share recap for closed deal '${dealId}'.`,
+      };
+    }
     const dealMap = this.attendeeLeadShares.get(dealId);
     const optedInLeads: { attendeeId: string; workEmail: string; optedInAtMs: number }[] = [];
+    const minAge = deal.state.category === "SponsorAlcoholRestricted" ? ALCOHOL_VENUE_MIN_AGE : ADULT_AGE;
     if (dealMap && !deal.state.hasMinorAttendees) {
       for (const rec of dealMap.values()) {
         if (rec.attendeeLeadShareOptIn === true && rec.workEmail.length > 0) {
+          const ageCheck = this.ageAuthority.assertAdultSubject(
+            { personId: rec.attendeeId },
+            undefined,
+            "Sponsor attendee lead-share recap",
+            minAge,
+          );
+          if (!ageCheck.ok) continue;
           optedInLeads.push({
             attendeeId: rec.attendeeId,
             workEmail: rec.workEmail,

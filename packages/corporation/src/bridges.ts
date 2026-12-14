@@ -195,7 +195,8 @@ export interface PlatformErasureBridge {
  *    persons can never re-enter commercial, governance, or model-flywheel flows.
  */
 export function createPlatformErasureBridge(
-  corp: Pick<AutonomousCorporation, "clock" | "modelFlywheel" | "ageAuthority">,
+  corp: Pick<AutonomousCorporation, "clock" | "modelFlywheel" | "ageAuthority"> &
+    Partial<Pick<AutonomousCorporation, "sponsorship">>,
   opts: PlatformErasureBridgeOptions = {},
 ): PlatformErasureBridge {
   const erased = new Set<string>();
@@ -244,6 +245,9 @@ export function createPlatformErasureBridge(
     }
 
     const shreddedKeyIds = [...shreddedKeyIdSet];
+
+    const purgedLeadShares = corp.sponsorship?.purgeAttendeeLeadShares(normalizedId) ?? 0;
+    purgedRecords += purgedLeadShares;
 
     // Record erasure permanently on AgeAuthority so erased accounts are barred across all 8 corp engines.
     corp.ageAuthority.barPerson(normalizedId);
