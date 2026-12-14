@@ -172,7 +172,7 @@ export class HumanGatedSynthesizer {
         proposal: current,
       };
     }
-    if (input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
+    if (!Number.isInteger(input.verifier.independentAssertionsCount) || input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
       return {
         ok: false,
         code: "VERIFIER_ASSERTIONS_INCOMPLETE",
