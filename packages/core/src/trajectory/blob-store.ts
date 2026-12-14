@@ -147,8 +147,10 @@ export class MemoryTrajectoryBlobStore implements TrajectoryBlobStore {
   }
 
   async list(prefix: string, startAfter?: string): Promise<{ keys: string[]; isTruncated: boolean }> {
+    const cleanPrefix = prefix.replace(/^\/+/, "");
+    const cleanStartAfter = startAfter?.replace(/^\/+/, "");
     const keys = [...this.objects.keys()]
-      .filter(k => k.startsWith(prefix) && (!startAfter || k > startAfter))
+      .filter(k => k.startsWith(cleanPrefix) && (!cleanStartAfter || k > cleanStartAfter))
       .sort();
     return { keys, isTruncated: false };
   }
