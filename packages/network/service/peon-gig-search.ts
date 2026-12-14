@@ -64,11 +64,11 @@ function gigFieldsOf(text: string): GigSearchTerms | undefined {
   if (detectGigScam(text)) return undefined;
   const [catRaw, ...inputs] = text.split(";").map(part => part.trim());
   if (!catRaw || inputs.length > 5) return undefined;
-  const categories = [...new Set(catRaw.split(",").map(idOf))];
+  const categories = [...new Set(catRaw.split(",").map(idOf).filter(Boolean))];
   if (!categories.length || categories.length > 4 || !categories.every(isGigCategory)) return undefined;
 
   const fields = new Map<string, string>();
-  for (const field of inputs) {
+  for (const field of inputs.filter(Boolean)) {
     const match = /^(rate|mode|areas|skills) (.+)$/.exec(field);
     if (!match || fields.has(match[1]!)) return undefined;
     fields.set(match[1]!, match[2]!);
