@@ -155,12 +155,12 @@ export interface PurposeTrustClauses {
   zeroRawPiiSale: boolean;
 }
 
-export const DEFAULT_PURPOSE_TRUST_CLAUSES: PurposeTrustClauses = {
+export const DEFAULT_PURPOSE_TRUST_CLAUSES: PurposeTrustClauses = Object.freeze({
   freeConsumerBelonging: true,
   zeroPayToRank: true,
   minorCommercialWallIntact: true,
   zeroRawPiiSale: true,
-};
+});
 
 export interface TreasuryEngineOptions {
   clock?: Clock;
