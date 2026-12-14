@@ -284,8 +284,9 @@ export function parsePosting(body: string): PostingDraft {
     }
   }
   const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x)
-    && !/^\$?\d[\d,.]*k?(?:\s*[-–—]\s*\$?\d[\d,.]*k?)?$/.test(x)
-    && !/^(?:remote|hybrid|on-?site|in[- ]office|in person|wfh)(?:\s+in\s+.+)?$/.test(x)
+    && !/^(?:(?:salary|pay)\s+)?\$?\d[\d,.]*k?(?:\+|\s*(?:[-–—]|to)\s*\$?\d[\d,.]*k?)?(?:\s*(?:\/|per)\s*(?:hr|hour|yr|year|mo|month))?$/.test(x)
+    && !/^(?:hr|hour|yr|year|mo|month)$/.test(x)
+    && !/^(?:(?:fully\s+|100%\s*)?(?:remote|hybrid|on-?site|in[- ]office|in person|wfh)|work(?:ing)? from home)(?:\s+in\s+.+)?$/.test(x)
     && !/^\d+\s+(?:openings?|positions?|roles?|seats?)$/.test(x)
     && !/^(?:eastern|central|mountain|pacific)(?:\s+time)?$/.test(x)
     && !/^(?:(?:full|part)[- ]time|contract(?:[- ]to[- ]hire)?|internship)$/.test(x)
@@ -304,7 +305,13 @@ export function parsePosting(body: string): PostingDraft {
         return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
       }).filter(x => x.skill)];
     } else d.nice = [...(d.nice ?? []), ...skills.map(slug).filter(Boolean)];
-    const end = start + section.length;
+    const lowerSection = section.toLowerCase();
+    let keptEnd = 0;
+    for (const skill of skills) {
+      const at = lowerSection.indexOf(skill, keptEnd);
+      if (at >= 0) keptEnd = at + skill.length;
+    }
+    const end = start + keptEnd;
     roleText = roleText.slice(0, label.index) + " ".repeat(end - label.index) + roleText.slice(end);
   }
   if (!pay && STATED_PAY.test(roleText)) {
