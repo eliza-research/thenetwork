@@ -126,16 +126,17 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
     if (this.deliveries.has(d.deliveryId)) return false;
+    const itemIds = [...new Set(d.itemIds)];
     if (d.deliveryId.startsWith("ntf_")) {
-      const pending = [...new Set(d.itemIds)].filter(id => {
+      const pending = itemIds.filter(id => {
         const item = this.items.get(id);
         return item?.personId === d.personId && inboxItemDigestible(item.seenAt !== undefined, item.notifiedAt !== undefined,
           item.expiresAt !== undefined, item.expiresAt ?? 0, d.sentAt);
       });
-      if (!digestItemSetCanBeRecorded(d.itemIds.length, pending.length)) return false;
+      if (!digestItemSetCanBeRecorded(itemIds.length, pending.length)) return false;
       if (!digestWithinWeeklyCap(d.countsTowardCap, (await this.capSendsSince(d.personId, d.sentAt - WEEK_MS + 1)).length, weeklyCap)) return false;
     }
-    this.insertDelivery(d);
+    this.insertDelivery({ ...d, itemIds });
     return true;
   }
 
