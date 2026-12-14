@@ -85,7 +85,7 @@ const LANE_CATEGORY: Readonly<Record<MatchLane, Category>> = {
   Friend: "social", Date: "romance", Cofounder: "professional", Intro: "professional",
   Hire: "professional", Gig: "professional", Mentor: "professional", Invest: "professional", Exchange: "help",
 };
-export const laneCategory = (lane: MatchLane): Category => LANE_CATEGORY[lane];
+export const laneCategory = (lane: MatchLane): Category => (Object.hasOwn(LANE_CATEGORY, lane) ? LANE_CATEGORY[lane] : undefined) as Category;
 
 export function partnerSide(lane: MatchLane, side: LaneSide): LaneSide {
   if (laneShape(lane) === "Peers") return side;
