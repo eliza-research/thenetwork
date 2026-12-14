@@ -1209,8 +1209,8 @@ export class Accounts {
     return {
       firstReadingExact: row?.firstExact === true,
       lineType: row?.lineType ?? null,
-      accountDays: row ? Math.max(0, Math.floor((this.now() - row.createdAt) / DAY)) : 0,
-      apps: row?.apps ?? [],
+      accountDays: row && Number.isFinite(this.now() - row.createdAt) ? Math.max(0, Math.floor((this.now() - row.createdAt) / DAY)) : 0,
+      apps: row ? [...row.apps] : [],
     };
   }
 
