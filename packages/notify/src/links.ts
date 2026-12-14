@@ -37,6 +37,7 @@ export function assistantLink(a: Assistant, prompt: string): string {
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
+  if (typeof base !== "string" || !/^https:\/\//i.test(base.trim())) throw new Error("button page base must be an https url");
   return base.replace(/\/$/, "") + updateHandoffPrefix + token;
 }
 
