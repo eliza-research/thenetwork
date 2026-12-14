@@ -664,6 +664,7 @@ export class Accounts {
    * age floor: those were the old owner's).
    */
   async clearHold(e164: string, decision: "same_owner" | "new_owner"): Promise<boolean> {
+    if (decision !== "same_owner" && decision !== "new_owner") return false;
     const at = this.now();
     const ph = await this.store.findPhone(e164);
     if (!ph || ph.hold === null) return false;
