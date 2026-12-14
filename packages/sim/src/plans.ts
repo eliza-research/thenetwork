@@ -155,7 +155,7 @@ export interface CaptureModel {
   recall: number; falsePositive: number;
 }
 /** The harness's DEFAULT_CAPTURE (without standing availability at onboarding, which the sim's answers already carry). */
-export const DEFAULT_CAPTURE: CaptureModel = { checkIn: { base: 0.25, slope: 0.35 }, recall: 0.8, falsePositive: 0.05 };
+export const DEFAULT_CAPTURE: CaptureModel = Object.freeze({ checkIn: Object.freeze({ base: 0.25, slope: 0.35 }), recall: 0.8, falsePositive: 0.05 });
 
 /** Does the persona opt in to the weekly check-in when offered (harness optsInToCheckIn, same draw)? */
 export const optsInToCheckIn = (seed: number | string, p: Persona, m: CaptureModel = DEFAULT_CAPTURE) =>
