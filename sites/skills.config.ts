@@ -42,6 +42,10 @@ export function skillsConfig(env: Record<string, string | undefined> = process.e
   }
   if (Object.keys(staging).length && env.MCP_URL && env.MCP_URL !== DEFAULT_MCP_URL) throw new Error("staging MCP_URL must use the configured site's /mcp endpoint");
   const BACKEND_ORIGIN = origin(env.BACKEND_ORIGIN || DEFAULT_BACKEND_ORIGIN, "BACKEND_ORIGIN");
+  const backendUrl = new URL(BACKEND_ORIGIN);
+  if (backendUrl.pathname !== "/" || backendUrl.search || backendUrl.hash || backendUrl.username || backendUrl.password) {
+    throw new Error("BACKEND_ORIGIN must be a bare origin (no path, query or credentials)");
+  }
   const MCP_URL = env.MCP_URL || DEFAULT_MCP_URL;
   if (!MCP_URL.includes("{domain}")) throw new Error(`MCP_URL must contain {domain}: each site is its own MCP server (got ${MCP_URL})`);
   origin(MCP_URL.replaceAll("{domain}", "example.com"), "MCP_URL");
