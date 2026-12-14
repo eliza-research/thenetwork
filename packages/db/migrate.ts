@@ -127,9 +127,10 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
-  const lockTimeoutMatch = typeof opts.lockTimeout === "string" ? /^(\d+)(ms|s|min|h)?$/.exec(opts.lockTimeout.trim()) : null;
+  const lockTimeoutMatch = typeof opts.lockTimeout === "string" ? /^(\d+)(us|ms|s|min|h|d)?$/.exec(opts.lockTimeout.trim()) : null;
+  if (typeof opts.lockTimeout === "string" && opts.lockTimeout.trim() !== "" && !lockTimeoutMatch) throw new Error(`invalid lockTimeout: ${opts.lockTimeout}`);
   if (lockTimeoutMatch) {
-    const unitMs = { ms: 1, s: 1000, min: 60_000, h: 3_600_000 }[lockTimeoutMatch[2] ?? "ms"] ?? 1;
+    const unitMs = { us: 0.001, ms: 1, s: 1000, min: 60_000, h: 3_600_000, d: 86_400_000 }[lockTimeoutMatch[2] ?? "ms"] ?? 1;
     if (Number(lockTimeoutMatch[1]) * unitMs > 2_147_483_647) throw new Error(`invalid lockTimeout: ${opts.lockTimeout}`);
   }
   const list = migrations();
