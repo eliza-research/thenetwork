@@ -176,6 +176,7 @@ export function validateBackendOrigin(raw: string): string {
   ) {
     throw new Error(`Invalid declared HTTPS BACKEND_ORIGIN: ${raw}`);
   }
+  url.hostname = url.hostname.replace(/\.$/, "");
   return url.origin;
 }
 
