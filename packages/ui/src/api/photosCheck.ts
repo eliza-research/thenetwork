@@ -64,7 +64,7 @@ export function checkNumbersIn(value: unknown, known: readonly number[]): number
 const proposalOf = (data: Readonly<Record<string, unknown>>): CheckProposal | undefined => {
   const { purpose, toFirstName, notice, revision, photos, proposed } = data;
   if (purpose !== "check" || typeof toFirstName !== "string" || toFirstName.trim() === "" || toFirstName.length > nameMax) return undefined;
-  if (typeof notice !== "string" || notice.length > textMax || !isCount(revision) || !Array.isArray(photos)) return undefined;
+  if (typeof notice !== "string" || notice.length > textMax || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(notice) || !isCount(revision) || !Array.isArray(photos)) return undefined;
   const list = photos.map(photoOf);
   if (list.some((photo) => photo === undefined)) return undefined;
   const shown = list as CheckPhoto[];
