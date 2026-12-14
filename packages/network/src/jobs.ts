@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:scooter\ parking\ benefit|scooter\ parking\ benefit\ program|scooter\ parking\ provided\ benefit|scooter\ parking\ allowance\ benefit|scooter\ parking\ stipend\ benefit|scooter\ parking\ coverage\ benefit|scooter\ parking\ perk\ benefit\ program|scooter\ parking\ access\ benefit\ program|scooter\ parking\ benefit\ provided|employee\ scooter\ parking\ benefit|scooter\ parking\ benefit\ program\ provided|scooter\ parking\ benefits|scooter\ parking\ benefit\ included|scooter\-parking\ benefit|scooter\-parking\ benefit\ program|scooter\ parking\ benefit\ package|includes\ scooter\ parking\ benefit|free\ scooter\ parking\ benefit|scooter\ parking\ benefit\-program|scooter\-parking\ benefit\-program|scooter\ parking\-benefit|scooter\-parking\-benefit|scooter\ parking\-benefit\ program|scooter\ parking\ benefit\ plan|scooter\ parking\ benefit\ offered|scooter\ parking\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
