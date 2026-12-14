@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:crossfit\ membership\ benefit|crossfit\ membership\ benefit\ program|crossfit\ membership\ provided\ benefit|crossfit\ membership\ allowance\ benefit|crossfit\ membership\ stipend\ benefit|crossfit\ membership\ coverage\ benefit|crossfit\ membership\ perk\ benefit\ program|crossfit\ membership\ benefit\ provided|employee\ crossfit\ membership\ benefit|crossfit\ membership\ benefits|crossfit\ membership\ benefit\ included|crossfit\-membership\ benefit|crossfit\-membership\ benefit\ program|crossfit\ membership\ benefit\ package|includes\ crossfit\ membership\ benefit|free\ crossfit\ membership\ benefit|crossfit\ membership\ benefit\-program|crossfit\-membership\ benefit\-program|crossfit\ membership\-benefit|crossfit\-membership\-benefit|crossfit\ membership\-benefit\ program|crossfit\ membership\ benefit\ plan|crossfit\ membership\ benefit\ offered|crossfit\ membership\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
