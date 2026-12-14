@@ -42,13 +42,13 @@ export function resolveVerifyOtpTtlMs(
 ): number {
   const configured = state.twilioVerify.verifyTtlMs;
   if (typeof configured === "number" && Number.isFinite(configured) && configured > 0) {
-    return Math.round(configured);
+    return Math.max(1, Math.round(configured));
   }
   const raw = env.MOCK_TWILIO_VERIFY_TTL_MS?.trim();
   if (raw) {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed > 0) {
-      return Math.round(parsed);
+      return Math.max(1, Math.round(parsed));
     }
   }
   return VERIFY_OTP_TTL_MS;
