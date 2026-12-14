@@ -361,12 +361,11 @@ function cheapOf(a: SlopProfile, b: SlopProfile, t: string | undefined): DatePac
 const EMPTY_DATE_IDF: TagIdfTable = { totalProfiles: 0, idfPm: new Map() };
 
 export function slotGradientPermille(a: SlopProfile, b: SlopProfile): number {
-  if (!a.free.length || !b.free.length) return datePackScale;
+  const aFree = new Set(a.free), bFree = new Set(b.free);
+  if (!aFree.size || !bFree.size) return datePackScale;
   let shared = 0;
-  for (let i = 0; i < a.free.length; i++) {
-    if (b.free.includes(a.free[i]!)) shared++;
-  }
-  if (shared === 1 && (a.free.length >= 2 || b.free.length >= 2)) return 960;
+  for (const slot of aFree) if (bFree.has(slot)) shared++;
+  if (shared === 1 && (aFree.size >= 2 || bFree.size >= 2)) return 960;
   return datePackScale;
 }
 
