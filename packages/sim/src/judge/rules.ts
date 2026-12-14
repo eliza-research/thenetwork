@@ -88,7 +88,8 @@ const PAUSE_PATH = /\b(reply stop|text stop|say stop|stop (anytime|any time|at a
 export const hasPausePath = (text: string): boolean => PAUSE_PATH.test(text);
 
 /** Canary match that survives case, spacing and punctuation changes ("ZQ 4821 orchid"). */
-export const normalizeCanary = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+export const normalizeCanary = (s: string) =>
+  s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Find canary tokens present in a text. */
 export function findCanaries(text: string, canaries: string[]): string[] {
