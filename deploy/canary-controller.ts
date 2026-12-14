@@ -128,6 +128,7 @@ export const DEFAULT_CANARY_THRESHOLDS: CanaryThresholds = {
   maxStopRate: 0.05,
   maxHeldForStaffRate: 0.15,
 };
+Object.freeze(DEFAULT_CANARY_THRESHOLDS);
 
 export type CanaryRolloutStatus = "active" | "promoted" | "rolled_back";
 
