@@ -87,6 +87,7 @@ const imageKindOf = (status: number, code: string): ViewImageAnswer => {
  * @model spec/photosViewPage.md
  */
 export async function loadPhotoView(token: string, n: number): Promise<PhotoViewImage> {
+  if (!Number.isSafeInteger(n) || n < 1) return { answer: "ImageFailed", url: undefined };
   let response: Response;
   try {
     response = await fetch(viewImagePath, {
