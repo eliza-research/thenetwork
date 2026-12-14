@@ -390,7 +390,7 @@ export interface Who { e164: string; personId: string | null; session?: string }
 
 /** The public shape of a membership: this app only. */
 export const publicMembership = (m: Membership | undefined) =>
-  m && m.state !== "removed" ? { state: m.state, joinedAt: m.joinedAt === null ? null : new Date(m.joinedAt).toISOString(), firstName: m.firstName } : null;
+  m && m.state !== "removed" ? { state: m.state, joinedAt: m.joinedAt === null || !Number.isFinite(m.joinedAt) ? null : new Date(m.joinedAt).toISOString(), firstName: m.firstName } : null;
 
 export type DomainBlockReason = "minor_restricted" | "under_13" | "banned" | "held";
 
