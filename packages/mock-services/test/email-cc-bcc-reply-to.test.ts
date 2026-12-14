@@ -46,7 +46,7 @@ describe("mock email cc/bcc/reply-to", () => {
   });
 
   test("sendgrid keeps personalization cc/bcc and reply_to", async () => {
-    const { mock, post, get } = await setup();
+    const { mock, post } = await setup();
     try {
       const sent = await post("/email/sendgrid/v3/mail/send", {
         personalizations: [{
@@ -60,9 +60,9 @@ describe("mock email cc/bcc/reply-to", () => {
         content: [{ type: "text/plain", value: "hi" }],
       });
       expect(sent.status).toBe(202);
-      const list = await get("/email/smtp/messages");
-      const messages = list.json.messages as Array<Record<string, unknown>>;
-      const msg = messages.find((m) => m.subject === "sendgrid cc");
+      const msg = [...mock.registry.session("default").emailMessages.values()].find(
+        (m) => m.subject === "sendgrid cc",
+      );
       expect(msg?.cc).toEqual(cc);
       expect(msg?.bcc).toEqual(bcc);
       expect(msg?.replyTo).toEqual(replyTo);
@@ -72,7 +72,7 @@ describe("mock email cc/bcc/reply-to", () => {
   });
 
   test("postmark keeps Cc, Bcc and ReplyTo", async () => {
-    const { mock, post, get } = await setup();
+    const { mock, post } = await setup();
     try {
       const sent = await post("/email/postmark/email", {
         From: "sender@example.com",
@@ -84,9 +84,9 @@ describe("mock email cc/bcc/reply-to", () => {
         TextBody: "hi",
       });
       expect(sent.status).toBe(200);
-      const list = await get("/email/smtp/messages");
-      const messages = list.json.messages as Array<Record<string, unknown>>;
-      const msg = messages.find((m) => m.subject === "postmark cc");
+      const msg = [...mock.registry.session("default").emailMessages.values()].find(
+        (m) => m.subject === "postmark cc",
+      );
       expect(msg?.cc).toEqual(cc);
       expect(msg?.bcc).toEqual(bcc);
       expect(msg?.replyTo).toEqual(replyTo);

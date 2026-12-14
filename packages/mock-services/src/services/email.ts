@@ -379,8 +379,8 @@ export async function handleEmailRequest(
               from: msg.from,
               to: msg.to,
               bcc: msg.bcc ?? [],
-        cc: msg.cc ?? [],
-        reply_to: msg.replyTo ?? [],
+              cc: msg.cc ?? [],
+              reply_to: msg.replyTo ?? [],
               subject: msg.subject,
               text: msg.text,
               html: msg.html ?? null,
@@ -475,9 +475,9 @@ export async function handleEmailRequest(
             inbox_id: m.inboxId ?? inboxId,
             from: m.from,
             to: m.to,
-          ...(m.cc ? { cc: m.cc } : {}),
-          ...(m.bcc ? { bcc: m.bcc } : {}),
-          ...(m.replyTo ? { reply_to: m.replyTo, replyTo: m.replyTo } : {}),
+            ...(m.cc ? { cc: m.cc } : {}),
+            ...(m.bcc ? { bcc: m.bcc } : {}),
+            ...(m.replyTo ? { reply_to: m.replyTo, replyTo: m.replyTo } : {}),
             subject: m.subject,
             text: m.text,
             status: m.status,
@@ -667,17 +667,17 @@ export async function handleEmailRequest(
       inReplyTo = parent?.inReplyTo ?? parentId;
       const toRaw = body.to;
       to = addrList(toRaw);
-    cc = addrList(body.cc);
-    bcc = addrList(body.bcc);
-    replyTo = addrList(body.reply_to ?? body.replyTo);
-        if (to.length === 0 && parent) to = [parent.from];
+      cc = addrList(body.cc);
+      bcc = addrList(body.bcc);
+      replyTo = addrList(body.reply_to ?? body.replyTo);
+      if (to.length === 0 && parent) to = [parent.from];
       subject = strField(body, "subject") || (parent ? `Re: ${parent.subject}` : "Re:");
     } else {
       const toRaw = body.to;
       to = addrList(toRaw);
-    cc = addrList(body.cc);
-    bcc = addrList(body.bcc);
-    replyTo = addrList(body.reply_to ?? body.replyTo);
+      cc = addrList(body.cc);
+      bcc = addrList(body.bcc);
+      replyTo = addrList(body.reply_to ?? body.replyTo);
       subject = strField(body, "subject");
     }
     text = strField(body, "text");

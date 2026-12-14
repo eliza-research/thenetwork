@@ -63,7 +63,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "f247c146a8d2c50f21d894c248aaef8dfa983c8496e38418c865a1fa128fd48e"
+      "contractHash": "1d3fdb042966d5615f10995d5e0793b5323ea3c142717c67a0fe6d4fa3717484"
     },
     {
       "service": "apollo",
@@ -551,7 +551,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "f247c146a8d2c50f21d894c248aaef8dfa983c8496e38418c865a1fa128fd48e",
+      "contractHash": "1d3fdb042966d5615f10995d5e0793b5323ea3c142717c67a0fe6d4fa3717484",
       "notes": "Stateful transactional email twin for SendGrid, Postmark, and SMTP."
     },
     {
@@ -1284,7 +1284,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "f247c146a8d2c50f21d894c248aaef8dfa983c8496e38418c865a1fa128fd48e"
+      "contractHash": "1d3fdb042966d5615f10995d5e0793b5323ea3c142717c67a0fe6d4fa3717484"
     },
     {
       "service": "runway",
