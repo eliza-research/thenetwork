@@ -14,6 +14,8 @@ export const requestSegmentOptions: (SegmentOption & { value: RequestSegment })[
   { value: "AnsweredSegment", label: "Answered" },
   { value: "AllSegment", label: "All" },
 ];
+for (const entry of requestSegmentOptions) Object.freeze(entry);
+Object.freeze(requestSegmentOptions);
 
 /** The columns of a request table, for `DataTable`. */
 export const requestColumns: DataColumn[] = [
@@ -25,6 +27,8 @@ export const requestColumns: DataColumn[] = [
   { key: "age", label: "Age", numeric: true },
   { key: "open", label: "Opportunity", hideLabel: true },
 ];
+for (const entry of requestColumns) Object.freeze(entry);
+Object.freeze(requestColumns);
 
 const outcomeTone: Record<RequestOutcome, StatusTone> = {
   ProbingOutcome: "neutral",
