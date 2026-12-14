@@ -223,7 +223,7 @@ const DROP_KEYS = new Set([
 ]);
 
 export function redact(s: string): string {
-  let out = s;
+  let out = s.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g, "[email]");
   for (const re of PHONE_RES) out = out.replace(re, "[phone]");
   return out;
 }
