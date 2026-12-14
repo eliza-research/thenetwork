@@ -108,9 +108,10 @@ export function synthLabels(s: SynthPhotos, o: { n: number; dim: Dim; seed: numb
 export function synthAnswers(x: Record<string, number>): Record<string, ClefAnswer> {
   const out: Record<string, ClefAnswer> = {};
   for (const [id, q] of Object.entries(CLEF_QUESTIONS)) {
-    if (q.type === "noul") out[id] = { type: "noul", noul: x[id] ?? 0.5 };
-    else if (q.type === "score") out[id] = { type: "score", score: (x[id] ?? 0.5) * (q.criteria.length - 1), confidence: 0.8 };
-    else out[id] = { type: "choice", probabilities: Object.fromEntries(Object.keys(q.criteria).map(k => [k, x[`${id}=${k}`] ?? 0])) };
+    const unit = (v: number | undefined, fallback: number) => (v === undefined || !Number.isFinite(v) ? fallback : Math.max(0, Math.min(1, v)));
+    if (q.type === "noul") out[id] = { type: "noul", noul: unit(x[id], 0.5) };
+    else if (q.type === "score") out[id] = { type: "score", score: unit(x[id], 0.5) * (q.criteria.length - 1), confidence: 0.8 };
+    else out[id] = { type: "choice", probabilities: Object.fromEntries(Object.keys(q.criteria).map(k => [k, unit(x[`${id}=${k}`], 0)])) };
   }
   return out;
 }
