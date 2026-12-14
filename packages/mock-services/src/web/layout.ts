@@ -186,6 +186,6 @@ export function checkWebCaptcha(
 }
 
 export function formatMoney(cents: number): string {
-  if (cents <= 0) return "Free";
-  return `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  if (!Number.isFinite(cents) || cents <= 0) return "Free";
+  return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
