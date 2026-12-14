@@ -79,6 +79,10 @@ export function turnstileSiteKey(doc: Document = document): string {
 
 /** Shows the widget in the element and returns the function that removes it. A script that does not load counts as a failed check. */
 export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks: TurnstileCallbacks): () => void {
+  if (siteKey.trim() === "") {
+    callbacks.onFailed();
+    return () => {};
+  }
   let removed = false;
   let widget: { api: TurnstileApi; id: string } | undefined;
   void load(turnstileScriptSrc(element.ownerDocument)).then((api) => {
