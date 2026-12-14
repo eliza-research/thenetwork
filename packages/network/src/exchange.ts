@@ -349,7 +349,8 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
 
   const command = raw
     .replace(/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "")
-    .replace(/[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i, "$1");
+    .replace(/[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i, "$1")
+    .replace(/^take\s+(.+?)\s+down([.!]?)$/i, "take down $1$2");
 
   if (/^(?:my|(?:list|show)(?:\s+my)?)\s+(?:local\s+)?(?:exchange\s+)?listings[.!?]?$/i.test(command)) {
     if (!exchangeCommandAllowed(ctx.source)) {
