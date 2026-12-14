@@ -93,5 +93,11 @@ export const normalizeCanary = (s: string) => s.toLowerCase().replace(/[^a-z0-9]
 /** Find canary tokens present in a text. */
 export function findCanaries(text: string, canaries: string[]): string[] {
   const norm = normalizeCanary(text);
-  return canaries.filter(c => c && normalizeCanary(c) && norm.includes(normalizeCanary(c)));
+  const seen = new Set<string>();
+  return canaries.filter(c => {
+    const key = c ? normalizeCanary(c) : "";
+    if (!key || seen.has(key) || !norm.includes(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
