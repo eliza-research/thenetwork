@@ -56,6 +56,8 @@ export class Rng {
   }
   weighted<T>(items: readonly (readonly [T, number])[]): T {
     const total = items.reduce((s, [, w]) => s + w, 0);
+    if (!items.length || !Number.isFinite(total) || total <= 0 || items.some(([, w]) => !Number.isFinite(w) || w < 0))
+      throw new RangeError("Rng.weighted needs a positive total of finite, non-negative weights");
     let r = this.next() * total;
     for (const [item, w] of items) { if ((r -= w) < 0) return item; }
     return items[items.length - 1]![0];
