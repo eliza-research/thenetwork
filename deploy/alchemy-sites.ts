@@ -187,6 +187,8 @@ export function resolveCommitSha(): string {
 export function dnsStageSlug(stage: string, maxLen = 28): string {
   const cleaned = stage
     .trim()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/-+/g, "-")
