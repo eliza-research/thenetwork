@@ -47,9 +47,11 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
   if (u.protocol !== "https:") throw new Error(`not https: ${url}`);
   if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
   if (u.port !== "") throw new Error(`non-default port not allowed: ${url}`);
-  if (SHORTENERS.test(u.hostname)) throw new Error(`public shortener: ${u.hostname}`);
-  const allowedExtra = extraHosts.some(h => h.toLowerCase() === u.hostname);
-  if (!ALLOWED_HOSTS.has(u.hostname) && !allowedExtra) throw new Error(`host not allowed: ${u.hostname}`);
+  // A trailing dot is the DNS root: "ntwrk.party." is the same host as "ntwrk.party".
+  const hostname = u.hostname.replace(/\.$/, "");
+  if (SHORTENERS.test(hostname)) throw new Error(`public shortener: ${hostname}`);
+  const allowedExtra = extraHosts.some(h => h.toLowerCase().replace(/\.$/, "") === hostname);
+  if (!ALLOWED_HOSTS.has(hostname) && !allowedExtra) throw new Error(`host not allowed: ${hostname}`);
   if (url.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${url.length}`);
   return url;
 }
