@@ -882,9 +882,12 @@ const SCOPED_ANALYTICS_CTES: Readonly<Record<string, string>> = {
 export function scopeAnalyticsSqlToApp(validatedSql: string, appId: string): string {
   if (!/^[a-z]+$/.test(appId)) throw new Error(`Invalid analytics app scope: ${appId}`);
   const used = new Set<string>();
-  const rewritten = validatedSql.replace(/'(?:''|[^'])*'|\banalytics\s*\.\s*([a-z_][a-z0-9_]*)\b/gi, (token, table?: string) => {
-    if (!table) return token;
-    const qualified = `analytics.${table.toLowerCase()}`;
+  const rewritten = validatedSql.replace(/'(?:''|[^'])*'|(?:"(analytics)"|\banalytics)\s*\.\s*(?:"([a-z_][a-z0-9_]*)"|([a-z_][a-z0-9_]*)\b)/gi, (token, quotedSchema?: string, quotedTable?: string, table?: string) => {
+    const name = quotedTable ?? table;
+    if (!name) return token;
+    if (quotedSchema !== undefined && quotedSchema !== "analytics") return token;
+    if (quotedTable !== undefined && quotedTable !== quotedTable.toLowerCase()) return token;
+    const qualified = `analytics.${name.toLowerCase()}`;
     const alias = SCOPED_ANALYTICS_CTES[qualified];
     if (!alias) return token;
     used.add(qualified);
