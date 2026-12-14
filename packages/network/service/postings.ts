@@ -195,6 +195,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
         if (prev && prev.ownerId !== ownerId) return json({ ok: false, reason: "not_owner" }, 409);
         if (prev && prev.status === "closed") return json({ ok: false, reason: "gig_closed" }, 409);
         const cityStr = str(b.city, 20)?.toLowerCase();
+        if (b.city !== undefined && (!cityStr || !isCity(cityStr))) return json({ ok: false, error: "invalid_city" }, 400);
         gig = {
           id,
           ownerId,
