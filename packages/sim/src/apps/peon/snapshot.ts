@@ -37,7 +37,7 @@ export interface PeonNetworkState {
 
 export type PeonSnapshot = EngineInput & { interactions: InteractionRecord[]; safetyHolds: SafetyHold[] };
 
-const PREFS = { categoriesOptIn: ["professional" as const], quietHours: [21, 8] as [number, number], romanceOptIn: false, formats: ["one_to_one" as const], maxTravelMinutes: 60, onlyWhenAsked: false };
+const prefs = () => ({ categoriesOptIn: ["professional" as const], quietHours: [21, 8] as [number, number], romanceOptIn: false, formats: ["one_to_one" as const], maxTravelMinutes: 60, onlyWhenAsked: false });
 const human = (s: string) => s.replace(/_/g, " ");
 
 export function buildPeonSnapshot(pop: PeonPopulation, state: PeonNetworkState): PeonSnapshot {
@@ -53,7 +53,7 @@ export function buildPeonSnapshot(pop: PeonPopulation, state: PeonNetworkState):
     const co = coById.get(j.company)!;
     const left = state.openings.get(j.id) ?? j.openings;
     const posted = PEON_WORLD_START + j.postedWeek * 7 * DAY;
-    members.push({ id: j.id, name: j.manager, homeCity: j.market, state: "open", prefs: PREFS, joinedAt: posted, age: 18, unansweredProactive: 0 });
+    members.push({ id: j.id, name: j.manager, homeCity: j.market, state: "open", prefs: prefs(), joinedAt: posted, age: 18, unansweredProactive: 0 });
     presence.push({ memberId: j.id, city: j.market, type: "home", areas: j.area ? [j.area] : [] });
     let fi = 0;
     const add = (kind: Facet["kind"], value: string, tags: string[], scope: Facet["scope"], provenance: Facet["provenance"] = "said") =>
@@ -94,7 +94,7 @@ function addCandidate(c: Candidate, state: PeonNetworkState, members: Member[], 
   const out = state.hired.has(c.id) || state.exited.has(c.id);
   // The snapshot carries an 18+ confirmation for adults, the stated age for declared minors.
   const age = canBeMatched(s.declaredAge) ? 18 : s.declaredAge;
-  members.push({ id: c.id, name: c.proxies.name, homeCity: c.market, state: out ? "paused" : "normal", prefs: PREFS, joinedAt: joined, age, unansweredProactive: 0 });
+  members.push({ id: c.id, name: c.proxies.name, homeCity: c.market, state: out ? "paused" : "normal", prefs: prefs(), joinedAt: joined, age, unansweredProactive: 0 });
   presence.push({ memberId: c.id, city: c.market, type: "home", areas: [] });
   let fi = 0;
   const add = (kind: Facet["kind"], value: string, tags: string[], scope: Facet["scope"], provenance: Facet["provenance"] = "said") =>

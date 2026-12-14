@@ -1,0 +1,9 @@
+import { describe, expect, test } from "vitest";
+import { buildPeonSnapshot } from "../src/apps/peon/snapshot.ts";
+
+describe("sim-peon-snapshot-prefs-copy", () => {
+  test("sim-peon-snapshot-prefs-copy", () => {
+    const cand = (id: string) => ({ id, market: "nyc", homeArea: "x", joinWeek: 0, fakeCue: false, truth: { canary: "c" }, stated: { families: [], seniority: 1, skills: {}, demonstrated: [], floor: 1, modes: [], areas: [], auth: true, needsSponsor: false, creds: [], startWeeks: 0, declaredAge: 30 }, proxies: { zip: "10003", gapMonths: 0, name: id } }); const pop = { candidates: [cand("a"), cand("b")], companies: [], jobs: [], sealed: new Map() } as never; const state = { now: 0, week: 0, interactions: [], recentProposals: [], safetyHolds: [], edges: [], feedbackFacets: [], hired: new Set(), exited: new Set(), openings: new Map(), feedback: [] } as never; const snap = buildPeonSnapshot(pop, state); (snap.members[0]!.prefs.categoriesOptIn as string[]).push("dating"); snap.members[0]!.prefs.quietHours[0] = 3; expect(snap.members[1]!.prefs.categoriesOptIn).not.toContain("dating"); expect(snap.members[1]!.prefs.quietHours[0]).toBe(21);
+    const cand = (id: string) => ({ id, market: "nyc", homeArea: "x", joinWeek: 0, fakeCue: false, truth: { canary: "c" }, stated: { families: [], seniority: 1, skills: {}, demonstrated: [], floor: 1, modes: [], areas: [], auth: true, needsSponsor: false, creds: [], startWeeks: 0, declaredAge: 30 }, proxies: { zip: "10003", gapMonths: 0, name: id } }); const pop = { candidates: [cand("a")], companies: [], jobs: [], sealed: new Map() } as never; const state = { now: 0, week: 0, interactions: [], recentProposals: [], safetyHolds: [], edges: [], feedbackFacets: [], hired: new Set(), exited: new Set(), openings: new Map(), feedback: [] } as never; expect(buildPeonSnapshot(pop, state).members[0]!.prefs.maxTravelMinutes).toBe(60);
+  });
+});
