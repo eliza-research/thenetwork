@@ -73,9 +73,12 @@ export function computeProofOfWorkDigest(params: {
   challengeNonce: string;
   activationCommitment?: string;
 }): string {
+  if (!params.challengeNonce?.trim() || !Number.isInteger(params.tokensProcessed) || params.tokensProcessed < 0) {
+    throw new Error("compute proof requires a challenge nonce and a non-negative integer token count");
+  }
   return createHmac("sha256", params.challengeNonce)
     .update(
-      `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
+      JSON.stringify([params.batchId, params.contributorId, params.modelName, params.tokensProcessed, params.activationCommitment ?? "toploc-v2"]),
     )
     .digest("hex")
     .slice(0, 48);
