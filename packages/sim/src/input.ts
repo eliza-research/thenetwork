@@ -22,7 +22,7 @@ export function simulationSeeds(value: string | undefined, commaList = false): n
     if (!Number.isFinite(first) || !Number.isFinite(last) || count < 1 || count > MAX_REPORTED_SEEDS - seeds.length) {
       throw new RangeError("--seeds must select finite numbers or ascending ranges, up to 10,000 seeds.");
     }
-    for (let offset = 0; offset < count; offset++) seeds.push(first + offset);
+    for (let offset = 0; offset < count; offset++) { const seed = first + offset; if (!seeds.includes(seed)) seeds.push(seed); }
   }
   return seeds;
 }
