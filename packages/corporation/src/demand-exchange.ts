@@ -315,6 +315,9 @@ export class DemandExchangeEngine {
   }
 
   registerMerchant(merchantId: string, name: string): MerchantExchangeRecord {
+    merchantId = merchantId.trim();
+    name = name.trim();
+    if (!merchantId || !name) throw new Error("merchantId and name are required");
     const existing = this.merchants.get(merchantId);
     if (existing) return this.cloneMerchant(existing);
     const nowMs = this.clock.now();
