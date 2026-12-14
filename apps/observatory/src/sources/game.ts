@@ -90,6 +90,10 @@ const ZERO: ScoreComponents = {
   interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0,
 };
 export const SPEEDS = { hour: HOUR, sixHours: 6 * HOUR, day: DAY, twoDays: 2 * DAY } as const;
+for (const value of Object.values(SPEEDS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(SPEEDS);
 export const SPEED_PRESETS: Readonly<Record<Exclude<SimSpeedPreset, "paused">, number>> = {
   "1x": 1_000,
   "10x": 10_000,
@@ -98,6 +102,10 @@ export const SPEED_PRESETS: Readonly<Record<Exclude<SimSpeedPreset, "paused">, n
   "1000x": 1_000_000,
   turbo: DAY,
 };
+for (const value of Object.values(SPEED_PRESETS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(SPEED_PRESETS);
 const MAX_STRIKES = 3;
 
 function isUnifiedScenarioId(id: string | null | undefined): id is UnifiedScenarioId {
