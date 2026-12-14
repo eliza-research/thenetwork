@@ -117,7 +117,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
         provisionalNoShow: false,
       };
     case "reverse_provisional_no_show": {
-      if (!before.provisionalNoShow) return before;
+      if (!before.provisionalNoShow) return { ...before };
       const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
           ? repeatNoShowStrikes
         : firstNoShowStrikes;
