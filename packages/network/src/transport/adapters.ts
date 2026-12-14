@@ -401,7 +401,6 @@ export class McpInboxAdapter implements OutboundTransport {
     }
     const id = `mcp_${req.message.idempotencyKey}`;
     if (!this.seenKeys.has(req.message.idempotencyKey)) {
-      this.seenKeys.add(req.message.idempotencyKey);
       const item: McpInboxDelivery = {
         id,
         idempotencyKey: req.message.idempotencyKey,
@@ -410,8 +409,9 @@ export class McpInboxAdapter implements OutboundTransport {
         summary: req.message.text,
         atMs: req.atMs,
       };
-      this.delivered.push(item);
       await this.opts.sink?.deliver(item);
+      this.seenKeys.add(req.message.idempotencyKey);
+      this.delivered.push(item);
     }
     return { ok: true, providerMessageId: id, costUsd: this.defaultUnitCostUsd };
   }
