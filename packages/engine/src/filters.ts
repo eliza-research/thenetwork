@@ -461,9 +461,9 @@ export const SAFETY_RISK_PATTERNS: readonly string[] = [
 ];
 /** Home entry (F14), on top of config.homeEntryTerms: rooms, dwellings with a possessive, and in-home jobs. */
 export const HOME_ENTRY_PATTERNS: readonly string[] = [
-  "\\b(home|house|apartment|apt|condo|walk-?up|bedroom|living room|kitchen|bathroom|basement|attic|garage|backyard)\\b",
-  "\\b(my|our|their|his|her|the|new) (place|flat|studio|room|unit|loft|building|floor)\\b",
-  "\\b(plumbing|sink|toilet|faucet|ikea|dresser|bed ?frame|shelves|furniture|couch|sofa|mattress)\\b",
+  "\\b(home|house|apartment|apt|condo|walk-?up|bedroom|living room|kitchen|bathroom|basement|attic|garage|backyard)s?\\b",
+  "\\b(my|our|their|his|her|the|new) (place|flat|studio|room|unit|loft|building|floor)s?\\b",
+  "\\b(plumbing|sink|toilet|faucet|ikea|dresser|bed ?frame|shelves|furniture|couch|sofa|mattress)(?:e?s)?\\b",
   "\\b(move|moving|movers?)\\b", "\\bcome over\\b",
 ];
 
