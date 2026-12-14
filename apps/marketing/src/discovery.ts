@@ -2386,6 +2386,7 @@ export async function fetchOpenAlexResearchers(
 export interface ProPublicaNonprofitsResponse {
   organizations?: Array<{
     ein?: number | string;
+    strein?: string;
     name?: string;
     city?: string;
     state?: string;
@@ -2404,7 +2405,13 @@ export function parseProPublicaNonprofits(
   for (const org of payload.organizations ?? []) {
     const name = cleanText(org.name, 140);
     if (!name) continue;
-    const ein = safeString(org.ein).trim();
+    const rawEin =
+      typeof org.strein === "string" && org.strein.trim() ? org.strein : safeString(org.ein);
+    const einDigits = rawEin.replace(/\D/g, "");
+    const ein =
+      einDigits.length >= 1 && einDigits.length <= 9 && !/^0+$/.test(einDigits)
+        ? einDigits.padStart(9, "0")
+        : "";
     const loc = cleanText([org.city, org.state].filter(Boolean).join(", "), 80);
     const desires = resolveDesireTagging(`${name} ${loc}`, "ntwrk", ["investors_patrons", "elite_serendipity"]);
     out.push({
