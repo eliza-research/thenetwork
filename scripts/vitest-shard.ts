@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, posix, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -76,8 +76,8 @@ export function parseVitestListOutput(stdout: string, root = ROOT): string[] {
     const line = rawLine.trim().replace(/^\[[^\]]+\]\s+/, "");
     if (!line || !/\.test\.tsx?$/.test(line)) continue;
     const rel = line.startsWith("/") ? relative(root, line) : line;
-    const normalized = rel.replaceAll("\\", "/");
-    if (!normalized.startsWith("..")) seen.add(normalized);
+    const normalized = posix.normalize(rel.replaceAll("\\", "/"));
+    if (normalized !== ".." && !normalized.startsWith("../")) seen.add(normalized);
   }
   return [...seen].sort();
 }
