@@ -166,4 +166,4 @@ export function toE164(input: string): string | null {
 }
 
 /** Shows only the last four digits of a number. */
-export const maskPhone = (e164: string): string => `(•••) •••-${e164.slice(-4)}`;
+export const maskPhone = (e164: string): string => `(•••) •••-${e164.length >= 7 ? e164.slice(-4) : "••••"}`;
