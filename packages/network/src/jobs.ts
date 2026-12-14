@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:daycare\ center\ benefit|daycare\ center\ benefit\ program|daycare\ center\ provided\ benefit|daycare\ center\ allowance\ benefit|daycare\ center\ stipend\ benefit|daycare\ center\ coverage\ benefit|daycare\ center\ perk\ benefit\ program|daycare\ center\ access\ benefit\ program|daycare\ center\ benefit\ provided|employee\ daycare\ center\ benefit|daycare\ center\ benefit\ program\ provided|daycare\ center\ benefits|daycare\ center\ benefit\ included|daycare\-center\ benefit|daycare\-center\ benefit\ program|daycare\ center\ benefit\ package|includes\ daycare\ center\ benefit|free\ daycare\ center\ benefit|daycare\ center\ benefit\-program|daycare\-center\ benefit\-program|daycare\ center\-benefit|daycare\-center\-benefit|daycare\ center\-benefit\ program|daycare\ center\ benefit\ plan|daycare\ center\ benefit\ offered|daycare\ center\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
