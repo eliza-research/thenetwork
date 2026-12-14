@@ -8,6 +8,7 @@ export const SVC_HEADERS = {
   id: SVC_ID_HEADER,
   sig: SVC_SIG_HEADER,
 } as const;
+Object.freeze(SVC_HEADERS);
 export const SVC_MAX_SKEW_S = 60;
 export const SVC_MIN_SECRET = 32;
 
