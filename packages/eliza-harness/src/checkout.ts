@@ -305,6 +305,9 @@ async function acquireLock(lockDir: string, ownerFile: string): Promise<void> {
       return;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (existsSync(lockDir) && !existsSync(path.join(lockDir, "."))) {
+        throw new Error(`Eliza building lock is not a directory: ${lockDir}`);
+      }
       let ageMs = 0;
       try {
         ageMs = Date.now() - statSync(lockDir).mtimeMs;
