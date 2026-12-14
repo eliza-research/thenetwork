@@ -151,11 +151,14 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
     hostMap[new URL(origin).host] = app as AppId;
   }
   for (const pair of (e.BACKEND_EXTRA_HOSTS ?? "").split(",").map(s => s.trim()).filter(Boolean)) {
-    const [h, a] = pair.split("=").map(s => s?.trim().toLowerCase());
-    if (!h || !a || !isAppId(a)) throw new Error(`BACKEND_EXTRA_HOSTS: "${pair}" is not host=app with a known app`);
+    const parts = pair.split("=").map(s => s.trim().toLowerCase());
+    const [rawHost, a] = parts;
+    const h = rawHost?.replace(/\.+$/, "");
+    if (parts.length !== 2 || !h || !a || !isAppId(a)) throw new Error(`BACKEND_EXTRA_HOSTS: "${pair}" is not host=app with a known app`);
     if (env === "production") throw new Error("BACKEND_EXTRA_HOSTS is for staging and previews, not production");
     if (stageOrigins[a] && h !== new URL(stageOrigins[a]!).host) throw new Error("BACKEND_EXTRA_HOSTS conflicts with the staging app authority");
     if (Object.entries(stageOrigins).some(([app, origin]) => new URL(origin).host === h && app !== a)) throw new Error("BACKEND_EXTRA_HOSTS conflicts with the staging app authority");
+    if (hostMap[h] && hostMap[h] !== a) throw new Error(`BACKEND_EXTRA_HOSTS: "${h}" already names ${hostMap[h]}, not ${a}`);
     hostMap[h] = a;
   }
 
