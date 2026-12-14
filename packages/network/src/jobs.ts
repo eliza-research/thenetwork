@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:urgent\ care\ benefit|urgent\ care\ benefit\ program|urgent\ care\ provided\ benefit|urgent\ care\ allowance\ benefit|urgent\ care\ stipend\ benefit|urgent\ care\ coverage\ benefit|urgent\ care\ perk\ benefit\ program|urgent\ care\ access\ benefit\ program|urgent\ care\ benefit\ provided|employee\ urgent\ care\ benefit|urgent\ care\ benefit\ program\ provided|urgent\ care\ benefits|urgent\ care\ benefit\ included|urgent\-care\ benefit|urgent\-care\ benefit\ program|urgent\ care\ benefit\ package|includes\ urgent\ care\ benefit|free\ urgent\ care\ benefit|urgent\ care\ benefit\-program|urgent\-care\ benefit\-program|urgent\ care\-benefit|urgent\-care\-benefit|urgent\ care\-benefit\ program|urgent\ care\ benefit\ plan|urgent\ care\ benefit\ offered|urgent\ care\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
