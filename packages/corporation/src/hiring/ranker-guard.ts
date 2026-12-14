@@ -188,11 +188,11 @@ export function scoreCandidateForRole(
 ): CandidateRoleScore {
   assertPaymentBlindDto(roleDto);
 
-  const candSkills = new Set(candidate.skills.map((s) => s.trim().toLowerCase()));
+  const candSkills = new Set(candidate.skills.map((s) => s.trim().toLowerCase().replace(/\s+/g, " ")));
   // Each distinct skill counts once: repeating a skill (in any case or padding) in the
   // intake lists must not inflate the hit ratio and buy a higher rank.
   const distinctSkills = (skills: readonly string[]) =>
-    [...new Set(skills.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+    [...new Set(skills.map((s) => s.trim().toLowerCase().replace(/\s+/g, " ")).filter(Boolean))];
   const req = distinctSkills(roleDto.requiredSkills);
   const nice = distinctSkills(roleDto.niceSkills);
 
