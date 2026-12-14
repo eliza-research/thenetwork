@@ -85,6 +85,7 @@ export function checkNumbers(ids: string[]): void {
   const seen = new Map<string, string>();
   const bad: string[] = [];
   for (const id of ids) {
+    if (!/^\d{4}_[a-z0-9_]+$/.test(id)) bad.push(`${id} is not a NNNN_name migration id`);
     const n = id.slice(0, 4);
     if (RESERVED.has(n)) bad.push(`${id} uses the reserved number ${n}`);
     const prev = seen.get(n);
