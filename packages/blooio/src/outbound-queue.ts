@@ -324,13 +324,14 @@ export class OutboundQueue {
       const fp = fingerprint(to, i.text, media, i.kind, this.app, i.memberId ?? null, i.oppId ?? null, zone ?? "UTC");
       // An agent-initiated message whose local time cannot be computed is parked, never sent at night. A text
       // the leak guard already failed is parked for staff at once: no send-time gate may end it before they see it.
-      const status = timed && !zone ? "parked_invalid_timezone" : i.leakReasons?.length ? "parked_leak_review" : "pending";
+      const leakReasons = (i.leakReasons ?? []).map(r => r.trim()).filter(Boolean);
+      const status = timed && !zone ? "parked_invalid_timezone" : leakReasons.length ? "parked_leak_review" : "pending";
       const row = {
         id: i.id, app_id: this.app, ...(this.o.network ? { network_id: this.o.network } : {}), member_id: i.memberId ?? null, line: this.line, to_address: to, kind: i.kind, body: i.text,
         media_urls: tx.array(media, "TEXT"), fingerprint: fp, opportunity_id: i.oppId ?? null, time_zone: zone ?? "UTC", status,
         ...(i.admissionContextHash ? { admission_context_hash: i.admissionContextHash } : {}),
         next_attempt_at: now, created_at: now, updated_at: now, ended_at: status === "pending" ? null : now,
-        note: status === "parked_leak_review" ? `leak: ${i.leakReasons!.join(",")}` : null,
+        note: status === "parked_leak_review" ? `leak: ${leakReasons.join(",")}` : null,
       };
       const wrote = await tx`insert into platform.outbound ${tx(row)} on conflict (id) do nothing returning id`;
       if (wrote.length) {
