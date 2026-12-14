@@ -65,7 +65,8 @@ const UPDATE_CHANNEL = {
 export function hasActiveLocalAgent(signals: readonly SurfaceSignal[], now: number, recentWindowMs = RECENT_MS): boolean {
   const sig = signals.find(s => isLocalAgentSurface(s.surface));
   if (!sig || !usable(sig)) return false;
-  return usedRecently(sig.lastUsedAt, now, recentWindowMs);
+  const windowMs = Number.isFinite(recentWindowMs) && recentWindowMs >= 0 ? recentWindowMs : RECENT_MS;
+  return usedRecently(sig.lastUsedAt, now, windowMs);
 }
 
 export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], now: number): Delivery {
