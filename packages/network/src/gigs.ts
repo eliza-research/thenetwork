@@ -398,7 +398,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const privateHome = gigPrivateHome(t);
   if (privateHome !== undefined) d.privateHome = privateHome;
 
-  const turnaroundText = t.replace(/\b(?:not|never|no)\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible)(?:\s+or\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible))*\b/gi, " ");
+  const turnaroundText = t.replace(/\b(?:not|never|no)\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible)(?:\s+or\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible))*\b/gi, " ")
+    .replace(/\b(?:(?:apply|applied|posted|listed|shared|rsvp|reply|respond)\s+(?:(?:by|on)\s+)?|(?:deadline|applications?\s+close|interview)\s+(?:is\s+)?)(?:today|tonight|tomorrow)\b/gi, " ");
   if (/\b(?:today|tonight|same[- ]day)\b/i.test(turnaroundText)) d.turnaround = "same_day";
   else if (gigDueWithinTwoDays(turnaroundText)) d.turnaround = "48h";
   else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(turnaroundText)) d.turnaround = "this_week";
