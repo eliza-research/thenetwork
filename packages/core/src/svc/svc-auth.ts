@@ -37,7 +37,7 @@ function hasValidSecret(secret: string | undefined): secret is string {
 }
 
 function isValidRequestId(id: string | null | undefined): id is string {
-  return typeof id === "string" && id.length > 0 && !/[\r\n]/.test(id);
+  return typeof id === "string" && id.trim().length > 0 && !/[\u0000-\u001f\u007f]/.test(id);
 }
 
 const SVC_TS_RE = /^(?:0|[1-9]\d{0,11})$/;
