@@ -322,7 +322,7 @@
         "packages/mock-services/src/services/corp-sponsorship.ts"
       ],
       "status": "unverified",
-      "contractHash": "d99c445919474526ce822c2263a6f96ed306b30473aaa2da41d35763f8b1f1b7",
+      "contractHash": "9e3059d472982c04e079df976b0d875c214075dee44ffe5e5fb95e73ccc59b5a",
       "notes": "Stateful k-anonymous cohort validation, sponsor negotiation, and event escrow twin."
     },
     {
