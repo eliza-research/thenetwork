@@ -40,7 +40,7 @@ export function beginCorpIdempotency(
     };
   }
 
-  const compositeKey = `${service}:${req.method.toUpperCase()}:${path}:${rawKey}`;
+  const compositeKey = JSON.stringify([service, req.method.toUpperCase(), path, rawKey]);
   const bodyHash = sha256Hex(stableJsonStringify(body));
   const existing = ctx.state.corp.idempotency.get(compositeKey);
 
