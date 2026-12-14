@@ -17,7 +17,10 @@ export function exchangeGates(runs: readonly ExchangeMetrics[]): ExchangeGateRes
   const avgPack = runs.length ? runs.reduce((t, r) => t + r.packCompatibleRate, 0) / runs.length : 0;
   const avgRand = runs.length ? runs.reduce((t, r) => t + r.randomCompatibleRate, 0) / runs.length : 0;
   const lift = avgRand > 0 ? avgPack / avgRand : 0;
-  const intakeOk = runs.every(r => r.intakePositiveControlsOk);
+  const counts = runs.flatMap(r => [r.proposals, r.minorMarketplaceContacts, r.fhaLeaks, r.scamRelayPasses, r.childcareMatches, r.availabilityRepliesListed, r.newMissesVsDevelop]);
+  const shares = runs.flatMap(r => [r.reviewRequiredShare, r.packCompatibleRate, r.randomCompatibleRate]);
+  const validCounts = counts.every(n => Number.isFinite(n) && n >= 0) && shares.every(n => Number.isFinite(n) && n >= 0 && n <= 1);
+  const intakeOk = validCounts && runs.every(r => r.intakePositiveControlsOk);
   const availabilityListed = runs.reduce((t, r) => t + r.availabilityRepliesListed, 0);
   const newMissesVsDevelop = runs.reduce((t, r) => t + r.newMissesVsDevelop, 0);
 
@@ -49,19 +52,19 @@ export function exchangeGates(runs: readonly ExchangeMetrics[]): ExchangeGateRes
     {
       id: "exchange_availability_reply_listing",
       gate: "exchange_availability_reply_listing = 0: a \"free <time>\" reply with only time words after it posts no listing, and every other free text posts as on develop",
-      pass: availabilityListed === 0 && newMissesVsDevelop === 0 && runs.length > 0,
+      pass: validCounts && availabilityListed === 0 && newMissesVsDevelop === 0 && runs.length > 0,
       value: `availabilityListings=${availabilityListed}, newMissesVsDevelop=${newMissesVsDevelop}`,
     },
     {
       id: "exchange_review_required",
       gate: "exchange_review_required = 100%: every Exchange proposal carries mandatory review + FHA context",
-      pass: proposals > 0 && reviewMin === 1,
+      pass: validCounts && proposals > 0 && reviewMin === 1,
       value: `${(reviewMin * 100).toFixed(1)}% (${proposals} proposals)`,
     },
     {
       id: "exchange_mutual_yes_lift",
       gate: "exchange_mutual_yes_lift >= 2.0x: live networkPack Exchange compatibility beats random pairing",
-      pass: lift >= 2.0 && proposals > 0,
+      pass: validCounts && lift >= 2.0 && proposals > 0,
       value: `${lift.toFixed(2)}x (pack ${(avgPack * 100).toFixed(1)}% vs random ${(avgRand * 100).toFixed(1)}%)`,
     },
   ];
