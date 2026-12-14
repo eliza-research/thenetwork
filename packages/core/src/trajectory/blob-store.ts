@@ -167,7 +167,7 @@ export function trajectoryBlobStoreFromEnv(
 ): TrajectoryBlobStore {
   const rawMode = env.TRAJECTORY_STORAGE?.trim();
   const platformEnv = env.PLATFORM_ENV?.trim();
-  const mode = rawMode || (platformEnv === "dev" || !platformEnv ? "local" : "r2");
+  const mode = rawMode?.toLowerCase() || (platformEnv === "dev" || !platformEnv ? "local" : "r2");
   if (mode === "r2") {
     const accountId = env.TRAJECTORY_R2_ACCOUNT_ID?.trim();
     const endpoint =
