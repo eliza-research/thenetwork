@@ -173,20 +173,23 @@ const EVENT_TEMPLATES: readonly { title: string; categories: string[]; hour: num
 ];
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-const TZ_ABBR: Record<City, string> = {
-  sf: "PST",
-  la: "PST",
-  chicago: "CST",
-  nyc: "EST",
-  miami: "EST",
-};
+const TZ_FORMATTERS = new Map<City, Intl.DateTimeFormat>();
+
+function timeZoneAbbreviation(ms: number, city: City): string {
+  let formatter = TZ_FORMATTERS.get(city);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone: CITY_TZ[city], timeZoneName: "short" });
+    TZ_FORMATTERS.set(city, formatter);
+  }
+  return formatter.formatToParts(ms).find(part => part.type === "timeZoneName")?.value ?? CITY_TZ[city];
+}
 
 export function formatLocalTime(ms: number, city: City): string {
   const p = localParts(ms, CITY_TZ[city]);
   const dow = WEEKDAYS[p.weekday] ?? "Day";
   const hh = String(p.hour).padStart(2, "0");
   const mm = String(p.minute).padStart(2, "0");
-  return `${dow} ${hh}:${mm} ${TZ_ABBR[city]}`;
+  return `${dow} ${hh}:${mm} ${timeZoneAbbreviation(ms, city)}`;
 }
 
 export function cloneSeedVenues(): VenueRecord[] {
