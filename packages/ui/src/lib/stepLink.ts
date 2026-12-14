@@ -12,7 +12,13 @@ const storageKey = (key: KeptLinkKey): string => `step-link:${key}`;
  */
 export function takeLinkFragment(): string {
   const fragment = window.location.hash.slice(1);
-  if (window.location.hash !== "") window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  if (window.location.hash !== "") {
+    try {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    } catch {
+      return fragment;
+    }
+  }
   return fragment;
 }
 
