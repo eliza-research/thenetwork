@@ -126,7 +126,7 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
     ctx: ExternalRecFetchContext,
   ): Promise<ExternalRecProviderResult> {
     this.fetchCalls += 1;
-    this.fetchLog.push(query);
+    this.fetchLog.push({ ...query, publicTags: [...query.publicTags] });
 
     if (this.simulateCaptchaBlock) {
       return {
