@@ -4,11 +4,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 /** E.164 for a +1 number, or undefined. Accepts "(212) 555-0101", "212-555-0101", "+1 212 555 0101", "12125550101". */
 export function normalizePhone(input: unknown): string | undefined {
   if (typeof input !== "string" || input.length > 40) return undefined;
-  if (/[^0-9+().\-\s]/.test(input)) return undefined;
-  const trimmed = input.trim();
+  const text = input.normalize("NFKC");
+  if (/[^0-9+().\-\s]/.test(text)) return undefined;
+  const trimmed = text.trim();
   if (trimmed.includes("+") && !/^\+[^+]*$/.test(trimmed)) return undefined;
   const plus = trimmed.startsWith("+");
-  let d = input.replace(/\D/g, "");
+  let d = text.replace(/\D/g, "");
   if (plus && !d.startsWith("1")) return undefined; // another country code
   if (d.length === 11 && d.startsWith("1")) d = d.slice(1);
   if (d.length !== 10) return undefined;
