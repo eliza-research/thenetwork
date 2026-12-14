@@ -89,10 +89,11 @@ export function bridgeSupplyDemandToCorporation(
   const skippedEvolutionClusters: SkippedEvolutionCluster[] = [];
 
   for (const signal of supplyDemand) {
-    const unmatched = Math.max(0, Math.trunc(signal.unmatchedIntents));
-    const belowThreshold = Math.max(0, Math.trunc(signal.belowThresholdIntents));
+    const count = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : 0);
+    const unmatched = count(signal.unmatchedIntents);
+    const belowThreshold = count(signal.belowThresholdIntents);
     const unmetGap = unmatched + belowThreshold;
-    const activeAdults = Math.max(0, Math.trunc(signal.activeAdults));
+    const activeAdults = count(signal.activeAdults);
 
     if (unmetGap >= sponsorshipMinGapK) {
       const cohortRes = corp.sponsorship.createCohortCard({
