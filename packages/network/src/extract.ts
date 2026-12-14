@@ -320,11 +320,13 @@ function validateExchange(raw: unknown): UnderstoodExchange | undefined {
     if (typeof category !== "string" || !EXCHANGE_CATEGORIES.has(category)) throw new Error("bad_exchange_category");
     out.category = category as UnderstoodExchange["category"];
   }
-  if (e.priceCents !== undefined && e.priceCents !== null) {
-    if (typeof e.priceCents !== "number" || !Number.isInteger(e.priceCents) || e.priceCents < 0 || e.priceCents > 100_000_000) {
+  const priceRaw = e.priceCents;
+  const price = typeof priceRaw === "string" && /^\d{1,9}$/.test(priceRaw.trim()) ? Number(priceRaw.trim()) : priceRaw;
+  if (price !== undefined && price !== null) {
+    if (typeof price !== "number" || !Number.isInteger(price) || price < 0 || price > 100_000_000) {
       throw new Error("bad_exchange_price");
     }
-    out.priceCents = e.priceCents;
+    out.priceCents = price;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
