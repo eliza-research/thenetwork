@@ -344,10 +344,17 @@ export function parsePosting(body: string): PostingDraft {
     .replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ")
     .replace(REFUSED_CONTRACT, " ")
     .replace(/\b(?:work(?:ing)? with|manag(?:e|ing)|supervis(?:e|ing)) (?:independent )?contractors?\b/gi, " ");
-  if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
-  else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
-  else if (/\bcontract(?:[- ]to[- ]hire|ors?)?\b/i.test(typeText)) d.jobType = "contract";
-  else if (/\bintern(?:ship)?s?\b/i.test(typeText)) d.jobType = "internship";
+  const jobTypes: [RegExp, NonNullable<PostingDraft["jobType"]>][] = [
+    [/\bfull[- ]?time\b/i, "full_time"],
+    [/\bpart[- ]?time\b/i, "part_time"],
+    [/\bcontract(?:[- ]to[- ]hire|ors?)?\b/i, "contract"],
+    [/\bintern(?:ship)?s?\b/i, "internship"],
+  ];
+  const statedType = jobTypes
+    .map(([rx, type]) => ({ type, at: rx.exec(typeText)?.index ?? -1 }))
+    .filter(hit => hit.at >= 0)
+    .sort((a, b) => a.at - b.at)[0];
+  if (statedType) d.jobType = statedType.type;
   const zoneText = t
     .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
     .replace(/\b(?:utc|gmt)\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
