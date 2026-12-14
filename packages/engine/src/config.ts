@@ -420,7 +420,10 @@ function merge<T>(base: T, over: any): T {
   if (over === undefined) return base;
   if (Array.isArray(base) || typeof base !== "object" || base === null) return over as T;
   const out: any = { ...base };
-  for (const k of Object.keys(over)) out[k] = merge((base as any)[k], over[k]);
+  for (const k of Object.keys(over)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] = merge((base as any)[k], over[k]);
+  }
   return out;
 }
 
