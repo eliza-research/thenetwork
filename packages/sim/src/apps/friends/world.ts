@@ -63,7 +63,10 @@ export interface RosterAge {
 }
 type RosterProposal = Pick<FriendsProposal, "category" | "generator" | "format" | "roles" | "via" | "anchor" | "activity" | "options" | "venueId" | "times">;
 
-export const teenSlotAllowed = (slot: number, durationMin: number): boolean => teenMinutesAllowed(Math.round(SLOT_TIME[SLOTS[slot]!].hour * 60), durationMin);
+export const teenSlotAllowed = (slot: number, durationMin: number): boolean => {
+  const name = SLOTS[slot];
+  return name !== undefined && teenMinutesAllowed(Math.round(SLOT_TIME[name].hour * 60), durationMin);
+};
 
 export function rosterAge(s: FriendsSnapshot, members: ReadonlyMap<MemberId, Member>, ids: readonly MemberId[], pr: RosterProposal, week: number): RosterAge {
   const city: City = s.members[0]?.homeCity ?? "nyc";
