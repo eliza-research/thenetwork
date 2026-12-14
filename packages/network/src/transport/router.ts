@@ -477,11 +477,12 @@ export function estimateBlooioBlackoutCogsDeltaPerMau(opts: {
   readonly totalBlackoutTechCogsPerMauUsd: number;
   readonly withinTargetBudget: boolean;
 } {
-  const baseline = opts.baseTechCogsPerMauUsd ?? 0.92;
-  const msgs = Math.max(0, opts.monthlyMessagesPerMau ?? 20);
-  const blooioUnit = opts.blooioUnitUsd ?? 0.0025;
-  const smsRcsUnit = opts.smsRcsBlendUnitUsd ?? 0.0089;
-  const offloadShare = Math.min(1, Math.max(0, opts.mcpWebOffloadShare ?? 0.25));
+  const finite = (v: number | undefined, fallback: number) => (v !== undefined && Number.isFinite(v) ? v : fallback);
+  const baseline = finite(opts.baseTechCogsPerMauUsd, 0.92);
+  const msgs = Math.max(0, finite(opts.monthlyMessagesPerMau, 20));
+  const blooioUnit = finite(opts.blooioUnitUsd, 0.0025);
+  const smsRcsUnit = finite(opts.smsRcsBlendUnitUsd, 0.0089);
+  const offloadShare = Math.min(1, Math.max(0, finite(opts.mcpWebOffloadShare, 0.25)));
   const carrierShare = 1 - offloadShare;
   const blooioMonthly = msgs * blooioUnit;
   const blackoutMonthly = msgs * (carrierShare * smsRcsUnit + offloadShare * 0.0004);
