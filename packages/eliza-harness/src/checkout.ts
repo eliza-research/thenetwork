@@ -98,8 +98,12 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit.trim())) {
     throw new Error(`${filePath}: "commit" must be a 40-char lowercase hex SHA`);
   }
+  const safeRemote = assertSafeGitArg(remote, `${filePath} "remote"`);
+  if (/^~[^/]/.test(safeRemote)) {
+    throw new Error(`${filePath}: "remote" must not use a tilde-user path`);
+  }
   return {
-    remote: assertSafeGitArg(remote, `${filePath} "remote"`),
+    remote: safeRemote,
     branch: assertSafeGitArg(branch, `${filePath} "branch"`),
     commit: commit.trim(),
   };
