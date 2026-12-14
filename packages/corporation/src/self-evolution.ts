@@ -113,9 +113,7 @@ export function countSignalPiiMatches(texts: readonly string[]): number {
   let hits = 0;
   for (const text of texts) {
     for (const pattern of PII_FIELD_PATTERNS) {
-      if (pattern.test(text)) {
-        hits += 1;
-      }
+      hits += [...text.matchAll(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`))].length;
     }
   }
   return hits;
