@@ -549,6 +549,10 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (!tagsParsed.ok) return tagsParsed;
     const removeParsed = parseTagList(a.remove_tags, "remove_tags", 20);
     if (!removeParsed.ok) return removeParsed;
+    const addedTags = new Set((tagsParsed.list ?? []).map(t => t.toLowerCase()));
+    if ((removeParsed.list ?? []).some(t => addedTags.has(t.toLowerCase()))) {
+      return { ok: false, message: "A tag cannot be in both tags and remove_tags." };
+    }
     let listingDraft: ListingDraftInput | undefined;
     if (a.listing !== undefined) {
       if (!a.listing || typeof a.listing !== "object" || Array.isArray(a.listing)) return { ok: false, message: "listing must be an object." };
