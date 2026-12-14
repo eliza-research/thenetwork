@@ -68,11 +68,18 @@ export class Scheduler {
   }
 
   on<T>(kind: string, handler: (ev: ScheduledEvent<T>) => void | Promise<void>) { this.handlers.set(kind, handler as any); }
-  at<T>(t: number, kind: string, data: T) { return this.queue.push(Math.max(t, this.clock.now()), kind, data); }
-  after<T>(ms: number, kind: string, data: T) { return this.at(this.clock.now() + ms, kind, data); }
+  at<T>(t: number, kind: string, data: T) {
+    if (!Number.isFinite(t)) throw new RangeError(`event time must be finite, got ${t}`);
+    return this.queue.push(Math.max(t, this.clock.now()), kind, data);
+  }
+  after<T>(ms: number, kind: string, data: T) {
+    if (!Number.isFinite(ms)) throw new RangeError(`event delay must be finite, got ${ms}`);
+    return this.at(this.clock.now() + ms, kind, data);
+  }
 
   /** Run events until the queue is empty or the next event is past `until`. */
   async runUntil(until: number): Promise<void> {
+    if (!Number.isFinite(until)) throw new RangeError(`run horizon must be finite, got ${until}`);
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
     const speed = this.opts.mode === "realtime" ? 1 : this.opts.speed ?? 1440;
     let waitedUntil = this.clock.now();
