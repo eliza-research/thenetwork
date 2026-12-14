@@ -50,7 +50,9 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
   if (text === "too_large") return undefined;
   try {
     const v = JSON.parse(text);
-    return v && typeof v === "object" && !Array.isArray(v) ? v : undefined;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+    const keys = [...text.matchAll(/"((?:[^"\\]|\\.)*)"\s*:/g)].map(m => JSON.parse(`"${m[1]}"`));
+    return new Set(keys).size === keys.length ? v : undefined;
   } catch {
     return undefined;
   }
