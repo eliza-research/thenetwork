@@ -52,7 +52,7 @@ interface WorkersAiPhotoScreenOptions {
 /** Finite whole-number cache capacity; a non-finite size is the default bound, never unbounded. */
 export function resolvePhotoScreenCacheMax(maxCacheEntries?: number): number {
   return Number.isFinite(maxCacheEntries)
-    ? Math.max(0, Math.floor(maxCacheEntries!))
+    ? Math.min(PHOTO_SCREEN_CACHE_MAX_ENTRIES, Math.max(0, Math.floor(maxCacheEntries!)))
     : PHOTO_SCREEN_CACHE_MAX_ENTRIES;
 }
 
