@@ -91,8 +91,9 @@ export class VisionLlmAppearanceRater implements AppearanceRater {
     let j: Record<string, unknown>;
     try { j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); } catch { return null; }
     const c = clamp01(Number(j.confidence));
-    if (!c) return null;
-    return { face: clampZ(Number(j.face)), body: clampZ(Number(j.body)), overall: clampZ(Number(j.overall)), confidence: c, photos: urls.length, model: this.id };
+    const face = Number(j.face), body = Number(j.body), overall = Number(j.overall);
+    if (!c || ![face, body, overall].every(x => Number.isFinite(x))) return null;
+    return { face: clampZ(face), body: clampZ(body), overall: clampZ(overall), confidence: c, photos: urls.length, model: this.id };
   }
 }
 
