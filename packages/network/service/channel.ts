@@ -539,7 +539,9 @@ async function releaseAdmission(tx: SQL, row: QueueRow, kind: TerminalNotice, ru
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId} and msg.opportunity_id=${row.oppId}
       and msg.direction='outbound' and msg.type='cancellation' and msg.body=${row.text} and seat.role='participant'`;
   if (!release) return refused;
-  if (!booked) return release.state === "SKIPPED" && release.status === "available" ? { ok: true } : refused;
+  // A release also reaches an accepted seat of a cancelled booking whose booking notice never went out (spec/meetingSettlement.md).
+  if (!booked) return (release.state === "SKIPPED" && release.status === "available")
+    || (release.state === "CANCELLED" && release.status === "accepted" && (release.meeting_at?.getTime() ?? now) > now) ? { ok: true } : refused;
   const start = release.meeting_at?.getTime() ?? now;
   const current = bookedCancellationAllowed(release.state === "CANCELLED", release.status === "accepted", release.told, start - now);
   const receipts = current ? await cancellationBookingReceipts(tx, row.app, row.oppId, row.memberId, release.revision, release.lane) : [];

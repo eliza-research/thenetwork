@@ -7169,8 +7169,16 @@ export class ConsentNetwork implements NetworkUnderTest {
         approved: reviewApproved(o.review),
         acceptedAndTold, remainingBooked: booked.length, quorum: o.plan?.quorum ?? 0,
       })) replaced = this.offerGroupReplacement(o, booked, now);
-      if (!replaced && !minorClose && still.length === 2 && o.participants.length >= 3 && !o.pivotFromGroup) {
-        this.offerTwoPersonGroupPivot(o, still as [MemberId, MemberId], now);
+      const pivoted = !replaced && !minorClose && still.length === 2 && o.participants.length >= 3 && !o.pivotFromGroup
+        && this.offerTwoPersonGroupPivot(o, still as [MemberId, MemberId], now);
+      // spec/meetingSettlement.md, "Claim a cancellation only for a member who received booking details": an accepted seat whose
+      // booking notice still waits (quiet hours) gets no booked cancellation, so it hears the neutral release unless the two-person
+      // offer asks it next.
+      if (!pivoted && !minorClose) for (const id of still) {
+        const member = this.members.get(id);
+        const held = this.deferred.some(d => d.memberId === id && d.o.hook?.t === "reveal" && d.o.hook.oppId === o.id);
+        if (member && held && !o.bookedTold?.includes(id)) this.send(member, copy.declinedQuiet, { type: "cancellation", proposalId: o.id }, "cancellation",
+          { key: `opportunity-release:${o.id}:${id}` });
       }
       return;
     }
