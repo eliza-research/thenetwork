@@ -154,7 +154,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async getDelivery(id: string) {
-    const d = this.deliveries.get(id);
+    const d = this.deliveries.get(typeof id === "string" ? id.trim() : id);
     return d && copyDelivery(d);
   }
 

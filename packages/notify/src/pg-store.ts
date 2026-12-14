@@ -160,7 +160,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async getDelivery(id: string, lock = false) {
-    const [r] = await this.sql`select * from notify.deliveries where delivery_id = ${id} ${lock ? this.sql`for share` : this.sql``}`;
+    const [r] = await this.sql`select * from notify.deliveries where delivery_id = ${typeof id === "string" ? id.trim() : id} ${lock ? this.sql`for share` : this.sql``}`;
     return r ? delivery(r) : undefined;
   }
 
