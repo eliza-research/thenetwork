@@ -1698,10 +1698,13 @@ export function chooseFairMidpoint(
 
   const nAreas = areas.length;
   const resolvedIdx = new Int32Array(nAreas);
+  let resolvedCount = 0;
   for (let i = 0; i < nAreas; i++) {
     const hood = findNeighborhoodInIndex(idx, areas[i]!);
     resolvedIdx[i] = hood ? (idx.neighborhoodIdx.get(hood) ?? -1) : -1;
+    if (resolvedIdx[i]! >= 0) resolvedCount++;
   }
+  if (resolvedCount === 0) return undefined;
 
   const candidates = spec.neighborhoods;
   const nCandidates = candidates.length;
