@@ -11,8 +11,10 @@ export {
 };
 
 export function inferDomain(input: { app?: string; category?: string; generator?: string; workIntroChannel?: unknown }): DomainId {
-  if (input.app === "slop" || input.category === "romance" || /^(?:slop_|dating_)/i.test(input.generator ?? "")) return "dating";
-  if (input.app === "peon" || input.category === "professional" || input.workIntroChannel !== undefined || /^(?:peon_|work_|business_)/i.test(input.generator ?? "")) return "business";
+  const app = input.app?.trim().toLowerCase();
+  const category = input.category?.trim().toLowerCase();
+  if (app === "slop" || category === "romance" || /^(?:slop_|dating_)/i.test(input.generator ?? "")) return "dating";
+  if (app === "peon" || category === "professional" || input.workIntroChannel !== undefined || /^(?:peon_|work_|business_)/i.test(input.generator ?? "")) return "business";
   return "friendship";
 }
 
