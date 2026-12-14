@@ -396,8 +396,8 @@ export class MemoryPeopleStore implements PeopleStore {
     return { firstExact: p.birth?.firstExact ?? null, lineType: null, createdAt: p.createdAt, apps };
   }
 
-  async memberships(personId: string) { return [...this.members.values()].filter(m => m.personId === personId).map(m => ({ ...m })); }
-  async getMembership(personId: string, app: AppId) { const m = this.members.get(`${app}:${personId}`); return m && { ...m }; }
+  async memberships(personId: string) { return [...this.members.values()].filter(m => m.personId === personId).map(m => ({ ...m, profile: structuredClone(m.profile) })); }
+  async getMembership(personId: string, app: AppId) { const m = this.members.get(`${app}:${personId}`); return m && { ...m, profile: structuredClone(m.profile) }; }
   async putMembership(m: Membership) {
     for (const x of this.members.values()) if (x.memberId === m.memberId && (x.app !== m.app || x.personId !== m.personId)) throw new Error("member id in use");
     this.members.set(`${m.app}:${m.personId}`, { ...m, profile: { ...m.profile } });
