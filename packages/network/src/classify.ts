@@ -375,7 +375,7 @@ export function classify(body: string): Classified {
   }
   const noMatch = NO_MATCH_REQUEST.exec(t) ?? NO_MATCH_SETUP_REQUEST.exec(t);
   if (noMatch && !SAFETY_REQUEST_CONDITION.test(t) && !SAFETY_REQUEST_DELAY.test(t)) {
-    const target = noMatch[1]!.replace(/\s*,\s*(?:please|pls|thanks|thank\s+you|thx|ty)$/i, "").replace(/\s+(?:please|pls)$/i, "").replace(/\s+(?:again|anymore)$/i, "").replace(/\s+(?:please|pls)$/i, "").replace(/,+$/i, "").trim();
+    const target = noMatch[1]!.replace(/\s*,\s*(?:please|pls|thanks|thank\s+you|thx|ty)$/i, "").replace(/\s+(?:please|pls)$/i, "").replace(/\s+(?:(?:ever\s+)?(?:again|anymore)|ever)$/i, "").replace(/\s+(?:please|pls)$/i, "").replace(/,+$/i, "").trim();
     if (target && !NO_MATCH_GENERIC_TARGET.test(target)) return { ...out, kind: "block", target };
   }
   const safetyText = useNewForm && polite ? command.replace(/\s+please[.!?]*$/i, "") : t;
