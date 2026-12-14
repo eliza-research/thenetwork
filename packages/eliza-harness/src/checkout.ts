@@ -88,7 +88,7 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
   const remote = parsed.remote;
   const branch = parsed.branch;
-  const commit = parsed.commit;
+  const commit = typeof parsed.commit === "string" ? parsed.commit.trim().toLowerCase() : parsed.commit;
   if (typeof remote !== "string") {
     throw new Error(`${filePath}: missing or invalid "remote"`);
   }
