@@ -169,7 +169,7 @@ import { otpProviderFromEnv } from "../../platform/src/otp.ts";
 import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
 import type { PeerInfo } from "../../platform/src/api.ts";
 import { PHOTO_APPS, PgPhotoStore, PhotoService, photoStorageFromEnv, type PhotoRater, type PhotoRefusal, type PhotoStorage } from "../../platform/src/photos.ts";
-import { PhotoRelayService, PgPhotoRelayStore, type PhotoRelayItem } from "../../platform/src/photo-relay.ts";
+import { PhotoRelayService, PgPhotoRelayStore, firstNameOf, type PhotoRelayItem } from "../../platform/src/photo-relay.ts";
 import { PhotoPages } from "../../platform/src/photo-pages.ts";
 import { photoScreenFromEnv, type PhotoScreen } from "../../platform/src/photo-screen.ts";
 import { PhotoUploadLinks } from "../../platform/src/photo-upload-link.ts";
@@ -1204,7 +1204,7 @@ export class NetworkService implements RuntimeHost {
         const pair = await rt.relayPhotoParties({ app, threadId: op.id, senderPersonId }, tx);
         if (!pair) continue;
         const [other] = await tx`select name from network.members where app_id=${app} and id=${pair.recipientMemberId}`;
-        threads.push({ id: op.id, label: typeof other?.name === "string" ? other.name.trim().split(/\s+/)[0] || "Your match" : "Your match" });
+        threads.push({ id: op.id, label: firstNameOf(other?.name) });
       }
       return threads;
     });
