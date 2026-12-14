@@ -48,6 +48,7 @@ export const MATCHING_PINNED: Plan = { seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], e
 const MATCHING_QUICK: Plan = { seeds: [1, 2, 3], exactN: [100, 200], engineN: 200, ladder: LADDER_QUICK, oracleN: ORACLE_N };
 
 export const MATCHING_PACKS = ["ntwrk", "slop", "peon", "friends"] as const;
+Object.freeze(MATCHING_PACKS);
 /** The slop block's low-tier exposure rule: no quintile under 0.85x the overall rate (packEval.ts gates3). */
 const LOW_QUINTILE_RATIO = 0.85;
 // No exploration slice and no exposure-floor pass, so blockingPairs measures the greedy phase alone.
