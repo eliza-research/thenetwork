@@ -302,9 +302,14 @@ export class CapitalLedger {
       case "help_confirmed": {
         const h = this.helps.get(ev.helpId);
         if (!h || !capitalHelpMayResolve(h.resolved, h.recipient === ev.recipient)) break;
-        h.resolved = true;
-        if (!capitalHelpWasUseful(ev.useful, this.isEligible(h.recipient))) break;
-        this.credit(h.helper, "help", c.credit.help, ev, [h.recipient], [h.recipient], "help confirmed useful by the recipient", out);
+        if (!capitalHelpWasUseful(ev.useful, this.isEligible(h.recipient))) {
+          // A "not useful" verdict is final, but a useful confirmation that cannot credit yet
+          // (recipient or helper not eligible now, e.g. age unknown) must not burn the help:
+          // it can be confirmed again once eligibility is established, as with need_answered.
+          if (!ev.useful) h.resolved = true;
+          break;
+        }
+        if (this.credit(h.helper, "help", c.credit.help, ev, [h.recipient], [h.recipient], "help confirmed useful by the recipient", out)) h.resolved = true;
         break;
       }
       case "organized": {
