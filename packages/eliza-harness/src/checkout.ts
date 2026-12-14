@@ -95,6 +95,9 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   if (typeof branch !== "string") {
     throw new Error(`${filePath}: missing or invalid "branch"`);
   }
+  if (branch.trim().startsWith("+")) {
+    throw new Error(`${filePath}: "branch" must not start with "+"`);
+  }
   if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit.trim())) {
     throw new Error(`${filePath}: "commit" must be a 40-char lowercase hex SHA`);
   }
