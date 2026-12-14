@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { buildAdultCsrGraph, type AdultGraphMemberInput, type CsrAdultGraph } from "../src/leiden.ts";
-import { computeAdamicAdar, computeBurtBrokerage } from "../src/leiden.ts";
+import { computeAdamicAdar, computeBurtBrokerage, detectLeidenCommunities, updateLeidenLocalDynamic } from "../src/leiden.ts";
 
 const ringWeight = (n: number) => 0.22 / (1 + Math.log(1 + n));
 
@@ -119,4 +119,32 @@ describe("non-positive and non-finite strengths", () => {
     const negLeg = new Map([["alice", new Map([["carol", 0.9]])], ["carol", new Map([["alice", 0.9], ["bob", -0.8]])]]);
     expect(computeAdamicAdar(ids, negLeg, none, none, none, none).get("alice")?.has("bob") ?? false).toBe(false);
   });
+});
+
+test("full and incremental runs require finite, nonnegative gamma", () => {
+  const g = graph(2);
+  const valid = detectLeidenCommunities(g, 0);
+  expect(updateLeidenLocalDynamic(valid, g, ["m0"]).gamma).toBe(0);
+  for (const gamma of [Number.NaN, -1, Infinity]) {
+    expect(() => detectLeidenCommunities(g, gamma)).toThrow(RangeError);
+    expect(() => updateLeidenLocalDynamic({ ...valid, gamma }, g, ["m0"])).toThrow(RangeError);
+  }
+});
+
+test("self edges, invalid weights and minors do not affect adult brokerage or two-hop scores", () => {
+  const minors = new Set(["teen"]);
+  const clean = new Map([
+    ["alice", new Map([["bob", 1], ["carol", 1]])],
+    ["bob", new Map([["alice", 1], ["carol", 1], ["dana", 1]])],
+  ]);
+  const dirty = new Map(clean);
+  dirty.set("alice", new Map([["bob", 1], ["carol", 1], ["alice", 5], ["teen", 2], ["dana", Number.NaN]]));
+  dirty.set("bob", new Map([["alice", 1], ["carol", 1], ["dana", 1], ["bob", 5], ["teen", 2], ["eve", -1]]));
+  const ids = ["alice", "teen"];
+  const none = new Set<string>();
+  const brokerage = computeBurtBrokerage(ids, clean, minors);
+  const scores = computeAdamicAdar(ids, clean, none, none, minors, none);
+  expect(scores.get("alice")?.get("dana")).toBeGreaterThan(0);
+  expect(computeBurtBrokerage(ids, dirty, minors)).toEqual(brokerage);
+  expect(computeAdamicAdar(ids, dirty, none, none, minors, none)).toEqual(scores);
 });
