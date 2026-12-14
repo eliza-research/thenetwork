@@ -10,7 +10,7 @@ import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { seedCity } from "../../../scripts/city-seed.ts";
 import { NetworkService, WORK_EMAIL_WEBHOOK_PATH } from "../service/service.ts";
-import { issueCalendarInvite } from "../service/calendar-invite.ts";
+import { calendarReplyCurrent, issueCalendarInvite, requestedCalendarFile } from "../service/calendar-invite.ts";
 import { BlooioAdapter, originalBookingNoticeStale } from "../service/channel.ts";
 import { localBookingStart, rescheduleUpdateKey, type RescheduleDraft } from "../src/rescheduling.ts";
 import type { VideoMeetingUpdateRequest } from "../src/network.ts";
@@ -1007,7 +1007,26 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       await rt.tick();
       expect(await notices()).toEqual([cand2Id]);
       expect((await event())?.videoUrl).toBe(afterVideo?.videoUrl);
-      expect((await requestCalendar())?.link).toContain("https://peon.biz/api/calendar/invite?code=");
+      const invite = await requestCalendar();
+      expect(invite?.link).toContain("https://peon.biz/api/calendar/invite?code=");
+      const token = new URL(invite!.link!).searchParams.get("code")!;
+      const file = () => rt.scoped(tx => requestedCalendarFile(tx, svc.accountsFor(tx), APPS.peon, token, () => clock.now()));
+      const replay = () => rt.scoped(tx => calendarReplyCurrent(tx, svc.accountsFor(tx), owner, invite!.body, () => clock.now()));
+      expect(await replay()).toBe(true);
+      expect(await (await file()).text()).toContain("URL:https://meet.example.com/async-room-1");
+      await rt.unitOfWork(n => {
+        n.opps.get("opp-work-video-async")!.workIntro!.videoUrl = "room unavailable";
+      });
+      expect.soft((await requestCalendar())?.link).toBeUndefined();
+      expect.soft(await replay()).toBe(false);
+      expect.soft((await file()).status).toBe(404);
+      await rt.unitOfWork(n => {
+        const intro = n.opps.get("opp-work-video-async")!.workIntro!;
+        intro.videoUrl = "https://meet.example.com/async-room-1";
+        delete intro.videoSlotAt;
+      });
+      expect.soft((await requestCalendar())?.link).toBeUndefined();
+      expect.soft((await file()).status).toBe(404);
       expect(videoCalls).toHaveLength(1);
     } finally {
       await svc.close();

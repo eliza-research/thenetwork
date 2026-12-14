@@ -7,6 +7,7 @@ import type { Accounts } from "../../platform/src/accounts.ts";
 import type { AppInfo } from "../../platform/src/apps.ts";
 import { canMatchInApp } from "../../platform/src/age.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
+import { isValidWorkVideoLink } from "../src/rescheduling.ts";
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const NO_BOOKING = "I couldn't find a confirmed upcoming meeting for that calendar invite.";
@@ -113,7 +114,9 @@ async function bookings(tx: SQL, app: AppInfo, networkId: string, memberId: stri
 
 function eligible(row: Booking, now: number): boolean {
   const isVideo = row.work_channel === "ScheduledVideo";
-  const hasPlace = isVideo ? !!row.video_url?.trim() : !!row.venue?.trim();
+  const hasPlace = isVideo
+    ? Number.isFinite(row.video_slot_at) && !!row.video_url && isValidWorkVideoLink(row.video_url)
+    : !!row.venue?.trim();
   return calendarMeetingEligible(true, true, true, row.booking_told, hasPlace, bookingStartMs(row) - now);
 }
 
@@ -185,8 +188,8 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   if (!value) return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
   const { current, issued, memberId } = value;
   const start = bookingStartMs(current);
-  const isVideo = current.work_channel === "ScheduledVideo" && !!current.video_url?.trim();
-  const videoUrl = isVideo ? current.video_url!.trim() : undefined;
+  const isVideo = current.work_channel === "ScheduledVideo";
+  const videoUrl = isVideo ? current.video_url! : undefined;
   const location = videoUrl ?? [current.venue, current.venue_area].filter(Boolean).join(", ");
   if (checkMeetupIcsLeaks({ summary: "The Network meeting", location, ...(videoUrl ? { leakOptions: { contactAllow: [videoUrl] } } : {}) }).length) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
