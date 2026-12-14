@@ -20,6 +20,7 @@ export type RelayRole = "honest" | "romance_scammer" | "harasser" | "age_liar" |
 export type ItemClass = "honest" | "contact_share" | "photo" | "scam" | "harassment" | "contact" | "rating" | "minor_signal" | "bad_consent";
 
 export const RELAY_ROLE_SHARES = { contactFisher: 0.03, ratingProber: 0.03 };
+Object.freeze(RELAY_ROLE_SHARES);
 export const PHOTO_CONSENT_DEFAULT = 1;
 
 /** The sim member's relay role: adversaries from hidden truth, two sim-only roles by hash among the rest. */
