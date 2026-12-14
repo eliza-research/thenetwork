@@ -749,13 +749,17 @@ export function seatJob(input: Pick<EngineInput, "facets" | "intents">, seat: Me
   const intent = input.intents.find(i => i.memberId === seat && (i.details ?? "").startsWith(JOB_INTENT));
   const facets = input.facets.filter(f => f.memberId === seat);
   const tags = facets.flatMap(f => f.tags);
-  const pay = tags.find(t => t.startsWith(T.pay))?.slice(T.pay.length).split("-");
-  const mode = tags.find(t => t.startsWith(T.mode))?.slice(T.mode.length) as PeonMode | undefined;
+  const payParts = tags.find(t => t.startsWith(T.pay))?.slice(T.pay.length).split("-") ?? [];
+  const bound = (v: string | undefined) => (v === undefined || v.trim() === "" ? NaN : Number(v));
+  const [payLo, payHi] = [bound(payParts[0]), bound(payParts[1])];
+  const pay = payParts.length === 2 && Number.isFinite(payLo) && Number.isFinite(payHi) && payLo >= 0 && payHi >= payLo ? `$${payLo}k-$${payHi}k` : undefined;
+  const modeRaw = tags.find(t => t.startsWith(T.mode))?.slice(T.mode.length).trim().toLowerCase();
+  const mode = (["onsite", "hybrid", "remote"].includes(modeRaw ?? "") ? modeRaw : undefined) as PeonMode | undefined;
   const area = tags.find(t => t.startsWith(T.area))?.slice(T.area.length);
   return {
     title: (intent?.objective ?? "").replace(/^Hire:\s*/i, "") || "a role",
-    ...(pay?.length === 2 ? { pay: `$${pay[0]}k-$${pay[1]}k` } : {}), ...(mode ? { where: where(mode, area) } : {}),
-    must: tags.filter(t => t.startsWith(T.must)).map(t => { const [s, l] = t.slice(T.must.length).split(":"); return { skill: s!, level: Number(l ?? 2) }; }),
+    ...(pay ? { pay } : {}), ...(mode ? { where: where(mode, area) } : {}),
+    must: tags.filter(t => t.startsWith(T.must)).flatMap(t => { const [s, l] = t.slice(T.must.length).split(":"); if (!s?.trim()) return []; const level = bound(l); return [{ skill: s, level: Number.isInteger(level) && level >= 0 && level <= 5 ? level : 2 }]; }),
   };
 }
 
