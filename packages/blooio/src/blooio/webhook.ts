@@ -150,7 +150,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     return msg;
   }
 
-  if (type === "message.queued" || type === "message.sent" || type === "message.delivered" || type === "message.read" || type === "message.failed") {
+  if (type === "message.queued" || type === "message.sent" || type === "message.delivered" || type === "message.read" || type === "message.seen" || type === "message.failed") {
     const providerMessageId = str(d.message_id) ?? str(d.id);
     if (!providerMessageId) return { kind: "ignored", eventId, type, reason: "missing message id" };
     const err = isPlainObject(d.error) ? d.error : {};
@@ -160,7 +160,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       eventId,
       providerMessageId,
       chatId: str(d.chat_id),
-      status: toStatus(type.slice("message.".length)),
+      status: type === "message.seen" ? "read" : toStatus(type.slice("message.".length)),
       transport: toTransport(d.protocol),
       errorCode: str(err.code),
       errorMessage: str(err.message),
@@ -215,8 +215,8 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
       transport: toTransport(b.protocol) ?? "unknown", receivedAt: at,
     };
   }
-  if (/^message\.(sent|delivered|read|failed|queued)$/.test(type) && messageId) {
-    return { kind: "status", channel: "blooio", providerMessageId: messageId, status: toStatus(type.slice(8)), transport: toTransport(b.protocol), at };
+  if (/^message\.(sent|delivered|read|seen|failed|queued)$/.test(type) && messageId) {
+    return { kind: "status", channel: "blooio", providerMessageId: messageId, status: type === "message.seen" ? "read" : toStatus(type.slice(8)), transport: toTransport(b.protocol), at };
   }
   return { kind: "ignored", type, reason: "unhandled legacy event" };
 }
