@@ -278,7 +278,7 @@ export class BlooioClient {
       providerMessageId: id,
       chatId: typeof r.chat_id === "string" && r.chat_id.trim() ? r.chat_id.trim() : chatId ?? undefined,
       status: toStatus(r.status),
-      transport: toTransport(r.protocol),
+      transport: toTransport(r.protocol ?? r.transport),
       replayed: res.status === 200,
     };
   }
