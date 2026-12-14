@@ -93,13 +93,16 @@ export function extractRuntimeConfigDiffsFromPatch(
   const found: RuntimeConfigDiff[] = [];
   const seen = new Set<string>();
   let currentFile = changedPaths[0] ?? "unknown";
+  let inHunk = false;
 
   for (const rawLine of diffText.split(/\r?\n/)) {
-    if (rawLine.startsWith("+++ b/")) {
+    if (rawLine.startsWith("diff --git ")) { inHunk = false; continue; }
+    if (rawLine.startsWith("@@")) { inHunk = true; continue; }
+    if (!inHunk && rawLine.startsWith("+++ b/")) {
       currentFile = normalizeRepoPath(rawLine.slice(6)).normalized || rawLine.slice(6);
       continue;
     }
-    if (rawLine.startsWith("+++ ") || rawLine.startsWith("--- ")) continue;
+    if (!inHunk && (rawLine.startsWith("+++ ") || rawLine.startsWith("--- "))) continue;
     if (!rawLine.startsWith("+") && !rawLine.startsWith("-")) continue;
 
     for (const rule of RUNTIME_CONFIG_DIFF_RULES) {
