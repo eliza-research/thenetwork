@@ -104,7 +104,9 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
   if (!trimmed) return { tags: [], rejectedProtected: [], rejectedMinor: [] };
 
   const culturalOptIn = ctx.culturalOptIn ?? ALLOW_USER_STATED_CULTURAL_PREF;
-  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, Number.isFinite(ctx.maxTags) ? ctx.maxTags! : maxActiveTagsPerMember));
+  // A fractional cap is not a count: tags.length < 2.5 admits a third tag,
+  // so floor the caller's cap before clamping it to the member bound.
+  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, Number.isFinite(ctx.maxTags) ? Math.floor(ctx.maxTags!) : maxActiveTagsPerMember));
   const quoteOpen = quoteOpenByLength(trimmed);
 
   const tags: StructuredTagRecord[] = [];
