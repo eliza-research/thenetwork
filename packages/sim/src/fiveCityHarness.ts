@@ -192,6 +192,8 @@ export function formatLocalTime(ms: number, city: City): string {
 export function cloneSeedVenues(): VenueRecord[] {
   return ALL_SEED_VENUES.map(v => ({
     ...v,
+    ...(v.hobbies ? { hobbies: [...v.hobbies] } : {}),
+    ...(v.cuisineTags ? { cuisineTags: [...v.cuisineTags] } : {}),
     hours: v.hours.map(h => ({ ...h })),
     personaPriors: Object.fromEntries(
       Object.entries(v.personaPriors).map(([k, p]) => [k, { alpha: p.alpha, beta: p.beta }])
