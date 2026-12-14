@@ -37,10 +37,11 @@ function safeReferrerHost(): string | undefined {
   if (typeof document === "undefined" || !document.referrer) return undefined;
   try {
     const refUrl = new URL(document.referrer);
-    if (typeof window !== "undefined" && refUrl.hostname === window.location.hostname) {
+    const host = refUrl.hostname.replace(/\.+$/, "");
+    if (typeof window !== "undefined" && host === window.location.hostname.replace(/\.+$/, "")) {
       return undefined;
     }
-    return cleanParam(refUrl.hostname);
+    return cleanParam(host);
   } catch {
     return undefined;
   }
