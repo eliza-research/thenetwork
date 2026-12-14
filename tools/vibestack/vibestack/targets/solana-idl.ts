@@ -127,9 +127,26 @@ export const SOLANA_INT_FORMATS: Readonly<Record<string, string>> = {
   U128: "u128",
   I128: "i128",
 };
+Object.freeze(SOLANA_INT_FORMATS);
 
-export const PUBKEY_ALIASES = new Set(["Pubkey", "PublicKey", "Address"]);
-export const BYTES_ALIASES = new Set(["Bytes", "Bytes32", "Bytes64"]);
+class ImmutablePubkeyAliases extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("PUBKEY_ALIASES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("PUBKEY_ALIASES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("PUBKEY_ALIASES is immutable");
+  }
+}
+
+export const PUBKEY_ALIASES = new ImmutablePubkeyAliases(["Pubkey", "PublicKey", "Address"]);
+export const BYTES_ALIASES = new ImmutablePubkeyAliases(["Bytes", "Bytes32", "Bytes64"]);
 
 export function normalizeName(name: string): string {
   const stripped = name.startsWith("step_") ? name.slice(5) : name;
