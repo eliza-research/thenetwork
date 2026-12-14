@@ -221,7 +221,7 @@ export function ready(at: ElizaCheckout): boolean {
 }
 
 function readDependencies(pkgJsonPath: string): Record<string, string> {
-  const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
+  const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8").replace(/^\uFEFF/, "")) as {
     dependencies?: Record<string, string>;
   };
   return parsed.dependencies ?? {};
