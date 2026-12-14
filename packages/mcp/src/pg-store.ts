@@ -181,7 +181,9 @@ export class PgOAuthStore implements OAuthStore {
   async updateAuthRequest(id: string, patch: Partial<Pick<AuthRequest, "e164" | "personId" | "step">>) {
     const cur = await this.getAuthRequest(id);
     if (!cur) return;
-    const n = { ...cur, ...patch };
+    const clean = { ...patch };
+    if (clean.e164 !== undefined && clean.e164 !== null && !clean.e164.trim()) delete clean.e164;
+    const n = { ...cur, ...clean };
     await this.sql`update oauth.auth_requests set e164 = ${n.e164}, person_id = ${n.personId}, step = ${n.step} where id = ${id}`;
   }
   async advanceAuthRequest(previous: AuthRequest, next: AuthRequestPage, now: () => number) {
