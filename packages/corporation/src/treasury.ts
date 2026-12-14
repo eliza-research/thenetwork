@@ -1179,19 +1179,20 @@ export class TreasuryEngine {
       let simCash = cash;
       let simMau = mau;
       let runwayMonths: number | null = null;
-    let projectedCash12mUsd = simCash;
-    let lastNet = 0;
+      let projectedCash12mCents = simCash;
+      let lastNet = 0;
       for (let m = 1; m <= 120; m += 1) {
         if (m > 1) {
           simMau = Math.max(0, Math.round(simMau * (1 + monthlyMauGrowthPct / 100)));
         }
         const net = simMau * unitMargin - Math.trunc(input.fixedMonthlyBurnCents);
         simCash += net;
-      lastNet = net;
-      if (m === 12) projectedCash12mUsd = simCash;
+        lastNet = net;
+        if (m === 12) projectedCash12mCents = simCash;
         if (simCash <= 0 && runwayMonths === null) {
           runwayMonths = m;
         }
+        if (m >= 12 && net >= 0 && monthlyMauGrowthPct >= 0 && unitMargin >= 0) break;
       }
 
       if (runwayMonths === null) {
@@ -1204,7 +1205,7 @@ export class TreasuryEngine {
         monthlyNetCents: month1Net,
         selfSustaining: runwayMonths === null && lastNet >= 0,
         runwayMonths,
-        projectedCash12mCents: projectedCash12mUsd,
+        projectedCash12mCents,
       };
     };
 

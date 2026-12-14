@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { initialTreasuryState } from "../../core/src/generated/corpTreasury.ts";
+import { initial as initialTreasuryState } from "../../core/src/generated/corpTreasury.ts";
 import { TreasuryEngine } from "../src/treasury.ts";
 
 function engine(cashCents: number, mauCount: number): TreasuryEngine {
@@ -36,6 +36,17 @@ describe("treasury runway simulation", () => {
     });
     expect(base.runwayMonths).toBe(10);
     expect(base.projectedCash12mCents).toBe(-200_000);
+    expect(base.selfSustaining).toBe(false);
+  });
+
+  test("cash still falling at month 120 extrapolates past the simulated horizon", () => {
+    const { base } = engine(13_000_000, 0).projectRunway({
+      arpuCents: 0,
+      cogsPerMauCents: 0,
+      fixedMonthlyBurnCents: 100_000,
+    });
+    expect(base.runwayMonths).toBe(130);
+    expect(base.runwayMonths!).toBeGreaterThan(120);
     expect(base.selfSustaining).toBe(false);
   });
 });
