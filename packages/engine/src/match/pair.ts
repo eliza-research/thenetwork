@@ -11,7 +11,7 @@ export function intersectCount(a: TagSet, b: TagSet): number {
   let i = 0, j = 0, count = 0;
   while (i < a.length && j < b.length) {
     const x = a[i], y = b[j];
-    if (x === y) { count++; i++; j++; } else if (x < y) i++; else j++;
+    if (x === y) { count++; while (i < a.length && a[i] === x) i++; while (j < b.length && b[j] === y) j++; } else if (x < y) i++; else j++;
   }
   return count;
 }
