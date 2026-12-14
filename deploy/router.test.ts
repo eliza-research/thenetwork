@@ -317,6 +317,33 @@ describe("headers", () => {
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000; includeSubDomains");
   });
+
+  test("does not forward hop-by-hop response headers or headers named by the backend's Connection header to the visitor", async () => {
+    const { env } = setup();
+    const upstream = (async () =>
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          connection: "x-hop-secret, Keep-Alive",
+          "x-hop-secret": "backend-only",
+          "keep-alive": "timeout=5",
+          "proxy-authenticate": 'Basic realm="backend"',
+          "proxy-connection": "keep-alive",
+          te: "trailers",
+          trailer: "x-checksum",
+          upgrade: "h2c",
+          "x-keep": "yes",
+        },
+      })) as unknown as typeof fetch;
+    const res = await handle(new Request("https://slop.date/api/me"), env, upstream, () => NOW);
+    for (const k of ["connection", "x-hop-secret", "keep-alive", "proxy-authenticate", "proxy-connection", "te", "trailer", "upgrade"]) {
+      expect(res.headers.get(k), k).toBeNull();
+    }
+    expect(res.headers.get("x-keep")).toBe("yes");
+    expect(res.headers.get("content-type")).toBe("application/json");
+    await expect(res.json()).resolves.toEqual({ ok: true });
+  });
 });
 
 describe("fails closed", () => {
