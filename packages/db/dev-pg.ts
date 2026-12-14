@@ -140,6 +140,7 @@ export async function ensureTestTemplate(): Promise<string> {
 }
 
 export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {}): Promise<string> {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) throw new TypeError("cloneTestDb options must be an object");
   if (!/^[a-z0-9_]+$/.test(dbName)) throw new Error(`Invalid test database name: ${dbName}`);
   if (!opts.skipUp) await devPgUp();
   const url = `${DEV_PG_SERVER}/${dbName}`;
