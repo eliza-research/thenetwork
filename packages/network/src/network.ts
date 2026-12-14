@@ -723,6 +723,10 @@ export const ALLOWED_CATEGORIES: Readonly<Record<string, readonly Category[]>> =
   friends: ["social", "hobby"],
   peon: ["professional"],
 };
+for (const value of Object.values(ALLOWED_CATEGORIES)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(ALLOWED_CATEGORIES);
 
 type PendingAsk = { kind: SendKind; at: number; opportunityId?: string; deliveryId?: string; acceptedAt?: number; expiredAt?: number };
 type PendingWho = { verb: "block" | "report"; kind: ReportKind; at: number; targets?: MemberId[] };
