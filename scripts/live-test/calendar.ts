@@ -15,10 +15,14 @@ export function stagedCalendarTarget(env: EnvMap):
   const reason = "Select a configured, non-production HTTPS Pages origin from STAGING_SITE_ORIGINS.";
   if (!selected || isProductionDomainUrl(selected)) return { kind: "blocked", reason };
   try {
+    const parsed = new URL(selected);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash
+      || (parsed.pathname !== "" && parsed.pathname !== "/")) return { kind: "blocked", reason };
+    const canonical = `https://${parsed.hostname.replace(/\.+$/, "")}${parsed.port ? `:${parsed.port}` : ""}`;
     const origins = stagingSiteOrigins(env);
     for (const app of APP_IDS) {
       const origin = origins[app];
-      if (origin && (selected === origin || selected === origin + "/") && hasNonLocalHostname(origin)) {
+      if (origin && canonical === origin && hasNonLocalHostname(origin)) {
         return { kind: "ready", app, origin };
       }
     }
