@@ -274,11 +274,11 @@ export const networkId = (app: AppId, city: string) => `${app}:${city}`;
 /** A legacy network id ('nyc') belongs to ntwrk. */
 export function parseNetworkId(id: string): { app: AppId; city: string } | undefined {
   if (!id || id.trim() !== id || /\s/.test(id)) return undefined;
-  if (!id.includes(":")) return { app: "ntwrk", city: id };
+  if (!id.includes(":")) return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id) ? { app: "ntwrk", city: id } : undefined;
   const parts = id.split(":");
   if (parts.length !== 2) return undefined;
   const [app, city] = parts;
-  return isAppId(app) && city ? { app, city } : undefined;
+  return isAppId(app) && city && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(city) ? { app, city } : undefined;
 }
 
 /**
