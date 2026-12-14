@@ -6,8 +6,10 @@ import type { Json, Types } from "./types.ts";
 
 /** The names a module defines beside the spec's, and the locals of what it defines (TAKEN in gen.ts). */
 export const EMITTED = ["Event", "opaque", "inv", "enabled", "step", "parseEvent", "parseState", "parseLegacyState", "parseStoredState", "encodeStoredState", "parseSender", "toWireJson", "encodeState", "admits", "initialHolds", "current", "event", "raw", "Secret", "Plain", "Checked"];
+Object.freeze(EMITTED);
 /** Prefixes reserved for the helpers a module may carry for itself, each named `<helper>_<module>`, and for local bindings. */
 export const HELPERS = ["quotient", "remainder", "quotientBig", "remainderBig", "mapNew", "mapPut", "mapHas", "exact", "equal", "nth", "get", "reveal", "conceal", "lookup\\d+", "nthOr\\d+", "removeAt\\d+", "union\\d+", "typed\\d+", "snapshot", "adapter", "local"];
+Object.freeze(HELPERS);
 
 export interface Source {
   /** The line that opens the file, and one import line per spec this one imports. */
