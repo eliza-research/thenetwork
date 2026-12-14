@@ -16,7 +16,7 @@ export type TransportChannelId =
   | "mcp"
   | "web_email";
 
-export const TRANSPORT_CHANNELS: readonly TransportChannelId[] = [
+export const TRANSPORT_CHANNELS: readonly TransportChannelId[] = Object.freeze([
   "blooio",
   "twilio_rcs",
   "twilio_sms",
@@ -24,9 +24,9 @@ export const TRANSPORT_CHANNELS: readonly TransportChannelId[] = [
   "telegram",
   "mcp",
   "web_email",
-];
+] as TransportChannelId[]);
 
-export const DEFAULT_FAILOVER_ORDER: readonly TransportChannelId[] = [
+export const DEFAULT_FAILOVER_ORDER: readonly TransportChannelId[] = Object.freeze([
   "blooio",
   "twilio_rcs",
   "twilio_sms",
@@ -34,7 +34,7 @@ export const DEFAULT_FAILOVER_ORDER: readonly TransportChannelId[] = [
   "telegram",
   "mcp",
   "web_email",
-];
+] as TransportChannelId[]);
 
 export function toSpecBrandFamily(brand: BrandAppId): BrandFamily {
   switch (brand) {
