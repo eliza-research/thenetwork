@@ -459,7 +459,7 @@ export class AgeVelocityMonitor {
     const hadSlopEnrollment = list.some((e) => e.app === "slop");
     const hadMinorClaim = list.some((e) => e.band === "minor_13_17" || e.band === "under_13");
     const recentDifferentAccounts = new Set(
-      list.filter((e) => atMs - e.atMs <= 24 * 3_600_000).map((e) => e.accountId),
+      list.filter((e) => atMs - e.atMs >= 0 && atMs - e.atMs <= 24 * 3_600_000).map((e) => e.accountId),
     );
     recentDifferentAccounts.add(sub.accountId);
 
