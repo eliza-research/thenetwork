@@ -102,7 +102,7 @@ async function devPgUpUncached(): Promise<string> {
  * platform schemas and the ledger first.
  */
 export async function applySchema(url: string, opts: { reset?: boolean; lockTimeout?: string } = {}) {
-  await migrate(url, opts);
+  return migrate(url, opts);
 }
 
 const TEMPLATE_LOCK = "hashtext('thenetwork:dev-pg:test-template')";
