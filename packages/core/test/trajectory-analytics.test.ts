@@ -1437,6 +1437,70 @@ describe("trajectory trace across flush chunks", () => {
     expect(manifest?.startedAt).toBe(clock.now());
   });
 
+  it("retries the batch on the next flush when the blob put fails once", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const inner = new MemoryTrajectoryBlobStore();
+    let puts = 0;
+    const blobStore = {
+      kind: inner.kind,
+      put: async (key: string, bytes: Uint8Array, contentType?: string) => {
+        if (++puts === 1) throw new Error("transient R2 503");
+        return inner.put(key, bytes, contentType);
+      },
+      get: (key: string) => inner.get(key),
+      list: (prefix: string, startAfter?: string) => inner.list(prefix, startAfter),
+      delete: (key: string) => inner.delete(key),
+    };
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore, manifestStore, clock, workerId: "api-1", flushIntervalMs: 0, maxBatchSpans: 50,
+    });
+    writer.record({
+      schemaVersion: 1, traceId: "trace-flaky-blob", spanId: "s1", app: "slop", city: "nyc", kind: "llm",
+      name: "llm.chat", startedAt: clock.now(), durationMs: 100, status: "ok",
+      metrics: { model: "m", inputTokens: 10, outputTokens: 5, costMicros: 7 },
+    });
+    await expect(writer.flush()).rejects.toThrow("transient R2 503");
+    expect(writer.pendingCount()).toBe(1);
+    const second = await writer.flush();
+    expect(second.spansWritten).toBe(1);
+    expect((await writer.readTrace("slop", "trace-flaky-blob")).map(s => s.spanId)).toEqual(["s1"]);
+    expect((await manifestStore.getByTraceId("slop", "trace-flaky-blob"))?.spanCount).toBe(1);
+  });
+
+  it("retries only the manifest insert when it fails once after the blob put", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const inner = new MemoryTrajectoryManifestStore();
+    let inserts = 0;
+    const manifestStore = {
+      insertBatch: async (rows: readonly TrajectoryManifestRow[]) => {
+        if (++inserts === 1) throw new Error("transient PG down");
+        return inner.insertBatch(rows);
+      },
+      query: (filter: Parameters<MemoryTrajectoryManifestStore["query"]>[0]) => inner.query(filter),
+      getByTraceId: (appId: Parameters<MemoryTrajectoryManifestStore["getByTraceId"]>[0], traceId: string) =>
+        inner.getByTraceId(appId, traceId),
+      clearPerson: (personId: string) => inner.clearPerson(personId),
+    };
+    const writer = new BufferedTrajectoryWriter({
+      blobStore, manifestStore, clock, workerId: "api-1", flushIntervalMs: 0, maxBatchSpans: 50,
+    });
+    writer.record({
+      schemaVersion: 1, traceId: "trace-flaky-manifest", spanId: "s1", app: "slop", city: "nyc", kind: "llm",
+      name: "llm.chat", startedAt: clock.now(), durationMs: 100, status: "ok",
+      metrics: { model: "m", inputTokens: 10, outputTokens: 5, costMicros: 7 },
+    });
+    await expect(writer.flush()).rejects.toThrow("transient PG down");
+    const second = await writer.flush();
+    expect(second.spansWritten).toBe(1);
+    expect((await blobStore.list("trajectories/")).keys).toHaveLength(1);
+    expect((await writer.readTrace("slop", "trace-flaky-manifest")).map(s => s.spanId)).toEqual(["s1"]);
+    const manifest = await inner.getByTraceId("slop", "trace-flaky-manifest");
+    expect(manifest?.spanCount).toBe(1);
+    expect(manifest?.inputTokens).toBe(10);
+  });
+
   it("pages past the 1000-row query limit when a trace has more chunks", async () => {
     const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
     const manifestStore = new MemoryTrajectoryManifestStore();
