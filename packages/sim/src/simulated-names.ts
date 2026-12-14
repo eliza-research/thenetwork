@@ -2,7 +2,7 @@ import type { MemberId } from "@thenetwork/core";
 
 const word = "[\\p{L}\\p{M}\\p{N}_]";
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const normalize = (text: string) => text.normalize("NFC").trim().replace(/\s+/g, " ");
+const normalize = (text: string) => text.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 
 /** Text fallback for simulated identities only. Do not guess an owner for an ambiguous display form. */
 export function simulatedNameMatcher(personas: Iterable<{ id: MemberId; name: string }>) {
