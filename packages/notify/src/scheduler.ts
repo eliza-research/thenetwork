@@ -130,6 +130,7 @@ export class Notifier {
 
   /** Producers (engine, plans, reminders) add items here. Deduped on (person, app, event, subject). */
   add(input: InboxItemInput, now: number) {
+    if (!Number.isFinite(now)) throw new Error("inbox item needs a finite creation time");
     requireSummary(input);
     return this.store.addItem(input, now);
   }
