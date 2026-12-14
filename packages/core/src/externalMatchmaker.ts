@@ -681,7 +681,16 @@ export function normalizeProspectPhone(raw: string): string {
     const hasPlus = trimmed.startsWith("+");
     if (!hasPlus || /^\+[^+]*$/.test(trimmed)) {
       let digits = trimmed.replace(/\D/g, "");
+      if (!hasPlus && digits.startsWith("00")) {
+        digits = digits.slice(2);
+        if (digits.length >= 7 && digits.length <= 15 && !digits.startsWith("0")) {
+          return `+${digits}`;
+        }
+      }
       if (hasPlus && !digits.startsWith("1")) {
+        if (digits.length >= 7 && digits.length <= 15 && !digits.startsWith("0")) {
+          return `+${digits}`;
+        }
         return trimmed.replace(/\s+/g, "");
       }
       if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
