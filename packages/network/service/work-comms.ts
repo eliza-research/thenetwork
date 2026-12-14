@@ -135,7 +135,11 @@ function attachDailyMeetingToken(roomUrl: string, token: string): string {
 }
 
 export function workEmailTagValue(oppId: string): string {
-  return oppId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
+  const clean = oppId.replace(/[^A-Za-z0-9_-]/g, "_");
+  if (clean === oppId && clean.length > 0 && clean.length <= 256) return clean;
+  const hash = createHash("sha256").update(oppId).digest("hex").slice(0, 12);
+  const base = (clean || "opp").slice(0, 256 - hash.length - 1).replace(/_+$/, "");
+  return `${base}_${hash}`;
 }
 
 function isDailyVideoProvider(url: string, env: Record<string, string | undefined>): boolean {
