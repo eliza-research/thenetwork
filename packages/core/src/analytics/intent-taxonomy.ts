@@ -278,6 +278,7 @@ export function resolveDesireLane(input: {
 }
 
 export function computeUnfulfilledDemandRatio(openRequests7d: number, fulfilledProposals7d: number): number {
+  if (!Number.isFinite(openRequests7d) || !Number.isFinite(fulfilledProposals7d)) return 0;
   const open = Math.max(0, openRequests7d);
   const fulfilled = Math.max(1, fulfilledProposals7d);
   return Number((open / fulfilled).toFixed(3));
