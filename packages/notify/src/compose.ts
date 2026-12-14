@@ -13,13 +13,15 @@ export function headline(n: number): string {
 }
 
 export function composeThreadText(items: readonly InboxItem[]): string {
-  const lines = items.slice(0, MAX_THREAD_LINES).map(i => i.summary.replace(/\s+/g, " ").trim());
-  const more = items.length - lines.length;
+  const unique = [...new Map(items.map(i => [i.id, i])).values()];
+  const lines = unique.slice(0, MAX_THREAD_LINES).map(i => i.summary.replace(/\s+/g, " ").trim());
+  const more = unique.length - lines.length;
   if (more > 0) lines.push(`+${more} more. ${UPDATE_REPLY}`);
   return lines.join("\n");
 }
 
 export function composeText(items: InboxItem[], delivery: Delivery, token?: string, pageBase?: string): string {
+  items = [...new Map(items.map(i => [i.id, i])).values()];
   if (items.length === 0) throw new Error("nothing to compose");
   if (delivery.mode === "thread") return composeThreadText(items);
   if (!token) throw new Error("a link delivery needs a task token");
