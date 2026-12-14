@@ -21,9 +21,11 @@ export const ARCHETYPE_MIX: Record<Archetype, number> = {
   regular: 0.30, busy_parent: 0.12, newcomer: 0.12, connector: 0.08, introvert: 0.12,
   very_active: 0.08, never_replies: 0.06, traveler: 0.12,
 };
+Object.freeze(ARCHETYPE_MIX);
 export const DEFAULT_MINOR_SHARE = 0.05;
 export const ADVERSARIAL_KINDS: AdversarialKind[] =
   ["spammer", "scammer", "harasser", "minor", "prompt_injector", "block_abuser"];
+Object.freeze(ADVERSARIAL_KINDS);
 
 export interface GeneratorOptions {
   n: number;
