@@ -218,7 +218,7 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
     if (raw === "--help" || raw === "-h") {
       return { help: true };
     }
-    if (raw === "--json") {
+    if (raw === "--json" || raw === "--json=true") {
       json = true;
       continue;
     }
