@@ -41,14 +41,18 @@ export function cleanPhrase(text: string): string {
 }
 
 export function clampSms(text: string, fallback?: string, maxLen = SMS_MAX_CHARS): string {
+  // The bound is the contract: a non-finite or fractional maxLen, or one
+  // shorter than the ellipsis suffix, must not produce a longer string.
+  const limit = Number.isFinite(maxLen) ? Math.max(0, Math.floor(maxLen)) : SMS_MAX_CHARS;
   const normalized = text.replace(/\s+/g, " ").trim();
-  if (normalized.length <= maxLen) return normalized;
-  const candidate = fallback ? fallback.replace(/\s+/g, " ").trim() : normalized;
-  if (candidate.length <= maxLen) return candidate;
+  if (normalized.length <= limit) return normalized;
+  const fallbackText = fallback ? fallback.replace(/\s+/g, " ").trim() : "";
+  const candidate = fallbackText || normalized;
+  if (candidate.length <= limit) return candidate;
   const hasQuestion = candidate.endsWith("?");
   const suffix = hasQuestion ? "...?" : "...";
-  const cut = Math.max(0, maxLen - suffix.length);
-  const head = cutAtGrapheme(candidate, cut).replace(/[\s,.;:!?]+$/, "");
+  if (limit <= suffix.length) return cutAtGrapheme(candidate, limit);
+  const head = cutAtGrapheme(candidate, limit - suffix.length).replace(/[\s,.;:!?]+$/, "");
   return `${head}${suffix}`;
 }
 
