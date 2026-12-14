@@ -2,6 +2,11 @@
 import { link, pinProblems, prepare, required } from "./checkout.ts";
 
 const args = process.argv.slice(2);
+const modes = ["--link", "--ready", "--pin"].filter(flag => args.includes(flag));
+if (modes.length > 1) {
+  process.stderr.write(`usage: cli.ts [--link | --ready | --pin [--offline]]\n`);
+  process.exit(1);
+}
 
 if (args.includes("--link")) {
   link();
