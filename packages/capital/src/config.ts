@@ -112,6 +112,7 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   for (const [k, v] of Object.entries(c.penalty)) check(`penalty.${k}`, v, nonNeg, "a number >= 0");
   check("vouch.valueWindowDays", c.vouch.valueWindowDays, pos, "> 0");
   check("vouch.stakeWindowDays", c.vouch.stakeWindowDays, pos, "> 0");
+  if (Number.isFinite(c.vouch.stakeWindowDays) && Number.isFinite(c.vouch.valueWindowDays) && c.vouch.stakeWindowDays < c.vouch.valueWindowDays) bad.push("vouch.stakeWindowDays must be at least vouch.valueWindowDays");
   check("flake.cancelCutoffHours", c.flake.cancelCutoffHours, nonNeg, ">= 0");
   check("flake.forgivenNoShows", c.flake.forgivenNoShows, n => int(n) && n >= 0, "an integer >= 0");
   check("flake.forgivenessWindowDays", c.flake.forgivenessWindowDays, pos, "> 0");
