@@ -228,7 +228,7 @@ export function lintComplianceCopy(input: CopyLintInput): CopyLintResult {
   }
 
   if (input.channel === "sms" && input.isCommercial !== false) {
-    if (!/\bstop\b/i.test(input.text)) {
+    if (!/\b(?:reply|text|say|send|type)\s+stop\b|\bstop\s+(?:anytime|any time|to\s+(?:opt|end|unsubscribe))\b|\bopt[\s-]?out\b/i.test(input.text)) {
       violations.push("missing_sms_stop_disclosure");
     }
   }
