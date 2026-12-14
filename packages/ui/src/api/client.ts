@@ -57,6 +57,7 @@ export const platformErrors: Readonly<Record<string, ApiError>> = {
   not_found: "unknown",
   api_unreachable: "api_unreachable",
 };
+Object.freeze(platformErrors);
 
 /** The text that the page shows for each error. */
 export const apiMessages: Readonly<Record<ApiError, string>> = {
@@ -80,6 +81,7 @@ export const apiMessages: Readonly<Record<ApiError, string>> = {
   stopped: "You texted STOP, so we did not change your lanes. Reply START to our text to resume, then try again.",
   unknown: "Something went wrong. Nothing was changed. Please try again.",
 };
+Object.freeze(apiMessages);
 
 /** One answer of the same-origin API: a JSON object, or the error that the page shows. */
 export type ApiAnswer = { ok: true; data: Readonly<Record<string, unknown>> } | { ok: false; error: ApiError; status: number };
