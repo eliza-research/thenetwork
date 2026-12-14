@@ -48,7 +48,7 @@ function app(id: McpAppId, name: string, domain: string, what: string, keyword: 
     ages: { join: p.minJoinAge, match: p.minMatchAge },
     adultsOnly: [teenFriendApp(id) ? TEEN_FRIEND_RULE : DATING_AGE_RULE, ...(extra.adultsOnly ?? [])],
     consent: { text: p.consent.text, version: p.consent.version },
-    cities: LAUNCH_CITIES,
+    cities: [...LAUNCH_CITIES],
     links: {
       site, join: `${site}/join`, privacy: `${site}/privacy`, terms: `${site}/terms`,
       smsTerms: extra.smsTerms === false ? null : `${site}/terms#sms`,
