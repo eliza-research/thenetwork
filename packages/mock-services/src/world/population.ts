@@ -197,6 +197,8 @@ export function normalizeLinkedInSlug(raw: string): string {
 
 export function normalizeSocialHandle(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
+  const profileUrl = /^(?:https?:\/\/)?(?:www\.)?(?:x\.com|twitter\.com|instagram\.com|reddit\.com)\/(?:user\/|u\/)?@?([^/?#]+)/.exec(trimmed);
+  if (profileUrl?.[1]) return profileUrl[1].trim();
   const colonIdx = trimmed.indexOf(":");
   const stripped = colonIdx >= 0 ? trimmed.slice(colonIdx + 1) : trimmed;
   return stripped.replace(/^@+/, "").replace(/^u\//, "").trim();
