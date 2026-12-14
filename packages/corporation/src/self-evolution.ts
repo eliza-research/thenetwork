@@ -230,7 +230,8 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "packages/mcp/src/leaks.ts" ||
     lower === "spec/automatedreview.md" ||
     lower === "spec/carrierconsent.md" ||
-    /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(lower)
+    /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(lower) ||
+    /(?:^|\/)(?:auth|oauth|sessions?|passwords?|credentials?|secrets?)(?:\/|[-_.])/.test(lower)
   ) {
     return { normalized, pathClass: "ConsentOrLeak" };
   }
