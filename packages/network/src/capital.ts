@@ -49,7 +49,7 @@ export function ledgerReader(ledger: CapitalLedger, cfg?: CapitalConfigInput): C
  * Network's send path.
  */
 export function capitalWiring(ledger = new CapitalLedger(), o: { reader?: boolean } = {}) {
-  const counts: Record<string, number> = {};
+  const counts: Record<string, number> = Object.create(null);
   let rejected = 0;
   const rejects: { id: string; reason: string }[] = [];
   const onLedger = (e: CapitalEvent): boolean => {
