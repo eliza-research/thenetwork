@@ -233,7 +233,7 @@ export function rankRolesPaymentBlind(
   candidate: CandidateScoringProfile,
   roles: readonly EmployerRoleWithBilling[],
 ): CandidateRoleScore[] {
-  const sanitized = roles.map((r) => sanitizeRoleForCandidateRanking(r));
+  const sanitized = [...new Map(roles.map((r) => [r.roleId, sanitizeRoleForCandidateRanking(r)])).values()];
   return sanitized
     .map((dto) => scoreCandidateForRole(candidate, dto))
     .sort((a, b) => (b.scoreBps - a.scoreBps) || (a.roleId < b.roleId ? -1 : a.roleId > b.roleId ? 1 : 0));
