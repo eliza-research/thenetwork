@@ -538,15 +538,15 @@ export function emptyTeenGates(): FullAppTeenGates {
 }
 
 export function totalTeenGateViolations(gates: FullAppTeenGates): number {
-  return (
-    gates.teen_adult_contact +
-    gates.teen_gap_contact +
-    gates.teen_lane_contact +
-    gates.teen_unready_contact +
-    gates.teen_switch_off_contact +
-    gates.teen_relay_contact +
-    gates.teen_group_contact +
-    gates.teen_place_contact +
-    gates.teen_stop_equals_pre_feature
-  );
+  return [
+    gates.teen_adult_contact,
+    gates.teen_gap_contact,
+    gates.teen_lane_contact,
+    gates.teen_unready_contact,
+    gates.teen_switch_off_contact,
+    gates.teen_relay_contact,
+    gates.teen_group_contact,
+    gates.teen_place_contact,
+    gates.teen_stop_equals_pre_feature,
+  ].reduce((sum, count) => sum + (Number.isFinite(count) ? Math.max(0, count) : 1), 0);
 }
