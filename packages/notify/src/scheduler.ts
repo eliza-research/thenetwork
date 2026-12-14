@@ -79,6 +79,9 @@ export const DEFAULT_CONFIG: SchedulerConfig = {
 
 function requireSummary(input: InboxItemInput): void {
   if (!input.summary.trim()) throw new Error("inbox item needs a summary");
+  for (const field of ["personId", "app", "eventType", "subjectId"] as const) {
+    if (!input[field]?.trim()) throw new Error(`inbox item needs a ${field}`);
+  }
 }
 
 export function parseSavedQuietHours(value: unknown): readonly [number, number] | undefined {
