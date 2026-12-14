@@ -3,6 +3,7 @@ export const colorNames = [
   "primary", "primary-foreground", "secondary", "secondary-foreground", "muted", "muted-foreground",
   "accent", "accent-foreground", "destructive", "destructive-foreground", "border", "input", "ring", "ok", "warn", "info",
 ] as const
+Object.freeze(colorNames)
 type ColorName = (typeof colorNames)[number]
 type Named = Record<string, string>
 /**
