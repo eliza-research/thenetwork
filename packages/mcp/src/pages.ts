@@ -193,7 +193,8 @@ export function signupCompletePage(
   const text = typeof textOrOptions === "string"
     ? textOrOptions
     : textOrOptions?.text ?? DEFAULT_SIGNUP_COMPLETE_TEXT;
-  const lanesHref = (typeof textOrOptions === "object" ? textOrOptions?.lanesUrl : undefined) ?? options?.lanesUrl ?? `${siteOrigin}/lanes`;
+  const requestedLanes = (typeof textOrOptions === "object" ? textOrOptions?.lanesUrl : undefined) ?? options?.lanesUrl;
+  const lanesHref = requestedLanes && (/^https:\/\//i.test(requestedLanes) || /^\/(?!\/)/.test(requestedLanes)) ? requestedLanes : `${siteOrigin}/lanes`;
   return respond(
     app,
     "You're signed up",
