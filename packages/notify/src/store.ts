@@ -132,7 +132,7 @@ export class MemoryNotifyStore implements NotifyStore {
         return item?.personId === d.personId && inboxItemDigestible(item.seenAt !== undefined, item.notifiedAt !== undefined,
           item.expiresAt !== undefined, item.expiresAt ?? 0, d.sentAt);
       });
-      if (!digestItemSetCanBeRecorded(d.itemIds.length, pending.length)) return false;
+      if (!digestItemSetCanBeRecorded(new Set(d.itemIds).size, pending.length)) return false;
       if (!digestWithinWeeklyCap(d.countsTowardCap, (await this.capSendsSince(d.personId, d.sentAt - WEEK_MS + 1)).length, weeklyCap)) return false;
     }
     this.insertDelivery(d);
