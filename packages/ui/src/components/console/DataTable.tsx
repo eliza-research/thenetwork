@@ -43,7 +43,7 @@ export function DataTable({ columns, caption, empty, className, children, ...pro
       </TableHeader>
       <TableBody>
         {children}
-        {empty ? (
+        {empty && (children === null || children === undefined || children === false || children === "" || (Array.isArray(children) && children.length === 0)) ? (
           <TableRow>
             <TableCell colSpan={columns.length} className="text-muted-foreground">
               {empty}
