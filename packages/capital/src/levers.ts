@@ -92,7 +92,7 @@ export function vouchCapacity(rawEntries: readonly LedgerEntry[], at: number, cf
   const inPeriod = (e: LedgerEntry) => vouchInPeriod(e.t, at, v.periodDays * DAY);
   const reversed = new Set(entries.filter(e => e.provenance.reverses && e.t <= at).map(e => e.provenance.reverses!));
   const good = entries.filter(e => e.category === "vouch" && inPeriod(e) && !reversed.has(e.id)).length;
-  const lost = entries.filter(e => e.category === "vouch_stake" && inPeriod(e)).length;
+  const lost = new Set(entries.filter(e => e.category === "vouch_stake" && inPeriod(e)).map(e => e.provenance.counterparts[0] ?? e.id)).size;
   return vouchCapacityFromCounts(good, lost, v.base, v.perGood, v.perLost, v.maxBonus, v.max);
 }
 
