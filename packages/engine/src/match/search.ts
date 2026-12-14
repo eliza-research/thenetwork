@@ -329,10 +329,10 @@ export function bruteForceCandidates(w: World, index: CandidateIndex, profile: M
     .slice(0, laneLimits(profile.lane).searchLimit);
 }
 
-export const emptySearchTally: SearchTally = {
+export const emptySearchTally: SearchTally = Object.freeze({
   members: 0, checks: 0, touches: 0, exact: 0, budgeted: 0, empty: 0, largestUnseenBound: -1,
-  bounds: 0, checksAfterSettled: 0, boundViolations: 0, packBoundViolations: 0, classCapViolations: 0, touchClosed: 0, checkClosed: 0, memoHits: 0, refusals: {},
-};
+  bounds: 0, checksAfterSettled: 0, boundViolations: 0, packBoundViolations: 0, classCapViolations: 0, touchClosed: 0, checkClosed: 0, memoHits: 0, refusals: Object.freeze({}),
+});
 
 export function tallySearch(tally: SearchTally, result: SearchResult): SearchTally {
   const { counters } = result;
