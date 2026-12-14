@@ -106,7 +106,12 @@ function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): str
   if (!Array.isArray(attachments)) return [];
   return [...new Set(attachments
     .map((a) => (typeof a === "string" ? a.trim() : isPlainObject(a) ? str(a.url) : undefined))
-    .filter((u): u is string => !!u && isAllowedMediaUrl(u, env)))];
+    .filter((u): u is string => !!u && isAllowedMediaUrl(u, env))
+    .map((u) => {
+      const parsed = new URL(u);
+      parsed.hostname = parsed.hostname.replace(/\.+$/, "");
+      return parsed.href;
+    }))];
 }
 
 export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
