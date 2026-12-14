@@ -195,4 +195,28 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
     expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("closed");
   });
+
+  test("repeating an active queue_pressure signal does not escalate, and clearing it resets tripCount", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:queue-repeat",
+      thresholds: { baseCooldownMs: 60_000 },
+    });
+
+    const first = breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
+    expect(first.tripCount).toBe(1);
+    clock.advance(5_000);
+    const repeated = breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
+    expect(repeated.tripCount).toBe(1);
+    expect(repeated.cooldownUntilMs).toBe(first.cooldownUntilMs);
+
+    const cleared = breaker.recordSafetySignal({ kind: "queue_pressure", active: false, reason: "backlog_normal" });
+    expect(cleared.state).toBe("closed");
+    expect(cleared.tripCount).toBe(0);
+
+    const nextEpisode = breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
+    expect(nextEpisode.tripCount).toBe(1);
+    expect(nextEpisode.cooldownUntilMs).toBe(clock.now() + 60_000);
+  });
 });
