@@ -172,6 +172,6 @@ export const HIDDEN_ONLY_KEYS = [
 ];
 
 export const readJsonl = async <T = any>(path: string): Promise<T[]> =>
-  (await fileAt(path).text()).split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as T);
+  (await fileAt(path).text()).replace(/^\uFEFF/, "").split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as T);
 
 export const sha256 = (s: string) => hashForNode("sha256").update(s).digest("hex");
