@@ -155,11 +155,11 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
 
 const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);
 export function toTransport(p: unknown): Transport | undefined {
-  return typeof p === "string" && TRANSPORTS.has(p) ? (p as Transport) : undefined;
+  const v = typeof p === "string" ? p.trim().toLowerCase() : ""; return TRANSPORTS.has(v) ? (v as Transport) : undefined;
 }
 const STATUSES = new Set(["queued", "sent", "delivered", "read", "failed"]);
 export function toStatus(s: unknown, fallback: DeliveryStatus = "queued"): DeliveryStatus {
-  return typeof s === "string" && STATUSES.has(s) ? (s as DeliveryStatus) : fallback;
+  const v = typeof s === "string" ? s.trim().toLowerCase() : ""; return STATUSES.has(v) ? (v as DeliveryStatus) : fallback;
 }
 
 export class BlooioClient {
