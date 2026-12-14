@@ -158,10 +158,20 @@ export function buildReportSummary(
   };
 }
 
+const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
 function escapeTableCell(raw: string, maxLen = 220): string {
   const singleLine = raw.replace(/\r?\n+/g, " ").replace(/\s+/g, " ").trim();
-  const clipped = singleLine.length > maxLen ? `${singleLine.slice(0, maxLen - 1)}…` : singleLine;
-  return clipped.replace(/\|/g, "\\|");
+  let clipped = singleLine;
+  if (singleLine.length > maxLen) {
+    clipped = "";
+    for (const { segment } of graphemeSegmenter.segment(singleLine)) {
+      if (clipped.length + segment.length > maxLen - 1) break;
+      clipped += segment;
+    }
+    clipped = `${clipped}…`;
+  }
+  return clipped.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 }
 
 export function renderMarkdownReport(summary: ReportSummary): string {
