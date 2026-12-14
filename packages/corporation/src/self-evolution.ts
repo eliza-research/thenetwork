@@ -178,6 +178,7 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
     }
   }
 
+  if (/%[0-9a-fA-F]{2}/.test(working)) traversalEscape = true;
   working = working.replace(/\\/g, "/");
   // Strip Windows drive letters or leading slashes while flagging absolute-path attempts.
   if (/^[a-zA-Z]:/.test(working)) {
