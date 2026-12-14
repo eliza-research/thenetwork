@@ -8,7 +8,7 @@ import { CONTACT_PATTERNS, contactVariants, findLeaks } from "./guard.ts";
 const LABEL: Record<string, string> = { email_spelled: "email", street_address: "address", url: "link" };
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${LABEL[name] ?? name}]` }));
 /** Six or more digits in a row (account, card and order numbers); a 5-digit zip is not touched. */
-const LONG_DIGITS = /\d{6,}/g;
+const LONG_DIGITS = /\p{Nd}{6,}/gu;
 /** 9-digit US Social Security Number in 3-2-4 groups (e.g. 123-45-6789, 123 45 6789, 123.45.6789,
  * or one group per line: member text is multiline, and a line break separates groups like a space). */
 const US_SSN = /\b\d{3}(?:[-‐‑‒–—− \t\u00a0.]|[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*)\d{2}(?:[-‐‑‒–—− \t\u00a0.]|[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*)\d{4}\b/g;
