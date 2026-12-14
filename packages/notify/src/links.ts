@@ -16,10 +16,12 @@ export const MAX_URL_CHARS = 160;
 export const DEFAULT_PAGE_BASE = "https://ntwrk.party";
 
 export const ASSISTANT_LABEL: Record<Assistant, string> = { chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" };
+Object.freeze(ASSISTANT_LABEL);
 
 const assistantKinds: Record<Assistant, LinkedAssistant> = { chatgpt: "ChatGptAssistant", claude: "ClaudeAssistant", grok: "GrokAssistant" };
 const assistants: Record<LinkedAssistant, Assistant> = { ChatGptAssistant: "chatgpt", ClaudeAssistant: "claude", GrokAssistant: "grok" };
 export const UPDATE_HANDOFF_ASSISTANTS: readonly Assistant[] = linkedAssistants.map(kind => assistants[kind]);
+Object.freeze(UPDATE_HANDOFF_ASSISTANTS);
 
 const ALLOWED_HOSTS = new Set(["chatgpt.com", "claude.ai", "grok.com", "ntwrk.party"]);
 const SHORTENERS = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|buff\.ly|rebrand\.ly|cutt\.ly|shorturl\.at)$/i;
