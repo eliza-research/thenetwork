@@ -255,10 +255,12 @@ export function softConflictsOf(tagId: string): readonly TagRelationEdge[] {
 }
 
 export function tagSubsumes(broaderTagId: string, candidateTagId: string): boolean {
-  return broaderTagId === candidateTagId || descendantsOf(broaderTagId).has(candidateTagId);
+  return TAG_BY_ID.has(broaderTagId) && TAG_BY_ID.has(candidateTagId)
+    && (broaderTagId === candidateTagId || descendantsOf(broaderTagId).has(candidateTagId));
 }
 
 export function hierarchyCreditPm(tagA: string, tagB: string): number {
+  if (!TAG_BY_ID.has(tagA) || !TAG_BY_ID.has(tagB)) return 0;
   if (tagA === tagB) return 1000;
   for (const anc of ancestorsOf(tagA)) {
     if (anc.tagId === tagB) return anc.decayPm;
