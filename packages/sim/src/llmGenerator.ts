@@ -71,6 +71,6 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T, i: nu
  * Retry budget for the simulator's JSON calls (core chatJson): a reasoning model occasionally spends
  * its whole budget thinking (empty or truncated content), so each retry gets 1.5x the budget, up to 8000.
  */
-export const SIM_JSON_GROW = (maxTokens: number) => Math.min(8000, Math.round(maxTokens * 1.5));
+export const SIM_JSON_GROW = (maxTokens: number) => Number.isFinite(maxTokens) && maxTokens > 0 ? Math.min(8000, Math.round(maxTokens * 1.5)) : 1200;
 /** Any JSON value (the callers validate the fields they read). */
 export const anyJson = <T>(raw: unknown) => raw as T;
