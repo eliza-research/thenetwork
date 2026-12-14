@@ -216,7 +216,9 @@ export class BlooioClient {
   async listWebhooks(): Promise<Page<BlooioWebhook>> { return this.#get("/webhooks?limit=200"); }
   async listWebhookVersions(): Promise<unknown> { return this.#get("/webhooks/versions"); }
   async getMessageStatus(chatId: string, messageId: string): Promise<unknown> {
-    return this.#get(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/status`);
+    const chat = chatId.trim(), message = messageId.trim();
+    if (!chat || !message) throw new BlooioApiError("Blooio message status lookup needs a chat id and a message id", 0);
+    return this.#get(`/chats/${encodeURIComponent(chat)}/messages/${encodeURIComponent(message)}/status`);
   }
 
   // ---------------- Side-effecting endpoints (real sends; never called by tests against the live API) ----------------
