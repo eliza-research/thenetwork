@@ -59,7 +59,7 @@ export const platformErrors: Readonly<Record<string, ApiError>> = {
 };
 
 /** The text that the page shows for each error. */
-export const apiMessages: Readonly<Record<ApiError, string>> = {
+export const apiMessages: Readonly<Record<ApiError, string>> = Object.freeze({
   cloud_auth_unavailable: "Phone sign-in is unavailable right now. Please try again in a minute.",
   cloud_auth_required: "Reload this page, then choose Continue with your phone to sign in.",
   api_unreachable: "We can't reach our server right now. Nothing was sent. Please try again in a minute.",
@@ -79,7 +79,7 @@ export const apiMessages: Readonly<Record<ApiError, string>> = {
   unauthorized: "Your session ended. Please log in again.",
   stopped: "You texted STOP, so we did not change your lanes. Reply START to our text to resume, then try again.",
   unknown: "Something went wrong. Nothing was changed. Please try again.",
-};
+});
 
 /** One answer of the same-origin API: a JSON object, or the error that the page shows. */
 export type ApiAnswer = { ok: true; data: Readonly<Record<string, unknown>> } | { ok: false; error: ApiError; status: number };
