@@ -1,9 +1,11 @@
 // GithubPublicTalentProvider must not show a profile as "Open to Work"
 // when the hireable opt-in could not be verified: (A) /users/{login}
-// hydration fails, (B) the hydration cap is reached. The provider's own
-// comment says hydration exists "so the opt-in `hireable === false`
-// guard actually executes" — in both cases it never does, and the
-// unverified profile was returned anyway.
+// hydration fails, (B) the hydration cap is reached, (C) hydration
+// returns hireable: null (GitHub's "never set it" value). The provider's
+// own comment says hydration exists "so the opt-in `hireable === false`
+// guard actually executes" — in these cases it never does, and the
+// unverified profile was returned anyway. (D) pins the other side:
+// hireable: true still surfaces.
 import { describe, expect, test } from "vitest";
 import type { Clock, SanitizedExternalQuery } from "@thenetwork/core";
 import { GithubPublicTalentProvider, type ExternalRecFetchContext } from "../src/external-recs/index.ts";
@@ -68,5 +70,42 @@ describe("GithubPublicTalentProvider hireable fail-open (repro)", () => {
     // maxHydrations = min(max(12*2, 5), 10) = 10, so dev10/dev11 are never hydrated.
     // All 12 users opted out; none may be shown as Open to Work.
     expect(res.candidates).toHaveLength(0);
+  });
+
+  test("C: hydration returning hireable: null must NOT surface the user as Open to Work", async () => {
+    const provider = new GithubPublicTalentProvider();
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/search/users")) {
+        return new Response(JSON.stringify({ items: [{ login: "never-set-it" }] }), { status: 200 });
+      }
+      // Real GitHub /users/{login}: hireable is null when the user never set it.
+      return new Response(
+        JSON.stringify({ login: "never-set-it", hireable: null, name: "Never Set It", bio: "react dev" }),
+        { status: 200 },
+      );
+    };
+    const res = await provider.fetchCandidates(makeQuery(6), makeCtx(fetchMock));
+    expect(res.ok).toBe(true);
+    // hireable: null is verified NOT opted in; must be excluded.
+    expect(res.candidates).toHaveLength(0);
+  });
+
+  test("D: hydration returning hireable: true still surfaces the user", async () => {
+    const provider = new GithubPublicTalentProvider();
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/search/users")) {
+        return new Response(JSON.stringify({ items: [{ login: "opted-in" }] }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ login: "opted-in", hireable: true, name: "Opted In", bio: "react dev" }),
+        { status: 200 },
+      );
+    };
+    const res = await provider.fetchCandidates(makeQuery(6), makeCtx(fetchMock));
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]?.id).toBe("github:opted-in");
   });
 });
