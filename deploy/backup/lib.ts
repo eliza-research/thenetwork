@@ -53,7 +53,9 @@ export async function run(cmd: string[], o: { env?: Record<string, string>; stdi
 }
 
 /** Hide passwords in any postgres:// URL. */
-export const redactUrls = (s: string) => s.replace(/(postgres(?:ql)?:\/\/[^:/@\s]+):[^@\s]+@/g, "$1:***@");
+export const redactUrls = (s: string) => s
+  .replace(/(postgres(?:ql)?:\/\/[^:/@\s]+):[^/\s?#]+@/gi, "$1:***@")
+  .replace(/([?&]password=)[^&\s]+/gi, "$1***");
 
 /** Exact row counts in the selected schemas (as `schema.table`), inside the given transaction or connection. */
 export async function rowCounts(q: SQL, schemas = SCHEMAS): Promise<Record<string, number>> {
