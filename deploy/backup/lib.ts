@@ -86,7 +86,16 @@ export function compareCounts(want: Record<string, number>, got: Record<string, 
  * Write), never the photo bucket's.
  */
 export function backupBucketFromEnv(env: Record<string, string | undefined> = process.env): ObjectStore {
-  const endpoint = env.BACKUP_R2_ENDPOINT ?? (env.BACKUP_R2_ACCOUNT_ID ? `https://${env.BACKUP_R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : undefined);
+  const accountId = env.BACKUP_R2_ACCOUNT_ID;
+  if (!env.BACKUP_R2_ENDPOINT && accountId && !/^[A-Za-z0-9-]+$/.test(accountId)) throw new Error("the backup bucket endpoint account id is not a plain account id");
+  const endpoint = env.BACKUP_R2_ENDPOINT ?? (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
+  if (endpoint) {
+    let parsed: URL | undefined;
+    try { parsed = new URL(endpoint); } catch { parsed = undefined; }
+    if (!parsed || parsed.protocol !== "https:" || parsed.username || parsed.password || (parsed.pathname !== "/" && parsed.pathname !== "") || parsed.search || parsed.hash) {
+      throw new Error("the backup bucket endpoint must be an https origin without credentials, path, query or fragment");
+    }
+  }
   const { BACKUP_R2_BUCKET: bucket, BACKUP_R2_ACCESS_KEY_ID: accessKeyId, BACKUP_R2_SECRET_ACCESS_KEY: secretAccessKey } = env;
   if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) throw new Error("the backup bucket needs BACKUP_R2_ENDPOINT (or BACKUP_R2_ACCOUNT_ID), BACKUP_R2_BUCKET, BACKUP_R2_ACCESS_KEY_ID and BACKUP_R2_SECRET_ACCESS_KEY");
   if (env.R2_BUCKET && env.R2_BUCKET === bucket) throw new Error("BACKUP_R2_BUCKET must not be the photo bucket (R2_BUCKET)");
