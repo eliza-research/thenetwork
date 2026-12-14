@@ -21,6 +21,8 @@ export type RichnessTier = "minimal" | "light" | "medium" | "rich" | "very_rich"
 export const RICHNESS_TIERS: readonly RichnessTier[] = ["minimal", "light", "medium", "rich", "very_rich"];
 /** Target population mix (exact quotas by rank, see assignRichness). */
 export const DEFAULT_RICHNESS_MIX: Record<RichnessTier, number> = { minimal: 0.15, light: 0.25, medium: 0.3, rich: 0.2, very_rich: 0.1 };
+Object.freeze(RICHNESS_TIERS);
+Object.freeze(DEFAULT_RICHNESS_MIX);
 
 export type ActiveSourceKind = Exclude<SourceKind, "chat" | "vouch">;
 export const SOURCE_KINDS: readonly ActiveSourceKind[] = [
