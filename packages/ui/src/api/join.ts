@@ -152,7 +152,7 @@ export async function startCloud(returnPath: string, prefill?: CloudJoinPrefill)
   const { url, receipt } = answer.data;
   if (typeof url !== "string" || !URL.canParse(url, window.location.href)) return { ok: false, error: "unknown" };
   const target = new URL(url, window.location.href);
-  if (target.protocol !== "https:" && target.protocol !== "http:") return { ok: false, error: "unknown" };
+  if ((target.protocol !== "https:" && target.protocol !== "http:") || target.username || target.password) return { ok: false, error: "unknown" };
   return { ok: true, url: target.href, ...(typeof receipt === "string" && /^[0-9a-f]{32}$/.test(receipt) ? { receipt } : {}) };
 }
 
