@@ -27,7 +27,7 @@ import { TOKEN_PATTERN } from "./reference.ts";
 import { WEEK_MS, type DeliveryRecord, type DigestAssistantLink, type NotifyStore } from "./store.ts";
 import { resolveDelivery, type Delivery, type SurfacePrefs } from "./surface.ts";
 import { newToken, TOKEN_TTL_MS, type TaskToken } from "./tokens.ts";
-import { isAssistant, type Assistant, type Channel, type InboxItem, type InboxItemInput, type Surface } from "./types.ts";
+import { CHANNELS, isAssistant, type Assistant, type Channel, type InboxItem, type InboxItemInput, type Surface } from "./types.ts";
 
 export interface Recipient {
   personId: string;
@@ -397,6 +397,7 @@ export class Notifier {
 
   /** The member wrote in the thread: every pending delivery counts as acted on the channel. */
   async threadReply(personId: string, channel: Channel, now: number) {
+    if (!CHANNELS.includes(channel)) throw new Error(`unknown channel: ${channel}`);
     await this.store.touch(personId, channel, now);
     for (const d of await this.store.pendingDeliveries(personId)) await this.store.actOnDelivery(d.deliveryId, channel, now);
   }
