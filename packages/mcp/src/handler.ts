@@ -230,7 +230,7 @@ export function redirectUriAllowed(raw: unknown): raw is string {
   if (typeof raw !== "string" || raw.length > 512 || raw.includes("*")) return false;
   let u: URL;
   try { u = new URL(raw); } catch { return false; }
-  if (u.hash || raw.includes("#") || u.username || u.password) return false;
+  if (u.hash || raw.includes("#") || u.username || u.password || u.hostname.includes("_")) return false;
   if (u.protocol === "https:") return !!u.hostname;
   return u.protocol === "http:" && isLoopbackHost(u.hostname);
 }
