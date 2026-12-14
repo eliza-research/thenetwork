@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:conference\ room\ benefit|conference\ room\ benefit\ program|conference\ room\ provided\ benefit|conference\ room\ allowance\ benefit|conference\ room\ stipend\ benefit|conference\ room\ coverage\ benefit|conference\ room\ perk\ benefit\ program|conference\ room\ access\ benefit\ program|conference\ room\ benefit\ provided|employee\ conference\ room\ benefit|conference\ room\ benefit\ program\ provided|conference\ room\ benefits|conference\ room\ benefit\ included|conference\-room\ benefit|conference\-room\ benefit\ program|conference\ room\ benefit\ package|includes\ conference\ room\ benefit|free\ conference\ room\ benefit|conference\ room\ benefit\-program|conference\-room\ benefit\-program|conference\ room\-benefit|conference\-room\-benefit|conference\ room\-benefit\ program|conference\ room\ benefit\ plan|conference\ room\ benefit\ offered|conference\ room\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
