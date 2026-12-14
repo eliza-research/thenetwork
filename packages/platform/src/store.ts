@@ -645,6 +645,11 @@ export class MemoryPeopleStore implements PeopleStore {
   }
 
   async hit(bucket: string, windowMs: number, at: number, rule: HitRule = {}) {
+    if (!Number.isFinite(windowMs) || windowMs <= 0 || !Number.isFinite(at)
+      || (rule.limit !== undefined && (!Number.isFinite(rule.limit) || rule.limit < 0))
+      || (rule.minGapMs !== undefined && (!Number.isFinite(rule.minGapMs) || rule.minGapMs < 0))) {
+      return { count: 0, prevAt: this.limits.get(bucket)?.lastAt ?? null, ok: false };
+    }
     const windowStart = at - (at % windowMs);
     const cur = this.limits.get(bucket);
     const prevAt = cur?.lastAt ?? null;
