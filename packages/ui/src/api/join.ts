@@ -72,7 +72,8 @@ const serverReasons: Readonly<Record<string, BlockReason>> = { under_age: "Under
 export async function readApp(): Promise<AppAnswer> {
   const answer = await call("GET", "/api/app");
   if (!answer.ok) return { read: false, unreachable: answer.error === "api_unreachable" };
-  const { joinMode, minJoinAge } = answer.data;
+  const { minJoinAge } = answer.data;
+  const joinMode = typeof answer.data.joinMode === "string" ? answer.data.joinMode.trim() : answer.data.joinMode;
   if ((joinMode !== "open" && joinMode !== "invite" && joinMode !== "waitlist") || !Number.isSafeInteger(minJoinAge)) return { read: false, unreachable: false };
   return { read: true, inviteOnly: joinMode === "invite", minJoinAge: minJoinAge as number };
 }
