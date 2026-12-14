@@ -23,6 +23,7 @@ export const PHOTO_SEND_NOTICE = {
   version: "2026-11-22-d14",
   text: "An automatic check screens it first. {{recipient}} can view it until you take it back, and could take a screenshot. Taking it back stops more views but can't undo one.",
 } as const;
+Object.freeze(PHOTO_SEND_NOTICE);
 const PHOTO_PAGE = { check: "/photos/check", mine: "/photos/mine", view: "/photos/view" } as const;
 type PhotoPagePurpose = keyof typeof PHOTO_PAGE;
 export const PHOTO_RELAY_TIME_ZONE = "America/New_York";
