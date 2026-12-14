@@ -34,6 +34,8 @@ export const PAGES_SITES: readonly PagesSiteSpec[] = APP_IDS.map((app) => {
     project: domain.replaceAll(".", "-"),
   };
 });
+for (const entry of PAGES_SITES) Object.freeze(entry);
+Object.freeze(PAGES_SITES);
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 export const WRANGLER_VERSION = "4.136.3";
@@ -45,6 +47,7 @@ export const PRODUCTION_PROJECT_NAMES = [
   "peon-biz",
   "friends-help",
 ] as const;
+Object.freeze(PRODUCTION_PROJECT_NAMES);
 
 export const PRODUCTION_DOMAINS = [
   "ntwrk.party",
@@ -55,11 +58,13 @@ export const PRODUCTION_DOMAINS = [
   "console.ntwrk.party",
   "api.ntwrk.party",
 ] as const;
+Object.freeze(PRODUCTION_DOMAINS);
 
 export const PRODUCTION_BUCKETS = [
   "ntwrk-photos",
   "ntwrk-backups",
 ] as const;
+Object.freeze(PRODUCTION_BUCKETS);
 
 export type StateBackendConfig =
   | { readonly kind: "local" }
