@@ -171,5 +171,5 @@ if (import.meta.main) {
   else if (cmd === "reset") { await devPgUp(); await applySchema(DEV_PG_URL, { reset: true }); console.log("schema reset"); }
   else if (cmd === "down") { await devPgDown(); console.log("stopped"); }
   else if (cmd === "url") console.log(DEV_PG_URL);
-  else { console.error(`unknown command ${cmd} (up | template | reset | down | url)`); process.exit(1); }
+  else { console.error(`unknown command ${JSON.stringify(cmd)} (up | template | reset | down | url)`); process.exit(1); }
 }
