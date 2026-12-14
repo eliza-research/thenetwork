@@ -3,7 +3,8 @@ import type { SeedHnComment, SeedJob } from "../seeds/types.ts";
 type Posting = Pick<SeedJob, "id" | "title" | "location" | "team" | "description" | "url" | "postedAtMs">;
 
 export function greenhouseJob(j: Posting & Pick<SeedJob, "company">, includeContent: boolean, idx: number) {
-  const parsedNum = Number.parseInt(j.id.replace(/\D+/g, ""), 10);
+  const digits = /^\D*(\d+)$/.exec(j.id)?.[1];
+  const parsedNum = digits ? Number.parseInt(digits, 10) : Number.NaN;
   const numericId = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : 4_000_000 + idx + 1;
   const iso = new Date(j.postedAtMs).toISOString();
   return {
