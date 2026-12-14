@@ -303,9 +303,10 @@ const CHILDCARE_BOUNDARY_RE = /\b(?:baby[\s-]?sit(?:ter|ting)?|nann(?:y|ies)|au\
 const RIDESHARE_BOUNDARY_RE = /\b(?:ride[\s-]?share|carpool\s+(?:for\s+(?:cash|money|\$\d+)|split\s+fare)|(?:need|looking\s+for|offering)\s+(?:a\s+)?(?:paid\s+)?(?:ride|lift|driver)\s+(?:to|from)\s+(?:the\s+)?(?:airport|jfk|lga|ewr|sfo|lax|ord|mia|\w+)|private\s+driver\s+for\s+hire|uber\s+alternative)\b/i;
 
 export function checkChildcareOrRideshareBoundary(text: string, city: City = "nyc"): SafeBoundaryResult {
+  const safeCity: City = Object.hasOwn(MUNICIPAL_CHILDCARE_DIRECTORIES, city) ? city : "nyc";
   const variants = textVariants(text);
   if (variants.some(v => CHILDCARE_BOUNDARY_RE.test(v))) {
-    const url = MUNICIPAL_CHILDCARE_DIRECTORIES[city];
+    const url = MUNICIPAL_CHILDCARE_DIRECTORIES[safeCity];
     return {
       blocked: true,
       kind: "childcare",
@@ -317,7 +318,7 @@ export function checkChildcareOrRideshareBoundary(text: string, city: City = "ny
     };
   }
   if (variants.some(v => RIDESHARE_BOUNDARY_RE.test(v))) {
-    const url = MUNICIPAL_TRANSIT_DIRECTORIES[city];
+    const url = MUNICIPAL_TRANSIT_DIRECTORIES[safeCity];
     return {
       blocked: true,
       kind: "rideshare",
