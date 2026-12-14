@@ -16,9 +16,9 @@ export class EventQueue {
     const ev = { at, seq: this.seq++, kind, data };
     this.heap.push(ev);
     this.up(this.heap.length - 1);
-    return ev;
+    return { ...ev };
   }
-  peek(): ScheduledEvent | undefined { return this.heap[0]; }
+  peek(): ScheduledEvent | undefined { const top = this.heap[0]; return top && { ...top }; }
   pop(): ScheduledEvent | undefined {
     const top = this.heap[0];
     const last = this.heap.pop();
