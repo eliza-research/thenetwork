@@ -993,14 +993,42 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
     for (const clause of s.text.split(/\b(?:so|while|whereas)\b/)) {
       const at = s.start + s.text.indexOf(clause, off);
       off = s.text.indexOf(clause, off) + clause.length;
-      let head = clause, rest = "";
-      const ex = /\b(?:except|but not|other than|besides|not|but(?=\s+(?:mon|tue|wed|thu|fri|sat|sun)))\b([^,]*)/.exec(clause);
-      if (ex) { head = clause.slice(0, ex.index) + " " + clause.slice(ex.index + ex[0].length); rest = ex[1]!; }
-      const busy = /\b(?:i work|working|busy|booked|slammed)\b/.test(head);
-      if (busy) { remove.push(...slotsIn(head)); continue; }
+// Split on commas so a refused segment neither counts as free nor
+      // drags the positive segments down with it; positive segments are
+      // rejoined before slotsIn so day/day-part pairing still works.
+      const headParts: string[] = [];
+      const segments = clause.split(",");
+      for (const segment of segments) {
+        const ex = /\b(except|but not|apart from|other than|besides|excluding|never|without|not(?!\s+(?:only|just)\b)|no|isn'?t|aren'?t|unavailable|can(?:not|'t|t| not) do|(?:don'?t|doesn'?t|do not|does not|won'?t) work(?: for me)?|i work|working|busy|booked|slammed|but(?=\s+(?:mon|tue|wed|thu|fri|sat|sun)))\b([^,]*)/.exec(segment);
+      if (!ex) { headParts.push(segment); continue; }
+        const marker = ex[1]!;
+        const before = segment.slice(0, ex.index);
+        const tail = ex[2]!;
+        if (["except", "but not", "apart from", "other than", "besides", "excluding", "but"].includes(marker) || FREE_CTX.test(before)) {
+          headParts.push(before);
+          remove.push(...slotsIn(tail));
+          continue;
+        }
+        // "I don't work Fridays" / "I never work Fridays" is a day off.
+        if (/\bi(?:'m)?\s*$/.test(before) && /^\s*(?:really\s+)?(?:work|working)\b/.test(tail)) { headParts.push(segment); continue; }
+        // Contrast with no availability cue ("Saturdays not Sundays",
+        // "weekends without kids") keeps the named day.
+        if (["never", "without", "not", "no", "isn't", "isnt", "aren't", "arent"].includes(marker) && slotsIn(before).length && !FREE_CTX.test(tail) && (slotsIn(tail).length || marker === "without")) {
+          headParts.push(before);
+          remove.push(...slotsIn(tail));
+          continue;
+        }
+        // Refused segment: remove its slots even when no positive cue
+        // survives, so a bare correction ("not available Fridays") retracts
+        // a slot recorded earlier. A lone refusal naming no slot ("never
+        // free") retracts every slot.
+        const refused = slotsIn(before + " " + tail);
+        remove.push(...refused);
+        if (!refused.length && segments.length === 1 && (marker === "unavailable" || /\b(?:free|availab\w*|open)\b/.test(tail)) && !/\b(?:tonight|today|tomorrow|now|this week)\b/.test(tail)) remove.push(...SLOTS);
+      }
+      const head = headParts.join(" ");
       if (!(asked === "free" || FREE_CTX.test(head))) continue;
       for (const slot of slotsIn(head)) add.push({ value: slot, start: at, end: at + clause.trimEnd().length, conf: 0.85 });
-      if (rest) remove.push(...slotsIn(rest));
     }
   }
   return { add: add.filter(c => !remove.includes(c.value)), remove };
