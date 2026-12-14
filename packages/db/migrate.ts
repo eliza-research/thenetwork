@@ -130,7 +130,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   for (let i = 0; i < list.length; i++) {
-    if (/\b(?:create\s+(?:unique\s+)?index|drop\s+index|reindex)\s+concurrently\b/i.test(texts[i])) {
+    if (/\b(?:create\s+(?:unique\s+)?index\s+concurrently|drop\s+index\s+concurrently|reindex\s+(?:\([^)]*\bconcurrently\b[^)]*\)|(?:(?:index|table|schema|database|system)\s+)?concurrently\b))/i.test(texts[i])) {
       throw new Error(`migration ${list[i].id} builds an index concurrently, which cannot run inside the migration transaction`);
     }
   }
