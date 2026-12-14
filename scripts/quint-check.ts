@@ -94,15 +94,86 @@ type Bounds = { maxSteps: number; maxSamples: number; verifySteps: number };
 type Simulation = Pick<Bounds, "maxSteps" | "maxSamples"> & { invariant: string };
 type Step = { name: string; args: string[]; expectViolation: boolean; simulation?: Simulation; expectRun?: string };
 
-function bounds(text: string): Bounds {
+export function bounds(text: string): Bounds {
   const b: Bounds = { maxSteps: 20, maxSamples: 4000, verifySteps: 8 };
   const line = text.match(/^\/\/\s*quint-check:(.*)$/m)?.[1] ?? "";
   for (const [, k, v] of line.matchAll(/([a-z-]+)=(\d+)/g)) {
+    // A zero bound would make the simulation/verification vacuous: fail closed.
+    if ((k === "max-steps" || k === "max-samples" || k === "verify-steps") && Number(v) < 1) throw new Error(`quint-check bound ${k} must be 1 or more, got ${v}`);
     if (k === "max-steps") b.maxSteps = Number(v);
     if (k === "max-samples") b.maxSamples = Number(v);
     if (k === "verify-steps") b.verifySteps = Number(v);
   }
   return b;
+}
+
+export interface QuintCheckArgs {
+  verify: boolean;
+  typecheckOnly: boolean;
+  tangleOnly: boolean;
+  cacheDir?: string;
+  jobs: number;
+  safetyCap: number;
+  named: string[];
+}
+
+// Strict parsing, like scripts/precompute-formal-shard.ts: an unknown or
+// misspelled flag (or a value flag without its value) must fail loudly
+// instead of silently running a weaker check than the one requested
+// (e.g. `--verify=true`, `--safety-samples=100` or `--verfy` used to be
+// ignored, so verification/caps quietly did not happen).
+export function parseQuintCheckArgs(
+  argv: readonly string[],
+  env: Record<string, string | undefined> = process.env,
+  parallelism: number = availableParallelism(),
+): QuintCheckArgs {
+  const booleans = new Map<string, boolean>([
+    ["--verify", false],
+    ["--cache", false],
+    ["--typecheck-only", false],
+    ["--tangle-only", false],
+  ]);
+  const values = new Map<string, string>();
+  const named: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!arg.startsWith("-") || arg === "-") {
+      named.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const flag = eq >= 0 ? arg.slice(0, eq) : arg;
+    const inline = eq >= 0 ? arg.slice(eq + 1) : undefined;
+    if (booleans.has(flag)) {
+      if (inline !== undefined && inline !== "true" && inline !== "false") {
+        throw new Error(`${flag} takes no value other than true/false, got ${JSON.stringify(inline)}`);
+      }
+      booleans.set(flag, inline !== "false");
+    } else if (flag === "--cache-dir" || flag === "--jobs" || flag === "--safety-samples") {
+      if (values.has(flag)) throw new Error(`${flag} given more than once`);
+      const value = inline ?? argv[++i];
+      if (!value || value.startsWith("--")) throw new Error(`${flag} needs a value`);
+      values.set(flag, value);
+    } else {
+      throw new Error(`Unknown flag ${flag} (expected --verify, --cache, --cache-dir, --jobs, --safety-samples, --typecheck-only, --tangle-only, or a model name)`);
+    }
+  }
+  const positiveInt = (flag: string, fallback: number): number => {
+    const raw = values.get(flag);
+    if (raw === undefined) return fallback;
+    if (!/^\d+$/.test(raw) || Number(raw) < 1) throw new Error(`${flag} takes a whole number of 1 or more`);
+    return Number(raw);
+  };
+  const useCache = booleans.get("--cache") || Boolean(env.QUINT_CACHE_DIR);
+  return {
+    verify: booleans.get("--verify")!,
+    typecheckOnly: booleans.get("--typecheck-only")!,
+    tangleOnly: booleans.get("--tangle-only")!,
+    cacheDir: values.get("--cache-dir") ?? (useCache ? env.QUINT_CACHE_DIR || DEFAULT_CACHE_DIR : undefined),
+    jobs: positiveInt("--jobs", parallelism),
+    safetyCap: positiveInt("--safety-samples", Number.POSITIVE_INFINITY),
+    named,
+  };
 }
 
 // A small pool: at most `jobs` quint processes run at one time, across all models.
@@ -302,24 +373,14 @@ async function checkModel(file: string, verify: boolean, typecheckOnly: boolean,
 }
 
 if (import.meta.main) {
-  const argv = process.argv.slice(2);
-  const verify = argv.includes("--verify");
-  const useCache = argv.includes("--cache") || Boolean(process.env.QUINT_CACHE_DIR);
-  const cacheDirAt = argv.indexOf("--cache-dir");
-  const cacheDir = cacheDirAt >= 0 ? argv[cacheDirAt + 1] : useCache ? (process.env.QUINT_CACHE_DIR || DEFAULT_CACHE_DIR) : undefined;
-  const jobsAt = argv.indexOf("--jobs");
-  const jobs = jobsAt >= 0 ? Number(argv[jobsAt + 1]) : availableParallelism();
-  if (!Number.isInteger(jobs) || jobs < 1) {
-    console.error("--jobs takes a whole number of 1 or more");
+  let args: QuintCheckArgs;
+  try {
+    args = parseQuintCheckArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
     process.exit(1);
   }
-  const capAt = argv.indexOf("--safety-samples");
-  const safetyCap = capAt >= 0 ? Number(argv[capAt + 1]) : Infinity;
-  if (capAt >= 0 && (!Number.isInteger(safetyCap) || safetyCap < 1)) {
-    console.error("--safety-samples takes a whole number of 1 or more");
-    process.exit(1);
-  }
-  const named = argv.filter((a, i) => !a.startsWith("--") && argv[i - 1] !== "--jobs" && argv[i - 1] !== "--safety-samples" && argv[i - 1] !== "--cache-dir");
+  const { verify, cacheDir, jobs, safetyCap, named, typecheckOnly } = args;
   const names = named.length ? [...new Set(named.map((a) => basename(a).replace(/\.(qnt|md)$/, "")))] : modelNames();
   if (!names.length) {
     console.error(`No Quint models in ${MODEL_DIR}/`);
@@ -327,7 +388,7 @@ if (import.meta.main) {
   }
   mkdirSync(join(ROOT, OUTPUT_DIR), { recursive: true });
   const files = names.map(tangle);
-  if (argv.includes("--tangle-only")) {
+  if (args.tangleOnly) {
     console.log(`Tangled ${files.length} models to ${OUTPUT_DIR}/`);
     process.exit(0);
   }
@@ -335,7 +396,6 @@ if (import.meta.main) {
     console.error("Quint is missing. Run pnpm run spec:setup.");
     process.exit(1);
   }
-  const typecheckOnly = argv.includes("--typecheck-only");
   const t0 = performance.now();
   const run = pool(jobs);
   const rustThreads = rustThreadsFor(Math.min(jobs, files.length === 1 ? jobs : files.length));
