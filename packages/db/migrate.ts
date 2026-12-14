@@ -129,6 +129,15 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new Error(`invalid database url: ${url}`);
+  }
+  if (parsedUrl.protocol !== "postgres:" && parsedUrl.protocol !== "postgresql:") {
+    throw new Error(`database url must use postgres://, got ${parsedUrl.protocol}`);
+  }
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
