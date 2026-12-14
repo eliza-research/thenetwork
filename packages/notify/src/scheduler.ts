@@ -79,6 +79,9 @@ export const DEFAULT_CONFIG: SchedulerConfig = {
 
 function requireSummary(input: InboxItemInput): void {
   if (!input.summary.trim()) throw new Error("inbox item needs a summary");
+  if (input.urgency !== "urgent" && input.urgency !== "normal" && input.urgency !== "requested") {
+    throw new Error(`inbox item urgency is unknown: ${input.urgency}`);
+  }
 }
 
 export function parseSavedQuietHours(value: unknown): readonly [number, number] | undefined {
