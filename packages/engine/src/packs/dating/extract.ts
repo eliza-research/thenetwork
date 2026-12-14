@@ -901,7 +901,7 @@ const WEEKEND: Slot[] = ["sat_day", "sat_eve", "sun_day", "sun_eve"];
 const FREE_CTX = /\b(?:free|available|open|work(?:s)? for me|good for me|can do|best|usually|generally|mostly|easiest|prefer|off)\b/;
 
 const PART_SEP = String.raw`(?:\s*,\s*and\s+|\s+and\s+|\s*\/\s*|\s*&\s*)`;
-const DAY_PART = String.raw`(?:days|afternoons?|mornings?|daytime|brunch)`;
+const DAY_PART = String.raw`(?:days|afternoons?|mornings?|daytime|brunch|before\s+noon)`;
 const EVE_PART = String.raw`(?:evenings?|nights?|eves?)`;
 
 function namedDaySlots(text: string): Slot[] {
@@ -913,7 +913,7 @@ function namedDaySlots(text: string): Slot[] {
   DAY_SLOTS.forEach(([rx], day) => {
     for (const m of blanked.matchAll(new RegExp(rx.source, "g"))) toks.push({ at: m.index, end: m.index + m[0].length, day });
   });
-  for (const [rx, part] of [[/\b(?:day|days|daytime|afternoons?|mornings?|brunch)\b/g, "day"], [/\b(?:nights?|evenings?|eves?|after work|after 6|after 7)\b/g, "eve"]] as const) {
+  for (const [rx, part] of [[/\b(?:before\s+noon|day|days|daytime|afternoons?|mornings?|brunch)\b/g, "day"], [/\b(?:nights?|evenings?|eves?|after work|after 6|after 7)\b/g, "eve"]] as const) {
     for (const m of blanked.matchAll(rx)) toks.push({ at: m.index, end: m.index + m[0].length, part });
   }
   toks.sort((a, b) => a.at - b.at);
@@ -971,7 +971,7 @@ function namedDaySlots(text: string): Slot[] {
 
 function slotsIn(text: string): Slot[] {
   const out = new Set<Slot>();
-  const weekdayDay = new RegExp(String.raw`\bweekdays?[\s,]+(?:mornings?|afternoons?|daytime)\b|\b(?:mornings?|afternoons?|daytime)\s+on\s+weekdays?\b`).test(text);
+  const weekdayDay = new RegExp(String.raw`\bweekdays?[\s,]+(?:mornings?|afternoons?|daytime|before\s+noon)\b|\b(?:mornings?|afternoons?|daytime|before\s+noon)\s+on\s+weekdays?\b`).test(text);
   const weekdayEve = new RegExp(String.raw`\bweek ?nights?\b|\bweekdays?[\s,]+(?:evenings?|nights?)\b|\bweekdays?[\s,]+(?:mornings?|afternoons?)${PART_SEP}(?:evenings?|nights?)\b|\b(?:evenings?|nights?)\s+on\s+weekdays?\b|\b(?:mornings?|afternoons?)${PART_SEP}(?:evenings?|nights?)\s+on\s+weekdays?\b|\b(?:evenings?|nights?)${PART_SEP}(?:mornings?|afternoons?)\s+on\s+weekdays?\b|\bafter work\b`).test(text);
   if (weekdayEve || (/\bweekdays?\b/.test(text) && !weekdayDay)) WEEKNIGHTS.forEach(s => out.add(s));
   if (/\bweekends?\b/.test(text)) {
