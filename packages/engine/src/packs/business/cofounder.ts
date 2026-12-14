@@ -250,9 +250,10 @@ export function businessCofounderFactsOf(w: World, id: MemberId): CofounderFacts
       && standingFacetReadable(f.scope, f.provenance, f.confirmedByMember === true, f.sensitive !== undefined, f.inferred === true))
     .flatMap(f => f.tags)
     .filter(t => !isBusinessFirewallBlockedTag(t));
-  const value = (prefix: string) => tags.find(t => t.startsWith(prefix))?.slice(prefix.length) ?? "";
+  const canonical = tags.map(t => t.trim().toLowerCase());
+  const value = (prefix: string) => canonical.find(t => t.startsWith(prefix))?.slice(prefix.length).trim() ?? "";
   const importance = (field: string): CofounderImportance =>
-    tags.includes(`cofounder:must:${field}`) ? "MustHave" : tags.includes(`cofounder:prefer:${field}`) ? "Preference" : "DoNotMind";
+    canonical.includes(`cofounder:must:${field}`) ? "MustHave" : canonical.includes(`cofounder:prefer:${field}`) ? "Preference" : "DoNotMind";
   const remoteVal = value("cofounder:remote:");
   const facts: CofounderFacts = {
     ...unstatedCofounderFacts,
@@ -266,7 +267,7 @@ export function businessCofounderFactsOf(w: World, id: MemberId): CofounderFacts
     stageImportance: importance("stage"),
     risk: RISK[value("cofounder:risk:")] ?? "RiskUnstated",
     riskImportance: importance("risk"),
-    remoteOk: remoteVal === "ok" || remoteVal === "yes" || tags.includes("cofounder:remote_ok"),
+    remoteOk: remoteVal === "ok" || remoteVal === "yes" || canonical.includes("cofounder:remote_ok"),
   };
   cache.facts.set(id, facts);
   return facts;
