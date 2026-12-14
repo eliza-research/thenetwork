@@ -125,6 +125,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
+    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
+    if (!surfaces.includes(d.target) || typeof d.countsTowardCap !== "boolean") throw new RangeError("delivery needs a real target surface and a boolean countsTowardCap");
     if (this.deliveries.has(d.deliveryId)) return false;
     if (d.deliveryId.startsWith("ntf_")) {
       const pending = [...new Set(d.itemIds)].filter(id => {

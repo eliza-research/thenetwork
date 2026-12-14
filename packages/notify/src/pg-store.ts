@@ -130,6 +130,8 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   recordDelivery(d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
+    if (!surfaces.includes(d.target) || typeof d.countsTowardCap !== "boolean") throw new RangeError("delivery needs a real target surface and a boolean countsTowardCap");
     return this.sql.begin(tx => this.recordDeliveryIn(tx, d, weeklyCap));
   }
 
