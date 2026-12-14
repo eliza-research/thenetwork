@@ -85,10 +85,11 @@ export function poolGraph(w: World, lane: MatchLane, ids: readonly MemberId[], s
   }
   const profileList = [...profiles.values()];
   const memberOf = new Map(profileList.map(p => [p.id, p.memberId] as const));
-  const edges = score
+  const edges = (score
     ? scorePoolPairs(profileList, score)
     : mutualEdges(profileList.map(profile => ({ profile, result: w.match.candidates(profile) })))
-      .filter(e => memberOf.has(e.a) && memberOf.has(e.b));
+      .filter(e => memberOf.has(e.a) && memberOf.has(e.b)))
+    .filter(e => Number.isFinite(e.value));
   const pairs = edges.map(e => ({ a: memberOf.get(e.a)!, b: memberOf.get(e.b)!, value: e.value }));
   const links = new Map<MemberId, Map<MemberId, number>>();
   const link = (x: MemberId, y: MemberId, value: number) => {
@@ -157,6 +158,7 @@ export function poolCircles(graph: PoolGraph, forced: readonly MemberId[], minim
 }
 
 export function pairCircle(graph: PoolGraph, a: MemberId, b: MemberId): GroupCircle | undefined {
+  if (a === b) return undefined;
   const pa = graph.profiles.get(a), pb = graph.profiles.get(b), value = graph.value(a, b);
   if (!pa || !pb || value === undefined || !formsGroups(graph.lane)) return undefined;
   const [low, high] = pa.standing < pb.standing || (pa.standing === pb.standing && pa.ordinal <= pb.ordinal) ? [pa, pb] : [pb, pa];
@@ -178,21 +180,33 @@ export function chooseCircle(searching: Formation, circle: GroupCircle, hasHost:
 }
 
 export function leastMiseryUtility(fit: number, pairs: readonly number[]): number {
-  const clamped = pairs.map(p => Math.max(0, Math.min(1, p)));
+  const safeFit = Number.isFinite(fit) ? Math.max(0, Math.min(1, fit)) : 0;
+  const clamped = pairs.map(p => (Number.isFinite(p) ? Math.max(0, Math.min(1, p)) : 0));
   const mean = mfhgMemberUtility(clamped.reduce((s, x) => s + x, 0), clamped.length + 1);
-  return fit * (0.5 + 0.5 * mean);
+  return safeFit * (0.5 + 0.5 * mean);
 }
 
 export const circleKey = (members: readonly MemberId[]): string => [...members].sort(compareText).join(",");
 
 interface Ranked { circle: GroupCircle; min: number; nsw: number; mean: number; city: City; hours: number; hasHost: boolean }
 
+/** One entry per member id, strongest finite affinity kept; non-finite affinity is no signal (0), never NaN. */
+export function normalizeComposePool(pool: ComposeOptions["pool"]): ComposeOptions["pool"] {
+  const byId = new Map<MemberId, number>();
+  for (const p of pool) {
+    const affinity = Number.isFinite(p.affinity) ? Math.max(0, Math.min(1, p.affinity)) : 0;
+    const prev = byId.get(p.id);
+    if (prev === undefined || affinity > prev) byId.set(p.id, affinity);
+  }
+  return [...byId].map(([id, affinity]) => ({ id, affinity }));
+}
+
 export function composeGroup(w: World, opts: ComposeOptions): ComposedGroup | null {
   const forced = opts.forced ?? [];
   const lane = groupLane(opts.category);
   const searching = step(initial, { type: "startSearch", forcedEligible: forced.every(id => !isMinor(w, id)), hostRequired: opts.needHost });
   if (searching.phase !== "Forming" || !formsGroups(lane)) return null;
-  const pool = opts.pool.filter(p => poolEligible(!isMinor(w, p.id)));
+  const pool = normalizeComposePool(opts.pool.filter(p => poolEligible(!isMinor(w, p.id))));
   const affinity = new Map(pool.map(p => [p.id, p.affinity]));
   for (const f of forced) if (!affinity.has(f)) affinity.set(f, 0.5);
   const poolIds = pool.map(p => p.id).filter(id => !forced.includes(id));

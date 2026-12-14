@@ -71,7 +71,6 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
       mock: 4999,
       api: 8790,
       staff: 4848,
-      marketing: 4949,
       observatory: 4747,
     });
 
@@ -82,10 +81,8 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
       mockPort: 4999,
       apiPort: 8790,
       staffPort: 4848,
-      marketingPort: 4949,
       observatoryPort: 4747,
       noSites: false,
-      noMarketing: false,
       noObservatory: false,
       noWorld: false,
       verbose: false,
@@ -97,11 +94,11 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     // Empty env values (like `.env.example` blanks) must fall back to EMULATE_DEFAULT_PORTS, never port 0
     const withEmptyEnv = parseEmulateDevCliArgs([], {
       MOCK_SERVICES_PORT: "",
-      MARKETING_PORT: "   ",
+      OBSERVATORY_PORT: "   ",
       PLATFORM_API_PORT: "",
     });
     expect(withEmptyEnv.mockPort).toBe(4999);
-    expect(withEmptyEnv.marketingPort).toBe(4949);
+    expect(withEmptyEnv.observatoryPort).toBe(4747);
     expect(withEmptyEnv.apiPort).toBe(8790);
     expect(parseEmulatePort("", 4999)).toBe(4999);
 
@@ -118,8 +115,8 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
   });
 });
 
-describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, daemon, autonomous matchmaker, engineJudge)", () => {
-  test("boots with Living World ON, live ticks advancing, marketing daemon running, autonomous matchmaker + engineJudge wired, all surfaces 200, zero egress, and clean shutdown", async () => {
+describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, autonomous matchmaker, engineJudge)", () => {
+  test("boots with Living World ON, live ticks advancing, autonomous matchmaker + engineJudge wired, all surfaces 200, zero egress, and clean shutdown", async () => {
     const fetchBefore = globalThis.fetch;
     const stack = await bootEmulateStack({
       ephemeral: true,
@@ -127,7 +124,6 @@ describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, 
       dbPrefix: "emulate_dev_polish_live",
       reuseBuiltSites: true,
       withSites: true,
-      withMarketing: true,
       withObservatory: true,
       startTicks: true,
       tickMs: 120,
@@ -160,18 +156,7 @@ describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, 
       expect(statusAfter.ok).toBe(true);
       expect(statusAfter.nowMs).toBeGreaterThanOrEqual(statusBefore.nowMs + 120 * 60);
 
-      // 2. Marketing autopilot daemon is running
-      expect(stack.marketing).not.toBeNull();
-      expect(stack.marketing!.daemon.getStatus().running).toBe(true);
-      const daemonRes = await fetch(`${stack.marketingUrl}/api/daemon/status`, {
-        headers: { authorization: `Bearer ${stack.tokens.marketing}` },
-      });
-      expect(daemonRes.status).toBe(200);
-      const daemonJson = (await daemonRes.json()) as { running?: boolean; enabled?: boolean };
-      expect(daemonJson.running).toBe(true);
-      expect(daemonJson.enabled).toBe(true);
-
-      // 3. Autonomous single-player matchmaker & real 3-pass engineJudge are wired
+      // 2. Autonomous single-player matchmaker & real 3-pass engineJudge are wired
       expect(stack.env.NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS).toBe("1");
       expect(stack.svc.externalMatchmaker.isEnabled()).toBe(true);
       const mmTick = await stack.svc.runExternalMatchmakerTick();
@@ -183,23 +168,19 @@ describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, 
         expect(netOpts?.engineLLM, `runtime ${rt.id} missing injected engineLLM`).toBeDefined();
       }
 
-      // 4. Strict zero-egress firewall rejects unmapped external hosts
+      // 3. Strict zero-egress firewall rejects unmapped external hosts
       await expect(fetch("https://unmapped-emulate-polish.invalid/probe")).rejects.toBeInstanceOf(
         TwinExternalLeakError,
       );
 
-      // 5. All 4 sites (/, /SKILL.md, /api/app) + API + Marketing + Observatory return 200
-      const [apiHealth, mktHealth, obsState] = await Promise.all([
+      // 4. All 4 sites (/, /SKILL.md, /api/app) + API + Observatory return 200
+      const [apiHealth, obsState] = await Promise.all([
         fetch(`${stack.apiUrl}/healthz`),
-        fetch(`${stack.marketingUrl}/healthz`, {
-          headers: { authorization: `Bearer ${stack.tokens.marketing}` },
-        }),
         fetch(`${stack.observatoryUrl}/api/state`, {
           headers: { authorization: `Bearer ${stack.tokens.observatory}` },
         }),
       ]);
       expect(apiHealth.status).toBe(200);
-      expect(mktHealth.status).toBe(200);
       expect(obsState.status).toBe(200);
 
       for (const appId of ["ntwrk", "slop", "peon", "friends"] as const) {
@@ -218,20 +199,18 @@ describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, 
       await stack.stop();
     }
 
-    // 6. Clean shutdown: daemon stopped, fetch restored, listeners closed
-    expect(stack.marketing!.daemon.getStatus().running).toBe(false);
+    // 5. Clean shutdown: fetch restored, listeners closed
     expect(globalThis.fetch).toBe(fetchBefore);
     await expect(fetch(`${stack.mockUrl}/_mock/health`)).rejects.toThrow();
     await expect(fetch(`${stack.apiUrl}/healthz`)).rejects.toThrow();
   });
 
-  test("honors --no-world opt-out (withLivingWorld: false) while keeping marketing daemon active and shutting down cleanly", async () => {
+  test("honors --no-world opt-out (withLivingWorld: false) and shuts down cleanly", async () => {
     const stack = await bootEmulateStack({
       ephemeral: true,
       seed: 14,
       dbPrefix: "emulate_dev_polish_noworld",
       withSites: false,
-      withMarketing: true,
       withObservatory: false,
       withLivingWorld: false,
       startTicks: true,
@@ -247,10 +226,9 @@ describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, 
       };
       expect(status.ok).toBe(true);
       expect(status.enabled).toBe(false);
-      expect(stack.marketing!.daemon.getStatus().running).toBe(true);
     } finally {
       await stack.stop();
     }
-    expect(stack.marketing!.daemon.getStatus().running).toBe(false);
+    await expect(fetch(`${stack.mockUrl}/_mock/health`)).rejects.toThrow();
   });
 });

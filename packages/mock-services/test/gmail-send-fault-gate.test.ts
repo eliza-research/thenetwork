@@ -3,7 +3,7 @@ import { SimClock } from "@thenetwork/core";
 import { startMockServices, type MockServicesServer } from "../src/index.ts";
 import { createMockGmailClient, type MockGmailClient } from "../src/services/gmail-web.ts";
 
-describe("spec/marketingPolicy.md, Story: Send and review local-device Gmail outreach safely", () => {
+describe("Gmail twin send fault gate", () => {
   let mock: MockServicesServer;
   let gm: MockGmailClient;
   const startMs = Date.UTC(2026, 10, 1, 14, 0, 0);

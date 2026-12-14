@@ -68,7 +68,15 @@ export function complianceTierOf(mode: ComplianceMode): ComplianceTier {
 }
 
 export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGateDecision {
-  const tier = complianceTierOf(input.mode);
+  const tier = MODE_TIERS[input.mode] as ComplianceTier | undefined;
+  if (tier === undefined) {
+    return {
+      allowed: false,
+      tier: "RED",
+      code: "unknown_mode_blocked",
+      reason: `Mode '${input.mode}' is not a recognised compliance mode and is blocked by default.`,
+    };
+  }
   if (input.recipientIsMinor === true) {
     return {
       allowed: false,
