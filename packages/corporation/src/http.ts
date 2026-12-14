@@ -122,7 +122,7 @@ export function appendCorpQueryParams(path: string, reqOpts?: CorpRequestOptions
   if (reqOpts.limit !== undefined && Number.isFinite(reqOpts.limit)) {
     params.set("limit", String(Math.max(1, Math.trunc(reqOpts.limit))));
   }
-  if (reqOpts.cursor !== undefined && reqOpts.cursor.length > 0) {
+  if (reqOpts.cursor !== undefined && reqOpts.cursor.trim().length > 0) {
     params.set("cursor", reqOpts.cursor);
   }
   if (reqOpts.query) {
