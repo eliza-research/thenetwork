@@ -14,7 +14,16 @@ export interface SafetyReport {
   source: "message" | "check_in";
   decidedBy?: string; decidedAt?: number;
 }
-export const URGENT_REPORTS: ReadonlySet<ReportKind> = new Set(["harassment", "unsafe", "scam", "minor", "older_than_stated"]);
+class LockedUrgentReports extends Set<ReportKind> {
+  constructor(values: Iterable<ReportKind>) {
+    super();
+    for (const v of values) super.add(v);
+  }
+  add(): this { throw new Error("urgent report kinds are locked"); }
+  delete(): boolean { throw new Error("urgent report kinds are locked"); }
+  clear(): void { throw new Error("urgent report kinds are locked"); }
+}
+export const URGENT_REPORTS: ReadonlySet<ReportKind> = new LockedUrgentReports(["harassment", "unsafe", "scam", "minor", "older_than_stated"]);
 const ABSENCE = /\b(no[- ]?show(ed)?|(?:never|didn'?t|did not) (?:show(?:ed)?(?: up)?|c[ao]me|turn(?:ed)? up|arriv(?:e|ed))(?!\s+(?:me|us|you|him|her|them|up|off|around|any|much)\b)|stood (?:me|us) up)\b/i;
 const MISSED_MEETING = /\b(?:(?:couldn'?t|could not|didn'?t|did not)\s+make\s+it\b(?!\s+(?:happen|work|awkward|worse|better|easy|hard)\b)|had\s+to\s+bail\b(?!\s+(?:me|us|you|him|her|them|out)\b))/i;
 const ABSENCE_PHRASE = new RegExp(`${ABSENCE.source}|${MISSED_MEETING.source}`, "gi");
