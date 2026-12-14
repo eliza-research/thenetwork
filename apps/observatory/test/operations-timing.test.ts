@@ -79,7 +79,7 @@ describe("operations timing: reviews, safety queues, and matcher heartbeat", () 
       enjoyment: {},
       createdAt: queuedAt,
       updatedAt: queuedAt,
-      review: { queuedAt, deadline: queuedAt + 12 * HOUR },
+      review: { queuedAt, deadline: queuedAt + 12 * HOUR, exceptionReason: "other_concern" },
     });
     const state: ObsState = {
       version: 1,
