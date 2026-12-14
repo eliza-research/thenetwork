@@ -642,6 +642,23 @@ test("legal pages align with 2026-11-22 birth-date retention, automated review (
   }
 });
 
+test("placeholders in a static _redirects are filled, and an unknown one fails the build", async () => {
+  const src = mkdtempSync(join(tmpdir(), "sites-static-"));
+  try {
+    const s = { ...SITES[0]!, src };
+    writeFileSync(join(src, "_redirects"), "/old {{BACKEND_ORIGIN}}/new 302\n");
+    const filled = await buildSite(s, join(tmp, "redirects-build"), { BACKEND_ORIGIN: "https://api.example.test" });
+    expect(filled.ok, filled.logs.join("; ")).toBe(true);
+    expect(readFileSync(join(tmp, "redirects-build", "_redirects"), "utf8")).toBe("/old https://api.example.test/new 302\n");
+    writeFileSync(join(src, "_redirects"), "/old {{NO_SUCH_PLACEHOLDER}}/new 302\n");
+    const unknown = await buildSite(s, join(tmp, "redirects-unknown-build"), { BACKEND_ORIGIN: "https://api.example.test" });
+    expect(unknown.ok).toBe(false);
+    expect(unknown.logs.join("\n")).toContain("_redirects has an unfilled {{placeholder}}");
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+  }
+});
+
 test("the production build refuses draft legal text, and today's pages pass it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sites-prod-"));
   try {
