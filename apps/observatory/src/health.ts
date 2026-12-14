@@ -292,10 +292,12 @@ export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportuni
 
 /** Post-date reports with urgency, due time and earlier reports about the same subject; open ones first (urgent, then oldest). */
 export function reportQueue(now: number, rows: NonNullable<SafetyInput["reports"]>): SafetyReport[] {
-  const out = rows.map((r): SafetyReport => {
+  const seen = new Set<string>();
+  const unique = rows.filter(r => !seen.has(r.id) && (seen.add(r.id), true));
+  const out = unique.map((r): SafetyReport => {
     const urgent = URGENT_REPORTS.has(r.kind);
     const dueAt = safetyDueAt(r.at, urgent);
-    const priorReports = rows.filter(x => x.subjectId === r.subjectId && x.id !== r.id && x.at < r.at).length;
+    const priorReports = unique.filter(x => x.subjectId === r.subjectId && x.id !== r.id && x.at < r.at).length;
     return { ...r, urgent, dueAt, overdue: safetyOverdue(now, dueAt, r.status === "open"), priorReports };
   });
   const rank = (r: SafetyReport) => (r.status !== "open" ? 2 : r.urgent ? 0 : 1);
