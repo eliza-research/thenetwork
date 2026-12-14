@@ -352,6 +352,9 @@ function isRemoteUrl(source: string): boolean {
 }
 
 async function buildBase(at: ElizaCheckout): Promise<void> {
+  if (existsSync(at.root) && !existsSync(path.join(at.root, "."))) {
+    throw new Error(`NETWORK_ELIZA_DIR is not a directory: ${at.root}`);
+  }
   if (!existsSync(path.join(at.root, ".git"))) {
     rmSync(at.root, { recursive: true, force: true });
     mkdirSync(path.dirname(at.root), { recursive: true });
