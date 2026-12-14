@@ -1,0 +1,9 @@
+import { describe, expect, test } from "vitest";
+import { classify, extractRedLineTags, feedbackOf, venueFeedbackOf } from "../src/classify.ts";
+
+describe("cancel-cant-do-tonight", () => {
+  test("cancel-cant-do-tonight", () => {
+    expect(classify("I can't do tonight").kind).toBe("cancel");
+    expect(classify("I can't come").kind).toBe("cancel");
+  });
+});
