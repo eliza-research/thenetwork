@@ -188,7 +188,12 @@ export const isBusinessGigSearchDetails = (details?: string): boolean => {
 };
 
 /** Employers and candidate exclusions use the same key, including existing verified employer rows. */
-export const businessCompanyKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+export const businessCompanyKey = (name: string): string => {
+  const ascii = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+  if (ascii) return ascii;
+  const unicode = name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "");
+  return [...unicode].slice(0, 60).join("");
+};
 export const peonCompanyKey = businessCompanyKey;
 
 export type BusinessMode = "onsite" | "hybrid" | "remote";
