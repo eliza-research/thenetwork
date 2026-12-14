@@ -18,6 +18,7 @@ export { CLEF_PRICE_PER_M_INPUT };
 export const CLEF_TOKENS_PER_PHOTO = { image: [1000, 1300] as const, questions: 500 };
 
 export function estimateCost(photos: number, model: ClefModel): { photos: number; tokens: [number, number]; usd: [number, number]; model: string } {
+  if (!Number.isSafeInteger(photos) || photos < 0 || !Object.hasOwn(CLEF_PRICE_PER_M_INPUT, model)) throw new RangeError("estimateCost needs a whole photo count and a known model");
   const lo = photos * (CLEF_TOKENS_PER_PHOTO.image[0] + CLEF_TOKENS_PER_PHOTO.questions), hi = photos * (CLEF_TOKENS_PER_PHOTO.image[1] + CLEF_TOKENS_PER_PHOTO.questions);
   const p = CLEF_PRICE_PER_M_INPUT[model] / 1e6;
   return { photos, tokens: [lo, hi], usd: [lo * p, hi * p], model: CLEF_MODEL_IDS[model] };
