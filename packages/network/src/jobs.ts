@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:pumping\ room\ benefit|pumping\ room\ benefit\ program|pumping\ room\ provided\ benefit|pumping\ room\ allowance\ benefit|pumping\ room\ stipend\ benefit|pumping\ room\ coverage\ benefit|pumping\ room\ perk\ benefit\ program|pumping\ room\ access\ benefit\ program|pumping\ room\ benefit\ provided|employee\ pumping\ room\ benefit|pumping\ room\ benefit\ program\ provided|pumping\ room\ benefits|pumping\ room\ benefit\ included|pumping\-room\ benefit|pumping\-room\ benefit\ program|pumping\ room\ benefit\ package|includes\ pumping\ room\ benefit|free\ pumping\ room\ benefit|pumping\ room\ benefit\-program|pumping\-room\ benefit\-program|pumping\ room\-benefit|pumping\-room\-benefit|pumping\ room\-benefit\ program|pumping\ room\ benefit\ plan|pumping\ room\ benefit\ offered|pumping\ room\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
