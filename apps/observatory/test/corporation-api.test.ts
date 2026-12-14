@@ -336,16 +336,24 @@ describe("observatory live corporation HTTP API", () => {
     const missing = await postJson("/api/corporation/flywheel/shred", { memberId: "nonexistent_member_999" }, SAFETY_TOKEN);
     expect(missing.status).toBe(404);
 
-    // Age evidence does not replace the stated member age (34 matches the stored birth date) or the stored minor record
-    for (const body of [
-      { memberId: "adult_devon_02", memberAge: 16, ageEvidence: { statedAge: 34 } },
-      { memberId: "minor_reviewer_17", ageEvidence: { personId: "minor_reviewer_17_retry", statedAge: 30 } },
-    ]) {
-      const overridden = await postJson("/api/corporation/flywheel/shred", body, SAFETY_TOKEN);
-      expect(overridden.status).toBe(400);
-    }
-    const afterOverride = (await (await fetch(base + "/api/corporation/overview", { headers: auth(SAFETY_TOKEN) })).json()) as CorporationOverview;
-    expect(afterOverride.domains.modelFlywheel.trackedKeys.find(k => k.memberId === "adult_devon_02")?.status).toBe("KeyActive");
+    const otherOwner = await postJson("/api/corporation/flywheel/shred", {
+      memberId: "minor_reviewer_17",
+      ageEvidence: { personId: "minor_reviewer_17_retry", statedAge: 30 },
+    }, SAFETY_TOKEN);
+    expect(otherOwner.status).toBe(404);
+    const beforeRevocation = (await (await fetch(base + "/api/corporation/overview", { headers: auth(SAFETY_TOKEN) })).json()) as CorporationOverview;
+    const devon = beforeRevocation.domains.modelFlywheel.trackedKeys.find(k => k.memberId === "adult_devon_02");
+    expect(devon?.status).toBe("KeyActive");
+    expect(devon?.recordCount).toBeGreaterThan(0);
+
+    const revocation = await postJson("/api/corporation/flywheel/shred", {
+      memberId: "adult_devon_02", memberAge: 16, ageEvidence: { statedAge: 34 },
+    }, SAFETY_TOKEN);
+    expect(revocation.status).toBe(200);
+    const revoked = (await revocation.json()) as typeof shredded;
+    expect(revoked).toMatchObject({ ok: true, memberId: devon?.memberId, keyId: devon?.keyId, purgedRecords: devon?.recordCount });
+    expect(revoked.overview.domains.modelFlywheel.trackedKeys.find(k => k.keyId === devon?.keyId))
+      .toMatchObject({ status: "KeyErasureShredded", recordCount: 0 });
   });
 
   test("POST /api/corporation/treasury/vote enforces adult-only, >=60d tenure, <=50 bps cap, Sybil anchor, and 1-adult-1-vote", async () => {
