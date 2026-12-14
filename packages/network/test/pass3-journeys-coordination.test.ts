@@ -691,9 +691,11 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("take a break for six weeks")).toEqual({ kind: "mode", pause: true, durationDays: 42 });
     expect(participationCommand("pause matching for ten days")).toEqual({ kind: "mode", pause: true, durationDays: 10 });
     expect(participationCommand("pause for twelve weeks")).toEqual({ kind: "mode", pause: true, durationDays: 84 });
-    expect(participationCommand("pause for twelve months")).toEqual({ kind: "mode", pause: true, durationDays: 360 });
-    expect(participationCommand("pause for 99 days")).toEqual({ kind: "mode", pause: true, durationDays: 99 });
-    expect(participationCommand("pause for 0 days")).toBeUndefined();
+    expect(participationCommand("pause for 90 days")).toEqual({ kind: "mode", pause: true, durationDays: 90 });
+    expect(participationCommand("pause for six months")).toEqual({ kind: "mode", pause: true, durationDays: 180 });
+    for (const request of ["pause for twelve months", "pause for 99 days", "pause for 0 days"]) {
+      expect(participationCommand(request)).toEqual({ kind: "askDuration" });
+    }
     expect(participationCommand("resume")).toEqual({ kind: "mode", pause: false });
     expect(participationCommand("resume me")).toEqual({ kind: "mode", pause: false });
     expect(participationCommand("can you look at my resume?")).toBeUndefined();
