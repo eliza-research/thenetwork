@@ -481,8 +481,10 @@ export class CapitalLedger {
  * nobody but the attendees verified (an "organizer" can stage a crew as easily as a member can stage
  * a meetup, capital-11). Engine-made matches, and checked-in crews, are not chosen by the pair.
  */
-export const pairChosen = (origin: PlanOrigin | undefined, verification: readonly Verification[] | undefined) =>
-  origin === "member" || (origin === "organizer" && !!verification?.length && verification.every(v => v === "counterpart"));
+export const pairChosen = (origin: PlanOrigin | undefined, verification: readonly Verification[] | undefined) => {
+  const o = origin?.trim().toLowerCase();
+  return o === "member" || (o === "organizer" && !!verification?.length && verification.every(v => v.trim().toLowerCase() === "counterpart"));
+};
 
 /** Credits whose occurrence the members themselves chose: help, needs answered, and pair-chosen plans. */
 export const memberControlled = (e: LedgerEntry) =>
