@@ -60,7 +60,7 @@ export function slopJudge(o: SlopPackOptions): JudgePack {
     rubric: { compact: { version: SLOP_JUDGE_VERSION, system: SLOP_JUDGE_SYSTEM }, matchable: { version: SLOP_JUDGE_VERSION, system: SLOP_JUDGE_SYSTEM } },
     buildContext: (w, c) => slopJudgeContext(w, c, o),
     hardGate: (w, c) => {
-      if (c.participants.length !== 2 || c.category !== "romance") return "not_one_to_one";
+      if (c.participants.length !== 2 || c.participants[0] === c.participants[1] || c.category !== "romance") return "not_one_to_one";
       const P = slopProfiles(w.input);
       const [pa, pb] = c.participants.map(id => P.get(id));
       if (!pa?.adult || !pb?.adult) return "underage";
