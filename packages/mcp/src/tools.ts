@@ -535,7 +535,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (!/^[\p{L}][\p{L}\p{M}'’-]{0,49}$/u.test(firstName) || contactOrCode(firstName) || (a.homeCity !== undefined && !isCity(a.homeCity))) return { ok: false, message: "Use only the approved first name and a supported home city." };
     let domains: DomainId[] | undefined;
     if (a.domains !== undefined) {
-      if (!Array.isArray(a.domains) || a.domains.some(x => !isDomainId(x))) return { ok: false, message: "domains must be an array of valid relationship domains." };
+      if (!Array.isArray(a.domains) || a.domains.length === 0 || a.domains.some(x => !isDomainId(x))) return { ok: false, message: "domains must be an array of valid relationship domains." };
       domains = [...new Set(a.domains as DomainId[])];
     }
     return { ok: true, app: host.id, draft: { firstName, ...(isCity(a.homeCity) ? { homeCity: a.homeCity } : {}), ...(domains !== undefined ? { domains } : {}) } };
