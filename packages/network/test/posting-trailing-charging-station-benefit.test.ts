@@ -21,6 +21,12 @@ test("sentence-final punctuation and extra internal whitespace still filter", ()
   expect(post("charging  station benefit").must).toEqual(onlySql);
 });
 
+test("review follow-up variants", () => {
+  for (const tail of ["charging station benefit plan", "charging station benefit offered", "charging station benefits program", "ev charging station benefit", "ev charging station benefit program"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("fleet management").must).toEqual([...onlySql, { skill: "fleet_management", level: 2 }]);
   expect(post("vehicle maintenance").must).toEqual([...onlySql, { skill: "vehicle_maintenance", level: 2 }]);
