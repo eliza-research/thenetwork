@@ -25,8 +25,8 @@ import { CONTACT_PATTERNS, contactVariants } from "../../core/src/guard.ts";
 import { isCity, LAUNCH_CITIES, type MemberWorkModes } from "../../core/src/types.ts";
 import { outputLeaks, passesOutputGate } from "./leaks.ts";
 
-export const TOOL_NAMES = ["app_info", "start_signup", "check_status", "get_context", "read_profile", "submit_profile", "set_availability", "set_red_lines", "manage_domains", "get_updates", "prepare_signup",
-  "list_looking_for", "pause_looking_for", "resume_looking_for", "my_photos", "photo_request"] as const;
+export const TOOL_NAMES = Object.freeze(["app_info", "start_signup", "check_status", "get_context", "read_profile", "submit_profile", "set_availability", "set_red_lines", "manage_domains", "get_updates", "prepare_signup",
+  "list_looking_for", "pause_looking_for", "resume_looking_for", "my_photos", "photo_request"] as const);
 export type ToolName = (typeof TOOL_NAMES)[number];
 export const CANONICAL_RED_LINES = [
   "strict_sober", "non_drinker", "halal", "kosher", "gluten_free",
