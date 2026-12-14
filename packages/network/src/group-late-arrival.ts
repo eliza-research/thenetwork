@@ -49,6 +49,8 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(/\b(?:a\s+)?quarter\s+of\s+an?\s+hour\b/gi, "15 minutes")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
+    .replace(/\b(\d+(?:\.\d+)?)(?:h|hrs?)(?:\s*(\d{1,3})m?(?!\s*(?:min|mins|minutes?)\b))?\b/gi, (_match, hours: string, minutes: string | undefined) => `${hours} hours${minutes ? ` ${minutes} minutes` : ""}`)
+    .replace(/\b(\d{1,3})m\b/gi, "$1 minutes")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
     // "I'll arrive 20 minutes late" / "arriving half an hour late" state the same
