@@ -165,6 +165,7 @@ export class MemoryNotifyStore implements NotifyStore {
   async actOnDelivery(id: string, on: Surface, at: number) {
     const d = this.deliveries.get(id);
     if (!d || !pendingDeliveryMayClose(d.outcome === undefined)) return false;
+    if (!Number.isFinite(at)) throw new RangeError(`actOnDelivery time must be finite, got ${at}`);
     this.settleDelivery(d, on, "acted", at);
     return true;
   }
