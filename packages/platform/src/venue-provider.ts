@@ -1048,7 +1048,8 @@ export interface PermanentPlaceIdRef {
 }
 
 export function toPermanentPlaceIdRef(venue: Pick<VenueRecord, "id" | "googlePlaceId" | "externalPlaceId" | "source">): PermanentPlaceIdRef | undefined {
-  const placeId = venue.googlePlaceId?.trim() || (venue.source === "google_places" ? venue.externalPlaceId?.trim() : undefined);
+  const source = String(venue.source ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const placeId = venue.googlePlaceId?.trim() || (source === "google_places" ? venue.externalPlaceId?.trim() : undefined);
   if (!placeId) return undefined;
   return { venueId: venue.id, googlePlaceId: placeId };
 }
