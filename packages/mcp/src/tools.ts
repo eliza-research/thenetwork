@@ -627,7 +627,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       for (const item of a.days) {
         const s = typeof item === "string" ? item.trim() : "";
         if (!s || s.length > 24 || contactOrCode(s)) return { ok: false, message: "days must contain short day names with no contact details." };
-        days.push(s);
+        if (!days.some(d => d.toLowerCase() === s.toLowerCase())) days.push(s);
       }
       availability.days = days;
     }
