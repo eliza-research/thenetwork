@@ -345,8 +345,8 @@ export function isLoopbackWebSocketUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") return false;
-    const host = parsed.hostname.toLowerCase();
-    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+    return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || host === "localhost" || host === "::1" || host === "[::1]";
   } catch {
     return false;
   }
