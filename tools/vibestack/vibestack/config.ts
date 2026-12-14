@@ -171,6 +171,7 @@ export const OWNER_MANIFEST_FILES = [
   "build.gradle",
   "package.json",
 ] as const;
+Object.freeze(OWNER_MANIFEST_FILES);
 
 const MODES = new Set<string>(["vibelang", "typescript", "specs-only"]);
 const TARGET_LANGS = new Set<string>(["vibelang", "ts", "rust", "python", "solidity", "solana", "swift", "kotlin", "specs-only"]);

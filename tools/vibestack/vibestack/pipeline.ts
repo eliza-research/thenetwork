@@ -45,6 +45,7 @@ export const CHECK_STAGES = [
   "model", "always", "sometimes", "replay", "types",
   "proof", "tests", "traces", "verify", "explore", "review",
 ] as const;
+Object.freeze(CHECK_STAGES);
 export type CheckStage = (typeof CHECK_STAGES)[number];
 const CHECK_STAGE_SET = new Set<string>(CHECK_STAGES);
 
