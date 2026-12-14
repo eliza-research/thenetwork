@@ -75,6 +75,9 @@ async function devPgUpUncached(): Promise<string> {
     if (ready !== 0) throw new Error("Start the local test Postgres before running this acceptance case.");
     return DEV_PG_URL;
   }
+  if (ready === 0 && !existsSync(join(DEV_PG_DIR, "PG_VERSION"))) {
+    throw new Error(`a postgres is already listening on localhost:${DEV_PG_PORT} but ${DEV_PG_DIR} is not a dev cluster; stop it or set OBSERVATORY_PG_PORT`);
+  }
   if (ready !== 0) {
     if (!existsSync(join(DEV_PG_DIR, "PG_VERSION"))) {
       mkdirSync(DEV_PG_DIR, { recursive: true });
