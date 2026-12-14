@@ -216,7 +216,8 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
     };
   }
   if (/^message\.(sent|delivered|read|failed|queued)$/.test(type) && messageId) {
-    return { kind: "status", channel: "blooio", providerMessageId: messageId, status: toStatus(type.slice(8)), transport: toTransport(b.protocol), at };
+    const err = isPlainObject(b.error) ? b.error : {};
+    return { kind: "status", channel: "blooio", providerMessageId: messageId, chatId: str(b.chat_id), status: toStatus(type.slice(8)), transport: toTransport(b.protocol), errorCode: str(err.code) ?? str(b.error_code) ?? (typeof b.error === "string" ? str(b.error) : undefined), errorMessage: str(err.message) ?? str(b.error_message), at };
   }
   return { kind: "ignored", type, reason: "unhandled legacy event" };
 }
