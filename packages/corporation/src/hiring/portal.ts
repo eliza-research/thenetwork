@@ -35,7 +35,14 @@ function asNumber(value: unknown, fallback = 0): number {
 }
 
 function asStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0) : [];
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>(), out: string[] = [];
+  for (const v of value) {
+    if (typeof v !== "string" || !v.trim()) continue;
+    const key = v.trim().toLowerCase();
+    if (!seen.has(key)) { seen.add(key); out.push(v.trim()); }
+  }
+  return out;
 }
 
 /**
@@ -126,10 +133,10 @@ export async function handleNtwrkWorkPortalRequest(
   if (sub === "/employers/intake" && method === "POST") {
     const senderBrand = (asString(body.senderBrand, NTWRK_WORK_SENDER_BRAND) as HiringSenderBrand);
     const senderDomain = asString(body.senderDomain);
-    const workModeRaw = asString(body.workMode, "hybrid");
+    const workModeRaw = asString(body.workMode, "hybrid").toLowerCase();
     const workMode: EmployerRoleWithBilling["workMode"] =
       workModeRaw === "onsite" || workModeRaw === "remote" ? workModeRaw : "hybrid";
-    const seniorityRaw = asString(body.seniority, "senior");
+    const seniorityRaw = asString(body.seniority, "senior").toLowerCase();
     const seniority: EmployerRoleWithBilling["seniority"] =
       seniorityRaw === "junior" ||
       seniorityRaw === "mid" ||
@@ -138,6 +145,11 @@ export async function handleNtwrkWorkPortalRequest(
         ? seniorityRaw
         : "senior";
 
+    const compMinCents = asNumber(body.compMinCents, 0), compMaxCents = asNumber(body.compMaxCents, 0);
+    if (!Number.isInteger(compMinCents) || !Number.isInteger(compMaxCents) || compMinCents < 0 || compMaxCents < compMinCents) {
+      return { status: 400, body: { ok: false, code: "INVALID_ROLE_INTAKE", error: "compMinCents/compMaxCents must be whole cents with min <= max." } };
+    }
+
     const role: EmployerRoleWithBilling = {
       roleId: asString(body.roleId),
       employerId: asString(body.employerId),
@@ -145,8 +157,8 @@ export async function handleNtwrkWorkPortalRequest(
       title: asString(body.title),
       city: asString(body.city, "nyc"),
       workMode,
-      compMinCents: asNumber(body.compMinCents, 0),
-      compMaxCents: asNumber(body.compMaxCents, 0),
+      compMinCents,
+      compMaxCents,
       requiredSkills: asStringArray(body.requiredSkills),
       niceSkills: asStringArray(body.niceSkills),
       seniority,
