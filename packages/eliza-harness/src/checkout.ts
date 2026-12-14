@@ -312,8 +312,9 @@ async function acquireLock(lockDir: string, ownerFile: string): Promise<void> {
         continue;
       }
       const owner = readLockOwner(ownerFile);
-      const expired = ageMs > LOCK_STALE_MS;
-      const deadOwner = ageMs >= LOCK_GRACE_MS && (!owner || !isPidAlive(owner.pid));
+      const ownerAlive = !!owner && isPidAlive(owner.pid);
+      const expired = ageMs > LOCK_STALE_MS && !ownerAlive;
+      const deadOwner = ageMs >= LOCK_GRACE_MS && !ownerAlive;
       if (expired || deadOwner) {
         rmSync(lockDir, { recursive: true, force: true });
         continue;
