@@ -16,10 +16,12 @@ const PHONE_OR_EMAIL = new Set(["phone", "email", "email_spelled"]);
  * meetup action, RSVP, external event/plan, notification delivery, OAuth client/grant/token,
  * venue, external prospect, matchmaker, ticket, inbox item, profile fact, photo and photo-relay
  * draft/offer/item/consent/review, invitation review/challenge, seed invitation batch, ban,
- * home-help plan).
+ * home-help plan). Live member ids are app-prefixed uuids (`slop_<uuid>` and the other apps),
+ * the MCP profile-submit row is `agent_<uuid>`, and a staff venue id is `venue-<12 hex>`; the
+ * uuid/hex shape is required there so ordinary app prose ("friends_help") stays clean.
  */
 export const INTERNAL_ID =
-  /\b(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|ban|hh)_[a-z0-9_-]+/i;
+  /\b(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|ban|hh)_[a-z0-9_-]+|\b(?:ntwrk|slop|peon|friends|agent)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\bvenue-[0-9a-f]{12}\b/i;
 
 /** An ISO timestamp in prose ("2026-10-08T19:30"): machine data, never model-visible text. */
 export const ISO_TIMESTAMP = /\b\d{4}-\d{2}-\d{2}t\d{2}:\d{2}/i;
