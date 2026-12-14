@@ -150,14 +150,31 @@ export function breakInsUsed(ledger: readonly AttentionLedgerEntry[], memberId: 
  * sent at or before it do not count, so any later message from the member (a late reply, "resume")
  * lifts the two-unanswered pause (engine-attention-plans-1).
  */
+/**
+ * Duplicate rows for one message (a retried write appended a second row) merge the way
+ * attentionMetrics merges them: the earliest send time stands and the earliest reply wins,
+ * carrying its replyKind. Without this, first-seen and latest-seen dedupe disagree about
+ * whether the same message was answered.
+ */
+function mergeLedgerRows(rows: readonly AttentionLedgerEntry[]): AttentionLedgerEntry[] {
+  const byId = new Map<string, AttentionLedgerEntry>();
+  for (const e of rows) {
+    const cur = byId.get(e.messageId);
+    if (!cur) { byId.set(e.messageId, { ...e }); continue; }
+    if (e.at < cur.at) cur.at = e.at;
+    if (e.repliedAt !== undefined && (cur.repliedAt === undefined || e.repliedAt < cur.repliedAt)) {
+      cur.repliedAt = e.repliedAt;
+      cur.replyKind = e.replyKind;
+    }
+  }
+  return [...byId.values()];
+}
+
 export function unansweredInterruptions(ledger: readonly AttentionLedgerEntry[], memberId: MemberId, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION, since?: number): number {
-  const mine = ledger.filter(e => e.memberId === memberId && e.countsAgainstCap && e.at <= now && (since === undefined || since > now || e.at > since))
+  const mine = mergeLedgerRows(ledger.filter(e => e.memberId === memberId && e.countsAgainstCap && e.at <= now && (since === undefined || since > now || e.at > since)))
     .sort((a, b) => (b.at - a.at) || (a.messageId < b.messageId ? -1 : 1));
-  const seen = new Set<string>();
   let n = 0;
   for (const e of mine) {
-    if (seen.has(e.messageId)) continue;
-    seen.add(e.messageId);
     const dl = e.at + cfg.annoyance.unansweredHours * HOUR;
     if (e.repliedAt !== undefined && e.repliedAt <= dl && e.repliedAt <= now) break;
     if (now < dl) continue;
@@ -238,10 +255,8 @@ export function messageUtility(values: number[], cost: number, price: number): n
 export function annoyance(ledger: readonly AttentionLedgerEntry[], memberId: MemberId, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const A = cfg.annoyance;
   const ev: { t: number; f: number; learnedPositive?: boolean }[] = [];
-  const seen = new Set<string>();
-  for (const e of ledger) {
-    if (e.memberId !== memberId || !e.countsAgainstCap || e.at > now || seen.has(e.messageId)) continue;
-    seen.add(e.messageId);
+  for (const e of mergeLedgerRows(ledger.filter(e => e.memberId === memberId))) {
+    if (!e.countsAgainstCap || e.at > now) continue;
     const dl = e.at + A.unansweredHours * HOUR;
     const replied = e.repliedAt !== undefined && e.repliedAt <= now && e.repliedAt <= dl;
     if (replied && (e.replyKind === "less" || e.replyKind === "stop")) ev.push({ t: e.repliedAt!, f: A.less });
