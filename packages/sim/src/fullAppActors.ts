@@ -778,8 +778,9 @@ export function decideMultiLaneExpansion(
 
 /** Builds the 6 canonical deterministic chaos waves for Phase 2. */
 export function buildDefaultChaosWaves(days = 21): readonly FullAppChaosWaveSpec[] {
-  const scale = days < 18 ? days / 21 : 1;
-  const day = (d: number) => Math.max(1, Math.min(days - 1, Math.round(d * scale)));
+  const horizon = Number.isFinite(days) && days >= 2 ? Math.floor(days) : 21;
+  const scale = horizon < 18 ? horizon / 21 : 1;
+  const day = (d: number) => Math.max(1, Math.min(horizon - 1, Math.round(d * scale)));
   return [
     {
       id: "rate_limit_429_llm_503",
