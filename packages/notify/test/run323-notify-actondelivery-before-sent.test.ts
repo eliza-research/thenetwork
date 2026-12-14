@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { MemoryNotifyStore } from "../src/store.ts";
 
-describe("notify-actondelivery-before-sent", () => {
+describe("notify-actondelivery-before-sent", async () => {
   test("notify-actondelivery-before-sent", () => {
     const store = new MemoryNotifyStore();
     const { item } = await store.addItem({ personId: "p1", app: "ntwrk", eventType: "e", subjectId: "s", urgency: "normal", summary: "hi" } as never, 1000);
