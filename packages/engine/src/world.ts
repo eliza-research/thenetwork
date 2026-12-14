@@ -673,7 +673,12 @@ export function responseHistory(interactions: InteractionRecord[], now: number):
  */
 export function acceptanceOf(cfg: EngineConfig, hist: { yes: number; n: number } | undefined): number {
   const A = cfg.acceptance;
-  return ((hist?.yes ?? 0) + A.prior * A.strength) / ((hist?.n ?? 0) + A.strength);
+  const prior = Number.isFinite(A.prior) ? Math.max(0, Math.min(1, A.prior)) : 0;
+  const strength = Number.isFinite(A.strength) && A.strength > 0 ? A.strength : 1;
+  const readable = hist !== undefined && Number.isFinite(hist.yes) && Number.isFinite(hist.n) && hist.n > 0;
+  const n = readable ? hist.n : 0;
+  const yes = readable ? Math.max(0, Math.min(n, hist.yes)) : 0;
+  return (yes + prior * strength) / (n + strength);
 }
 
 export function intentText(i: Intent): string {
