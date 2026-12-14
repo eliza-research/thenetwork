@@ -31,6 +31,8 @@ import { isAssistant, type Assistant, type Channel, type InboxItem, type InboxIt
 
 export interface Recipient {
   personId: string;
+  /** App member id for the outbound queue, so its quiet-hours re-check reads this member's saved window. */
+  memberId?: string;
   /** E.164 number or channel address. */
   to: string;
   timeZone: string;
@@ -51,7 +53,7 @@ export type OutboundSink = {
   commit(plan: SendPlan, record: DeliveryRecord, weeklyCap: number): Promise<boolean>;
 } | {
   enqueue(input: {
-    idempotencyKey: string; channel: Channel; to: string; text: string;
+    idempotencyKey: string; channel: Channel; to: string; text: string; memberId?: string;
     kind: "proactive" | "transactional"; timeZone: string; briefId: string;
   }): unknown | Promise<unknown>;
 };
@@ -96,6 +98,7 @@ function quietWindowOf(r: Recipient): QuietWindow | undefined {
 
 export interface SendPlan {
   personId: string;
+  memberId?: string;
   deliveryId: string;
   channel: Channel;
   to: string;
@@ -230,6 +233,7 @@ export class Notifier {
     };
     return {
       personId: r.personId,
+      memberId: r.memberId,
       deliveryId: deliveryIdFor(r.personId, itemIds),
       channel: r.prefs.channel,
       to: r.to,
@@ -266,7 +270,7 @@ export class Notifier {
             if ("commit" in sink) return sink.commit(final, record, this.cfg.weeklyCap);
             if (!await this.store.recordDelivery(record, this.cfg.weeklyCap)) return false;
             await sink.enqueue({
-              idempotencyKey: final.deliveryId, channel: final.channel, to: final.to, text: final.text,
+              idempotencyKey: final.deliveryId, channel: final.channel, to: final.to, text: final.text, memberId: final.memberId,
               kind: final.countsTowardCap ? "proactive" : "transactional",
               timeZone: final.timeZone, briefId: final.deliveryId,
           });
