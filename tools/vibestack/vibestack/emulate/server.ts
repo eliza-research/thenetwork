@@ -161,6 +161,7 @@ export const CORS_HEADERS: Readonly<Record<string, string>> = {
     "Authorization, Content-Type, Idempotency-Key, X-Vibestack-Namespace, X-Api-Key, b3, traceparent, tracestate",
   "access-control-expose-headers": "Retry-After, Content-Type, X-Vibestack-Namespace",
 };
+Object.freeze(CORS_HEADERS);
 
 const DEFAULT_MAX_REQUEST_LOG = 500;
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
