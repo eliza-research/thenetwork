@@ -288,6 +288,7 @@ export class MemoryOAuthStore implements OAuthStore {
     const g = this.grants.get(d.grantId)!;
     if (!markSignupPrefillUsed({ client: g.clientId, app: d.app, phone: d.phoneKey, used: false, expiresAt: d.expiresAt }, request).used) return undefined;
     this.signupDrafts.delete(d.grantId);
+    this.preparedSignupDraftGrants.delete(d.grantId);
     return fields;
   }
 
