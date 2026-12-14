@@ -1,11 +1,18 @@
 /** Gini coefficient of non-negative values. Empty and all-zero populations have no inequality. */
 export function gini(values: readonly number[]): number {
-  const n = values.length;
-  if (!n) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const sum = sorted.reduce((a, b) => a + b, 0);
-  if (sum === 0) return 0;
+  // Only finite, non-negative values are a population: a negative, NaN or infinite entry
+  // otherwise pushes the coefficient outside [0, 1] or to NaN. Scaling by the maximum
+  // keeps huge finite values (e.g. 1e308) from overflowing the sum to Infinity.
+  const sorted = values.filter((v) => Number.isFinite(v) && v >= 0).sort((a, b) => a - b);
+  const n = sorted.length;
+  const max = sorted[n - 1] ?? 0;
+  if (!n || max === 0) return 0;
+  let sum = 0;
   let weighted = 0;
-  for (let i = 0; i < n; i++) weighted += (2 * (i + 1) - n - 1) * sorted[i]!;
+  for (let i = 0; i < n; i++) {
+    const v = sorted[i]! / max;
+    sum += v;
+    weighted += (2 * (i + 1) - n - 1) * v;
+  }
   return weighted / (n * sum);
 }

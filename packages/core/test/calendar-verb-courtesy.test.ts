@@ -8,6 +8,8 @@ describe("calendarPreferenceCommand verb courtesy forms", () => {
     expect(calendarPreferenceCommand("disable the calendar, thank you")).toBe("disabled");
     expect(calendarPreferenceCommand("enable calendar pls")).toBe("enabled");
     expect(calendarPreferenceCommand("switch calendar on, thank you so much")).toBe("enabled");
+    expect(calendarPreferenceCommand("turn my calendar off, thanks")).toBe("disabled");
+    expect(calendarPreferenceCommand("yes, disable my calendar, thank you")).toBe("disabled");
   });
 
   it("reads a yes lead on verb forms like on the plain form", () => {

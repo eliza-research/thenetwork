@@ -322,7 +322,7 @@ export class FileAudit implements AuditSink {
   write(e: AuditEntry): Promise<void> {
     const next = this.chain.then(async () => {
       this.ready ??= mkdir(this.dir, { recursive: true });
-      await this.ready;
+      try { await this.ready; } catch (error) { this.ready = undefined; throw error; }
       await appendFile(this.file, JSON.stringify(e) + "\n");
     });
     this.chain = next.catch(() => {});

@@ -51,15 +51,23 @@ export class SlidingWindowRateLimiter {
     config: RateLimitConfig,
     cost = 1,
   ): RateLimitResult {
-    const windowStart = nowMs - config.windowMs;
+    const limit = Number.isFinite(config.limit) ? Math.max(1, Math.floor(config.limit)) : 1;
+    if (!Number.isFinite(nowMs)) {
+      return {
+        allowed: false, limit, remaining: 0, used: 0,
+        resetAtSec: 0, resetAfterSec: 1, retryAfterSec: 1,
+      };
+    }
+    const windowMs = Number.isFinite(config.windowMs) && config.windowMs > 0 ? config.windowMs : 60_000;
+    const charge = Number.isFinite(cost) ? Math.max(1, Math.trunc(cost)) : 1;
+    const windowStart = nowMs - windowMs;
     const prev = this.buckets.get(bucketKey) ?? [];
     const active = prev.filter((ts) => ts > windowStart);
-    const limit = Math.max(1, Math.floor(config.limit));
-    const resetAtMs = active.length > 0 ? active[0]! + config.windowMs : nowMs + config.windowMs;
+    const resetAtMs = active.length > 0 ? active[0]! + windowMs : nowMs + windowMs;
     const resetAfterSec = Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000));
     const resetAtSec = Math.ceil(resetAtMs / 1000);
 
-    if (active.length + cost > limit) {
+    if (active.length + charge > limit) {
       this.buckets.set(bucketKey, active);
       return {
         allowed: false,
@@ -72,7 +80,7 @@ export class SlidingWindowRateLimiter {
       };
     }
 
-    for (let i = 0; i < cost; i += 1) {
+    for (let i = 0; i < charge; i += 1) {
       active.push(nowMs);
     }
     this.buckets.set(bucketKey, active);
@@ -108,24 +116,32 @@ function matchesPath(pattern: string | undefined, path: string): boolean {
   return path === base || path.startsWith(`${base}/`);
 }
 
+function copyChaosRule(rule: ChaosRule): ChaosRule {
+  const fault = { ...rule.fault } as ChaosRule["fault"] & { accounts?: string[] };
+  if (Array.isArray(fault.accounts)) fault.accounts = [...fault.accounts];
+  return { ...rule, fault };
+}
+
 export class ChaosEngine {
   private readonly rules = new Map<string, ChaosRule>();
   private readonly limiter = new SlidingWindowRateLimiter();
   private evalCounter = 0;
 
   listRules(): ChaosRule[] {
-    return [...this.rules.values()];
+    return [...this.rules.values()].map(copyChaosRule);
   }
 
   upsertRule(rule: ChaosRule): ChaosRule {
-    this.rules.set(rule.id, { ...rule });
-    return rule;
+    const stored = copyChaosRule(rule);
+    this.rules.set(stored.id, stored);
+    return copyChaosRule(stored);
   }
 
   replaceRules(rules: readonly ChaosRule[]): ChaosRule[] {
     this.rules.clear();
     for (const r of rules) {
-      this.rules.set(r.id, { ...r });
+      const stored = copyChaosRule(r);
+      this.rules.set(stored.id, stored);
     }
     return this.listRules();
   }
@@ -160,7 +176,7 @@ export class ChaosEngine {
       if (!matchesPath(rule.pathPattern, path)) continue;
       if (rule.startsAtSimMs !== undefined && nowMs < rule.startsAtSimMs) continue;
       if (rule.expiresAtSimMs !== undefined && nowMs > rule.expiresAtSimMs) continue;
-      matched.push(rule);
+      matched.push(copyChaosRule(rule));
     }
     return matched;
   }
