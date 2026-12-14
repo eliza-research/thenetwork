@@ -1,9 +1,6 @@
 import { expect, test } from "vitest";
 import { parseGigPosting } from "../src/gigs.ts";
 
-// A coder is the sibling of the already-read developer role; with no
-// category hint the draft carried no category and the poster was asked
-// for a category they already stated.
 test("a coder gig reads as dev_design", () => {
   expect(parseGigPosting("post a gig: need a coder in Brooklyn, $50/hr").category).toBe("dev_design");
   expect(parseGigPosting("post a gig: need 2 coders in Brooklyn, $50/hr").category).toBe("dev_design");
