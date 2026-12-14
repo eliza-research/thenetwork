@@ -125,7 +125,7 @@ export function parseLinks(value: unknown): LandingLinks | undefined {
 export function readRoot(root: HTMLElement, turnstileSiteKey: string): { page: SitePage; brand: Brand; data: SiteData } | undefined {
   const { page, minAge, consentWording, brandRecord, landingLinks } = root.dataset;
   const known = sitePageList.find((candidate) => candidate === page);
-  const minJoinAge = Number(minAge);
+  const minJoinAge = minAge !== undefined && /^[1-9]\d{0,2}$/.test(minAge) ? Number(minAge) : NaN;
   const brand = parseBrand(parseJson(brandRecord));
   const links = parseLinks(parseJson(landingLinks));
   if (known === undefined || brand === undefined || links === undefined || !Number.isSafeInteger(minJoinAge)) return undefined;
