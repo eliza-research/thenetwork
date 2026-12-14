@@ -307,6 +307,7 @@ const EVE_UTC_HOUR_BY_TZ: Record<string, number> = {
 };
 
 export function publicEvents(snap: Pick<WorldSnapshot, "now" | "members" | "facets">, perWeek: number): SimEvent[] {
+  perWeek = Number.isFinite(perWeek) ? Math.max(0, Math.floor(perWeek)) : 0;
   const events: SimEvent[] = [];
   for (const city of CITY_IDS) {
     const ids = new Set(snap.members.filter(m => m.homeCity === city && m.age >= 18).map(m => m.id));
