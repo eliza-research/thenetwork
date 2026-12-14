@@ -16,7 +16,7 @@ export const FRIENDS_ASK_QUESTIONS = {
 } as const;
 
 /** Words friends.help never uses toward members (the "friends, not dates" norm); tests assert none appears. */
-export const ROMANCE_FRAMING = /\b(date|dates|dating|romantic|romance|singles?|flirt\w*|crush|chemistry|soulmate|match(ed|es)? with)\b/i;
+export const ROMANCE_FRAMING = /\b(dates?|dating|romantic|romances?|singles?|flirt\w*|crush(?:es)?|chemistry|soulmates?|match(?:ed|es)? with)\b/i;
 
 export function friendsProbeText(ctx: { lane: string; kind: string; when: string; othersCount: number }, activity: string, a?: string, ar?: string): string {
   const near = ar ? ` near ${ar}` : "";
