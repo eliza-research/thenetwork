@@ -11,7 +11,8 @@ const WHOLE_OFFER_REJECTION = /^(?:(?:sorry|thanks|thank you|yes|yeah|yep|sure|i
 const exactTimes = (window: FriendsPlanWindow) => Number.isSafeInteger(window.start) && Number.isSafeInteger(window.end);
 
 export function friendsPlanProbeDeliveryKey(oppId: string, revision: number, memberId: string): string {
-  return friendPlanProbeDeliveryPrefix + [oppId, revision, memberId].map(encodeURIComponent).join(":");
+  const rev = Number.isFinite(revision) && revision > 0 ? Math.trunc(revision) : 0;
+  return friendPlanProbeDeliveryPrefix + [oppId, rev, memberId].map(encodeURIComponent).join(":");
 }
 
 export function validFriendsPlanTimeWindows(windows: readonly FriendsPlanWindow[]): boolean {
