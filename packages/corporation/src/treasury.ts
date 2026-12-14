@@ -107,6 +107,7 @@ export const LEDGER_ACCOUNT_NAMES: Readonly<Record<LedgerAccount, TreasuryAccoun
   CommonsPayable10Pct: "commons_payable_10pct",
   ApPayouts: "ap_payouts",
 };
+Object.freeze(LEDGER_ACCOUNT_NAMES);
 
 export interface TreasuryAccountBalances {
   cash_operating: number;
@@ -161,6 +162,10 @@ export const DEFAULT_PURPOSE_TRUST_CLAUSES: PurposeTrustClauses = {
   minorCommercialWallIntact: true,
   zeroRawPiiSale: true,
 };
+for (const value of Object.values(DEFAULT_PURPOSE_TRUST_CLAUSES)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(DEFAULT_PURPOSE_TRUST_CLAUSES);
 
 export interface TreasuryEngineOptions {
   clock?: Clock;
