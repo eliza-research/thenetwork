@@ -177,7 +177,11 @@ export function memberInvitationLink(app: { id: AppId; domain: string }, token: 
 }
 
 export function isMemberInvitationLink(app: { id: AppId; domain: string }, url: string): boolean {
-  const prefix = invitationLinkPrefix(app);
-  const token = url.slice(prefix.length);
-  return url.startsWith(prefix) && token.length === 43 && /^[A-Za-z0-9_-]+$/.test(token);
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return false; }
+  const path = publicSignupUsesBrowser(app.id) ? "/join" : "/SKILL.md";
+  const token = parsed.hash.startsWith("#invite=") ? parsed.hash.slice("#invite=".length) : "";
+  return parsed.protocol === "https:" && !parsed.username && !parsed.password && !parsed.port && !parsed.search
+    && parsed.hostname.replace(/\.$/, "") === app.domain.toLowerCase().replace(/\.$/, "")
+    && parsed.pathname === path && token.length === 43 && /^[A-Za-z0-9_-]+$/.test(token);
 }
