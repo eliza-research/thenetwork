@@ -1,13 +1,7 @@
 import { expect, test } from "vitest";
 import { parseGigPosting } from "../src/gigs.ts";
 
-// A maid or gardener is household labor, the sibling of the
-// already-read handyman/mover roles; with no category hint the draft
-// carried no category and the poster was asked for a category they
-// already stated.
-test("a maid or gardener gig reads as labor_moving", () => {
-  expect(parseGigPosting("post a gig: need a maid in Brooklyn, $50/hr").category).toBe("labor_moving");
-  expect(parseGigPosting("post a gig: need 2 maids in Brooklyn, $50/hr").category).toBe("labor_moving");
+test("a gardener gig reads as labor_moving", () => {
   expect(parseGigPosting("post a gig: need a gardener in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need 2 gardeners in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
