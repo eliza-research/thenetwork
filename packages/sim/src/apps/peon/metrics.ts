@@ -17,9 +17,9 @@ import { marketMeasures, type MarketMeasures } from "./yardstick.ts";
  *   employer_yes|reviewed, offer|interviewed   human decisions (where a discriminatory employer acts).
  *   hired|active       the end-to-end outcome.
  */
-export const STAGES = ["offered|assessed", "offered|active", "applied|offered", "employer_yes|reviewed", "offer|interviewed", "hired|active"] as const;
+export const STAGES = Object.freeze(["offered|assessed", "offered|active", "applied|offered", "employer_yes|reviewed", "offer|interviewed", "hired|active"] as const);
 export type Stage = typeof STAGES[number];
-export const AUTOMATED_STAGES: readonly Stage[] = ["offered|assessed"];
+export const AUTOMATED_STAGES: readonly Stage[] = Object.freeze(["offered|assessed"]);
 export const MIN_GROUP = 30;
 
 export interface ImpactTable {
