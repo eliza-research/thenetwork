@@ -138,6 +138,11 @@ export class ChaosEngine {
   }
 
   replaceRules(rules: readonly ChaosRule[]): ChaosRule[] {
+    const seen = new Set<string>();
+    for (const r of rules) {
+      if (seen.has(r.id)) throw new Error(`duplicate chaos rule id: ${r.id}`);
+      seen.add(r.id);
+    }
     this.rules.clear();
     for (const r of rules) {
       const stored = copyChaosRule(r);
