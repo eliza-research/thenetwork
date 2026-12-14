@@ -108,6 +108,7 @@ export async function listMemberInvitationReviews(tx: SQL, app: AppId, at: numbe
 }
 
 export async function decideMemberInvitationReview(tx: SQL, app: AppId, id: string, decision: MemberInvitationReviewDecision, reviewer: string, at: number): Promise<boolean> {
+  if (decision !== "approve" && decision !== "deny") return false;
   const rows = await tx`update platform.member_invitation_reviews
     set state=${decision === "approve" ? "approved" : "denied"}, reviewer_id=${reviewer}, reviewed_at=${new Date(at)}
     where app_id=${app} and id=${id} and state='pending' and requested_at<=${new Date(at)} and expires_at>${new Date(at)}
