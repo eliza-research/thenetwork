@@ -8,6 +8,8 @@ export function sha256(str: string): string {
 /** JSON.stringify with sorted object keys so hashes do not depend on key order. */
 export function stableStringify(v: unknown): string {
   if (typeof v === "number" && !Number.isFinite(v)) return `#${String(v)}`;
+  if (typeof v === "bigint") return `#${v}n`;
+  if (v instanceof Date) return JSON.stringify(v.toISOString());
   if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
   const o = v as Record<string, unknown>;
