@@ -483,8 +483,6 @@ export class SponsorshipEngine {
     const rankBoostBps = Math.trunc(input.rankBoostBps ?? 0);
     const piiFieldsShared = Math.trunc(input.piiFieldsShared ?? 0);
     const escrowCents = Math.trunc(input.escrowCents);
-    // The formal guard only requires escrow > 0, so Infinity (or an unsafe integer) was
-    // stored as the deal escrow and only blew up later in exact-integer settlement math.
     if (!Number.isSafeInteger(escrowCents)) {
       return {
         ok: false,
