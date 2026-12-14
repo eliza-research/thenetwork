@@ -229,12 +229,14 @@ export function memberVampireTierOf(w: World, id: MemberId): VampireTier {
   if (w.minors.has(id) || isMinor(w, id)) return "VampireClean";
   const v = w.input.vampireByMember?.[id];
   if (v) {
+    const signal = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.round(n)) : Number.MAX_SAFE_INTEGER);
+    const votes = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0);
     return vampireTier(
-      Math.max(0, Math.round(v.introsReceived90d)),
-      Math.max(0, Math.round(v.positiveCounterpartVotes90d)),
-      Math.max(0, Math.round(v.asymmetricNegativeVotes90d)),
-      Math.max(0, Math.round(v.pitchSignals90d)),
-      Math.max(0, Math.round(v.distinctSelfPromoReports90d)),
+      signal(v.introsReceived90d),
+      votes(v.positiveCounterpartVotes90d),
+      signal(v.asymmetricNegativeVotes90d),
+      signal(v.pitchSignals90d),
+      signal(v.distinctSelfPromoReports90d),
     );
   }
   if (w.get(id)?.tags.has("hv:hype:pitch")) return vampireTier(0, 0, 0, 1, 0);
