@@ -345,7 +345,8 @@ export class PgOAuthStore implements OAuthStore {
 
   async audit(a: AuditRow) { await insertAudit(this.sql, a); }
   async auditRows(limit = 1000) {
-    const rows = await this.sql`select * from (select * from oauth.audit order by id desc limit ${limit}) x order by id`;
+    const n = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+    const rows = await this.sql`select * from (select * from oauth.audit order by id desc limit ${n}) x order by id`;
     return rows.map((r: Row): AuditRow => ({ at: ms(r.at)!, kind: r.kind, clientId: r.client_id ?? null, grantId: r.grant_id ?? null, app: r.app_id ?? null, detail: r.detail ?? null }));
   }
 
