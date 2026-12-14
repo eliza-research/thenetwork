@@ -343,8 +343,6 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   let targetCity: string | undefined;
   if (r.targetCity !== null && r.targetCity !== undefined) {
     if (typeof r.targetCity !== "string") throw new Error("bad_target_city");
-    // A city written with its state ("Austin, TX", "Washington, D.C.") is the same
-    // target city as the bare name; keep the city part, like extractTargetCity.
     let cleaned = r.targetCity.trim().replace(/\s+/g, " ");
     for (;;) {
       const stateSuffix = /,\s*(?:[A-Z]{2}|[\p{L}][\p{L}\p{M} .\u2019'-]*)$/u.exec(cleaned);
