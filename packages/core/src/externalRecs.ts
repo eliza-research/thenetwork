@@ -732,6 +732,10 @@ function recTagLane(domain: ExternalRecDomain): TagLaneContext {
   return "Friend";
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string | undefined {
   if (rec.venue) {
     const direct = findNeighborhood(city, rec.venue);
@@ -741,12 +745,14 @@ function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string
   if (!spec) return undefined;
   const hay = `${rec.venue ?? ""} ${rec.title} ${rec.summary}`.toLowerCase();
   // Longest match wins, as in findNeighborhood: "mission" must not shadow "mission bay".
+  // Whole-word match only, as in findNeighborhood: a neighborhood name inside another
+  // word ("mission" in "admission") is not a location mention.
   let best: string | undefined;
   let bestLen = 0;
   for (const n of spec.neighborhoods) {
     for (const cand of [n.name, ...n.aliases.filter(a => a.length >= 4)]) {
       const needle = cand.toLowerCase();
-      if (needle.length > bestLen && hay.includes(needle)) {
+      if (needle.length > bestLen && new RegExp(`\\b${escapeRegExp(needle)}\\b`).test(hay)) {
         best = n.name;
         bestLen = needle.length;
       }

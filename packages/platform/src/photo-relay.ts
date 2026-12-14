@@ -261,7 +261,7 @@ export class PhotoRelayService {
     return (await tx`update platform.photo_page_links set device_hash = ${deviceHash} where id = ${linkId} and device_hash is null returning id`).length === 1;
   }
   async snapshotView(tx: SQL, linkId: string, itemIds: readonly string[]): Promise<void> {
-    await tx`update platform.photo_page_links set view_item_ids = ${[...itemIds]}::text[] where id = ${linkId} and purpose = 'view'`;
+    await tx`update platform.photo_page_links set view_item_ids = ${[...new Set(itemIds)]}::text[] where id = ${linkId} and purpose = 'view'`;
   }
   linkLive(link: PhotoPageLink, deviceHash: string | null, sameRevision: boolean): boolean {
     return photoPageLinkLive(link.issuedAt, this.now(), link.deviceHash !== null, link.deviceHash !== null && link.deviceHash === deviceHash, sameRevision);

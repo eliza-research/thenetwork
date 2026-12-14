@@ -16,8 +16,9 @@ function cutAtGrapheme(text: string, maxUnits: number): string {
 
 export function cityTzLabel(city?: string | null): string {
   const key = city?.trim().toLowerCase();
-  if (!key || key === "nyc") return "New York time";
-  return timeZoneLabel(cityTimezone(key));
+  if (!key || key === "nyc" || key === "new york" || key === "new york city") return "New York time";
+  const spelled: Record<string, string> = { "san francisco": "sf", "los angeles": "la" };
+  return timeZoneLabel(cityTimezone(spelled[key] ?? key));
 }
 
 export function timeZoneLabel(tz?: string): string {
@@ -69,14 +70,14 @@ export interface StyleViolationOptions {
 export function styleViolations(text: string, opts: StyleViolationOptions = {}): string[] {
   const v: string[] = [];
   if (text.length > SMS_MAX_CHARS) v.push("too_long");
-  if ((text.match(/\?/g) ?? []).length > 1) v.push("more_than_one_question");
+  if ((text.match(/[?？]/g) ?? []).length > 1) v.push("more_than_one_question");
   const scrubbed = stripAllowedTokens(text, opts.contactAllow);
   if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
   if (/!{2,}|you won't believe|act now|last chance/i.test(text)) v.push("pushy");
   if (opts.firstContact && !/STOP/.test(text)) v.push("missing_opt_out");
   if (/\b(?:reply|text|say|send|type)(?:\s+back|\s+with)?\s+["'“]?cancel\b/i.test(text)) v.push("asks_cancel");
   if (/\bthey (?:say they )?(?:plays|has|does|works|teaches|gives|cooks|throws|shoots|sings|edits|loves|ha|doe|[A-Z]{2,}|[a-z]+ (?:engineer|designer|player))\b|\b(?:asked me for|someone for) (?:meet|make|find|get|play|join|go|try|start|be|learn)\b/.test(text)) v.push("grammar");
-  if (/\b[a-z]+_[a-z_]+\b/.test(scrubbed)) v.push("raw_tag");
+  if (/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/.test(scrubbed)) v.push("raw_tag");
   return v;
 }
 
