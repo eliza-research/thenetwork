@@ -1983,13 +1983,27 @@ export function parseEventbriteEvents(
         );
         if (!title) continue;
         const url = sanitizeHttpUrl(ev.url, profile.eventbriteUrl);
-        const venue = cleanText(ev.venue ?? ev.location, 140);
+        const venueObj = ev.venue && typeof ev.venue === "object"
+          ? (ev.venue as Record<string, unknown>)
+          : undefined;
+        const venueAddress = venueObj?.address && typeof venueObj.address === "object"
+          ? (venueObj.address as Record<string, unknown>)
+          : undefined;
+        const venue = cleanText(
+          venueObj
+            ? venueObj.name ?? venueAddress?.localized_address_display ?? venueAddress?.city
+            : ev.venue ?? ev.location,
+          140,
+        );
         const combined = `${title} ${venue} ${cleanText(ev.summary, 160)}`;
         const neighborhood = detectNeighborhood(combined, profile.code);
         const vertical = inferVerticalFromText(combined, "friends");
         const desires = resolveDesireTagging(combined, vertical, ["ideal_friends", "bespoke_irl_experience"]);
         const idStr = safeString(ev.id) || url || title;
-        const startStr = safeString(ev.start);
+        const startObj = ev.start && typeof ev.start === "object"
+          ? (ev.start as Record<string, unknown>)
+          : undefined;
+        const startStr = safeString(startObj ? startObj.utc ?? startObj.local : ev.start ?? ev.start_at);
         out.push({
           dedupeKey: `eventbrite:${slugPart(idStr)}`,
           city: profile.code,
