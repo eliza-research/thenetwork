@@ -214,6 +214,7 @@ export const ALL_ACTIVE_EXCHANGE_SUBCATEGORIES: readonly ExchangeSubCategory[] =
   "rentals_space",
   "community_adult",
 ];
+Object.freeze(ALL_ACTIVE_EXCHANGE_SUBCATEGORIES);
 
 interface SimExchangeListing {
   readonly id: string;
