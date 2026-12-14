@@ -88,7 +88,7 @@ const OOO_TEXT_RE =
   /\b(?:i\s*(?:'m|am)\s+(?:currently\s+)?(?:out\s+of\s+(?:the\s+)?office|away\s+from\s+(?:the\s+)?office|away\s+from\s+my\s+desk|on\s+(?:pto|vacation|parental\s+leave|maternity\s+leave|paternity\s+leave|sabbatical)|traveling\s+with\s+limited)|automatic\s+reply|auto[\s-]*reply\s*:|limited\s+access\s+to\s+email|will\s+(?:respond|reply|return)\s+(?:when\s+i\s+return|upon\s+my\s+return|on\s+\w+)|thank\s+you\s+for\s+your\s+(?:email|message)[.!]\s*i\s*(?:'m|am)\s+(?:currently\s+)?(?:out|away)|out\s+of\s+office\s+until)\b/i;
 
 const HARD_STOP_PHRASE_RE =
-  /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+(?:contact|email|message|text)|don'?t\s+(?:contact|email|message|text)|stop\s+(?:messaging|emailing|contacting|texting)|remove\s+me|take\s+me\s+off|opt[\s-]*out)\b/i;
+  /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+(?:contact|email|message|text|call)|don'?t\s+(?:contact|email|message|text)|stop\s+(?:messaging|emailing|contacting|texting)|remove\s+me|take\s+me\s+off|opt[\s-]*out)\b/i;
 
 const SOFT_DECLINE_RE =
   /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact))\b/i;
