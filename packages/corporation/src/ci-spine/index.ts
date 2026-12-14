@@ -285,7 +285,7 @@ export class ZeroTrustCiSpineRunner {
       .map((inc) => fenceUntrusted(`incident_${inc.spanId}`, `${inc.errorClass} @ ${inc.affectedRoute}: ${inc.scrubbedMessage}`))
       .join("\n");
 
-    const clusterSize = input.incidents.reduce((sum, inc) => sum + Math.max(0, Math.trunc(inc.uniqueAdultCount)), 0);
+    const clusterSize = input.incidents.reduce((sum, inc) => sum + (Number.isFinite(inc.uniqueAdultCount) ? Math.max(0, Math.trunc(inc.uniqueAdultCount)) : 0), 0);
     const runtimeConfigDiffs = input.author.runtimeConfigDiffs ?? [];
     const tierInfo = classifyChangeTier({
       changedPaths: input.author.changedPaths,
