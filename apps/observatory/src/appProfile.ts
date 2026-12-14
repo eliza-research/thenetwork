@@ -28,11 +28,11 @@ const isRating = (f: Facet) =>
 export const isScoreFacet = (f: Facet) => isRating(f) || f.tags.some(t => SCORE.test(t)) || SCORE.test(f.kind) || /\b(attractiveness|desirability|hotness)\b/i.test(f.value);
 
 /** Dating facts: the dating tag families (romance:, slop:, verify:, safety:). */
-const DATING = /^(romance|slop|verify|safety):/;
+const DATING = /^(romance|slop|verify|safety):/i;
 const isDating = (f: Facet) => f.tags.some(t => DATING.test(t));
 
 /** Dating-pack preference tags that stay hidden on unified ntwrk until revealed. */
-const DATING_PACK = /^slop:/;
+const DATING_PACK = /^slop:/i;
 
 /** The facets a member detail may carry for this app: never a score; dating facts only while revealed. */
 export function memberFacets(app: string, facets: Facet[], revealed: boolean): Facet[] {
