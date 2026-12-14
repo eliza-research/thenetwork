@@ -44,5 +44,6 @@ export function zipMiles(a: string, b: string): number {
 export type DistanceBucket = "under 2 mi" | "2-5 mi" | "5-10 mi" | "10-25 mi" | "25+ mi";
 /** The only distance a member is shown. */
 export function distanceBucket(miles: number): DistanceBucket {
+  if (!Number.isFinite(miles) || miles < 0) return "25+ mi";
   return miles < 2 ? "under 2 mi" : miles < 5 ? "2-5 mi" : miles < 10 ? "5-10 mi" : miles < 25 ? "10-25 mi" : "25+ mi";
 }
