@@ -52,7 +52,7 @@ export const tokenCovers = (tool: ToolName, scopes: readonly Scope[]): boolean =
 
 export function connectionOf(host: McpApp, surface: Surface, scopes: readonly Scope[] | null, sentToday = 0): Connection {
   return {
-    ...connectionInitial, phase: scopes ? "Connected" : "Anonymous", host: connectorApp[host.id], surface: connectorSurface[surface],
+    ...connectionInitial, phase: scopes && scopes.length > 0 ? "Connected" : "Anonymous", host: connectorApp[host.id], surface: connectorSurface[surface],
     hasWrite: !!scopes?.includes("profile:write"), hasProfileRead: !!scopes?.includes("profile:read"), hasPhotos: !!scopes?.includes("photos:use"),
     profileApproved: true, profileSent: false, sentToday,
   };
