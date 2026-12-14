@@ -454,7 +454,7 @@ export function link(): boolean {
     linked(at);
     return true;
   }
-  process.stdout.write("Run pnpm eliza to prepare the pinned Eliza v4 checkout.\n");
+  process.stderr.write("Run pnpm eliza to prepare the pinned Eliza v4 checkout.\n");
   return false;
 }
 
