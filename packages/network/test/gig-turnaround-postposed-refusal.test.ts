@@ -11,6 +11,12 @@ describe("gig turnaround refused after the day", () => {
     expect(parseGigPosting("need a mover in Brooklyn, $50/hr, flexible is not an option, today").turnaround).toBe("same_day");
   });
 
+  it("does not read any day of a coordinated refusal as the turnaround", () => {
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, today or tomorrow is not possible, flexible").turnaround).toBe("flexible");
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, today and tomorrow won't work, this week").turnaround).toBe("this_week");
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, today or tomorrow won't work, flexible").turnaround).toBe("flexible");
+  });
+
   it("keeps stated turnarounds as they were", () => {
     expect(parseGigPosting("need a mover in Brooklyn, $50/hr, today").turnaround).toBe("same_day");
     expect(parseGigPosting("need a mover in Brooklyn, $50/hr, tomorrow").turnaround).toBe("48h");
