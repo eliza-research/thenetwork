@@ -81,7 +81,7 @@ import { gatheringRepeatMayAnswer, gatheringRepeatMayBook, gatheringRepeatMaySta
 import { gatheringPriorityIsolated, gatheringPriorityNewcomer } from "../../core/src/generated/monthlyGatheringRsvp.ts";
 import type { GatheringNoticeKind } from "../../core/src/generated/monthlyGatheringNotices.ts";
 import { boundedHelpRoute, openHomeHelpCase } from "../../core/src/generated/boundedHelp.ts";
-import { asksChildCare, isHomeEntry, riskTerms } from "../../engine/src/filters.ts";
+import { asksChildCare, isHomeEntry, publicEventPreferencesAllow, riskTerms } from "../../engine/src/filters.ts";
 import { bookedNeedsSyntheticAcceptance, bookedOccupies, bookedRecordOccupies, closeUnbookedItems, peonAcceptedHistoryAt, peonFeedbackRetainsAcceptance } from "../../core/src/generated/peonCapacity.ts";
 import { gigSlotsAllowed, gigSlotsMax, gigSlotsMin } from "../../core/src/generated/peonGig.ts";
 import { hireAnswerAllowed, hireClosedProbeReply, hireContactAllowed, hireProbeWasDeclined, managerQuestionDeadline, managerQuestionMayOpen } from "../../core/src/generated/peonHireDispatch.ts";
@@ -9396,11 +9396,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const w = this.planWorld(now);
     const candidates = eligible ? { ...run, answers: Object.fromEntries(eligible.map(id => [id, run.answers[id]!])) } : run;
-    const chosen = plans.planFallback(candidates, now, w.events, this.pcfg);
+    // The solo-event fallback gets the same gate as a planned public event: no lane plans
+    // never use, and every yes-sayer meets the listed minimum age and opted in to the
+    // event's category and the event format.
+    const eventAllowed = (event: (typeof w.events)[number], members: readonly MemberId[]) =>
+      !w.pack.ontology.lanes.some(lane => lane.neverInPlans && lane.id === event.category)
+      && members.every(id => publicEventPreferencesAllow(w.get(id)?.m, event.category, listedEventMinimumAge(event)));
+    const chosen = plans.planFallback(candidates, now, w.events, this.pcfg, eventAllowed);
     const partner = chosen.fallback.kind === "smaller" ? chosen.fallback.partnerPlan : undefined;
     const friends = !!this.appPack() && isFriendshipDomain(this.appPack()!.id);
     const { fallback, carry } = friends && partner && !this.planFriendPartnerFits(this.planWorld(now, true), partner.invited, partner.category)
-      ? plans.planFallback(candidates, now, w.events, { ...this.pcfg, fallback: { ...this.pcfg.fallback, smaller: false } })
+      ? plans.planFallback(candidates, now, w.events, { ...this.pcfg, fallback: { ...this.pcfg.fallback, smaller: false } }, eventAllowed)
       : chosen;
     // The friends planner does not read the carry (planFriendsWeek), so friends keeps none.
     if (!friends) this.planCarry.push(...carry);

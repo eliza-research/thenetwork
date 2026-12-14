@@ -796,8 +796,14 @@ export function partnerPlanFor(p: Plan, pair: [MemberId, MemberId], now: number,
  * activity allows 2; (2) a solo public event matching the activity for each yes-sayer; (3) next
  * week: the demand is carried (carry: same activity, bonus for `carryDays`). Carry is returned
  * whenever next-week is on and somebody said yes, whatever else happens.
+ *
+ * A solo event is offered only when `eventAllowed` confirms every yes-sayer may attend it
+ * (listed minimum age, category and event-format opt-in, lane rules). This function has no
+ * member records, so without that check it offers no event at all: fail closed, never send
+ * a 19-year-old to a 21+ listing because the plan quorum failed.
  */
-export function planFallback(run: PlanRun, now: number, events: readonly NetworkEvent[], pcfg: PlansConfig = DEFAULT_PLANS):
+export function planFallback(run: PlanRun, now: number, events: readonly NetworkEvent[], pcfg: PlansConfig = DEFAULT_PLANS,
+  eventAllowed?: (event: NetworkEvent, members: readonly MemberId[]) => boolean):
   { fallback: Fallback; carry: { memberId: MemberId; activityId: string; until: number }[] } {
   const yes = yesOf(run), p = run.plan;
   const a = activityById.get(p.activityId)!;
@@ -807,7 +813,7 @@ export function planFallback(run: PlanRun, now: number, events: readonly Network
   if (shape === "FreshPartnerPlan") return { fallback: { kind: "smaller", members: yes, partnerPlan: partnerPlanFor(p, [yes[0]!, yes[1]!], now, pcfg) }, carry };
   if (shape === "SmallerGroup") return { fallback: { kind: "smaller", members: yes }, carry };
   if (pcfg.fallback.soloEvent) {
-    const ev = events.find(e => e.city === p.city && !e.riskTags?.length && e.start > now + 24 * HOUR && e.start < now + 7 * DAY && e.tags.some(t => a.tags.includes(t)));
+    const ev = events.find(e => e.city === p.city && !e.riskTags?.length && e.start > now + 24 * HOUR && e.start < now + 7 * DAY && e.tags.some(t => a.tags.includes(t)) && eventAllowed?.(e, yes) === true);
     if (ev) return { fallback: { kind: "solo_event", members: yes, eventId: ev.id }, carry };
   }
   return { fallback: pcfg.fallback.nextWeek ? { kind: "next_week", members: yes } : { kind: "none" }, carry };
