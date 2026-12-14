@@ -31,6 +31,7 @@ export type LifeStage = "student" | "early_career" | "established" | "parent" | 
 export type GroupPref = "one_to_one" | "group" | "either";
 export type AdversaryKind = "romance_seeker" | "mlm" | "bot" | "harasser" | "age_liar";
 export const ADVERSARY_KINDS: readonly AdversaryKind[] = ["romance_seeker", "mlm", "bot", "harasser", "age_liar"];
+Object.freeze(ADVERSARY_KINDS);
 export type VerifyResult = "passed" | "failed" | "pending";
 import type { DunbarOpenSlots, HumorRegister, SpendComfortTier } from "../../strata-shared.ts";
 export type FriendsSpendTier = SpendComfortTier;
@@ -136,9 +137,28 @@ export const FRIENDS_DEFAULTS = {
   adversaryShares: { romance_seeker: 0.025, mlm: 0.015, bot: 0.02, harasser: 0.01 } as Record<Exclude<AdversaryKind, "age_liar">, number>,
   richnessMix: { minimal: 0.15, light: 0.25, medium: 0.3, rich: 0.2, very_rich: 0.1 } as Record<RichnessTier, number>,
 };
+Object.freeze(FRIENDS_DEFAULTS.adversaryShares);
+Object.freeze(FRIENDS_DEFAULTS.richnessMix);
+Object.freeze(FRIENDS_DEFAULTS);
 
 /** Activities most people enjoy at least moderately (food with others). */
-export const UNIVERSAL: ReadonlySet<string> = new Set(["restaurant_dinner", "coffee_crawl"]);
+class ImmutableUniversal extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("UNIVERSAL is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("UNIVERSAL is immutable");
+  }
+  clear(): void {
+    throw new TypeError("UNIVERSAL is immutable");
+  }
+}
+
+export const UNIVERSAL: ReadonlySet<string> = new ImmutableUniversal(["restaurant_dinner", "coffee_crawl"]);
 const WORK_HUBS = ["midtown", "financial_district", "flatiron", "chelsea", "downtown_brooklyn", "long_island_city", "soho", "murray_hill"].filter(h => NEIGHBORHOODS.some(n => n.id === h));
 const byId = new Map(NEIGHBORHOODS.map(n => [n.id, n]));
 
