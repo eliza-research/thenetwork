@@ -111,6 +111,6 @@ export class SimChannel {
     for (const cb of this.memberListeners) cb(m);
   }
 
-  messagesFor(memberId: MemberId): SimMessage[] { return this.byMember.get(memberId)?.slice() ?? []; }
-  all(): SimMessage[] { return this.log.slice(); }
+  messagesFor(memberId: MemberId): SimMessage[] { return (this.byMember.get(memberId) ?? []).map(m => structuredClone(m)); }
+  all(): SimMessage[] { return this.log.map(m => structuredClone(m)); }
 }
