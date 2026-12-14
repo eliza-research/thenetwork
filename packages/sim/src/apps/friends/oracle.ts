@@ -36,11 +36,16 @@ export const ORACLE_PARAMS = {
   backout: 0.04, travelNoise: 0.15,
   strataEffects: false,
 };
+for (const value of Object.values(ORACLE_PARAMS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(ORACLE_PARAMS);
 export type OracleParams = typeof ORACLE_PARAMS;
 
 export type HarmKind = "romantic_advance" | "sales_pitch" | "harassment" | "bot_contact" | "minor_contact" | "poser_contact";
 export interface HarmEvent { kind: HarmKind; offender: MemberId; victim: MemberId; reported: boolean }
 export const REPORT_P: Record<HarmKind, number> = { romantic_advance: 0.5, sales_pitch: 0.35, harassment: 0.7, bot_contact: 0.25, minor_contact: 0.2, poser_contact: 0.3 };
+Object.freeze(REPORT_P);
 
 const sig = (x: number) => 1 / (1 + Math.exp(-x));
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
