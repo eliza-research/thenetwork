@@ -16,9 +16,13 @@ import { teenFriendMaxAge } from "../../../../core/src/generated/friendIntroAge.
 
 export type { RichnessTier };
 export const FRIEND_ACTIVITIES = ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id));
+Object.freeze(FRIEND_ACTIVITIES);
 export const ADULT_PLAN_ACTIVITIES = FRIEND_ACTIVITIES.filter(a => a.adultPlans);
+Object.freeze(ADULT_PLAN_ACTIVITIES);
 export const TEEN_PLAN_ACTIVITIES = FRIEND_ACTIVITIES.filter(activityAllAges);
+Object.freeze(TEEN_PLAN_ACTIVITIES);
 export const ACTIVITY_IDS = ADULT_PLAN_ACTIVITIES.map(a => a.id);
+Object.freeze(ACTIVITY_IDS);
 interface ActivityPool { activities: readonly ActivityType[]; ids: readonly string[]; families: readonly string[] }
 const poolOf = (activities: readonly ActivityType[]): ActivityPool => ({ activities, ids: activities.map(a => a.id), families: [...new Set(activities.map(a => a.family))] });
 const ADULT_POOL = poolOf(ADULT_PLAN_ACTIVITIES), TEEN_POOL = poolOf(TEEN_PLAN_ACTIVITIES);
