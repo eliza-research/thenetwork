@@ -35,7 +35,7 @@ export class JsonlCapitalStore implements CapitalStore {
   load() {
     const events: CapitalEvent[] = [], reads: StaffRead[] = [];
     if (!existsSync(this.path)) return { events, reads };
-    let text = readFileSync(this.path, "utf8");
+    let text = readFileSync(this.path, "utf8").replace(/^\uFEFF/, "");
     if (text && !text.endsWith("\n")) {
       // Torn tail: cut it off so the next append starts on a clean line.
       text = text.slice(0, text.lastIndexOf("\n") + 1);
