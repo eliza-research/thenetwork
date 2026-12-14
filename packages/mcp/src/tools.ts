@@ -624,20 +624,28 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.days !== undefined) {
       if (!Array.isArray(a.days) || a.days.length === 0 || a.days.length > 7) return { ok: false, message: "days must list 1 to 7 day names." };
       const days: string[] = [];
+      const seenDays = new Set<string>();
       for (const item of a.days) {
         const s = typeof item === "string" ? item.trim() : "";
         if (!s || s.length > 24 || contactOrCode(s)) return { ok: false, message: "days must contain short day names with no contact details." };
-        days.push(s);
+        if (!seenDays.has(s.toLowerCase())) {
+          seenDays.add(s.toLowerCase());
+          days.push(s);
+        }
       }
       availability.days = days;
     }
     if (a.windows !== undefined) {
       if (!Array.isArray(a.windows) || a.windows.length === 0 || a.windows.length > 10) return { ok: false, message: "windows must list 1 to 10 time windows." };
       const windows: string[] = [];
+      const seenWindows = new Set<string>();
       for (const item of a.windows) {
         const s = typeof item === "string" ? item.trim() : "";
         if (!s || s.length > 80 || contactOrCode(s)) return { ok: false, message: "windows must contain short time windows with no contact details." };
-        windows.push(s);
+        if (!seenWindows.has(s.toLowerCase())) {
+          seenWindows.add(s.toLowerCase());
+          windows.push(s);
+        }
       }
       availability.windows = windows;
     }
