@@ -419,8 +419,9 @@ export function normalizeContactValue(
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
   }
   const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();
-  if (!cleanHandle) return null;
+  if (!/^[a-z0-9._-]+$/.test(cleanHandle)) return null;
   const cleanPlatform = platform?.trim().toLowerCase();
+  if (cleanPlatform && !/^[a-z0-9_-]+$/.test(cleanPlatform)) return null;
   return cleanPlatform ? `${cleanPlatform}:${cleanHandle}` : cleanHandle;
 }
 
