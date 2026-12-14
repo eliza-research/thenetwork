@@ -5,6 +5,7 @@ export interface InterruptionSurvey { opportunityId: string; answeredAt: number;
 export const interruptionFeedbackPrefix = "interruption-feedback:";
 
 function surveyHash(app: string, memberId: string, opportunityId: string): string {
+  if (!app.trim() || !memberId.trim() || !opportunityId.trim()) throw new RangeError("interruption feedback needs an app, member and opportunity");
   return sha256(stableStringify([app, memberId, opportunityId]));
 }
 
