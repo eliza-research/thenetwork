@@ -154,7 +154,7 @@ function parseHhmm(hhmm: unknown): number | undefined {
 
 function parseYelpHours(hoursList?: Array<{ open?: Array<{ day: number; start: string; end: string; is_overnight?: boolean }> }>): VenueHoursSlot[] {
   const open = hoursList?.[0]?.open;
-  if (!open || open.length === 0) return [];
+  if (!Array.isArray(open) || open.length === 0) return [];
   return open.flatMap(s => {
     const openMin = parseHhmm(s?.start);
     let closeMin = parseHhmm(s?.end);
