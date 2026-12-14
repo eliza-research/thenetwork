@@ -385,6 +385,9 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
   expect(inviteVouchEvidence("2 years, met him a single time at a meetup, seemed well spoken")).toEqual({ durationMonths: 24, depth: "met_once" });
   expect(inviteVouchEvidence("2 years, met her one time last spring, got along well")).toEqual({ durationMonths: 24, depth: "met_once" });
   expect(inviteVouchEvidence("4 months, not close friends yet")).toEqual({ durationMonths: 4, depth: "somewhat" });
+  expect(inviteVouchEvidence("known her 2 years, I don't know her that well")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("known her 2 years, I don't know them that well")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("known her 2 years, my close friend")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("4 months, not that close yet")).toEqual({ durationMonths: 4, depth: "somewhat" });
   expect(inviteVouchEvidence("5 months, we aren't that close")).toEqual({ durationMonths: 5, depth: "somewhat" });
   expect(inviteVouchEvidence("5 months, wouldn't say we're close")).toEqual({ durationMonths: 5, depth: "somewhat" });
