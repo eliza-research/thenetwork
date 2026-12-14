@@ -27,6 +27,9 @@ export type SignatureResult =
   | { ok: false; reason: "missing" | "malformed" | "stale" | "mismatch" };
 
 export function signBlooioPayload(secret: string, rawBody: string, timestampSeconds: number): string {
+  if (!secret.trim()) throw new Error("signBlooioPayload requires a non-blank secret");
+  if (!Number.isSafeInteger(timestampSeconds) || timestampSeconds < 0)
+    throw new Error("signBlooioPayload requires whole unix seconds");
   const sig = createHmac("sha256", secret).update(`${timestampSeconds}.${rawBody}`).digest("hex");
   return `t=${timestampSeconds},v1=${sig}`;
 }
