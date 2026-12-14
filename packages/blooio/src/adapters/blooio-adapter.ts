@@ -144,6 +144,7 @@ export class BlooioAdapter implements ChannelAdapter {
 }
 
 function maskDestination(to: string): string {
+  if (to.includes("@") || /^chat:/i.test(to)) return "***";
   const digits = to.replace(/\D/g, "");
   if (digits.length >= 4) return `***${digits.slice(-4)}`;
   return "***";
