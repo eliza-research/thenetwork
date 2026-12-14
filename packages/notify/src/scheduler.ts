@@ -296,8 +296,9 @@ export class Notifier {
   async queuedDigestHandoffUrl(id: string, text: string): Promise<string | undefined> {
     const record = await this.store.getDelivery(id);
     const link = record?.assistantLink;
-    if (!link || link.bodyHash !== digestBodyHash(text)) return;
-    const lines = text.split("\n");
+    const normalised = text.replace(/\r\n/g, "\n");
+    if (!link || link.bodyHash !== digestBodyHash(normalised)) return;
+    const lines = normalised.split("\n");
     if (lines.length !== 2) return;
     const url = lines[1]!;
     const parsed = URL.parse(url);
