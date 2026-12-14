@@ -7,7 +7,7 @@ export const randomId = () => randomBytes(16).toString("base64url");
 
 export function safeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a), y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
+  return x.length > 0 && x.length === y.length && timingSafeEqual(x, y);
 }
 
 /** PKCE S256 (RFC 7636 4.6): BASE64URL(SHA256(ASCII(code_verifier))) == code_challenge. */
