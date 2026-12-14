@@ -1702,9 +1702,10 @@ export class MockStateRegistry {
     if (opts.startMs !== undefined && Number.isFinite(opts.startMs)) {
       this.clock.set(opts.startMs);
     }
-    if (opts.sessionId) {
-      const fresh = createSessionState(opts.sessionId, this.defaultSeed, this.clock.now(), this.livingWorldDefaults);
-      this.sessions.set(opts.sessionId, fresh);
+    const resetId = opts.sessionId?.trim();
+    if (resetId) {
+      const fresh = createSessionState(resetId, this.defaultSeed, this.clock.now(), this.livingWorldDefaults);
+      this.sessions.set(resetId, fresh);
       return fresh;
     }
     this.sessions.clear();
