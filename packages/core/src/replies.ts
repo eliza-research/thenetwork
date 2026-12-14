@@ -570,8 +570,9 @@ function asksForDifferentGroup(s: string): boolean {
 }
 
 export function opposesRepeat(text: string): boolean {
-  if (!text.includes("against")) return false;
-  return text.split(/[.!?,;\n]+|\b(?:but|so)\b|\band\s+(?=(?:i'd|i would|would|let's)\s)/)
+  const t = text.toLowerCase();
+  if (!t.includes("against")) return false;
+  return t.split(/[.!?,;\n]+|\b(?:but|so)\b|\band\s+(?=(?:i'd|i would|would|let's)\s)/)
     .some(clause => /\bagainst\b.*\bagain\b|\b(?:i'?m|i am|decided)\s+against\s+(?:it|another meeting)\s*$/.test(clause));
 }
 
