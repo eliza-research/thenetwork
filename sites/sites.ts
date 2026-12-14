@@ -169,9 +169,15 @@ const SIGNUP_MARKER = /<!--\s*agentSignup(?:\s+(\w+))?\s*:\s*([\w\s]+?)\s*-->/g;
 /** The signup step markers of a SKILL.md, in document order (spec/agentSignup.md:9). */
 export function signupMarkers(text: string): SignupMarker[] {
   const out: SignupMarker[] = [];
+  const seen = new Set<string>();
   text.split("\n").forEach((source, index) => {
     for (const m of source.matchAll(SIGNUP_MARKER)) {
-      for (const event of m[2]!.split(/\s+/)) out.push({ line: index + 1, transport: m[1] ?? null, event });
+      for (const event of m[2]!.split(/\s+/)) {
+        const key = `${index + 1}\u0000${m[1] ?? ""}\u0000${event}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ line: index + 1, transport: m[1] ?? null, event });
+      }
     }
   });
   return out;
