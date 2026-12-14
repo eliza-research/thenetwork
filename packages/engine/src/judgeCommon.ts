@@ -410,7 +410,7 @@ export function basisOf(f: FacetProvenance): EvidenceBasis {
 /** Age of the evidence behind a fact in whole days (undefined if unknown). */
 export function factAgeDays(f: FacetProvenance, now: number): number | undefined {
   const at = typeof f.observedAt === "number" ? f.observedAt : f.validFrom;
-  return at !== undefined ? Math.max(0, Math.round((now - at) / 86_400_000)) : undefined;
+  return at !== undefined && Number.isFinite(at) && Number.isFinite(now) ? Math.max(0, Math.round((now - at) / 86_400_000)) : undefined;
 }
 
 /** True for an unconfirmed inferred/observed fact with confidence below HYPOTHESIS_CONFIDENCE. */
