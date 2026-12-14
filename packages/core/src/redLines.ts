@@ -18,7 +18,23 @@ export const VENUE_RED_LINE_TAGS = [
 
 export type VenueRedLineTag = (typeof VENUE_RED_LINE_TAGS)[number];
 
-export const STRICT_SOBER_TOKENS: ReadonlySet<string> = new Set([
+class ImmutableRedLineTokens extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("STRICT_SOBER_TOKENS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("STRICT_SOBER_TOKENS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("STRICT_SOBER_TOKENS is immutable");
+  }
+}
+
+export const STRICT_SOBER_TOKENS: ReadonlySet<string> = new ImmutableRedLineTokens([
   "strict_sober",
   "sober",
   "recovery",
@@ -29,7 +45,7 @@ export const STRICT_SOBER_TOKENS: ReadonlySet<string> = new Set([
   "dealbreaker:alcohol",
 ]);
 
-export const NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
+export const NON_DRINKER_TOKENS: ReadonlySet<string> = new ImmutableRedLineTokens([
   "non_drinker",
   "nondrinker",
   "slop:drinking:never",
@@ -42,7 +58,7 @@ export const NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
   ...STRICT_SOBER_TOKENS,
 ]);
 
-export const DRINKING_VALUE_NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
+export const DRINKING_VALUE_NON_DRINKER_TOKENS: ReadonlySet<string> = new ImmutableRedLineTokens([
   "never",
   "none",
   "non_drinker",
@@ -50,7 +66,7 @@ export const DRINKING_VALUE_NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
   ...STRICT_SOBER_TOKENS,
 ]);
 
-export const ALCOHOL_OPTIONAL_TOKENS: ReadonlySet<string> = new Set([
+export const ALCOHOL_OPTIONAL_TOKENS: ReadonlySet<string> = new ImmutableRedLineTokens([
   "alcohol_optional",
   "low_alcohol",
   "sober_curious",
