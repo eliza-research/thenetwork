@@ -113,6 +113,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async markSeen(personId: string, surface: Surface, now: number, ids?: string[]) {
+    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
+    if (!surfaces.includes(surface)) return [];
     const wanted = ids ? new Set(ids) : undefined;
     const changed: string[] = [];
     for (const i of this.items.values()) {
