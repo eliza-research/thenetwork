@@ -190,12 +190,13 @@ export function parseMunicipalOpenDataRows(
   queryTags?: readonly string[],
 ): RawExternalCandidate[] {
   const out: RawExternalCandidate[] = [];
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
   const horizonMs = nowMs + 14 * DAY;
   const shouldRank = Boolean(queryTags && queryTags.length > 0);
   const timeZone = getCity(city)?.tz ?? "America/New_York";
 
   for (const row of rows) {
-    if (!shouldRank && out.length >= limit) break;
+    if (!shouldRank && out.length >= cap) break;
     const rawId = row.guid ?? row.id ?? row.event_id ?? row.objectid;
     const idPart = typeof rawId === "string" || typeof rawId === "number" ? String(rawId).trim() : "";
     const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.event_name ?? row.name, 140));
@@ -240,7 +241,7 @@ export function parseMunicipalOpenDataRows(
     });
   }
 
-  if (!shouldRank) return out.slice(0, limit);
+  if (!shouldRank) return out.slice(0, cap);
   const scored = out.map((candidate, index) => ({
     candidate,
     score: scoreMunicipalCandidate(candidate, queryTags!, nowMs),
@@ -252,7 +253,7 @@ export function parseMunicipalOpenDataRows(
     if (a.startsAt !== b.startsAt) return a.startsAt - b.startsAt;
     return a.index - b.index;
   });
-  return scored.slice(0, limit).map(item => item.candidate);
+  return scored.slice(0, cap).map(item => item.candidate);
 }
 
 export class MunicipalOpenDataProvider implements ExternalRecProvider {
