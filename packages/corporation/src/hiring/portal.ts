@@ -124,10 +124,10 @@ export async function handleNtwrkWorkPortalRequest(
   if (sub === "/employers/intake" && method === "POST") {
     const senderBrand = (asString(body.senderBrand, NTWRK_WORK_SENDER_BRAND) as HiringSenderBrand);
     const senderDomain = asString(body.senderDomain);
-    const workModeRaw = asString(body.workMode, "hybrid");
+    const workModeRaw = asString(body.workMode, "hybrid").toLowerCase();
     const workMode: EmployerRoleWithBilling["workMode"] =
       workModeRaw === "onsite" || workModeRaw === "remote" ? workModeRaw : "hybrid";
-    const seniorityRaw = asString(body.seniority, "senior");
+    const seniorityRaw = asString(body.seniority, "senior").toLowerCase();
     const seniority: EmployerRoleWithBilling["seniority"] =
       seniorityRaw === "junior" ||
       seniorityRaw === "mid" ||
