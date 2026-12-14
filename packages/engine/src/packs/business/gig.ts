@@ -513,6 +513,9 @@ export function gigPairReason(w: World, a: MemberId, b: MemberId): string | null
   return null;
 }
 
+const remainingSeats = (g: GigProfile): number =>
+  Number.isFinite(g.seatCap) ? g.seatCap! : Number.isFinite(g.slots) ? g.slots : 0;
+
 const gigEntityId = (g: GigProfile, market: City, markets: number): string => {
   const base = g.intentId ? `gig_ent:${g.intentId}` : `gig_ent:${g.id}`;
   return markets > 1 ? `${base}@${market}` : base;
@@ -528,7 +531,7 @@ export function gigMemberships(w: World, id: MemberId): Membership[] {
   const g = gigOf(w, id);
   if (g && g.category && gigMemberOk(w, id, "provider")) {
     const markets = gigMarkets(w, id);
-    const cap = g.seatCap ?? g.slots;
+    const cap = remainingSeats(g);
     for (const market of markets) {
       out.push({ id: gigEntityId(g, market, markets.length), lane: "Gig", side: "Offering", market, capacity: cap });
     }
@@ -720,7 +723,7 @@ export function gigPackBound(w: World, a: MatchProfile, b: MatchProfile): number
 }
 
 export function gigSlateCap(w: World, g: GigProfile, reservedFor?: (id: MemberId) => number): number {
-  const remaining = g.seatCap ?? g.slots;
+  const remaining = remainingSeats(g);
   const maxProbes = Math.min(remaining * 3, 6);
   const reserved = reservedFor?.(g.id) ?? 0;
   const sent = w.get(g.id)?.recentProactive ?? 0;
