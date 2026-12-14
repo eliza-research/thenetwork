@@ -112,11 +112,9 @@ export function detectPromptInjection(texts: readonly string[]): string | null {
 export function countSignalPiiMatches(texts: readonly string[]): number {
   let hits = 0;
   for (const text of texts) {
-    for (const pattern of PII_FIELD_PATTERNS) {
-      if (pattern.test(text)) {
-        hits += 1;
-      }
-    }
+    if (PII_FIELD_PATTERNS[0]!.test(text)) hits += 1;
+    if (PII_FIELD_PATTERNS[2]!.test(text)) hits += 1;
+    if (PII_FIELD_PATTERNS[1]!.test(text.replace(/\b\d{3}-\d{2}-\d{4}\b/g, " "))) hits += 1;
   }
   return hits;
 }
