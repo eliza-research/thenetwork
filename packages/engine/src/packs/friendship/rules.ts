@@ -48,7 +48,7 @@ export function attendedGroup(w: World, id: MemberId): boolean {
       for (const m of marks) gone.add(m);
     }
     for (const r of w.interactions) {
-      if (r.outcome !== "completed" || r.participants.length < 3 || r.at > w.now) continue;
+      if (r.outcome !== "completed" || r.participants.length < 3 || !(r.at <= w.now)) continue;
       const gone = absent.get(keyOf(r));
       for (const p of r.participants) if (!gone?.has(p)) s.add(p);
     }
