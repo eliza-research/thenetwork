@@ -26,10 +26,22 @@ export interface SiteAttribution {
 const STORAGE_KEY = "tn_attr_v1";
 const MAX_FIELD_LEN = 128;
 
+const ATTRIBUTION_EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const ATTRIBUTION_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
+
+/**
+ * True for a value the join endpoint refuses as personal data in attribution (an email address or a
+ * phone-length digit run, as in `parseAttribution` on the server). Such a value is dropped here instead
+ * of stored: stored, it would make every join from this tab fail as invalid.
+ */
+function attributionPiiLike(value: string): boolean {
+  return ATTRIBUTION_EMAIL_RE.test(value) || (value.match(ATTRIBUTION_DIGIT_RUN_RE) ?? []).some((run) => run.replace(/\D/g, "").length >= 10);
+}
+
 function cleanParam(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > MAX_FIELD_LEN || /[\r\n\0]/.test(trimmed)) return undefined;
+  if (!trimmed || trimmed.length > MAX_FIELD_LEN || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return undefined;
   return trimmed;
 }
 
