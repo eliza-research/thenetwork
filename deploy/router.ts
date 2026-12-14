@@ -239,9 +239,11 @@ function isSameOriginTelemetry(req: Request, url: URL, siteHost: string): boolea
   } catch {
     return false;
   }
-  const loopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  const normHost = (h: string) => h.trim().toLowerCase().replace(/\.+$/, "");
+  const originHost = normHost(parsed.hostname);
+  const loopback = originHost === "localhost" || originHost === "127.0.0.1";
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) return false;
-  return parsed.host === url.host || parsed.hostname === siteHost;
+  return (originHost === normHost(url.hostname) || originHost === normHost(siteHost)) && (loopback || parsed.port === url.port);
 }
 
 async function deriveTelemetryVisitKey(env: Pick<Env, "TELEMETRY_SALT" | "PLATFORM_PROXY_SECRET">): Promise<CryptoKey> {
