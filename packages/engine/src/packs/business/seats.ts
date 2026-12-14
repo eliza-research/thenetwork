@@ -107,13 +107,13 @@ export const peonSeats = businessSeats;
 export function seatFills(input: Pick<EngineInput, "interactions" | "openOpportunities">): Map<MemberId, Set<MemberId>> {
   const ledgers = new Map<MemberId, SeatLedger>();
   const observe = (participants: readonly MemberId[]) => {
-    const seat = participants.find(isAnyBusinessSeatId);
-    if (!seat) return;
-    let ledger = ledgers.get(seat) ?? initial;
-    for (const candidate of participants) if (candidate !== seat) {
-      ledger = step(ledger, { type: "observeCandidate", candidate, occupies: true });
+    for (const seat of participants.filter(isAnyBusinessSeatId)) {
+      let ledger = ledgers.get(seat) ?? initial;
+      for (const candidate of participants) if (!isAnyBusinessSeatId(candidate)) {
+        ledger = step(ledger, { type: "observeCandidate", candidate, occupies: true });
+      }
+      ledgers.set(seat, ledger);
     }
-    ledgers.set(seat, ledger);
   };
   for (const r of input.interactions ?? []) if (seatRecordOccupies(false, r.outcome)) observe(r.participants);
   for (const o of input.openOpportunities ?? []) if (seatRecordOccupies(true, "")) observe(o.participants);
