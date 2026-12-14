@@ -324,6 +324,7 @@ export const UNIFIED_SCENARIO_MAP: Readonly<Record<UnifiedScenarioId, UnifiedSce
   Object.fromEntries(UNIFIED_SCENARIOS.map(s => [s.id, s])) as Record<UnifiedScenarioId, UnifiedScenarioPreset>;
 
 export function getUnifiedScenario(id: UnifiedScenarioId): UnifiedScenarioPreset {
+  if (!Object.hasOwn(UNIFIED_SCENARIO_MAP, id)) throw new RangeError(`unknown unified scenario: ${id}`);
   return UNIFIED_SCENARIO_MAP[id];
 }
 
