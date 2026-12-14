@@ -22,7 +22,9 @@ export const validChallenge = (v: unknown): v is string => typeof v === "string"
 export const NO_STORE = { "cache-control": "no-store", pragma: "no-cache" };
 
 export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", ...NO_STORE, ...headers } });
+  const reserved = new Set(["content-type", "cache-control", "pragma"]);
+  const extra = Object.fromEntries(Object.entries(headers).filter(([k]) => !reserved.has(k.toLowerCase())));
+  return new Response(JSON.stringify(body) ?? "null", { status, headers: { "content-type": "application/json; charset=utf-8", ...NO_STORE, ...extra } });
 }
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
