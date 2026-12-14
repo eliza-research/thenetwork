@@ -5,7 +5,7 @@ import {
 import type { DateStandingValidity } from "./standing.ts";
 
 export interface MemberOutcome {
-  group: string;
+  group?: string;
   memberMonths: number;
   proposals: number; dates: number; secondDates: number;
 }
@@ -23,7 +23,7 @@ export const DEFAULT_BIAS_THRESHOLD = biasThresholdNumerator / biasThresholdDeno
 
 export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; threshold?: number } = {}): BiasReport {
   const minN = o.minN ?? biasAnalysisGroupMinimum, threshold = o.threshold ?? DEFAULT_BIAS_THRESHOLD;
-  const acc = new Map<string, { n: number; mm: number; proposals: number; dates: number; secondDates: number }>();
+  const acc = new Map<string | undefined, { n: number; mm: number; proposals: number; dates: number; secondDates: number }>();
   const tot = { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
   for (const r of rows) {
     const g = acc.get(r.group) ?? { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
@@ -33,7 +33,7 @@ export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; t
   const per = (t: typeof tot) => Object.fromEntries(OUTCOME_METRICS.map(m => [m, biasRateFor(!!t.mm, t[m] / t.mm)])) as Record<OutcomeMetric, number>;
   const overall = per(tot);
   const groups: Record<string, GroupOutcome> = {};
-  for (const k of [...acc.keys()].sort()) {
+  for (const k of [...acc.keys()].filter(group => group !== undefined).sort()) {
     const g = acc.get(k)!, rate = per(g as typeof tot);
     groups[k] = { n: g.n, memberMonths: g.mm, rate, ratio: Object.fromEntries(OUTCOME_METRICS.map(m => [m, biasRatioFor(!!overall[m], rate[m] / overall[m])])) as Record<OutcomeMetric, number> };
   }
