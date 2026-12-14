@@ -245,6 +245,10 @@ export class Notifier {
 
   /** Plan, re-check, record, and enqueue. */
   async dispatch(now: number, sink: OutboundSink): Promise<{ sent: SendPlan[]; cancelled: string[]; holds: Hold[] }> {
+    const shape = sink as { commit?: unknown; enqueue?: unknown } | null;
+    if (!shape || typeof shape !== "object" || (typeof shape.commit !== "function" && typeof shape.enqueue !== "function")) {
+      throw new Error("dispatch sink needs a commit or enqueue function");
+    }
     const { sends, holds } = await this.plan(now);
     const sent: SendPlan[] = [];
     const cancelled: string[] = [];
