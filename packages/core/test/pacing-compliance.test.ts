@@ -309,6 +309,34 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     ).toBe(true);
   });
 
+  test("official API opt-in needs explicit approval and recorded consent, not silence", () => {
+    expect(
+      evaluateComplianceGate({ mode: "official_api_opt_in", env: "production" }).code,
+    ).toBe("official_api_not_approved");
+    expect(
+      evaluateComplianceGate({
+        mode: "official_api_opt_in",
+        env: "production",
+        officialApiApproved: true,
+      }).code,
+    ).toBe("missing_recorded_consent");
+    expect(
+      evaluateComplianceGate({
+        mode: "official_api_opt_in",
+        env: "production",
+        hasRecordedConsent: true,
+      }).code,
+    ).toBe("official_api_not_approved");
+    expect(
+      evaluateComplianceGate({
+        mode: "official_api_opt_in",
+        env: "production",
+        officialApiApproved: true,
+        hasRecordedConsent: true,
+      }).allowed,
+    ).toBe(true);
+  });
+
   test("blocks an unrecognised outreach mode instead of falling through to GREEN", () => {
     const decision = evaluateComplianceGate({ mode: "cold_email_blast" as never, env: "production" });
     expect(decision.allowed).toBe(false);
