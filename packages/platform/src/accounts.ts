@@ -842,8 +842,8 @@ export class Accounts {
     const rec: StoredMemberReliability = {
       personId: input.personId,
       phoneHash: input.phoneHash,
-      strikes: Math.max(0, Math.round(input.strikes)),
-      lateCancels4h: Math.max(0, Math.round(input.lateCancels4h ?? 0)),
+      strikes: Math.max(0, Math.round(Number.isFinite(input.strikes) ? input.strikes : 0)),
+      lateCancels4h: Math.max(0, Math.round(Number.isFinite(input.lateCancels4h) ? input.lateCancels4h! : 0)),
       lateCancels24h: Math.max(0, Math.round(input.lateCancels24h ?? 0)),
       rescheduleChurn: Math.max(0, Math.round(input.rescheduleChurn ?? 0)),
       cleanStreak: Math.max(0, Math.round(input.cleanStreak ?? 0)),
