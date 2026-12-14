@@ -136,7 +136,8 @@ export function appendCorpQueryParams(path: string, reqOpts?: CorpRequestOptions
   const hash = path.indexOf("#");
   const base = hash >= 0 ? path.slice(0, hash) : path;
   const fragment = hash >= 0 ? path.slice(hash) : "";
-  return `${base}${base.includes("?") ? "&" : "?"}${qs}${fragment}`;
+  const cleanBase = base.replace(/[?&]+$/, "");
+  return `${cleanBase}${cleanBase.includes("?") ? "&" : "?"}${qs}${fragment}`;
 }
 
 export async function corpRequest<T = Record<string, unknown>>(
