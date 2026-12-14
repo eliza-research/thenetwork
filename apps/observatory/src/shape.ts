@@ -47,7 +47,7 @@ function countsFeedLine(f: ObsFeedItem): string {
     const shadow = /^Shadow run \(engine-v1, nothing sent\): (\d+) proposals\b/.exec(f.text);
     if (shadow) return `Shadow run with ${shadow[1]} proposals, none sent`;
   }
-  const count = f.members?.length ?? 0;
+  const count = new Set(f.members ?? []).size;
   return count > 1 ? `${countsFeedText[f.kind]} (${count} members)` : countsFeedText[f.kind];
 }
 
