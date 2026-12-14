@@ -176,7 +176,8 @@ export class BlooioClient {
     this.#fetch = opts.fetch ?? ((i, init) => fetch(i, init));
     this.#clock = opts.clock ?? REAL_CLOCK;
     const env = opts.env ?? process.env;
-    this.baseUrl = (opts.baseUrl ?? resolveDevLoopbackUrl(env.BLOOIO_API_BASE, BLOOIO_API_BASE, env)).replace(/\/$/, "");
+    const rawBaseUrl = opts.baseUrl ?? resolveDevLoopbackUrl(env.BLOOIO_API_BASE, BLOOIO_API_BASE, env);
+    try { const parsed = new URL(rawBaseUrl); parsed.search = ""; parsed.hash = ""; this.baseUrl = parsed.toString().replace(/\/+$/, ""); } catch { this.baseUrl = rawBaseUrl.replace(/\/+$/, ""); }
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.requireKnownSendStatus = opts.requireKnownSendStatus ?? false;
   }
