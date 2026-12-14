@@ -69,11 +69,13 @@ export function stepAheadDeltaOk(
 }
 
 export function spendTierRank(tier: SpendComfortTier): number {
-  if (tier === "free") return 0;
-  if (tier === "low") return 1;
-  if (tier === "moderate") return 2;
-  if (tier === "high") return 3;
-  return 4;
+  const t = typeof tier === "string" ? tier.trim().toLowerCase() : "";
+  if (t === "free") return 0;
+  if (t === "low") return 1;
+  if (t === "moderate") return 2;
+  if (t === "high") return 3;
+  if (t === "unconstrained") return 4;
+  return 0;
 }
 
 export function spendTierCompatible(
