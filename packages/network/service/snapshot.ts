@@ -5,7 +5,7 @@
 // network.channel_identities (phones and emails).
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import {
-  ADULT_AGE, DAY, isAppId, isBusinessDomain, isCity, temporaryPresenceWindow,
+  ADULT_AGE, DAY, isAppId, validAge, isBusinessDomain, isCity, temporaryPresenceWindow,
   type City, type Edge, type EdgeType, type ExchangeCategory, type ExchangeItem, type ExchangeItemStatus, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory, type Facet, type Intent, type Member, type MemberId, type MemberWorkModes, type ParticipationState,
   type Presence, type Proposal, type QualitySignals, type ReliabilityEvidence, type StructuredTagRecord, type TagFacetSlug, type TagFilterMode, type TagPolarity, type TagPrivacyScope, type TagProvenance, type VampireTelemetry, type WorldSnapshot,
 } from "@thenetwork/core";
@@ -80,11 +80,12 @@ function readingsOf(r: BirthRow): BirthReadings | undefined {
 export function effectiveAgeOf(r: AgeRow, now: number): number | undefined {
   if (r.age_missing === true) return undefined;
   const readings = readingsOf(r);
-  if (readings) {
-    const age = effectiveAge(readings, earliestDayKeyOf(now));
-    return r.ab_signup_minor_cap == null ? age : Math.min(age, r.ab_signup_minor_cap);
-  }
-  return r.matching_age === null || r.matching_age === undefined ? undefined : Number(r.matching_age);
+  const age = readings
+    ? effectiveAge(readings, earliestDayKeyOf(now))
+    : r.matching_age === null || r.matching_age === undefined ? undefined : Number(r.matching_age);
+  if (!validAge(age)) return undefined;
+  if (r.ab_signup_minor_cap == null) return age;
+  return validAge(r.ab_signup_minor_cap) ? Math.min(age, r.ab_signup_minor_cap) : undefined;
 }
 
 export function birthFieldsOf(r: BirthRow, now: number): Pick<Member, "birthKey" | "birthExact" | "ageConflict" | "teenBarred" | "teenHeld"> & { age?: number } {
