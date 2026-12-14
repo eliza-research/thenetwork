@@ -24,7 +24,7 @@ export function profileReadRequest(
     )
     .trim()
     .replace(/[.!?]+$/u, "");
-  t = t.replace(/^(?:can|could) you (?:please )?/u, "");
+  t = t.replace(/^(?:can|could|would) you (?:please )?/u, "");
   for (let i = 0; i < 2; i++)
     t = t.replace(/[.,;!?\s]+(?:thank you|thanks|right now|real quick|please|asap|pls|now)$/u, "").trim();
   const read =
