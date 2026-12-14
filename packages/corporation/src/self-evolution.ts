@@ -369,6 +369,8 @@ export function classifyAffectedPaths(
 } {
   const protectedPaths: string[] = [];
   const protectedConfigs: string[] = [];
+  const seenProtectedPaths = new Set<string>();
+  const seenProtectedConfigs = new Set<string>();
   const categorySet = new Set<AffectedPathClass>();
   let pathClass: AffectedPathClass =
     changedPaths.length === 0 && runtimeConfigDiffs.length === 0 ? "RoutineFeature" : "TelemetryOrLogging";
@@ -376,7 +378,10 @@ export function classifyAffectedPaths(
   for (const raw of changedPaths) {
     const { normalized, pathClass: cls } = classifySinglePath(raw);
     if (evolutionTierForPath(cls) === "Tier2Protected") {
-      protectedPaths.push(normalized);
+      if (!seenProtectedPaths.has(normalized)) {
+        seenProtectedPaths.add(normalized);
+        protectedPaths.push(normalized);
+      }
       categorySet.add(cls);
     }
     if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
@@ -388,7 +393,10 @@ export function classifyAffectedPaths(
     const cls = classifyRuntimeConfigDiff(diff);
     if (evolutionTierForPath(cls) === "Tier2Protected") {
       const label = `${diff.kind}:${normalizeRepoPath(diff.target).normalized || diff.target}`;
-      protectedConfigs.push(label);
+      if (!seenProtectedConfigs.has(label)) {
+        seenProtectedConfigs.add(label);
+        protectedConfigs.push(label);
+      }
       categorySet.add(cls);
     }
     if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
