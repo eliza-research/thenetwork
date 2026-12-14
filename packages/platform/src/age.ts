@@ -201,7 +201,7 @@ export function floorAfterErasure(s: AgeStanding, at: number): AgeFloorRecord | 
 }
 
 export function mergedFloors(moved: AgeFloorRecord, existing: AgeFloorRecord | undefined): AgeFloorRecord {
-  if (!existing) return moved;
+  if (!existing) return { ...moved };
   const readings = moved.readings || existing.readings ? mergeRecords(floorReadings(moved), floorReadings(existing)) ?? null : null;
   const lower = moved.age <= existing.age ? moved : existing;
   return { age: lower.age, at: lower.at, readings, firstExact: false };
