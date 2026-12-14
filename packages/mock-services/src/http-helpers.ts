@@ -38,6 +38,7 @@ export function jsonResponse(
 }
 
 export function stableJsonStringify(value: unknown): string {
+  if (typeof value === "bigint") return JSON.stringify(value.toString());
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
