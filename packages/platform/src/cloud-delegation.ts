@@ -34,6 +34,7 @@ export function productionCloudDelegation(o: { secret: string; now: () => number
   }
   return {
     async exchange(app:NetworkLoginApp,code:string,codeVerifier:string):Promise<(NetworkDelegation&{proof:string})|undefined>{
+      if(!code.trim()||!codeVerifier.trim())return;
       const {response,value}=await post(app,"exchange",{code,codeVerifier});
       if(response.status===403 && value?.ok===false)return;
       if(!response.ok)throw new Error("Cloud delegation response unavailable");
