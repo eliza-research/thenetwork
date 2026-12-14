@@ -615,6 +615,26 @@ describe("venue-provider malformed payloads", () => {
             hours: [{ open: [{ day: 0, end: "1700" }, { day: 1, start: "2560", end: "1700" }] }],
           },
           {
+            id: "b-open-object",
+            name: "Open Object Coffee",
+            is_closed: false,
+            coordinates: { latitude: 40.72, longitude: -73.99 },
+            categories: [{ alias: "coffee", title: "Coffee & Tea" }],
+            location: { display_address: ["12 Main St", "New York, NY"] },
+            rating: 4.0,
+            hours: [{ open: { day: 0 } }],
+          },
+          {
+            id: "b-open-string",
+            name: "Open String Coffee",
+            is_closed: false,
+            coordinates: { latitude: 40.72, longitude: -73.99 },
+            categories: [{ alias: "coffee", title: "Coffee & Tea" }],
+            location: { display_address: ["13 Main St", "New York, NY"] },
+            rating: 4.0,
+            hours: [{ open: "0900" }],
+          },
+          {
             id: "b-good",
             name: "Good Coffee",
             is_closed: false,
@@ -628,12 +648,15 @@ describe("venue-provider malformed payloads", () => {
       }),
     });
     const searched = await yelp.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
-    expect(searched).toHaveLength(2);
+    expect(searched).toHaveLength(4);
     expect(searched[0]!.hours).toEqual([]);
+    // A non-array `open` container is malformed payload, not a crash (open.flatMap).
+    expect(searched[1]!.hours).toEqual([]);
+    expect(searched[2]!.hours).toEqual([]);
     expect(searched[0]!.yelpRating).toBe(4.2);
     expect(Number.isFinite(searched[0]!.personaPriors!.default!.alpha)).toBe(true);
     expect(Number.isFinite(searched[0]!.personaPriors!.default!.beta)).toBe(true);
-    expect(searched[1]!.hours).toEqual([{ weekday: 0, openMin: 540, closeMin: 1020 }]);
+    expect(searched[3]!.hours).toEqual([{ weekday: 0, openMin: 540, closeMin: 1020 }]);
 
     // Open Friday 18:00, close Sunday 02:00: closeMin carries both extra days.
     expect(parseGoogleHours({ periods: [{ open: { day: 5, hour: 18, minute: 0 }, close: { day: 0, hour: 2, minute: 0 } }] }))
