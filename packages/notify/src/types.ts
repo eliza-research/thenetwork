@@ -5,7 +5,7 @@
 export type Surface = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp" | "chatgpt" | "claude" | "grok" | "local_agent" | "web";
 /** The delivery channels we control. Every notification goes out on one of these. */
 export type Channel = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp";
-export const CHANNELS: readonly Channel[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp"];
+export const CHANNELS: readonly Channel[] = Object.freeze(["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp"] as const);
 /** Hosted assistants we can deep-link into with a prefilled prompt. */
 export type Assistant = "chatgpt" | "claude" | "grok";
 /** Local CLI/IDE/loopback AI agent surfaces (Codex CLI, Claude Code, Cursor, OpenClaw). */
