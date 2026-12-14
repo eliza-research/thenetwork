@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:airport\ shuttle\ benefit|airport\ shuttle\ benefit\ program|airport\ shuttle\ provided\ benefit|airport\ shuttle\ allowance\ benefit|airport\ shuttle\ stipend\ benefit|airport\ shuttle\ coverage\ benefit|airport\ shuttle\ perk\ benefit\ program|airport\ shuttle\ access\ benefit\ program|airport\ shuttle\ benefit\ provided|employee\ airport\ shuttle\ benefit|airport\ shuttle\ benefit\ program\ provided|airport\ shuttle\ benefits|airport\ shuttle\ benefit\ included|airport\-shuttle\ benefit|airport\-shuttle\ benefit\ program|airport\ shuttle\ benefit\ package|includes\ airport\ shuttle\ benefit|free\ airport\ shuttle\ benefit|airport\ shuttle\ benefit\-program|airport\-shuttle\ benefit\-program|airport\ shuttle\-benefit|airport\-shuttle\-benefit|airport\ shuttle\-benefit\ program|airport\ shuttle\ benefit\ plan|airport\ shuttle\ benefit\ offered|airport\ shuttle\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
