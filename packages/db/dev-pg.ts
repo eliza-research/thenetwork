@@ -23,7 +23,7 @@ const rawDevPgDir = process.env.OBSERVATORY_PG_DIR?.trim();
 if (rawDevPgDir && /^~[^/]/.test(rawDevPgDir)) {
   throw new Error(`OBSERVATORY_PG_DIR must not use a ~user path: "${rawDevPgDir}"`);
 }
-export const DEV_PG_DIR = rawDevPgDir || join(REPO, "runs", "pg");
+export const DEV_PG_DIR = rawDevPgDir === "~" ? (process.env.HOME?.trim() || rawDevPgDir) : rawDevPgDir?.startsWith("~/") && process.env.HOME?.trim() ? join(process.env.HOME.trim(), rawDevPgDir.slice(2)) : rawDevPgDir || join(REPO, "runs", "pg");
 const DEV_PG_USER = process.env.USER?.trim() || "postgres";
 const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
 export const DEV_PG_URL = `${DEV_PG_SERVER}/network`;

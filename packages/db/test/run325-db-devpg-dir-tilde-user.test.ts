@@ -8,5 +8,6 @@ describe("db-devpg-dir-tilde-user", () => {
     const bad = run("~other/pg");
     expect(bad.status).not.toBe(0); expect(bad.stderr).toContain("OBSERVATORY_PG_DIR");
     expect(run("/tmp/run325-pg").stdout).toContain("/tmp/run325-pg");
+    expect(run("~/run325-pg").stdout).toContain(`${process.env.HOME}/run325-pg`);
   });
 });
