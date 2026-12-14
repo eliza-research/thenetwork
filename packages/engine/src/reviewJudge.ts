@@ -93,7 +93,8 @@ export function uncalledJudgment(packet: ReviewPacket, call: Exclude<JudgeCall, 
 }
 
 export function reviewTicket(oppId: string, revision: number, salt?: "staff"): number {
-  return Number.parseInt(sha256(salt ? `${oppId}:${revision}:${salt}` : `${oppId}:${revision}`).slice(0, 8), 16) % 100;
+  const rev = Number.isSafeInteger(revision) && revision >= 0 ? revision : 0;
+  return Number.parseInt(sha256(salt ? `${oppId}:${rev}:${salt}` : `${oppId}:${rev}`).slice(0, 8), 16) % 100;
 }
 
 function judgmentOf(packet: ReviewPacket, verdict: JudgeVerdictName, reason: JudgeReasonCode, reviewer: string): ReviewJudgment {
