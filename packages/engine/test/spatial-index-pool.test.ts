@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hexGridDisk, latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
+import { buildWeeklyAvailabilityMask, hexGridDisk, latLonToHex, SpatialIndex, weeklyMaskOverlapHours, type SpatialMemberInput } from "../src/spatialIndex.ts";
 
 const member = (id: string): SpatialMemberInput => ({
   m: { id, age: 30, state: "active", homeCity: "nyc", prefs: {} } as unknown as SpatialMemberInput["m"],
@@ -28,5 +28,22 @@ describe("hexGridDisk radius", () => {
     expect(hexGridDisk(center, Number.NaN)).toEqual([center.key]);
     expect(hexGridDisk(center, -1)).toEqual([center.key]);
     expect(hexGridDisk(center, 1)).toHaveLength(7);
+  });
+});
+
+describe("weekly availability lunch and brunch windows", () => {
+  test("\"lunchtime\" and \"brunch\" read as their daytime windows, not the default window", () => {
+    const lunch = buildWeeklyAvailabilityMask(undefined, ["sat lunch"]);
+    const lunchtime = buildWeeklyAvailabilityMask(undefined, ["sat lunchtime"]);
+    const evening = buildWeeklyAvailabilityMask(undefined, ["sat evening"]);
+    expect(weeklyMaskOverlapHours(lunchtime, 0, lunch, 0)).toBe(3);
+    expect(weeklyMaskOverlapHours(lunchtime, 0, evening, 0)).toBe(0);
+    const brunch = buildWeeklyAvailabilityMask(undefined, ["sat brunch"]);
+    const morning = buildWeeklyAvailabilityMask(undefined, ["sat morning"]);
+    expect(weeklyMaskOverlapHours(brunch, 0, morning, 0)).toBe(5);
+    expect(weeklyMaskOverlapHours(brunch, 0, evening, 0)).toBe(0);
+    const bare = buildWeeklyAvailabilityMask(undefined, ["free lunchtime"]);
+    expect(weeklyMaskOverlapHours(bare, 0, lunch, 0)).toBe(3);
+    expect(weeklyMaskOverlapHours(bare, 0, evening, 0)).toBe(0);
   });
 });
