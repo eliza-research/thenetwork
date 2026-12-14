@@ -469,6 +469,9 @@ export function required(): ElizaCheckout | undefined {
 }
 
 export function pinProblems(options: PinCheckOptions = {}): string[] {
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("pinProblems options must be an object");
+  }
   const problems: string[] = [];
   let lock: ElizaLock;
   try {
