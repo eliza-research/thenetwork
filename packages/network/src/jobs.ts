@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:dental\ insurance\ benefit|dental\ insurance\ benefit\ program|dental\ insurance\ provided\ benefit|dental\ insurance\ allowance\ benefit|dental\ insurance\ stipend\ benefit|dental\ insurance\ coverage\ benefit|dental\ insurance\ perk\ benefit\ program|dental\ insurance\ access\ benefit\ program|dental\ insurance\ benefit\ provided|employee\ dental\ insurance\ benefit|dental\ insurance\ benefits|dental\ insurance\ benefit\ included|dental\-insurance\ benefit|dental\-insurance\ benefit\ program|dental\ insurance\ benefit\ package|includes\ dental\ insurance\ benefit|free\ dental\ insurance\ benefit|dental\ insurance\ benefit\-program|dental\-insurance\ benefit\-program|dental\ insurance\-benefit|dental\-insurance\-benefit|dental\ insurance\-benefit\ program|dental\ insurance\ benefit\ plan|dental\ insurance\ benefit\ offered|dental\ insurance\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
