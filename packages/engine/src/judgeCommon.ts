@@ -80,7 +80,7 @@ export class JudgeCache<V = JudgeVerdict> {
     const current = this.entries.get(key);
     // An older asynchronous run cannot overwrite a verdict from a later run.
     if (current && current.at > now) return;
-    if (this.maxEntries <= 0) return;
+    if (!Number.isFinite(this.maxEntries) || this.maxEntries <= 0) return;
     this.entries.delete(key);
     this.entries.set(key, { verdict: structuredClone(verdict), at: now, llm, cacheId: llm?.cacheId });
     while (this.entries.size > this.maxEntries) {
