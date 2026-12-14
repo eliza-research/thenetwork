@@ -60,7 +60,10 @@ export function cookieValue(header: string | null, name: string): string | undef
   for (const part of (header ?? "").split(";")) {
     const i = part.indexOf("=");
     if (i > 0 && part.slice(0, i).trim() === name) {
-      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
+      try {
+        const value = decodeURIComponent(part.slice(i + 1).trim());
+        return /[\u0000-\u001f\u007f]/.test(value) ? undefined : value;
+      } catch { return undefined; }
     }
   }
   return undefined;
