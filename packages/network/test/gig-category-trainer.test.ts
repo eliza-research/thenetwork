@@ -15,3 +15,8 @@ test("a trainer offering sessions keeps the tutoring category", () => {
     category: "tutoring",
   });
 });
+
+test("a training gig reads as tutoring and a dog trainer gig does not", () => {
+  expect(parseGigPosting("post a gig: need personal training in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a dog trainer in Brooklyn, $50/hr").category).not.toBe("tutoring");
+});
