@@ -246,10 +246,12 @@ function computeDefaultGroupScore(v: VenueRecord): number {
 }
 
 export function venueProviderIds(venue: VenueRecord): Pick<VenueRecord, "googlePlaceId" | "yelpId"> {
-  const legacyId = venue.googlePlaceId || venue.yelpId ? undefined : venue.externalPlaceId;
+  const googlePlaceId = venue.googlePlaceId?.trim() || undefined;
+  const yelpId = venue.yelpId?.trim() || undefined;
+  const legacyId = googlePlaceId || yelpId ? undefined : venue.externalPlaceId?.trim() || undefined;
   return {
-    googlePlaceId: venue.googlePlaceId ?? (venue.source === "google_places" || venue.source === "places_api" ? legacyId : undefined),
-    yelpId: venue.yelpId ?? (venue.source === "listing" ? legacyId : undefined),
+    googlePlaceId: googlePlaceId ?? (venue.source === "google_places" || venue.source === "places_api" ? legacyId : undefined),
+    yelpId: yelpId ?? (venue.source === "listing" ? legacyId : undefined),
   };
 }
 
