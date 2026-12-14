@@ -9646,7 +9646,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const members = eligible.filter(id => selected.has(id));
       if (members.length < this.pcfg.crews.minMembers) continue;
       world ??= this.planWorld(now, true);
-      const next = plans.crewSessionPlan(world, { ...crew, members, hostRotation: crew.hostRotation.filter(h => members.includes(h)).length ? crew.hostRotation.filter(h => members.includes(h)) : members }, now, venue, this.pcfg);
+      const next = plans.crewSessionPlan(world, { ...crew, members, hostRotation: crew.hostRotation }, now, venue, this.pcfg);
       if (!next || crew.sessions.includes(next.id)) continue;
       // spec/crewOffer.md, "A new recurring session uses a current public venue"
       const open = plans.venueOpenForSlot(venue, next.window, activity.durationMin, world.cfg.timezones[crew.city] ?? NY);
