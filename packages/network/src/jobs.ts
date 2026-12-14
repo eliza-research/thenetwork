@@ -303,7 +303,9 @@ export function parsePosting(body: string): PostingDraft {
     const area = AREAS.flatMap(a => {
       const hits: { a: string; at: number }[] = [];
       for (let at = lower.indexOf(` ${a} `); at >= 0; at = lower.indexOf(` ${a} `, at + 1)) {
-        if (!/\b(?:not|no|never)(?:\s+(?:in|at|near))?\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+        const refusedBefore = /\b(?:not|no|never)(?:\s+(?:in|at|near))?\s*$/.test(lower.slice(0, at + 1));
+        const refusedAfter = /^\s+(?:(?:is\s+(?:not|never)|isn'?t)\s+(?:an?\s+option|possible|available|allowed|the\s+(?:location|site|area|place))|(?:won'?t|will\s+not|does\s+not|doesn'?t)\s+work)\b/.test(lower.slice(at + 1 + a.length));
+        if (!refusedBefore && !refusedAfter) hits.push({ a, at });
       }
       return hits;
     }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
