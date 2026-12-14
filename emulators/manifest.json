@@ -1566,7 +1566,7 @@
         "packages/mock-services/src/services/wda.ts"
       ],
       "status": "unverified",
-      "contractHash": "14fe8901a0813a200ff4ca7261a972ae6f4cfc5262f9046f3dfcf1009dd91834",
+      "contractHash": "12479f8427ad50998cb7a78f526831af1ff96692a92de2e96c24d34822075732",
       "notes": "Stateful WebDriverAgent iOS automation twin."
     },
     {
