@@ -2208,6 +2208,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
 ];
+for (const entry of LIVE_TEST_MANIFEST) Object.freeze(entry);
+Object.freeze(LIVE_TEST_MANIFEST);
 
 export const USER_CREDENTIAL_MANIFEST: readonly UserCredentialEntry[] = [
   {
@@ -2546,6 +2548,8 @@ export const USER_CREDENTIAL_MANIFEST: readonly UserCredentialEntry[] = [
     secret: false,
   },
 ];
+for (const entry of USER_CREDENTIAL_MANIFEST) Object.freeze(entry);
+Object.freeze(USER_CREDENTIAL_MANIFEST);
 
 const BY_ID = new Map<string, CaseDefinition>(LIVE_TEST_MANIFEST.map(c => [c.id, c]));
 
