@@ -91,6 +91,10 @@ export const DEFAULTS = {
   stallMinutes: 45,
   detachHours: 12,
 } as const;
+for (const value of Object.values(DEFAULTS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(DEFAULTS);
 
 /** The box's Node unless the project names one: exact, so every box of a repository computes the same cache keys. */
 export const BOX_NODE = "26.13.1";
@@ -241,6 +245,7 @@ export function spareLimit(asked: number, ceiling: number, othersReserved: numbe
 }
 
 export const SHIMMED = ["pnpm", "npx", "pnpx", "vsr"] as const;
+Object.freeze(SHIMMED);
 export type Tool = (typeof SHIMMED)[number];
 
 /** What `vsr` answers itself, about this worktree's box, its runs and files there, instead of running a program of that name on it. */
