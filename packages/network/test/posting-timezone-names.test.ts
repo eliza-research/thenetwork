@@ -16,4 +16,15 @@ describe("posting timezone names", () => {
     expect(parsePosting("Remote role, working hours in Central Time.").timezone).toBe("America/Chicago");
     expect(parsePosting("Remote role, working hours in UTC.").timezone).toBe("UTC");
   });
+
+  test("does not read a refused zone as the job timezone", () => {
+    expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Pacific time, not Eastern").timezone).toBe("America/Los_Angeles");
+    expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Pacific time, not EST").timezone).toBe("America/Los_Angeles");
+    expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Pacific time, not in Eastern time").timezone).toBe("America/Los_Angeles");
+    expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Pacific time, not US-ET").timezone).toBe("America/Los_Angeles");
+    expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Eastern time, not Pacific").timezone).toBe("America/New_York");
+    expect(parsePosting("hiring a data analyst, $90k-$120k, remote, not Pacific time, Eastern").timezone).toBe("America/New_York");
+    expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Pacific time").timezone).toBe("America/Los_Angeles");
+    expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Mountain time").timezone).toBe("America/Denver");
+  });
 });
