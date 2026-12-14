@@ -89,3 +89,33 @@ test("non-photo take-back phrases and non-match targets withdraw nothing", () =>
   expect(readPhotoMessage("take photo 1 back from Jordan thanks", ctx).kind).toBe("none");
   expect(readPhotoMessage("send photo 1 to Maya", ctx).kind).toBe("send");
 });
+
+const twoMatches: ReaderContext = {
+  photos: [
+    { n: 1, id: "p1", addedAt: 1000, batch: "b1", label: null, sharedWith: ["sam", "maya"] },
+    { n: 2, id: "p2", addedAt: 2000, batch: "b1", label: "beach", sharedWith: ["sam", "maya"] },
+  ],
+  now: 100000,
+  timeZone: "America/New_York",
+  threads: [
+    { threadId: "t-sam", recipientMemberId: "sam", firstName: "Sam" },
+    { threadId: "t-maya", recipientMemberId: "maya", firstName: "Maya" },
+  ],
+  currentThreadId: "t-sam",
+  draft: null,
+};
+
+test("a take-back naming another match or a non-match withdraws nothing", () => {
+  // Naming Maya while Sam's thread is selected must not widen the revoke
+  // to every match (threadId null) or to all of Sam's photos.
+  expect(readPhotoMessage("take photo 1 back from Maya", twoMatches).kind).toBe("none");
+  expect(readPhotoMessage("take back photo 1 from Maya", twoMatches).kind).toBe("none");
+  expect(readPhotoMessage("take back photo 1 from Jordan", twoMatches).kind).toBe("none");
+  expect(readPhotoMessage("take back photo 1 from Jordan", { ...twoMatches, currentThreadId: null }).kind).toBe("none");
+  // Controls: the selected counterpart, everyone, and no name still work.
+  expect(readPhotoMessage("take back photo 1 from Sam", twoMatches)).toMatchObject({ kind: "take_back", threadId: "t-sam", numbers: [1] });
+  expect(readPhotoMessage("take photo 1 back from Sam", twoMatches)).toMatchObject({ kind: "take_back", threadId: "t-sam", numbers: [1] });
+  expect(readPhotoMessage("take back photo 1 from everyone", twoMatches)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("take back photo 1", twoMatches)).toMatchObject({ kind: "take_back", threadId: "t-sam", numbers: [1] });
+  expect(readPhotoMessage("take back photo 1 from Maya", { ...twoMatches, currentThreadId: null })).toMatchObject({ kind: "take_back", threadId: "t-maya", numbers: [1] });
+});
