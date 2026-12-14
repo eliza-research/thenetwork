@@ -50,7 +50,6 @@ export function holdingsTokenWellFormed(token: string): boolean {
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A `YYYY-MM-DD` day that exists on the calendar (2026-02-31 does not). */
 const realDay = (value: string): boolean => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!m) return false;
