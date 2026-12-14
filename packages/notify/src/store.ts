@@ -143,7 +143,7 @@ export class MemoryNotifyStore implements NotifyStore {
     this.deliveries.set(d.deliveryId, copyDelivery(d));
     for (const id of d.itemIds) {
       const i = this.items.get(id);
-      if (i && i.notifiedAt === undefined) { i.notifiedAt = d.sentAt; i.deliveryId = d.deliveryId; }
+      if (i && i.personId === d.personId && i.notifiedAt === undefined) { i.notifiedAt = d.sentAt; i.deliveryId = d.deliveryId; }
     }
   }
 
