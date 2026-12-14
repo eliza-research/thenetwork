@@ -31,6 +31,7 @@ export interface EffortOverlay {
 
 /** Engine keys an overlay may set. Anything else would be a ranking input and is forbidden. */
 export const OVERLAY_ENGINE_KEYS = ["judge"] as const;
+Object.freeze(OVERLAY_ENGINE_KEYS);
 
 /**
  * Tier table (PRD 39.2.3: a high floor, diminishing returns at the top). Tier 0 is the floor every
