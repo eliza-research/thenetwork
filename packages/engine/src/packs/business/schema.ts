@@ -122,24 +122,24 @@ export const BT = {
 
 export type BusinessTagKey = keyof typeof T;
 
+const stripTagPrefix = (tag: string, prefix: string): string | undefined =>
+  tag.toLowerCase().startsWith(prefix) ? tag.slice(prefix.length) : undefined;
+
 export function stripBusinessTag(tag: string, key: BusinessTagKey): string | undefined {
-  const b = BT[key];
-  if (tag.startsWith(b)) return tag.slice(b.length);
-  const p = T[key];
-  if (tag.startsWith(p)) return tag.slice(p.length);
-  return undefined;
+  return stripTagPrefix(tag, BT[key]) ?? stripTagPrefix(tag, T[key]);
 }
 
 export function hasBusinessTagPrefix(tag: string, key: BusinessTagKey): boolean {
-  return tag.startsWith(BT[key]) || tag.startsWith(T[key]);
+  return stripTagPrefix(tag, BT[key]) !== undefined || stripTagPrefix(tag, T[key]) !== undefined;
 }
 
 export function isBusinessTagExact(tag: string, key: BusinessTagKey): boolean {
-  return tag === BT[key] || tag === T[key];
+  const lower = tag.toLowerCase();
+  return lower === BT[key] || lower === T[key];
 }
 
 export function isBusinessProxyTag(tag: string): boolean {
-  return tag.startsWith(BT.proxy) || tag.startsWith(T.proxy);
+  return stripTagPrefix(tag, BT.proxy) !== undefined || stripTagPrefix(tag, T.proxy) !== undefined;
 }
 
 const BUSINESS_FIREWALL_BLOCKED_PREFIXES = [
