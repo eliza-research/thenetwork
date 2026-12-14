@@ -134,7 +134,7 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   if (!Array.isArray(th) || th.length !== 3) bad.push("levers.effortThresholds must have 3 numbers");
   else {
     th.forEach((x, i) => check(`levers.effortThresholds[${i}]`, x, () => true, "a finite number"));
-    if (!(th[0] < th[1] && th[1] < th[2])) bad.push("levers.effortThresholds must increase");
+    if (!(th[0] > 0 && th[0] < th[1] && th[1] < th[2])) bad.push("levers.effortThresholds must be positive and increase");
   }
   for (const [k, v] of Object.entries(c.levers.vouch)) check(`levers.vouch.${k}`, v, n => int(n) && n >= 0, "an integer >= 0");
   for (const [k, v] of Object.entries(c.levers.reach)) check(`levers.reach.${k}`, v, n => int(n) && n >= 0, "an integer >= 0");
