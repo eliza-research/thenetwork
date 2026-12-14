@@ -464,6 +464,7 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async restore(snap: CorpRepositorySnapshot): Promise<void> {
+    if (snap.version !== 1) throw new Error(`unsupported corp repository snapshot version ${String(snap.version)}`);
     const staged = new MemoryCorpRepository();
     for (const r of snap.treasuryLedger) await staged.insertTreasuryLedger(r);
     for (const r of snap.ownershipUnits) await staged.upsertOwnershipUnit(r);
