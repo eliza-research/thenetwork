@@ -13,7 +13,7 @@ import { slopTerms } from "./slopTerms.tsx";
 export type { LegalSection, LegalText, SmsSlot, SmsTermsText } from "./types.ts";
 
 /** The privacy policy of each site. */
-export const privacyFor: Record<AppKey, LegalText> = { Ntwrk: ntwrkPrivacy, Slop: slopPrivacy, Peon: peonPrivacy, Friends: friendsPrivacy };
+export const privacyFor: Readonly<Record<AppKey, LegalText>> = Object.freeze({ Ntwrk: ntwrkPrivacy, Slop: slopPrivacy, Peon: peonPrivacy, Friends: friendsPrivacy });
 
 /** The terms of each site. */
-export const termsFor: Record<AppKey, LegalText> = { Ntwrk: ntwrkTerms, Slop: slopTerms, Peon: peonTerms, Friends: friendsTerms };
+export const termsFor: Readonly<Record<AppKey, LegalText>> = Object.freeze({ Ntwrk: ntwrkTerms, Slop: slopTerms, Peon: peonTerms, Friends: friendsTerms });
