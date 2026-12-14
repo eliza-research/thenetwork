@@ -110,7 +110,12 @@ function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): str
 }
 
 export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
-  const body = JSON.parse(rawBody) as unknown;
+  let body: unknown;
+  try {
+    body = JSON.parse(rawBody) as unknown;
+  } catch {
+    return { kind: "ignored", type: "unknown", reason: "malformed json" };
+  }
   if (!isPlainObject(body)) return { kind: "ignored", type: "unknown", reason: "not an object" };
 
   if (typeof body.event === "string" && !("data" in body)) return parseLegacyV2(body, nowMs, env);
