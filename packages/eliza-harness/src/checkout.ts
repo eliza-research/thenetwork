@@ -113,7 +113,9 @@ export function checkout(): ElizaCheckout {
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
   try {
     const realRoot = realpathSync(root);
-    if (realRoot === path.parse(realRoot).root || realRoot === os.homedir() || realRoot === path.dirname(os.homedir())) {
+    let home = os.homedir();
+    try { home = realpathSync(home); } catch { home = os.homedir(); }
+    if (realRoot === path.parse(realRoot).root || realRoot === home || realRoot === path.dirname(home)) {
       throw new Error(`NETWORK_ELIZA_DIR must not resolve to ${realRoot}`);
     }
   } catch (error) {
