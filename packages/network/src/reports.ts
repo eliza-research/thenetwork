@@ -274,14 +274,30 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
     if (!clause || clause.endsWith("?")) continue;
     const statement = clause.replace(/[.!;:]$/, "").trim();
     if (/^(?:nobody|no one) else (?:came|showed(?: up)?|turned up)$/i.test(statement)) return attendees.map(attendee => attendee.id);
-    const [match] = statement.matchAll(ABSENCE_PHRASE);
-    if (!match || !match.index || statement.slice(match.index + match[0].length).trim()) continue;
-    const subjects = statement.slice(0, match.index).trim().toLowerCase().split(/\s*(?:,\s*(?:and\s+)?|\band\b)\s*/i);
-    const ids = subjects.map(subject => {
+    // Conjoined clauses each carry their own absence ("Ben didn't show up and Cara never
+    // came"), while a bare name segment is a subject list for the next absence ("Ben, Cara
+    // and Dan didn't show up"). A segment that is neither breaks the list, so a present
+    // member in "Cara came and Ben didn't show up" is never counted as missing.
+    const resolve = (subject: string): MemberId | undefined => {
       const names = attendees.filter(attendee => attendee.names.some(name => name.normalize("NFKC").trim().toLowerCase() === subject));
       return names.length === 1 ? names[0]!.id : undefined;
-    });
-    if (ids.every((id): id is MemberId => id !== undefined)) for (const id of ids) missing.add(id);
+    };
+    let pending: string[] = [];
+    for (const segment of statement.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i)) {
+      const part = segment.trim().toLowerCase();
+      if (!part) continue;
+      const [match] = part.matchAll(ABSENCE_PHRASE);
+      if (!match) {
+        pending = resolve(part) !== undefined ? [...pending, part] : [];
+        continue;
+      }
+      const subject = part.slice(0, match.index).trim();
+      const subjects = [...pending, subject];
+      pending = [];
+      if (!match.index || part.slice(match.index + match[0].length).trim()) continue;
+      const ids = subjects.map(resolve);
+      if (ids.every((id): id is MemberId => id !== undefined)) for (const id of ids) missing.add(id);
+    }
   }
   return [...missing];
 }
