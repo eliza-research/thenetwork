@@ -147,3 +147,7 @@ export const BASELINES = {
   greedy: (w: SlopWorld) => greedyDesirabilityMatcher(w),
   oracle: (w: SlopWorld) => oracleOptimalMatcher(w),
 } as const;
+for (const value of Object.values(BASELINES)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(BASELINES);
