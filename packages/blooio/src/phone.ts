@@ -27,7 +27,7 @@ export function toE164(raw: string): string | null {
   if (plus) out = `+${digits}`;
   else if (digits.length === 10) out = `+1${digits}`;
   else if (digits.length === 11 && digits.startsWith("1")) out = `+${digits}`;
-  else out = `+${digits}`;
+  else return null; // bare digits are only NANP (10, or 11 starting with 1); anything else needs a + or 00 prefix
   return E164.test(out) ? out : null;
 }
 
