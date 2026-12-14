@@ -77,6 +77,7 @@ function findRepoRoot(startDir = import.meta.dirname): string {
 
 function assertSafeGitArg(value: string, label: string): string {
   const trimmed = value.trim();
+  if (trimmed.length > 2048) throw new Error(`Invalid ${label}: longer than 2048 characters`);
   if (!trimmed || trimmed.startsWith("-") || /[\s\0-\x1f\x7f]/.test(trimmed)) {
     throw new Error(`Invalid ${label}: "${value}"`);
   }
