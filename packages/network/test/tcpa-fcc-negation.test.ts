@@ -15,6 +15,12 @@ describe("detectFccRevocation negated revocation phrases", () => {
       "don't leave me alone",
       "don't revoke my consent",
       "don’t stop texting me",
+      "won't stop texting me",
+      "can't stop texting me",
+      "cannot stop texting me",
+      "can not stop texting me",
+      "won't opt me out",
+      "won’t stop texting me",
     ]) {
       expect(detectFccRevocation(text).revoked, text).toBe(false);
     }
