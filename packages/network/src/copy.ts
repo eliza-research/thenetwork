@@ -374,7 +374,8 @@ export function formatMediumDensityChoice(
 ): string {
   const act = cleanPhrase(activity);
   const w = cleanPhrase(when);
-  const count = opts.networkCount ?? 3;
+  const rawCount = opts.networkCount;
+  const count = rawCount !== undefined && Number.isFinite(rawCount) ? Math.min(50, Math.max(2, Math.floor(rawCount))) : 3;
   const place = opts.venue ? ` at ${cleanPhrase(opts.venue)}` : "";
   const platforms = cleanPhrase(opts.platforms || "Luma/Meetup");
   return clampSms(
