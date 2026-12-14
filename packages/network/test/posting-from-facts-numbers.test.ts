@@ -29,6 +29,11 @@ describe("postingFromFacts numeric tags", () => {
     expect(p.must).toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
     expect(p.nice).toEqual(["go"]);
   });
+  test("must and nice skills read in the canonical slug form the writer stores", () => {
+    const p = posting(["peon:must: sql :3", "peon:must:SQL:2", "peon:nice: Python ", "peon:nice:python"]);
+    expect(p.must).toEqual([{ skill: "sql", level: 3 }]);
+    expect(p.nice).toEqual(["python"]);
+  });
   test("sponsors reads canonically", () => {
     expect(posting(["peon:sponsors:Yes"]).sponsors).toBe(true);
     expect(posting(["peon:sponsors:no"]).sponsors).toBe(false);
