@@ -116,7 +116,7 @@ export function paginateCorpList<T>(items: readonly T[], url: URL): PaginatedSli
 
   const wholeNumber = (raw: string): number | null => (/^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null);
   const parsedLimit = rawLimit !== null ? wholeNumber(rawLimit) : null;
-  const limit = parsedLimit !== null ? Math.max(1, Math.min(200, parsedLimit)) : 50;
+  const limit = parsedLimit !== null && parsedLimit > 0 ? Math.min(200, parsedLimit) : 50;
 
   let offset = 0;
   if (rawCursor !== null && rawCursor.trim() !== "") {
