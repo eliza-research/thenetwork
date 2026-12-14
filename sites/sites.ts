@@ -365,10 +365,10 @@ export function fill(text: string, env: Record<string, string | undefined> = pro
   const cfg = skillsConfig(env);
   const key = turnstileKey(env);
   let filled = text
-    .replaceAll("{{BACKEND_ORIGIN}}", cfg.BACKEND_ORIGIN)
-    .replaceAll("{{MCP_URL}}", mcpUrlFor(domain, env))
-    .replaceAll("{{TEXT_LINE}}", cfg.TEXT_LINE)
-    .replaceAll("{{TURNSTILE_SITE_KEY}}", key);
+    .replace(/\{\{\s*BACKEND_ORIGIN\s*\}\}/gi, () => cfg.BACKEND_ORIGIN)
+    .replace(/\{\{\s*MCP_URL\s*\}\}/gi, () => mcpUrlFor(domain, env))
+    .replace(/\{\{\s*TEXT_LINE\s*\}\}/gi, () => cfg.TEXT_LINE)
+    .replace(/\{\{\s*TURNSTILE_SITE_KEY\s*\}\}/gi, () => key);
   const hubMcp = mcpUrlFor("ntwrk.party", env);
   if (hubMcp !== PRODUCTION_HUB_MCP) {
     const hubBase = hubMcp.endsWith("/mcp") ? hubMcp.slice(0, -"/mcp".length) : new URL(hubMcp).origin;
