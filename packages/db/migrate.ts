@@ -129,6 +129,11 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  let parsedUrl: URL | undefined;
+  try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
+  if (parsedUrl && (parsedUrl.pathname.replace(/^\//, "") === "" || parsedUrl.searchParams.has("dbname"))) {
+    throw new Error("migrate: database url must name its database in the path, without a dbname parameter");
+  }
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
