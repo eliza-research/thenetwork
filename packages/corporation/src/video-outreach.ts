@@ -146,6 +146,8 @@ export function isValidC2paProvenance(meta?: Partial<C2paProvenanceMetadata> | n
     return false;
   }
   if (meta.streamBinding !== "live_avatar_stream" && meta.streamBinding !== "consented_recording") return false;
+  const wantAssertion = meta.streamBinding === "consented_recording" ? C2PA_SYNTHETIC_RECORDING_ASSERTION : C2PA_SYNTHETIC_STREAM_ASSERTION;
+  if (meta.syntheticDisclosureAssertion !== wantAssertion) return false;
   return true;
 }
 
