@@ -35,7 +35,7 @@ export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; t
   const groups: Record<string, GroupOutcome> = {};
   for (const k of [...acc.keys()].sort()) {
     const g = acc.get(k)!, rate = per(g as typeof tot);
-    groups[k] = { n: g.n, memberMonths: g.mm, rate, ratio: Object.fromEntries(OUTCOME_METRICS.map(m => [m, biasRatioFor(!!overall[m], rate[m] / overall[m])])) as Record<OutcomeMetric, number> };
+    Object.defineProperty(groups, k, { value: { n: g.n, memberMonths: g.mm, rate, ratio: Object.fromEntries(OUTCOME_METRICS.map(m => [m, biasRatioFor(!!overall[m], rate[m] / overall[m])])) as Record<OutcomeMetric, number> }, enumerable: true, writable: true, configurable: true });
   }
   const min = {} as BiasReport["min"];
   const alerts: BiasReport["alerts"] = [];
