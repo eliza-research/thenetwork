@@ -313,6 +313,7 @@ export const HELD_ERRORS: Record<string, string> = {
   not_parked: "that text is no longer held", not_held: "that text is no longer held", reason_required: "a reason of 5 or more characters is required",
   unknown_item: "no such held text", opted_out: "the recipient opted out: nothing was sent", minor: "a member under 18 is involved: nothing was sent",
 };
+Object.freeze(HELD_ERRORS);
 
 function maskTo(to: string): string {
   const digits = to.replace(/\D/g, "");
