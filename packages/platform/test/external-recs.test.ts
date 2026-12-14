@@ -566,6 +566,30 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(extractJsonLdEvents(page({ "@type": [123, null], name: "Bad Types" }))).toEqual([]);
   });
 
+  test("Eventbrite city JSON-LD rec ids stay distinct for recurring long-slug listings", () => {
+    const page = (events: unknown[]) => `<html><script type="application/ld+json">${JSON.stringify(events)}</script></html>`;
+    const query = { city: "nyc" as const, domain: "friendship" as const, kind: "ExtPublicEvent" as const, publicTags: [], audienceCeiling: "AudienceAdult18" as const, limit: 5 };
+    const listing = (url: string, startDate: string) => ({
+      "@type": "Event",
+      name: "Brooklyn Community Pottery Workshop Session",
+      description: "Recurring pottery session",
+      url,
+      startDate,
+      location: { name: "Clay Studio" },
+    });
+    const parsed = parseEventbriteCityJsonLd(page([
+      listing("https://www.eventbrite.com/e/brooklyn-community-pottery-workshop-session-tickets-111111111111", "2026-11-20T18:00:00Z"),
+      listing("https://www.eventbrite.com/e/brooklyn-community-pottery-workshop-session-tickets-222222222222?aff=oddtdtcreator", "2026-11-21T18:00:00Z"),
+      listing("https://www.eventbrite.com/e/future-pottery-2", "2026-11-22T18:00:00Z"),
+    ]), "nyc", query, 3_600_000, START_MS);
+    expect(parsed).toHaveLength(3);
+    expect(new Set(parsed.map(c => c.id)).size).toBe(3);
+    expect(parsed[0]!.id.endsWith("-111111111111")).toBe(true);
+    expect(parsed[1]!.id.endsWith("-222222222222")).toBe(true);
+    // Short slugs keep their historical id verbatim.
+    expect(parsed[2]!.id).toBe("eb_nyc_future-pottery-2");
+  });
+
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
     const clock = new SimClock(START_MS);
     const seenUrls: string[] = [];
