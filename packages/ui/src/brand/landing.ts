@@ -27,6 +27,7 @@ export const brandIdFor: Record<AppKey, BrandId> = Object.fromEntries(
     return [app, id];
   }),
 ) as Record<AppKey, BrandId>;
+Object.freeze(brandIdFor);
 
 /** What the landing page of one site sends: the prompt, the skill URL it names, and the join message to the shared line. */
 export interface LandingLinks {
