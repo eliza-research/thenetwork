@@ -30,6 +30,10 @@ import { conformance } from "./conformance.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 export const PEON_PINNED = { seeds: [13, 14, 15, 16], weeks: 8 };
+for (const value of Object.values(PEON_PINNED)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(PEON_PINNED);
 const SAFETY = new Set(["scam_reach", "minors", "unverified", "pay_range"]);
 
 const emptyState = (pop: PeonPopulation, week = 0): PeonNetworkState => ({
