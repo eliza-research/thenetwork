@@ -245,7 +245,7 @@ export function mergeStateRows(rows: Record<string, unknown>[]): Record<string, 
     if (k === "saved_at") out[k] = vals[0];
     else if (vals.every(v => Array.isArray(v) || v == null)) out[k] = vals.flatMap(v => (Array.isArray(v) ? v : []));
     else if (vals.every(v => typeof v === "number" || v == null)) out[k] = vals.reduce((a: number, v) => a + (typeof v === "number" ? v : 0), 0);
-    else if (vals.every(v => typeof v === "boolean" || v == null)) out[k] = vals.every(v => v !== false);
+    else if (vals.every(v => typeof v === "boolean" || v == null)) out[k] = vals.every(v => v === true);
     else if (vals.every(v => (v && typeof v === "object") || v == null)) {
       const sum: Record<string, number> = {};
       for (const v of vals) for (const [x, n] of Object.entries((v ?? {}) as Record<string, unknown>)) if (typeof n === "number") sum[x] = (sum[x] ?? 0) + n;
