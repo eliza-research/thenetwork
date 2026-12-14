@@ -143,7 +143,7 @@ export function isBackendPath(pathname: string): boolean {
     CALENDAR_ICS_PATH.test(pathname) ||
     pathname === "/mcp" || pathname.startsWith("/mcp/") ||
     pathname.startsWith("/oauth/") ||
-    pathname.startsWith("/.well-known/oauth-")
+    /^\/.well-known\/oauth-.+/.test(pathname)
   );
 }
 
