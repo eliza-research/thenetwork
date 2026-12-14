@@ -51,6 +51,12 @@ APP_REASONS.peon = [
   { code: "role_closed", label: "Role closed", base: "wrong_timing" }, prd("privacy_risk"), prd("capacity_concern"), prd("tone"), prd("duplicate"), prd("other"),
 ];
 
+for (const reasons of Object.values(APP_REASONS)) {
+  reasons.forEach(reason => Object.freeze(reason));
+  Object.freeze(reasons);
+}
+Object.freeze(APP_REASONS);
+
 export const appReason = (app: AppId, code: string | undefined) => (code ? APP_REASONS[app].find(r => r.code === code) : undefined);
 
 /**
