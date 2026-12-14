@@ -28,6 +28,9 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export async function withDevMigrationLock<T>(url: string, action: () => Promise<T>): Promise<T> {
   const coordinator = new URL(url);
   if (!LOOPBACK.has(coordinator.hostname) || Number(coordinator.port) !== DEV_PG_PORT) return action();
+  for (const param of ["user", "options", "password", "sslmode"]) {
+    if (coordinator.searchParams.has(param)) throw new Error(`withDevMigrationLock url must not carry a ${param} parameter`);
+  }
   coordinator.pathname = "/postgres";
   const admin = new SQL({ url: coordinator.href, max: 1 });
   try {
