@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:license\ renewal\ benefit|license\ renewal\ benefit\ program|license\ renewal\ provided\ benefit|license\ renewal\ allowance\ benefit|license\ renewal\ stipend\ benefit|license\ renewal\ coverage\ benefit|license\ renewal\ perk\ benefit\ program|license\ renewal\ access\ benefit\ program|license\ renewal\ benefit\ provided|employee\ license\ renewal\ benefit|license\ renewal\ benefit\ program\ provided|license\ renewal\ benefits|license\ renewal\ benefit\ included|license\-renewal\ benefit|license\-renewal\ benefit\ program|license\ renewal\ benefit\ package|includes\ license\ renewal\ benefit|free\ license\ renewal\ benefit|license\ renewal\ benefit\-program|license\-renewal\ benefit\-program|license\ renewal\-benefit|license\-renewal\-benefit|license\ renewal\-benefit\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
