@@ -18,8 +18,10 @@ import { marketMeasures, type MarketMeasures } from "./yardstick.ts";
  *   hired|active       the end-to-end outcome.
  */
 export const STAGES = ["offered|assessed", "offered|active", "applied|offered", "employer_yes|reviewed", "offer|interviewed", "hired|active"] as const;
+Object.freeze(STAGES);
 export type Stage = typeof STAGES[number];
 export const AUTOMATED_STAGES: readonly Stage[] = ["offered|assessed"];
+Object.freeze(AUTOMATED_STAGES);
 export const MIN_GROUP = 30;
 
 export interface ImpactTable {
