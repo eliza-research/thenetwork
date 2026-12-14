@@ -986,16 +986,28 @@ function slotsIn(text: string): Slot[] {
   if (/\b(?:any ?time|whenever|always free|anytime really|wide open)\b/.test(text)) SLOTS.forEach(s => out.add(s));
   return SLOTS.filter(s => out.has(s));
 }
+const NEG_FREE: RegExp[] = [
+  /\b(?:never|not|no longer|\w+n't)\s+(?:be\s+)?(?:free|available|open)\b(?:(?!\bbut\b)[^,])*/g,
+  /\b(?:can'?t|cannot|couldn'?t)\s+do\b(?:(?!\bbut\b)[^,])*/g,
+  /\bunavailable\b(?:(?!\bbut\b)[^,])*/g,
+  /\b(?:(?:mon(?:day)?|tue(?:s|sday)?|wed(?:s|nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)s?|weekends?|weekdays?|week ?nights?)\b[^,]*?\b(?:don'?t|doesn'?t|won'?t|do not|does not)\s+work for me\b/g,
+  /\b(?:never|no)\s+(?:on\s+)?(?:(?:mon(?:day)?|tue(?:s|sday)?|wed(?:s|nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)s?|weekends?|weekdays?|week ?nights?)\b(?:(?!\bbut\b)[^,])*/g,
+];
 function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>[]; remove: Slot[] } {
   const add: Cand<Slot>[] = [], remove: Slot[] = [];
   for (const s of sentences(t)) {
     let off = 0;
-    for (const clause of s.text.split(/\b(?:so|while|whereas)\b/)) {
+    for (let clause of s.text.split(/\b(?:so|while|whereas)\b/)) {
       const at = s.start + s.text.indexOf(clause, off);
       off = s.text.indexOf(clause, off) + clause.length;
+      // A refused time is a removal, never an addition: blank the negated span
+      // out before the positive scan so "never free on Fridays" cannot add
+      // fri_eve via the bare "free" cue, and so a later correction
+      // ("not available Fridays") drops a slot recorded in an earlier turn.
+      for (const rx of NEG_FREE) clause = clause.replace(rx, m => { remove.push(...slotsIn(m)); return " ".repeat(m.length); });
       let head = clause, rest = "";
       const ex = /\b(?:except|but not|other than|besides|not|but(?=\s+(?:mon|tue|wed|thu|fri|sat|sun)))\b([^,]*)/.exec(clause);
-      if (ex) { head = clause.slice(0, ex.index) + " " + clause.slice(ex.index + ex[0].length); rest = ex[1]!; }
+      if (ex && !(/^but\b/.test(clause.slice(ex.index)) && /\b(?:free|available|open|works? for me)\b/.test(ex[1]!))) { head = clause.slice(0, ex.index) + " " + clause.slice(ex.index + ex[0].length); rest = ex[1]!; }
       const busy = /\b(?:i work|working|busy|booked|slammed)\b/.test(head);
       if (busy) { remove.push(...slotsIn(head)); continue; }
       if (!(asked === "free" || FREE_CTX.test(head))) continue;
