@@ -423,7 +423,8 @@ export function isHypothesis(f: FacetProvenance): boolean {
 export function evidenceTag(f: FacetProvenance, now: number): string {
   const b = basisOf(f);
   const age = factAgeDays(f, now);
-  const parts = [`${b}${f.source && b !== "stated" ? ` via ${f.source}` : ""}`, `conf ${Math.round(f.confidence * 100) / 100}`];
+  const conf = Number.isFinite(f.confidence) ? Math.min(1, Math.max(0, Math.round(f.confidence * 100) / 100)) : 0;
+  const parts = [`${b}${f.source && b !== "stated" ? ` via ${f.source}` : ""}`, `conf ${conf}`];
   if (age !== undefined) parts.push(`${age}d old${age > STALE_DAYS ? ", possibly stale" : ""}`);
   if (isHypothesis(f)) parts.push("HYPOTHESIS");
   return `[${parts.join(", ")}]`;
