@@ -48,9 +48,12 @@ export class ObjectStore {
     const result = await this.client.send(new ListObjectsV2Command({
       Bucket: this.bucket, Prefix: prefix, StartAfter: startAfter,
     }));
+    const contents = result.Contents?.flatMap(object => object.Key === undefined ? [] : [{ key: object.Key }]) ?? [];
+    const isTruncated = result.IsTruncated ?? false;
     return {
-      contents: result.Contents?.flatMap(object => object.Key === undefined ? [] : [{ key: object.Key }]) ?? [],
-      isTruncated: result.IsTruncated ?? false,
+      contents,
+      isTruncated,
+      ...(isTruncated && contents.length > 0 ? { nextStartAfter: contents[contents.length - 1]!.key } : {}),
     };
   }
 }
