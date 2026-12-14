@@ -20,6 +20,15 @@ describe("tag relation lookups", () => {
       complements.length = 0;
     } catch {}
     expect(complementsOf("pet:has_dogs")).toHaveLength(complementCount);
+
+    const lanesEdge = () =>
+      complementsOf("pet:has_dogs").find((edge) => edge.dst === "housing_type:pet_friendly");
+    const lanes = lanesEdge()?.lanes as string[] | undefined;
+    const lanesBefore = lanes ? [...lanes] : undefined;
+    try {
+      lanes?.push("Date");
+    } catch {}
+    expect(lanesEdge()?.lanes).toEqual(lanesBefore);
   });
 
   test("ordinary lookups keep their reading", () => {

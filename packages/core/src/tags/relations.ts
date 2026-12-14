@@ -231,7 +231,10 @@ for (const id of TAG_BY_ID.keys()) {
 }
 for (const map of [COMPLEMENTS_BY, HARD_CONFLICTS_BY, SOFT_CONFLICTS_BY]) {
   for (const edges of map.values()) {
-    for (const edge of edges) Object.freeze(edge);
+    for (const edge of edges) {
+      if (edge.lanes) Object.freeze(edge.lanes);
+      Object.freeze(edge);
+    }
     Object.freeze(edges);
   }
 }
