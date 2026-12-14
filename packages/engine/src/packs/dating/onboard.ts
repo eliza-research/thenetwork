@@ -36,7 +36,7 @@ export function readBackFacts(p: SlopOnboarding): ReadBackFact[] {
     const who = s.length === 3 ? "people of any gender" : list(s.map(g => PLURAL[g]));
     out.push({ field: "seeks", text: `looking for ${who}` });
   }
-  if (ok(p.ageRange)) { const [lo, hi] = p.ageRange!.value; out.push({ field: "ageRange", text: hi >= 99 ? `${lo}+` : lo <= 18 ? `up to ${hi}` : `${lo}-${hi}` }); }
+  if (ok(p.ageRange)) { const [lo, hi] = p.ageRange!.value; if (Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi) out.push({ field: "ageRange", text: hi >= 99 ? `${lo}+` : lo <= 18 ? `up to ${hi}` : `${lo}-${hi}` }); }
   const loc = ok(p.location) && p.location!.value.known ? (p.location!.value.area ?? p.location!.value.zip) : undefined;
   if (ok(p.distance)) {
     const d = p.distance!.value;
