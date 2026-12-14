@@ -19,7 +19,17 @@ const configKey = (t: EngineRunSummary["top"][number]) => [...t.participants].so
 
 export function runDiff(a: EngineRunSummary, b: EngineRunSummary): RunDiff {
   const head = (r: EngineRunSummary) => ({ id: r.id, at: r.at, ...(r.city ? { city: r.city } : {}), engineVersion: r.engineVersion, proposals: r.proposals });
-  const ka = new Set(a.top.map(configKey)), kb = new Set(b.top.map(configKey));
+  const uniqueTop = (r: EngineRunSummary) => {
+    const seen = new Set<string>();
+    return r.top.filter(t => {
+      const k = configKey(t);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+  const topA = uniqueTop(a), topB = uniqueTop(b);
+  const ka = new Set(topA.map(configKey)), kb = new Set(topB.map(configKey));
   return {
     a: head(a), b: head(b),
     funnel: diffRecord(a.funnel, b.funnel),
@@ -28,9 +38,9 @@ export function runDiff(a: EngineRunSummary, b: EngineRunSummary): RunDiff {
     rejectedBy: diffRecord(a.rejectedBy, b.rejectedBy),
     fairness: diffRecord(a.fairness as unknown as Record<string, number>, b.fairness as unknown as Record<string, number>),
     top: {
-      added: b.top.filter(t => !ka.has(configKey(t))),
-      removed: a.top.filter(t => !kb.has(configKey(t))),
-      kept: b.top.filter(t => ka.has(configKey(t))).length,
+      added: topB.filter(t => !ka.has(configKey(t))),
+      removed: topA.filter(t => !kb.has(configKey(t))),
+      kept: topB.filter(t => ka.has(configKey(t))).length,
     },
   };
 }
