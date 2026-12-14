@@ -401,7 +401,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const turnaroundText = t.replace(/\b(?:not|never|no)\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible)(?:\s+or\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible))*\b/gi, " ");
   if (/\b(?:today|tonight|same[- ]day)\b/i.test(turnaroundText)) d.turnaround = "same_day";
   else if (gigDueWithinTwoDays(turnaroundText)) d.turnaround = "48h";
-  else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(turnaroundText)) d.turnaround = "this_week";
+  else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(turnaroundText) || gigDueByEndOfWeek(turnaroundText)) d.turnaround = "this_week";
   else if (/\bflexible\b/i.test(turnaroundText)) d.turnaround = "flexible";
 
   const skills: string[] = [];
@@ -417,6 +417,19 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (skills.length) d.skills = skills;
 
   return d;
+}
+
+/** "By end of week" / "before the weekend" state the same deadline as "this week"; a refused or pay-date mention does not. */
+function gigDueByEndOfWeek(text: string): boolean {
+  for (const hit of text.matchAll(/\b(?:(?:by|before)\s+)?(?:the\s+)?end\s+of\s+(?:(?:the|this)\s+)?week\b|\bbefore\s+the\s+weekend\b/gi)) {
+    const before = text.slice(0, hit.index);
+    const after = text.slice(hit.index + hit[0].length);
+    if (/\b(?:not|never|no)\s*$/i.test(before)) continue;
+    if (/\b(?:pay|paid|payment|payout|deposit)\b[^,;]*$/i.test(before)) continue;
+    if (/^\s+(?:pay|payment|payout)\b/i.test(after)) continue;
+    return true;
+  }
+  return false;
 }
 
 function gigDueWithinTwoDays(text: string): boolean {
