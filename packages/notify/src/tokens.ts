@@ -25,7 +25,11 @@ export interface TaskToken {
 
 export function newToken(rand: (max: number) => number = randomInt): string {
   let s = "";
-  for (let i = 0; i < TOKEN_LENGTH; i++) s += ALPHABET[rand(ALPHABET.length)];
+  for (let i = 0; i < TOKEN_LENGTH; i++) {
+    const n = rand(ALPHABET.length);
+    if (!Number.isInteger(n) || n < 0 || n >= ALPHABET.length) throw new Error("rand must return an integer in range");
+    s += ALPHABET[n];
+  }
   return `T-${s}`;
 }
 
