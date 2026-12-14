@@ -136,7 +136,9 @@ export function verifyCodeownersCoverage(
   for (const required of requiredPaths) {
     const normalizedReq = required.replace(/^\/+/, "").toLowerCase();
     const matched = activeLines.some((line) => {
-      const [pattern, ...owners] = line.split(/\s+/);
+      const [pattern, ...rest] = line.split(/\s+/);
+      const commentAt = rest.findIndex(token => token.startsWith("#"));
+      const owners = (commentAt < 0 ? rest : rest.slice(0, commentAt)).filter(token => token.includes("@"));
       if (!pattern || owners.length === 0) return false;
       const normalizedPat = pattern.replace(/^\/+/, "").toLowerCase();
       return normalizedPat === normalizedReq;
