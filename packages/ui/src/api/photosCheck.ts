@@ -45,7 +45,7 @@ const photoOf = (value: unknown): CheckPhoto | undefined => {
   if (!isRecord(value)) return undefined;
   const { n, label, addedOn, shared } = value;
   if (!isCount(n) || n > slotsMax) return undefined;
-  if (label !== null && (typeof label !== "string" || label.length > labelMax)) return undefined;
+  if (label !== null && (typeof label !== "string" || label.length > labelMax || /[\u202A-\u202E\u2066-\u2069\u200B-\u200F\uFEFF]/.test(label))) return undefined;
   if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
   if (typeof shared !== "boolean") return undefined;
   return { n, label, addedOn, shared };
