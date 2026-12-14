@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { allQuintShardHashes, importClosure, simBlockHash, simBlockInputs } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
-import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseVitestListOutput } from "./vitest-shard.ts";
+import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseArgs, parseVitestListOutput } from "./vitest-shard.ts";
 
 describe("CI performance tooling", () => {
   test("vitest-shard partitions node and browser files cleanly and balances LPT load", () => {
@@ -144,5 +144,20 @@ describe("CI performance tooling", () => {
     expect(journeys.has("packages/design-system/src/brands.ts")).toBe(true);
     const map = importClosure(["apps/observatory/web/map.ts"]);
     expect(map.has("packages/network/src/geo.ts")).toBe(true);
+  });
+});
+
+describe("vitest-shard argument parsing", () => {
+  test("the --flag=value spelling selects the same shard as --flag value", () => {
+    expect(parseArgs(["--kind=browser", "--shard=1/2", "--max-workers=2"])).toEqual(
+      parseArgs(["--kind", "browser", "--shard", "1/2", "--max-workers", "2"]),
+    );
+    expect(parseArgs(["--kind=browser", "--shard=1/2"]).kind).toBe("browser");
+  });
+
+  test("an unknown or typo'd flag is refused instead of running every shard", () => {
+    expect(() => parseArgs(["--knd", "browser"])).toThrow("Unknown argument: --knd");
+    expect(() => parseArgs(["--isolate=true"])).toThrow("Unknown argument: --isolate=true");
+    expect(() => parseArgs(["--kind"])).toThrow("Missing value for --kind");
   });
 });
