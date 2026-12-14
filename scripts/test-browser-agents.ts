@@ -83,12 +83,18 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
           assert.equal((await agent.browser_navigate(url)).status, "ok");
           const field = `form[role="search"] :is(input,textarea)[aria-label=${JSON.stringify(searchLabel)}]`;
           assert.equal((await agent.browser_type({ selector: field }, query)).status, "ok");
-          assert.equal((await agent.browser_click({ role: "button", name: "Search", exact: true })).status, "ok");
+          const submit = 'form[role="search"] >> role=button[name="Search"s]';
+          const button = agent.page.locator(submit);
+          assert.equal(await button.count(), 1);
+          assert.equal(await button.getAttribute("data-story"), 'spec/index.md, "Story: Find and select"');
+          assert.equal(await button.getAttribute("data-quint"), "search");
+          assert.equal((await agent.browser_click({ selector: submit })).status, "ok");
           const snapshot = await agent.browser_snapshot();
           assert.equal(snapshot.status, "ready");
           assert.equal(new URL(snapshot.url).origin, new URL(url).origin);
           assert.equal(agent.getStats().externalRequestsBlocked, 0);
-          return snapshot.ariaTree.match(/results for “([^”]+)”/u)?.[1] ?? "";
+          const result = snapshot.ariaTree.match(/^[ \t]*- status: (?:(?:No|\d+) results for “([^”\n]+)”|([^\n]+) \d+)$/mu);
+          return result?.[1] ?? result?.[2] ?? "";
         } finally {
           await agent.close();
         }
