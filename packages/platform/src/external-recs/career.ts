@@ -645,7 +645,17 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
         const summary = compSummary
           ? stripInlineContacts(cleanExternalSnippet(`${baseSummary} — ${compSummary}`, 240))
           : (baseSummary || `${title} at ${company}`);
-        const tags = extractCareerTags([title, department, descriptionText || baseSummary, location], board.system, "Hire");
+        const extractedTags = extractCareerTags([title, department, descriptionText || baseSummary, location], board.system, "Hire");
+        const explicitWorkModeTag = isExplicitRemote
+          ? "work_mode:remote"
+          : workplaceType === "hybrid"
+            ? "work_mode:hybrid"
+            : workplaceType === "onsite" || workplaceType === "on-site" || workplaceType === "on site"
+              ? "work_mode:in_person"
+              : undefined;
+        const tags = explicitWorkModeTag
+          ? [...extractedTags.filter(tag => !tag.startsWith("work_mode:")), explicitWorkModeTag]
+          : extractedTags;
         const relevance = scoreJobTagRelevance(tags, title, `${department} ${descriptionText || baseSummary}`, query.publicTags);
         if (query.publicTags.length > 0 && relevance <= 0) continue;
         const priceCents = board.system === "ashby"
