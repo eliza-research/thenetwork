@@ -18,5 +18,7 @@ describe("scoreCandidateForRole city", () => {
     expect(scoreCandidateForRole(candidate("SF"), role("San Francisco, CA")).scoreBps).toBe(same);
     expect(scoreCandidateForRole(candidate("Los Angeles"), role("la")).scoreBps).toBe(same);
     expect(scoreCandidateForRole(candidate("Chicago"), role("Miami")).scoreBps).toBe(same - 500);
+    expect(scoreCandidateForRole(candidate("Portland, OR"), role("Portland, ME")).scoreBps).toBe(same - 500);
+    expect(scoreCandidateForRole(candidate("Kansas City, KS"), role("Kansas City, MO")).scoreBps).toBe(same - 500);
   });
 });
