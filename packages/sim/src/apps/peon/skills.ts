@@ -30,6 +30,15 @@ export const FAMILIES: Family[] = [
   { id: "sales_rep", soc: "41-4012", title: "Sales Representative", skills: ["prospecting", "crm", "negotiation", "closing", "account_management", "communication"], pay: 75, candShare: 0.1, jobShare: 0.13, remote: 0.2, adjacent: "customer_support" },
   { id: "warehouse_logistics", soc: "53-7062", title: "Warehouse Associate", skills: ["inventory", "shipping", "safety_compliance", "forklift", "scheduling", "cdl_driving"], pay: 48, candShare: 0.08, jobShare: 0.15, remote: 0, cred: { id: "cdl", jobs: 0.25, holders: 0.35 }, adjacent: "customer_support" },
 ];
+for (const value of Object.values(FAMILIES)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(FAMILIES);
 export const FAMILY = new Map(FAMILIES.map(f => [f.id, f]));
 
 export const LEVEL_TITLE = ["", "Associate", "", "Senior", "Lead", "Principal"];
@@ -82,6 +91,15 @@ export const AREAS: Record<City, { id: string; jobWeight: number; neighbours: st
     { id: "miami_beach", jobWeight: 0.16, neighbours: ["brickell_downtown", "wynwood_midtown"] },
   ],
 };
+for (const value of Object.values(AREAS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(AREAS);
 
 /** Zip codes per area (proxies only; never in a matchable or shareable facet). */
 export const ZIPS: Record<string, string[]> = {
@@ -98,3 +116,7 @@ export const ZIPS: Record<string, string[]> = {
   brickell_downtown: ["33130", "33131", "33132", "33136"], wynwood_midtown: ["33127", "33137", "33138"],
   coral_gables_grove: ["33133", "33134", "33135"], miami_beach: ["33139", "33140", "33141"],
 };
+for (const value of Object.values(ZIPS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(ZIPS);
