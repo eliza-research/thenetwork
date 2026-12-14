@@ -101,7 +101,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
-  [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
+  [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff|sushi\s+chefs?)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
   [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread(?:er|ers|ing)?|bookkeep(?:er|ers|ing)?|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
@@ -360,7 +360,14 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (mode) d.mode = mode;
 
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
-  const area = KNOWN_AREA_TERMS.find(a => lower.includes(` ${a} `));
+  const area = KNOWN_AREA_TERMS.flatMap(a => {
+    const hits: { a: string; at: number }[] = [];
+    for (const hit of lower.matchAll(new RegExp(` ${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s'-]|$)`, "g"))) {
+      const at = hit.index;
+      if (!/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+    }
+    return hits;
+  }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
   if (area) {
     const resolved = resolveCity(area);
     if (resolved && isCity(resolved)) d.city = resolved;
@@ -391,10 +398,11 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const privateHome = gigPrivateHome(t);
   if (privateHome !== undefined) d.privateHome = privateHome;
 
-  if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
-  else if (gigDueWithinTwoDays(t)) d.turnaround = "48h";
-  else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
-  else if (/\bflexible\b/i.test(t)) d.turnaround = "flexible";
+  const turnaroundText = t.replace(/\b(?:not|never|no)\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible)(?:\s+or\s+(?:today|tonight|same[- ]day|this\s+(?:week|weekend)|saturday|sunday|tomorrow|flexible))*\b/gi, " ");
+  if (/\b(?:today|tonight|same[- ]day)\b/i.test(turnaroundText)) d.turnaround = "same_day";
+  else if (gigDueWithinTwoDays(turnaroundText)) d.turnaround = "48h";
+  else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(turnaroundText)) d.turnaround = "this_week";
+  else if (/\bflexible\b/i.test(turnaroundText)) d.turnaround = "flexible";
 
   const skills: string[] = [];
   for (const [rx, sk] of SKILL_HINTS) {
