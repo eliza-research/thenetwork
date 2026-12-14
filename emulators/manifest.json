@@ -712,7 +712,7 @@
         "packages/mock-services/src/services/ads.ts"
       ],
       "status": "unverified",
-      "contractHash": "bb2008374cca8760e909e3ae70c5d86c7f86238068a4fc11671efafaf85c8bee"
+      "contractHash": "6c23a5fc1ec8d27328944a00fc9c73dc3e79f74230410e0a834362ba000ec60d"
     },
     {
       "service": "google-places",
@@ -1006,7 +1006,7 @@
         "packages/mock-services/src/services/ads.ts"
       ],
       "status": "unverified",
-      "contractHash": "bb2008374cca8760e909e3ae70c5d86c7f86238068a4fc11671efafaf85c8bee"
+      "contractHash": "6c23a5fc1ec8d27328944a00fc9c73dc3e79f74230410e0a834362ba000ec60d"
     },
     {
       "service": "openai",
@@ -1237,7 +1237,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "41346d5fe129f11ac5623a710bd8c005afad0f1a8200c85bb114979cba6d94a0"
+      "contractHash": "aa7037a236e68914e413e86cb49aa95b60bd4c022954b44bb84728584b840fb1"
     },
     {
       "service": "rentahuman",
@@ -1447,7 +1447,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "312c3fd75e20f661ff237d206f1820ec723af9cdd4a349e4e8ee9d44976bdc98"
+      "contractHash": "3f1d0c30902d3f9a76b0060c0ea2eeda215dda0b7d8a810dc1f7998ef248156c"
     },
     {
       "service": "tremendous",
@@ -1669,7 +1669,7 @@
         "packages/mock-services/src/web/professional.ts"
       ],
       "status": "unverified",
-      "contractHash": "ed2fe0b13038146395b7751c1d8f02f05b4922df6d02ff8df8448ffb6b56cba9"
+      "contractHash": "2eeff86cf646e0c9beb8492d30fbd91f7d29b1c971982808fc268d002de7b821"
     },
     {
       "service": "ycombinator",
