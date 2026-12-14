@@ -63,6 +63,8 @@ export function yelpSearchParams(params: URLSearchParams) {
 }
 
 export function distanceMeters(center: { latitude: number; longitude: number }, lat: number, lng: number): number {
+  const valid = (la: number, ln: number) => Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180;
+  if (!valid(center.latitude, center.longitude) || !valid(lat, lng)) return NaN;
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const a = Math.sin(toRad(lat - center.latitude) / 2) ** 2
     + Math.cos(toRad(center.latitude)) * Math.cos(toRad(lat)) * Math.sin(toRad(lng - center.longitude) / 2) ** 2;
