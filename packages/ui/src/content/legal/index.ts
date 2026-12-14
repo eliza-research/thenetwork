@@ -14,6 +14,8 @@ export type { LegalSection, LegalText, SmsSlot, SmsTermsText } from "./types.ts"
 
 /** The privacy policy of each site. */
 export const privacyFor: Record<AppKey, LegalText> = { Ntwrk: ntwrkPrivacy, Slop: slopPrivacy, Peon: peonPrivacy, Friends: friendsPrivacy };
+Object.freeze(privacyFor);
 
 /** The terms of each site. */
 export const termsFor: Record<AppKey, LegalText> = { Ntwrk: ntwrkTerms, Slop: slopTerms, Peon: peonTerms, Friends: friendsTerms };
+Object.freeze(termsFor);

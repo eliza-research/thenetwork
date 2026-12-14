@@ -8,3 +8,4 @@ export const landingDescriptionFor: Record<AppKey, string> = {
   Peon: "Your agent knows your work. Let it find you the perfect job. Candidate-first introductions with automated review.",
   Friends: "Your agent knows what you like. Let it find your best friends: small groups, public places.",
 };
+Object.freeze(landingDescriptionFor);
