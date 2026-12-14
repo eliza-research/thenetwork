@@ -21,6 +21,7 @@ export interface AppTag { tag: string; kind: Facet["kind"]; scope: Facet["scope"
 /** The same private dating facts feed discovery and the final queued claim. */
 export function appTagFacet(memberId: MemberId, tag: AppTag): Facet {
   const value = tag.tag.trim();
+  if (!value) throw new Error("app tag facet requires a non-blank tag");
   return { id: `${memberId}:app:${value}`, memberId, kind: tag.kind, value, tags: [value], scope: tag.scope, provenance: "said",
     confidence: 0.9, validFrom: tag.at, source: "chat", observedAt: tag.at, inferred: false, confirmedByMember: true };
 }
