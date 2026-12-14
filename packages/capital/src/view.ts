@@ -10,8 +10,11 @@ const n = (k: number, one: string, many: string) => (k === 1 ? one : `${k} ${man
 const plural = (label: string, k: number) => (k === 1 ? `a ${label}` : `${k} ${label.endsWith("s") ? label : `${label}s`}`);
 
 export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions = {}): string {
-  const reversed = new Set(entries.filter(e => e.provenance.reverses).map(e => e.provenance.reverses!));
-  const kept = entries.filter(e => e.sign === 1 && !reversed.has(e.id));
+  // Entry ids are unique and stable on replay: a duplicated entry is the same credit, not two.
+  const seenIds = new Set<string>();
+  const unique = entries.filter(e => !seenIds.has(e.id) && (seenIds.add(e.id), true));
+  const reversed = new Set(unique.filter(e => e.provenance.reverses).map(e => e.provenance.reverses!));
+  const kept = unique.filter(e => e.sign === 1 && !reversed.has(e.id));
   const parts: string[] = [];
 
   const vouches = kept.filter(e => e.category === "vouch").length;
@@ -23,12 +26,14 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   const needs = kept.filter(e => e.category === "needs_answered").length;
   if (needs) parts.push(`you answered ${n(needs, "one of the Network's asks", "of the Network's asks")}`);
 
-  const byLabel = new Map<string, number>();
+  const byLabel = new Map<string, { label: string; k: number }>();
   for (const e of kept.filter(e => e.category === "organizing")) {
     const l = e.provenance.label?.trim() || "plan";
-    byLabel.set(l, (byLabel.get(l) ?? 0) + 1);
+    const key = l.toLowerCase();
+    const cur = byLabel.get(key);
+    if (cur) cur.k += 1; else byLabel.set(key, { label: l, k: 1 });
   }
-  const organized = [...byLabel].map(([l, k]) => plural(l, k));
+  const organized = [...byLabel.values()].map(({ label, k }) => plural(label, k));
   if (organized.length) parts.push(`you organized ${joinList(organized)}`);
 
   const attended = new Set(kept.filter(e => e.category === "attendance" && e.provenance.eventType === "plan_attended").map(e => e.provenance.planId)).size;
@@ -37,7 +42,7 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   if (kept.some(e => e.category === "review")) parts.push("you helped review things for the Network");
 
   if (opts.includeMisses) {
-    const missed = entries.filter(e => e.category === "no_show" && !e.provenance.forgiven).length;
+    const missed = unique.filter(e => e.category === "no_show" && !e.provenance.forgiven).length;
     if (missed) parts.push(`${n(missed, "one plan was", "plans were")} missed after confirming`);
   }
 

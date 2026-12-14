@@ -240,6 +240,13 @@ export function ipBucket(ip: string): string {
 
 export type OtpStart = { ok: true } | { ok: false; error: "rate_limited"; retryAfterMs: number };
 
+/** A limit override must be a finite count; anything else keeps the audited default. */
+function validOtpLimit(value: number | undefined, fallback: number, allowZero = false): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  const floored = Math.floor(value);
+  return floored > 0 || (allowZero && floored === 0) ? floored : fallback;
+}
+
 export class OtpService {
   readonly limits: OtpLimits;
   constructor(
@@ -247,7 +254,20 @@ export class OtpService {
     private readonly provider: OtpProvider,
     private readonly opts: { hashKey: string; now?: () => number; limits?: Partial<OtpLimits>; log?: (s: string) => void },
   ) {
-    this.limits = { ...OTP_LIMITS, ...opts.limits };
+    // A spread override of Infinity/NaN/negative silently un-capped (or NaN-poisoned) a
+    // send/verify bucket, the challenge TTL, or the attempt cap.
+    const o = opts.limits ?? {};
+    this.limits = {
+      ttlMs: validOtpLimit(o.ttlMs, OTP_LIMITS.ttlMs),
+      maxAttempts: validOtpLimit(o.maxAttempts, OTP_LIMITS.maxAttempts),
+      perPhonePerHour: validOtpLimit(o.perPhonePerHour, OTP_LIMITS.perPhonePerHour),
+      perPhonePerDay: validOtpLimit(o.perPhonePerDay, OTP_LIMITS.perPhonePerDay),
+      perIpPerHour: validOtpLimit(o.perIpPerHour, OTP_LIMITS.perIpPerHour),
+      minGapMs: validOtpLimit(o.minGapMs, OTP_LIMITS.minGapMs, true),
+      globalPerHour: validOtpLimit(o.globalPerHour, OTP_LIMITS.globalPerHour),
+      verifyPerPhonePerHour: validOtpLimit(o.verifyPerPhonePerHour, OTP_LIMITS.verifyPerPhonePerHour),
+      verifyPerIpPerHour: validOtpLimit(o.verifyPerIpPerHour, OTP_LIMITS.verifyPerIpPerHour),
+    };
   }
   private now() { return (this.opts.now ?? Date.now)(); }
 

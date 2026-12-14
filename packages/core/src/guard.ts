@@ -208,7 +208,7 @@ const NUMBER_WORDS: Record<string, string> = {
 };
 
 /** Decimal digits of any script ("٢١٢", "२१२") as ASCII digits. */
-function asciiDigits(s: string): string {
+export function asciiDigits(s: string): string {
   return s.replace(/\p{Nd}/gu, c => {
     if (c >= "0" && c <= "9") return c;
     let cp = c.codePointAt(0)!;
