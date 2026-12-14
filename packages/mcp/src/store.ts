@@ -447,6 +447,7 @@ export class MemoryOAuthStore implements OAuthStore {
   async auditRows(limit = 1000) { return this.rows.slice(-limit).map(r => ({ ...r })); }
 
   async hit(bucket: string, windowMs: number, at: number) {
+    if (!bucket.trim()) throw new Error("rate-limit bucket must be non-blank");
     const start = at - (at % windowMs);
     const cur = this.windows.get(bucket);
     if (!cur || cur.start !== start) { this.windows.set(bucket, { start, count: 1, windowMs }); return 1; }

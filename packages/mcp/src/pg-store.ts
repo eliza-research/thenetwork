@@ -350,6 +350,7 @@ export class PgOAuthStore implements OAuthStore {
   }
 
   async hit(bucket: string, windowMs: number, at: number) {
+    if (!bucket.trim()) throw new Error("rate-limit bucket must be non-blank");
     const start = ts(at - (at % windowMs));
     const [r] = await this.sql`insert into oauth.rate_limits (bucket, window_start, window_ms, count) values (${bucket}, ${start}, ${windowMs}, 1)
       on conflict (bucket) do update set
