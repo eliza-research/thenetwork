@@ -782,7 +782,7 @@ export class ExternalFallbackOrchestrator {
         && externalRecAllowedInApp(input.appId, item.kind);
     });
     const inWindow = input.requestedWindow
-      ? baseFiltered.filter(item => item.startsAt === undefined || (item.startsAt >= input.requestedWindow!.from && item.startsAt <= input.requestedWindow!.to))
+      ? baseFiltered.filter(item => item.startsAt !== undefined && item.startsAt >= input.requestedWindow!.from && item.startsAt <= input.requestedWindow!.to)
       : baseFiltered;
     if (input.requestedWindow && inWindow.length === 0) {
       return { triggered: true, recs: [], publicLinks: [] };
