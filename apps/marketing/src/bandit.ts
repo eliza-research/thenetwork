@@ -141,7 +141,8 @@ export type StoredBanditArmLike = StoredBanditArm & {
 };
 
 export function toBanditTrack(track: string): BanditTrack {
-  return VALID_BANDIT_TRACKS.has(track) ? (track as BanditTrack) : "organic_play";
+  const normalized = track.trim().toLowerCase();
+  return VALID_BANDIT_TRACKS.has(normalized) ? (normalized as BanditTrack) : "organic_play";
 }
 
 export function toAllocatorBanditArm(
