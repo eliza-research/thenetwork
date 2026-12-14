@@ -91,12 +91,12 @@ export function noiseLevelToDb(noise: NoiseLevel): string {
 }
 
 export function noiseLevelFromDb(raw: unknown): NoiseLevel {
-  const key = String(raw ?? "conversational");
-  return NOISE_FROM_DB[key] ?? "conversational";
+  const key = String(raw ?? "conversational").trim().toLowerCase();
+  return (Object.hasOwn(NOISE_FROM_DB, key) ? NOISE_FROM_DB[key] : undefined) ?? "conversational";
 }
 
 export function workIntroChannelToDb(channel: WorkIntroChannelValue): PersistedWorkIntroChannel {
-  return WORK_CHANNEL_TO_DB[channel];
+  return (Object.hasOwn(WORK_CHANNEL_TO_DB, channel) ? WORK_CHANNEL_TO_DB[channel] : undefined) as PersistedWorkIntroChannel;
 }
 
 async function withApp<T>(pool: SQL, appId: AppId, fn: (tx: SQL) => Promise<T>): Promise<T> {
