@@ -102,7 +102,7 @@ export function parseHome(body: Record<string, unknown>): HomeInput | undefined 
   const homeCity = homeCityOf(body.homeCity);
   if (!homeCity) return undefined;
   if (body.neighborhood === undefined) return { homeCity };
-  if (typeof body.neighborhood !== "string" || !body.neighborhood.trim() || body.neighborhood.trim().length > 80) return undefined;
+  if (typeof body.neighborhood !== "string" || !body.neighborhood.trim() || body.neighborhood.trim().length > 80 || /[\p{Cc}\p{Cf}]/u.test(body.neighborhood)) return undefined;
   const neighborhood = body.neighborhood.trim(), coarse = homeCityOf(neighborhood);
   return coarse && coarse !== homeCity ? undefined : { homeCity, neighborhood };
 }
