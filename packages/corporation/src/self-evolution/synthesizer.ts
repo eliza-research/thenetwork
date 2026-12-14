@@ -13,6 +13,7 @@ import {
   maxHalfYearCapabilities,
   minAlternativeDesigns,
   SelfEvolutionEngine,
+  type EvolutionTier,
   type ManagedEvolutionProposal,
 } from "../self-evolution.ts";
 import type { QuarterlyProposalMemo } from "./demand-miner.ts";
@@ -56,6 +57,12 @@ function canonicalHalfYearKey(raw: string): string | null {
   const m = /^(\d{4})[-\s/_]?h([12])$/i.exec(raw.trim());
   return m ? `${m[1]}-H${m[2]}` : null;
 }
+
+const TIER_RANK: Record<EvolutionTier, number> = {
+  Tier0DraftFix: 0,
+  Tier1Routine: 1,
+  Tier2Protected: 2,
+};
 
 export class HumanGatedSynthesizer {
   private readonly clock: Clock;
@@ -195,6 +202,21 @@ export class HumanGatedSynthesizer {
       };
     }
 
+    const tierInfo = classifyChangeTier({
+      changedPaths: [...input.memo.changedPaths, input.candidateSpecPath],
+      runtimeConfigDiffs: input.author.runtimeConfigDiffs ?? [],
+    });
+    const existingCategories = new Set(current.protectedCategories);
+    const widenedCategories = tierInfo.categories.filter((c) => !existingCategories.has(c));
+    if (TIER_RANK[tierInfo.tier] > TIER_RANK[current.state.tier] || widenedCategories.length > 0) {
+      return {
+        ok: false,
+        code: "PROTECTED_SCOPE_ESCALATION",
+        reason: `Synthesized artifact widens proposal '${proposalId}' from ${current.state.tier} to ${tierInfo.tier} (${tierInfo.pathClass}); re-cluster and scope-approve under the target tier.`,
+        proposal: current,
+      };
+    }
+
     // 1. Record formal human scope approval on SelfEvolutionEngine (EvoProposedMemo -> EvoScopeApproved).
     const scopeRes = this.engine.approveHumanScope(proposalId, {
       threatModelComplete: input.memo.threatModel.phaseAComplete,
@@ -234,10 +256,6 @@ export class HumanGatedSynthesizer {
       return { ok: false, code: gateRes.code, reason: gateRes.reason, proposal: this.engine.getProposal(proposalId) };
     }
 
-    const tierInfo = classifyChangeTier({
-      changedPaths: input.memo.changedPaths,
-      runtimeConfigDiffs: input.author.runtimeConfigDiffs ?? [],
-    });
     const nowMs = this.clock.now();
     const artifactSignatureSha256 = createHash("sha256")
       .update(
