@@ -21,7 +21,7 @@ export interface SkillsConfig {
   TEXT_LINE: string;
 }
 
-function origin(v: string, name: string): string {
+function origin(v: string, name: string, pathAllowed = false): string {
   let u: URL;
   try {
     u = new URL(v);
@@ -29,7 +29,12 @@ function origin(v: string, name: string): string {
     throw new Error(`${name} must be an absolute URL (got ${JSON.stringify(v)})`);
   }
   if (u.protocol !== "https:" && u.hostname !== "127.0.0.1" && u.hostname !== "localhost") throw new Error(`${name} must use https (got ${v})`);
-  return v.replace(/\/+$/, "");
+  if (u.username || u.password || u.search || u.hash || (!pathAllowed && u.pathname !== "/")) {
+    throw new Error(pathAllowed
+      ? `${name} must not carry credentials, a query or a fragment (got ${v})`
+      : `${name} must be an origin, with no credentials, path, query or fragment (got ${v})`);
+  }
+  return u.origin;
 }
 
 export function skillsConfig(env: Record<string, string | undefined> = process.env): SkillsConfig {
@@ -44,7 +49,7 @@ export function skillsConfig(env: Record<string, string | undefined> = process.e
   const BACKEND_ORIGIN = origin(env.BACKEND_ORIGIN || DEFAULT_BACKEND_ORIGIN, "BACKEND_ORIGIN");
   const MCP_URL = env.MCP_URL || DEFAULT_MCP_URL;
   if (!MCP_URL.includes("{domain}")) throw new Error(`MCP_URL must contain {domain}: each site is its own MCP server (got ${MCP_URL})`);
-  origin(MCP_URL.replaceAll("{domain}", "example.com"), "MCP_URL");
+  origin(MCP_URL.replaceAll("{domain}", "example.com"), "MCP_URL", true);
   const TEXT_LINE = env.TEXT_LINE || DEFAULT_TEXT_LINE;
   if (!/^\+[1-9]\d{7,14}$/.test(TEXT_LINE)) throw new Error(`TEXT_LINE must be an E.164 number (got ${TEXT_LINE})`);
   return { BACKEND_ORIGIN, MCP_URL, TEXT_LINE };
