@@ -556,21 +556,25 @@ function mapMatchmakerPersonaRow(row: Record<string, any>): MatchmakerPersona {
 
 // ============================================================================ Venues
 
-export async function listActiveVenues(sql: SQL, city: string): Promise<VenueRecord[]> {
+export async function listActiveVenues(sql: SQL, city: string, nowMs: number): Promise<VenueRecord[]> {
   const normalized = city.trim().toLowerCase();
+  const now = Number.isFinite(nowMs) ? new Date(nowMs) : null;
   const rows = await sql`
     select *
     from platform.venues
     where city = ${normalized} and status = 'active' and is_public = true
+      and (${now}::timestamptz is null or geo_expires_at is null or geo_expires_at > ${now})
     order by id
   `;
   return rows.map(mapVenueRow);
 }
 
-export async function venueCatalogSnapshot(sql: SQL, city: string, bookedBackupIds: readonly string[]): Promise<ReadonlyMap<string, VenueRecord | null>> {
+export async function venueCatalogSnapshot(sql: SQL, city: string, bookedBackupIds: readonly string[], nowMs: number): Promise<ReadonlyMap<string, VenueRecord | null>> {
   const normalized = city.trim().toLowerCase();
+  const now = Number.isFinite(nowMs) ? new Date(nowMs) : null;
   const rows = await sql<{ id: string; usable: Record<string, unknown> | null }[]>`
     select venue.id, case when venue.city = ${normalized} and venue.status = 'active' and venue.is_public
+      and (${now}::timestamptz is null or venue.geo_expires_at is null or venue.geo_expires_at > ${now})
       then to_jsonb(venue) else null end as usable
     from platform.venues venue
     where venue.city = ${normalized} or venue.id = any(${sql.array([...bookedBackupIds], "TEXT")})
@@ -2602,10 +2606,10 @@ export class PgMeetupStore {
   constructor(readonly sql: SQL, private readonly clock: Clock = new RealClock()) {}
 
   listActiveVenues(city: string) {
-    return listActiveVenues(this.sql, city);
+    return listActiveVenues(this.sql, city, this.clock.now());
   }
   venueCatalogSnapshot(city: string, bookedBackupIds: readonly string[]) {
-    return venueCatalogSnapshot(this.sql, city, bookedBackupIds);
+    return venueCatalogSnapshot(this.sql, city, bookedBackupIds, this.clock.now());
   }
   listVenues(city?: string, status?: VenueStatus) {
     return listVenues(this.sql, city, status);
