@@ -3,7 +3,9 @@ import { link, pinProblems, prepare, required } from "./checkout.ts";
 
 const args = process.argv.slice(2);
 
-if (args.includes("--link")) {
+if (args.includes("--help") || args.includes("-h")) {
+  process.stdout.write("usage: cli.ts [--link | --ready | --pin [--offline]]\n");
+} else if (args.includes("--link")) {
   link();
 } else if (args.includes("--ready")) {
   required();
