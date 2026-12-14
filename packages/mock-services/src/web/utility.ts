@@ -52,7 +52,8 @@ export async function handleUtilityWeb(
 
   const mailDetail = /^\/web\/mail\/([^/]+)$/.exec(path);
   if (mailDetail) {
-    const id = decodeURIComponent(mailDetail[1]!);
+    let id: string;
+    try { id = decodeURIComponent(mailDetail[1]!); } catch { return { service: "resend", response: htmlResponse(renderPage({ title: "Message not found", brand: "Twin Webmail", body: "<h1>Message not found</h1>" }), 404) }; }
     const email = ctx.state.emailMessages.get(id);
     if (!email) {
       return {
