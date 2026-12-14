@@ -130,8 +130,11 @@ export function createWebSession(
 ): { session: WebSessionRecord; cookieHeader: string } {
   const l2 = getLayer2State(ctx.state);
   const token = ctx.registry.nextId(ctx.state, `ws_${site}`);
-  const cleanEmail = email.trim() || `user@${site}.local`;
-  const cleanHandle = (handle?.trim() || cleanEmail.split("@")[0] || "member").replace(/^@/, "");
+  const cleanEmail = (email.trim() || `user@${site}.local`).toLowerCase();
+  const cleanHandle = (handle?.trim() || cleanEmail.split("@")[0] || "member").replace(/^@+/, "").toLowerCase() || "member";
+  for (const [oldToken, old] of l2.webSessions) {
+    if (old.site === site && old.email.toLowerCase() === cleanEmail) l2.webSessions.delete(oldToken);
+  }
   const session: WebSessionRecord = {
     token,
     site,
