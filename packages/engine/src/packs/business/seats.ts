@@ -125,7 +125,8 @@ export function businessSeatCapacity(input: EngineInput): EngineInput {
   const fills = seatFills(input);
   const facets = input.facets.map(f => {
     if (!isAnyBusinessSeatId(f.memberId) || f.id !== `${f.memberId}:openings`) return f;
-    const posted = Number(f.tags.map(t => stripBusinessTag(t, "openings")).find(v => v !== undefined) ?? 0);
+    const raw = f.tags.map(t => stripBusinessTag(t, "openings")).find(v => v !== undefined)?.trim() ?? "";
+    const posted = /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : 0;
     const left = remainingOpenings(posted, fills.get(f.memberId)?.size ?? 0);
     return { ...f, value: `Openings: ${left} of ${posted}`, tags: [`${T.openings}${left}`, `${T.seatCap}${left}`] };
   });
