@@ -254,8 +254,9 @@ export function venueProviderIds(venue: VenueRecord): Pick<VenueRecord, "googleP
 }
 
 export function hasFirstPartyVenueMetadata(venue: VenueRecord): boolean {
-  return venue.source !== "google_places" && venue.source !== "places_api"
-    && !(venue.source === "listing" && venue.id.startsWith("yelp-"));
+  const source = venue.source?.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return source !== "google_places" && source !== "places_api"
+    && !(source === "listing" && venue.id.trim().toLowerCase().startsWith("yelp-"));
 }
 
 function dedupeVenuesById(venues: readonly VenueRecord[]): VenueRecord[] {
