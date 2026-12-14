@@ -50,6 +50,14 @@ export function holdingsTokenWellFormed(token: string): boolean {
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** A `YYYY-MM-DD` day that exists on the calendar (2026-02-31 does not). */
+const realDay = (value: string): boolean => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return date.getUTCFullYear() === Number(m[1]) && date.getUTCMonth() === Number(m[2]) - 1 && date.getUTCDate() === Number(m[3]);
+};
+
 const shareOf = (value: unknown): HoldingShare | undefined => {
   if (!isRecord(value) || typeof value.firstName !== "string" || typeof value.shareRef !== "string" || !photoTokenWellFormed(value.shareRef)) return undefined;
   const firstName = value.firstName.trim();
@@ -63,7 +71,7 @@ const photoOf = (value: unknown): HoldingPhoto | undefined => {
   const { n, label, addedOn, access } = value;
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > photoMax) return undefined;
   if (label !== null && (typeof label !== "string" || label.length > 24)) return undefined;
-  if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
+  if (typeof addedOn !== "string" || !realDay(addedOn)) return undefined;
   if (!Array.isArray(access)) return undefined;
   const shares = access.map(shareOf);
   if (shares.some((share) => share === undefined)) return undefined;
@@ -171,8 +179,8 @@ export async function takeBackShare(token: string, shareRef: string): Promise<Ta
  * @model spec/photosMinePage.md
  */
 export function holdingDayShown(addedOn: string): string {
+  if (!realDay(addedOn)) return addedOn;
   const [year, month, day] = addedOn.split("-").map(Number);
-  if (!year || !month || !day) return addedOn;
   const date = new Date(Date.UTC(year, month - 1, day));
   const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(date);
   const rest = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
