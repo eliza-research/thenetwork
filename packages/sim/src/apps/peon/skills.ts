@@ -30,7 +30,23 @@ export const FAMILIES: Family[] = [
   { id: "sales_rep", soc: "41-4012", title: "Sales Representative", skills: ["prospecting", "crm", "negotiation", "closing", "account_management", "communication"], pay: 75, candShare: 0.1, jobShare: 0.13, remote: 0.2, adjacent: "customer_support" },
   { id: "warehouse_logistics", soc: "53-7062", title: "Warehouse Associate", skills: ["inventory", "shipping", "safety_compliance", "forklift", "scheduling", "cdl_driving"], pay: 48, candShare: 0.08, jobShare: 0.15, remote: 0, cred: { id: "cdl", jobs: 0.25, holders: 0.35 }, adjacent: "customer_support" },
 ];
-export const FAMILY = new Map(FAMILIES.map(f => [f.id, f]));
+class ImmutableFamilyById extends Map<string, never> {
+  constructor(entries: Iterable<readonly [string, never]>) {
+    super();
+    for (const [key, value] of entries) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("FAMILY is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("FAMILY is immutable");
+  }
+  clear(): void {
+    throw new TypeError("FAMILY is immutable");
+  }
+}
+
+export const FAMILY = new ImmutableFamilyById(FAMILIES.map(f => [f.id, f] as const));
 
 export const LEVEL_TITLE = ["", "Associate", "", "Senior", "Lead", "Principal"];
 export const SENIORITY_PAY = [0, 0.72, 0.86, 1, 1.22, 1.45];
