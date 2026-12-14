@@ -205,7 +205,7 @@ export class PgNotifyStore implements NotifyStore {
           set ignored = notify.surface_signals.ignored + excluded.ignored,
               ignored_streak = notify.surface_signals.ignored_streak + excluded.ignored_streak
       )
-      select * from settled`;
+      select * from settled order by sent_at, delivery_id`;
     return rows.map(delivery);
   }
 
