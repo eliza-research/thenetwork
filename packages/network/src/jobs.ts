@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:library\ card\ benefit|library\ card\ benefit\ program|library\ card\ provided\ benefit|library\ card\ allowance\ benefit|library\ card\ stipend\ benefit|library\ card\ coverage\ benefit|library\ card\ perk\ benefit\ program|library\ card\ access\ benefit\ program|library\ card\ benefit\ provided|employee\ library\ card\ benefit|library\ card\ benefit\ program\ provided|library\ card\ benefits|library\ card\ benefit\ included|library\-card\ benefit|library\-card\ benefit\ program|library\ card\ benefit\ package|includes\ library\ card\ benefit|free\ library\ card\ benefit|library\ card\ benefit\-program|library\-card\ benefit\-program|library\ card\-benefit|library\-card\-benefit|library\ card\-benefit\ program|library\ card\ benefit\ plan|library\ card\ benefit\ offered|library\ card\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
