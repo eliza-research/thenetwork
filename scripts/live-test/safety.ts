@@ -186,11 +186,15 @@ export function selectStagedUpdateHandoffSite(env: EnvMap):
 }
 
 export function isProductionDomainUrl(url: string): boolean {
-  let host: string;
+  let host = "";
   try {
     host = new URL(url).hostname.toLowerCase();
   } catch {
-    host = url.trim().toLowerCase().replace(/^https?:\/\//, "").split(/[/:?#]/)[0] ?? "";
+    host = "";
+  }
+  if (!host) {
+    const authority = url.trim().toLowerCase().replace(/^https?:[/]{2}/, "").replace(/^[/]{2}/, "").split(/[/?#]/)[0] ?? "";
+    host = (authority.slice(authority.lastIndexOf("@") + 1).split(":")[0] ?? "").replace(/^\[|\]$/g, "");
   }
   return PRODUCTION_DOMAINS.includes(host.replace(/\.$/, ""));
 }
