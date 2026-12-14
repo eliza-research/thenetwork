@@ -67,7 +67,8 @@ export function cookieValue(header: string | null, name: string): string | undef
 }
 
 export const isLoopbackHost = (hostname: string) => {
-  const host = hostname.toLowerCase().replace(/\.$/, "");
+  const host = hostname.trim().toLowerCase().replace(/\.+$/, "");
+  const v4 = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   return host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes(".."))
-    || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+    || (!!v4 && v4.slice(1).every((o) => Number(o) <= 255)) || host === "[::1]" || host === "::1";
 };
