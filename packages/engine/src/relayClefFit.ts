@@ -175,6 +175,7 @@ export interface ModeComparison {
  */
 export function compareRelayClefModes(rows: readonly RelayFitRow[], o: { l2?: number; maxFalseHold?: number; headFalseHold?: number; folds?: number } = {}): { best: RelayClefMode; modes: ModeComparison[] } {
   const k = o.folds ?? 5;
+  if (!Number.isInteger(k) || k < 2) throw new RangeError(`folds must be an integer of at least 2, got ${k}`);
   const fold = rows.map((_, i) => hash32("relay-clef-cv", i) % k);
   const modes: ModeComparison[] = RELAY_CLEF_MODES.map(mode => {
     const oof: { row: RelayFitRow; w: RelayClefWeights }[] = [];
