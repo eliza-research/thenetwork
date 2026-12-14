@@ -230,7 +230,9 @@ export function estimateRelayClefTokens(text: string, context: readonly string[]
   return Math.ceil(((qChars + relayClefState(text, context).length) / 4) * CLEF_INPUT_TOKEN_FACTOR);
 }
 export function relayClefCost(tokens: number, model: ClefModel): number {
-  return (tokens * CLEF_PRICE_PER_M_INPUT[model]) / 1e6;
+  if (!Number.isFinite(tokens) || tokens <= 0) return 0;
+  const price = Object.hasOwn(CLEF_PRICE_PER_M_INPUT, model) ? CLEF_PRICE_PER_M_INPUT[model] : 0;
+  return (tokens * price) / 1e6;
 }
 
 // ---------------------------------------------------------------------------------------- hook
