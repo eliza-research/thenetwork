@@ -218,8 +218,12 @@ export async function handleNtwrkWorkPortalRequest(
     if (!syncRes.ok) {
       return { status: 400, body: { ok: false, code: syncRes.code, error: syncRes.reason } };
     }
+    // Intake can refuse a synced role (e.g. LeakGuard screening): only roles the
+    // engine actually stored count as imported, and only those are returned.
+    const imported: (typeof syncRes.paymentBlindRoles)[number][] = [];
     for (const role of syncRes.roles) {
-      engine.intakeEmployerRole(role);
+      const intake = engine.intakeEmployerRole(role);
+      if (intake.ok) imported.push(intake.paymentBlindDto);
     }
     return {
       status: 200,
@@ -227,8 +231,8 @@ export async function handleNtwrkWorkPortalRequest(
         ok: true,
         system: syncRes.system,
         slug: syncRes.slug,
-        importedCount: syncRes.paymentBlindRoles.length,
-        paymentBlindRoles: syncRes.paymentBlindRoles,
+        importedCount: imported.length,
+        paymentBlindRoles: imported,
       },
     };
   }
