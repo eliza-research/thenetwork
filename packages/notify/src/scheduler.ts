@@ -151,6 +151,7 @@ export class Notifier {
 
   /** Decide what to send now. Writes nothing except task tokens for link deliveries. */
   async plan(now: number): Promise<{ sends: SendPlan[]; holds: Hold[] }> {
+    if (!Number.isFinite(now)) throw new RangeError(`plan needs a finite time, got ${now}`);
     const sends: SendPlan[] = [];
     const holds: Hold[] = [];
     for (const personId of await this.store.peopleWithPending(now)) {
