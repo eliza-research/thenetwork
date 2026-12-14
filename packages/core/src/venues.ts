@@ -891,7 +891,7 @@ export function applyVenueFeedback(
       break;
   }
 
-  const nextPriors: Record<string, { alpha: number; beta: number }> = {};
+  const nextPriors: Record<string, { alpha: number; beta: number }> = Object.create(null);
   for (const [k, v] of Object.entries(venue.personaPriors)) {
     nextPriors[k] = { alpha: v.alpha, beta: v.beta };
   }
