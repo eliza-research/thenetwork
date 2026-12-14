@@ -78,6 +78,20 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Saturday Park Run", description: "All-ages 5k along the river" })).toBe(0);
   });
 
+  it("does not let exclamation punctuation turn a count or fee into an age", () => {
+    expect(listedEventMinimumAge({ title: "Community Dinner — 30+ tickets left!" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Craft Market — 50+ items for sale!" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "21+ tax!" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "21+ fees!" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Community Dinner — 30+ tickets left." })).toBe(0);
+  });
+
+  it("reads an age phrase split across fields", () => {
+    expect(listedEventMinimumAge({ title: "Gallery Night — Minimum age", description: "21." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Club night: must be", description: "21 to enter." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Workshop ages", description: "18-25 welcome." })).toBe(18);
+  });
+
   it("does not read a count after an age limit as an age", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit 21 people attended." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit: 21 tickets available." })).toBe(0);
