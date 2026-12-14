@@ -111,7 +111,8 @@ const nonNegInt = (j: Record<string, unknown>, k: string): number => {
 const strings = (j: Record<string, unknown>, k: string): string[] => {
   if (j[k] === undefined) return [];
   if (!Array.isArray(j[k])) throw new Error(`judge: ${k} must be an array`);
-  return (j[k] as unknown[]).map(String);
+  if ((j[k] as unknown[]).some(x => typeof x !== "string")) throw new Error(`judge: ${k} must be strings`);
+  return j[k] as string[];
 };
 const text = (j: Record<string, unknown>, k: string) => (typeof j[k] === "string" ? (j[k] as string) : "");
 
