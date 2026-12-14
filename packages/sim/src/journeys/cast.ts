@@ -61,6 +61,9 @@ export const SPEAKING_STYLES: readonly SpeakingStyle[] = [
   "power_user_dev",
   "adaptive_adversary",
 ];
+Object.freeze(JOURNEY_CHANNELS);
+Object.freeze(AGE_BUCKETS);
+Object.freeze(SPEAKING_STYLES);
 
 export type ScheduleProfile =
   | "daytime_only"
