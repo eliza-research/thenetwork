@@ -32,7 +32,7 @@ const ALGORITHM = "aes-256-gcm";
 const TAG_BYTES = 16;
 const NONCE_BYTES = 12;
 const ADDRESS_BYTES = 300;
-const PLAN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const PLAN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function validVersion({ id, revision }: HomeHelpVenueVersion): boolean {
   return typeof id === "string" && PLAN_ID.test(id) && Number.isInteger(revision) && revision > 0 && revision <= 2_147_483_647;
@@ -94,8 +94,9 @@ export class BoundedHomeHelpVenue {
 
   private async consentFor(tx: SQL, actor: HomeHelpVenueActor, version: HomeHelpVenueVersion): Promise<HomeHelpReviewPlan | undefined> {
     if (!actor.memberId || !validVersion(version)) return;
-    const plan = await this.currentConsent(tx, { app: actor.app, id: version.id, revision: version.revision });
-    if (plan?.app === actor.app && plan.id === version.id && plan.revision === version.revision && plan.phase === "Approved" && plan.approval) {
+    const planId = version.id.toLowerCase();
+    const plan = await this.currentConsent(tx, { app: actor.app, id: planId, revision: version.revision });
+    if (plan?.app === actor.app && plan.id.toLowerCase() === planId && plan.revision === version.revision && plan.phase === "Approved" && plan.approval) {
       return plan;
     }
   }
@@ -125,14 +126,15 @@ export class BoundedHomeHelpVenue {
 
   async revoke(tx: SQL, actor: HomeHelpVenueActor, version: HomeHelpVenueVersion): Promise<boolean> {
     if (!actor.memberId || !validVersion(version)) return false;
+    const planId = version.id.toLowerCase();
     const [plan] = await tx<{ requester_id: string; revision: number; expires_at: Date }[]>`
       select requester_id, revision, expires_at from network.bounded_home_help
-      where app_id=${actor.app} and id=${version.id} and phase='Approved' for update`;
+      where app_id=${actor.app} and id=${planId} and phase='Approved' for update`;
     if (!plan || !mayRevokeHomeHelpVenue(plan.requester_id === actor.memberId, plan.revision === version.revision, this.now(), plan.expires_at.getTime())) {
       return false;
     }
     const rows = await tx`insert into network.bounded_home_help_venue (app_id, plan_id, revision, expires_at)
-      values (${actor.app}, ${version.id}, ${version.revision}, ${plan.expires_at})
+      values (${actor.app}, ${planId}, ${version.revision}, ${plan.expires_at})
       on conflict (app_id, plan_id) do update set nonce=null, ciphertext=null, auth_tag=null
       where bounded_home_help_venue.revision=excluded.revision returning plan_id`;
     return rows.length === 1;
