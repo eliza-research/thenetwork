@@ -13,7 +13,7 @@ import { reengagementSilenceMs, unansweredInviteLimit, unansweredInviteWaitMs } 
 export const NY = "America/New_York";
 
 export function tzForCity(city: string | undefined): string {
-  return city ? timeZoneOf(city) : NY;
+  return city?.trim() ? timeZoneOf(city.trim()) : NY;
 }
 
 function toSendBudget({ limit, periodDays }: OutreachBudget): { n: number; days: number } {
