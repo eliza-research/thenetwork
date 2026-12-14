@@ -210,10 +210,18 @@ export class BlooioClient {
   // ---------------- Read-only endpoints (safe for verification) ----------------
   async getMe(): Promise<BlooioMe> { return (await this.#get<{ data: BlooioMe }>("/me")).data; }
   async listNumbers(): Promise<BlooioLine[]> { return (await this.#get<{ data: BlooioLine[] }>("/me/numbers")).data; }
-  async listChannels(): Promise<Page<BlooioChannel>> { return this.#get("/channels?limit=200"); }
+  async listChannels(): Promise<Page<BlooioChannel>> {
+    const page = await this.#get<Page<BlooioChannel>>("/channels?limit=200");
+    if (!page || typeof page !== "object" || !Array.isArray(page.data)) throw new BlooioApiError("Blooio GET /channels returned non-array data", 200);
+    return page;
+  }
   async getChannelCapabilities(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/capabilities`); }
   async getChannelSettings(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/settings`); }
-  async listWebhooks(): Promise<Page<BlooioWebhook>> { return this.#get("/webhooks?limit=200"); }
+  async listWebhooks(): Promise<Page<BlooioWebhook>> {
+    const page = await this.#get<Page<BlooioWebhook>>("/webhooks?limit=200");
+    if (!page || typeof page !== "object" || !Array.isArray(page.data)) throw new BlooioApiError("Blooio GET /webhooks returned non-array data", 200);
+    return page;
+  }
   async listWebhookVersions(): Promise<unknown> { return this.#get("/webhooks/versions"); }
   async getMessageStatus(chatId: string, messageId: string): Promise<unknown> {
     return this.#get(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/status`);
