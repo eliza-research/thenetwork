@@ -138,7 +138,6 @@ const COMPLEXITY_STANDING: Readonly<Record<string, number>> = {
 const isGigCategory = (v: string): v is GigCategory => (GIG_CATEGORIES as readonly string[]).includes(v);
 const isGigTurnaround = (v: string): v is GigTurnaround => (GIG_TURNAROUNDS as readonly string[]).includes(v);
 const isRateSlug = (v: string): v is GigRateUnitSlug => v === "fixed" || v === "hourly" || v === "daily";
-/** A count tag value (schema.ts: numbers are plain integers), or undefined when malformed. */
 const tagCount = (v: string): number | undefined => { const n = v.trim() === "" ? NaN : Number(v); return Number.isInteger(n) && n >= 0 ? n : undefined; };
 
 function readableGigFacet(f: Facet): boolean {
