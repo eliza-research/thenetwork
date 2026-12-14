@@ -14,7 +14,9 @@ import { ObjectStore } from "../../packages/core/src/runtime/object-store.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 
 export const SCHEMAS = ["network", "platform", "notify", "oauth", "public"];
+Object.freeze(SCHEMAS);
 export const ADDITIONAL_COUNT_SCHEMAS = ["analytics", "marketing"];
+Object.freeze(ADDITIONAL_COUNT_SCHEMAS);
 
 export interface Manifest {
   version: 1;
