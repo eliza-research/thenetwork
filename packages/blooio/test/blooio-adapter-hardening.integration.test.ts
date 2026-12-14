@@ -168,6 +168,84 @@ describe.skipIf(!pgAvailable)("BlooioAdapter receipt reconciliation with Outboun
     `;
     expect(afterValid).toEqual({ status: "delivered", provider_message_id: "msg_expected_2" });
   });
+
+  test("OutboundQueue rejects mismatched chat ids in status responses without corrupting platform.outbound.chat_id", async () => {
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    let statusAttempt = 0;
+
+    const client = new BlooioClient({
+      apiKey: "synthetic-blooio-key",
+      clock,
+      fetch: async (input, init) => {
+        if (init?.method === "POST") {
+          return Response.json(
+            { data: { id: "msg_expected_3", chat_id: "chat_expected_3", status: "queued", protocol: "imessage" } },
+            { status: 201 },
+          );
+        }
+        if (input.includes("/chats/chat_expected_3/messages/msg_expected_3/status")) {
+          statusAttempt += 1;
+          if (statusAttempt === 1) {
+            return Response.json(
+              { data: { id: "msg_expected_3", chat_id: "chat_other_999", status: "delivered", protocol: "imessage" } },
+              { status: 200 },
+            );
+          }
+          return Response.json(
+            { data: { id: "msg_expected_3", chat_id: "  chat_expected_3  ", status: "delivered", protocol: "imessage" } },
+            { status: 200 },
+          );
+        }
+        throw new Error(`unexpected request: ${input}`);
+      },
+    });
+    const adapter = new BlooioAdapter(client, LINE);
+    const q = new OutboundQueue({
+      sql: sql!,
+      clock,
+      provider: adapter,
+      line: LINE,
+      app: "friends",
+      checks: { live: () => true },
+      newChatsPerLinePerDay: 1000,
+      perLinePerDay: 1000,
+      recipientWindowKey: recipientWindowHasher("synthetic-window-key"),
+    });
+
+    await q.enqueue(sql!, [
+      {
+        id: "mismatch-chat-3",
+        to: "+12125550103",
+        kind: "transactional",
+        text: "Dinner is at 8pm.",
+        timeZone: NY,
+      },
+    ]);
+    await q.drain();
+
+    await sql!`
+      update platform.outbound
+      set status = 'unknown_acceptance', provider_message_id = null, chat_id = null, sent_at = null, ended_at = null,
+          to_address = '+12125550103', body = 'Dinner is at 8pm.', in_doubt = true
+      where id = 'mismatch-chat-3'
+    `;
+
+    await q.drain();
+    const [afterMismatch] = await sql!<{ status: string; provider_message_id: string | null; chat_id: string | null }[]>`
+      select status, provider_message_id, chat_id from platform.outbound where id = 'mismatch-chat-3'
+    `;
+    expect(afterMismatch).toEqual({ status: "unknown_acceptance", provider_message_id: null, chat_id: null });
+
+    await q.drain();
+    const [afterValid] = await sql!<{ status: string; provider_message_id: string | null; chat_id: string | null }[]>`
+      select status, provider_message_id, chat_id from platform.outbound where id = 'mismatch-chat-3'
+    `;
+    expect(afterValid).toEqual({
+      status: "delivered",
+      provider_message_id: "msg_expected_3",
+      chat_id: "chat_expected_3",
+    });
+  });
 });
 
 describe("BlooioAdapter pure receipt and cache invariants", () => {
@@ -239,7 +317,7 @@ describe("BlooioAdapter pure receipt and cache invariants", () => {
     });
   });
 
-  test("array payloads and mismatched message ids in getMessageStatus fail retryable while uncached 404 stays not_found", async () => {
+  test("array payloads and mismatched message or chat ids in getMessageStatus fail retryable while uncached 404 stays not_found", async () => {
     let payload: unknown = [{ status: "delivered" }];
     const client = {
       async getMessageStatus() {
@@ -283,6 +361,19 @@ describe("BlooioAdapter pure receipt and cache invariants", () => {
       .catch(e => e);
     expect(mismatch).toBeInstanceOf(ChannelSendError);
     expect(mismatch.failure).toBe("retryable");
+
+    payload = { data: { id: "msg_10", chat_id: "chat_different", status: "delivered" } };
+    const chatMismatch = await adapter
+      .receipt({
+        to: "chat:chat_10",
+        text: "hello",
+        idempotencyKey: "tn:mismatch-chat-1",
+        providerMessageId: "msg_10",
+        chatId: "chat_10",
+      })
+      .catch(e => e);
+    expect(chatMismatch).toBeInstanceOf(ChannelSendError);
+    expect(chatMismatch.failure).toBe("retryable");
 
     payload = "404";
     const uncached404 = await adapter
