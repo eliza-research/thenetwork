@@ -21,7 +21,9 @@ export function countsMember(m: ObsMember): ObsMember {
 }
 
 export function countsOpp(o: ObsOpportunity): ObsOpportunity {
-  const { feedback: _f, review, ...rest } = o;
+  // The venue carries the exact meeting place (name, coordinates, arrival landmark);
+  // a counts-only role gets the shape of the pipeline, not where members will be.
+  const { feedback: _f, venue: _v, backupVenue: _bv, review, ...rest } = o;
   if (!review) return { ...rest, explanations: {}, objective: "" };
   const { note: _n, judgeExplanation: _j, reviewer: _r, ...safeReview } = review;
   return { ...rest, review: safeReview, explanations: {}, objective: "" };
