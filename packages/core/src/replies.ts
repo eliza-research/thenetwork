@@ -524,7 +524,7 @@ export function explicitRepeatRequest(body: string, options?: { requireCounterpa
   if (!options?.requireCounterpart && clauses.some(clause => explicitRepeatClause(clause))) return true;
   if (text.includes("?")) return false;
   const statement = clauses.pop() ?? "";
-  const request = statement.replace(/\bmeet them again$/, "meet again");
+  const request = statement.replace(/\bmeet them again((?:\s+(?:soon|sometime|tomorrow|next\s+(?:week|weekend|month|time)|this\s+(?:week|weekend)|please))*)$/, "meet again$1");
   return request !== statement && clauses.every(pairRepeatContext) && explicitRepeatClause(request, pairRepeatContext);
 }
 
