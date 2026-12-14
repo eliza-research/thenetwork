@@ -169,10 +169,10 @@ export class CompositeExternalRecProvider {
     this.allowLiveNetwork = opts.allowLiveNetwork ?? false;
     this.env = opts.env ?? {};
     this.runtimeEnv = resolveRuntimeEnv(opts.runtimeEnv, this.env);
-    this.maxCacheEntries = Math.max(16, opts.maxCacheEntries ?? 256);
+    this.maxCacheEntries = Number.isFinite(opts.maxCacheEntries) ? Math.max(16, Math.floor(opts.maxCacheEntries!)) : 256;
     this.userAgent = opts.userAgent ?? DEFAULT_USER_AGENT;
-    this.defaultTimeoutMs = opts.defaultTimeoutMs ?? 8_000;
-    this.defaultMaxResponseBytes = opts.defaultMaxResponseBytes ?? 8 * 1024 * 1024;
+    this.defaultTimeoutMs = Number.isFinite(opts.defaultTimeoutMs) && opts.defaultTimeoutMs! > 0 ? opts.defaultTimeoutMs! : 8_000;
+    this.defaultMaxResponseBytes = Number.isFinite(opts.defaultMaxResponseBytes) && opts.defaultMaxResponseBytes! > 0 ? Math.floor(opts.defaultMaxResponseBytes!) : 8 * 1024 * 1024;
     this.gcra = new HierarchicalGcraLimiter({ clock: this.clock });
 
     for (const provider of this.providers) {
