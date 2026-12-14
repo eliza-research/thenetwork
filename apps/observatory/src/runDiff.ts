@@ -15,7 +15,10 @@ function diffRecord(a: Record<string, number | number[]>, b: Record<string, numb
   return out;
 }
 
-const configKey = (t: EngineRunSummary["top"][number]) => [...t.participants].sort().join(",");
+// JSON, not a comma join: participant ids are strings, so ["a,b", "c"] and
+// ["a", "b,c"] would otherwise key as the same configuration and a changed
+// top list would read as kept instead of added/removed.
+const configKey = (t: EngineRunSummary["top"][number]) => JSON.stringify([...t.participants].sort());
 
 export function runDiff(a: EngineRunSummary, b: EngineRunSummary): RunDiff {
   const head = (r: EngineRunSummary) => ({ id: r.id, at: r.at, ...(r.city ? { city: r.city } : {}), engineVersion: r.engineVersion, proposals: r.proposals });
