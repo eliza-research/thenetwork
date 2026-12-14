@@ -276,4 +276,5 @@ const packClasses = {
 };
 
 export const businessVectors: PackVectors = { memberships, tags, standing, packValue, packBound, packClasses };
+Object.freeze(businessVectors);
 export const peonVectors = businessVectors;
