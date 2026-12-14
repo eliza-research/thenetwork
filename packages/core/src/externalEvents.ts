@@ -1047,7 +1047,13 @@ export function scrubPartifulTelecomCopy(text: string): { text: string; scrubbed
       out = out.replace(rule.pattern, rule.replacement);
     }
   }
-  out = out.replace(/\s{2,}/g, " ").trim();
+  out = out
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\S\n]{2,}/g, " ")
+    .replace(/[^\S\n]+\n/g, "\n")
+    .replace(/\n[^\S\n]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return { text: out, scrubbedTerms: scrubbed };
 }
 
