@@ -62,7 +62,6 @@ export type PeonProfile = BusinessProfile;
 
 /** A fact from a connected source or a member's vouch: reviewed (spec/memberStanding.md), not only stated. */
 const trustedSource = (f: Facet): boolean => f.provenance === "connected_source" || f.provenance === "vouched";
-/** Tag values are lower-case ids (schema.ts): one canonical key per skill/family. */
 const tagKey = (v: string | undefined): string | undefined => { const k = v?.trim().toLowerCase(); return k ? k : undefined; };
 
 /** Pipeline state per member, from the Network's own interaction log. */
