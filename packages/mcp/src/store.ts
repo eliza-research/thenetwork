@@ -328,7 +328,7 @@ export class MemoryOAuthStore implements OAuthStore {
     const saved = this.requests.get(previous.id);
     if (!saved || !samePendingAuthPage(saved, previous, now())) return false;
     const { handoff: _replaced, ...kept } = saved;
-    this.requests.set(previous.id, { ...kept, e164: next.e164, personId: next.personId, step: next.step, ...(next.handoff ? { handoff: next.handoff } : {}) });
+    this.requests.set(previous.id, { ...kept, e164: next.e164, personId: next.personId, step: next.step, ...(next.handoff ? { handoff: structuredClone(next.handoff) } : {}) });
     return true;
   }
   async claimAuthRequestBrowser(id: string, browserHash: string, at: number) {
