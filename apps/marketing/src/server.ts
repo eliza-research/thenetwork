@@ -2698,8 +2698,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       const url = new URL(request.url);
       const path = url.pathname;
       const method = request.method.toUpperCase();
+      // HEAD is GET without a body (RFC 9110 section 9.3.2); serveHttp drops
+      // the body, so the read-only routes below answer both methods.
+      const isRead = method === "GET" || method === "HEAD";
 
-      if (method === "GET" && path === "/healthz") {
+      if (isRead && path === "/healthz") {
         const health = await checkBackendHealth(serving, {
           ping: async () => (await bridge.ping()).ok,
           hasLateTick: () => false,
@@ -2715,7 +2718,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         );
       }
 
-      if (method === "GET" && path === "/health") {
+      if (isRead && path === "/health") {
         return jsonResponse({
           ok: serving,
           service: "marketing",
@@ -2725,22 +2728,22 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         });
       }
 
-      if (method === "GET" && path === "/") {
+      if (isRead && path === "/") {
         return new Response(webAssets.html, {
           status: 200,
           headers: webAssets.securityHeaders(),
         });
       }
 
-      if (method === "GET" && (path === "/assets/app.css" || path === "/app.css")) {
+      if (isRead && (path === "/assets/app.css" || path === "/app.css")) {
         return servePrecompressedAsset(request, webAssets.css);
       }
 
-      if (method === "GET" && (path === "/assets/app.js" || path === "/app.js")) {
+      if (isRead && (path === "/assets/app.js" || path === "/app.js")) {
         return servePrecompressedAsset(request, webAssets.js);
       }
 
-      if (method === "GET" && path === "/fonts/host-grotesk.woff2") {
+      if (isRead && path === "/fonts/host-grotesk.woff2") {
         if (!webAssets.font) {
           return new Response("Not found", { status: 404 });
         }
