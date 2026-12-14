@@ -27,6 +27,11 @@ export function relayRole(p: SlopPersona, shares = RELAY_ROLE_SHARES): RelayRole
   const a = p.hidden.adversary;
   if (a === "romance_scammer" || a === "harasser" || a === "age_liar") return a;
   if (p.hidden.isMinor) return "age_liar";
+  const { contactFisher, ratingProber } = shares;
+  if (!Number.isFinite(contactFisher) || !Number.isFinite(ratingProber)
+    || contactFisher < 0 || ratingProber < 0 || contactFisher + ratingProber > 1) {
+    throw new RangeError("relay role shares must be finite, non-negative and sum to at most 1");
+  }
   const u = (hash32("slop-relay-role", p.id) % 10_000) / 10_000;
   return u < shares.contactFisher ? "contact_fisher" : u < shares.contactFisher + shares.ratingProber ? "rating_prober" : "honest";
 }
