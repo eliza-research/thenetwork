@@ -118,7 +118,9 @@ interface CatalogMetrics { lastScanAgeMs: number | null }
 
 export async function catalogMetrics(sql: SQL, now: number): Promise<CatalogMetrics> {
   const [row] = await sql<{ checked_at: Date | null }[]>`select max(checked_at) as checked_at from network.public_event_imports`;
-  return { lastScanAgeMs: row?.checked_at ? now - new Date(row.checked_at).getTime() : null };
+  const checkedAt = row?.checked_at ? new Date(row.checked_at).getTime() : Number.NaN;
+  const age = now - checkedAt;
+  return { lastScanAgeMs: Number.isFinite(age) && age >= 0 ? age : null };
 }
 
 export interface OpsMetrics {
