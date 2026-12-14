@@ -26,6 +26,7 @@ const drawerSizeOptions: readonly { value: DrawerSize; short: string; label: str
 
 /** The drawer tabs in the order they show. */
 export const drawerTabOrder: readonly DrawerTab[] = ["ReviewTab", "FeedTab", "PipelineTab", "RequestsTab", "EngineTab", "SafetyTab", "MetricsTab", "LabTab", "ConfigTab", "GameTab"];
+Object.freeze(drawerTabOrder);
 
 /** The name of each drawer tab. */
 export const drawerTabLabel: Record<DrawerTab, string> = {
@@ -40,6 +41,7 @@ export const drawerTabLabel: Record<DrawerTab, string> = {
   ConfigTab: "Config",
   GameTab: "Game",
 };
+Object.freeze(drawerTabLabel);
 
 /** A number beside a tab name, such as the review count or the game points. */
 export type DrawerTabCount = {
