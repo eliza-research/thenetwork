@@ -250,17 +250,17 @@ export function parseOntologyTags(facets: readonly Facet[]): ParsedOntologyTags 
           out.domainRungs[dom] = Math.max(out.domainRungs[dom] ?? 0, clamped);
         }
       } else if (t.startsWith("econ_tier:")) {
-        const v = Number(t.slice(10));
-        if (Number.isFinite(v)) out.economicHint = Math.max(0, Math.min(1, v > 1 ? v / 100 : v));
+        const raw = t.slice(10).trim(); const v = Number(raw);
+        if (raw && Number.isFinite(v)) out.economicHint = Math.max(0, Math.min(1, v > 1 ? v / 100 : v));
       } else if (t.startsWith("publicity_tier:")) {
-        const v = Number(t.slice(15));
-        if (Number.isFinite(v)) out.publicityHint = Math.max(0, Math.min(1, v > 1 ? v / 100 : v));
+        const raw = t.slice(15).trim(); const v = Number(raw);
+        if (raw && Number.isFinite(v)) out.publicityHint = Math.max(0, Math.min(1, v > 1 ? v / 100 : v));
       } else if (t.startsWith("discretion:")) {
-        const v = Number(t.slice(11));
-        if (Number.isFinite(v)) out.discretionHint = Math.max(0, Math.min(1, v > 1 ? v / 100 : v));
+        const raw = t.slice(11).trim(); const v = Number(raw);
+        if (raw && Number.isFinite(v)) out.discretionHint = Math.max(0, Math.min(1, v > 1 ? v / 100 : v));
       } else if (t.startsWith("extraction_risk:")) {
-        const v = Number(t.slice(16));
-        if (Number.isFinite(v)) out.extractionHint = Math.max(0, Math.min(1, v > 1 ? v / 100 : v));
+        const raw = t.slice(16).trim(); const v = Number(raw);
+        if (raw && Number.isFinite(v)) out.extractionHint = Math.max(0, Math.min(1, v > 1 ? v / 100 : v));
       }
     }
     if (facetConn) {
