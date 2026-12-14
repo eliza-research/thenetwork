@@ -459,10 +459,11 @@ export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {
   }
   const plan = opts.planLabel ? ` for ${cleanPhrase(opts.planLabel)}` : "";
   const friend = opts.friendName ? cleanPhrase(opts.friendName) : undefined;
-  if (friend && opts.inviteLink) {
+  const inviteLink = opts.inviteLink?.trim();
+  if (friend && inviteLink) {
     return clampSms(
-      `Here is a personal +1 invite link for ${friend}${plan}: ${opts.inviteLink}`,
-      `Here is a +1 invite link for ${friend}: ${opts.inviteLink}`,
+      `Here is a personal +1 invite link for ${friend}${plan}: ${inviteLink}`,
+      `Here is a +1 invite link for ${friend}: ${inviteLink}`,
     );
   }
   if (friend) {
