@@ -162,7 +162,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       chatId: str(d.chat_id),
       status: toStatus(type.slice("message.".length)),
       transport: toTransport(d.protocol),
-      errorCode: str(err.code),
+      errorCode: str(err.code) ?? (typeof err.code === "number" && Number.isFinite(err.code) ? String(err.code) : undefined),
       errorMessage: str(err.message),
       at,
     };
