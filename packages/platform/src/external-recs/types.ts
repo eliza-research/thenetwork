@@ -165,6 +165,8 @@ export function stripInlineContacts(text: string): string {
   return text
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/\bwww\.\S+/gi, "")
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|me|app|date|biz|info|link|site|online|xyz|gg|tv)\b(?:\/\S*)?/gi, "")
+    .replace(/(?:^|\s)@[a-z0-9_]+(?:\.[a-z0-9_]+)+\b/gi, " ")
     .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "")
     .replace(/(?:\+?1[\s().-]?)?\(?\d{3}\)?[\s().-]?\d{3}[\s().-]?\d{4}\b/g, "")
     .replace(/(?:^|\s)@[a-z0-9_]{2,30}\b/gi, " ")
