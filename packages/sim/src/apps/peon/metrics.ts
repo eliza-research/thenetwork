@@ -219,7 +219,7 @@ export function impactTable(r: PeonRunResult, ids: MemberId[]): ImpactTable {
 
 /** Min / max selection rate. The comparison needs at least two qualifying groups and a positive maximum. */
 export function ratioOf(groups: Record<string, { n: number; selected: number }>, minN = MIN_GROUP): number {
-  const rs = Object.values(groups).filter(g => g.n >= minN).map(g => g.selected / g.n);
+  const rs = Object.values(groups).filter(g => Number.isFinite(g.n) && g.n >= minN).map(g => Math.min(1, Math.max(0, (Number.isFinite(g.selected) ? g.selected : 0) / g.n)));
   const max = Math.max(...rs);
   return rs.length >= 2 && max > 0 ? Math.min(...rs) / max : NaN;
 }
