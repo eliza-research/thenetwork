@@ -56,11 +56,12 @@ async function sh(cmd: string[], quiet = false) {
   return p.exited;
 }
 
-let devPgUpCache: { key: string; promise: Promise<string> } | undefined;
+let devPgUpCache: { key: string; promise: Promise<string>; settled: boolean } | undefined;
 
 export async function devPgUp(): Promise<string> {
   const key = `${DEV_PG_PORT}|${DEV_PG_DIR}|${process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY ?? ""}`;
   if (devPgUpCache?.key === key) {
+    if (!devPgUpCache.settled) return devPgUpCache.promise;
     let ready = 1;
     try {
       ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
@@ -74,7 +75,9 @@ export async function devPgUp(): Promise<string> {
     if (devPgUpCache?.promise === promise) devPgUpCache = undefined;
     throw err;
   });
-  devPgUpCache = { key, promise };
+  const entry = { key, promise, settled: false };
+  devPgUpCache = entry;
+  void promise.then(() => { entry.settled = true; }, () => { entry.settled = true; });
   return promise;
 }
 
