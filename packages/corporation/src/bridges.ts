@@ -78,9 +78,8 @@ export function bridgeSupplyDemandToCorporation(
   );
   const category: SponsorCategory = opts.sponsorshipCategory ?? "SponsorAdultGeneral";
   const venueTier: SponsorVenueTier = opts.sponsorshipVenueTier ?? "VenueAdult18";
-  const changedPaths = opts.defaultChangedPaths?.length
-    ? [...opts.defaultChangedPaths]
-    : [...DEFAULT_EVOLUTION_CHANGED_PATHS];
+  const cleanedPaths = [...new Set((opts.defaultChangedPaths ?? []).map((p) => p.trim()).filter(Boolean))];
+  const changedPaths = cleanedPaths.length ? cleanedPaths : [...DEFAULT_EVOLUTION_CHANGED_PATHS];
 
   const sponsorshipCohorts: SponsorCohortCard[] = [];
   const sponsorshipOpportunities: BridgedSponsorshipOpportunity[] = [];
