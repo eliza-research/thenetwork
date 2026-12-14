@@ -501,7 +501,10 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const price = shadowPrice(m, atCap ? 0 : used, cap.limit, r, cfg);
   const next = nextDigestSlot(m, now, cfg);
   const eligible: { it: AttentionItem; v: number }[] = [];
+  const seenItemIds = new Set<string>();
   for (const it of inp.items) {
+    if (seenItemIds.has(it.id)) { res.skipped.push({ itemId: it.id, reason: "duplicate_item" }); continue; }
+    seenItemIds.add(it.id);
     const why = atCap && isInitialInvite(it, cfg) ? "cap" : itemGate(m, it, now, cfg, P);
     if (why) { res.skipped.push({ itemId: it.id, reason: why }); continue; }
     eligible.push({ it, v: itemValue(it, m.prefs, cfg, next) });
