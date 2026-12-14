@@ -97,7 +97,8 @@ export const NEIGHBORHOOD_BY_NAME: ReadonlyMap<string, Neighborhood> = new Map(N
 /** Neighborhood by id or (case-insensitive) name. */
 export function hood(x: string | undefined): Neighborhood | undefined {
   if (!x) return undefined;
-  return NEIGHBORHOOD.get(x) ?? NEIGHBORHOOD_BY_NAME.get(x.toLowerCase());
+  const key = x.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return NEIGHBORHOOD.get(key);
 }
 
 const CROSS: Record<string, number> = {
