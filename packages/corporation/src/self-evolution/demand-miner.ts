@@ -207,8 +207,12 @@ export class DemandMiner {
       let totalMonthlyValueUsd = 0;
 
       for (const sig of group.signals) {
-        const ageCheck = this.ageAuthority.assertAdult(
-          { ...sig.memberAgeEvidence, personId: sig.memberAgeEvidence.personId ?? sig.memberId },
+        // The signal's memberId is the subject: age evidence naming a different
+        // person must not verify this member, or one adult's evidence could be
+        // replayed across distinct memberIds to clear the k-anonymity floor.
+        const ageCheck = this.ageAuthority.assertAdultSubject(
+          { personId: sig.memberId },
+          sig.memberAgeEvidence,
           "Quarterly demand signal mining",
         );
         if (!ageCheck.ok) {
@@ -216,7 +220,7 @@ export class DemandMiner {
           continue;
         }
         piiHitCount += countSignalPiiMatches([sig.topic, sig.anonymizedSummary]);
-        uniqueAdults.add(sig.memberId);
+        uniqueAdults.add(sig.memberId.trim());
         summaries.push(sig.anonymizedSummary);
         const monthlyValue = sig.estimatedMonthlyValueUsd ?? 12;
         totalMonthlyValueUsd += Number.isFinite(monthlyValue) ? Math.max(0, monthlyValue) : 0;
