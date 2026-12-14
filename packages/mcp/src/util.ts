@@ -46,6 +46,8 @@ export async function readForm(req: Request, options?: { repeatableField: string
 
 /** A JSON object body of at most 16 KiB, or undefined. */
 export async function readJson(req: Request): Promise<Record<string, unknown> | undefined> {
+  const mediaType = (req.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mediaType !== "application/json" && !mediaType.endsWith("+json")) return undefined;
   const text = await readCappedText(req, 16_384);
   if (text === "too_large") return undefined;
   try {
