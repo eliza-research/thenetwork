@@ -88,7 +88,7 @@ export function twilioVerify(request: VerifyRequest) {
   const to = form.get("To")?.trim() ?? "";
   if (request.endpoint === "Verifications") {
     const channel = form.get("Channel")?.trim();
-    if (!to || !channel) return failure(400, 60200, "Invalid parameter: To and Channel are required");
+    if (!to || !channel || !["sms", "call", "whatsapp", "email"].includes(channel)) return failure(400, 60200, "Invalid parameter: To and Channel are required");
     const customFriendlyName = form.get("CustomFriendlyName")?.trim();
     if (customFriendlyName && state.rejectCustomFriendlyName) {
       return failure(403, 60204, "Custom friendly name is not supported for this Verify Service");
