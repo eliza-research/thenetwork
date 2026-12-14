@@ -139,6 +139,11 @@ export function localParts(ts: number, tz: string): LocalParts {
 
 /** Resolve a local wall-clock hour to UTC. Round fractional hours to minutes before applying the zone offset. */
 export function fromLocal(y: number, mo: number, d: number, h: number, tz: string): number {
+  const probe = new Date(0);
+  probe.setUTCFullYear(y, mo - 1, d);
+  if (![y, mo, d].every(Number.isSafeInteger) || probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) {
+    throw new RangeError(`fromLocal needs a real date, got ${y}-${mo}-${d}`);
+  }
   const guess = Date.UTC(y, mo - 1, d, 0, Math.round(h * 60));
   const off = (ts: number) => { const p = localParts(ts, tz); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ts / MINUTE) * MINUTE; };
   let ts = guess - off(guess);
