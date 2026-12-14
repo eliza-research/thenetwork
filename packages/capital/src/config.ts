@@ -104,6 +104,7 @@ function merge<T>(base: T, over: unknown, path: string): T {
 /** Problems with a resolved config (empty when valid). Every number must be finite and in range. */
 export function capitalConfigProblems(c: CapitalConfig): string[] {
   const bad: string[] = [];
+  if (!c || typeof c !== "object" || !c.credit || !c.penalty || !c.vouch || !c.flake || !c.organizing || !c.antiGaming?.categorySoftN || !c.detection || !c.levers?.vouch || !c.levers?.reach) return ["capital config is missing a section"];
   const check = (path: string, x: unknown, ok: (n: number) => boolean, what: string) => {
     if (typeof x !== "number" || !Number.isFinite(x) || !ok(x)) bad.push(`${path} must be ${what} (got ${String(x)})`);
   };
