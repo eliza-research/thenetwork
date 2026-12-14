@@ -24,7 +24,7 @@ export async function handleUtilityWeb(
     const rows = emails
       .map(
         (e) => `<article data-email-id="${escapeHtml(e.id)}" data-provider="${escapeHtml(e.provider)}">
-          <h2><a href="/web/mail/${escapeHtml(e.id)}">${escapeHtml(e.subject)}</a></h2>
+          <h2><a href="/web/mail/${escapeHtml(encodeURIComponent(e.id))}">${escapeHtml(e.subject)}</a></h2>
           <p class="meta">From: ${escapeHtml(e.from)} · To: ${escapeHtml(e.to.join(", "))} · Status: ${escapeHtml(e.status)}</p>
           <p>${escapeHtml(e.text)}</p>
         </article>`,
