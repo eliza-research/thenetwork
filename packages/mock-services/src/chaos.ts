@@ -62,13 +62,14 @@ export class SlidingWindowRateLimiter {
     const charge = Number.isFinite(cost) ? Math.max(1, Math.trunc(cost)) : 1;
     const windowStart = nowMs - windowMs;
     const prev = this.buckets.get(bucketKey) ?? [];
-    const active = prev.filter((ts) => ts > windowStart);
+    const retained = prev.filter((ts) => ts > windowStart).sort((a, b) => a - b);
+    const active = retained.filter((ts) => ts <= nowMs);
     const resetAtMs = active.length > 0 ? active[0]! + windowMs : nowMs + windowMs;
     const resetAfterSec = Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000));
     const resetAtSec = Math.ceil(resetAtMs / 1000);
 
     if (active.length + charge > limit) {
-      this.buckets.set(bucketKey, active);
+      this.buckets.set(bucketKey, retained);
       return {
         allowed: false,
         limit,
@@ -82,8 +83,9 @@ export class SlidingWindowRateLimiter {
 
     for (let i = 0; i < charge; i += 1) {
       active.push(nowMs);
+      retained.push(nowMs);
     }
-    this.buckets.set(bucketKey, active);
+    this.buckets.set(bucketKey, retained.sort((a, b) => a - b));
 
     return {
       allowed: true,
