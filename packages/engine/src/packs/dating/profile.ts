@@ -16,6 +16,21 @@ export type Scope = { mode: "city" } | { mode: "radius"; miles: number } | { mod
 export const SLOTS = ["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fri_eve", "sat_day", "sat_eve", "sun_day", "sun_eve"] as const;
 export type Slot = (typeof SLOTS)[number];
 
+const TASTE_DIMS = ["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const;
+
+function traitVector(tags: readonly string[]): number[] | undefined {
+  const byDim = new Map<string, number>();
+  for (const t of tags) {
+    const eq = t.indexOf("=");
+    if (eq < 0) continue;
+    const dim = t.slice(0, eq), raw = t.slice(eq + 1);
+    if (!(TASTE_DIMS as readonly string[]).includes(dim) || byDim.has(dim) || raw.trim() === "") continue;
+    const n = Number(raw);
+    if (Number.isFinite(n)) byDim.set(dim, n);
+  }
+  return byDim.size === TASTE_DIMS.length ? TASTE_DIMS.map(d => byDim.get(d)!) : undefined;
+}
+
 const NEVER_USED = /^(race|ethnicity|skin|nationality|immigration|hiv|sti|health|income)\b|:(race|ethnicity)\b/i;
 
 export interface History {
@@ -231,7 +246,6 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       : sc.startsWith("multi:") ? { mode: "multi", markets: sc.slice(6).split(",").filter(Boolean) as City[] } : undefined;
     const mm = oneDomain("max_miles:");
     const ri = oneDomain("religion_importance:");
-    const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
     const wants = hasDomain("wants:"), self = hasDomain("self:");
     const freeSet = new Set(hasDomain("free:"));
     const interestFacets = fs.filter(f => f.kind === "interest" && f.tags[0] && f.tags[0].trim().length > 0 && !NEVER_USED.test(f.tags[0]));
@@ -292,9 +306,9 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       shareableInterests: [...new Set(interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!))].sort(),
       activities: [...new Set(hasDomain("activity:"))].sort(),
       free: SLOTS.filter(s => freeSet.has(s)),
-      wants: wants.length === 5 ? wants.map(num) : undefined,
+      wants: traitVector(wants),
       wantsBody: [...new Set(hasDomain("wants_body:"))].sort(),
-      self: self.length === 5 ? self.map(num) : undefined,
+      self: traitVector(self),
       identity: oneDomain("identity:"), orientation: oneDomain("orientation:"),
       safety: [...new Set(has("safety:"))].sort(),
       verification: [...new Set(has("verify:"))].sort(),
