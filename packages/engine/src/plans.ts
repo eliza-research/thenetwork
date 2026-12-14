@@ -565,11 +565,12 @@ export function planToProposal(plan: Plan, pcfg: PlansConfig = DEFAULT_PLANS): E
 export function planItem(plan: Plan, member: MemberId, o: { now: number; reviewState?: AttentionItem["reviewState"]; accept?: number; stage?: "first" | "partner"; pcfg?: PlansConfig; att?: AttentionConfig }): AttentionItem {
   const pcfg = o.pcfg ?? DEFAULT_PLANS, att = o.att ?? DEFAULT_ATTENTION;
   const a = activityById.get(plan.activityId)!;
-  const others = plan.invited.filter(x => x !== member);
+  const others = [...new Set(plan.invited)].filter(x => x !== member);
   return {
     id: `${plan.id}:${member}`, memberId: member, kind: "plan_probe", category: plan.category, sourceProposalId: plan.id, others,
     involvesMember: true, effort: member === plan.hostId ? "contribute" : a.durationMin <= 90 ? "meet_short" : "meet_long",
-    enjoy: Math.max(0, Math.min(1, pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score)), accept: o.accept ?? att.acceptancePrior,
+    enjoy: Math.max(0, Math.min(1, pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score)),
+    accept: o.accept !== undefined && Number.isFinite(o.accept) ? Math.max(0, Math.min(1, o.accept)) : att.acceptancePrior,
     urgency: { expiresAt: plan.probeDeadline, bestBy: plan.window.start },
     createdAt: o.now, reviewState: o.reviewState ?? "pending", key: `plan:${plan.id}`, stage: o.stage ?? "first",
   };
