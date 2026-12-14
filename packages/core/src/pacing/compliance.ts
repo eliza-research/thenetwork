@@ -539,7 +539,7 @@ export class SuppressionSync {
     const out: SuppressionRecord[] = [];
     for (const byScope of this.records.values()) {
       for (const r of byScope.values()) {
-        if (r.recordedAtMs >= sinceMs) out.push(r);
+        if (r.recordedAtMs >= sinceMs) out.push({ ...r });
       }
     }
     return out.sort(
