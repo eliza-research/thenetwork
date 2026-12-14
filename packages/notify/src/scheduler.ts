@@ -359,11 +359,12 @@ export class Notifier {
   async readUpdates(callerPersonId: string, surface: Surface, now: number, token?: string,
     opts: { app?: string; visible?: (items: InboxItem[]) => Promise<InboxItem[]>; withheld?: (items: InboxItem[]) => InboxItem[] } = {}): Promise<InboxItem[]> {
     await this.store.touch(callerPersonId, surface, now);
+    const app = typeof opts.app === "string" && opts.app.trim() ? opts.app.trim() : undefined;
     // A surface bound to one app (an MCP grant) never sees another app's items: cross-app privacy.
-    let items = (await this.store.unseen(callerPersonId, now)).filter(i => appAllowsInboxItem(opts.app !== undefined, i.app === opts.app));
+    let items = (await this.store.unseen(callerPersonId, now)).filter(i => appAllowsInboxItem(app !== undefined, i.app === app));
     let read = stepAcknowledgement(acknowledgementInitial, { type: "selectInboxRead", withToken: !!token });
     if (read.phase === "AwaitingReadToken" && token) {
-      const own = await this.redeem(token, callerPersonId, surface, now, opts.app);
+      const own = await this.redeem(token, callerPersonId, surface, now, app);
       read = stepAcknowledgement(read, { type: "resolveInboxReadToken", valid: own !== null });
       if (own) {
         const wanted = new Set(own.map(i => i.id));
