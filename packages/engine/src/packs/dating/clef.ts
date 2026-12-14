@@ -157,7 +157,11 @@ export class WorkersAIClefRater implements AppearanceRater {
   }
 
   static fromEnv(env: Record<string, string | undefined> = process.env, o: Partial<ClefRaterOptions> = {}): WorkersAIClefRater {
-    const model = (env.CLEF_MODEL === "clef-flash" ? "clef-flash" : "clef") as ClefModel;
+    const named = env.CLEF_MODEL?.trim().toLowerCase().replace(/_/g, "-");
+    if (!o.model && named && !(named in CLEF_MODEL_IDS)) {
+      throw new ClefError(`CLEF_MODEL must be clef or clef-flash (got ${JSON.stringify(env.CLEF_MODEL)})`);
+    }
+    const model = (named === "clef-flash" ? "clef-flash" : "clef") as ClefModel;
     const baseUrl = o.baseUrl ?? devLoopbackUrl(env.CLOUDFLARE_AI_BASE_URL, env);
     return new WorkersAIClefRater({ token: cloudflareAiToken(env) ?? "", accountId: env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? "", model, ...(baseUrl ? { baseUrl } : {}), ...o });
   }
