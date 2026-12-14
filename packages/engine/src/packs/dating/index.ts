@@ -62,18 +62,24 @@ export function makeDatingPack(over: DeepPartial<SlopPackOptions> = {}): AppPack
       objectivesFor: () => [],
       constraints: fs => {
         const tags = fs.flatMap(f => f.tags);
-        const dealbreakers = tags.flatMap(t =>
-          t.startsWith("dating:dealbreaker:") ? [t.slice(19)]
-            : t.startsWith("slop:dealbreaker:") ? [t.slice(17)]
-              : []);
+        const dealbreakers = [...new Set(tags.flatMap(t =>
+          t.startsWith("dating:dealbreaker:") ? [t.slice(19).trim().toLowerCase()]
+            : t.startsWith("slop:dealbreaker:") ? [t.slice(17).trim().toLowerCase()]
+              : []).filter(Boolean))];
         const rt = tags.filter(t => t.startsWith("romance:"));
         if (!rt.length) return { dealbreakers };
         const romance = { is: [] as string[], seeks: [] as string[], ageMin: 18, ageMax: 120 };
         for (const t of rt) {
           const [, k, v] = t.split(":");
-          if (k === "is" && v) romance.is.push(v);
-          if (k === "seeks" && v) romance.seeks.push(v);
-          if (k === "age" && v) { const [lo, hi] = v.split("-").map(Number); romance.ageMin = lo ?? 18; romance.ageMax = hi ?? 120; }
+          const value = v?.trim().toLowerCase();
+          if (k === "is" && value && !romance.is.includes(value)) romance.is.push(value);
+          if (k === "seeks" && value && !romance.seeks.includes(value)) romance.seeks.push(value);
+          if (k === "age" && v) {
+            const parts = v.split("-");
+            const bound = (x: string | undefined) => (x === undefined || x.trim() === "" ? NaN : Number(x));
+            const [lo, hi] = [bound(parts[0]), bound(parts[1])];
+            if (parts.length === 2 && Number.isInteger(lo) && Number.isInteger(hi) && lo >= 18 && hi >= lo) { romance.ageMin = lo; romance.ageMax = Math.min(hi, 120); }
+          }
         }
         return { dealbreakers, romance };
       },
