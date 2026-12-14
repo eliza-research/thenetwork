@@ -135,7 +135,7 @@ const HOUR_PATTERNS: readonly { re: RegExp; hours: readonly [number, number] }[]
   { re: /\b(evening|evenings|night|nights|dinner|after\s*work|after\s*[567])\b/i, hours: [17, 23] },
 ];
 
-const AVAIL_NEGATION = /\b(?:unavailable|busy|never|not(?!\s+only\b)|no(?!\s+(?:problem|worries|issues?)\b)|can(?:not|'t|’t)|don(?:'t|’t)|doesn(?:'t|’t)|isn(?:'t|’t)|aren(?:'t|’t))\b/i;
+const AVAIL_NEGATION = /\b(?:unavailable|busy|never|not(?!\s+only\b)|no(?!\s+(?:problem|worries|issues?|(?:later|earlier)\s+than)\b)|can(?:not|'t|’t)(?!\s+wait\b)|don(?:'t|’t)(?!\s+mind\b)|doesn(?:'t|’t)(?!\s+mind\b)|isn(?:'t|’t)|aren(?:'t|’t))\b/i;
 const AVAIL_EXCEPTION = /\b(?:except|other than|apart from|instead of)\b/i;
 
 function availDays(text: string): Set<number> {
@@ -216,6 +216,11 @@ export function buildWeeklyAvailabilityMask(
       if (nextRefused) {
         nextRefused = false;
         addClause(clause, true);
+        continue;
+      }
+      const bound = /\bnot\s+(?:before|after)\b/i.exec(clause);
+      if (bound) {
+        addClause(clause.slice(0, bound.index), false);
         continue;
       }
       const cue = AVAIL_NEGATION.exec(clause);
