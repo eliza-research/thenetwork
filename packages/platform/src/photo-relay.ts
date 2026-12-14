@@ -33,8 +33,11 @@ const FINAL_OFFER_KEEP_MS = 90 * DAY;
 const opaque = () => { for (;;) { const id = randomBytes(16).toString("hex"); if (!/\d{7}/.test(id)) return id; } };
 const ms = (v: unknown) => (v === null || v === undefined ? null : new Date(v as string).getTime());
 
+const NAME_HONORIFIC_RE = /^(?:dr|mr|mrs|ms|miss|prof|rev)$/i; 
 export function firstNameOf(name: unknown): string {
-  const n = (typeof name === "string" ? name : "").normalize("NFKC").replace(/[^\p{L}\p{M}' -]/gu, "").trim().split(/\s+/)[0] ?? "";
+  const parts = (typeof name === "string" ? name : "").normalize("NFKC").replace(/[^\p{L}\p{M}' -]/gu, "").trim().split(/\s+/).filter(Boolean);
+  while (parts.length > 1 && NAME_HONORIFIC_RE.test(parts[0]!)) parts.shift();
+    const n = parts[0] ?? "";
   return n.length >= 1 && n.length <= 30 ? n : "Your match";
 }
 export const maskOf = (numbers: readonly number[]): number => numbers.reduce((m, n) => m | (1 << (n - 1)), 0);
