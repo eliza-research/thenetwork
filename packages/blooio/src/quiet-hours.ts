@@ -89,9 +89,9 @@ export const CITY_TZ: Record<string, string> = {
 
 /** True if `tz` is an IANA zone this runtime understands. Never throws. */
 export function isValidTimeZone(tz: string | undefined | null): tz is string {
-  if (!tz || typeof tz !== "string") return false;
+  if (!tz || typeof tz !== "string" || !tz.trim()) return false;
   try {
-    fmt(tz);
+    fmt(tz.trim());
     return true;
   } catch {
     return false;
