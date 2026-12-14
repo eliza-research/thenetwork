@@ -111,7 +111,9 @@ export function textVariants(s: string): string[] {
 /** First match of `re` in any variant of `s` (vocabulary checks), or null. */
 export function matchFolded(re: RegExp, s: string): string | null {
   for (const v of textVariants(s)) {
+    re.lastIndex = 0;
     const m = re.exec(v);
+    re.lastIndex = 0;
     if (m) return m[0];
   }
   return null;
