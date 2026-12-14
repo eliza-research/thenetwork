@@ -139,7 +139,12 @@ const NETWORK_KERNEL: VerticalStatusKernel = {
   warmthFloor: -0.5,
 };
 
-export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusKernel>> = {
+for (const kernel of [DATING_KERNEL, FRIENDSHIP_KERNEL, BUSINESS_KERNEL, NETWORK_KERNEL]) {
+  Object.freeze(kernel.D); Object.freeze(kernel.parityWeights);
+  for (const edge of kernel.A) Object.freeze(edge);
+  Object.freeze(kernel.A); Object.freeze(kernel);
+}
+export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusKernel>> = Object.freeze({
   slop: DATING_KERNEL,
   dating: DATING_KERNEL,
   friends: FRIENDSHIP_KERNEL,
@@ -147,7 +152,7 @@ export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusK
   peon: BUSINESS_KERNEL,
   business: BUSINESS_KERNEL,
   ntwrk: NETWORK_KERNEL,
-};
+});
 
 export function verticalKernelFor(packOrDomain: string): VerticalStatusKernel {
   if (isDatingDomain(packOrDomain)) return DATING_KERNEL;
