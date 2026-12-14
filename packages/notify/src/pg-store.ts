@@ -130,6 +130,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   recordDelivery(d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    if (numIds(d.itemIds).length !== d.itemIds.length) throw new Error("delivery item ids must be inb_<n>");
     return this.sql.begin(tx => this.recordDeliveryIn(tx, d, weeklyCap));
   }
 
