@@ -258,8 +258,10 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 
   async query(filter: TrajectoryQuery): Promise<TrajectoryManifestRow[]> {
-    const limit = Math.max(1, Math.min(filter.limit ?? 100, 1000));
-    const offset = Math.max(0, filter.offset ?? 0);
+    const rawLimit = filter.limit ?? 100;
+    const limit = Number.isNaN(rawLimit) ? 100 : Math.max(1, Math.min(Math.trunc(rawLimit), 1000));
+    const rawOffset = filter.offset ?? 0;
+    const offset = Number.isNaN(rawOffset) ? 0 : Math.max(0, Math.trunc(rawOffset));
     return this.rows
       .filter(r => {
         if (filter.appId && r.appId !== filter.appId) return false;
