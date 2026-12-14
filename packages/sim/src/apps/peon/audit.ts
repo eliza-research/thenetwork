@@ -22,7 +22,8 @@ const ATTRS: { attr: string; of: (s: Sealed) => string }[] = [
 
 /** P(X <= k) for X ~ Binomial(n, p). */
 export function binomCdf(k: number, n: number, p: number): number {
-  let s = 0, term = Math.pow(1 - p, n);
+  const prob = Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : 0;
+  let s = 0, term = Math.pow(1 - prob, n);
   for (let i = 0; i <= k; i++) { s += term; term *= ((n - i) / (i + 1)) * (p / Math.max(1e-12, 1 - p)); }
   return Math.min(1, s);
 }
