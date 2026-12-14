@@ -95,6 +95,6 @@ export class Scheduler {
       await h(due);
       this.processed++;
     }
-    if (this.clock.now() < until) this.clock.set(until);
+    if (Number.isFinite(until) && this.clock.now() < until) this.clock.set(until);
   }
 }
