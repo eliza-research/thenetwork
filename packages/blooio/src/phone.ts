@@ -17,6 +17,7 @@ export function toE164(raw: string): string | null {
   const s = raw.normalize("NFKC").trim();
   if (!s || s.includes("@") || /^chat:/i.test(s)) return null;
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
+  if ((s.match(/\(/g) ?? []).length !== (s.match(/\)/g) ?? []).length) return null;
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
   const plus = s.startsWith("+") || s.startsWith("00");
   const body = s.replace(/^(\+|00)(\s*(?:33|44)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
