@@ -13,8 +13,13 @@ const { values } = parseArgs({
   },
 });
 
-const port = Number.parseInt(values.port ?? "4900", 10);
-const seed = Number.parseInt(values.seed ?? "1", 10);
+const whole = (raw: string, name: string) => {
+  if (!/^\d+$/.test(raw.trim())) throw new Error(`--${name} must be a whole number, got ${raw}`);
+  return Number(raw);
+};
+const port = whole(values.port ?? "4900", "port");
+if (port > 65535) throw new Error(`--port must be at most 65535, got ${port}`);
+const seed = whole(values.seed ?? "1", "seed");
 const hostname = values.host ?? "127.0.0.1";
 
 const sim = await bootSimulationMode({
