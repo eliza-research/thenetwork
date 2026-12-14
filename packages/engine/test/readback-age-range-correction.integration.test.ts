@@ -48,3 +48,27 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled age ranges", () => {
+  it("reads a spelled range as the same range as its digits", () => {
+    const p = extractSlopProfile([
+      "I'm a woman, 30, zip 11211, looking for men twenty-five to thirty-five, within 10 miles, something casual.",
+    ]);
+    expect(p.ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([{ text: "twenty-five to thirty-five", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([{ text: "between twenty-five and thirty-five", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+  });
+
+  it("reads mixed digit and spelled ranges", () => {
+    expect(extractSlopProfile(["looking for men 25 to thirty-five"]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile(["looking for men twenty-five to 35"]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile(["looking for women thirty to forty"]).ageRange?.value).toEqual([30, 40]);
+  });
+
+  it("keeps the digit guards for spelled ranges", () => {
+    expect(extractSlopProfile(["I have twenty-five to thirty-five dollars"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men thirty-five to twenty-five"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men twenty-five and thirty-five"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "thirty-five to twenty-five", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+  });
+});
