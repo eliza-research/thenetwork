@@ -12,13 +12,33 @@ import { SIM_HOME_ZIPS, ZIPS as ENGINE_ZIPS } from "@thenetwork/engine/src/packs
 
 export type SlopCity = City;
 export const SLOP_CITIES: readonly SlopCity[] = ["sf", "nyc", "la", "chicago", "miami"];
+Object.freeze(SLOP_CITIES);
 export const SLOP_DEFAULT_CITIES: readonly SlopCity[] = ["sf", "nyc", "la"];
+Object.freeze(SLOP_DEFAULT_CITIES);
 
 export interface ZipInfo { zip: string; city: SlopCity; area: string; lat: number; lon: number }
 
 export const ZIPS: readonly ZipInfo[] = ENGINE_ZIPS.map(z => ({ zip: z.zip, city: z.market as SlopCity, area: z.area, lat: z.lat, lon: z.lon }));
+for (const entry of ZIPS) Object.freeze(entry);
+Object.freeze(ZIPS);
 
-export const zipInfo = new Map(ZIPS.map(z => [z.zip, z]));
+class ImmutableZipInfo extends Map<string, ZipInfo> {
+  constructor(entries: Iterable<readonly [string, ZipInfo]>) {
+    super();
+    for (const [key, value] of entries) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("zipInfo is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("zipInfo is immutable");
+  }
+  clear(): void {
+    throw new TypeError("zipInfo is immutable");
+  }
+}
+
+export const zipInfo = new ImmutableZipInfo(ZIPS.map(z => [z.zip, z] as const));
 export const zipsIn = (city: SlopCity): ZipInfo[] => {
   const sim = SIM_HOME_ZIPS.map(z => zipInfo.get(z)!).filter(z => z && z.city === city);
   if (sim.length > 0) return sim;
@@ -29,6 +49,7 @@ export const zipsIn = (city: SlopCity): ZipInfo[] => {
 };
 export const allZipsIn = (city: SlopCity): ZipInfo[] => ZIPS.filter(z => z.city === city);
 export const CITY_ANCHOR_ZIP: Record<SlopCity, string> = { sf: "94103", nyc: "10003", la: "90026", chicago: "60607", miami: "33131" };
+Object.freeze(CITY_ANCHOR_ZIP);
 
 /** Great-circle distance in miles between two zip centroids (Infinity for an unknown zip). */
 export function zipMiles(a: string, b: string): number {
