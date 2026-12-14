@@ -96,6 +96,7 @@ export function classifyFailure(status: number, code: string | undefined, retryA
   if (status >= 500) return "retryable"; // includes 503 "no active number available"
   if (status === 429) return retryAfterMs !== undefined ? "retryable" : "blocked"; // configured outbound limit needs a settings/usage change
   if (status === 401) return "auth";
+  if (status === 403 && code && /(?:api[_-]?key|unauthorized|invalid[_-]?token|auth)/i.test(code)) return "auth";
   if (status === 403) return "blocked";
   return "invalid"; // 400, 404, 409 (idempotency key reused with a different body), 422
 }
