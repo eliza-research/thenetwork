@@ -679,7 +679,7 @@ const EXTRA_CLAUSE_RE = /[;\n]|\b(?:but|also|actually|except|though|however|beca
 const BARE_SURVEY_YES_NO_RE = /^(?:yes|yeah|yep|yup|no|nope|nah)[.!?]*$/i;
 
 export function classifyVenueRejection(body: string): VenueRejectionReason {
-  const t = body.trim().toLowerCase();
+  const t = withoutNegatedVenueComplaints(body.trim().toLowerCase());
   if (/\b(?:sober|alcohol|bar|brewery|wine|halal|kosher|allerg|peanut|shellfish|gluten|celiac|wheelchair|stairs|smoke|smoking|too dark|unsafe|daytime)\b/.test(t)) return "red_line";
   if (/\b(?:already been|been there|went there|just went|go there all the time|too familiar)\b/.test(t)) return "already_been";
   if (/\b(?:too far|far|commute|train|subway|drive|closer|neighborhood|other side|across town)\b/.test(t)) return "too_far";
