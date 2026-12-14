@@ -6,7 +6,8 @@
 //   node --import tsx --env-file-if-exists=.env packages/db/dev-pg.ts url     # print the connection URL
 import { findExecutable, spawnProcess } from "../core/src/runtime/process.ts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { SQL } from "../core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, migrate, migrations } from "./migrate.ts";
@@ -70,6 +71,12 @@ export async function devPgUp(): Promise<string> {
 }
 
 async function devPgUpUncached(): Promise<string> {
+  if (existsSync(DEV_PG_DIR)) {
+    const realDir = realpathSync(DEV_PG_DIR);
+    if (realDir === "/" || realDir === homedir() || realDir === REPO) {
+      throw new Error(`OBSERVATORY_PG_DIR must not resolve to ${realDir}`);
+    }
+  }
   const ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
   if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1") {
     if (ready !== 0) throw new Error("Start the local test Postgres before running this acceptance case.");
