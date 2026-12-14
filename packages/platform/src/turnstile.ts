@@ -23,7 +23,8 @@ export class CloudflareTurnstile implements TurnstileVerifier {
   async verify(token: string | undefined, ip: string, hostnames?: readonly string[], expectedAction?: string) {
     if (!token || token.length > 2048) return false;
     const body = new URLSearchParams({ secret: this.secret, response: token });
-    if (ip && ip !== "unknown") body.set("remoteip", ip);
+    const remoteIp = ip.trim();
+    if (remoteIp && remoteIp.toLowerCase() !== "unknown") body.set("remoteip", remoteIp);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("turnstile timeout")), this.timeoutMs); });
