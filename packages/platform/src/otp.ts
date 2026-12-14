@@ -138,14 +138,16 @@ export class BlooioOtpProvider implements OtpProvider {
 
 /** Explicit provider selection. No retry or fallback to another provider. The console is dev-only. */
 export function otpProviderFromEnv(env: Env = process.env): OtpProvider {
+  const provider = env.OTP_PROVIDER?.trim().toLowerCase().replace(/-/g, "_");
+  const normalized = provider === env.OTP_PROVIDER ? env : { ...env, OTP_PROVIDER: provider };
   const fixedCode = devOtpCodeFromEnv(env);
-  if (fixedCode && env.OTP_PROVIDER && env.OTP_PROVIDER !== "dev_console") {
+  if (fixedCode && provider && provider !== "dev_console") {
     throw new Error("PLATFORM_DEV_OTP_CODE cannot be combined with a real OTP_PROVIDER");
   }
-  if (env.OTP_PROVIDER === "twilio") return new TwilioVerifyProvider(env);
-  if (env.OTP_PROVIDER === "blooio") return new BlooioOtpProvider(env);
-  if (env.OTP_PROVIDER && env.OTP_PROVIDER !== "dev_console") throw new Error("Unknown OTP_PROVIDER");
-  return new DevConsoleProvider(env);
+  if (provider === "twilio") return new TwilioVerifyProvider(normalized);
+  if (provider === "blooio") return new BlooioOtpProvider(normalized);
+  if (provider && provider !== "dev_console") throw new Error("Unknown OTP_PROVIDER");
+  return new DevConsoleProvider(normalized);
 }
 
 export interface OtpLimits {
