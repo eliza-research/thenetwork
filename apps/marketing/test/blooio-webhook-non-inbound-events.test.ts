@@ -331,6 +331,18 @@ describe('spec/marketingPolicy.md, "Story: Enforce agent subscription caps and t
     expect(await store.listIntakeCandidates({ limit: 50 })).toHaveLength(previous.length);
   });
 
+  test.each([
+    { sender: "+12125550163", text: "Sounds great, count me in!" },
+    { sender: "+12125550164", text: "STOP" },
+    { sender: "+12125550165", text: "I am 15" },
+  ])("an untyped callback with $text cannot suppress a sender or create a reply", async ({ sender, text }) => {
+    const before = await store.listIntakeCandidates({ limit: 50 });
+    const response = await postBlooio({ id: `untyped_${sender}`, data: { sender, text } });
+    expect(response.status).toBe(200);
+    expect(await store.isContactSuppressed(keyedContactHash("phone", sender, env)!)).toBeNull();
+    expect(await store.listIntakeCandidates({ limit: 50 })).toHaveLength(before.length);
+  });
+
   test("a signed contact opt-out suppresses without message text", async () => {
     const sender = "+12125550162";
     const response = await postBlooio({ id: "contact_optout", type: "contact.opt_out", data: { sender } });

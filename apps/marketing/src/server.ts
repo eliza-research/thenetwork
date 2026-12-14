@@ -4702,7 +4702,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const eventType = (
               (typeof payload.event === "string" && payload.event.trim()) ||
               (typeof payload.type === "string" && payload.type.trim()) ||
-              "message.received"
+              "unknown"
             ).toLowerCase();
             const outbound = [payload.direction, dataObj.direction].some(
               value => typeof value === "string" && value.trim().toLowerCase() === "outbound",
