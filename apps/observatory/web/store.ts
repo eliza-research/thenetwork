@@ -349,6 +349,7 @@ export function zonesForCity(city: City | "all" = "all"): string[] {
   return [...new Set(specs.flatMap(s => s.zones.map(z => z.name)))];
 }
 export const BOROUGHS: string[] = zonesForCity("all");
+Object.freeze(BOROUGHS);
 
 function legacyNycZone(area: string): string | undefined {
   const n = NEIGHBORHOOD.get(area);
@@ -487,6 +488,7 @@ const NAV_TAB: Record<DrawerTab, NavTab> = {
 };
 /** The store name of each generated drawer tab. */
 export const STORE_TAB = Object.fromEntries(Object.entries(NAV_TAB).map(([k, v]) => [v, k])) as Record<NavTab, DrawerTab>;
+Object.freeze(STORE_TAB);
 /** The generated drawer tab of a store tab. */
 export const navTab = (t: DrawerTab): NavTab => NAV_TAB[t];
 const SUBJECT: Record<NonNullable<Focus>["kind"], Subject> = { member: "MemberSubject", opportunity: "OpportunitySubject", neighborhood: "NeighborhoodSubject" };
