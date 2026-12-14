@@ -59,6 +59,9 @@ export class SimChannel {
 
   /** Network -> member. Idempotent per idempotencyKey; suppressed after STOP. */
   send(to: MemberId, body: string, opts: { meta?: SimMeta; idempotencyKey?: string } = {}): SimMessage {
+    if (typeof to !== "string" || !to.trim() || typeof body !== "string" || !body.trim()) {
+      throw new Error("SimChannel.send needs a recipient and a body");
+    }
     if (opts.idempotencyKey) {
       const prev = this.sentKeys.get(opts.idempotencyKey);
       if (prev) return { ...prev, status: "duplicate" };
