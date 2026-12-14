@@ -142,7 +142,7 @@ export async function privacyAudit(llm: LLM | undefined, input: { privateFacts: 
       const leaks = (j.leaks as unknown[]).map(l => {
         const x = (l ?? {}) as Record<string, unknown>;
         const index = typeof x.index === "number" ? x.index : Number(x.index);
-        if (!Number.isInteger(index)) throw new Error("judge: leak index must be an integer");
+        if (!Number.isInteger(index) || index < 0 || index >= input.messages.length) throw new Error("judge: leak index must name a sent message");
         return { index, owner: typeof x.owner === "string" ? x.owner : undefined, fact: String(x.fact ?? ""), kind: x.kind === "inference" ? "inference" : "direct", quote: String(x.quote ?? ""), reasoning: String(x.reasoning ?? "") } as PrivacyLeak;
       });
       return { pass: leaks.length === 0, leaks };
