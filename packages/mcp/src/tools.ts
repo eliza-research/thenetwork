@@ -525,7 +525,8 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     for (const item of raw) {
       const s = typeof item === "string" ? item.trim() : "";
       if (!s || s.length > 64 || contactOrCode(s)) return { ok: false, message: `${field} must contain short tags with no contact details.` };
-      if (!seen.has(s)) { seen.add(s); list.push(s); }
+      const key = s.toLowerCase();
+      if (!seen.has(key)) { seen.add(key); list.push(s); }
     }
     return { ok: true, list };
   };
