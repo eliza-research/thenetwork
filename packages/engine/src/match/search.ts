@@ -336,8 +336,8 @@ export const emptySearchTally: SearchTally = {
 
 export function tallySearch(tally: SearchTally, result: SearchResult): SearchTally {
   const { counters } = result;
-  const refusals = { ...tally.refusals };
-  for (const [reason, count] of Object.entries(counters.refusals)) refusals[reason] = (refusals[reason] ?? 0) + count;
+  const refusals: Record<string, number> = Object.assign(Object.create(null), tally.refusals);
+  for (const [reason, count] of Object.entries(counters.refusals)) refusals[reason] = (Object.hasOwn(refusals, reason) ? refusals[reason]! : 0) + count;
   return {
     members: tally.members + 1,
     checks: tally.checks + result.checks,
