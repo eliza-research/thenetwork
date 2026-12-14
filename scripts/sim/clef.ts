@@ -174,6 +174,43 @@ export async function clefBlock(b: Block): Promise<void> {
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 
+  await b.run("clef CLI: default calibration uses each photo in a usable label once", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "clef-calibration-"));
+    try {
+      const pairs = Array.from({ length: 12 }, (_, i) => ({ a: `left-${i}`, b: `right-${i}`, winner: "b", rater: "r1" }));
+      const labels = [
+        ...pairs,
+        { a: "right-0", b: "right-1", winner: "b" },
+        { a: "excluded-only", b: "right-0", winner: "b", rater: "excluded" },
+        { a: "flagged-counterpart", b: "flagged", winner: "a" },
+        { a: "missing-counterpart", b: "missing", winner: "a" },
+        { flag: "flagged" },
+      ];
+      const rows = pairs.flatMap(({ a, b }) => [{ id: a, x: { "rate.overall": 0.2 } }, { id: b, x: { "rate.overall": 0.6 } }]);
+      const extraIds = ["unlabelled", "excluded-only", "flagged-counterpart", "missing-counterpart", "flagged"];
+      const cache = [...rows, ...extraIds.map(id => ({ id, x: { "rate.overall": 0.95 } }))];
+      await writePath(join(dir, "labels.jsonl"), labels.map(row => JSON.stringify(row)).join("\n"));
+      await writePath(join(dir, "labelled.jsonl"), rows.map(row => JSON.stringify(row)).join("\n"));
+      await writePath(join(dir, "cache.jsonl"), cache.map(row => JSON.stringify(row)).join("\n"));
+      const cliFit = async (features: string, ...args: string[]) => {
+        const path = join(dir, "weights.json");
+        const run = spawnProcessSync([process.execPath, "--import", "tsx", join(ROOT, "scripts/clef-fit.ts"), "fit",
+          "--features", join(dir, features), "--pairs", join(dir, "labels.jsonl"), "--out", path,
+          "--holdout", "0", "--min-pairs", "10", "--l2", "0.01", "--exclude-raters", "excluded", ...args], { cwd: ROOT });
+        if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+        return loadClefWeights(path);
+      };
+      const labelled = await cliFit("labelled.jsonl");
+      const cached = await cliFit("cache.jsonl");
+      const population = await cliFit("cache.jsonl", "--population", join(dir, "cache.jsonl"));
+      expect(cached.heads).toEqual(labelled.heads);
+      expect(cached.calibration).toEqual(labelled.calibration);
+      expect(cached.calibration.overall.mean).toBeLessThan(population.calibration.overall.mean);
+      const overallWeight = cached.heads.overall.w["rate.overall"] ?? 0;
+      expect(Math.abs(cached.calibration.overall.mean - (cached.heads.overall.b + 0.4 * overallWeight))).toBeLessThan(1e-6);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+
   await b.run("clef audit: flags a group the model under-rates (Clef bias 0.7 SD), not at bias 0; outcome ratios under 0.8x flagged; small groups suppressed", () => {
     const score = (sp: ReturnType<typeof synthPhotos>): AuditMember[] => [...sp.rows].map(([id, x]) => ({ id, overall: applyHead(fit.weights, x).overall, group: sp.group.get(id)! }));
     const sb = synthPhotos({ seed: P.seed, perCity: P.perCity, clefBias: 0.7 });
