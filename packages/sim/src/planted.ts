@@ -56,6 +56,10 @@ export const PLANTED_DEFAULTS = {
   circleSize: [3, 6] as const, topicsPerCircle: 4, interestsPerMember: [3, 5] as const,
   purity: 0.8, unplantedShare: 0.1, standingSpread: 4, dimensions: 1,
 };
+for (const value of Object.values(PLANTED_DEFAULTS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(PLANTED_DEFAULTS);
 
 /** One member as the latent layer sees it. Only eligible members join circles. */
 export interface PlantedSeat { id: MemberId; market: string; eligible: boolean }
@@ -147,6 +151,7 @@ export function plantLatent(spec: PlantedSpec, seats: readonly PlantedSeat[], vo
 
 /** Relationship lanes (spec/matchLane.md names). Hire, Mentor and Invest are two-sided. */
 export const PLANTED_LANES = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"] as const;
+Object.freeze(PLANTED_LANES);
 export type PlantedLane = (typeof PLANTED_LANES)[number];
 export type PlantedSide = "Peer" | "Offering" | "Seeking";
 export type PlantedCity = Exclude<City, "la">;
@@ -287,8 +292,10 @@ export interface PlantedUtilityParams {
   freeGap: number; gapPenaltyPerPoint: number;
 }
 export const PLANTED_UTILITY: PlantedUtilityParams = { interestWeight: 1, exchangeWeight: 1, sameCircleBonus: 200, freeGap: 5, gapPenaltyPerPoint: 10 };
+Object.freeze(PLANTED_UTILITY);
 
 export const PLANTED_WORLDS = ["planted", "zipf", "dense", "graded", "one-segment", "one-tag", "ties"] as const;
+Object.freeze(PLANTED_WORLDS);
 export type PlantedWorld = (typeof PLANTED_WORLDS)[number];
 const ZIPF_VOCABULARY = 200, ZIPF_EXPONENT = 1, TAIL_ALPHA = 1.5, TAIL_MINIMUM = 2;
 const DENSE_TAGS = 42, DENSE_SHARE = 0.19;
