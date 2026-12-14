@@ -82,7 +82,7 @@ function requireSummary(input: InboxItemInput): void {
 }
 
 export function parseSavedQuietHours(value: unknown): readonly [number, number] | undefined {
-  return Array.isArray(value) && value.length === 2
+  return Array.isArray(value) && value.length === 2 && value[0] !== value[1]
     && value.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
     ? [value[0] as number, value[1] as number] : undefined;
 }
