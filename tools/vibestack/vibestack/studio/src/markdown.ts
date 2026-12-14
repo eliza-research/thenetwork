@@ -13,6 +13,7 @@ export const ruleKey = (story: string, title: string) => `${story.trim()} / ${ti
 export const nodeId = (file: string, key: string) => `${file}\0${key}`;
 /** The mark of each kind of change in the manifest (./doc.ts), in the prompt and on the page. */
 export const SIGN = { added: "+", deleted: "-", changed: "~" } as const;
+Object.freeze(SIGN);
 
 /** A story, or a rule with its story's id, of an outline in one spec, with its ledger key and node id. */
 export interface OutlineNode { id: string; key: string; story: Story; rule?: Rule; parent?: string }
