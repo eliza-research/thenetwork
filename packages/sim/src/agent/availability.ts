@@ -27,7 +27,7 @@ export function hiddenFree(p: Persona, t: number, seed: number | string, city: C
   if (draw("shock") < 0.15) return false;
   const weekend = d === 0 || d === 6;
   if (h >= 17) return freeEvenings.includes(d) || (weekend && draw("weekend-evening") < 0.3);
-  if (!weekend) return !busyBlocks.some(([a, b]) => h < b && h + 2 > a) && draw("weekday-day") < 0.5;
+  if (!weekend) return !busyBlocks.some(([a, b]) => a <= b ? h < b && h + 2 > a : h + 2 > a || h < b) && draw("weekday-day") < 0.5;
   return draw(h < 12 ? "weekend-am" : "weekend-pm") < 0.6;
 }
 
