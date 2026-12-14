@@ -174,6 +174,9 @@ export function centroid(vs: readonly (readonly number[])[], dim: number): numbe
       if (Number.isFinite(x)) acc[i]! += x;
     }
   }
+  let scale = 0;
+  for (let i = 0; i < dim; i++) scale = Math.max(scale, Math.abs(acc[i]!));
+  if (scale > 0) for (let i = 0; i < dim; i++) acc[i]! /= scale;
   let normSq = 0;
   for (let i = 0; i < dim; i++) {
     const x = acc[i]!;
