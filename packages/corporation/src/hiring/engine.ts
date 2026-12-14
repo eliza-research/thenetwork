@@ -546,7 +546,7 @@ export class HiringComplianceEngine {
     const treasuryTarget = input.treasury ?? this.treasury;
     let treasuryBooked = false;
     if (treasuryTarget && amountCents > 0) {
-      const cashflow = treasuryTarget.meterCashflow(amountCents, 0, Math.max(1, input.activeMau ?? 1));
+      const cashflow = treasuryTarget.meterCashflow(amountCents, 0, Math.max(1, input.activeMau ?? treasuryTarget.getState().mauCount));
       if (!cashflow.ok) {
         return {
           ok: false,
