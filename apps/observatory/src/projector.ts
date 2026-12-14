@@ -19,6 +19,7 @@ export const isTerminal = (s: OppState) => TERMINAL.has(s);
 export const ACCEPTED_PARTICIPATION_STATUSES: readonly ParticipantStatus[] = [
   "accepted", "confirmed", "attended", "no_show", "cancelled_with_notice",
 ];
+Object.freeze(ACCEPTED_PARTICIPATION_STATUSES);
 export function countsAsAcceptance(status: ParticipantStatus | undefined): boolean {
   return status !== undefined && ACCEPTED_PARTICIPATION_STATUSES.includes(status);
 }
