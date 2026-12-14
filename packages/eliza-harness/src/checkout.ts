@@ -111,6 +111,14 @@ export function checkout(): ElizaCheckout {
   const root = process.env.NETWORK_ELIZA_DIR
     ? path.resolve(process.env.NETWORK_ELIZA_DIR)
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
+  try {
+    const realRoot = realpathSync(root);
+    if (realRoot === path.parse(realRoot).root || realRoot === os.homedir() || realRoot === path.dirname(os.homedir())) {
+      throw new Error(`NETWORK_ELIZA_DIR must not resolve to ${realRoot}`);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("NETWORK_ELIZA_DIR")) throw error;
+  }
   const rawRemote = process.env.NETWORK_ELIZA_SOURCE;
   const remote =
     rawRemote !== undefined && rawRemote.trim() !== ""
