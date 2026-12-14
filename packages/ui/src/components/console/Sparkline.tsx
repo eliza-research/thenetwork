@@ -52,19 +52,21 @@ export function Sparkline({ points, target, tone = "chart-1", showArea = true, l
   const width = 120;
   const height = 32;
   const padY = 4;
-  const values = target !== undefined ? [...points, target] : points;
+  const finitePoints = points.filter((point) => Number.isFinite(point));
+  const finiteTarget = target !== undefined && Number.isFinite(target) ? target : undefined;
+  const values = finiteTarget !== undefined ? [...finitePoints, finiteTarget] : finitePoints;
   const min = values.length ? Math.min(...values) : 0;
   const max = values.length ? Math.max(...values) : 1;
   const span = max - min || 1;
   const yOf = (value: number) => height - padY - ((value - min) / span) * (height - padY * 2);
 
   const coords =
-    points.length === 0
+    finitePoints.length === 0
       ? []
-      : points.length === 1
-        ? [{ x: 0, y: yOf(points[0]) }, { x: width, y: yOf(points[0]) }]
-        : points.map((value, index) => ({
-            x: (index / (points.length - 1)) * width,
+      : finitePoints.length === 1
+        ? [{ x: 0, y: yOf(finitePoints[0]!) }, { x: width, y: yOf(finitePoints[0]!) }]
+        : finitePoints.map((value, index) => ({
+            x: (index / (finitePoints.length - 1)) * width,
             y: yOf(value),
           }));
 
@@ -73,7 +75,7 @@ export function Sparkline({ points, target, tone = "chart-1", showArea = true, l
     ? `0,${height} ${polyline} ${width},${height}`
     : "";
   const last = coords[coords.length - 1];
-  const targetY = target !== undefined ? yOf(target) : undefined;
+  const targetY = finiteTarget !== undefined ? yOf(finiteTarget) : undefined;
   const decorative = props["aria-hidden"] === true || props["aria-hidden"] === "true";
 
   return (
