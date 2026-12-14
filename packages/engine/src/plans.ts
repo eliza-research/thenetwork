@@ -804,7 +804,8 @@ export function planFallback(run: PlanRun, now: number, events: readonly Network
   const carry = pcfg.fallback.nextWeek ? yes.map(memberId => ({ memberId, activityId: p.activityId, until: now + pcfg.fallback.carryDays * DAY })) : [];
   if (!yes.length) return { fallback: { kind: "none" }, carry };
   const shape = planFallbackShape(yes.length, pcfg.fallback.smaller, a.groupSize[0], p.window.start - now > pcfg.lateJoinHours * HOUR);
-  if (shape === "FreshPartnerPlan") return { fallback: { kind: "smaller", members: yes, partnerPlan: partnerPlanFor(p, [yes[0]!, yes[1]!], now, pcfg) }, carry };
+  const partnerPlan = shape === "FreshPartnerPlan" ? partnerPlanFor(p, [yes[0]!, yes[1]!], now, pcfg) : undefined;
+  if (partnerPlan && now < partnerPlan.probeDeadline) return { fallback: { kind: "smaller", members: yes, partnerPlan }, carry };
   if (shape === "SmallerGroup") return { fallback: { kind: "smaller", members: yes }, carry };
   if (pcfg.fallback.soloEvent) {
     const ev = events.find(e => e.city === p.city && !e.riskTags?.length && e.start > now + 24 * HOUR && e.start < now + 7 * DAY && e.tags.some(t => a.tags.includes(t)));
