@@ -40,9 +40,12 @@ export const RETIRED_SITE_PATHS: readonly string[] = retiredSettingsPaths;
 export const RETIRED_SIGNUP_PATHS: readonly string[] = retiredJoinPaths;
 const updateHandoffRoot = updateHandoffPrefix.slice(0, -1);
 export const UPDATE_HANDOFF_PATHS = [updateHandoffRoot, `${updateHandoffPrefix}*`, `${updateHandoffAssetPath}*`];
+Object.freeze(UPDATE_HANDOFF_PATHS);
 /** Cloudflare Pages _routes.json includes the handoff, retired paths, telemetry paths and backend paths. */
 export const TELEMETRY_PATHS = ["/_t", "/r/*"] as const;
+Object.freeze(TELEMETRY_PATHS);
 export const RUN_WORKER_FIRST = [...RETIRED_SITE_PATHS, ...RETIRED_SIGNUP_PATHS, ...UPDATE_HANDOFF_PATHS, ...TELEMETRY_PATHS, "/api", "/api/*", "/cal/*", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/oauth-*"];
+Object.freeze(RUN_WORKER_FIRST);
 
 const appKeys: Readonly<Record<AppId, AppKey>> = { ntwrk: "Ntwrk", slop: "Slop", peon: "Peon", friends: "Friends" };
 
