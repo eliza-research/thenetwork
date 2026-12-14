@@ -97,6 +97,8 @@ export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: Re
 }
 
 export function recordReliabilityChange(before: ReliabilityEvidence, kind: ReliabilityChangeKind): ReliabilityEvidence {
+  const kinds: readonly string[] = ["provisional_no_show", "reverse_provisional_no_show", "confirmed_no_show", "clean_attendance", "late_cancel_4h", "late_cancel_24h", "late_arrival", "ghost_after_yes"];
+  if (!kinds.includes(kind)) throw new RangeError(`unknown reliability change kind: ${String(kind)}`);
   const strikes = rawStrikes(before);
   switch (kind) {
     case "provisional_no_show":
