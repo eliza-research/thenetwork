@@ -48,7 +48,7 @@ test("Time options exclude the fractional quiet interval and offer its end", () 
   // spec/quietHours.md, "A quiet window includes its start and excludes its end"
   const now = Date.UTC(2026, 9, 9, 16);
   const candidate = (hour: number, minute: number) => ({ start: Date.UTC(2026, 9, 11, hour, minute), end: Date.UTC(2026, 9, 11, hour + 1, minute) });
-  const before = candidate(1, 29);
+  const before = candidate(0, 30);
   const quietStart = candidate(1, 30);
   const quietEnd = candidate(2, 30);
   const ev = { memberId: "a", tz: NYC_TZ, quietHours: [21.5, 22.5] as [number, number] };
