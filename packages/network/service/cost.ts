@@ -72,10 +72,10 @@ const VALID_COST_AGE_BANDS: ReadonlySet<CostAgeBand> = new Set(["adult", "minor"
 
 /** Reject raw email addresses or E.164 phone numbers in anonymized cohort labels. */
 export function isAnonymizedCohortId(value: string): boolean {
-  const trimmed = value.trim();
+  const trimmed = value.trim().normalize("NFKC");
   if (trimmed.length === 0 || trimmed.length > 64) return false;
   if (trimmed.includes("@")) return false;
-  if (/^\+?[0-9]{7,}$/.test(trimmed.replace(/[\s().-]/g, ""))) return false;
+  if (/^\+?[0-9]{7,}$/.test(trimmed.replace(/[\s().\-/_·—–]/g, ""))) return false;
   return true;
 }
 
