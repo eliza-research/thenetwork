@@ -369,8 +369,21 @@ export async function handleS3Request(
     let orderedParts: Array<[number, { etag: string; body: Uint8Array }]>;
     if (requestedPartMatches.length > 0) {
       orderedParts = [];
+      let previousPartNum = 0;
       for (const m of requestedPartMatches) {
         const partNum = Number.parseInt(m[1]!, 10);
+        if (partNum <= previousPartNum) {
+          return {
+            service: "s3",
+            response: s3XmlError(
+              "InvalidPartOrder",
+              "The list of parts was not in ascending order. Parts must be ordered by part number.",
+              url.pathname,
+              400,
+            ),
+          };
+        }
+        previousPartNum = partNum;
         const found = mpu.parts.get(partNum);
         if (!found) {
           return {
