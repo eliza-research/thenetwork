@@ -10,7 +10,7 @@ import {
   buildVenueReservationDeepLink,
   GooglePlacesNewVenueProvider,
 } from "../../packages/platform/src/venue-provider.ts";
-import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
+import { buildMockServicesEnv, startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
 import { DEFAULT_CLOUD_STAGING_TOKEN } from "../../packages/mock-services/src/services/cloud-auth.ts";
 import { createTwinFetch } from "../../packages/mock-services/src/twin-fetch.ts";
 import {
@@ -234,7 +234,8 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
 
   it("executes full Luma /web/events/luma RSVP -> Twilio Verify v2 OTP -> ReviewJudge LLM twin -> Blooio v4 send handoff", async () => {
     const memberPhone = "+12125550166";
-    const serviceSid = "VA_HANDOFF_E2E";
+    const twilio = buildMockServicesEnv(mock.url);
+    const serviceSid = twilio.TWILIO_VERIFY_SERVICE_SID;
     const twinFetch = createTwinFetch({ mockBaseUrl: mock.url, strict: true, env: { NODE_ENV: "test" } });
 
     const agent = await BrowserAgentRunner.launch({ browser, clock });
@@ -253,7 +254,7 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
       expect(rsvpSnap.ariaTree).toContain("RSVP submitted");
 
       // 2. Twilio Verify v2 phone OTP challenge & verification through verify.twilio.com
-      const twilioAuth = `Basic ${Buffer.from("ACtwin:twin-auth-token").toString("base64")}`;
+      const twilioAuth = `Basic ${btoa(`${twilio.TWILIO_ACCOUNT_SID}:${twilio.TWILIO_AUTH_TOKEN}`)}`;
       const verifyStartRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
         method: "POST",
         headers: {

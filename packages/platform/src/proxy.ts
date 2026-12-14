@@ -80,7 +80,7 @@ export const signedPath = (url: URL) => url.pathname + url.search;
  * a wrong signature, or a time more than 60 s away from now). `nowS` is unix seconds.
  */
 export async function verifyProxyHeaders(req: Request, secret: string | undefined, nowS: number): Promise<{ ip: string; host: string } | undefined> {
-  if (!secret) return undefined;
+  if (!secret || !Number.isFinite(nowS)) return undefined;
   const h = req.headers;
   const ip = h.get(PROXY_HEADERS.ip), host = h.get(PROXY_HEADERS.host), ts = h.get(PROXY_HEADERS.ts), sig = h.get(PROXY_HEADERS.sig);
   if (!ip || !host || !ts || !sig || !/^\d{1,12}$/.test(ts) || ip.length > 64 || host.length > 253) return undefined;
