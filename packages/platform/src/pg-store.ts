@@ -102,7 +102,7 @@ async function readSignupAge(tx: SQL, personId: string): Promise<SignupAge | und
 
 export function ageStandingOf(r: Row): AgeStanding {
   const floor = r.floor_lowest_age === null || r.floor_lowest_age === undefined ? undefined
-    : ageFloorOf({ lowest_age: r.floor_lowest_age, at: r.floor_at, birth_lower: r.floor_birth_lower, birth_upper: r.floor_birth_upper, birth_youngest: r.floor_birth_youngest });
+    : ageFloorOf({ lowest_age: r.floor_lowest_age, at: r.floor_at, birth_lower: r.floor_birth_lower, birth_upper: r.floor_birth_upper, birth_youngest: r.floor_birth_youngest, birth_first_exact: r.floor_birth_first_exact });
   return { person: r.id === null || r.id === undefined ? undefined : person(r), floor };
 }
 
