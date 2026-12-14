@@ -45,6 +45,7 @@ function fmt(tz: string): Intl.DateTimeFormat {
 
 /** Local minutes since midnight in `tz`. Throws RangeError for an invalid IANA zone. */
 export function localMinutes(ms: number, tz: string): number {
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8_640_000_000_000_000) return Number.NaN;
   const parts = fmt(tz).formatToParts(new Date(ms));
   const h = Number(parts.find((p) => p.type === "hour")?.value);
   const m = Number(parts.find((p) => p.type === "minute")?.value);
@@ -53,6 +54,7 @@ export function localMinutes(ms: number, tz: string): number {
 
 export function isQuietAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET): boolean {
   if (w.startHour === w.endHour) return false;
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8_640_000_000_000_000) return true;
   return withinQuietHours(localMinutes(ms, tz), w.startHour * 60, w.endHour * 60);
 }
 
