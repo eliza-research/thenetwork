@@ -186,9 +186,8 @@ export function solveChooSiowIPFP(
   }
   lambdas.sort();
   const p80Idx = Math.min(n - 1, Math.floor(0.8 * n));
-  const medIdx = Math.min(n - 1, Math.floor(0.5 * n));
+  const medianShadowPrice = n % 2 === 1 ? (lambdas[Math.floor(n / 2)] ?? 0) : ((lambdas[n / 2 - 1] ?? 0) + (lambdas[n / 2] ?? 0)) / 2;
   const p80ShadowPrice = lambdas[p80Idx] ?? 0;
-  const medianShadowPrice = lambdas[medIdx] ?? 0;
 
   return {
     mu,
