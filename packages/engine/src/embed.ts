@@ -131,7 +131,8 @@ export function localEmbed(text: string, dim = EMBED_DIM): number[] {
 }
 
 export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
-  const n = a.length < b.length ? a.length : b.length;
+  if (a.length !== b.length) return 0;
+  const n = a.length;
   let dot = 0;
   let na = 0;
   let nb = 0;
