@@ -1480,6 +1480,7 @@ export const CITIES: Record<LaunchCity, CitySpec> = {
   chicago: CHICAGO_SPEC,
   miami: MIAMI_SPEC,
 };
+Object.freeze(CITIES);
 
 export const CITY_IDS: readonly LaunchCity[] = ["sf", "nyc", "la", "chicago", "miami"];
 const BUILTIN_CITY_ID_SET: ReadonlySet<string> = new Set<string>(CITY_IDS);
