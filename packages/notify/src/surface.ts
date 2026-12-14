@@ -78,7 +78,7 @@ export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], n
       : { mode: "button_page", assistants: [assistant, ...assistants.filter(x => x !== assistant)], reason };
   };
 
-  const explicit = prefs.explicit;
+  const explicit = typeof prefs.explicit === "string" ? prefs.explicit.trim().toLowerCase() as Surface : prefs.explicit;
   if (explicit !== undefined) {
     if (isLocalAgentSurface(explicit)) {
       const sig = bySurface.get(explicit);
