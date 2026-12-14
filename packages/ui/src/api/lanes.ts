@@ -32,9 +32,11 @@ const parseTags = (value: unknown): string[] | undefined => {
   const seen = new Set<string>();
   for (const item of value) {
     if (typeof item !== "string") continue;
-    const tag = item.trim();
-    if (!tag || seen.has(tag.toLowerCase())) continue;
-    seen.add(tag.toLowerCase());
+    const tag = item.trim().replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "").normalize("NFC");
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push(tag);
   }
   return out;
