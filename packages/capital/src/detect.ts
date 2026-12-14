@@ -43,7 +43,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     if (!byMember.has(e.member)) byMember.set(e.member, []);
     byMember.get(e.member)!.push(e);
     for (const c of new Set(e.provenance.confirmedBy)) {
-      if (c === e.member) continue;
+      if (c === e.member || !c.trim()) continue;
       const m = confirms.get(c) ?? new Map<MemberId, number>();
       m.set(e.member, (m.get(e.member) ?? 0) + 1);
       confirms.set(c, m);
@@ -58,7 +58,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     return r;
   };
   const mutual = (a: MemberId, b: MemberId) => (confirmsOf(a).get(b) ?? 0) > 0 && (confirmsOf(b).get(a) ?? 0) > 0;
-  const confirmedOf = (m: MemberId) => (byMember.get(m) ?? []).filter(e => e.provenance.confirmedBy.some(c => c !== m));
+  const confirmedOf = (m: MemberId) => (byMember.get(m) ?? []).filter(e => e.provenance.confirmedBy.some(c => c !== m && c.trim()));
 
   const stagedPairs = new Map<string, { a: MemberId; b: MemberId; plans: Set<string> }>();
   for (const e of recent) {
