@@ -87,13 +87,19 @@ export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks:
       callbacks.onFailed();
       return;
     }
-    const id = api.render(element, {
-      sitekey: siteKey,
-      action: "otp_start",
-      callback: callbacks.onPassed,
-      "expired-callback": callbacks.onExpired,
-      "error-callback": callbacks.onFailed,
-    });
+    let id: string;
+    try {
+      id = api.render(element, {
+        sitekey: siteKey,
+        action: "otp_start",
+        callback: callbacks.onPassed,
+        "expired-callback": callbacks.onExpired,
+        "error-callback": callbacks.onFailed,
+      });
+    } catch {
+      callbacks.onFailed();
+      return;
+    }
     widget = { api, id };
   });
   return () => {
