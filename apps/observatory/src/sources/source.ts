@@ -145,3 +145,5 @@ export const SAFETY_ERRORS: Record<string, string> = {
   no_signal: "there is no minor signal to clear", age_unknown: "the member's record has no age: set it first",
   record_minor: "the member's record says under 18: nothing was cleared", stated_minor: "the member said an age under 18: nothing was cleared",
 };
+Object.freeze(REVIEW_BLOCK_ERRORS);
+Object.freeze(SAFETY_ERRORS);
