@@ -66,7 +66,10 @@ const DEFAULT_LIVE_FIAT_TIMEOUT_MS = 15_000;
 const MAX_TRACKED_CORRELATIONS = 2_000;
 
 function classifyLiveHttpFailure(claim: FiatPayoutClaim, status: number): FiatPayoutOutcome {
-  if (status >= 400 && status < 500 && status !== 408) {
+  // 408 (timeout), 409 (idempotency conflict: the original may still settle) and 429 (rate
+  // limited) are transient: the payout stays in doubt for readback instead of a terminal
+  // no_effect that claimFiatPayout would never dispatch again.
+  if (status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429) {
     return {
       kind: "no_effect",
       claim,
