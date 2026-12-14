@@ -23,7 +23,7 @@ export type ApiError =
   | "unknown";
 
 /** Platform error code to the error that the page shows, for the codes that the join endpoints send. */
-export const platformErrors: Readonly<Record<string, ApiError>> = {
+export const platformErrors: Readonly<Record<string, ApiError>> = Object.freeze({
   cloud_auth_unavailable: "cloud_auth_unavailable",
   cloud_auth_required: "cloud_auth_required",
   rate_limited: "rate_limited",
