@@ -212,10 +212,14 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
+    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
+    if (!surfaces.includes(surface)) return;
     this.sig(personId, surface).active = active;
   }
 
   async touch(personId: string, surface: Surface, at: number) {
+    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
+    if (!surfaces.includes(surface)) return;
     const s = this.sig(personId, surface);
     s.lastUsedAt = at;
     s.ignoredStreak = 0;
