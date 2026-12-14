@@ -186,7 +186,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     return { kind: "typing", channel: "blooio", eventId, chatId, from, state: type === "typing.started" ? "started" : "stopped", at };
   }
 
-  if (type.startsWith("safety.")) {
+  if (type.startsWith("safety.") && type.length > "safety.".length) {
     return {
       kind: "safety", channel: "blooio", eventId, type,
       action: str(d.action), previousAction: str(d.previous_action),
