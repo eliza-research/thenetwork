@@ -103,6 +103,8 @@ export function isValidSha256Hex(digest: string): boolean {
   return SHA256_HEX_RE.test(digest.trim());
 }
 
+const bareSha256 = (digest: string): string => digest.trim().toLowerCase().replace(/^sha256:/, "");
+
 export interface SigstoreProvenanceBundle {
   rekorLogId: string;
   certificateIssuer: string;
@@ -115,11 +117,11 @@ export function verifySigstoreProvenance(
   expectedSha256: string,
 ): boolean {
   if (!bundle) return false;
-  if (!isValidSha256Hex(expectedSha256)) return false;
+  if (!isValidSha256Hex(bareSha256(expectedSha256))) return false;
   if (bundle.rekorLogId.trim().length < 8) return false;
   if (!bundle.certificateIssuer.trim().startsWith("https://")) return false;
   if (bundle.signature.trim().length < 16) return false;
-  return bundle.subjectDigestSha256.trim().toLowerCase() === expectedSha256.trim().toLowerCase();
+  return bareSha256(bundle.subjectDigestSha256) === bareSha256(expectedSha256);
 }
 
 export interface CaAb2013DatasetManifest {
