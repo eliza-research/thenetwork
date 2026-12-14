@@ -100,6 +100,7 @@ export function buildC2paProvenance(input: {
   streamBinding?: "live_avatar_stream" | "consented_recording";
   badgeLabel?: string;
 }): C2paProvenanceMetadata {
+  if (!Number.isFinite(input.atMs)) throw new RangeError("C2PA provenance needs a finite signing time");
   const streamBinding = input.streamBinding ?? "live_avatar_stream";
   const badgeLabel = input.badgeLabel ?? DEFAULT_AI_VISIBLE_BADGE;
   const syntheticDisclosureAssertion =
