@@ -64,6 +64,16 @@ export interface StripeOutboundPaymentRecord {
   created: number;
 }
 
+export interface StripeInboundTransferRecord {
+  id: string;
+  object: "treasury.inbound_transfer";
+  financial_account: string;
+  amount: number;
+  currency: string;
+  status: "succeeded";
+  created: number;
+}
+
 export interface StripeWebhookTarget {
   id: string;
   url: string;
@@ -80,6 +90,7 @@ export interface StripeTwinState {
   payouts: Map<string, Record<string, unknown>>;
   transfers: Map<string, StripeTransferRecord>;
   financialAccounts: Map<string, StripeTreasuryAccountRecord>;
+  inboundTransfers: Map<string, StripeInboundTransferRecord>;
   outboundPayments: Map<string, StripeOutboundPaymentRecord>;
   webhookTargets: Map<string, StripeWebhookTarget>;
   idempotency: Map<string, { bodyHash: string; status: number; body: Record<string, unknown> }>;
@@ -124,6 +135,7 @@ export function createStripeTwinState(startMs = Date.UTC(2026, 10, 1, 14, 0, 0))
     payouts: new Map(),
     transfers: new Map(),
     financialAccounts,
+    inboundTransfers: new Map(),
     outboundPayments: new Map(),
     webhookTargets: new Map(),
     idempotency: new Map(),
@@ -179,6 +191,7 @@ export function summarizeStripeState(state: MockSessionState): Record<string, un
     payouts: [...st.payouts.values()],
     transfers: [...state.stripeTransfers.values()],
     financialAccounts: [...st.financialAccounts.values()],
+    inboundTransfers: [...st.inboundTransfers.values()],
     outboundPayments: [...st.outboundPayments.values()],
     webhookTargets: [...st.webhookTargets.values()].map(({ secret: _s, ...rest }) => rest),
     dispatchedWebhooks: st.dispatchedWebhooks.slice(-50),
@@ -572,6 +585,13 @@ export async function handleStripeRequest(
   }
 
   // ---- Treasury Inbound Transfers (Top-Up) ----
+  if (subPath === "/treasury/inbound_transfers" && req.method === "GET") {
+    return {
+      service: "stripe",
+      response: jsonResponse({ object: "list", data: [...st.inboundTransfers.values()], has_more: false }, 200, headers),
+      rateLimit: rateMeta,
+    };
+  }
   if (subPath === "/treasury/inbound_transfers" && req.method === "POST") {
     const faId = strField(body, "financial_account", "fa_default_ops");
     const amount = Math.round(numField(body, "amount", 0));
@@ -584,9 +604,18 @@ export async function handleStripeRequest(
     }
     fa.balanceCents += amount;
     const id = ctx.registry.nextId(ctx.state, "ibt");
-    const resp = { id, object: "treasury.inbound_transfer", financial_account: faId, amount, currency: fa.currency, status: "succeeded", created };
-    recordIdempotent(200, resp);
-    const hooks = await emitStripeEvent(ctx, "treasury.inbound_transfer.succeeded", resp);
+    const resp: StripeInboundTransferRecord = {
+      id,
+      object: "treasury.inbound_transfer",
+      financial_account: faId,
+      amount,
+      currency: fa.currency,
+      status: "succeeded",
+      created,
+    };
+    st.inboundTransfers.set(id, resp);
+    recordIdempotent(200, resp as unknown as Record<string, unknown>);
+    const hooks = await emitStripeEvent(ctx, "treasury.inbound_transfer.succeeded", resp as unknown as Record<string, unknown>);
     return {
       service: "stripe",
       response: jsonResponse(resp, 200, headers),
