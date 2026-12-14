@@ -159,7 +159,7 @@ export function unansweredInterruptions(ledger: readonly AttentionLedgerEntry[],
     if (seen.has(e.messageId)) continue;
     seen.add(e.messageId);
     const dl = e.at + cfg.annoyance.unansweredHours * HOUR;
-    if (e.repliedAt !== undefined && e.repliedAt <= dl && e.repliedAt <= now) break;
+    if (e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= dl && e.repliedAt <= now) break;
     if (now < dl) continue;
     n++;
   }
@@ -244,7 +244,7 @@ export function annoyance(ledger: readonly AttentionLedgerEntry[], memberId: Mem
     if (e.memberId !== memberId || !e.countsAgainstCap || e.at > now || seen.has(e.messageId)) continue;
     seen.add(e.messageId);
     const dl = e.at + A.unansweredHours * HOUR;
-    const replied = e.repliedAt !== undefined && e.repliedAt <= now && e.repliedAt <= dl;
+    const replied = e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= now && e.repliedAt <= dl;
     if (replied && (e.replyKind === "less" || e.replyKind === "stop")) ev.push({ t: e.repliedAt!, f: A.less });
     else if (replied && e.replyKind === "more") ev.push({ t: e.repliedAt!, f: A.positive });
     else if (replied && e.replyKind === "pick" && e.repliedAt! - e.at <= A.fastPickHours * HOUR) ev.push({ t: e.repliedAt!, f: A.positive, learnedPositive: true });
@@ -501,7 +501,10 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const price = shadowPrice(m, atCap ? 0 : used, cap.limit, r, cfg);
   const next = nextDigestSlot(m, now, cfg);
   const eligible: { it: AttentionItem; v: number }[] = [];
+  const seenItemIds = new Set<string>();
   for (const it of inp.items) {
+    if (seenItemIds.has(it.id)) { res.skipped.push({ itemId: it.id, reason: "duplicate_item" }); continue; }
+    seenItemIds.add(it.id);
     const why = atCap && isInitialInvite(it, cfg) ? "cap" : itemGate(m, it, now, cfg, P);
     if (why) { res.skipped.push({ itemId: it.id, reason: why }); continue; }
     eligible.push({ it, v: itemValue(it, m.prefs, cfg, next) });
@@ -566,9 +569,12 @@ export const canSendLogistics = (c: Conversation, cfg: AttentionConfig = DEFAULT
 export const canInterrupt = (c: Conversation, cfg: AttentionConfig = DEFAULT_ATTENTION) => c.outboundSinceInbound <= cfg.blooio.interruptMaxOutstanding;
 
 export function quantile(xs: number[], q: number): number {
-  if (!xs.length) return NaN;
-  const s = [...xs].sort((a, b) => a - b);
-  const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  // Out-of-range q indexed past the sorted array (undefined arithmetic -> NaN), and one
+  // NaN/Infinity sample poisoned the sort for every q.
+  const s = xs.filter(x => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!s.length || !Number.isFinite(q)) return NaN;
+  const clamped = Math.max(0, Math.min(1, q));
+  const i = (s.length - 1) * clamped, lo = Math.floor(i), hi = Math.ceil(i);
   return s[lo]! + (s[hi]! - s[lo]!) * (i - lo);
 }
 
@@ -594,8 +600,14 @@ export function reengagement(inp: {
   if (!inp.autoPaused || m.prefs.mode === "only_when_asked") return { send: false, reason: "not_auto_paused" };
   if (m.state === "paused") return { send: false, reason: "paused" };
   if (c.reengagedAt !== undefined && (c.lastInboundAt === undefined || c.reengagedAt > c.lastInboundAt)) return { send: false, reason: "already_reengaged" };
+  // A NaN joined/last-inbound stamp made `now - silentSince < wait` false, so the 30-day
+  // silence gate passed instantly. Unknown silence is not proven silence: fail closed.
+  const afterDays = Number.isFinite(cfg.blooio.reengageAfterDays) && cfg.blooio.reengageAfterDays >= 0
+    ? cfg.blooio.reengageAfterDays : 30;
+  const stamps = [inp.joinedAt, ...(c.lastInboundAt === undefined ? [] : [c.lastInboundAt])];
+  if (!Number.isFinite(now) || stamps.some(t => !Number.isFinite(t))) return { send: false, reason: "too_soon" };
   const silentSince = Math.max(c.lastInboundAt ?? inp.joinedAt, inp.joinedAt);
-  if (now - silentSince < cfg.blooio.reengageAfterDays * DAY) return { send: false, reason: "too_soon" };
+  if (now - silentSince < afterDays * DAY) return { send: false, reason: "too_soon" };
   if (inMemberQuietHours(m, now, cfg)) return { send: false, reason: "quiet_hours" };
   // The Blooio streak (1.9): never past the outstanding limit that logistics may use (engine-attention-plans-8).
   if (!canSendLogistics(c, cfg)) return { send: false, reason: "conversation_streak" };
@@ -616,9 +628,15 @@ export function holdExpiry(p: Pick<EngineProposal, "window" | "anchor" | "partic
   const days = kind === "profiling_question" || kind === "reconfirm" ? cfg.expiry.profilingDays
     : kind === "place_suggestion" ? cfg.expiry.placeDays
     : kind === "group_probe" ? cfg.expiry.groupProbeDays : cfg.expiry.introProbeDays;
-  let exp = now + days * DAY;
+  // A non-finite day count or event window made the expiry NaN, and a NaN expiry never
+  // compares as expired downstream. Bad config expires the item now; a bad window is ignored.
+  let exp = now + (Number.isFinite(days) && days >= 0 ? days : 0) * DAY;
   // Fixed-time items (event anchors, plans): the earlier of start - 24h and the probe deadline.
-  if (p.anchor?.type === "event" && p.window) exp = Math.min(exp, p.window.start - cfg.expiry.eventLeadHours * HOUR);
+  if (p.anchor?.type === "event" && p.window && Number.isFinite(p.window.start)) {
+    const lead = Number.isFinite(cfg.expiry.eventLeadHours) && cfg.expiry.eventLeadHours >= 0
+      ? cfg.expiry.eventLeadHours : 0;
+    exp = Math.min(exp, p.window.start - lead * HOUR);
+  }
   return exp;
 }
 
@@ -751,7 +769,12 @@ function itemFor(p: EngineProposal, member: MemberId, stage: "first" | "partner"
  * member's yes needs only the partner's; a group probe (quorum, parallel) the member's own.
  */
 export function itemAcceptance(p: Pick<EngineProposal, "participants" | "acceptance">, member: MemberId, stage: "first" | "partner", cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  const acc = (id: MemberId) => p.acceptance?.[id] ?? cfg.acceptancePrior;
+  const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+  const acc = (id: MemberId): number => {
+    const v = p.acceptance?.[id] ?? cfg.acceptancePrior;
+    if (Number.isFinite(v)) return clamp01(v);
+    return Number.isFinite(cfg.acceptancePrior) ? clamp01(cfg.acceptancePrior) : 0;
+  };
   if (stage === "partner" || p.participants.length !== 2) return acc(member);
   return p.participants.reduce((x, id) => x * acc(id), 1);
 }
