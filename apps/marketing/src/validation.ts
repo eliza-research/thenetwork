@@ -1977,6 +1977,7 @@ export function parseVipSend(raw: unknown): ParsedVipSend {
 
 export interface ParsedIntakePromote {
   recipientName?: string;
+  recipientAddress?: string;
   senderName?: string;
   valueDelivered?: boolean;
   explicitPositiveSignal?: boolean;
@@ -1993,6 +1994,7 @@ export function parseIntakePromote(raw: unknown): ParsedIntakePromote {
   ]);
   return {
     recipientName: optString(b.recipientName, "recipientName", 100),
+    recipientAddress: optString(b.recipientAddress, "recipientAddress", 320),
     senderName: optString(b.senderName, "senderName", 100),
     valueDelivered: optBool(b.valueDelivered, "valueDelivered"),
     explicitPositiveSignal: optBool(b.explicitPositiveSignal, "explicitPositiveSignal"),

@@ -34,7 +34,7 @@ import {
   normalizeE164Phone,
   normalizeLinkedinSlug,
 } from "./policy.ts";
-import type { MarketingStore } from "./store.ts";
+import { computeMarketingPhoneHash, type MarketingStore } from "./store.ts";
 import {
   CANONICAL_OUTREACH_PLATFORMS,
   type BrandAppId,
@@ -160,6 +160,7 @@ export interface IntakeScoreResult {
 
 export interface IntakePromoteInput {
   readonly recipientName?: string;
+  readonly recipientAddress?: string;
   readonly senderName?: string;
   readonly valueDelivered?: boolean;
   readonly explicitPositiveSignal?: boolean;
@@ -526,30 +527,91 @@ export class IntakeBridge {
       };
     }
 
-    const suppression = await this.store.isContactSuppressed(candidate.contactHash);
-    let bridgeBlocked = false;
-    let bridgeMinor = false;
+    let recipientSuppressed = false;
+    let recipientMinor = false;
     let bridgeReason: string | undefined;
 
-    if (this.bridge) {
-      const linkedHuman = await this.store.getHumanByHmac(candidate.contactHash);
-      let fence = linkedHuman
-        ? await checkLinkedHumanContactFence(this.bridge, this.store, linkedHuman)
-        : await this.bridge.checkContactFence({
-            contactHash: candidate.contactHash,
-          });
-      if (fence.allowed && linkedHuman?.contactEmail) {
-        fence = await checkContactEmailFence(
-          this.bridge,
-          this.store,
-          candidate.contactHash,
-          linkedHuman.contactEmail,
-        );
+    const inspectContactHash = async (hash: string): Promise<void> => {
+      const sup = await this.store.isContactSuppressed(hash);
+      if (sup) {
+        recipientSuppressed = true;
+        if (sup.isMinor) recipientMinor = true;
       }
-      if (!fence.allowed) {
-        bridgeBlocked = true;
-        bridgeMinor = fence.knownMinor;
-        bridgeReason = fence.reason;
+      const linkedHuman = await this.store.getHumanByHmac(hash);
+      if (linkedHuman) {
+        if (linkedHuman.stopped || linkedHuman.banned) recipientSuppressed = true;
+        if (linkedHuman.lowestAge !== null && linkedHuman.lowestAge < 18) recipientMinor = true;
+        if (linkedHuman.contactEmail) {
+          const emailHash =
+            keyedContactHash("email", linkedHuman.contactEmail, this.env) ??
+            createHash("sha256").update(`email:${linkedHuman.contactEmail.trim().toLowerCase()}`).digest("hex");
+          const emailSup = await this.store.isContactSuppressed(emailHash);
+          if (emailSup) {
+            recipientSuppressed = true;
+            if (emailSup.isMinor) recipientMinor = true;
+          }
+        }
+      }
+      if (this.bridge) {
+        let fence = linkedHuman
+          ? await checkLinkedHumanContactFence(this.bridge, this.store, linkedHuman)
+          : await this.bridge.checkContactFence({ contactHash: hash });
+        if (fence.allowed && linkedHuman?.contactEmail) {
+          fence = await checkContactEmailFence(this.bridge, this.store, hash, linkedHuman.contactEmail);
+        }
+        if (!fence.allowed) {
+          recipientSuppressed = true;
+          if (fence.knownMinor) recipientMinor = true;
+          bridgeReason ??= fence.reason;
+        }
+      }
+    };
+
+    await inspectContactHash(candidate.contactHash);
+
+    const recipientAddr = input.recipientAddress?.trim();
+    if (recipientAddr) {
+      const idKind = inferContactIdentifierKind(recipientAddr);
+      const platformHint =
+        input.channel && input.channel !== "email" && input.channel !== "gmail_local"
+          ? input.channel
+          : candidate.sourcePlatform;
+      const handleInfo = idKind === "handle" ? normalizeIntakeHandle(recipientAddr, platformHint) : null;
+      const phone = idKind === "phone" ? normalizeE164Phone(recipientAddr) : null;
+      const hashInput =
+        idKind === "handle" ? (handleInfo?.handle || recipientAddr) : (phone ?? recipientAddr);
+      const primaryHash =
+        keyedContactHash(idKind, hashInput, this.env) ??
+        createHash("sha256").update(`${idKind}:${hashInput.trim().toLowerCase()}`).digest("hex");
+      const legacyKind = recipientAddr.includes("@") ? "email" : "handle";
+      const legacyHash =
+        keyedContactHash(legacyKind, recipientAddr, this.env) ??
+        createHash("sha256").update(`${legacyKind}:${recipientAddr.trim().toLowerCase()}`).digest("hex");
+      const legacyPhoneHash =
+        phone && this.env.PLATFORM_HASH_KEY ? computeMarketingPhoneHash(phone, this.env.PLATFORM_HASH_KEY) : null;
+      const extraHashes = new Set([
+        primaryHash,
+        ...canonicalContactHashes(idKind, hashInput, this.env, handleInfo?.platform ?? null),
+        legacyHash,
+        ...(phone ? [phone] : []),
+        ...(legacyPhoneHash ? [legacyPhoneHash] : []),
+      ]);
+      for (const hash of extraHashes) {
+        if (hash !== candidate.contactHash) await inspectContactHash(hash);
+      }
+      if (this.bridge) {
+        const fence =
+          idKind === "email"
+            ? await checkContactEmailFence(this.bridge, this.store, primaryHash, recipientAddr)
+            : await this.bridge.checkContactFence({
+                phone: idKind === "phone" ? (phone ?? recipientAddr) : null,
+                handleHash: primaryHash,
+              });
+        if (!fence.allowed) {
+          recipientSuppressed = true;
+          if (fence.knownMinor) recipientMinor = true;
+          bridgeReason ??= fence.reason;
+        }
       }
     }
 
@@ -566,11 +628,8 @@ export class IntakeBridge {
       candidate.explicitPositiveSignal || input.explicitPositiveSignal,
     );
     const isKnownMinor =
-      (candidate.statedAge !== null && candidate.statedAge < 18) ||
-      Boolean(suppression?.isMinor) ||
-      bridgeMinor;
-    const isSuppressed =
-      candidate.status === "suppressed" || Boolean(suppression) || bridgeBlocked;
+      (candidate.statedAge !== null && candidate.statedAge < 18) || recipientMinor;
+    const isSuppressed = candidate.status === "suppressed" || recipientSuppressed;
     const contactSafe = !isSuppressed && !isKnownMinor && campaign?.riskDial !== "lockdown";
 
     const decision = evaluateOutOfNetworkPromotion({
