@@ -148,7 +148,8 @@ export class BountiedAdultQaLoop {
   }
 
   submitSpecQaReceipt(proposalId: string, receipt: Omit<SpecQaReceipt, "completedAtMs">): { ok: true; receipt: SpecQaReceipt } | { ok: false; code: string; reason: string } {
-    if (!this.recruitedTesters.has(receipt.testerId)) {
+    const testerId = receipt.testerId.trim();
+    if (!this.recruitedTesters.has(testerId)) {
       return {
         ok: false,
         code: "UNVERIFIED_QA_TESTER",
@@ -172,6 +173,7 @@ export class BountiedAdultQaLoop {
     }
     const stored: SpecQaReceipt = {
       ...receipt,
+      testerId,
       receiptId,
       defects: receipt.defects.map((d) => ({ ...d })),
       completedAtMs: this.clock.now(),
