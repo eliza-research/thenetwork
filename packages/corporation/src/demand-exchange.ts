@@ -1264,11 +1264,14 @@ export class DemandExchangeEngine {
     }
 
     const txCents = Math.trunc(input.transactionAmountCents);
-    if (!Number.isSafeInteger(txCents) || txCents < 0) {
+    // A zero transaction is not a settlement: the fixed PartnerBookingCover fee would
+    // credit the treasury for a booking that never happened and consume the selection,
+    // so the real transaction afterwards is rejected as ALREADY_SETTLED.
+    if (!Number.isSafeInteger(txCents) || txCents <= 0) {
       return {
         ok: false,
         code: "INVALID_TRANSACTION_AMOUNT",
-        reason: "Transaction amount must be a non-negative whole number of cents.",
+        reason: "Transaction amount must be a positive whole number of cents.",
       };
     }
 
