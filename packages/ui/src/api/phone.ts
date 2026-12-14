@@ -50,7 +50,7 @@ export interface ConfirmAnswer {
  * @model spec/phonePage.md
  */
 export async function confirmNumberChange(code: string): Promise<ConfirmAnswer> {
-  const result = await stepCall("/api/me/phone/confirm", { method: "POST", json: { code } });
+  const result = await stepCall("/api/me/phone/confirm", { method: "POST", json: { code: code.replace(/[\s\uFF10-\uFF19]/g, d => d >= "\uFF10" ? String(d.charCodeAt(0) - 0xFF10) : "") } });
   if (!result.reached || unreachable(result)) return { answer: "PhoneConfirmUnreachable" };
   if (result.status === 200) {
     const { phoneMasked } = result.data;
