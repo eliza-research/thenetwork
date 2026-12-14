@@ -288,11 +288,13 @@ const envInt = (name: string, env: Record<string, string | undefined> = process.
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
 };
+const hookMs = (value: number | undefined): number | undefined =>
+  value !== undefined && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
 /** Effective per-request timeout: hook, else LLM_TIMEOUT_MS, else 60 s. 0 means no timeout. */
-export const timeoutFor = (hooks: ClientOptions): number => hooks.timeoutMs ?? envInt("LLM_TIMEOUT_MS", hooks.env) ?? DEFAULT_TIMEOUT_MS;
+export const timeoutFor = (hooks: ClientOptions): number => hookMs(hooks.timeoutMs) ?? envInt("LLM_TIMEOUT_MS", hooks.env) ?? DEFAULT_TIMEOUT_MS;
 /** Effective total deadline per chat() call: hook, else LLM_DEADLINE_MS, else 3x the timeout. 0 means none. */
 export const deadlineFor = (hooks: ClientOptions): number =>
-  hooks.deadlineMs ?? envInt("LLM_DEADLINE_MS", hooks.env) ?? DEFAULT_DEADLINE_TIMEOUTS * timeoutFor(hooks);
+  hookMs(hooks.deadlineMs) ?? envInt("LLM_DEADLINE_MS", hooks.env) ?? DEFAULT_DEADLINE_TIMEOUTS * timeoutFor(hooks);
 function defaultUnitRandom(): number {
   const buf = new Uint32Array(1);
   globalThis.crypto.getRandomValues(buf);
@@ -376,7 +378,7 @@ async function chatCompletions(
   const maxRetries = opts.singleRequest ? 0 : hooks.maxRetries ?? envInt("LLM_MAX_RETRIES", hooks.env) ?? DEFAULT_MAX_RETRIES;
   const timeoutMs = timeoutFor(hooks);
   const clock = hooks.clock ?? realClock;
-  const deadlineMs = opts.deadlineMs ?? deadlineFor(hooks);
+  const deadlineMs = hookMs(opts.deadlineMs) ?? deadlineFor(hooks);
   const deadlineAt = deadlineMs > 0 ? clock.now() + deadlineMs : Infinity;
   const callerSignals = [opts.signal, hooks.signal].filter((s): s is AbortSignal => !!s);
   const signal = callerSignals.length > 1 ? AbortSignal.any(callerSignals) : callerSignals[0];
