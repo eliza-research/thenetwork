@@ -922,11 +922,15 @@ export interface BudgetLine { scope: CostApp | "total"; usedUsd: number; budgetU
 export function budgetLines(totals: Partial<Record<CostApp, number>>, b: CostBudgets): BudgetLine[] {
   const out: BudgetLine[] = [];
   const used = (x: number) => Math.round(x * 10_000) / 10_000;
-  const total = Object.values(totals).reduce((s, x) => s + (x ?? 0), 0);
-  if (b.daily !== undefined && costBudgetIsEnabled(b.daily)) out.push({ scope: "total", usedUsd: used(total), budgetUsd: b.daily, share: total / b.daily });
+  const clean = (x: number, budget: number) => (Number.isFinite(x) ? x : x > 0 ? budget : 0);
+  const total = Object.values(totals).reduce((s, x) => s + (x === undefined || Number.isNaN(x) ? 0 : x), 0);
+  if (b.daily !== undefined && costBudgetIsEnabled(b.daily)) {
+    const u = clean(total, b.daily);
+    out.push({ scope: "total", usedUsd: used(u), budgetUsd: b.daily, share: u / b.daily });
+  }
   for (const [app, budget] of Object.entries(b.byApp) as [CostApp, number][]) {
     if (!costBudgetIsEnabled(budget)) continue;
-    const u = totals[app] ?? 0;
+    const u = clean(totals[app] ?? 0, budget);
     out.push({ scope: app, usedUsd: used(u), budgetUsd: budget, share: u / budget });
   }
   return out;
