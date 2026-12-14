@@ -30,14 +30,14 @@ export interface QueueLike<T> {
 }
 
 /** Ordered multi-channel fallback chain so iMessage/Blooio is never a single point of failure. */
-export const DEFAULT_CHANNEL_FALLBACK_ORDER: readonly Channel[] = [
+export const DEFAULT_CHANNEL_FALLBACK_ORDER: readonly Channel[] = Object.freeze([
   "imessage",
   "sms",
   "rcs",
   "whatsapp",
   "telegram",
   "mcp",
-];
+]);
 
 export interface FallbackChannelOptions {
   unavailable?: Iterable<Channel>;
