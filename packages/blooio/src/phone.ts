@@ -28,6 +28,7 @@ export function toE164(raw: string): string | null {
   else if (digits.length === 10) out = `+1${digits}`;
   else if (digits.length === 11 && digits.startsWith("1")) out = `+${digits}`;
   else out = `+${digits}`;
+  if (/^\+1\d{10}$/.test(out) && (!/[2-9]/.test(out[2]!) || !/[2-9]/.test(out[5]!))) return null;
   return E164.test(out) ? out : null;
 }
 
