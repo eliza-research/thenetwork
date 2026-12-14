@@ -84,7 +84,15 @@ export function explorationTargetAllowed(
   return !isUncalibratedExplorer || !targetAboveP80 || targetWelcomesNewcomers || priorClearsBand;
 }
 
-const DATING_KERNEL: VerticalStatusKernel = {
+const freezeKernel = (kernel: VerticalStatusKernel): VerticalStatusKernel => {
+  Object.freeze(kernel.D);
+  kernel.A.forEach(entry => Object.freeze(entry));
+  Object.freeze(kernel.A);
+  Object.freeze(kernel.parityWeights);
+  return Object.freeze(kernel);
+};
+
+const DATING_KERNEL: VerticalStatusKernel = freezeKernel({
   appId: "slop",
   D: [0.18, 0.02, 0.05, 0.04, 0.08, 0],
   A: [],
@@ -92,9 +100,9 @@ const DATING_KERNEL: VerticalStatusKernel = {
   parityPenalty: 0.04,
   gapFree: 0.35,
   warmthFloor: -0.6,
-};
+});
 
-const FRIENDSHIP_KERNEL: VerticalStatusKernel = {
+const FRIENDSHIP_KERNEL: VerticalStatusKernel = freezeKernel({
   appId: "friends",
   D: [0, 0.02, 0.10, 0.08, 0.14, 0.02],
   A: [
@@ -105,9 +113,9 @@ const FRIENDSHIP_KERNEL: VerticalStatusKernel = {
   parityPenalty: 0.05,
   gapFree: 0.45,
   warmthFloor: -0.5,
-};
+});
 
-const BUSINESS_KERNEL: VerticalStatusKernel = {
+const BUSINESS_KERNEL: VerticalStatusKernel = freezeKernel({
   appId: "peon",
   D: [0, 0.04, 0.16, 0.04, 0.12, 0.05],
   A: [
@@ -120,9 +128,9 @@ const BUSINESS_KERNEL: VerticalStatusKernel = {
   parityPenalty: 0.10,
   gapFree: 0.40,
   warmthFloor: -0.5,
-};
+});
 
-const NETWORK_KERNEL: VerticalStatusKernel = {
+const NETWORK_KERNEL: VerticalStatusKernel = freezeKernel({
   appId: "ntwrk",
   D: [0, 0.04, 0.08, 0.07, 0.12, 0.04],
   A: [
@@ -137,9 +145,9 @@ const NETWORK_KERNEL: VerticalStatusKernel = {
   parityPenalty: 0.10,
   gapFree: 0.45,
   warmthFloor: -0.5,
-};
+});
 
-export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusKernel>> = {
+export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusKernel>> = Object.freeze({
   slop: DATING_KERNEL,
   dating: DATING_KERNEL,
   friends: FRIENDSHIP_KERNEL,
@@ -147,7 +155,7 @@ export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusK
   peon: BUSINESS_KERNEL,
   business: BUSINESS_KERNEL,
   ntwrk: NETWORK_KERNEL,
-};
+});
 
 export function verticalKernelFor(packOrDomain: string): VerticalStatusKernel {
   if (isDatingDomain(packOrDomain)) return DATING_KERNEL;
