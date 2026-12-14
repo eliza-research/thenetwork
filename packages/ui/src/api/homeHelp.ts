@@ -59,7 +59,8 @@ export function parseHomeHelpLink(fragment: string, kept = false): HomeHelpLinkR
   const digitsOnly = /^\d+$/.test(revisionText);
   const revision = digitsOnly ? Number(revisionText) : 0;
   const wellFormed = homeHelpLinkWellFormed(planCodeOf(id), homeHelpRevisionAccepted(digitsOnly, revisionText.length, revision));
-  return wellFormed ? { source, wellFormed, link: { id, revision }, text: `${id}-${revision}` } : { source, wellFormed, text: "" };
+  const canonicalId = uuidCode.test(id) ? id.toLowerCase() : id;
+  return wellFormed ? { source, wellFormed, link: { id: canonicalId, revision }, text: `${canonicalId}-${revision}` } : { source, wellFormed, text: "" };
 }
 
 /**
