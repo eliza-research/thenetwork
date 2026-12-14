@@ -66,7 +66,7 @@ export function effectiveAssortativeGap(a: number, b: number, gapFree: number): 
 export function namExchangeCredit(offerA: number, offerB: number, weight: number): number {
   if (!(offerA > 0) || !(offerB > 0) || !(weight > 0)) return 0;
   const prod = weight * offerA * offerB;
-  return Number.isFinite(prod) ? Math.min(0.25, prod) : 0;
+  return prod === Infinity ? 0.25 : Number.isFinite(prod) ? Math.min(0.25, prod) : 0;
 }
 
 export function warmthFloorPenalty(warmZ: number, floor: number): number {
