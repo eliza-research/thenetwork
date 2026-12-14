@@ -378,6 +378,16 @@ const COUNT_NOUN_AFTER_RE = /^\s*[a-z0-9$#]/i;
 const AGE_UNIT = "(?:y\\/?o|y(?:ears?|rs?)?(?:[\\s-]*old)?|anos)";
 const AGE_UNIT_AFTER_RE = new RegExp(`^\\s*${AGE_UNIT}\\b(?!\\s*(?:ago|in|of)\\b)`, "i");
 const TENGO_BEFORE_RE = /\btengo\s+$/i;
+const SPELLED_ONES: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+const SPELLED_TENS: Readonly<Record<string, number>> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const SPELLED_ADULT_AGE_RE =
+  /\b(?:(eighteen|nineteen)|(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](one|two|three|four|five|six|seven|eight|nine))?)\b/gi;
+
+function spelledAdultAgesToDigits(text: string): string {
+  return text.replace(SPELLED_ADULT_AGE_RE, (_word, teen: string | undefined, tens: string | undefined, ones: string | undefined) =>
+    String(teen ? (teen === "eighteen" ? 18 : 19) : SPELLED_TENS[tens!]! + (ones ? SPELLED_ONES[ones]! : 0)),
+  );
+}
 
 export interface ParseAdult18PlusOptions {
   /** Current calendar year from Clock (never new Date() without argument). */
@@ -398,15 +408,16 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   const trimmed = answer.trim();
   if (!trimmed) return false;
   if (detectExternalPromptInjection(trimmed)) return false;
-  const s = trimmed
+  const normalized = trimmed
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[‘’ʼ`´]/g, "'")
     .normalize("NFD")
     .replace(/\p{Mn}/gu, "")
     .normalize("NFC");
-  if (!s) return false;
-  if (detectExternalPromptInjection(s)) return false;
+  if (!normalized) return false;
+  if (detectExternalPromptInjection(normalized)) return false;
+  const s = spelledAdultAgesToDigits(normalized);
   if (relayMinorAge(s, true) !== undefined || relayMinorEstimate(s)) return false;
   if (MINOR_EXPLICIT_RE.test(s) || SPELLED_MINOR_AGE_RE.test(s) || FRACTIONAL_MINOR_AGE_RE.test(s)) return false;
   if (NEGATIVE_ANSWER_RE.test(s)) return false;
@@ -499,23 +510,10 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   }
 
   const explicitAge = s.match(
-    /(?:^(?:yes|y|yeah|yep|yup|si|claro|sure|absolutely|of\s+course|certainly|indeed)?[\s,.:;-]*(?:i(?:'m| am)|im|age)?[\s:]*|^)(\d{2,3})(?:\s*(?:y(?:ears?|rs?)?[\s-]*old|y\/?o|\+|anos))?(?=$|[\s,.:;!?)/-])/i
+    /(?:^(?:yes|y|yeah|yep|yup|si|claro|sure|absolutely|of\s+course|certainly|indeed)?[\s,.:;-]*(?:i(?:'m| am)|im|age)?[\s:]*|^)(\d{2,3})(?:\s*(?:y(?:ears?|rs?)?[\s-]*old|y\/?o|\+|anos))?(?!\s*(?:(?:years?|yrs?)\s+)?(?:ago|in)\b)(?=$|[\s,.:;!?)/-])/i
   );
   if (explicitAge) {
     const n = Number(explicitAge[1]);
-    return canBeMatched(n) && !isMinor(n);
-  }
-  // A spelled adult age ("I'm twenty-five", "age: twenty-one", "over eighteen")
-  // is the same confirmation as its digits; spelled minor ages already failed
-  // closed above, and a third person's age does not match the anchored prefix.
-  const spelledAge = s.match(
-    /(?:^(?:yes|y|yeah|yep|yup|si|claro|sure|absolutely|of\s+course|certainly|indeed)?[\s,.:;-]*(?:i(?:'m| am)|im|age)?[\s:]*(?:over\s+)?|^)(eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)(?:\s*(?:y(?:ears?|rs?)?(?:[\s-]*(?:old|of\s+age))?|y\/?o|\+))?(?![- ](?:one|two|three|four|five|six|seven|eight|nine)\b)(?!\s+(?:ago|in|of)\b)(?!\s+(?:years?|yrs?)\s+(?:ago|in|of)\b)(?=$|[\s,.:;!?)/-])/i,
-  );
-  if (spelledAge) {
-    const ones: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, eighteen: 18, nineteen: 19 };
-    const tens: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
-    const parts = spelledAge[1]!.toLowerCase().split(/[- ]+/);
-    const n = parts.length === 2 ? tens[parts[0]!]! + ones[parts[1]!]! : (tens[parts[0]!] ?? ones[parts[0]!]!);
     return canBeMatched(n) && !isMinor(n);
   }
   return false;
