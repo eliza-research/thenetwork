@@ -458,7 +458,7 @@ export const STATE_GROUPS: [StateGroup, string, string[]][] = [
   ["closed", "Closed", COLUMNS[5]!.states],
 ];
 const GROUP_OF = new Map<string, StateGroup>(STATE_GROUPS.flatMap(([g, , sts]) => sts.map(s => [s, g] as [string, StateGroup])));
-export const stateGroupOf = (state: string): StateGroup => GROUP_OF.get(state) ?? "open";
+export const stateGroupOf = (state: string): StateGroup => GROUP_OF.get(state.trim().toUpperCase()) ?? "open";
 /** Open (not yet resolved) states. A member in one is busy: the Network does not double-book them. */
 export const OPEN = new Set(["PROPOSED", "IN_REVIEW", "INVITING", "PARTIALLY_ACCEPTED", "MUTUALLY_ACCEPTED", "QUORUM_MET", "SCHEDULED"]);
 export const INACTIVE_PARTICIPANT_STATUS: ReadonlySet<ParticipantStatus> = new Set(["unavailable", "declined", "cancelled_with_notice"]);
