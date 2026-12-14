@@ -97,7 +97,7 @@ export class PgNotifyStore implements NotifyStore {
     const rows = await this.sql`select * from notify.inbox_items where id = any(${this.sql.array(n, "int8")})
       ${lock ? this.sql`order by id for share` : this.sql``}`;
     const byId = new Map(rows.map((r: Row) => [toId(r.id), item(r)]));
-    return ids.map(id => byId.get(id)).filter((i): i is InboxItem => !!i);
+    return [...new Set(ids)].map(id => byId.get(id)).filter((i): i is InboxItem => !!i);
   }
 
   async unseen(personId: string, now: number) {
