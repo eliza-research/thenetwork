@@ -109,6 +109,9 @@ export class BlooioAdapter implements ChannelAdapter {
         if (err.status === 401 || err.status === 403) {
           throw new ChannelSendError(err.message, "auth", err.status, err.code);
         }
+        if (err.status === 400 || err.status === 422) {
+          throw new ChannelSendError(err.message, "invalid", err.status, err.code);
+        }
         throw new ChannelSendError(err.message, "retryable", err.status, err.code);
       }
       throw new ChannelSendError(
