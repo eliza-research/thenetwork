@@ -218,8 +218,9 @@ export async function handleNtwrkWorkPortalRequest(
     if (!syncRes.ok) {
       return { status: 400, body: { ok: false, code: syncRes.code, error: syncRes.reason } };
     }
+    let importedCount = 0;
     for (const role of syncRes.roles) {
-      engine.intakeEmployerRole(role);
+      if (engine.intakeEmployerRole(role).ok) importedCount += 1;
     }
     return {
       status: 200,
@@ -227,7 +228,7 @@ export async function handleNtwrkWorkPortalRequest(
         ok: true,
         system: syncRes.system,
         slug: syncRes.slug,
-        importedCount: syncRes.paymentBlindRoles.length,
+        importedCount,
         paymentBlindRoles: syncRes.paymentBlindRoles,
       },
     };
