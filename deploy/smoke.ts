@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { retiredSettingsPaths } from "../packages/core/src/generated/sitePages.ts";
 import { NETWORK_FRESH_PERSON_SITES } from "../packages/core/src/svc/network-delegation.ts";
-import { DEFAULT_HOST_MAP, isAppId, type AppId } from "../packages/platform/src/apps.ts";
+import { appForHost, isAppId, type AppId } from "../packages/platform/src/apps.ts";
 
 const SKILL: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" };
 
@@ -14,13 +14,19 @@ export interface Check { name: string; ok: boolean; detail: string }
 
 export async function smoke(base: string, app: string, opts: { api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
   const f = opts.fetchFn ?? fetch;
-  const origin = base.replace(/\/+$/, "");
+  const parsed = new URL(base);
+  if (parsed.username || parsed.password || parsed.search || parsed.hash
+    || (parsed.pathname !== "/" && parsed.pathname !== "")) {
+    throw new Error(`smoke base must be an origin, not ${base}`);
+  }
+  parsed.hostname = parsed.hostname.replace(/\.+$/, "");
+  const origin = parsed.origin;
   if (!isAppId(app)) throw new Error(`unknown app ${app}`);
   if (opts.cloudAuth && origin !== NETWORK_FRESH_PERSON_SITES[app]) {
     return [{ name: "Cloud auth smoke uses this app's fresh-person Pages origin", ok: false, detail: `expected ${NETWORK_FRESH_PERSON_SITES[app]}` }];
   }
   const skill = SKILL[app];
-  const production = DEFAULT_HOST_MAP[new URL(origin).hostname] === app;
+  const production = appForHost(parsed.host) === app;
   const checks: Check[] = [];
   const add = (name: string, ok: boolean, detail = "") => checks.push({ name, ok, detail });
   const get = async (path: string) => {
