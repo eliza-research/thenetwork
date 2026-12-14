@@ -73,6 +73,8 @@ export interface ExternalEventDraft {
   confirmedNetworkAnchors: number;
   confirmedNetworkTotal: number;
   targetRoomSize: number;
+  /** Already-decided approved external cap (e.g. stored at publish); provider capacity must not exceed it. */
+  approvedExternalCap?: number;
   reviewApproved?: boolean;
   humanReviewApproved?: boolean;
   allParticipantsAdult: boolean;
@@ -189,11 +191,14 @@ export function checkPublishExternalEvent(draft: ExternalEventDraft): {
   approvedExternalCap: number;
   plannedTotal: number;
 } {
-  const externalCap = computeApprovedExternalCap(
+  const computedCap = computeApprovedExternalCap(
     draft.confirmedNetworkTotal,
     draft.venueWalkInCapacity,
     draft.targetRoomSize
   );
+  const externalCap = draft.approvedExternalCap !== undefined && Number.isFinite(draft.approvedExternalCap)
+    ? Math.min(computedCap, Math.max(0, Math.floor(draft.approvedExternalCap)))
+    : computedCap;
   const plannedTotal = draft.confirmedNetworkTotal + externalCap;
   const input: PublishExternalEventInput = {
     confirmedNetworkAnchors: draft.confirmedNetworkAnchors,
