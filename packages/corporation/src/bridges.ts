@@ -71,10 +71,10 @@ export function bridgeSupplyDemandToCorporation(
   corp: Pick<AutonomousCorporation, "sponsorship" | "selfEvolution">,
   opts: SupplyDemandBridgeOptions = {},
 ): SupplyDemandBridgeResult {
-  const sponsorshipMinGapK = Math.max(1, Math.trunc(opts.sponsorshipMinGapK ?? DEFAULT_SPONSORSHIP_GAP_MIN_K));
+  const sponsorshipMinGapK = Math.max(1, Math.trunc(Number.isFinite(opts.sponsorshipMinGapK) ? opts.sponsorshipMinGapK! : DEFAULT_SPONSORSHIP_GAP_MIN_K));
   const evolutionMinClusterK = Math.max(
     minClusterWantK,
-    Math.trunc(opts.evolutionMinClusterK ?? DEFAULT_EVOLUTION_CLUSTER_MIN_K),
+    Math.trunc(Number.isFinite(opts.evolutionMinClusterK) ? opts.evolutionMinClusterK! : DEFAULT_EVOLUTION_CLUSTER_MIN_K),
   );
   const category: SponsorCategory = opts.sponsorshipCategory ?? "SponsorAdultGeneral";
   const venueTier: SponsorVenueTier = opts.sponsorshipVenueTier ?? "VenueAdult18";
