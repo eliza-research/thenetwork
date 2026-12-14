@@ -269,7 +269,11 @@ export function lookingForDomains(text: string): DomainId[] {
 }
 
 /** The network id for an app and a city: network.network_state.id and platform.networks.id. */
-export const networkId = (app: AppId, city: string) => `${app}:${city}`;
+export const networkId = (app: AppId, city: string) => {
+  const clean = city.trim();
+  if (!clean || /\s/.test(clean)) throw new RangeError("network id needs a city slug");
+  return `${app}:${clean}`;
+};
 
 /** A legacy network id ('nyc') belongs to ntwrk. */
 export function parseNetworkId(id: string): { app: AppId; city: string } | undefined {
