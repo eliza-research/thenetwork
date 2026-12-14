@@ -1083,8 +1083,9 @@ export class OutboundQueue {
 
   /** Rows of this app the leak guard parked for a person (GET /queue/leak-review), oldest first. */
   async parkedLeaks(limit = 200): Promise<Array<{ id: string; memberId?: string; to: string | null; kind: MessageKind; text: string | null; reasons: string[]; createdAt: number }>> {
+    const capped = Number.isFinite(limit) ? Math.min(1000, Math.max(0, Math.trunc(limit))) : 200;
     const rows = await this.sql`select id, member_id, to_address, kind, body, note, created_at from platform.outbound
-      where app_id = ${this.app} and line = ${this.line} and status = 'parked_leak_review' order by created_at, id limit ${limit}`;
+      where app_id = ${this.app} and line = ${this.line} and status = 'parked_leak_review' order by created_at, id limit ${capped}`;
     return (rows as any[]).map(r => ({
       id: r.id, ...(r.member_id ? { memberId: r.member_id } : {}), to: r.to_address ?? null, kind: r.kind, text: r.body ?? null,
       reasons: typeof r.note === "string" && r.note.startsWith("leak: ") ? r.note.slice(6).split(",").filter(Boolean) : [], createdAt: ms(r.created_at)!,
