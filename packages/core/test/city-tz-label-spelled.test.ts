@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { cityTzLabel } from "../src/smsCopy.ts";
 
 describe("cityTzLabel spelled-out city names", () => {
+  it("unknown cities named like Object.prototype members keep the local label", () => {
+    expect(cityTzLabel("constructor")).toBe("local time");
+    expect(cityTzLabel("__proto__")).toBe("local time");
+    expect(cityTzLabel("San Francisco")).toBe("Pacific time");
+  });
   it("labels the launch cities by their full names", () => {
     expect(cityTzLabel("San Francisco")).toBe("Pacific time");
     expect(cityTzLabel("Los Angeles")).toBe("Pacific time");
