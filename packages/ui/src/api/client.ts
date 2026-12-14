@@ -117,6 +117,6 @@ export async function call(method: "GET" | "POST", path: string, body?: Readonly
 
 /** Reads a field of an answer as a plain object, or undefined. */
 export const recordField = (data: Readonly<Record<string, unknown>>, key: string): Readonly<Record<string, unknown>> | undefined => {
-  const value = data[key];
+  const value = Object.hasOwn(data, key) ? data[key] : undefined;
   return isRecord(value) ? value : undefined;
 };
