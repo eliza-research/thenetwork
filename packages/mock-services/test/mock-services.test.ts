@@ -16,7 +16,8 @@ import { BlooioClient, ChannelSendError, parseBlooioWebhook, SIGNATURE_HEADER, v
 import { SimClock, verifyLumaWebhookSignature } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { ObjectStore } from "../../core/src/runtime/object-store.ts";
-import { signSvixPayload, startMockServices, type MockServicesServer } from "../src/index.ts";
+import { createBlooioTwin } from "../../../test/twins/services/blooio.ts";
+import { buildMockServicesEnv, setBlooioDeferredDelivery, signSvixPayload, startMockServices, type MockServicesServer } from "../src/index.ts";
 import { configureTwilioVerify, getLastTwilioOtp } from "../src/services/twilio.ts";
 
 describe("packages/mock-services external HTTP contracts", () => {
@@ -112,7 +113,10 @@ describe("packages/mock-services external HTTP contracts", () => {
     );
     expect(sigCheck.ok).toBe(true);
     const parsedDelivery = parseBlooioWebhook(deliveryHook.rawBody, mock.registry.clock.now());
-    expect(parsedDelivery.kind).toBe("status");
+    expect(parsedDelivery).toMatchObject({ kind: "status", status: "delivered", providerMessageId: receipt1.providerMessageId });
+    expect(JSON.parse(deliveryHook.rawBody).data).toMatchObject({
+      direction: "outbound", sender: "+14155550100", recipient: "+12125550101", text: "Hey, want to grab coffee?",
+    });
 
     await client.send({ to: "+12125550101", text: "Ping 2", idempotencyKey: "tn:msg-2" });
     await client.send({ to: "+12125550101", text: "Ping 3", idempotencyKey: "tn:msg-3" });
@@ -161,6 +165,57 @@ describe("packages/mock-services external HTTP contracts", () => {
     await expect(
       client.send({ to: "+12125550199", text: "Cold first message", idempotencyKey: "tn:msg-cold" }),
     ).rejects.toMatchObject({ failure: "blocked", code: "safety_reply_only" });
+  });
+
+  it.each(["mounted", "standalone"])("spec/outboundReceipt.md keeps signed %s Blooio text receipts distinct from replies", async mode => {
+    const webhookUrl = new URL("/webhooks/blooio", webhookReceiver.url).href;
+    const webhookSecret = "synthetic-status-secret";
+    const twin = mode === "standalone" ? await createBlooioTwin({ clock, webhookSecret }) : undefined;
+    const client = new BlooioClient({ baseUrl: twin?.baseUrl ?? `${mock.url}/blooio/v4`, apiKey: twin?.apiKey ?? "blooio_test_key" });
+    try {
+      if (!twin) {
+        setBlooioDeferredDelivery(mock.registry.session("default"), true);
+        const registration = await fetch(`${mock.url}/_mock/webhooks/register`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ service: "blooio", url: webhookUrl, secret: webhookSecret }),
+        });
+        expect(registration.status).toBe(201);
+      }
+      const to = "+12125550107";
+      const from = twin?.defaultLine ?? "+14155550100";
+      const { providerMessageId, chatId } = await client.send({ to, text: "STOP", idempotencyKey: "tn:outbound-stop" });
+      expect(receivedWebhooks).toHaveLength(0);
+      for (const status of ["queued", "sent", "delivered"] as const) {
+        if (twin) {
+          await twin.advanceMessageStatus(providerMessageId, status, { webhookUrl });
+        } else {
+          const advance = await fetch(`${mock.url}/_mock/blooio/messages/${providerMessageId}/status`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ status }),
+          });
+          expect(advance.ok).toBe(true);
+        }
+        expect(receivedWebhooks).toHaveLength(1);
+        const { headers, rawBody } = receivedWebhooks.shift()!;
+        expect(verifyBlooioSignature(webhookSecret, headers[SIGNATURE_HEADER], rawBody, mock.registry.clock.unixSec()).ok).toBe(true);
+        expect(parseBlooioWebhook(rawBody, clock.now())).toMatchObject({ kind: "status", providerMessageId, status });
+        expect.soft(JSON.parse(rawBody)).toMatchObject({
+          type: `message.${status}`, api_version: "2026-10-01",
+          data: {
+            kind: status, status, message_id: providerMessageId, chat_id: chatId, protocol: "imessage",
+            direction: "outbound", text: "STOP", message_type: "text", sender: from, recipient: to,
+            channel_id: "ch_1", channel_address: from, channel_type: "blooio", group: null,
+            contact: { name: null, contact_id: expect.any(String), identifier: to },
+            reply_to_message_id: null, attachments: [],
+          },
+        });
+      }
+    } finally {
+      if (twin) await twin.stop();
+      else setBlooioDeferredDelivery(mock.registry.session("default"), false);
+    }
   });
 
   it("is wire-compatible with ObjectStore S3 PUT/GET/ListObjectsV2/DELETE and >8MB Multipart Upload", async () => {
@@ -1197,9 +1252,11 @@ describe("packages/mock-services external HTTP contracts", () => {
   });
 
   it("keeps default 10m Twilio Verify OTP TTL and scales TTL via MOCK_TWILIO_VERIFY_TTL_MS / configureTwilioVerify", async () => {
-    const basicAuth = `Basic ${Buffer.from("ACsim000000000000000000000000000000:sim-twilio-auth-token").toString("base64")}`;
+    const env = buildMockServicesEnv(mock.url);
+    const basicAuth = `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}`;
+    const service = `${env.TWILIO_VERIFY_BASE_URL}/v2/Services/${env.TWILIO_VERIFY_SERVICE_SID}`;
     const startOtp = async (phone: string) => {
-      const res = await fetch(`${mock.url}/twilio/verify/v2/Services/VAsim000000000000000000000000000000/Verifications`, {
+      const res = await fetch(`${service}/Verifications`, {
         method: "POST",
         headers: {
           authorization: basicAuth,
@@ -1211,7 +1268,7 @@ describe("packages/mock-services external HTTP contracts", () => {
       return getLastTwilioOtp(mock.registry.session("default"), phone)!;
     };
     const checkOtp = async (phone: string, code: string) => {
-      const res = await fetch(`${mock.url}/twilio/verify/v2/Services/VAsim000000000000000000000000000000/VerificationCheck`, {
+      const res = await fetch(`${service}/VerificationCheck`, {
         method: "POST",
         headers: {
           authorization: basicAuth,

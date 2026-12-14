@@ -40,7 +40,49 @@ export function hostBlooioMedia(state: MockSessionState, id: string, bytes: Uint
   getBlooioExtraState(state).media.set(id, { bytes: new Uint8Array(bytes), contentType });
 }
 
-/** Advance a queued/sent message through Blooio's delivery state machine and dispatch a signed status webhook. */
+export function blooioTextReceipt(
+  message: Pick<BlooioMessageRecord, "from" | "to" | "text" | "attachments">,
+  status: BlooioMessageRecord["status"],
+  channelIndex: number,
+) {
+  const { from, to, text, attachments } = message;
+  if (attachments.length || (!to.startsWith("+") && !to.includes("@"))) return {};
+  return {
+    kind: status,
+    status,
+    direction: "outbound",
+    channel_id: channelIndex < 0 ? null : `ch_${channelIndex + 1}`,
+    channel_type: "blooio",
+    channel_address: from,
+    sender: from,
+    recipient: to,
+    contact: { contact_id: `ct_${sha256Hex(to).slice(0, 16)}`, identifier: to, name: null },
+    group: null,
+    text,
+    message_type: "text",
+    attachments,
+    reply_to_message_id: null,
+  };
+}
+
+function dispatchBlooioStatus(ctx: ServiceContext, msg: BlooioMessageRecord, status: BlooioMessageRecord["status"]) {
+  const eventType = ["sent", "delivered", "read", "failed"].includes(status) ? `message.${status}` : "message.queued";
+  return ctx.webhooks.dispatch(ctx.state, "blooio", eventType, {
+    id: ctx.registry.nextId(ctx.state, "evt"),
+    type: eventType,
+    api_version: "2026-10-01",
+    created_at: ctx.registry.clock.now(),
+    organization_id: "org_mock_thenetwork",
+    data: {
+      message_id: msg.id,
+      chat_id: msg.chatId,
+      protocol: msg.protocol,
+      status,
+      ...(msg.direction === "outbound" ? blooioTextReceipt(msg, status, [...ctx.state.blooioLines.keys()].indexOf(msg.from)) : {}),
+    },
+  });
+}
+
 export async function advanceBlooioMessageStatus(
   ctx: ServiceContext,
   messageId: string,
@@ -48,31 +90,8 @@ export async function advanceBlooioMessageStatus(
 ): Promise<{ message: BlooioMessageRecord; deliveries: number } | null> {
   const msg = ctx.state.blooioMessages.get(messageId);
   if (!msg) return null;
-  const nowMs = ctx.registry.clock.now();
   msg.status = status;
-  const eventType =
-    status === "sent"
-      ? "message.sent"
-      : status === "delivered"
-        ? "message.delivered"
-        : status === "read"
-          ? "message.read"
-          : status === "failed"
-            ? "message.failed"
-            : "message.queued";
-  const deliveries = await ctx.webhooks.dispatch(ctx.state, "blooio", eventType, {
-    id: ctx.registry.nextId(ctx.state, "evt"),
-    type: eventType,
-    api_version: "2026-10-01",
-    created_at: nowMs,
-    organization_id: "org_mock_thenetwork",
-    data: {
-      message_id: msg.id,
-      chat_id: msg.chatId,
-      protocol: msg.protocol,
-      status,
-    },
-  });
+  const deliveries = await dispatchBlooioStatus(ctx, msg, status);
   return { message: msg, deliveries: deliveries.length };
 }
 
@@ -543,20 +562,7 @@ export async function handleBlooioRequest(
 
     const webhookIds: string[] = [];
     if (!getBlooioExtraState(ctx.state).deferredDelivery) {
-      const statusEventId = ctx.registry.nextId(ctx.state, "evt");
-      const deliveries = await ctx.webhooks.dispatch(ctx.state, "blooio", "message.delivered", {
-        id: statusEventId,
-        type: "message.delivered",
-        api_version: "2026-10-01",
-        created_at: nowMs,
-        organization_id: "org_mock_thenetwork",
-        data: {
-          message_id: msgId,
-          chat_id: chatId,
-          protocol,
-          status: "delivered",
-        },
-      });
+      const deliveries = await dispatchBlooioStatus(ctx, record, "delivered");
       if (deliveries.length > 0) {
         record.status = "delivered";
       }

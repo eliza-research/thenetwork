@@ -146,7 +146,7 @@
         "test/twins/services/blooio.ts"
       ],
       "status": "unverified",
-      "contractHash": "40c94aac8496d8cd09e4f84920920d629d5c7b9f866f5d23c1fdc9e829bfc5cb"
+      "contractHash": "9fe9a208626c014b62acc7b1f57ed32c10f15374039e650bce562b8635699f64"
     },
     {
       "service": "cf-access",
@@ -1524,7 +1524,7 @@
         "test/twins/services/twilio-verify.ts"
       ],
       "status": "unverified",
-      "contractHash": "493af57cc636d1a2c6e4f4115cb5ace33036a98119c29e7509c9ab4cadea00da"
+      "contractHash": "0198392ef3f3d4341e8cc7a7eaa1420e3bb41196a7076ada16b82e42cdcdbc30"
     },
     {
       "service": "upwork",

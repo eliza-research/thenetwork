@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { blooioTextReceipt } from "../../../packages/mock-services/src/services/blooio.ts";
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   CONVERSATION_WAIT_CODES,
@@ -678,13 +679,17 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
       if (advOpts.errorCode) stored.errorCode = advOpts.errorCode;
       if (advOpts.errorMessage) stored.errorMessage = advOpts.errorMessage;
       if (advOpts.webhookUrl) {
+        const version = advOpts.version ?? "2026-10-01";
         await emitWebhook(advOpts.webhookUrl, {
-          version: advOpts.version ?? "2026-10-01",
+          version,
           type: `message.${status}`,
           data: {
             message_id: stored.id,
             chat_id: stored.chatId,
             protocol: stored.protocol,
+            ...(version === "2026-10-01"
+              ? blooioTextReceipt(stored, status, store.defaultState.lines.findIndex(line => line.phone_number === stored.from))
+              : {}),
             ...(stored.errorCode ? { error: { code: stored.errorCode, message: stored.errorMessage ?? "" } } : {}),
           },
         });
