@@ -904,7 +904,10 @@ export async function handleJobsRequest(
     if (next !== "requested" && next !== "accepted" && next !== "completed" && next !== "cancelled") {
       return { service: "jobs", response: jsonResponse({ ok: false, error: "invalid_status", status: next }, 400) };
     }
-    if ((existing.status === "completed" || existing.status === "cancelled") && next !== existing.status) {
+    if (existing.status === "completed" || existing.status === "cancelled") {
+      if (next === existing.status) {
+        return { service: "jobs", response: jsonResponse({ ok: true, task: existing, status: existing.status }, 200) };
+      }
       return {
         service: "jobs",
         response: jsonResponse(
@@ -996,7 +999,10 @@ export async function handleJobsRequest(
     if (next !== "sent" && next !== "accepted" && next !== "completed" && next !== "cancelled") {
       return { service: "jobs", response: jsonResponse({ ok: false, error: "invalid_status", status: next }, 400) };
     }
-    if ((existing.status === "completed" || existing.status === "cancelled") && next !== existing.status) {
+    if (existing.status === "completed" || existing.status === "cancelled") {
+      if (next === existing.status) {
+        return { service: "jobs", response: jsonResponse({ ok: true, quote: existing, status: existing.status }, 200) };
+      }
       return {
         service: "jobs",
         response: jsonResponse(

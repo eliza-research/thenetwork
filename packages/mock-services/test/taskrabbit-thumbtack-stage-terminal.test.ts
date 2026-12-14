@@ -34,19 +34,19 @@ async function registerSink(): Promise<string> {
     service: "jobs",
     url: "https://example.test/taskrabbit-thumbtack-stage-terminal",
   });
-  expect(status).toBe(200);
-  return String(body.sinkId);
+  expect(status).toBe(201);
+  return String((body.subscription as JsonBody).id);
 }
 
 async function webhookCount(sinkId: string, prefix: string): Promise<number> {
-  const { status, body } = await request(
-    "GET",
-    `/_mock/webhooks?service=jobs&sinkId=${encodeURIComponent(sinkId)}`,
-  );
+  const { status, body } = await request("GET", "/_mock/webhooks");
   expect(status).toBe(200);
   const history = body.history as JsonBody[];
   return history.filter(
-    (entry) => typeof entry.type === "string" && entry.type.startsWith(prefix),
+    (entry) =>
+      entry.subscriptionId === sinkId &&
+      typeof entry.eventType === "string" &&
+      entry.eventType.startsWith(prefix),
   ).length;
 }
 
@@ -117,6 +117,12 @@ describe("TaskRabbit and Thumbtack stage terminal states", () => {
     });
     expect(same.status).toBe(200);
     expect((same.body.task as JsonBody).status).toBe("completed");
+    expect(await webhookCount(sinkId, "task.")).toBe(before);
+
+    const retried = await request("POST", `/exchange/taskrabbit/v1/tasks/${taskId}/complete`, {});
+    expect(retried.status).toBe(200);
+    expect((retried.body.task as JsonBody).status).toBe("completed");
+    expect(await webhookCount(sinkId, "task.")).toBe(before);
 
     const otherId = await createTask();
     const cancelled = await request("POST", `/exchange/taskrabbit/v1/tasks/${otherId}/cancel`, {});
@@ -150,6 +156,7 @@ describe("TaskRabbit and Thumbtack stage terminal states", () => {
     const quoteId = await createQuote();
     const cancelled = await request("PATCH", `/exchange/thumbtack/v2/quotes/${quoteId}`, {
       status: "cancelled",
+      replyText: "Sorry, cannot do it",
     });
     expect(cancelled.status).toBe(200);
     const before = await webhookCount(sinkId, "quote.");
@@ -163,8 +170,11 @@ describe("TaskRabbit and Thumbtack stage terminal states", () => {
 
     const same = await request("PATCH", `/exchange/thumbtack/v2/quotes/${quoteId}`, {
       status: "cancelled",
+      replyText: "Changed my mind",
     });
     expect(same.status).toBe(200);
     expect((same.body.quote as JsonBody).status).toBe("cancelled");
+    expect((same.body.quote as JsonBody).replyText).toBe("Sorry, cannot do it");
+    expect(await webhookCount(sinkId, "quote.")).toBe(before);
   });
 });
