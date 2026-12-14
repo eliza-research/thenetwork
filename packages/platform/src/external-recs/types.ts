@@ -144,6 +144,7 @@ const SNIPPET_NAMED_ENTITIES: Readonly<Record<string, string>> = {
 
 export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
+  const cap = Number.isFinite(maxLen) ? Math.max(0, Math.floor(maxLen)) : 0;
   return raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos|nbsp);/g, (whole, body: string) => {
@@ -158,7 +159,7 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, maxLen);
+    .slice(0, cap);
 }
 
 export function stripInlineContacts(text: string): string {
