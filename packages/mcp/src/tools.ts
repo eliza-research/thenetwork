@@ -556,9 +556,12 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       const allowedListingKeys = new Set(["side", "category", "subCategory", "mode", "title", "summary", "neighborhood", "priceCents", "tags"]);
       const badKeys = Object.keys(l).filter(k => !allowedListingKeys.has(k));
       if (badKeys.length) return { ok: false, message: `listing does not take ${badKeys.map(k => `"${k.slice(0, 40)}"`).join(", ")}.` };
-      if (typeof l.side !== "string" || !(EXCHANGE_SIDES as readonly string[]).includes(l.side)) return { ok: false, message: "listing.side must be offering or seeking." };
-      if (typeof l.category !== "string" || !(EXCHANGE_CATEGORIES as readonly string[]).includes(l.category)) return { ok: false, message: "listing.category must be housing, items, services, rentals or community_adult." };
-      if (typeof l.mode !== "string" || !(EXCHANGE_MODES as readonly string[]).includes(l.mode)) return { ok: false, message: "listing.mode must be free, swap, paid_in_person, split_cost or iso." };
+      const side = typeof l.side === "string" ? l.side.trim().toLowerCase() : "";
+      const category = typeof l.category === "string" ? l.category.trim().toLowerCase() : "";
+      const mode = typeof l.mode === "string" ? l.mode.trim().toLowerCase() : "";
+      if (!(EXCHANGE_SIDES as readonly string[]).includes(side)) return { ok: false, message: "listing.side must be offering or seeking." };
+      if (!(EXCHANGE_CATEGORIES as readonly string[]).includes(category)) return { ok: false, message: "listing.category must be housing, items, services, rentals or community_adult." };
+      if (!(EXCHANGE_MODES as readonly string[]).includes(mode)) return { ok: false, message: "listing.mode must be free, swap, paid_in_person, split_cost or iso." };
       const title = typeof l.title === "string" ? l.title.trim() : "";
       const summary = typeof l.summary === "string" ? l.summary.trim() : "";
       if (title.length < 3 || title.length > 100 || contactOrCode(title)) return { ok: false, message: "listing.title must be 3 to 100 characters with no contact details." };
@@ -577,7 +580,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       if (l.subCategory !== undefined) {
         const sc = typeof l.subCategory === "string" ? l.subCategory.trim() : "";
         if (!sc || !allowedSubCategories.has(sc as ExchangeSubCategory)) return { ok: false, message: "listing.subCategory must be an allowed canonical slug." };
-        if (!exchangeCategoryMatchesSubCategory(l.category, sc)) return { ok: false, message: "listing.subCategory must belong to listing.category." };
+        if (!exchangeCategoryMatchesSubCategory(category, sc)) return { ok: false, message: "listing.subCategory must belong to listing.category." };
         subCategory = sc;
       }
       let neighborhood: string | undefined;
@@ -592,15 +595,15 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         else if (typeof l.priceCents === "number" && Number.isInteger(l.priceCents) && l.priceCents >= 0 && l.priceCents <= 100_000_000) priceCents = l.priceCents;
         else return { ok: false, message: "listing.priceCents must be a non-negative integer or null." };
       }
-      if ((l.mode === "free" || l.mode === "swap") && priceCents !== undefined && priceCents !== null && priceCents > 0) {
+      if ((mode === "free" || mode === "swap") && priceCents !== undefined && priceCents !== null && priceCents > 0) {
         return { ok: false, message: "listing.priceCents must be 0 for free or swap listings." };
       }
       const listingTags = parseTagList(l.tags, "listing.tags", 10);
       if (!listingTags.ok) return listingTags;
       listingDraft = {
-        side: l.side as ExchangeSide,
-        category: l.category as ExchangeCategory,
-        mode: l.mode as ExchangeMode,
+        side: side as ExchangeSide,
+        category: category as ExchangeCategory,
+        mode: mode as ExchangeMode,
         title,
         summary,
         ...(subCategory ? { subCategory } : {}),
