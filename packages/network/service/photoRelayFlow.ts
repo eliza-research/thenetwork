@@ -85,6 +85,7 @@ export const PHOTO_RELAY_TEXT = {
   reported: "Thanks for telling me. I closed the photo, and the safety team will look at it.",
   closed: "Thanks for telling me. I closed the photo.",
 } as const;
+Object.freeze(PHOTO_RELAY_TEXT);
 
 interface PhotoRelayFlowDeps {
   sql: SQL;
