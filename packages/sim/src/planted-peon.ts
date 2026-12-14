@@ -94,7 +94,7 @@ export function plantedPeonGig(
   }
 
   add("fact", "Gig worker", [`${T.entity}gig_worker`], "matchable");
-  add("preference", "Gig preferences", [`${T.gigCategory}${cat}`, `${T.mode}onsite`, `${T.mode}remote`, `${T.area}${site.id}`, `${T.gigFloor}hourly:4000`, `${T.gigWindow}${now}-${now + 14 * DAY}`, `${T.gigTurnaround}this_week`, `${T.gigCompleted}${Math.min(5, lane.reviewed)}`], "matchable");
+  add("preference", "Gig preferences", [`${T.gigCategory}${cat}`, `${T.mode}onsite`, `${T.mode}remote`, `${T.area}${site.id}`, `${T.gigFloor}hourly:4000`, `${T.gigWindow}${now}-${now + 14 * DAY}`, `${T.gigTurnaround}this_week`, `${T.gigCompleted}${Math.max(0, Math.min(5, Math.floor(lane.reviewed) || 0))}`], "matchable");
   for (const item of member.offers) {
     add("skill", human(item.skill), [`${T.skill}${item.skill}:${Math.max(1, item.level)}`, item.skill], "shareable");
   }
