@@ -938,3 +938,4 @@ export const solanaTarget: TargetBackend = {
     return /(?:^|\/)tests\/.*\.rs$/.test(relPosixPath) || /_test\.rs$/.test(relPosixPath);
   },
 };
+Object.freeze(solanaTarget);

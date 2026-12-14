@@ -1187,3 +1187,4 @@ export const solidityTarget: TargetBackend = {
     return /\.t\.sol$/.test(relPosixPath);
   },
 };
+Object.freeze(solidityTarget);

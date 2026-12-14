@@ -1427,3 +1427,4 @@ export const swiftTarget: TargetBackend = {
     return /(?:^|\/)Tests\/.*\.swift$/.test(relPosixPath) || /Tests\.swift$/.test(relPosixPath);
   },
 };
+Object.freeze(swiftTarget);
