@@ -1,7 +1,7 @@
 export { clamp01 } from "@thenetwork/core";
 
 export function sigmoid(x: number): number {
-  return 1 / (1 + Math.exp(-x));
+  return Number.isNaN(x) ? 0.5 : 1 / (1 + Math.exp(-x));
 }
 
 export function pairKey(a: string, b: string): string {
