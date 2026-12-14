@@ -109,7 +109,7 @@ export function checkout(): ElizaCheckout {
   const repo = findRepoRoot();
   const lock = readLock(repo);
   const root = process.env.NETWORK_ELIZA_DIR
-    ? path.resolve(process.env.NETWORK_ELIZA_DIR)
+    ? path.resolve(repo, process.env.NETWORK_ELIZA_DIR)
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
   const rawRemote = process.env.NETWORK_ELIZA_SOURCE;
   const remote =
