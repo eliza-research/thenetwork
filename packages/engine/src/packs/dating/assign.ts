@@ -86,8 +86,6 @@ export class ProjectedSlopAssignmentRun {
 export function slopAssign(o: SlopPackOptions, w: World, scored: readonly Scored[], ctx: AssignContext): SelectionResult {
   const C = o.congestion;
   const pairs = scored.filter(x => x.eligible && x.c.participants.length === 2 && !x.c.exploration);
-  const degree = new Map<MemberId, number>();
-  for (const x of pairs) for (const id of x.c.participants) degree.set(id, (degree.get(id) ?? 0) + 1);
   const capacity = (id: MemberId) => w.match.profileIn(id, SLOP_MATCH_LANE)?.capacity ?? 0;
   const budgetLeft = (id: MemberId) => {
     const mi = w.get(id)!;
@@ -127,6 +125,15 @@ export function slopAssign(o: SlopPackOptions, w: World, scored: readonly Scored
       if (!cEdges) { cEdges = []; edgesByCity.set(city, cEdges); }
       cEdges.push({ a, b, surplus: x.score, uA: x.c.benefit[a] ?? x.score, uB: x.c.benefit[b] ?? x.score });
     }
+  }
+
+  // Degree counts only pairs that survived the exclusion / open-opportunity / budget /
+  // minimum-value checks above (spec/slopAssignment.md): a dead pair must not inflate a
+  // member's degree and cost them scarce-tier ordering or backup-round eligibility.
+  const degree = new Map<MemberId, number>();
+  for (const { a, b } of rawPairs) {
+    degree.set(a, (degree.get(a) ?? 0) + 1);
+    degree.set(b, (degree.get(b) ?? 0) + 1);
   }
 
   const eqByCity = new Map<string, MarketEquilibrium>();
