@@ -97,7 +97,23 @@ export const LOW_WALKING_TOKENS: ReadonlySet<string> = new Set([
   ...WHEELCHAIR_TOKENS,
 ]);
 
-export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new Set([
+class ImmutableAmbienceTokens extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("SMOKE_FREE_TOKENS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("SMOKE_FREE_TOKENS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("SMOKE_FREE_TOKENS is immutable");
+  }
+}
+
+export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new ImmutableAmbienceTokens([
   "smoke_free",
   "no_smoking",
   "non_smoker",
@@ -105,23 +121,23 @@ export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new Set([
   "dating:dealbreaker:smoker",
 ]);
 
-export const LOW_NOISE_TOKENS: ReadonlySet<string> = new Set([
+export const LOW_NOISE_TOKENS: ReadonlySet<string> = new ImmutableAmbienceTokens([
   "low_noise",
   "quiet_only",
   "hearing_accessible",
 ]);
 
-export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new Set([
+export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new ImmutableAmbienceTokens([
   "daytime_only",
   "daytime",
   "no_after_dark",
 ]);
 
-export const WOMEN_ONLY_TOKENS: ReadonlySet<string> = new Set([
+export const WOMEN_ONLY_TOKENS: ReadonlySet<string> = new ImmutableAmbienceTokens([
   "women_only",
 ]);
 
-export const ALL_AGES_TOKENS: ReadonlySet<string> = new Set([
+export const ALL_AGES_TOKENS: ReadonlySet<string> = new ImmutableAmbienceTokens([
   "all_ages",
   "all_ages_only",
 ]);
