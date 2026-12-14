@@ -753,6 +753,8 @@ export const SCENARIOS: NetScenario[] = [
     },
   }))({}),
 ];
+for (const entry of SCENARIOS) Object.freeze(entry);
+Object.freeze(SCENARIOS);
 
 const MEETUP_PANIC_OPP = "meetup-redlines-panic-opp";
 
