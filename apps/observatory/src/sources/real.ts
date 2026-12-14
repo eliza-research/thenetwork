@@ -1725,7 +1725,7 @@ export function appSnapshotSql(sql: SQL, app: string): SQL {
 }
 
 export function toCoreVenueStatus(raw: unknown): VenueStatus {
-  switch (String(raw ?? "").toLowerCase()) {
+  switch (String(raw ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_")) {
     case "suspect_closed":
     case "suspectclosed":
       return "suspect_closed";
