@@ -2,6 +2,10 @@
 import { link, pinProblems, prepare, required } from "./checkout.ts";
 
 const args = process.argv.slice(2);
+if (args.includes("--offline") && !args.includes("--pin")) {
+  process.stderr.write("usage: cli.ts [--link | --ready | --pin [--offline]]\n");
+  process.exit(1);
+}
 
 if (args.includes("--link")) {
   link();
