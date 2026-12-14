@@ -81,7 +81,7 @@ export function effortOverlay(entries: readonly LedgerEntry[], at: number, cfg: 
  * member's latest entry, so a member who went quiet after a penalty stayed locked forever.
  */
 const recentPenalty = (entries: readonly LedgerEntry[], at: number, days: number) =>
-  entries.some(e => (e.category === "abuse" || e.category === "fraud") && e.t <= at && at - e.t < days * DAY);
+  entries.some(e => (e.category === "abuse" || e.category === "fraud") && e.amount < 0 && e.t <= at && at - e.t < days * DAY);
 
 /** Invites per rolling period. Grows with vouches that worked out, shrinks after lost stakes, 0 after abuse or fraud. */
 export function vouchCapacity(rawEntries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): number {
