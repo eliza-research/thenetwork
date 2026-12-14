@@ -157,17 +157,18 @@ export function formatCrowdExpectation(
   mode: "network_curated" | "external_open",
   opts: { interest?: string; platforms?: string; sparseAnchor?: boolean; cityName?: string; brandName?: string } = {}
 ): string {
-  const brand = cleanPhrase(opts.brandName || "the Network");
+  const brand = cleanPhrase(opts.brandName || "") || "the Network";
   if (mode === "network_curated") {
     return clampSms(
       `This is a small ${brand} meetup — everyone coming is a confirmed member of the group.`,
       "This is a small meetup — everyone coming is a confirmed member of the group."
     );
   }
-  const interest = cleanPhrase(opts.interest || "this meetup");
-  const platforms = cleanPhrase(opts.platforms || "Luma/Meetup");
+  const interest = cleanPhrase(opts.interest || "") || "this meetup";
+  const platforms = cleanPhrase(opts.platforms || "") || "Luma/Meetup";
   if (opts.sparseAnchor) {
-    const cityBit = opts.cityName ? ` in ${cleanPhrase(opts.cityName)}` : "";
+    const city = opts.cityName ? cleanPhrase(opts.cityName) : "";
+    const cityBit = city ? ` in ${city}` : "";
     return clampSms(
       `Heads up: you'll help host ${interest}${cityBit} with local guests we checked from ${platforms}. If fewer than 3 people confirm 24 hours before, I'll cancel early so you don't waste a trip.`,
       "Heads up: this is an open meetup with local guests we checked. If fewer than 3 people confirm 24 hours before, I'll cancel early."
