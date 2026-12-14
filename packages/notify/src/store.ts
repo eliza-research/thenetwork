@@ -85,6 +85,7 @@ export class MemoryNotifyStore implements NotifyStore {
   private seq = 0;
 
   async addItem(input: InboxItemInput, now: number) {
+    if (input.expiresAt !== undefined && !Number.isFinite(input.expiresAt)) throw new RangeError("inbox item expiresAt must be finite");
     const key = dedupeKey(input);
     const existing = this.byKey.get(key);
     if (existing) return { item: { ...this.items.get(existing)! }, created: false };
