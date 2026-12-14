@@ -4,8 +4,10 @@ import { canRatePhotos, adultsOnly, BODY_TYPES, type AppearanceRater, type Appea
 import { DEFAULT_CLEF_WEIGHTS, validateClefWeights, type ClefWeights } from "./clefWeights.ts";
 
 export const CLEF_MODEL_IDS = { clef: "@cf/cloudflare/clef", "clef-flash": "@cf/cloudflare/clef-flash" } as const;
+Object.freeze(CLEF_MODEL_IDS);
 export type ClefModel = keyof typeof CLEF_MODEL_IDS;
 export const CLEF_PRICE_PER_M_INPUT: Record<ClefModel, number> = { clef: 0.24, "clef-flash": 0.09 };
+Object.freeze(CLEF_PRICE_PER_M_INPUT);
 const WORKERS_AI_BASE = "https://api.cloudflare.com/client/v4";
 
 export type ClefQuestion =
@@ -37,9 +39,14 @@ export const CLEF_QUESTIONS: Record<string, ClefQuestion> = {
     },
   },
 };
+for (const value of Object.values(CLEF_QUESTIONS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(CLEF_QUESTIONS);
 export const CLEF_STATE = "A dating-profile photo, rated for an internal matching signal that is never shown to anyone. Judge only what is visible in the photo.";
 
 export const CLEF_FEATURES: readonly string[] = clefFeatureNames(CLEF_QUESTIONS);
+Object.freeze(CLEF_FEATURES);
 
 export interface ClefAnswer {
   type?: string; noul?: number; choice?: string; score?: number;
