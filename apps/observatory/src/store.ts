@@ -29,7 +29,8 @@ export interface RunningCounts {
 const CLOSED_STATES = new Set(["COMPLETED", "FEEDBACK_COLLECTED", "DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "ABANDONED", "QUORUM_FAILED"]);
 export function withAge(o: ObsOpportunity, now: number): ObsOpportunity {
   const end = CLOSED_STATES.has(o.state) ? o.updatedAt : now;
-  return { ...o, ageHours: Math.round(((end - o.createdAt) / HOUR) * 10) / 10 };
+  const age = Math.round(((end - o.createdAt) / HOUR) * 10) / 10;
+  return { ...o, ageHours: Number.isFinite(age) && age > 0 ? age : 0 };
 }
 
 export const zeroCounts = (): RunningCounts => ({
