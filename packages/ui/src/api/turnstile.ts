@@ -97,7 +97,11 @@ export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks:
     widget = { api, id };
   });
   return () => {
+    if (removed) return;
     removed = true;
-    if (widget) widget.api.remove(widget.id);
+    if (widget) {
+      try { widget.api.remove(widget.id); } catch { /* already gone */ }
+      widget = undefined;
+    }
   };
 }
