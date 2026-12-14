@@ -735,10 +735,10 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       const seen = new Set<ContextInclude>();
       include = [];
       for (const item of a.include) {
-        if (typeof item !== "string" || !(CONTEXT_INCLUDES as readonly string[]).includes(item)) {
+        if (typeof item !== "string" || !(CONTEXT_INCLUDES as readonly string[]).includes(item.trim().toLowerCase())) {
           return { ok: false, message: "include values must be status, profile, looking_for or updates." };
         }
-        const v = item as ContextInclude;
+        const v = item.trim().toLowerCase() as ContextInclude;
         if (!seen.has(v)) { seen.add(v); include.push(v); }
       }
     }
