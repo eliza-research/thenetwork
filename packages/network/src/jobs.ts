@@ -102,16 +102,16 @@ export function normalizeWorkMode(text: string): string {
     .replace(UNAVAILABLE_MODES, "not $1");
 }
 
-const REMOTE_WEEKDAY = /\b(?:remote|work(?:ing)?[- ]from[- ]home|wfh)\s+(?:on\s+)?(?:mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b|\b(?:mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\s+(?:remote|wfh)\b/gi;
+const REMOTE_WEEKDAY = /\b(?:remote|work(?:ing)?[- ]from[- ]home|wfh)\s+(?:(?:on\s+)?(?:every|each)\s+|on\s+)?(?:mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|mon|tues?|wed|thurs?|fri|sat|sun)\b|\b(?:mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|mon|tues?|wed|thurs?|fri|sat|sun)\s+(?:remote|wfh)\b/gi;
+
+const REMOTE_SUBORDINATE = /\bremote(?:[- ](?:first|friendly))?\s+(?:team|meetings?|company|culture|lessons?|sessions?|classes|events?|clients?|customers?|students?|users?|patients?)\b/gi;
 
 const REMOTE_DAYS = /\b\d+\s+days?\s+(?:remote|wfh|work(?:ing)?[- ]from[- ]home)\b|\b(?:remote|wfh)\s+\d+\s+days?\b/i;
 const ONSITE_DAYS = /\b\d+\s+days?\s+(?:on-?site|in[- ]office|in person)\b|\b(?:on-?site|in[- ]office|in person)\s+\d+\s+days?\b/i;
 
 export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
   if (REMOTE_DAYS.test(modeText) && ONSITE_DAYS.test(modeText)) return "hybrid";
-  // "hybrid in Brooklyn, remote on Fridays" states a hybrid role with a remote day, not a
-  // remote role: a weekday-qualified remote mention does not override a stated hybrid/onsite.
-  if (/\bhybrid\b/i.test(modeText) || onsite.test(modeText)) modeText = modeText.replace(REMOTE_WEEKDAY, " ").replace(/\bremote(?:[- ](?:first|friendly))?\s+(?:team|meetings?|company|culture|lessons?|sessions?|classes|events?|clients?|customers?|students?|users?|patients?)\b/gi, " ");
+  if (/\bhybrid\b/i.test(modeText) || onsite.test(modeText)) modeText = modeText.replace(REMOTE_WEEKDAY, " ").replace(REMOTE_SUBORDINATE, " ");
   if (/\bremote\b/i.test(modeText)) return "remote";
   if (/\bhybrid\b/i.test(modeText)) return "hybrid";
   if (onsite.test(modeText)) return "onsite";

@@ -35,3 +35,9 @@ test("remote clients do not override a stated hybrid or onsite mode", () => {
   expect(parsePosting("hiring a data analyst, $90k-$120k, onsite in Brooklyn, remote customers").mode).toBe("onsite");
   expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Brooklyn clients").mode).toBe("remote");
 });
+
+test("an every-weekday or short day name does not override the stated hybrid mode", () => {
+  expect(parsePosting("We're hiring a data analyst, hybrid in Brooklyn, remote every Friday, $90k-$120k").mode).toBe("hybrid");
+  expect(parsePosting("We're hiring a data analyst, hybrid in Brooklyn, remote on Fri, $90k-$120k").mode).toBe("hybrid");
+  expect(parsePosting("We're hiring a data analyst, onsite in Brooklyn, remote each Mon, $90k-$120k").mode).toBe("onsite");
+});
