@@ -101,7 +101,7 @@ export function buildReportSummary(
     }
 
     const missingKeys = cp?.missingEnv ?? pf?.missingEnv ?? [];
-    for (const k of missingKeys) {
+    for (const k of new Set(missingKeys)) {
       missingEnvCounts.set(k, (missingEnvCounts.get(k) ?? 0) + 1);
     }
 
