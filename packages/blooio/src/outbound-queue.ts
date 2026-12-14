@@ -175,8 +175,11 @@ export interface AppChecks {
 export type RecipientWindowKey = (line: string, recipient: string) => string;
 
 export function recipientWindowHasher(secret: string): RecipientWindowKey {
-  return (line, recipient) => createHmac("sha256", secret)
-    .update(JSON.stringify(["outbound-recipient-window", line, recipient])).digest("hex");
+  return (line, recipient) => {
+    if (!line.trim() || !recipient.trim()) throw new Error("recipient window key needs a line and a recipient");
+    return createHmac("sha256", secret)
+      .update(JSON.stringify(["outbound-recipient-window", line, recipient])).digest("hex");
+  };
 }
 
 export interface QueueOptions {
