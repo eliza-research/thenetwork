@@ -432,9 +432,12 @@ export async function handleStripeRequest(
     if (!pi) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: `No such payment_intent: ${id}` } }, 404, headers), rateLimit: rateMeta };
     }
+    // Confirming an already-succeeded intent is a no-op: re-emitting
+    // payment_intent.succeeded would let event consumers credit it twice.
+    const alreadySucceeded = pi.status === "succeeded";
     pi.status = "succeeded";
     recordIdempotent(200, pi);
-    const hooks = await emitStripeEvent(ctx, "payment_intent.succeeded", pi);
+    const hooks = alreadySucceeded ? [] : await emitStripeEvent(ctx, "payment_intent.succeeded", pi);
     return {
       service: "stripe",
       response: jsonResponse(pi, 200, headers),
