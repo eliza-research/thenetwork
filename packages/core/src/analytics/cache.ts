@@ -129,8 +129,12 @@ export class MemoryHotCache implements HotCache {
     let delivered = 0;
     for (const sub of [...listeners]) {
       if (!listeners.has(sub)) continue;
-      sub.handler(message);
-      delivered += 1;
+      try {
+        sub.handler(message);
+        delivered += 1;
+      } catch {
+        continue;
+      }
     }
     return delivered;
   }
