@@ -53,7 +53,8 @@ function pad3(n: number): string {
 }
 
 function pad4(n: number): string {
-  return String(Math.trunc(n)).padStart(4, "0");
+  const v = Math.trunc(n);
+  return v < 0 ? `-${String(-v).padStart(4, "0")}` : String(v).padStart(4, "0");
 }
 
 export function utcDayKey(ms: number): string {
