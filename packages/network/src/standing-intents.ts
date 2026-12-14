@@ -96,6 +96,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     }
   }
   if (/^close(?: it| that)?[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
+  if (/^pause(?: it| that)?[.!]?$/i.test(body)) return { kind: "PauseIntent", target: { kind: "pending" } };
   if (/^keep(?: it| looking)?[.!]?$/i.test(body)) return { kind: "KeepIntent", target: { kind: "pending" } };
   if (/^undo(?: it| that)?[.!]?$/i.test(body)) return { kind: "UndoIntent" };
 }
