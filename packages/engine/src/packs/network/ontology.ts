@@ -31,7 +31,8 @@ export const NETWORK_WARM_EDGES: ReadonlySet<EdgeType> = new Set<EdgeType>([
 ]);
 
 export function networkConstraints(boundaries: readonly Facet[]): MemberConstraints {
-  const dealbreakers = boundaries.flatMap(f => f.tags.filter(t => t.startsWith("dealbreaker:")).map(t => t.slice(12).toLowerCase()));
+  const dealbreakers = [...new Set(boundaries.flatMap(f => f.tags.map(t => t.trim().toLowerCase()))
+    .filter(t => t.startsWith("dealbreaker:")).map(t => t.slice(12).trim()).filter(Boolean))];
   const romanceTags = boundaries.flatMap(f => f.tags).map(t => t.trim().toLowerCase()).filter(t => t.startsWith("romance:"));
   let romance: RomanceProfile | undefined;
   if (romanceTags.length) {
@@ -39,8 +40,8 @@ export function networkConstraints(boundaries: readonly Facet[]): MemberConstrai
     for (const t of romanceTags) {
       const [, key, ...rest] = t.split(":");
       const val = rest.join(":").trim();
-      if (key === "is" && val) romance.is.push(val);
-      if (key === "seeks" && val) romance.seeks.push(val);
+      if (key === "is" && val && !romance.is.includes(val)) romance.is.push(val);
+      if (key === "seeks" && val && !romance.seeks.includes(val)) romance.seeks.push(val);
       if (key === "age") {
         const m = /^(\d{2,3})\s*-\s*(\d{2,3})$/.exec(val);
         const lo = m ? Number(m[1]) : NaN, hi = m ? Number(m[2]) : NaN;
