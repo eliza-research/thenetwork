@@ -669,6 +669,16 @@ export class HiringComplianceEngine {
       };
     }
 
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: rec.candidateId },
+      undefined,
+      "Enterprise hiring candidate",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_HIRING_PROHIBITED" : ageCheck.code;
+      return { ok: false, code, reason: ageCheck.reason, state: this.getState() };
+    }
+
     const businessDaysElapsed =
       opts?.explicitBusinessDaysElapsed !== undefined
         ? Math.trunc(opts.explicitBusinessDaysElapsed)
@@ -790,6 +800,16 @@ export class HiringComplianceEngine {
         reason: "Candidate opted out to human review; AEDT matching is prohibited.",
         state: this.getState(),
       };
+    }
+
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: rec.candidateId },
+      undefined,
+      "Enterprise hiring candidate",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_HIRING_PROHIBITED" : ageCheck.code;
+      return { ok: false, code, reason: ageCheck.reason, state: this.getState() };
     }
 
     const ev: HiringEvent = {

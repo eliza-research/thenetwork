@@ -731,6 +731,15 @@ export class MissionsEngine {
     if (this.activeProofByPromoter.get(proof.promoterId) !== proofId) {
       return { ok: false, code: "PROOF_NOT_ACTIVE", reason: `Proof '${proofId}' is not the promoter's active mission proof.` };
     }
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: proof.promoterId },
+      undefined,
+      "Growth mission promoter",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_PROMOTER_PROHIBITED" : ageCheck.code;
+      return { ok: false, code, reason: ageCheck.reason };
+    }
     const daysElapsed =
       opts.explicitDaysElapsed !== undefined
         ? Math.trunc(opts.explicitDaysElapsed)
@@ -842,6 +851,15 @@ export class MissionsEngine {
     if (this.activeProofByPromoter.get(proof.promoterId) !== proofId) {
       return { ok: false, code: "PROOF_NOT_ACTIVE", reason: `Proof '${proofId}' is not the promoter's active mission proof.` };
     }
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: proof.promoterId, ...(opts?.promoterAge !== undefined ? { statedAge: opts.promoterAge } : {}) },
+      undefined,
+      "Growth mission promoter",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_PROMOTER_PROHIBITED" : ageCheck.code;
+      return { ok: false, code, reason: ageCheck.reason, payoutCents: 0 };
+    }
     const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
     const effectiveW9 = opts?.w9OnFile ?? (this.promoterW9OnFile.has(proof.promoterId) || current.w9OnFile);
     const daysSinceVested =
@@ -910,7 +928,7 @@ export class MissionsEngine {
     if (opts?.treasury) {
       const disbursement = opts.treasury.disbursePayout({
         recipientId: proof.promoterId,
-        recipientAge: opts.promoterAge ?? 25,
+        recipientAge: ageCheck.age,
         amountCents: current.pendingRewardCents,
         rail: "StripeConnect",
         isUsResident: true,

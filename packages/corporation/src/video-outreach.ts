@@ -740,6 +740,40 @@ export class VideoOutreachEngine {
     return { ok: true, call: this.getCall(callId)! };
   }
 
+  private recheckCallEligibility(call: ManagedVideoCall): { ok: true } | { ok: false; code: string; reason: string } {
+    if (
+      this.isSuppressed(call.counterpartyName) ||
+      this.isSuppressed(call.counterpartyId) ||
+      this.isSuppressed(call.counterpartyContact)
+    ) {
+      if (canHaltCallOnOptOut(call.state)) {
+        call.state = stepVideoOutreach(call.state, { type: "haltCallOnOptOut" });
+        call.updatedAtMs = this.clock.now();
+      }
+      return {
+        ok: false,
+        code: "SUPPRESSION_LIST_BLOCKED",
+        reason: `Counterparty '${call.counterpartyName}' is on the suppression list.`,
+      };
+    }
+    if (call.counterpartyId) {
+      const ageCheck = this.ageAuthority.assertAdultSubject(
+        { personId: call.counterpartyId },
+        undefined,
+        "Disclosed AI video outreach",
+      );
+      if (!ageCheck.ok) {
+        if (canHaltCallOnOptOut(call.state)) {
+          call.state = stepVideoOutreach(call.state, { type: "haltCallOnOptOut" });
+          call.updatedAtMs = this.clock.now();
+        }
+        const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_OUTREACH_PROHIBITED" : ageCheck.code;
+        return { ok: false, code, reason: ageCheck.reason };
+      }
+    }
+    return { ok: true };
+  }
+
   deliverDisclosure(
     callId: string,
     disclosureText = DEFAULT_AI_DISCLOSURE_TEXT,
@@ -748,6 +782,10 @@ export class VideoOutreachEngine {
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
+    }
+    if (call.state.phase === "CallScheduled") {
+      const eligibility = this.recheckCallEligibility(call);
+      if (!eligibility.ok) return eligibility;
     }
 
     const leakReasons = this.leakGuard.check(disclosureText);
@@ -838,6 +876,10 @@ export class VideoOutreachEngine {
         code: !call.state.aiDisclosed ? "AI_DISCLOSURE_REQUIRED" : "C2PA_PROVENANCE_REQUIRED",
         reason: "Upfront EU AI Act Art. 50 / CA SB 1001 disclosure and C2PA provenance metadata must be delivered before connecting.",
       };
+    }
+    if (call.state.phase === "CallDisclosed") {
+      const eligibility = this.recheckCallEligibility(call);
+      if (!eligibility.ok) return eligibility;
     }
     const cost = Math.trunc(initialCostCents);
     const ev: VideoOutreachEvent = { type: "connectCall", initialCostCents: cost };

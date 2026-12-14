@@ -371,6 +371,16 @@ export class ComputePoolEngine {
       };
     }
 
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: batch.contributorId },
+      undefined,
+      "Distributed Compute Pool contributor",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_CONTRIBUTOR_PROHIBITED" : ageCheck.code;
+      return { ok: false, code, reason: ageCheck.reason };
+    }
+
     const proofMatches = constantTimeHexEqual(proof.toplocHash, batch.expectedToplocHash);
     const deterministicOk = proof.deterministicCheckPassed !== false;
 
@@ -408,6 +418,15 @@ export class ComputePoolEngine {
     const batch = this.batches.get(batchId);
     if (!batch) {
       return { ok: false, code: "BATCH_NOT_FOUND", reason: `Unknown batch '${batchId}'.` };
+    }
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: batch.contributorId },
+      undefined,
+      "Distributed Compute Pool contributor",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_CONTRIBUTOR_PROHIBITED" : ageCheck.code;
+      return { ok: false, code, reason: ageCheck.reason };
     }
     const ev: ComputePoolEvent = { type: "payWorkBatch" };
     if (!canPayWorkBatch(batch.state) || !computePoolEnabled(batch.state, ev)) {
