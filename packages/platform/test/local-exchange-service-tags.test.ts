@@ -42,6 +42,18 @@ describe("local exchange service tag separators", () => {
     }
   });
 
+  test("plural and concatenated spellings resolve to the same service", async () => {
+    for (const tag of ["service_type:home_repairs", "Home Repairs"]) {
+      const urls = await serviceUrls([tag]);
+      expect(urls.some((u) => u.includes("taskrabbit.com/services/minor-home-repairs")), tag).toBe(true);
+    }
+    for (const tag of ["service_type:cleaning", "service_type:housecleaning", "service_type:cleanings"]) {
+      const urls = await serviceUrls([tag]);
+      expect(urls.some((u) => u.includes("taskrabbit.com/services/cleaning")), tag).toBe(true);
+      expect(urls.some((u) => u.includes("thumbtack.com/k/house-cleaning/")), tag).toBe(true);
+    }
+  });
+
   test("a tag that only contains a service word as a substring does not resolve to it", async () => {
     const urls = await serviceUrls(["service_type:removing"]);
     expect(urls.some((u) => u.includes("taskrabbit.com/services/help-moving"))).toBe(false);

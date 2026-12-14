@@ -164,10 +164,10 @@ function resolveTaskRabbitServiceSlug(publicTags: readonly string[]): string {
   const joined = serviceTagText(publicTags);
   if (joined.includes("_assembly_")) return "furniture-assembly";
   if (joined.includes("_moving_")) return "help-moving";
-  if (joined.includes("_cleaning_")) return "cleaning";
+  if (/_(?:house_?)?cleanings?_/.test(joined)) return "cleaning";
   if (joined.includes("_electrical_")) return "electrical-help";
   if (joined.includes("_plumbing_")) return "plumbing";
-  if (joined.includes("_handyman_") || joined.includes("_home_repair_")) return "minor-home-repairs";
+  if (joined.includes("_handyman_") || /_home_repairs?_/.test(joined)) return "minor-home-repairs";
   return "featured-tasks";
 }
 
@@ -175,7 +175,7 @@ function resolveThumbtackCategorySlug(publicTags: readonly string[]): string {
   const joined = serviceTagText(publicTags);
   if (joined.includes("_electrical_")) return "electricians";
   if (joined.includes("_plumbing_")) return "plumbers";
-  if (joined.includes("_cleaning_")) return "house-cleaning";
+  if (/_(?:house_?)?cleanings?_/.test(joined)) return "house-cleaning";
   if (joined.includes("_moving_")) return "movers";
   if (joined.includes("_assembly_")) return "furniture-assembly";
   return "handyman";
