@@ -77,6 +77,9 @@ export function signDubPayload(secret: string, rawBody: string): string {
 }
 
 export function signStripePayload(secret: string, timestampSec: number, rawBody: string): string {
+  if (!Number.isSafeInteger(timestampSec) || timestampSec < 0) {
+    throw new RangeError(`stripe timestamp must be whole seconds, got ${timestampSec}`);
+  }
   const v1 = createHmac("sha256", secret).update(`${timestampSec}.${rawBody}`).digest("hex");
   return `t=${timestampSec},v1=${v1}`;
 }
