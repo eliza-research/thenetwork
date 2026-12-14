@@ -44,7 +44,10 @@ export async function withDevMigrationLock<T>(url: string, action: () => Promise
 export interface Migration { id: string; file: string; repeatable: boolean }
 
 export function migrations(): Migration[] {
-  const files = readdirSync(MIGRATIONS_DIR);
+  const entries = readdirSync(MIGRATIONS_DIR, { withFileTypes: true });
+  const dirs = entries.filter(e => e.isDirectory() && /\.sql$/i.test(e.name)).map(e => e.name);
+  if (dirs.length) throw new Error(`migrations: ${dirs.join(", ")} in ${MIGRATIONS_DIR} are directories, not migration files`);
+  const files = entries.filter(e => e.isFile()).map(e => e.name);
   checkMigrationFileNames(files);
   const numbered = files
     .filter(f => /^\d{4}_[a-z0-9_]+\.sql$/.test(f))
