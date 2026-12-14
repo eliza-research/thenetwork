@@ -69,7 +69,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
       const [a, b] = [e.member, cp].sort() as [MemberId, MemberId];
       const k = `${a}|${b}`;
       const p = stagedPairs.get(k) ?? { a, b, plans: new Set<string>() };
-      p.plans.add(e.provenance.planId ?? e.provenance.eventId);
+      p.plans.add(e.provenance.planId?.trim() ? e.provenance.planId : e.provenance.eventId);
       stagedPairs.set(k, p);
     }
   }
