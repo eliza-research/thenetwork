@@ -191,8 +191,6 @@ export const isBusinessGigSearchDetails = (details?: string): boolean => {
 export const businessCompanyKey = (name: string): string => {
   const ascii = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
   if (ascii) return ascii;
-  // A name with no ASCII letter or digit (e.g. 삼성전자) must not collapse to the empty key:
-  // the exclusion input accepts Unicode letters, and an empty employer slug can never match it.
   const unicode = name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "");
   return [...unicode].slice(0, 60).join("");
 };
