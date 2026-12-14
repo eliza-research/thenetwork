@@ -505,8 +505,18 @@ export const TAG_ONTOLOGY: readonly TagNode[] = Object.freeze(SORTED_RAW.map((ra
   defaultIdfPm: raw.defaultIdfPm ?? 500,
 })));
 
-export const TAG_BY_ID: ReadonlyMap<string, TagNode> = new Map(TAG_ONTOLOGY.map(n => [n.id, n]));
-export const TAG_INT_BY_ID: ReadonlyMap<string, number> = new Map(TAG_ONTOLOGY.map(n => [n.id, n.intId]));
+class FrozenMap<K, V> extends Map<K, V> {
+  constructor(entries: Iterable<readonly [K, V]>) {
+    super();
+    for (const [key, value] of entries) super.set(key, value);
+  }
+  override set(): never { throw new TypeError("tag ontology is frozen"); }
+  override delete(): never { throw new TypeError("tag ontology is frozen"); }
+  override clear(): never { throw new TypeError("tag ontology is frozen"); }
+}
+
+export const TAG_BY_ID: ReadonlyMap<string, TagNode> = new FrozenMap(TAG_ONTOLOGY.map(n => [n.id, n] as const));
+export const TAG_INT_BY_ID: ReadonlyMap<string, number> = new FrozenMap(TAG_ONTOLOGY.map(n => [n.id, n.intId] as const));
 
 const TAGS_BY_FACET = new Map<TagFacetSlug, TagNode[]>();
 for (const node of TAG_ONTOLOGY) {
