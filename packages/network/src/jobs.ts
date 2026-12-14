@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:antivirus\ software\ benefit|antivirus\ software\ benefit\ program|antivirus\ software\ provided\ benefit|antivirus\ software\ allowance\ benefit|antivirus\ software\ stipend\ benefit|antivirus\ software\ coverage\ benefit|antivirus\ software\ perk\ benefit\ program|antivirus\ software\ benefit\ provided|employee\ antivirus\ software\ benefit|antivirus\ software\ benefits|antivirus\ software\ benefit\ included|antivirus\-software\ benefit|antivirus\-software\ benefit\ program|antivirus\ software\ benefit\ package|includes\ antivirus\ software\ benefit|free\ antivirus\ software\ benefit|antivirus\ software\ benefit\-program|antivirus\-software\ benefit\-program|antivirus\ software\-benefit|antivirus\-software\-benefit|antivirus\ software\-benefit\ program|antivirus\ software\ benefit\ plan|antivirus\ software\ benefit\ offered|antivirus\ software\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
