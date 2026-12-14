@@ -315,7 +315,8 @@ export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = 
     if (clean.length < 2) continue;
     out = out.replace(new RegExp(`\\b${escapeRegex(clean)}\\b`, "gi"), "");
   }
-  return out.replace(/\s+/g, " ").trim().slice(0, 80);
+  const capped = out.replace(/\s+/g, " ").trim().slice(0, 80);
+  return capped.replace(/[\uD800-\uDBFF]$/, "");
 }
 
 const historicalVenueTime = String.raw`(?:yesterday|earlier\s+today|last\s+(?:night|week|month|year))\b`;
