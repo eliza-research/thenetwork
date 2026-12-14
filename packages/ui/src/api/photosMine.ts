@@ -103,7 +103,7 @@ export async function openHoldings(token: string): Promise<{ answer: OpenAnswer;
   const closed = closedKind(result);
   if (closed) return none(openKinds[closed]);
   if (!result.reached || result.status !== 200) return none("OpenFailed");
-  if (result.data.purpose !== "mine") return none("OpenUnavailable");
+  if (typeof result.data.purpose !== "string" || result.data.purpose.trim() !== "mine") return none("OpenUnavailable");
   const photos = listOf(result.data);
   if (!photos) return none("OpenFailed");
   const sorted = [...photos].sort((a, b) => a.n - b.n);
@@ -161,8 +161,9 @@ export async function takeBackShare(token: string, shareRef: string): Promise<Ta
   const closed = closedKind(result);
   if (closed) return takeBackKinds[closed];
   if (!result.reached || result.status !== 200) return "TakeBackFailed";
-  if (result.data.state === "taken_back") return "TakeBackDone";
-  if (result.data.state === "nothing_open") return "TakeBackNothingOpen";
+  const state = typeof result.data.state === "string" ? result.data.state.trim() : "";
+  if (state === "taken_back") return "TakeBackDone";
+  if (state === "nothing_open") return "TakeBackNothingOpen";
   return "TakeBackFailed";
 }
 
