@@ -64,7 +64,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.organizer), "organizer") ?? need(str(e.planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
         ?? need(ids(e.attendees), "attendees") ?? need(typeof e.label === "string", "label");
     case "need_answered":
-      return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label");
+      return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.confirmedBy !== e.member, "confirmedBy must differ from member") ?? need(e.label === undefined || typeof e.label === "string", "label");
     case "review_completed":
       return need(str(e.member), "member") ?? need(typeof e.items === "number" && Number.isInteger(e.items) && e.items >= 0, "items must be an integer, 0 or more");
     case "fraud_confirmed":
