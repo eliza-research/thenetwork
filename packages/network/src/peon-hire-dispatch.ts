@@ -87,7 +87,7 @@ function readGigEvidence(records: Records, seat: HireSeat, candidate: MemberId, 
 /** Project review evidence from either the job seat snapshot or the manager's persisted rows. */
 export function readHireEvidence(records: Records, seat: HireSeat, candidate: MemberId, now: number, projected: boolean): HireEvidence {
   const absent = { verified: false, companyAllowed: false };
-  if (seat.manager === candidate) return absent;
+  if (seat.manager === candidate || !Number.isFinite(now)) return absent;
   if (isGigSeatId(seat.id)) return readGigEvidence(records, seat, candidate, now, projected);
   if (!isSeatId(seat.id)) return absent;
   const postingId = postingIdOf(seat.id), postingOwner = projected ? seat.id : seat.manager;
