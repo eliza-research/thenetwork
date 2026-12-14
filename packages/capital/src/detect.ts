@@ -30,7 +30,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const recent = unique.filter(e => e.sign === 1 && e.base > 0 && e.t <= now && now - e.t < d.windowDays * DAY && !reversed.has(e.id));
   const flags = new Map<string, GamingFlag>();
   const add = (f: GamingFlag) => {
-    const key = `${f.kind}|${[...f.members].sort().join(",")}`;
+    const key = `${f.kind}|${JSON.stringify([...f.members].sort())}`;
     if (!flags.has(key)) flags.set(key, { ...f, members: [...new Set(f.members)].sort() });
   };
 
