@@ -13,7 +13,7 @@ export type LocalAgentSurface = "local_agent";
 /** Any personal AI agent surface (hosted assistant or local loopback CLI/IDE agent). */
 export type AgentSurface = Assistant | LocalAgentSurface;
 
-export const ASSISTANTS: readonly Assistant[] = ["chatgpt", "claude", "grok"];
+export const ASSISTANTS: readonly Assistant[] = Object.freeze(["chatgpt", "claude", "grok"] as const);
 export const isAssistant = (s: Surface): s is Assistant => (ASSISTANTS as readonly Surface[]).includes(s);
 export const isLocalAgentSurface = (s: Surface): s is LocalAgentSurface => s === "local_agent";
 export const isAgentSurface = (s: Surface): s is AgentSurface => isAssistant(s) || isLocalAgentSurface(s);
