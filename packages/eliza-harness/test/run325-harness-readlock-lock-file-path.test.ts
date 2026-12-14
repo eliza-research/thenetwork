@@ -10,5 +10,6 @@ describe("harness-readlock-lock-file-path", () => {
     writeFileSync(join(dir, "eliza.lock.json"), JSON.stringify({ remote: "https://github.com/example/eliza.git", branch: "develop", commit: "a".repeat(40) }));
     expect(readLock(join(dir, "eliza.lock.json")).branch).toBe("develop");
     expect(readLock(dir).branch).toBe("develop");
+    expect(readLock(` ${dir} `).branch).toBe("develop");
   });
 });
