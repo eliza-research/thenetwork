@@ -287,11 +287,11 @@ export class MemoryCorpRepository implements CorpRepository {
     if (row.idempotencyKey != null) {
       this.treasuryIdempotency.add(row.idempotencyKey);
     }
-    this.treasuryLedger.set(row.id, { ...row, metadata: { ...row.metadata } });
+    this.treasuryLedger.set(row.id, { ...row, metadata: structuredClone(row.metadata) });
   }
 
   async listTreasuryLedger(city?: string): Promise<TreasuryLedgerRow[]> {
-    const all = [...this.treasuryLedger.values()].map((r) => ({ ...r, metadata: { ...r.metadata } }));
+    const all = [...this.treasuryLedger.values()].map((r) => ({ ...r, metadata: structuredClone(r.metadata) }));
     return (city ? all.filter((r) => r.city === city) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
