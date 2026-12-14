@@ -109,6 +109,20 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
       for (const item of value) stack.push({ value: item, key });
       continue;
     }
+    if (value instanceof Map) {
+      for (const [k, v] of value) {
+        if (typeof k === "string") {
+          const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+          if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm.replace(/_/g, ""))) throw new BiometricRetentionProhibitedError(k);
+        }
+        stack.push({ value: v, key: typeof k === "string" ? k : key });
+      }
+      continue;
+    }
+    if (value instanceof Set) {
+      for (const item of value) stack.push({ value: item, key });
+      continue;
+    }
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
       const squashed = norm.replace(/_/g, "");
