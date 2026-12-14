@@ -11,8 +11,8 @@ import { getCity, type City } from "@thenetwork/core";
 import { SIM_HOME_ZIPS, ZIPS as ENGINE_ZIPS } from "@thenetwork/engine/src/packs/slop/zips.ts";
 
 export type SlopCity = City;
-export const SLOP_CITIES: readonly SlopCity[] = ["sf", "nyc", "la", "chicago", "miami"];
-export const SLOP_DEFAULT_CITIES: readonly SlopCity[] = ["sf", "nyc", "la"];
+export const SLOP_CITIES: readonly SlopCity[] = Object.freeze(["sf", "nyc", "la", "chicago", "miami"]);
+export const SLOP_DEFAULT_CITIES: readonly SlopCity[] = Object.freeze(["sf", "nyc", "la"]);
 
 export interface ZipInfo { zip: string; city: SlopCity; area: string; lat: number; lon: number }
 
