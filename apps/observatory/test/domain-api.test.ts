@@ -40,6 +40,10 @@ describe("memberFacets dating gate", () => {
     facet("verify", ["verify:age:fail"]),
     facet("safety", ["safety:report"]),
     facet("slop", ["slop:goal:long_term"]),
+    facet("slop-cased", ["SLOP:goal:serious"]),
+    facet("romance-cased", ["Romance:seeks:woman"]),
+    facet("verify-cased", ["Verify:age:pass"]),
+    facet("safety-cased", ["SAFETY:report"]),
     facet("climbing", ["climbing"]),
     facet("score", ["appearance:overall=0.81"]),
   ];
@@ -47,7 +51,7 @@ describe("memberFacets dating gate", () => {
     for (const app of ["ntwrk", "friends", "peon", "slop"])
       expect(memberFacets(app, facets, false).map(f => f.id)).toEqual(["climbing"]);
     expect(memberFacets("ntwrk", facets, true).map(f => f.id))
-      .toEqual(["romance", "verify", "safety", "slop", "climbing"]);
+      .toEqual(["romance", "verify", "safety", "slop", "slop-cased", "romance-cased", "verify-cased", "safety-cased", "climbing"]);
   });
 });
 
