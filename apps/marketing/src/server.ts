@@ -449,6 +449,35 @@ function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
   });
 }
 
+// Accept-Encoding is a weighted list (RFC 9110 section 12.5.3): an explicit
+// gzip (or legacy x-gzip) entry wins over the wildcard, duplicate entries
+// take the minimum weight, and a malformed q value refuses its coding.
+export function acceptsGzip(acceptEncoding: string | null): boolean {
+  if (!acceptEncoding) return false;
+  let gzipWeight: number | undefined;
+  let wildcardWeight: number | undefined;
+  for (const part of acceptEncoding.split(",")) {
+    const [codingRaw, ...params] = part.split(";");
+    const coding = (codingRaw ?? "").trim().toLowerCase();
+    if (!coding) continue;
+    let weight = 1;
+    for (const param of params) {
+      const eq = param.indexOf("=");
+      if (eq === -1) continue;
+      if (param.slice(0, eq).trim().toLowerCase() !== "q") continue;
+      const parsed = Number(param.slice(eq + 1).trim());
+      weight = Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0;
+    }
+    if (coding === "gzip" || coding === "x-gzip") {
+      gzipWeight = gzipWeight === undefined ? weight : Math.min(gzipWeight, weight);
+    } else if (coding === "*") {
+      wildcardWeight =
+        wildcardWeight === undefined ? weight : Math.min(wildcardWeight, weight);
+    }
+  }
+  return (gzipWeight ?? wildcardWeight ?? 0) > 0;
+}
+
 function servePrecompressedAsset(request: Request, asset: PrecompressedMarketingAsset): Response {
   const headers: Record<string, string> = {
     "Content-Type": asset.contentType,
@@ -460,8 +489,7 @@ function servePrecompressedAsset(request: Request, asset: PrecompressedMarketing
   if (etagMatches(request.headers.get("if-none-match"), asset.etag)) {
     return new Response(null, { status: 304, headers });
   }
-  const acceptEncoding = request.headers.get("accept-encoding") ?? "";
-  if (/\bgzip\b/i.test(acceptEncoding)) {
+  if (acceptsGzip(request.headers.get("accept-encoding"))) {
     return new Response(new Uint8Array(asset.gzipped), {
       status: 200,
       headers: { ...headers, "Content-Encoding": "gzip" },
