@@ -774,7 +774,8 @@ export type Fallback =
  * only on both yeses. Never book the pair directly.
  */
 export function partnerPlanFor(p: Plan, pair: [MemberId, MemberId], now: number, pcfg: PlansConfig = DEFAULT_PLANS): Plan {
-  const ids: MemberId[] = [...pair];
+  const ids: MemberId[] = [...new Set(pair)];
+  if (ids.length !== 2) throw new RangeError("partnerPlanFor requires two distinct members");
   const plan: Plan = {
     ...p, id: `plan_${sha256(`${p.id}|smaller|${now}`).slice(0, 16)}`, invited: ids, alternates: [], partner: true,
     size: { min: 2, target: 2, max: 2 }, quorum: pcfg.quorum.partner,
