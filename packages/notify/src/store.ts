@@ -184,6 +184,9 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async insertToken(t: TaskToken) {
+    if (!/^T-[2-9A-HJKMNP-TV-Z]{6}$/.test(t.token) || !t.personId.trim() || !Number.isFinite(t.issuedAt) || !Number.isFinite(t.expiresAt) || t.expiresAt <= t.issuedAt || t.itemIds.length === 0 || new Set(t.itemIds).size !== t.itemIds.length) {
+      throw new RangeError("task token needs a T- reference, a person, a live window and distinct items");
+    }
     if (this.tokens.has(t.token)) return false;
     this.tokens.set(t.token, { ...t, itemIds: [...t.itemIds] });
     return true;
