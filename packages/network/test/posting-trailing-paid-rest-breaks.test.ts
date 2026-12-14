@@ -5,7 +5,7 @@ const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, 
 const onlySql = [{ skill: "sql", level: 2 }];
 
 test("a trailing clause is not a must-have skill", () => {
-  for (const tail of ["rest break provided", "paid break periods", "meal breaks provided", "paid rest periods"]) {
+  for (const tail of ["paid lunch breaks", "rest break provided", "paid break periods", "meal breaks provided", "paid rest periods"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
