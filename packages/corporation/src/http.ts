@@ -110,6 +110,9 @@ export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseU
     if (parsed.pathname.replace(/\/+$/, "").endsWith(prefix)) {
       return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
     }
+    // A custom service path is kept as provided, but a query or fragment on it
+    // would swallow the sub-path corpRequest appends (".../custom?x=1/deals").
+    return raw.replace(/[?#].*$/, "").replace(/\/+$/, "");
   } catch {
     // Keep non-standard base URL as provided.
   }
