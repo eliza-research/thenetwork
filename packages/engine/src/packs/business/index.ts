@@ -52,6 +52,15 @@ export const BUSINESS_ENGINE_CONFIG: EngineConfigInput = {
   windowDays: 7,
   inviteTtlMs: 5 * DAY,
 };
+for (const value of Object.values(BUSINESS_ENGINE_CONFIG)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(BUSINESS_ENGINE_CONFIG);
 export const PEON_ENGINE_CONFIG = BUSINESS_ENGINE_CONFIG;
 
 /** Excluded companies ride on the core's typed constraints (boundary facets, any scope). */
@@ -129,6 +138,7 @@ export const businessPack: AppPack = {
     publicWords: ["verified", "employer", "hiring", "only", "never"],
   },
 };
+Object.freeze(businessPack);
 export const peonPack = businessPack;
 
 export { businessSeats, peonSeats, businessSeatCapacity, peonSeatCapacity, seatFills, seatIdOf, isSeatId, postingIdOf, gigSeatIdOf, isGigSeatId, gigPostingIdOf, isAnyBusinessSeatId, seatOwnerOf } from "./seats.ts";
