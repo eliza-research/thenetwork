@@ -45,9 +45,9 @@ export class SimChannel {
   isOptedOut(memberId: MemberId) { return this.optedOut.has(memberId); }
 
   /** Subscribe to messages delivered to member phones (the persona side). */
-  onDeliverToMember(cb: (m: SimMessage) => void) { this.memberListeners.push(cb); }
+  onDeliverToMember(cb: (m: SimMessage) => void) { if (!this.memberListeners.includes(cb)) this.memberListeners.push(cb); }
   /** Subscribe to inbound messages reaching the Network webhook. */
-  onInboundToNetwork(cb: (m: SimMessage) => void) { this.networkListeners.push(cb); }
+  onInboundToNetwork(cb: (m: SimMessage) => void) { if (!this.networkListeners.includes(cb)) this.networkListeners.push(cb); }
 
   private record(m: SimMessage) {
     this.log.push(m);
