@@ -459,6 +459,7 @@ export const SAFETY_RISK_PATTERNS: readonly string[] = [
   "\\b(ride|rides|lift|drive|take me|go with me|come with me|accompany me)\\b(\\W+\\w+){0,4}?\\W+(clinic|hospital|surgery|procedure|chemo|chemotherapy|dialysis)\\b",
   "\\bafter (my|the) (procedure|surgery|operation)\\b",
 ];
+Object.freeze(SAFETY_RISK_PATTERNS);
 /** Home entry (F14), on top of config.homeEntryTerms: rooms, dwellings with a possessive, and in-home jobs. */
 export const HOME_ENTRY_PATTERNS: readonly string[] = [
   "\\b(home|house|apartment|apt|condo|walk-?up|bedroom|living room|kitchen|bathroom|basement|attic|garage|backyard)\\b",
@@ -466,6 +467,7 @@ export const HOME_ENTRY_PATTERNS: readonly string[] = [
   "\\b(plumbing|sink|toilet|faucet|ikea|dresser|bed ?frame|shelves|furniture|couch|sofa|mattress)\\b",
   "\\b(move|moving|movers?)\\b", "\\bcome over\\b",
 ];
+Object.freeze(HOME_ENTRY_PATTERNS);
 
 const SAFETY_RES = SAFETY_RISK_PATTERNS.map(p => new RegExp(p));
 const CHILD_CARE_VERB = "(?:watch|baby[\\s-]?sit|mind|look after|care for|take care of|stay with|pick up|drop off|drive|take|bring|walk|fetch|escort|tutor|teach|coach|mentor)";
