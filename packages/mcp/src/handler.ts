@@ -88,7 +88,7 @@ export interface McpHandlerOptions {
   log?: (s: string) => void;
 }
 
-export const TTL = {
+export const TTL = Object.freeze({
   accessMs: 15 * 60_000,
   refreshMs: 30 * 24 * 3_600_000,
   /** A consent lasts at most this long; then the person signs in again. */
@@ -96,8 +96,8 @@ export const TTL = {
   codeMs: 5 * 60_000,
   /** A sign-in request (it holds the number once the person types it) lasts at most this long; then it is swept. */
   requestMs: 10 * 60_000,
-};
-export const LIMITS = {
+});
+export const LIMITS = Object.freeze({
   authorizePerIpHour: 60,
   tokenPerGrantMinute: connectorTokenPerGrantMinute,
   tokenPerIpMinute: connectorTokenAddressCeilingMinute,
@@ -105,7 +105,7 @@ export const LIMITS = {
   mcpPerGrantMinute: connectorRequestsPerGrantMinute,
   mcpIpCeilingMinute: connectorAddressCeilingMinute,
   statusPerGrantMinute: 30,
-};
+});
 
 export interface McpHandler {
   /** The answer for an MCP or OAuth path, or undefined for any other path. Pass the HTTP server for the socket address. */
