@@ -493,36 +493,39 @@ export function gigFromFacts(intent: Intent, facets: readonly Facet[]): GigPosti
   const one = (prefix: string) => tags.find(t => t.startsWith(prefix))?.slice(prefix.length);
   const rateRaw = one(T.gigRate) ?? "fixed:0-0";
   const [unitPart, rangePart] = rateRaw.split(":");
-  const [minStr, maxStr] = (rangePart ?? "0-0").split("-");
+  const rangeParts = (rangePart ?? "").split("-");
+  const cents = (v: string | undefined) => (v === undefined || v.trim() === "" ? NaN : Number(v));
+  const [rateLo, rateHi] = [cents(rangeParts[0]), cents(rangeParts[1] ?? rangeParts[0])];
   const rateUnit: GigRateUnitSlug = unitPart === "hourly" || unitPart === "daily" ? unitPart : "fixed";
-  const rateMinCents = Number(minStr ?? 0);
-  const rateMaxCents = Number(maxStr ?? minStr ?? 0);
-  const slots = Number(one(T.openings)?.trim() || "1");
+  const rateOk = rangeParts.length <= 2 && Number.isSafeInteger(rateLo) && Number.isSafeInteger(rateHi) && rateLo >= 0 && rateHi >= rateLo;
+  const rateMinCents = rateOk ? rateLo : 0;
+  const rateMaxCents = rateOk ? rateHi : 0;
+  const slotsRaw = Number(one(T.openings)?.trim() || "1");
+  const slots = Number.isInteger(slotsRaw) && slotsRaw >= 1 ? slotsRaw : 1;
   const updatedAt = Number(one(T.postingUpdatedAt));
   const closedReason = one(T.postingClosedReason);
   const marketRaw = one(T.market);
   const city = marketRaw && isCity(marketRaw) ? marketRaw : undefined;
-  const winRaw = one(T.gigWindow);
-  const [winStart, winEnd] = winRaw ? winRaw.split("-").map(Number) : [undefined, undefined];
+  const winParts = one(T.gigWindow)?.split("-") ?? [];
+  const [winStart, winEnd] = winParts.length === 2 ? [cents(winParts[0]), cents(winParts[1])] : [undefined, undefined];
   const catRaw = one(T.gigCategory) ?? "general_task";
   const category: GigCategory = (GIG_CATEGORIES as readonly string[]).includes(catRaw) ? catRaw as GigCategory : "general_task";
   const turnaroundRaw = one(T.gigTurnaround);
   const turnaround = turnaroundRaw && (GIG_TURNAROUNDS as readonly string[]).includes(turnaroundRaw) ? turnaroundRaw as GigTurnaround : undefined;
-  const skills = tags.filter(t => t.startsWith(T.must)).map(t => t.slice(T.must.length).split(":")[0]!).filter(Boolean);
+  const skills = [...new Set(tags.filter(t => t.startsWith(T.must)).map(t => t.slice(T.must.length).split(":")[0]!.trim().toLowerCase()).filter(Boolean))];
   return {
     id: intent.id,
     ownerId: intent.memberId,
     title: intent.objective.replace(/^Gig:\s*/i, ""),
     category,
     rateUnit,
-    rateMinCents: Number.isFinite(rateMinCents) ? rateMinCents : 0,
-    rateMaxCents: Number.isFinite(rateMaxCents) ? rateMaxCents : 0,
-    mode: (one(T.mode) ?? "onsite") as BusinessMode,
+    rateMinCents, rateMaxCents,
+    mode: (["onsite", "hybrid", "remote"].includes(one(T.mode)?.trim().toLowerCase() ?? "") ? one(T.mode)!.trim().toLowerCase() : "onsite") as BusinessMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),
     skills,
-    slots: Number.isFinite(slots) ? slots : 1,
-    ...(Number.isSafeInteger(winStart) && Number.isSafeInteger(winEnd) ? { windowStart: winStart, windowEnd: winEnd } : {}),
+    slots,
+    ...(Number.isSafeInteger(winStart) && Number.isSafeInteger(winEnd) && (winStart as number) >= 0 && (winEnd as number) >= (winStart as number) ? { windowStart: winStart, windowEnd: winEnd } : {}),
     ...(turnaround ? { turnaround } : {}),
     ...(tags.includes(T.gigPrivateHome) ? { privateHome: true } : {}),
     ...(one(T.credRequired) ? { credRequired: one(T.credRequired)! } : {}),
