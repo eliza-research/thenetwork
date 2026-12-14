@@ -16,7 +16,7 @@ export { CURATED_STARTUP_ATS_BOARDS, type AtsBoardConfig };
 export type SanctionedAtsSystem = "greenhouse" | "lever" | "ashby";
 
 const SANCTIONED_ATS_SYSTEMS = new Set<string>(["greenhouse", "lever", "ashby"]);
-const ATS_SLUG_RE = /^[a-z0-9_-]{1,64}$/i;
+const ATS_SLUG_RE = /^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/i;
 
 export interface AtsBoardSyncRequest {
   readonly system: string;
