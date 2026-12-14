@@ -361,16 +361,26 @@ export function parsePosting(body: string): PostingDraft {
     .filter(hit => hit.at >= 0)
     .sort((a, b) => a.at - b.at)[0];
   if (statedType) d.jobType = statedType.type;
-  const zoneText = t
+  const zoneText = t.replace(/\b(?:central park|central valley|mountain view|central (?:america|asia|europe)|eastern europe|pacific islands?)\b/gi, " ")
     .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
     .replace(/\b(?:utc|gmt)\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
   const abbreviation = /(?:^(?:yes[, ]+)?|\b(?:remote|hybrid)[,;( ]+|\b(?:hours?(?: in| are| is)?|time ?zone(?: is| are)?):? |\b\d{1,2}(?::\d\d(?: ?[ap]m)?| ?[ap]m) )(ET|CT|MT|PT)(?=$|[,.);])|\b(ET|CT|MT|PT) (?:working )?hours?\b/i.exec(zoneText);
-  const bareZone = abbreviation?.[1] ?? abbreviation?.[2];
-  if (/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i.test(zoneText) || bareZone === "ET") d.timezone = "America/New_York";
-  else if (/\b(?:america\/chicago|central(?:\s+time)?|cst|cdt|us[- ]?ct)\b/i.test(zoneText) || bareZone === "CT") d.timezone = "America/Chicago";
-  else if (/\b(?:america\/denver|mountain(?:\s+time)?|mst|mdt|us[- ]?mt)\b/i.test(zoneText) || bareZone === "MT") d.timezone = "America/Denver";
-  else if (/\b(?:america\/los_angeles|pacific(?:\s+time)?|pst|pdt|us[- ]?pt)\b/i.test(zoneText) || bareZone === "PT") d.timezone = "America/Los_Angeles";
-  else if (/\b(?:utc|gmt)\b/i.test(zoneText)) d.timezone = "UTC";
+  const bareRaw = abbreviation?.[1] ?? abbreviation?.[2];
+  const bareZone = bareRaw && bareRaw === bareRaw.toUpperCase() ? bareRaw : undefined;
+  const zones: [RegExp, string][] = [
+    [/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i, "America/New_York"],
+    [/\b(?:america\/chicago|central(?:\s+time)?|cst|cdt|us[- ]?ct)\b/i, "America/Chicago"],
+    [/\b(?:america\/denver|mountain(?:\s+time)?|mst|mdt|us[- ]?mt)\b/i, "America/Denver"],
+    [/\b(?:america\/los_angeles|pacific(?:\s+time)?|pst|pdt|us[- ]?pt)\b/i, "America/Los_Angeles"],
+    [/\b(?:utc|gmt)\b/i, "UTC"],
+  ];
+  const bareAt = abbreviation && bareZone ? zoneText.indexOf(bareZone, abbreviation.index) : -1;
+  const statedZone = zones
+    .map(([rx, zone]) => ({ zone, at: rx.exec(zoneText)?.index ?? -1 }))
+    .concat(bareZone && bareAt >= 0 ? [{ zone: zones["ET CT MT PT".split(" ").indexOf(bareZone)]![1], at: bareAt }] : [])
+    .filter(hit => hit.at >= 0)
+    .sort((a, b) => a.at - b.at)[0];
+  if (statedZone) d.timezone = statedZone.zone;
   return d;
 }
 
