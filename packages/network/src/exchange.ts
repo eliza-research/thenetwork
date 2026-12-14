@@ -100,7 +100,7 @@ export function defaultExchangeTtlMs(subCategory: ExchangeSubCategory, mode: Exc
 }
 
 export function exchangeItemExpired(item: Pick<ExchangeItem, "status" | "expiresAt">, now: number): boolean {
-  return item.status === "expired" || item.expiresAt <= now;
+  return item.status === "expired" || !Number.isFinite(item.expiresAt) || !Number.isFinite(now) || item.expiresAt <= now;
 }
 
 export function canRenewExchangeItem(
