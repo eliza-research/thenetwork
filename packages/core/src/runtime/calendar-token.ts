@@ -20,7 +20,9 @@ export function signCalendarToken(payload: CalendarTokenPayload, secret: string)
   };
   const body = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
   const sig = createHmac("sha256", secret).update(`${TOKEN_VERSION_PREFIX}${body}`).digest("base64url");
-  return `${body}.${sig}`;
+  const token = `${body}.${sig}`;
+  if (token.length > MAX_TOKEN_LENGTH) throw new Error("Calendar token payload is too long");
+  return token;
 }
 
 export function verifyCalendarToken(token: string, secret: string, now: number): CalendarTokenPayload | undefined {
