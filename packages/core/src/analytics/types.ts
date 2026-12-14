@@ -2,7 +2,7 @@ import type { AppId } from "../types.ts";
 
 export const K_ANONYMITY_FLOOR = 5;
 
-export const FUNNEL_STAGES = [
+export const FUNNEL_STAGES = Object.freeze([
   "outreach_sent",
   "link_click",
   "site_visit",
@@ -12,11 +12,11 @@ export const FUNNEL_STAGES = [
   "first_proposal",
   "first_irl_meeting",
   "retained_d30",
-] as const;
+] as const);
 
 export type FunnelStage = (typeof FUNNEL_STAGES)[number];
 
-export const CHURN_REASON_CODES = [
+export const CHURN_REASON_CODES = Object.freeze([
   "drop_pre_verify",
   "drop_onboarding_stall",
   "churn_cold_start_no_match",
@@ -26,7 +26,7 @@ export const CHURN_REASON_CODES = [
   "churn_poor_first_meetup",
   "churn_explicit_stop",
   "retained_core_value",
-] as const;
+] as const);
 
 export type ChurnReasonCode = (typeof CHURN_REASON_CODES)[number];
 
@@ -154,7 +154,7 @@ export interface FunnelResult {
   kFloor: number;
 }
 
-export const COHORT_HORIZONS = [1, 3, 7, 14, 30] as const;
+export const COHORT_HORIZONS = Object.freeze([1, 3, 7, 14, 30] as const);
 
 export type CohortHorizonDay = (typeof COHORT_HORIZONS)[number];
 
