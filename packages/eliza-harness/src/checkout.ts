@@ -111,6 +111,9 @@ export function checkout(): ElizaCheckout {
   const root = process.env.NETWORK_ELIZA_DIR
     ? path.resolve(process.env.NETWORK_ELIZA_DIR)
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
+  if (root === repo || root === path.parse(root).root || repo.startsWith(root.endsWith(path.sep) ? root : root + path.sep)) {
+    throw new Error(`NETWORK_ELIZA_DIR must not be the repo or its parent: ${root}`);
+  }
   const rawRemote = process.env.NETWORK_ELIZA_SOURCE;
   const remote =
     rawRemote !== undefined && rawRemote.trim() !== ""
