@@ -870,9 +870,9 @@ export function detectCrews(history: readonly PlanOutcomeRecord[], existing: rea
  * said yes; below minMembers there is no crew. Hosts rotate among the members who stayed.
  */
 export function crewOptIn(crew: Crew, optedIn: readonly MemberId[], pcfg: PlansConfig = DEFAULT_PLANS): Crew | null {
-  const members = crewMembersWhoOptedIn(crew.members, [...optedIn]);
+  const members = crewMembersWhoOptedIn([...new Set(crew.members)], [...new Set(optedIn)]);
   if (crewBelowMinimum(members.length, pcfg.crews.minMembers)) return null;
-  return { ...crew, members, hostRotation: crewHostOrder(members, crew.hostRotation) };
+  return { ...crew, members, hostRotation: crewHostOrder(members, [...new Set(crew.hostRotation)]) };
 }
 
 export function crewSessionPlan(w: World, crew: Crew, now: number, venue: Venue | undefined, pcfg: PlansConfig = DEFAULT_PLANS): Plan | null {
