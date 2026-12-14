@@ -92,6 +92,9 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   if (typeof remote !== "string") {
     throw new Error(`${filePath}: missing or invalid "remote"`);
   }
+  if (/^[^/@\s]+@[^/:\s]+:\d+\//.test(remote.trim())) {
+    throw new Error(`${filePath}: "remote" is scp-like and cannot carry a port; use ssh:// instead`);
+  }
   if (typeof branch !== "string") {
     throw new Error(`${filePath}: missing or invalid "branch"`);
   }
