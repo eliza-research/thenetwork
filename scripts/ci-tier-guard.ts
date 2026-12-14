@@ -163,7 +163,7 @@ export function evaluateCiTierGuard(input: CiTierGuardInput): CiTierGuardResult 
 
   const isAutonomousPr = input.isAutonomousPr === true;
   const isDraftPr = input.isDraftPr === true;
-  const humanApprovals = Math.max(0, Math.trunc(input.humanApprovals ?? 0));
+  const humanApprovals = Number.isFinite(input.humanApprovals) ? Math.max(0, Math.trunc(input.humanApprovals!)) : 0;
   const tsOfficerApproved = input.tsOfficerApproved === true;
 
   if (!codeownersCheck.ok) {
