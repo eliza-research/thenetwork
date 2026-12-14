@@ -39,7 +39,7 @@ export function bootConfigProblems(env: Env = process.env): string[] {
   const devSwitches = Object.keys(env).filter(k => k.startsWith("PLATFORM_DEV_") && env[k]);
   const policy = networkBoot({
     environment: declaredEnvironment(env.PLATFORM_ENV ?? "", env.NODE_ENV ?? ""), production: isProduction(env),
-    turnstile: Boolean(env.TURNSTILE_SECRET_KEY), database: Boolean(env.NETWORK_DATABASE_URL || env.DATABASE_URL),
+    turnstile: Boolean(env.TURNSTILE_SECRET_KEY?.trim()), database: Boolean(env.NETWORK_DATABASE_URL?.trim() || env.DATABASE_URL?.trim()),
     proxyLength: env.PLATFORM_PROXY_SECRET?.length ?? 0, hashLength: env.PLATFORM_HASH_KEY?.length ?? 0,
     sessionLength: sessionSecret.length, sessionIsHashKey: sessionSecret !== "" && sessionSecret === env.PLATFORM_HASH_KEY,
     modelProvider: models.modelProvider, devSwitch: devSwitches.length > 0,
