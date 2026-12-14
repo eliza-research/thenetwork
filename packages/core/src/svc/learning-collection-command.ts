@@ -54,7 +54,7 @@ export function parseNetworkCollectionScope(text: string): NetworkCollectionScop
 /** Do not trim the original text: callers hash exactly the stored inbound bytes, separately. */
 export function parseNetworkCollectionCommand(text: string): NetworkCollectionCommand | undefined {
   if (typeof text !== "string" || text.length > 557 || /[\u0000-\u001f\u007f]/u.test(text)) return undefined;
-  const m = /^collect ([0-9a-f-]{36})(?: (.+))?$/.exec(text);
+  const m = /^collect ([0-9a-f-]{36})(?: (.+))?$/i.exec(text);
   if (!m || !UUID.test(m[1]!)) return undefined;
   if (m[2] === undefined) return { kind: "help", batchId: m[1]! };
   const scope = parseNetworkCollectionScope(m[2]);
