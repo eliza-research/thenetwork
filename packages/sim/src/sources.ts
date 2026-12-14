@@ -31,6 +31,7 @@ export const SOURCE_KINDS: readonly ActiveSourceKind[] = [
 export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = new Set(["google_calendar", "spotify", "github"]);
 /** Public profiles the Network may look for (with consent) for the member themselves. */
 export const DISCOVERABLE_SOURCES: readonly ActiveSourceKind[] = ["linkedin", "instagram", "github", "strava", "x", "personal_website"];
+Object.freeze(DISCOVERABLE_SOURCES);
 const DEFAULT_LINK: Record<ActiveSourceKind, SourceLink> = {
   gmail: "oauth", google_calendar: "oauth", linkedin: "profile_url", x: "profile_url", instagram: "oauth", github: "oauth",
   strava: "oauth", spotify: "oauth", eventbrite: "oauth", partiful: "oauth", luma: "oauth", personal_website: "profile_url", ai_memory: "paste",
@@ -147,6 +148,7 @@ export const VAGUE_INTENT: Record<string, string> = {
   social: "meet some new people", professional: "grow my network a bit", romance: "maybe meet someone",
   hobby: "find something fun to do on weekends", help: "get a hand with something", growth: "learn something new", events: "go to more things",
 };
+Object.freeze(VAGUE_INTENT);
 
 // ---- connected sources -----------------------------------------------------------------------------
 const SOURCE_COUNT: Record<RichnessTier, [number, number][]> = {
