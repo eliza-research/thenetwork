@@ -99,6 +99,10 @@ export const DEFAULT_BRAND_SENDER_POOLS: Readonly<Record<BrandAppId, BrandSender
     emailFrom: "updates@friends.help",
   },
 };
+for (const value of Object.values(DEFAULT_BRAND_SENDER_POOLS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(DEFAULT_BRAND_SENDER_POOLS);
 
 export class BrandSenderFirewallError extends Error {
   constructor(message: string) {
