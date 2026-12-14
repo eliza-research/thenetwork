@@ -433,7 +433,8 @@ export class PhotoRelayService {
     return { draftId, revision, link, promptKey };
   }
 
-  async pickOnPage(tx: SQL, link: PhotoPageLink, proposedIds: string[]): Promise<{ revision: number } | undefined> {
+  async pickOnPage(tx: SQL, link: PhotoPageLink, rawProposedIds: string[]): Promise<{ revision: number } | undefined> {
+    const proposedIds = [...new Set(rawProposedIds)];
     if (!link.draftId || proposedIds.length < 1 || proposedIds.length > 3) return;
     const [r] = await tx`update platform.photo_relay_drafts set proposed_ids = ${proposedIds}::text[], wants_set = ${proposedIds.length > 1},
         revision = revision + 1, prompt_via = 'send', prompt_inbound_id = null, prompt_key = ${`photo-page:${link.id.slice(0, 32)}:${this.now()}`}

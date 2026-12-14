@@ -837,7 +837,12 @@ export function detectCrews(history: readonly PlanOutcomeRecord[], existing: rea
   const inCrew = new Set(existing.flatMap(c => c.members.map(m => `${c.activityId}|${m}`)));
   const out: Crew[] = [];
   const byAct = new Map<string, PlanOutcomeRecord[]>();
-  for (const h of history) byAct.set(h.activityId, [...(byAct.get(h.activityId) ?? []), h]);
+  const seenPlans = new Set<string>();
+  for (const h of history) {
+    if (seenPlans.has(h.planId)) continue;
+    seenPlans.add(h.planId);
+    byAct.set(h.activityId, [...(byAct.get(h.activityId) ?? []), h]);
+  }
   for (const [act, hs] of byAct) {
     const sorted = [...hs].sort((a, b) => a.at - b.at);
     for (let i = 0; i < sorted.length; i++) {
