@@ -71,7 +71,7 @@ export function overlapInMarkets(w: World, ids: MemberId[], start: number, end: 
   // proposal "overlapped" with itself; a NaN window produced NaN hours that passed every check.
   if (markets.length === 0 || uniqueIds.length < 2 || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
   const locs = uniqueIds.map(id => w.locationCached(id, start, end));
-  const required = Math.min(w.cfg.minOverlapHours, ((end - start) / HOUR) * 0.99);
+  const required = Number.isFinite(w.cfg.minOverlapHours) && w.cfg.minOverlapHours >= 0 ? Math.min(w.cfg.minOverlapHours, ((end - start) / HOUR) * 0.99) : Infinity;
   let best: GeoOverlap | null = null;
   for (const city of markets) {
     let ivs: Interval[] = [[start, end]];
