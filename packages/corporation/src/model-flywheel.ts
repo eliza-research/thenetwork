@@ -178,9 +178,12 @@ export interface ShadowSoakRun {
  * Avoids unseeded global randomness while providing true calibrated epsilon-DP noise.
  */
 export function sampleLaplace(rng: Rng, scale: number): number {
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error("sampleLaplace requires a finite positive scale");
   const b = Math.max(1e-9, scale);
+  const draw = rng.next();
+  if (!Number.isFinite(draw) || draw < 0 || draw > 1) throw new Error("sampleLaplace rng draw out of range");
   // Clamp u away from exact -0.5 / +0.5 so log never hits -Infinity.
-  const u = (rng.next() - 0.5) * 0.999999999;
+  const u = (draw - 0.5) * 0.999999999;
   return -b * Math.sign(u) * Math.log(1 - 2 * Math.abs(u));
 }
 
