@@ -712,9 +712,14 @@ export function postingFacts(p: JobPosting): { intent: Intent; facets: Facet[] }
 export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobPosting {
   const tags = facets.filter(f => f.tags.includes(`${T.posting}${intent.id}`)).flatMap(f => f.tags);
   const one = (prefix: string) => tags.find(t => t.startsWith(prefix))?.slice(prefix.length);
-  const [payMin, payMax] = (one(T.pay) ?? "0-0").split("-").map(Number) as [number, number];
-  const openings = Number(one(T.openings)?.trim() || "1");
-  const seniority = one(T.seniority);
+  const payParts = (one(T.pay) ?? "").split("-");
+  const payNum = (v: string | undefined) => (v === undefined || v.trim() === "" ? NaN : Number(v));
+  const [payLo, payHi] = [payNum(payParts[0]), payNum(payParts[1])];
+  const [payMin, payMax] = payParts.length === 2 && Number.isFinite(payLo) && Number.isFinite(payHi) && payLo >= 0 && payHi >= payLo ? [payLo, payHi] : [0, 0];
+  const openingsRaw = Number(one(T.openings)?.trim() || "1");
+  const openings = Number.isInteger(openingsRaw) && openingsInRange(openingsRaw) ? openingsRaw : 1;
+  const seniorityRaw = payNum(one(T.seniority));
+  const seniority = Number.isInteger(seniorityRaw) && seniorityRaw >= 1 && seniorityRaw <= 5 ? seniorityRaw : undefined;
   const rawJobType = one(T.jobType);
   const jobType = rawJobType && (JOB_TYPES as readonly string[]).includes(rawJobType) ? rawJobType as BusinessJobType : undefined;
   const timezone = one(T.timezone);
@@ -724,15 +729,15 @@ export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobP
   const city = marketRaw && isCity(marketRaw) ? marketRaw : undefined;
   return {
     id: intent.id, managerId: intent.memberId, title: intent.objective.replace(/^Hire:\s*/i, ""), family: one(T.family) ?? slug(intent.objective),
-    ...(seniority ? { seniority: Number(seniority) } : {}),
+    ...(seniority !== undefined ? { seniority } : {}),
     ...(jobType ? { jobType } : {}),
     ...(timezone ? { timezone } : {}),
-    openings: Number.isFinite(openings) ? openings : 1, payMin, payMax, mode: (one(T.mode) ?? "onsite") as PeonMode,
+    openings, payMin, payMax, mode: (one(T.mode) ?? "onsite") as PeonMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),
-    must: tags.filter(t => t.startsWith(T.must)).map(t => { const [s, l] = t.slice(T.must.length).split(":"); return { skill: s!, level: Number(l ?? 2) }; }),
-    nice: tags.filter(t => t.startsWith(T.nice)).map(t => t.slice(T.nice.length)),
-    ...(one(T.sponsors) ? { sponsors: one(T.sponsors) === "yes" } : {}),
+    must: tags.filter(t => t.startsWith(T.must)).flatMap(t => { const [s, l] = t.slice(T.must.length).split(":"); if (!s?.trim()) return []; const level = payNum(l); return [{ skill: s, level: Number.isInteger(level) && level >= 0 && level <= 5 ? level : 2 }]; }),
+    nice: [...new Set(tags.filter(t => t.startsWith(T.nice)).map(t => t.slice(T.nice.length).trim()).filter(Boolean))],
+    ...(one(T.sponsors)?.trim() ? { sponsors: one(T.sponsors)!.trim().toLowerCase() === "yes" } : {}),
     ...(intent.status !== "active" && (closedReason === "closed" || closedReason === "filled") ? { closedReason } : {}),
     status: intent.status === "active" ? "active" : "closed",
     createdAt: intent.createdAt, updatedAt: Number.isFinite(updatedAt) ? updatedAt : intent.createdAt,
