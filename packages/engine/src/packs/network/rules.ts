@@ -137,7 +137,9 @@ export const NETWORK_CANDIDATE_POST_RULES: readonly CandidateRule[] = [
 
 export function networkHardGate(w: { get(id: string): MemberIndex | undefined }, c: { participants: string[]; category: string }): string | null {
   for (const id of c.participants) {
-    const m = w.get(id)!.m;
+    const found = w.get(id);
+    if (!found) return "unknown_member";
+    const m = found.m;
     if (c.category === "romance" && !m.prefs.romanceOptIn) return "romance_opt_out";
     if (!m.prefs.categoriesOptIn.includes(c.category as never)) return "category_opt_out";
   }
