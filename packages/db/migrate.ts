@@ -127,6 +127,15 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new Error("database url is not a valid url");
+  }
+  if (parsedUrl.port && (Number(parsedUrl.port) < 1 || Number(parsedUrl.port) > 65535)) {
+    throw new Error("database url port must be between 1 and 65535");
+  }
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
