@@ -168,8 +168,27 @@ export class MultiSignalCircuitBreaker {
     };
   }
 
-  peekDispatch(): BreakerDispatchCheck { const nowMs = this.clock.now(); if (this.activeSafetySignals.size > 0) return { allowed: false, state: "open", throttled: true, waitMs: this.cooldownUntilMs !== null ? Math.max(0, this.cooldownUntilMs - nowMs) : this.baseCooldownMs, reason: this.tripReason ?? [...this.activeSafetySignals][0] }; if (this.state === "closed") return { allowed: true, state: "closed", throttled: this.throttled, waitMs: 0 }; if (this.state === "open") { if (this.requiresManualReset) return { allowed: false, state: "open", throttled: true, waitMs: this.maxCooldownMs, reason: this.tripReason ?? "manual_reset_required" }; const untilMs = this.cooldownUntilMs ?? nowMs; if (nowMs < untilMs) return { allowed: false, state: "open", throttled: true, waitMs: untilMs - nowMs, reason: this.tripReason ?? "circuit_open" }; return { allowed: true, state: "half_open", throttled: true, waitMs: 0 }; } if (this.halfOpenProbeInFlight && (this.halfOpenProbeGrantedAtMs === null || nowMs - this.halfOpenProbeGrantedAtMs < this.halfOpenProbeTimeoutMs)) return { allowed: false, state: "half_open", throttled: true, waitMs: 1000, reason: "half_open_probe_in_flight" }; return { allowed: true, state: "half_open", throttled: true, waitMs: 0 }; } canDispatch(): BreakerDispatchCheck {
+  peekDispatch(): BreakerDispatchCheck {
+    return this.dispatchDecision(this.clock.now());
+  }
+
+  canDispatch(): BreakerDispatchCheck {
     const nowMs = this.clock.now();
+    const decision = this.dispatchDecision(nowMs);
+    if (!decision.allowed || decision.state === "closed") {
+      return decision;
+    }
+    if (this.state === "open") {
+      this.state = "half_open";
+      this.halfOpenSuccesses = 0;
+    }
+    this.halfOpenProbeInFlight = true;
+    this.halfOpenProbeGrantedAtMs = nowMs;
+    this.halfOpenProbeGrant = ++this.halfOpenProbeGrantSeq;
+    return { ...decision, probeGrant: this.halfOpenProbeGrant };
+  }
+
+  private dispatchDecision(nowMs: number): BreakerDispatchCheck {
     if (this.activeSafetySignals.size > 0) {
       return {
         allowed: false,
@@ -179,11 +198,9 @@ export class MultiSignalCircuitBreaker {
         reason: this.tripReason ?? [...this.activeSafetySignals][0],
       };
     }
-
     if (this.state === "closed") {
       return { allowed: true, state: "closed", throttled: this.throttled, waitMs: 0 };
     }
-
     if (this.state === "open") {
       if (this.requiresManualReset) {
         return {
@@ -194,31 +211,21 @@ export class MultiSignalCircuitBreaker {
           reason: this.tripReason ?? "manual_reset_required",
         };
       }
-      const until = this.cooldownUntilMs ?? nowMs;
-      if (nowMs < until) {
+      const untilMs = this.cooldownUntilMs ?? nowMs;
+      if (nowMs < untilMs) {
         return {
           allowed: false,
           state: "open",
           throttled: true,
-          waitMs: until - nowMs,
+          waitMs: untilMs - nowMs,
           reason: this.tripReason ?? "circuit_open",
         };
       }
-      this.state = "half_open";
-      this.halfOpenSuccesses = 0;
-      this.halfOpenProbeInFlight = true;
-      this.halfOpenProbeGrantedAtMs = nowMs;
-      this.halfOpenProbeGrant = ++this.halfOpenProbeGrantSeq;
-      return { allowed: true, state: "half_open", throttled: true, waitMs: 0, probeGrant: this.halfOpenProbeGrant };
+      return { allowed: true, state: "half_open", throttled: true, waitMs: 0 };
     }
-
     if (this.halfOpenProbeInFlight) {
-      const grantedAt = this.halfOpenProbeGrantedAtMs;
-      if (grantedAt !== null && nowMs - grantedAt >= this.halfOpenProbeTimeoutMs) {
-        this.halfOpenProbeInFlight = false;
-        this.halfOpenProbeGrantedAtMs = null;
-        this.halfOpenProbeGrant = null;
-      } else {
+      const grantedAtMs = this.halfOpenProbeGrantedAtMs;
+      if (grantedAtMs === null || nowMs - grantedAtMs < this.halfOpenProbeTimeoutMs) {
         return {
           allowed: false,
           state: "half_open",
@@ -228,11 +235,7 @@ export class MultiSignalCircuitBreaker {
         };
       }
     }
-
-    this.halfOpenProbeInFlight = true;
-    this.halfOpenProbeGrantedAtMs = nowMs;
-    this.halfOpenProbeGrant = ++this.halfOpenProbeGrantSeq;
-    return { allowed: true, state: "half_open", throttled: true, waitMs: 0, probeGrant: this.halfOpenProbeGrant };
+    return { allowed: true, state: "half_open", throttled: true, waitMs: 0 };
   }
 
   recordDelivery(outcome: BreakerDeliveryOutcome): BreakerSnapshot {

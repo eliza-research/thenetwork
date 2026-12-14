@@ -449,7 +449,7 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
-      
+      const breaker = this.breakers.get(provider.id)!;
       const aimd = this.aimds.get(provider.id)!;
       const aimdCheck = aimd.canDispatch();
       if (!aimdCheck.allowed) {
@@ -457,7 +457,13 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
-      const breakerPeek = this.breakers.get(provider.id)!.peekDispatch(); if (!breakerPeek.allowed) { blockedReason ??= breakerPeek.reason ?? "circuit_open"; continue; } const gcraSpecs = buildHierarchySpecs({
+      const breakerPeek = breaker.peekDispatch();
+      if (!breakerPeek.allowed) {
+        blockedReason ??= breakerPeek.reason ?? "circuit_open";
+        continue;
+      }
+
+      const gcraSpecs = buildHierarchySpecs({
         platform: {
           key: `ext:${provider.id}`,
           limit: provider.pacing.providerLimitPerHour,
@@ -477,17 +483,13 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
-            // Breaker last: canDispatch() leases the half-open probe, so the AIMD/GCRA
-      // pacing checks above must pass first or a pacing-blocked call would strand
-      // the probe lease until it expires.
-        const breaker = this.breakers.get(provider.id)!;
       const breakerCheck = breaker.canDispatch();
       if (!breakerCheck.allowed) {
         blockedReason ??= breakerCheck.reason ?? "circuit_open";
         continue;
       }
       const probeGrant = breakerCheck.probeGrant;
-        const startMs = this.clock.now();
+      const startMs = this.clock.now();
       let result;
       try {
         result = await provider.fetchCandidates({ ...query, limit: CACHE_POOL_LIMIT }, ctx);
