@@ -140,11 +140,18 @@ function normalizeMockRepoPath(rawPath: string): { normalized: string; traversal
 }
 
 export function findTier2ProtectedPaths(changedPaths: readonly string[]): string[] {
-  return changedPaths.filter((p) => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const p of changedPaths) {
     const { normalized, traversalEscape } = normalizeMockRepoPath(p);
-    if (traversalEscape || !normalized) return true;
-    return TIER2_PROTECTED_PATH_PATTERNS.some((re) => re.test(normalized));
-  });
+    if (!traversalEscape && normalized
+      && !TIER2_PROTECTED_PATH_PATTERNS.some((re) => re.test(normalized))) continue;
+    const key = `${traversalEscape}:${normalized}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(p);
+  }
+  return out;
 }
 
 export function summarizeCorpEvolutionState(state: MockSessionState): Record<string, unknown> {
