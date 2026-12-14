@@ -52,6 +52,7 @@ const navFilter: Record<FilterKey, NavFilterKey> = { range: "RangeKey", borough:
 
 /** The name of each stored drawer tab: the generated tab's name. */
 export const TAB_LABEL = Object.fromEntries(DRAWER_TABS.map(t => [t, drawerTabLabel[navTab[t]]])) as Record<DrawerTab, string>;
+Object.freeze(TAB_LABEL);
 /** True when a global filter applies to a stored drawer tab: the generated `filterApplies`. */
 export const filterApplies = (tab: DrawerTab, k: FilterKey) => tabFilterApplies(navTab[tab], navFilter[k]);
 
