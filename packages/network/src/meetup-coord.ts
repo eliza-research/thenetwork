@@ -300,26 +300,28 @@ function normalizeArrivalText(text: string): string {
   return text.trim().toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
 }
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = []): string {
   let out = text
     .replace(PII_PHONE_RX, "")
     .replace(PII_EMAIL_RX, "")
     .replace(PII_HANDLE_RX, "")
     .replace(PII_URL_RX, "");
-  const foldName = (value: string) => value.normalize("NFD").replace(/\p{Mn}/gu, "").replace(/[\u2018\u2019\u02bc]/g, "'").toLowerCase();
+  const foldName = (value: string) => value.normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase();
   for (const last of lastNames) {
-    const clean = last.trim();
-    if (clean.length < 2) continue;
-    out = out.replace(new RegExp(`\\b${escapeRegex(clean)}\\b`, "gi"), "");
-    // The same last name typed with or without its accents ("Garcia" for "García") is the same name.
-    const folded = foldName(clean);
-    if (!/\s/.test(clean)) {
-      out = out.replace(/[\p{L}\p{M}'\u2019-]+/gu, token => foldName(token) === folded ? "" : token);
+    const parts = foldName(last).split(/[^\p{L}]+/u).filter(Boolean);
+    if (parts.join("").length < 2) continue;
+    const runs = [...out.matchAll(/[\p{L}\p{M}]+/gu)].map(m => ({ start: m.index, end: m.index + m[0].length, folded: foldName(m[0]) }));
+    let kept = "";
+    let cursor = 0;
+    for (let i = 0; i + parts.length <= runs.length; i++) {
+      if (runs[i].start < cursor) continue;
+      const span = runs.slice(i, i + parts.length);
+      const same = span.every((run, k) => run.folded === parts[k] && (k === 0 || /^[\s'\u2018\u2019\u02bc-]+$/u.test(out.slice(span[k - 1].end, run.start))));
+      if (!same) continue;
+      kept += out.slice(cursor, span[0].start);
+      cursor = span[span.length - 1].end;
     }
+    out = kept + out.slice(cursor);
   }
   return out.replace(/\s+/g, " ").trim().slice(0, 80);
 }
