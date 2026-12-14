@@ -120,7 +120,7 @@ export class Notifier {
   private assistantUpdatesLookup?: AssistantUpdatesLookup;
 
   constructor(readonly store: NotifyStore, private readonly directory: RecipientDirectory, cfg: Partial<SchedulerConfig> = {}) {
-    this.cfg = { ...DEFAULT_CONFIG, ...cfg };
+    this.cfg = { ...DEFAULT_CONFIG, ...Object.fromEntries(Object.entries(cfg).filter(([, v]) => v !== undefined)) } as SchedulerConfig;
   }
 
   /** The connector is the authority for membership-read access in the digest's app. */
