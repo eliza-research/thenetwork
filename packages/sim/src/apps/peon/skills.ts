@@ -33,8 +33,11 @@ export const FAMILIES: Family[] = [
 export const FAMILY = new Map(FAMILIES.map(f => [f.id, f]));
 
 export const LEVEL_TITLE = ["", "Associate", "", "Senior", "Lead", "Principal"];
+Object.freeze(LEVEL_TITLE);
 export const SENIORITY_PAY = [0, 0.72, 0.86, 1, 1.22, 1.45];
+Object.freeze(SENIORITY_PAY);
 export const MARKET_PAY: Record<City, number> = { sf: 1.12, nyc: 1.06, la: 1.08, chicago: 1.02, miami: 0.98 };
+Object.freeze(MARKET_PAY);
 export const REMOTE_PAY = 1.0;
 
 /** Median pay ($k) for a family, seniority and market (remote = undefined). */
