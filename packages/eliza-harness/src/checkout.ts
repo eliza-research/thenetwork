@@ -85,7 +85,7 @@ function assertSafeGitArg(value: string, label: string): string {
 
 export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const filePath = path.join(repoRoot, LOCK_FILE);
-  const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
+  const parsed = JSON.parse(readFileSync(filePath, "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
   const remote = parsed.remote;
   const branch = parsed.branch;
   const commit = parsed.commit;
