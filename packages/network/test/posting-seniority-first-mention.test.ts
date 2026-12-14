@@ -21,3 +21,12 @@ test("a subordinate seniority mention is not the posting seniority", () => {
   expect(parsePosting("hiring a data analyst, $90k-$120k, remote, mentor junior analysts").seniority).toBeUndefined();
   expect(parsePosting("hiring a senior data analyst, $90k-$120k, remote, reports to a VP").seniority).toBe(3);
 });
+
+test("a negated or function level word is not the posting seniority", () => {
+  expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote, not a senior role, junior candidates welcome").seniority).toBe(1);
+  expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote, no senior experience needed, entry-level role").seniority).toBe(1);
+  expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote, isn't a principal role, mid-level candidates welcome").seniority).toBe(2);
+  expect(parsePosting("We're hiring a lead generation specialist, $90k-$120k, remote, junior role").seniority).toBe(1);
+  expect(parsePosting("We're hiring a staff accountant, $90k-$120k, remote, junior role").seniority).toBe(1);
+  expect(parsePosting("We're hiring a data analyst to manage staff, $90k-$120k, remote, junior role").seniority).toBe(1);
+});

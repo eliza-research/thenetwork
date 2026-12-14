@@ -325,9 +325,9 @@ export function parsePosting(body: string): PostingDraft {
     .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ")
     .replace(/\b(?:senior|junior|staff|principal) (?:leadership|management|executives?)\b/gi, " ")
+    .replace(/\b(?:not|no|never|non|isn['’]?t|aren['’]?t)[- ]+(?:a |an )?(?:senior|junior|staff|principal|lead|mid[- ]level|entry[- ]level|sr|jr)\b/gi, " ")
+    .replace(/\b(?:lead generation|staff accountants?|(?:the|our|all) staff)\b/gi, " ")
     .replace(/\b(?:reports? to|reporting to|mentor(?:ing)?|train(?:ing)?|manag(?:e|ing)|supervis(?:e|ing)|coach(?:ing)?|work(?:s|ing)? (?:with|alongside)) (?:a |an |the )?(?:senior|junior|staff|principal|lead|mid[- ]level|entry[- ]level|sr|jr)(?: \w+){0,2}/gi, " ");
-  // The first stated level is the role's; a later mention ("mentor junior
-  // analysts", "lead a team") describes other people, not this posting.
   let levelAt = Infinity;
   for (const [re, n] of SENIORITY) {
     const at = levelText.search(re);
