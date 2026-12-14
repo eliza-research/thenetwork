@@ -492,7 +492,7 @@ export function getRepoDefaultBranch(root: string): string {
   const commonDir = resolveGitCommonDir(root);
   if (commonDir) {
     const packedRefsPath = path.join(commonDir, "packed-refs");
-    const packedText = isFile(packedRefsPath) ? fs.readFileSync(packedRefsPath, "utf8") : "";
+    const packedText = isFile(packedRefsPath) ? fs.readFileSync(packedRefsPath, "utf8").replaceAll("\r\n", "\n") : "";
     const hasRef = (ref: string) =>
       isFile(path.join(commonDir, ...ref.split("/")))
       || packedText.includes(` ${ref}\n`)
@@ -525,7 +525,7 @@ function resolveDiffBaseRef(root: string, defaultBranch: string): string {
   if (commonDir) {
     const remoteRef = `refs/remotes/origin/${defaultBranch}`;
     const packedRefsPath = path.join(commonDir, "packed-refs");
-    const packedText = isFile(packedRefsPath) ? fs.readFileSync(packedRefsPath, "utf8") : "";
+    const packedText = isFile(packedRefsPath) ? fs.readFileSync(packedRefsPath, "utf8").replaceAll("\r\n", "\n") : "";
     if (
       isFile(path.join(commonDir, ...remoteRef.split("/")))
       || packedText.includes(` ${remoteRef}\n`)
