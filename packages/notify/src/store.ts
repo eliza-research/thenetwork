@@ -196,7 +196,8 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async markTokenRedeemed(token: string, surface: Surface, at: number) {
     const t = this.tokens.get(token);
-    if (t && t.redeemedAt === undefined) { t.redeemedAt = at; t.redeemedOn = surface; }
+    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
+    if (t && t.redeemedAt === undefined && surfaces.includes(surface)) { t.redeemedAt = at; t.redeemedOn = surface; }
   }
 
   private sig(personId: string, surface: Surface) {
