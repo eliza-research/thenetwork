@@ -261,6 +261,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
 
   // 5. CiOrLockfile
   if (
+    /(?:^|\/)\.env(?:\..+)?$/.test(lower) ||
     lower === ".github" ||
     lower.startsWith(".github/workflows/") ||
     lower.startsWith(".github/") ||
