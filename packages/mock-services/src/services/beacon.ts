@@ -30,18 +30,22 @@ function sanitizeBeaconEvent(
 
 function parseDubTags(body: Record<string, unknown>): string[] | undefined {
   const collected: string[] = [];
+  const seen = new Set<string>();
   let sawAny = false;
+  const add = (s: string) => {
+    const key = s.toLowerCase();
+    if (s && !seen.has(key)) { seen.add(key); collected.push(s); }
+  };
   for (const field of [body.tagIds, body.tagNames, body.tags]) {
     if (Array.isArray(field)) {
       sawAny = true;
       for (const item of field) {
         const s = typeof item === "string" ? item.trim() : item && typeof item === "object" && "name" in (item as Record<string, unknown>) ? String((item as Record<string, unknown>).name).trim() : String(item).trim();
-        if (s && !collected.includes(s)) collected.push(s);
+        add(s);
       }
     } else if (typeof field === "string" && field.trim()) {
       sawAny = true;
-      const s = field.trim();
-      if (!collected.includes(s)) collected.push(s);
+      add(field.trim());
     }
   }
   return sawAny ? collected : undefined;
