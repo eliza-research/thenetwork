@@ -873,7 +873,8 @@ export interface BringAFriendCommand {
 }
 
 const BRING_A_FRIEND_NEG_RE = /\b(?:don'?t|do\s+not|not|can'?t|cannot|won'?t|no)\s+(?:want\s+to\s+)?(?:bring(?:ing)?|add(?:ing)?)\b/i;
-const BRING_A_FRIEND_NAMED_RE = /\b(?:(?:[Cc]an|[Cc]ould|[Mm]ay)\s+[Ii]|[Ii](?:'d|\s+would)\s+like\s+to|[Ii]\s+want\s+to|[Ww]anna)?\s*(?:[Bb]ring|[Aa]dd)\s+(?:my\s+)?(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+([A-Z][a-z]{1,24})\b|\B\+1\s+(?:my\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+)?([A-Z][a-z]{1,24})\b/;
+const BRING_A_FRIEND_NAME = String.raw`[\p{L}][\p{L}\p{M}]{0,24}(?:-[\p{L}][\p{L}\p{M}]{0,24}|['’][\p{L}][\p{L}\p{M}]{1,24}){0,2}`;
+const BRING_A_FRIEND_NAMED_RE = new RegExp(String.raw`\b(?:(?:can|could|may)\s+i|i(?:'d|\s+would)\s+like\s+to|i\s+want\s+to|wanna)?\s*(?:bring|add)\s+(?:my\s+)?(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+(${BRING_A_FRIEND_NAME})(?![\p{L}\p{M}])|\B\+1\s+(?:my\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+)?(${BRING_A_FRIEND_NAME})(?![\p{L}\p{M}])`, "iu");
 const BRING_A_FRIEND_ASK_RE = /^\s*bring\s+my\s+(?:\+1|plus[- ]?one|friend\b(?!['’]s))|\b(?:(?:can|could|may)\s+i\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|bring\s+(?:a\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i(?:'d|\s+would)\s+like\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i\s+want\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|add\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one)\b)/i;
 
 function relationshipForKinWord(raw?: string): MemberInviteRequest["relationship"] {
@@ -892,7 +893,11 @@ export function parseBringAFriendCommand(body: string): BringAFriendCommand | un
     const kin = named[1] ?? named[3];
     const first = named[2] ?? named[4];
     if (first && !NOT_A_NAME.test(first)) {
-      return { friendName: first, relationship: relationshipForKinWord(kin) };
+      const friendName = first.replace(/[^\-\'’]+/g, part =>
+        part === part.toLowerCase() || part === part.toUpperCase()
+          ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()
+          : part);
+      return { friendName, relationship: relationshipForKinWord(kin) };
     }
   }
   if (BRING_A_FRIEND_ASK_RE.test(trimmed)) return {};
@@ -917,7 +922,7 @@ function growthFriendFromReply(body: string): Pick<MemberInviteRequest, "firstNa
   return undefined;
 }
 
-const NOT_A_NAME = /^(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|maybe|thanks|thank|thx|cool|nice|great|hi|hey|hello|lol|sorry|nobody|none|later|done|perfect|awesome|bummer)$/i;
+const NOT_A_NAME = /^(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|maybe|thanks|thank|thx|cool|nice|great|hi|hey|hello|lol|sorry|nobody|none|later|done|perfect|awesome|bummer|tomorrow|tonight|today|please|too|also|instead|along|with|at|on|for|and|but|if|when|next|this|that|there|here|home|over|out|in|up|down|back|again|now|soon|early|late)$/i;
 /** How long a probe waits for the answer to an open ask before it goes out anyway. */
 /** A member's message that asks for something (their follow-ups are not unsolicited). */
 const MEMBER_ASK = /\?|\b(looking for|i'?d (really )?(like|love)|i want|i need|can you|could you|help me|find me|anything (come|came) up|still hoping)\b/i;
