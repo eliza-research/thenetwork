@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startMockServices, type MockServicesHandle } from "../src/index.ts";
+import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-let handle: MockServicesHandle;
+let handle: MockServicesServer;
 let base: string;
 beforeAll(async () => {
   handle = await startMockServices({ port: 0, seed: 42, startMs: Date.UTC(2026, 11, 6, 12, 0, 0) });
@@ -9,10 +9,10 @@ beforeAll(async () => {
   await fetch(`${base}/_mock/reset`, { method: "POST" });
 });
 afterAll(async () => {
-  await handle.close();
+  await handle.stop(true);
 });
 
-async function call(name: string, bountyId: string): Promise<any> {
+async function call(name: string, bountyId: string): Promise<{ error?: { code?: number } }> {
   const res = await fetch(`${base}/ops/rentahuman/api/mcp`, {
     method: "POST",
     headers: { "content-type": "application/json" },
