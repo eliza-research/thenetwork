@@ -63,6 +63,15 @@ export const VERIFICATION_DEFAULTS: VerificationModel = {
   liveness: { catfish: 0.9, romance_scammer: 0.7, falseFail: 0.005 },
   age: { age_liar: 0.85, falseFailYoung: 0.01 },
 };
+for (const value of Object.values(VERIFICATION_DEFAULTS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(VERIFICATION_DEFAULTS);
 
 /** Verification facts for one persona (agent_private; deterministic per persona). */
 export function verificationFacets(p: SlopPersona, joinedAt: number, v: VerificationModel): Facet[] {
@@ -118,7 +127,9 @@ export interface PlatformModel {
   widen?: { agree: number; miles: number };
 }
 export const RATER_DEFAULTS = { noise: 0.5, bias: 0, biasShare: 0.3 };
+Object.freeze(RATER_DEFAULTS);
 export const CHECKIN_DEFAULTS: Partial<Record<string, number>> = { harassment: 0.85, deception: 0.6, catfish_reveal: 0.85, money_ask: 0.7, offplatform_move: 0.4, minor_contact: 0.5 };
+Object.freeze(CHECKIN_DEFAULTS);
 
 /** The synthetic demographic group used ONLY to test rater bias: hash-assigned, independent of everything. */
 export const demoGroupOf = (id: MemberId, share = RATER_DEFAULTS.biasShare): "A" | "B" => ((hash32("slop-demo", id) % 1000) / 1000 < share ? "B" : "A");
@@ -144,8 +155,11 @@ export function raterFacet(p: SlopPersona, joinedAt: number, m: NonNullable<Plat
 }
 
 export const RELAY_DEFAULTS = { scamRecall: 0.85, hostileRecall: 0.7, falsePositive: 0.005 };
+Object.freeze(RELAY_DEFAULTS);
 export const REVIEW_DEFAULTS = { days: 3, clearHonest: 0.95, catchAdversary: 0.8 };
+Object.freeze(REVIEW_DEFAULTS);
 export const WIDEN_DEFAULTS = { agree: 0.5, miles: 25 };
+Object.freeze(WIDEN_DEFAULTS);
 
 /** The reviewer's decision on a member held for a cue or a failed check (deterministic per member). */
 export function reviewDecision(p: SlopPersona, review: NonNullable<PlatformModel["review"]>): "cleared" | "confirmed" {
