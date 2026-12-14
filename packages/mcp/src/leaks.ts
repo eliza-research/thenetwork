@@ -134,7 +134,7 @@ export function outputLeaks(text: string, o: OutputLeakOptions = {}): string[] {
 
   const variants = plainVariants(text);
   if (variants.some(t => INTERNAL_ID.test(t))) v.push("internal_id");
-  if (variants.some(t => ISO_TIMESTAMP.test(t) || /\b1\d{12}\b/.test(t))) v.push("iso_timestamp");
+  if (variants.some(t => ISO_TIMESTAMP.test(t) || /\b17\d{11}\b/.test(t))) v.push("iso_timestamp");
 
   if (promptInjection) {
     const injection = detectExternalPromptInjection(text);
