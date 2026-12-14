@@ -65,6 +65,7 @@ export interface LiveFiatPayoutTransportOptions {
 
 const DEFAULT_LIVE_FIAT_TIMEOUT_MS = 15_000;
 const MAX_TRACKED_CORRELATIONS = 2_000;
+const MAX_STRIPE_LOOKUP_PAGES = 100;
 const STRIPE_API_ORIGIN = "https://api.stripe.com";
 const TREMENDOUS_API_ORIGINS = ["https://api.tremendous.com", "https://testflight.tremendous.com"];
 
@@ -338,29 +339,49 @@ export function createLiveFiatPayoutTransport(
       }
 
       if (!stripeKey) return { kind: "unknown" };
-      let res: Response;
-      try {
-        res = await fetchFn(
-          `${stripeBase}/v1/transfers?transfer_group=${encodeURIComponent(claim.taskId)}&limit=100`,
-          {
+      const matches: unknown[] = [];
+      let startingAfter: string | undefined;
+      for (let page = 0; page < MAX_STRIPE_LOOKUP_PAGES; page += 1) {
+        const params = new URLSearchParams({
+          transfer_group: claim.taskId,
+          limit: "100",
+          ...(startingAfter ? { starting_after: startingAfter } : {}),
+        });
+        let res: Response;
+        try {
+          res = await fetchFn(`${stripeBase}/v1/transfers?${params.toString()}`, {
             method: "GET",
             headers: { authorization: `Bearer ${stripeKey}` },
             redirect: "error",
             signal: AbortSignal.timeout(timeoutMs),
-          },
-        );
-      } catch {
-        return { kind: "unknown" };
+          });
+        } catch {
+          return { kind: "unknown" };
+        }
+        if (!res.ok) return { kind: "unknown" };
+        const body: unknown = await res.json().catch(() => null);
+        if (!isRecord(body) || !Array.isArray(body.data)) return { kind: "unknown" };
+        if (body.has_more !== undefined && typeof body.has_more !== "boolean") {
+          return { kind: "unknown" };
+        }
+        for (const item of body.data) {
+          if (stripeTransferMatches(item, claim)) matches.push(item);
+        }
+        if (matches.length > 1) return { kind: "unknown" };
+        if (body.has_more !== true) {
+          if (matches.length !== 1) return { kind: "unknown" };
+          const outcome = stripeTransferOutcome(matches[0], claim);
+          if (outcome.kind !== "settled" || (cached && cached !== outcome.externalRef)) return { kind: "unknown" };
+          rememberSettled(claim.correlation, outcome.externalRef);
+          return outcome;
+        }
+        const last: unknown = body.data[body.data.length - 1];
+        if (!isRecord(last) || typeof last.id !== "string" || !last.id.trim() || last.id === startingAfter) {
+          return { kind: "unknown" };
+        }
+        startingAfter = last.id;
       }
-      if (!res.ok) return { kind: "unknown" };
-      const body: unknown = await res.json().catch(() => null);
-      if (!isRecord(body) || !Array.isArray(body.data)) return { kind: "unknown" };
-      const matches = body.data.filter((item: unknown) => stripeTransferMatches(item, claim));
-      if (matches.length !== 1) return { kind: "unknown" };
-      const outcome = stripeTransferOutcome(matches[0], claim);
-      if (outcome.kind !== "settled" || (cached && cached !== outcome.externalRef)) return { kind: "unknown" };
-      rememberSettled(claim.correlation, outcome.externalRef);
-      return outcome;
+      return { kind: "unknown" };
     },
   };
   return transport;

@@ -103,6 +103,79 @@ describe("createLiveFiatPayoutTransport", () => {
     expect(calls[1]?.method).toBe("GET");
   });
 
+  test("Stripe lookup pages past the first 100 transfers in a transfer_group", async () => {
+    const fillers = Array.from({ length: 100 }, (_, i) => ({
+      id: `tr_filler_${i}`,
+      destination: "acct_dest_other",
+      amount: 100,
+      currency: "usd",
+      metadata: { correlation: `fiat-task:task-stripe-1:proof-other-${i}` },
+      amount_reversed: 0,
+      reversed: false,
+    }));
+    const urls: string[] = [];
+    const transport = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_test_key" },
+      fetchFn: (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        urls.push(url);
+        if (url.includes("starting_after=tr_filler_99")) {
+          return Promise.resolve(Response.json({ object: "list", data: [stripeTransfer], has_more: false }));
+        }
+        return Promise.resolve(Response.json({ object: "list", data: fillers, has_more: true }));
+      },
+    });
+    expect(await transport.lookup(stripeClaim)).toEqual({
+      kind: "settled",
+      claim: stripeClaim,
+      externalRef: "tr_live_abc123",
+    });
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toBe(
+      "https://api.stripe.com/v1/transfers?transfer_group=task-stripe-1&limit=100",
+    );
+    expect(urls[1]).toContain("starting_after=tr_filler_99");
+  });
+
+  test("Stripe lookup keeps the exactly-one-match rule across pages and fails closed on a truncated scan", async () => {
+    const duplicate = { ...stripeTransfer, id: "tr_live_dup456" };
+    const acrossPages = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_test_key" },
+      fetchFn: (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("starting_after=")) {
+          return Promise.resolve(Response.json({ object: "list", data: [duplicate], has_more: false }));
+        }
+        return Promise.resolve(Response.json({ object: "list", data: [stripeTransfer], has_more: true }));
+      },
+    });
+    expect(await acrossPages.lookup(stripeClaim)).toEqual({ kind: "unknown" });
+
+    const stalled = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_test_key" },
+      fetchFn: () =>
+        Promise.resolve(Response.json({ object: "list", data: [stripeTransfer], has_more: true })),
+    });
+    expect(await stalled.lookup(stripeClaim)).toEqual({ kind: "unknown" });
+
+    let endlessCalls = 0;
+    const endless = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_test_key" },
+      fetchFn: () => {
+        endlessCalls += 1;
+        return Promise.resolve(
+          Response.json({
+            object: "list",
+            data: [{ ...stripeTransfer, id: `tr_page_${endlessCalls}`, metadata: { correlation: "fiat-task:other:proof" } }],
+            has_more: true,
+          }),
+        );
+      },
+    });
+    expect(await endless.lookup(stripeClaim)).toEqual({ kind: "unknown" });
+    expect(endlessCalls).toBeLessThanOrEqual(100);
+  });
+
   test("Tremendous Orders dispatch sends idempotency key & external_id; cold lookup reconciles via external_id", async () => {
     const calls: Array<{ url: string; method: string; headers: Headers; body: string | null }> = [];
     const fakeFetch: typeof fetch = (input, init) => {
