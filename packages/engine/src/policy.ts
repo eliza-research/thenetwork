@@ -703,7 +703,12 @@ export function lorenz(xs: number[], pointsInput = 10): number[] {
   // A NaN sample poisoned every later point and a NaN point count returned no curve at
   // all; fairness metrics then reported NaN shares.
   const points = Number.isFinite(pointsInput) ? Math.max(1, Math.floor(pointsInput)) : 10;
-  const s = xs.filter(x => Number.isFinite(x)).map(x => Math.max(0, x)).sort((a, b) => a - b);
+  const sorted = xs.filter(x => Number.isFinite(x)).map(x => Math.max(0, x)).sort((a, b) => a - b);
+  // Huge finite samples (e.g. 1e308) overflowed the raw sum to Infinity, so the
+  // final point came out NaN (Infinity / Infinity) instead of 1. Scale by the
+  // maximum, as gini does: every share is a ratio, so the curve is unchanged.
+  const max = sorted[sorted.length - 1] ?? 0;
+  const s = max > 0 ? sorted.map(x => x / max) : sorted;
   const sum = s.reduce((a, b) => a + b, 0) || 1;
   const out: number[] = [];
   let whole = 0;
