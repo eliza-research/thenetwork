@@ -39,6 +39,8 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   const attended = new Set(kept.filter(e => e.category === "attendance" && e.provenance.eventType === "plan_attended").map(e => e.provenance.planId)).size;
   if (attended) parts.push(`you showed up to ${n(attended, "a plan", "plans")}`);
 
+  if (kept.some(e => e.category === "feedback")) parts.push("you gave feedback on plans you attended");
+
   if (kept.some(e => e.category === "review")) parts.push("you helped review things for the Network");
 
   if (opts.includeMisses) {
