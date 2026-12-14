@@ -148,6 +148,7 @@ export function buildWeeklyAvailabilityMask(
   target: Uint32Array = new Uint32Array(AVAIL_WORDS),
   offset = 0,
 ): Uint32Array {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset + AVAIL_WORDS > target.length) return target;
   for (let w = 0; w < AVAIL_WORDS; w++) target[offset + w] = 0;
   for (let d = 0; d < 7; d++) {
     for (let h = 0; h < 24; h++) {
