@@ -72,7 +72,7 @@ export class SlidingWindowRateLimiter {
       return {
         allowed: false,
         limit,
-        remaining: 0,
+        remaining: Math.max(0, limit - active.length),
         used: active.length,
         resetAtSec,
         resetAfterSec,
