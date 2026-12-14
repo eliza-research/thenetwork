@@ -64,6 +64,7 @@ export interface Realism {
 }
 /** Iteration 1: fixed review capacity (4-8 a week), no fatigue, flat 2% weekly exits, no deadlines. */
 export const REALISM_V1: Realism = { name: "v1" };
+Object.freeze(REALISM_V1);
 /** Iteration 2 (default). Parameters and their grounding: docs/results/2026-10-08-peon-pack.md, Iteration 2. */
 export const REALISM_V2: Realism = {
   name: "v2",
@@ -71,6 +72,15 @@ export const REALISM_V2: Realism = {
   attention: { fatigue: 0.85, trustDeclined: 0.02, trustIgnored: 0.02, trustGhosted: 0.05, trustGood: 0.05, trustFloor: 0.3 },
   timing: { exitBase: 0.01, exitStrength: 0.04, deadlineWeeks: [8, 6, 4], externalFill: 0.04 },
 };
+for (const value of Object.values(REALISM_V2)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(REALISM_V2);
 
 export interface Intro { cand: MemberId; job: MemberId }
 export interface PeonMatcherContext {
