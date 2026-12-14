@@ -55,7 +55,8 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   // first token can itself be a contact detail ("maya@example.com Smith").
   // Scrub it like any other free text before showing it unrevealed.
   const shown = scrubText(first!, false);
-  return last ? `${shown} ${last[0]!.toUpperCase()}.` : shown;
+  const initial = last ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(last)][0]?.segment ?? "" : "";
+  return last ? `${shown} ${initial.toUpperCase()}.` : shown;
 }
 
 export function scrubText(text: string, reveal: boolean): string {
