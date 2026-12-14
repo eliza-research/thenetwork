@@ -472,7 +472,7 @@ export function cellOfZip(zip: string): Cell | undefined {
 
 /** Great-circle miles between two cells (Infinity when either is unknown). */
 export function cellMiles(a: Cell | undefined, b: Cell | undefined): number {
-  if (!a || !b) return Infinity;
+  if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(a.lon) || !Number.isFinite(b.lat) || !Number.isFinite(b.lon)) return Infinity;
   if (a.id === b.id) return 0;
   const R = 3958.8, rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
