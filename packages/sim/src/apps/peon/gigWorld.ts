@@ -515,7 +515,7 @@ export function computeImpactRatios(counts: Record<string, { total: number; prop
   const ratioOf = (keys: readonly string[]) => {
     const rates = keys
       .map(k => counts[k])
-      .filter((c): c is { total: number; proposed: number } => !!c && c.total >= 10)
+      .filter((c): c is { total: number; proposed: number } => !!c && Number.isFinite(c.total) && c.total >= 10 && Number.isFinite(c.proposed) && c.proposed >= 0 && c.proposed <= c.total)
       .map(c => c.proposed / c.total);
     if (rates.length < 2) return NaN;
     const max = Math.max(...rates);
