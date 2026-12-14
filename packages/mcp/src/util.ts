@@ -61,9 +61,9 @@ export function cookieValue(header: string | null, name: string): string | undef
     const i = part.indexOf("=");
     if (i > 0 && part.slice(0, i).trim() === name) {
       const raw = part.slice(i + 1).trim();
-      // RFC 6265 cookie-value may be wrapped in DQUOTEs; the quotes are not part of the value.
-      const value = raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
-      try { return decodeURIComponent(value); } catch { return undefined; }
+      let decoded: string;
+      try { decoded = decodeURIComponent(raw); } catch { return undefined; }
+      return decoded.length >= 2 && decoded.startsWith('"') && decoded.endsWith('"') ? decoded.slice(1, -1) : decoded;
     }
   }
   return undefined;
