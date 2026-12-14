@@ -13,7 +13,7 @@ type ParticipationCommand = { kind: "mode"; pause: boolean; durationDays?: numbe
   | { kind: "quiet"; hours?: [number, number]; start?: number; end?: number; ask?: "scoped" | "whole" }
   | { kind: "category"; category: Category; enable: boolean };
 
-const WEEKDAYS: Record<string, number> = { monday: 0, tuesday: 1, wednesday: 2, thursday: 3, friday: 4, saturday: 5, sunday: 6 };
+const WEEKDAYS: Record<string, number> = { monday: 0, mon: 0, tuesday: 1, tue: 1, tues: 1, wednesday: 2, wed: 2, thursday: 3, thu: 3, thur: 3, thurs: 3, friday: 4, fri: 4, saturday: 5, sat: 5, sunday: 6, sun: 6 };
 const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 const CATEGORY_NAMES = new Map<string, Category>([
@@ -29,12 +29,12 @@ const CATEGORY_LABELS: Record<Category, string> = {
 function hourOf(text: string): number | undefined {
   if (/^(?:12 )?midnight$/.test(text)) return 0;
   if (/^(?:12 )?noon$/.test(text)) return 12;
-  const military = /^(\d{1,2}):(00|30)$/.exec(text);
+  const military = /^(\d{1,2})[:.](00|30)$/.exec(text);
   if (military) {
     const h = Number(military[1]);
     return h >= 0 && h < 24 ? h + (military[2] === "30" ? 0.5 : 0) : undefined;
   }
-  const meridiem = /^(1[0-2]|[1-9])(?::(00|30))? *(am|pm)$/.exec(text);
+  const meridiem = /^(1[0-2]|[1-9])(?:[:.](00|30))? *(am|pm)$/.exec(text);
   if (meridiem) return (Number(meridiem[1]) % 12) + (meridiem[3] === "pm" ? 12 : 0) + (meridiem[2] === "30" ? 0.5 : 0);
 }
 
@@ -56,7 +56,7 @@ export function participationCommand(text: string): ParticipationCommand | undef
     .replace(/(?: ?[.!]|,)? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
   const mode = /^(pause|resume) (?:my )?(?:matching|introductions|matches)$/.exec(line);
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
-  const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
+  const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thur|thurs|friday|fri|saturday|sat|sunday|sun|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thur|thurs|friday|fri|saturday|sat|sunday|sun|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thur|thurs|friday|fri|saturday|sat|sunday|sun|tomorrow)))?)$/.exec(line);
   if (naturalPause) {
     const durationText = naturalPause[1] ?? naturalPause[4];
     const durationDays = durationDaysOf(durationText);
