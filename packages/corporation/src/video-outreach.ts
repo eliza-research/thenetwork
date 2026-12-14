@@ -101,7 +101,7 @@ export function buildC2paProvenance(input: {
   badgeLabel?: string;
 }): C2paProvenanceMetadata {
   const streamBinding = input.streamBinding ?? "live_avatar_stream";
-  const badgeLabel = input.badgeLabel ?? DEFAULT_AI_VISIBLE_BADGE;
+  const badgeLabel = input.badgeLabel?.trim() ? input.badgeLabel.trim() : DEFAULT_AI_VISIBLE_BADGE;
   const syntheticDisclosureAssertion =
     streamBinding === "consented_recording"
       ? C2PA_SYNTHETIC_RECORDING_ASSERTION
