@@ -483,5 +483,6 @@ export function cellMiles(a: Cell | undefined, b: Cell | undefined): number {
 /** The only distance a member is ever shown: a band, never a number of miles or a coordinate. */
 export type DistanceBand = "under 2 mi" | "2-5 mi" | "5-10 mi" | "10-25 mi" | "25+ mi";
 export function distanceBand(miles: number): DistanceBand {
+  if (!Number.isFinite(miles) || miles < 0) return "25+ mi";
   return miles < 2 ? "under 2 mi" : miles < 5 ? "2-5 mi" : miles < 10 ? "5-10 mi" : miles < 25 ? "10-25 mi" : "25+ mi";
 }
