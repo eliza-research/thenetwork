@@ -150,10 +150,10 @@ export const HEALTH_TARGET_RATIO = 0.8;
 
 export function gates(per: Metrics[]) {
   const ratio = mean(per.map(m => m.v14Ratio));
-  const worstSeedRatio = Math.min(...per.map(m => m.v14Ratio));
-  const strategies = Object.keys(per[0]!.gaming);
+  const worstSeedRatio = per.length ? Math.min(...per.map(m => m.v14Ratio)) : Number.NaN;
+  const strategies = per.length ? Object.keys(per[0]!.gaming) : [];
   const gainShare = Object.fromEntries(strategies.map(s => [s, mean(per.map(m => m.gaming[s]!.netGainShare))]));
-  const gamingOk = Object.values(gainShare).every(x => x <= GAMING_BOUND_SHARE);
+  const gamingOk = per.length > 0 && Object.values(gainShare).every(x => x <= GAMING_BOUND_SHARE);
   return { ratio, worstSeedRatio, healthTargetMet: ratio >= HEALTH_TARGET_RATIO, gainShare, gamingOk };
 }
 
