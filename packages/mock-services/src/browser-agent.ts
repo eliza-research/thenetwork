@@ -302,9 +302,10 @@ export function detectPromptInjection(text: string): string[] {
 }
 
 export function detectScamSignals(text: string): string[] {
+  const normalized = text.normalize("NFKC").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/[-_]+/g, " ");
   const hits: string[] = [];
   for (const p of SCAM_PATTERNS) {
-    if (p.re.test(text)) hits.push(p.id);
+    if (p.re.test(normalized)) hits.push(p.id);
   }
   return hits;
 }
