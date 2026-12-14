@@ -80,8 +80,8 @@ const DEFAULT_DEV_MASTER_KEY = "thenetwork-corp-flywheel-deterministic-kek-v1-32
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 
 export function classifyBaseModelLicense(rawLicense: string): BaseModelLicense {
-  const norm = rawLicense.trim().toLowerCase();
-  if (norm === "apache-2.0" || norm === "apache 2.0" || norm === "apache2" || norm === "licenseapache2") {
+  const norm = rawLicense.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  if (norm === "apache 2.0" || norm === "apache license 2.0" || norm === "apache2" || norm === "licenseapache2") {
     return "LicenseApache2";
   }
   if (norm === "mit" || norm === "mit license" || norm === "licensemit") {
