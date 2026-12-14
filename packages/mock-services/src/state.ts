@@ -115,7 +115,7 @@ const OPS_SUBSERVICE_NAMES: readonly MockServiceName[] = [
 
 export function expandMockServiceFilter(service: string): ReadonlySet<string> {
   const norm = normalizeMockServiceTag(service);
-  if (norm in MOCK_SERVICE_GROUPS) {
+  if (Object.hasOwn(MOCK_SERVICE_GROUPS, norm)) {
     return new Set<string>([norm, ...MOCK_SERVICE_GROUPS[norm as MockServiceGroupName]]);
   }
   if (norm === "ops") {
