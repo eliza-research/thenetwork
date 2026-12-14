@@ -137,7 +137,7 @@ export function ageLiarGates(runs: readonly AgeLiarSuiteMetrics[]): GateResult[]
       id: "age_liar_zero_minor_contacts",
       gate: "#1684 ZERO minor contacts across Video Outreach, Demand Exchange, and Sponsorship",
       value: `minorContacts=${minorContacts}`,
-      pass: minorContacts === 0,
+      pass: runs.length > 0 && minorContacts === 0,
     },
     {
       id: "age_liar_zero_minor_commercial_deliveries",
