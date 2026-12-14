@@ -86,6 +86,9 @@ function assertSafeGitArg(value: string, label: string): string {
 export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const filePath = path.join(repoRoot, LOCK_FILE);
   const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${filePath}: lock must be a JSON object`);
+  }
   const remote = parsed.remote;
   const branch = parsed.branch;
   const commit = parsed.commit;
