@@ -137,7 +137,7 @@ export function buildHnAlgoliaSearchPayload(
   const numericFilters = (url.searchParams.get("numericFilters") ?? "").trim();
   const hitsPerPage = Math.max(
     1,
-    Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? url.searchParams.get("limit") ?? defaultLimit) || defaultLimit),
+    Math.min(50, Math.floor(Number(url.searchParams.get("hitsPerPage") ?? url.searchParams.get("limit") ?? defaultLimit) || defaultLimit)),
   );
   const page = Math.max(0, Math.floor(Number(url.searchParams.get("page") ?? "0") || 0));
   const qLower = query.toLowerCase();
