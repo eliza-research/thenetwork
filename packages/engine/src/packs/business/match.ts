@@ -50,7 +50,8 @@ function effectiveLevel(c: CandidateProfile, skill: string): number {
 }
 
 export function mustChecks(c: CandidateProfile, j: JobProfile, claimedOnly = false): { skill: string; status: "met" | "partial" | "missing" }[] {
-  return j.must.map(m => {
+  const must = [...j.must.reduce((bySkill, m) => { const prior = bySkill.get(m.skill); if (!prior || m.min > prior.min) bySkill.set(m.skill, m); return bySkill; }, new Map<string, (typeof j.must)[number]>()).values()];
+  return must.map(m => {
     const lvl = claimedOnly ? (c.skills.get(m.skill)?.level ?? 0) : effectiveLevel(c, m.skill);
     return { skill: m.skill, status: lvl >= m.min ? "met" as const : lvl >= m.min - 1 && lvl > 0 ? "partial" as const : "missing" as const };
   });
