@@ -40,7 +40,8 @@ export function bookingNoticeRevision(id: string): number {
   const match = key.startsWith(venueBookingNoticePrefix)
     ? /:r(\d+)$/.exec(key)
     : key.startsWith(bookingNoticePrefix) ? /:r(\d+):\d+$/.exec(key) : null;
-  return match ? Number(match[1]) : 0;
+  const revision = match ? Number(match[1]) : 0;
+  return Number.isSafeInteger(revision) ? revision : 0;
 }
 
 export function venueBookingNoticeBase(id: string): string | undefined {
