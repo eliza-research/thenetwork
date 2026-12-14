@@ -89,7 +89,7 @@ export const DEFAULT_DAILY_BOOST_CAP_CENTS = 25_000;
 
 const VOIP_LINE_TYPES = new Set(["voip", "virtual", "google_voice", "burner", "toll_free", "non_fixed_voip"]);
 const FTC_SENTIMENT_RE =
-  /(must be positive|only 5[- ]?star|positive review required|favorable sentiment required|no negative reviews)/i;
+  /(must be positive|only (?:5|five)[- ]?stars?|(?:5|five)[- ]?stars? (?:only|review|rating)|positive[- ]only|positive reviews? only|positive review required|(?:leave|write|post|give) (?:a |an )?positive review|favou?rable sentiment required|no negative reviews?)/i;
 const CALIFORNIA_CITY_CODES = new Set([
   "sf",
   "san francisco",
@@ -432,7 +432,7 @@ export class MissionsEngine {
       };
     }
 
-    if (input.sentimentConditioned === true || (input.rulesText && FTC_SENTIMENT_RE.test(input.rulesText))) {
+    if (input.sentimentConditioned === true || FTC_SENTIMENT_RE.test(leakText)) {
       return {
         ok: false,
         code: "FTC_PART_465",
