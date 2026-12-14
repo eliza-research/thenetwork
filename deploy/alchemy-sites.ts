@@ -185,7 +185,7 @@ export function resolveCommitSha(): string {
 }
 
 export function dnsStageSlug(stage: string, maxLen = 28): string {
-  const bound = Number.isFinite(maxLen) && maxLen > 0 ? Math.floor(maxLen) : 28;
+  const bound = Number.isFinite(maxLen) && Math.floor(maxLen) >= 1 ? Math.floor(maxLen) : 28;
   const cleaned = stage
     .trim()
     .toLowerCase()
