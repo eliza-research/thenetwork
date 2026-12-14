@@ -17,10 +17,10 @@ import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 function normalizeCity(raw: string): SeedCity | "" {
   const s = raw.trim().toLowerCase();
   if (s === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
-  if (s === "sf" || s.includes("san francisco") || s.includes("sfbay")) return "sf";
+  if (/\bsf\b/.test(s) || s.includes("san francisco") || s.includes("sfbay")) return "sf";
   if (s === "la" || s.includes("los angeles")) return "la";
-  if (s === "chicago" || s === "chi") return "chicago";
-  if (s === "miami" || s === "mia") return "miami";
+  if (/\b(?:chicago|chi)\b/.test(s)) return "chicago";
+  if (/\b(?:miami|mia)\b/.test(s)) return "miami";
   return "";
 }
 
