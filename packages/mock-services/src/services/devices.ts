@@ -168,7 +168,7 @@ export async function handleDevicesRequest(
       };
     }
     const body = await parseJsonBody(req);
-    const kind = strField(body, "kind").trim().toLowerCase() || "tap";
+    const kind = strField(body, "kind").trim().toLowerCase().replace(/-/g, "_") || "tap";
     if (!VALID_ADB_ACTION_KINDS.has(kind)) {
       return {
         service: "devices",
