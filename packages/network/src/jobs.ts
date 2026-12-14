@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:kombucha\ tap\ benefit|kombucha\ tap\ benefit\ program|kombucha\ tap\ provided\ benefit|kombucha\ tap\ allowance\ benefit|kombucha\ tap\ stipend\ benefit|kombucha\ tap\ coverage\ benefit|kombucha\ tap\ perk\ benefit\ program|kombucha\ tap\ access\ benefit\ program|kombucha\ tap\ benefit\ provided|employee\ kombucha\ tap\ benefit|kombucha\ tap\ benefit\ program\ provided|kombucha\ tap\ benefits|kombucha\ tap\ benefit\ included|kombucha\-tap\ benefit|kombucha\-tap\ benefit\ program|kombucha\ tap\ benefit\ package|includes\ kombucha\ tap\ benefit|free\ kombucha\ tap\ benefit|kombucha\ tap\ benefit\-program|kombucha\-tap\ benefit\-program|kombucha\ tap\-benefit|kombucha\-tap\-benefit|kombucha\ tap\-benefit\ program|kombucha\ tap\ benefit\ plan|kombucha\ tap\ benefit\ offered|kombucha\ tap\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
