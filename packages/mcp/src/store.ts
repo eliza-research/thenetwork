@@ -315,7 +315,10 @@ export class MemoryOAuthStore implements OAuthStore {
   }
 
 
-  async putClient(c: OAuthClient) { this.clients.set(c.id, structuredClone(c)); }
+  async putClient(c: OAuthClient) {
+    if (this.clients.has(c.id)) throw new Error("OAuth client already exists");
+    this.clients.set(c.id, structuredClone(c));
+  }
   async getClient(id: string) { return copy(this.clients.get(id)); }
 
   async putAuthRequest(r: AuthRequest) { this.requests.set(r.id, structuredClone(r)); }
