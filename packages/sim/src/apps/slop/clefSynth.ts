@@ -37,6 +37,8 @@ export const SYNTH_RATERS: readonly SynthRater[] = [
   ...[1, 2, 3, 4, 5].map(i => ({ id: `rater-${i}`, k: 2, lapse: 0.05 })),
   { id: "rater-careless", k: 2, lapse: 0.6, left: 0.85 },
 ];
+for (const entry of SYNTH_RATERS) Object.freeze(entry);
+Object.freeze(SYNTH_RATERS);
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const sig = (z: number) => 1 / (1 + Math.exp(-z));
