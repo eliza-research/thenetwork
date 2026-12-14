@@ -73,6 +73,7 @@ export function computeProofOfWorkDigest(params: {
   challengeNonce: string;
   activationCommitment?: string;
 }): string {
+  if (!params.batchId.trim() || !params.contributorId.trim() || !params.modelName.trim()) throw new Error("batchId, contributorId, and modelName must not be blank");
   return createHmac("sha256", params.challengeNonce)
     .update(
       `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
