@@ -153,24 +153,31 @@ function sanitizeSearchTerms(publicTags: readonly string[]): string {
   return words.join(" ").slice(0, 48).trim();
 }
 
+function serviceTagText(publicTags: readonly string[]): string {
+  const parts = publicTags
+    .map((t) => t.split(":").pop()!.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""))
+    .filter(Boolean);
+  return `_${parts.join("_")}_`;
+}
+
 function resolveTaskRabbitServiceSlug(publicTags: readonly string[]): string {
-  const joined = publicTags.join(" ").toLowerCase();
-  if (joined.includes("furniture_assembly") || joined.includes("assembly")) return "furniture-assembly";
-  if (joined.includes("moving")) return "help-moving";
-  if (joined.includes("house_cleaning") || joined.includes("cleaning")) return "cleaning";
-  if (joined.includes("electrical")) return "electrical-help";
-  if (joined.includes("plumbing")) return "plumbing";
-  if (joined.includes("handyman") || joined.includes("home_repair")) return "minor-home-repairs";
+  const joined = serviceTagText(publicTags);
+  if (joined.includes("_assembly_")) return "furniture-assembly";
+  if (joined.includes("_moving_")) return "help-moving";
+  if (joined.includes("_cleaning_")) return "cleaning";
+  if (joined.includes("_electrical_")) return "electrical-help";
+  if (joined.includes("_plumbing_")) return "plumbing";
+  if (joined.includes("_handyman_") || joined.includes("_home_repair_")) return "minor-home-repairs";
   return "featured-tasks";
 }
 
 function resolveThumbtackCategorySlug(publicTags: readonly string[]): string {
-  const joined = publicTags.join(" ").toLowerCase();
-  if (joined.includes("electrical")) return "electricians";
-  if (joined.includes("plumbing")) return "plumbers";
-  if (joined.includes("house_cleaning") || joined.includes("cleaning")) return "house-cleaning";
-  if (joined.includes("moving")) return "movers";
-  if (joined.includes("furniture_assembly") || joined.includes("assembly")) return "furniture-assembly";
+  const joined = serviceTagText(publicTags);
+  if (joined.includes("_electrical_")) return "electricians";
+  if (joined.includes("_plumbing_")) return "plumbers";
+  if (joined.includes("_cleaning_")) return "house-cleaning";
+  if (joined.includes("_moving_")) return "movers";
+  if (joined.includes("_assembly_")) return "furniture-assembly";
   return "handyman";
 }
 
