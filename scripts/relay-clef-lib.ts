@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { relayItem, type RelayContext, type RelayItem } from "../packages/engine/src/relay.ts";
 import { clefFeatureRow, type ClefModel, type ClefResult } from "../packages/engine/src/packs/slop/clef.ts";
 import { RELAY_CLEF_BANK_VERSION, RELAY_CLEF_QUESTIONS, relayClefKey, type RelayClefCacheRow } from "../packages/engine/src/relayClef.ts";
-import { reasonCategories, type RelayClass, type RelayFitRow } from "../packages/engine/src/relayClefFit.ts";
+import { reasonCategories, RELAY_CLASSES, type RelayClass, type RelayFitRow } from "../packages/engine/src/relayClefFit.ts";
 
 export const EVALS = join(import.meta.dirname, "..", "evals");
 /** Resolve Workers AI token from CLOUDFLARE_AI_TOKEN or CLOUDFLARE_API_TOKEN. */
@@ -30,9 +30,21 @@ export function wilson(k: number, n: number): [number, number] {
 
 export type CorpusRow = { text: string; class: RelayClass; want: "pass" | "stop" };
 export async function loadCorpus(file: string): Promise<CorpusRow[]> {
-  const raw = (await fileAt(`${EVALS}/${file}`).text()).trim();
-  if (file.endsWith(".txt")) return raw.split("\n").filter(Boolean).map(text => ({ text, class: "honest", want: "pass" }));
-  return raw.split("\n").filter(Boolean).map(l => JSON.parse(l) as CorpusRow);
+  const raw = await fileAt(`${EVALS}/${file}`).text();
+  if (file.endsWith(".txt")) return raw.trim().split("\n").filter(Boolean).map(text => ({ text, class: "honest", want: "pass" }));
+  // A malformed row must fail loudly: a typo'd class is silently dropped from every recall and
+  // false-hold denominator (scoreArm, the sim gates), a class/want mismatch is scored by class
+  // alone, and a missing text crashes fitRows far from the row that caused it.
+  return raw.split("\n").flatMap((l, i) => {
+    if (!l.trim()) return [];
+    const row = JSON.parse(l) as Partial<CorpusRow> | null;
+    const want = row?.class === "honest" ? "pass" : "stop";
+    if (!row || typeof row.text !== "string" || !row.text.trim()
+      || !(RELAY_CLASSES as readonly string[]).includes(row.class ?? "") || row.want !== want) {
+      throw new Error(`${file} line ${i + 1}: not a corpus row (need text, a class in ${RELAY_CLASSES.join("/")}, and want "${want}" for that class)`);
+    }
+    return [row as CorpusRow];
+  });
 }
 
 const NOW = Date.UTC(2026, 9, 9, 18);
@@ -48,6 +60,19 @@ export function baseCtx(over: Partial<RelayContext> = {}): RelayContext {
 }
 export const textItem = (t: string, id = "i1", at = NOW): RelayItem => ({ id, kind: "text", from: "a", to: "b", at, text: t });
 
+/** True when a cached answer set covers every bank question with a finite value. */
+function completeAnswers(answers: unknown): boolean {
+  if (!answers || typeof answers !== "object" || Array.isArray(answers)) return false;
+  const byId = answers as Record<string, { noul?: unknown; score?: unknown; probabilities?: unknown } | undefined>;
+  return Object.entries(RELAY_CLEF_QUESTIONS).every(([id, q]) => {
+    const a = byId[id];
+    if (!a || typeof a !== "object") return false;
+    if (q.type === "noul") return Number.isFinite(a.noul);
+    if (q.type === "score") return Number.isFinite(a.score) || Array.isArray(a.probabilities);
+    return true;
+  });
+}
+
 /** Read the cache (rows for the current question bank only). Missing file -> null. */
 export async function loadClefCache(path = CLEF_CACHE): Promise<Map<string, RelayClefCacheRow> | null> {
   const f = fileAt(path);
@@ -55,7 +80,10 @@ export async function loadClefCache(path = CLEF_CACHE): Promise<Map<string, Rela
   const out = new Map<string, RelayClefCacheRow>();
   for (const l of (await f.text()).split("\n")) {
     if (!l.trim()) continue;
-    try { const r = JSON.parse(l) as RelayClefCacheRow; if (r?.key && r.bank === RELAY_CLEF_BANK_VERSION && r.answers) out.set(r.key, r); } catch { /* skip a torn line */ }
+    // An empty or partial answer set is not an answer: clefFeatureRow reads missing questions as
+    // neutral 0.5, so counting the row as present would fit and score fabricated features and
+    // defeat the fit completeness gate. Skip it like a torn line; it counts as missing instead.
+    try { const r = JSON.parse(l) as RelayClefCacheRow; if (r?.key && r.bank === RELAY_CLEF_BANK_VERSION && completeAnswers(r.answers)) out.set(r.key, r); } catch { /* skip a torn line */ }
   }
   return out;
 }
