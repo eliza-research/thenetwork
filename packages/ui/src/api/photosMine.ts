@@ -64,6 +64,10 @@ const photoOf = (value: unknown): HoldingPhoto | undefined => {
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > photoMax) return undefined;
   if (label !== null && (typeof label !== "string" || label.length > 24)) return undefined;
   if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
+  const [addedYear, addedMonth, addedDay] = addedOn.split("-").map(Number);
+  const addedDate = new Date(0);
+  addedDate.setUTCFullYear(addedYear!, addedMonth! - 1, addedDay!);
+  if (addedDate.getUTCFullYear() !== addedYear || addedDate.getUTCMonth() !== addedMonth! - 1 || addedDate.getUTCDate() !== addedDay) return undefined;
   if (!Array.isArray(access)) return undefined;
   const shares = access.map(shareOf);
   if (shares.some((share) => share === undefined)) return undefined;
