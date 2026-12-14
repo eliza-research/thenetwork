@@ -96,10 +96,15 @@ export class CapitalLedger {
       this.staffReads.push(r);
       return [...(this.byMember.get(member) ?? [])];
     }
-    // A member sees who confirmed their own credits, but not who their invitee met (capital-10).
-    return (this.byMember.get(member) ?? []).map(e => (e.category === "vouch" && e.provenance.confirmedBy.length
-      ? Object.freeze({ ...e, provenance: Object.freeze({ ...e.provenance, confirmedBy: [] }) })
-      : e));
+    // A member sees who confirmed their own credits, but not who their invitee met (capital-10),
+    // and not the other members named in a fraud ring: the penalty is theirs, the ring is not.
+    return (this.byMember.get(member) ?? []).map(e => {
+      if (e.category === "vouch" && e.provenance.confirmedBy.length)
+        return Object.freeze({ ...e, provenance: Object.freeze({ ...e.provenance, confirmedBy: [] }) });
+      if (e.category === "fraud" && e.provenance.counterparts.length)
+        return Object.freeze({ ...e, provenance: Object.freeze({ ...e.provenance, counterparts: [] }) });
+      return e;
+    });
   }
 
   /**
