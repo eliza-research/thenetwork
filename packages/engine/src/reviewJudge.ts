@@ -77,7 +77,7 @@ function probeTexts(probe: ReviewPacketProbe): (string | null | undefined)[] {
 
 export function packetSuspect(packet: ReviewPacket, rawFirstNames: string[]): boolean {
   const texts: (string | null | undefined)[] = [
-    ...rawFirstNames, packet.objective, ...packet.roster.map(m => m.told),
+    ...rawFirstNames, packet.objective, packet.category, packet.kind, packet.origin, packet.lane, ...packet.roster.map(m => m.told),
     packet.plan?.activity, packet.plan?.place.name, packet.plan?.place.area,
     ...packet.probes.flatMap(probeTexts),
     ...packet.replacements.flatMap(r => r.probes.flatMap(probeTexts)),
