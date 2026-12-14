@@ -19,6 +19,7 @@ describe("datingPrefs numeric bounds", () => {
       .toMatchObject({ ageRange: [25, 35], maxMiles: 10 });
     expect(datingPrefs([facet(["romance:age:18-99", "slop:max_miles:200"])]))
       .toMatchObject({ ageRange: [18, 99], maxMiles: 200 });
+    expect(datingPrefs([facet(["romance:age:25-25"])]).ageRange).toEqual([25, 25]);
     expect(datingPrefs([facet(["slop:max_miles:2.5"])]).maxMiles).toBe(2.5);
   });
 

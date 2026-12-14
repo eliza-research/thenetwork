@@ -86,7 +86,7 @@ export function datingPrefs(facets: Facet[]): DatingPrefs {
   const miles = milesText !== undefined && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(milesText) ? Number(milesText) : undefined;
   return {
     ...(one("romance:is:") ? { is: one("romance:is:") } : {}), seeks: after(t, "romance:seeks:"),
-    ...(age && age[0]! >= 18 && age[1]! <= 99 && age[0]! < age[1]! ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
+    ...(age && age[0]! >= 18 && age[1]! <= 99 && age[0]! <= age[1]! ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
     ...(one("slop:scope:") ? { scope: one("slop:scope:") } : {}), ...(miles !== undefined && miles >= 1 && miles <= 200 ? { maxMiles: miles } : {}),
     ...(one("slop:goal:") ? { goal: one("slop:goal:") } : {}),
     values, dealbreakers: after(t, "slop:dealbreaker:"), activities: after(t, "slop:activity:"), free: after(t, "slop:free:"),
