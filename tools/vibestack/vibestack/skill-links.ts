@@ -21,11 +21,15 @@ export const WORKTREE_DIR = ".worktrees";
 /** The worktree registry, at the main worktree's root and ignored by git. */
 export const REGISTRY = ".worktrees.json";
 export const TOOL_IGNORE_DIRS = ["gen", ".spec-cache", ".studio", "dist", ".vibe", ".cache", ".turbo", ".alchemy", ".wrangler", WORKTREE_DIR] as const;
+Object.freeze(TOOL_IGNORE_DIRS);
 export const GENERATED_AGENT_DIRECTORIES = [".claude", ".codex", ".cursor", ".droid", ".factory", ".gemini", ".grok", ".grokbot", ".muse", ".t3"];
+Object.freeze(GENERATED_AGENT_DIRECTORIES);
 /** Where agents keep worktrees inside the repository, under the main worktree's root. */
 export const IN_REPO_WORKTREES = { claude: ".claude/worktrees", muse: ".muse/worktrees" } as const;
+Object.freeze(IN_REPO_WORKTREES);
 /** What git ignores of the agents' directories: the links `link` makes, and the worktrees an agent keeps in the repository. */
 export const GENERATED_AGENT_IGNORES = ["/.claude/", "/CLAUDE.md", ...GENERATED_AGENT_DIRECTORIES.filter((agent) => agent !== ".claude").map((agent) => `/${agent}/skills`), `/${IN_REPO_WORKTREES.muse}/`];
+Object.freeze(GENERATED_AGENT_IGNORES);
 
 export interface PackageAssets {
   pkgRoot: string;
