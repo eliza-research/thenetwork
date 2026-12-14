@@ -235,6 +235,7 @@ function safetyReplyConsent(text: string) {
 }
 
 export function isValidWorkVideoLink(raw: string): boolean {
+  raw = raw.trim();
   if (!raw || /\s/.test(raw)) return false;
   let parsed: URL;
   try {
