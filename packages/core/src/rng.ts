@@ -67,6 +67,7 @@ export class Rng {
   }
   /** Log-normal parameterised by its median and log-space sigma. */
   logNormal(median: number, sigma: number): number {
+    if (!Number.isFinite(median) || median <= 0 || !Number.isFinite(sigma) || sigma < 0) throw new RangeError(`Rng.logNormal needs a positive median and a non-negative sigma, got ${median}/${sigma}`);
     return median * Math.exp(this.normal(0, sigma));
   }
 }
