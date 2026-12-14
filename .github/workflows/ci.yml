@@ -259,8 +259,8 @@ jobs:
             .cache/typecheck
             .cache/eslint
             .cache/turbo
-          key: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-${{ github.sha }}
-          restore-keys: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-
+          key: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json') }}-
       - name: Run typecheck, lint, UI tests, contract mirror, plugins, sites build, router, journey-eval, and emulate audit checks in parallel
         shell: bash
         env:

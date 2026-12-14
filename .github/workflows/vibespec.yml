@@ -92,7 +92,7 @@ jobs:
               spec/*|packages/core/src/*|packages/platform/src/*|packages/mcp/src/*|packages/notify/src/*|packages/blooio/src/*|packages/engine/src/*|scripts/vibestack.ts|tools/vibestack/*|test/bombadil.ts|test/fixtures/browserSignup.ts|eliza.lock.json|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.nvmrc|.github/workflows/vibespec.yml|.github/actions/setup-dafny/*|.github/actions/setup-eliza/*|.github/actions/setup-pnpm-cache/*|.github/actions/setup-quint/*)
                 formal=true; browser=true
                 ;;
-              scripts/spec-snapshots.ts|scripts/*formal-shard*|scripts/check-verdict.ts|test/*|packages/*/src/*|packages/network/service/*|packages/db/*|deploy/backend/*|scripts/require-pg.ts|apps/observatory/src/*|packages/*/db/*|apps/marketing/db/*|packages/network/test/mini.ts)
+              scripts/spec-snapshots.ts|scripts/*formal-shard*|scripts/check-verdict.ts|test/*|packages/*/src/*|packages/network/service/*|packages/db/*|deploy/backend/*|scripts/require-pg.ts|apps/observatory/src/*|packages/*/db/*|packages/network/test/mini.ts)
                 formal=true
                 ;;
               apps/site/*|sites/*|packages/design-system/*|packages/ui/*|deploy/router.ts|scripts/sites-dev.ts)

@@ -114,9 +114,17 @@ it("loads emulators/manifest.json with zero stale/missing entries and catches ge
   const repoAudit = auditThenetworkExternalServices(REPO_ROOT);
   expect(repoAudit.ok).toBe(true);
   expect(repoAudit.uncovered).toEqual([]);
-  expect(repoAudit.covered.length).toBeGreaterThanOrEqual(55);
   const coveredNames = new Set(repoAudit.covered.map((c) => c.service));
-  for (const mustDetect of ["cf-access", "webhooks-sink", "indeed", "openstreetmap"]) {
+  for (const mustDetect of [
+    "adzuna", "age-assurance", "apollo", "ashby", "blooio", "cf-access",
+    "corp-channels", "corp-compute-pool", "corp-demand-exchange", "corp-evolution",
+    "corp-gpu-github", "corp-missions", "corp-sponsorship", "corp-treasury", "corp-video-avatar",
+    "eliza-cloud", "eventbrite", "github", "google-places", "greenhouse", "hn-algolia", "indeed",
+    "lever", "linkedin", "luma", "meetup", "openai", "openstreetmap", "partiful", "public-events",
+    "r2", "rentahuman", "rentahuman-default", "resend", "surplus", "taskrabbit", "thumbtack",
+    "turnstile", "twilio", "upwork", "upwork-default", "webhooks-sink", "work-comms", "workers-ai",
+    "ycombinator", "yelp",
+  ]) {
     expect(coveredNames.has(mustDetect), `expected audit to detect ${mustDetect}`).toBe(true);
   }
 
@@ -1389,22 +1397,15 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     })).status).toBe(200);
     expect((await fetch(`${mock.url}/webhooks-sink/ops/heartbeat`, { method: "GET" })).status).toBe(204);
     expect((await fetch(`${mock.url}/webhooks-sink/backup/heartbeat`, { method: "POST" })).status).toBe(204);
-    expect((await fetch(`${mock.url}/webhooks-sink/marketing/attribution`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ event: "signup", city: "nyc" }),
-    })).status).toBe(200);
     const sinkState = (await (await fetch(`${mock.url}/_mock/state/webhooks_sink`)).json()) as {
       alerts: Array<{ format: string }>;
       opsHeartbeats: unknown[];
       backupHeartbeats: unknown[];
-      attributions: unknown[];
     };
     expect(sinkState.alerts).toHaveLength(1);
     expect(sinkState.alerts[0]!.format).toBe("slack");
     expect(sinkState.opsHeartbeats).toHaveLength(1);
     expect(sinkState.backupHeartbeats).toHaveLength(1);
-    expect(sinkState.attributions).toHaveLength(1);
 
     const ebUk = rewriteUrlToTwin("https://www.eventbrite.co.uk/d/united-kingdom--london/events/", mock.url);
     expect(ebUk?.ruleId).toBe("eventbrite_web");

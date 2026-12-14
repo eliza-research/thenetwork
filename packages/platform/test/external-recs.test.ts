@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  getCity,
   screenExternalRecommendation,
   SimClock,
   validateExternalUrl,
@@ -54,7 +53,6 @@ import {
   requiresPrivateAddressVault,
   validateExchangeTierEligibility,
 } from "../../network/src/exchange.ts";
-import { getCityPack } from "../../../apps/marketing/src/city-registry.ts";
 import { ExternalFallbackOrchestrator } from "../../network/service/fallback.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
@@ -234,7 +232,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
       providers: [new IndeedMcpJobsProvider()],
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4900" },
     });
 
     const callerA = await composite.query({
@@ -838,7 +836,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     // TaskRabbit + Thumbtack twin-configurable local gig provider
     const localGigs = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
       { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
-      { ...ctx, env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" } },
+      { ...ctx, env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4900" } },
     );
     expect(localGigs.ok).toBe(true);
     expect(localGigs.candidates).toHaveLength(2);
@@ -951,7 +949,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
   });
 });
 
-describe("local exchange parser & marketing supply-gap bridge", () => {
+describe("local exchange parser", () => {
   test("parseExchangeCommand enforces thread-only, adult 18+, FHA safety event, contraband, childcare boundary, and tier caps", () => {
     const threadBlocked = parseExchangeCommand("subletting my sunny studio $2400/mo", {
       age: 28,
@@ -1064,18 +1062,6 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(cityOf("LIST Chicagoan deep dish pan $20", "nyc")).toBe("nyc");
     expect(cityOf("LIST road bike $300, pickup in Brooklyn", "sf")).toBe("nyc");
     expect(cityOf("LIST road bike $300, pickup in Chicago", "nyc")).toBe("chicago");
-  });
-
-  test("marketing city-registry aligns with core externalSlugs", async () => {
-    const cities: City[] = ["nyc", "sf", "la", "chicago", "miami"];
-    for (const code of cities) {
-      const core = getCity(code);
-      const pack = getCityPack(code);
-      expect(pack).toBeDefined();
-      expect(pack!.vendors.craigslistSubdomain).toBe(core?.externalSlugs?.craigslist);
-      expect(pack!.discovery.lumaUrl).toBe(`https://lu.ma/${core?.externalSlugs?.luma}`);
-      expect(pack!.discovery.eventbriteUrl).toBe(`https://www.eventbrite.com/d/${core?.externalSlugs?.eventbrite}/events/`);
-    }
   });
 
   test("Wave 5 security regressions: validateExternalUrl path locking, venue contact leak, AMBER HITL fail-closed, redirect error, and streaming cap", async () => {
@@ -2696,7 +2682,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     // YC salaryMaxCents is annual cents: 2_400_000 ($24k/yr) is 200_000 cents/mo.
     const ycRes = await new YcCofounderAndStartupProvider().fetchCandidates(query, {
       ...ctxBase,
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999" },
       fetchImpl: async (input) => {
         if (String(input).includes("/cofounders")) return jsonResponse({ cofounders: [] });
         return jsonResponse({
