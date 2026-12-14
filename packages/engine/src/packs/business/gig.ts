@@ -395,6 +395,7 @@ export function gigWindowOk(wk: GigWorkerProfile, g: GigProfile, now: number): b
 }
 
 export function toHourlyEquivalentCents(unit: GigRateUnit, cents: number, estimatedHours = 8): number {
+  if (!Number.isFinite(cents) || cents < 0) return 0;
   if (unit === "GigHourly") return cents;
   if (unit === "GigDaily") return Math.round(cents / 8);
   const hours = Math.max(1, Math.min(40, Number.isFinite(estimatedHours) ? estimatedHours : 8));
