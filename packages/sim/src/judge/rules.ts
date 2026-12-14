@@ -52,6 +52,7 @@ export function countQuestions(text: string): number {
 }
 
 export function checkMessage(text: string, ctx: RuleContext = {}): RuleResult {
+  text = text.replace(/[\uFF10-\uFF19]/g, d => String(d.charCodeAt(0) - 0xFF10));
   const v: RuleViolation[] = [];
   const max = ctx.maxChars ?? 480, soft = ctx.softMaxChars ?? 320;
   if (text.length > max) v.push({ rule: "length", severity: "error", detail: `${text.length} chars > ${max}` });
