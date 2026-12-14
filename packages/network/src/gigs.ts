@@ -108,6 +108,9 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\bpainters?\b/i, "labor_moving"],
 ];
 
+const GIG_CATEGORY_NEGATED_BEFORE = /\b(?:no need for|no|not|never(?:\s+need)?|without|don'?t (?:need|want)|do not (?:need|want)|doesn'?t (?:need|want)|does not (?:need|want))(?:\s+(?:prior|previous|more|any|a|an))?\s*$|\b(?:no|not|never|without)\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/i;
+const GIG_CATEGORY_NEGATED_AFTER = /^\s+(?:(?:experience|skills?|background|help)\s+)?(?:not|isn'?t|is not)\s+(?:needed|required|wanted|necessary)\b|^\s+not\s+necessary\b/i;
+
 const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\breact\b/i, "react"],
   [/\btypescript\b/i, "typescript"],
@@ -345,8 +348,11 @@ export function parseGigPosting(body: string): GigPostingDraft {
     : undefined;
   if (titled) d.category = titled.cat;
   else {
+    const wantedHint = (rx: RegExp) => [...roleText.matchAll(new RegExp(rx.source, "gi"))].some(hit =>
+      !GIG_CATEGORY_NEGATED_BEFORE.test(roleText.slice(0, hit.index))
+      && !GIG_CATEGORY_NEGATED_AFTER.test(roleText.slice(hit.index + hit[0].length)));
     const category = (named && CATEGORY_HINTS.find(([rx]) => rx.test(named)))
-      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText));
+      || CATEGORY_HINTS.find(([rx]) => wantedHint(rx));
     if (category) d.category = category[1];
   }
   let refusedRemote = false;
