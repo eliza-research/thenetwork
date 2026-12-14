@@ -59,20 +59,28 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     return cityOrLabel;
   };
   return {
-  welcome: (first: string, inviter?: string) =>
-    `Hi ${first}, I'm ${b.agent} (an AI)${inviter ? `; ${inviter} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`,
-  welcomeWithLearned: (first: string, inviter?: string, hasArea = false, learnedHint?: string) =>
-    `Hi ${first}, I'm ${b.agent} (an AI)${inviter ? `; ${inviter} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. Noted${learnedHint ? ` (${learnedHint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"}`,
+  welcome: (first: string, inviter?: string) => {
+    const name = first.trim() || "there";
+    const by = inviter?.trim();
+    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`;
+  },
+  welcomeWithLearned: (first: string, inviter?: string, hasArea = false, learnedHint?: string) => {
+    const name = first.trim() || "there";
+    const by = inviter?.trim();
+    const hint = learnedHint?.trim();
+    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. Noted${hint ? ` (${hint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"}`;
+  },
   welcomeMinor: (first: string, notice: MinorNotice) => {
+    const name = first.trim() || "there";
     const scope = minorScope(notice, MINOR_SINGLE_PLAYER_WELCOME);
     if (notice === "MinorSlopNotice" || notice === "MinorPeonNotice") {
-      return `Hi ${first}, I'm ${b.agent} (an AI) — ${scope} If you want local all-ages ideas, tell me a hobby or neighborhood, or reply STOP anytime to opt out.`;
+      return `Hi ${name}, I'm ${b.agent} (an AI) — ${scope} If you want local all-ages ideas, tell me a hobby or neighborhood, or reply STOP anytime to opt out.`;
     }
-    return `Hi ${first}, I'm ${b.agent} (an AI). ${scope} Reply STOP anytime to opt out. What are you into?`;
+    return `Hi ${name}, I'm ${b.agent} (an AI). ${scope} Reply STOP anytime to opt out. What are you into?`;
   },
   /** First contact when the member record has no valid age (6.3): ask once, before anything else. */
   welcomeAskAge: (first: string) =>
-    `Hi ${first}, I'm ${b.agent} (an AI). Reply STOP anytime to opt out. One thing before we start: what's your birthday (month, day and year)?`,
+    `Hi ${first.trim() || "there"}, I'm ${b.agent} (an AI). Reply STOP anytime to opt out. One thing before we start: what's your birthday (month, day and year)?`,
   /** An adult answered the age question: the usual welcome, without the greeting. */
   welcomeAfterAge: "Thanks. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. To start: what would you like more of in your life right now?",
   interview: {
