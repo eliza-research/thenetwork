@@ -62,6 +62,7 @@ const OUT = "out";
 /** The prefixes that make a definition a rule; all but `law` and `refines` are rules about states. */
 const STATE_ROLES = ["always", "sometimes", "step", "leadsTo"];
 export const ROLES = [...STATE_ROLES, "law", "refines"];
+Object.freeze(ROLES);
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
