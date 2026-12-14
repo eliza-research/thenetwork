@@ -72,6 +72,10 @@ export function parseLearningCollectionSelection(value: unknown): NetworkCollect
   const v = value as Record<string, unknown>;
   if (Object.keys(v).sort().join() !== "expiresAt,fields,pendingExpiresAt,retainAcceptedOnDisconnect,sources,timezone,windowEnd,windowStart"
     || ![v.windowStart,v.windowEnd,v.pendingExpiresAt,v.expiresAt].every(Number.isSafeInteger)
+    || (v.windowStart as number) < 0 || (v.windowStart as number) >= (v.windowEnd as number)
+    || (v.windowEnd as number) - (v.windowStart as number) > 31 * 86_400_000
+    || (v.pendingExpiresAt as number) <= 0 || (v.expiresAt as number) <= 0
+    || (v.pendingExpiresAt as number) > (v.expiresAt as number)
     || typeof v.timezone !== "string" || typeof v.retainAcceptedOnDisconnect !== "boolean"
     || !Array.isArray(v.fields) || !v.fields.length || v.fields.length > 3 || new Set(v.fields).size !== v.fields.length
     || v.fields.some(x => !["interest","goal","availability_pattern"].includes(x as string))
