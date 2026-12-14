@@ -571,7 +571,6 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       {
         PLATFORM_ENV: env.PLATFORM_ENV,
         NODE_ENV: "test",
-        MARKETING_ENV: undefined,
         NETWORK_ENV: undefined,
         LLM_SELF_HOSTED_ALLOWLIST: undefined,
         SURPLUS_BASE_URL: env.SURPLUS_BASE_URL,
@@ -1478,7 +1477,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(await verifier.verify(validJwt)).toEqual({ error: "unknown signing key" });
   });
 
-  test("Webhooks Sink twin via webhookPoster, ops heartbeat, HTTPS backup heartbeat, and attribution sink", async () => {
+  test("Webhooks Sink twin via webhookPoster, ops heartbeat, and HTTPS backup heartbeat", async () => {
     const poster = webhookPoster(fleet.webhooksSink.alertWebhookUrl);
     expect(await poster({ text: "alert", source: "the-network-backend", env: "dev", alerts: [] })).toBe(true);
     expect(await poster({ text: "slack only alert" })).toBe(true);
@@ -1491,15 +1490,6 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(hbOk.status).toBe(204);
     expect(fleet.webhooksSink.backupHeartbeats).toHaveLength(1);
     await expect(fetch(fleet.webhooksSink.backupHeartbeatUrl)).rejects.toThrow();
-
-    const attrRes = await fetch(fleet.webhooksSink.marketingAttributionUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ app: "ntwrk", memberId: "m_1", isAdultVerified: true }),
-    });
-    expect(attrRes.status).toBe(200);
-    expect(fleet.webhooksSink.attributions).toHaveLength(1);
-    expect(fleet.webhooksSink.attributions[0]!.body).toMatchObject({ app: "ntwrk", memberId: "m_1" });
   });
 
   test("External-recs and 5-city municipal twins via real production providers over loopback HTTP", async () => {

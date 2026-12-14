@@ -76,7 +76,6 @@ export function isDeployedTwinEnv(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
   const candidates = [
-    env.MARKETING_ENV,
     env.PLATFORM_ENV,
     env.NETWORK_ENV,
     env.NODE_ENV,
@@ -92,7 +91,7 @@ export function resolveTwinBaseUrl(
   explicitBaseUrl?: string | null,
 ): string | null {
   if (isDeployedTwinEnv(env)) return null;
-  const raw = (explicitBaseUrl ?? env.MOCK_SERVICES_URL ?? env.MARKETING_MOCK_BASE_URL)?.trim();
+  const raw = (explicitBaseUrl ?? env.MOCK_SERVICES_URL)?.trim();
   if (!raw) return null;
   const normalized = raw.replace(/\/+$/, "");
   return isLoopbackUrl(normalized) ? normalized : null;
