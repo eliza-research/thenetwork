@@ -191,6 +191,7 @@ export interface BookedPlan {
 /** PRD 32.8 reason codes for review decisions. */
 export type ReviewReason = "weak_reason" | "privacy_risk" | "capacity_concern" | "wrong_timing" | "safety" | "tone" | "duplicate" | "other";
 export const REVIEW_REASONS: readonly ReviewReason[] = ["weak_reason", "privacy_risk", "capacity_concern", "wrong_timing", "safety", "tone", "duplicate", "other"];
+Object.freeze(REVIEW_REASONS);
 export interface ReviewInfo {
   queuedAt: number; deadline: number;
   decision?: "approve" | "reject" | "expired"; reason?: ReviewReason; note?: string; reviewer?: string; decidedAt?: number;
@@ -493,6 +494,7 @@ export interface MemberTimeline {
  */
 export type StaffRole = "admin" | "reviewer" | "safety" | "analyst" | "engineer" | "cross_app_safety";
 export const STAFF_ROLES: readonly StaffRole[] = ["admin", "reviewer", "safety", "analyst", "engineer", "cross_app_safety"];
+Object.freeze(STAFF_ROLES);
 /** One role for one app ("ntwrk", "slop", ...) or for every app ("*"). */
 export interface RoleGrant { role: StaffRole; app: string }
 export interface StaffUser {
