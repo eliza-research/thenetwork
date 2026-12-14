@@ -377,7 +377,7 @@ export function venuesForCity(city: City): Venue[] {
 }
 
 export function cityNeighborhoods(city: City): Neighborhood[] {
-  if (city === "nyc") return NEIGHBORHOODS;
+  if (city === "nyc") return [...NEIGHBORHOODS];
   const spec = CITIES[city] ?? getCity(city);
   if (!spec) return [];
   return spec.neighborhoods.map(n => ({ name: n.name, borough: "Manhattan" as Borough, lat: n.lat, lng: n.lng }));
