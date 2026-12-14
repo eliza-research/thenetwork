@@ -31,6 +31,7 @@ import type {
 export { DOMAIN_IDS, DOMAIN_LABELS, type CorporationOverview, type DomainId };
 export type DomainFilter = Record<DomainId, boolean>;
 export const DEFAULT_DOMAINS: DomainFilter = { dating: true, friendship: true, business: true };
+Object.freeze(DEFAULT_DOMAINS);
 
 export interface CorporationCycleResponse {
   ok: boolean;
@@ -317,6 +318,7 @@ export type MemberFilter = "all" | "active" | "watch" | "hold" | "minor" | "not_
 export type StateGroup = "review" | "open" | "met" | "closed";
 export type DrawerTab = "review" | "feed" | "pipeline" | "requests" | "engine" | "safety" | "metrics" | "lab" | "config" | "game";
 export const DRAWER_TABS: DrawerTab[] = ["review", "feed", "pipeline", "requests", "engine", "safety", "metrics", "lab", "config", "game"];
+Object.freeze(DRAWER_TABS);
 export interface Filters { range: RangeKey; borough: string; members: MemberFilter; origin: string; stateGroup: "all" | StateGroup; domains: DomainFilter }
 export type FilterKey = keyof Filters;
 
@@ -343,6 +345,7 @@ export interface UIState {
 }
 
 export const EDGE_TYPES = ["knows", "invited_by", "vouched_for", "introduced", "met", "enjoyed", "would_interact_again", "avoid", "blocked"] as const;
+Object.freeze(EDGE_TYPES);
 export const LAUNCH_CITY_IDS: readonly City[] = CITY_IDS;
 export function zonesForCity(city: City | "all" = "all"): string[] {
   const specs = city === "all" ? listCities() : [getCity(city)].filter((x): x is NonNullable<typeof x> => !!x);
@@ -430,18 +433,25 @@ export function isKnownNeighborhood(area: string): boolean {
 
 export const ALL_CITY_VENUES = ALL_SEED_VENUES;
 export const RANGES: [RangeKey, string][] = [["today", "Today"], ["7d", "7d"], ["30d", "30d"], ["all", "All"]];
+for (const entry of RANGES) Object.freeze(entry);
+Object.freeze(RANGES);
 export const MEMBER_FILTERS: [MemberFilter, string][] = [["all", "All"], ["active", "Active"], ["watch", "Watch"], ["hold", "Hold"], ["minor", "Under 18"], ["not_joined", "Not joined"]];
+for (const entry of MEMBER_FILTERS) Object.freeze(entry);
+Object.freeze(MEMBER_FILTERS);
 /** Origin labels. Mirrors ORIGIN_LABEL in src/projector.ts until src/types.ts exports one shared map. */
 export const ORIGIN_LABEL: Record<string, string> = {
   engine: "Engine", request: "Request", plans: "Plans buddy", second_encounter: "Second encounter", newcomer_welcome: "Newcomer welcome",
   player: "Player", shadow: "Shadow", network: "Network", scenario: "Scenario",
 };
+Object.freeze(ORIGIN_LABEL);
 export const originLabel = (k: string) => ORIGIN_LABEL[k] ?? k.replace(/_/g, " ");
 /** PRD 32.8 review reason codes, in PRD order (keys 1-8 in the review queue). */
 export const REVIEW_REASONS: [ReviewReason, string][] = [
   ["weak_reason", "Weak reason"], ["privacy_risk", "Privacy risk"], ["capacity_concern", "Capacity concern"], ["wrong_timing", "Wrong timing"],
   ["safety", "Safety"], ["tone", "Tone"], ["duplicate", "Duplicate"], ["other", "Other"],
 ];
+for (const entry of REVIEW_REASONS) Object.freeze(entry);
+Object.freeze(REVIEW_REASONS);
 /** Pipeline columns; the state filter groups are built from them. */
 export const COLUMNS: { id: string; title: string; states: string[] }[] = [
   { id: "review", title: "Review", states: ["DRAFT", "PROPOSED", "IN_REVIEW", "APPROVED"] },
