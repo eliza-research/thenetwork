@@ -6,6 +6,18 @@ import { getCitizensRegistry } from "./citizens.ts";
 
 export const RENTAHUMAN_BUYER_FEE_RATE = 0.18;
 
+/** Name of the first explicitly supplied non-positive bounty amount field, or null when every supplied amount is positive. */
+export function firstNonPositiveExplicitAmount(entries: Array<{ name: string; value: unknown; isCents?: boolean }>): string | null {
+  for (const entry of entries) {
+    const { value } = entry;
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "number" || !Number.isFinite(value)) return entry.name;
+    const cents = entry.isCents ? value : value * 100;
+    if (!(Math.round(cents) >= 1)) return entry.name;
+  }
+  return null;
+}
+
 export function ensureSeededRentAHumanBounties(state: MockSessionState, nowMs = state.startMs): void {
   if (state.rentahumanBounties.size > 0) return;
   const l2 = getLayer2State(state);
@@ -301,13 +313,21 @@ export async function handleRentAHumanRequest(
   if ((path === "/ops/rentahuman/bounties" || path === "/ops/rentahuman/api/bounties") && req.method === "POST") {
     const body = await parseJsonBody(req);
     const nowMs = ctx.registry.clock.now();
-    const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const payObj = body.pay && typeof body.pay === "object" && !Array.isArray(body.pay)
       ? (body.pay as Record<string, unknown>)
       : {};
     const locObj = body.location && typeof body.location === "object" && !Array.isArray(body.location)
       ? (body.location as Record<string, unknown>)
       : {};
+    const badAmount = firstNonPositiveExplicitAmount([
+      { name: "pay.amount", value: payObj.amount, isCents: true },
+      { name: "total_escrow_usd", value: body.total_escrow_usd },
+      { name: "budget_cents", value: body.budgetCents ?? body.budget_cents, isCents: true },
+    ]);
+    if (badAmount) {
+      return { service: "rentahuman", response: jsonResponse({ error: `${badAmount} must be a positive amount` }, 400) };
+    }
+    const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const payAmt = typeof payObj.amount === "number" ? payObj.amount : 0;
     const totalEscrowUsd = typeof body.total_escrow_usd === "number" ? body.total_escrow_usd : 0;
     const explicitCents = typeof body.budgetCents === "number" ? body.budgetCents : typeof body.budget_cents === "number" ? body.budget_cents : 0;

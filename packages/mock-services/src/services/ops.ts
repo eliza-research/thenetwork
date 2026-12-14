@@ -1,10 +1,11 @@
 import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
-import { jsonResponse, md5Hex, numField, sha256Hex, stableJsonStringify, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { jsonResponse, md5Hex, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
 import type { MockServiceName, RentAHumanBountyRecord } from "../state.ts";
 import {
   dispatchRentAHumanWebhook,
   ensureSeededRentAHumanBounties,
+  firstNonPositiveExplicitAmount,
   RENTAHUMAN_BUYER_FEE_RATE,
   syncRentAHumanBountyState,
 } from "./rentahuman.ts";
@@ -115,6 +116,30 @@ export async function handleWebhooksSinkRequest(
       bodyJson: { query: url.search },
     });
     return { service: "webhooks_sink", response: new Response(null, { status: 204 }) };
+  }
+
+  if (req.method === "POST" && path === "/webhooks-sink/marketing/attribution") {
+    const raw = await req.text();
+    let parsed: Record<string, unknown>;
+    try {
+      const val: unknown = JSON.parse(raw);
+      if (!val || typeof val !== "object" || Array.isArray(val)) {
+        return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
+      }
+      parsed = val as Record<string, unknown>;
+    } catch {
+      return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
+    }
+    ctx.state.webhooksSink.attributions.push({ receivedAtMs: nowMs, body: parsed });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "marketing_attribution",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: raw,
+      bodyJson: parsed,
+    });
+    return { service: "webhooks_sink", response: jsonResponse({ ok: true }, 200) };
   }
 
   return {
@@ -464,15 +489,10 @@ export async function handleOpsRequest(
   const body = req.method === "GET" || req.method === "HEAD"
     ? {}
     : parseBodyText(rawText, req.headers.get("content-type") ?? "");
-  const orderExternalId = path === "/ops/tremendous/api/v2/orders" && req.method === "POST"
-    ? strField(body, "external_id").trim()
-    : "";
-  const bodyHash = sha256Hex(orderExternalId ? stableJsonStringify(body) : rawText);
+  const bodyHash = sha256Hex(rawText);
 
   const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
-  const idemStoreKey = orderExternalId
-    ? `tremendous-order:${orderExternalId}`
-    : idempotencyKey ? `${path}:${idempotencyKey}` : undefined;
+  const idemStoreKey = idempotencyKey ? `${path}:${idempotencyKey}` : undefined;
   if (idemStoreKey && req.method === "POST") {
     const cached = ctx.state.opsIdempotency.get(idemStoreKey);
     if (cached) {
@@ -496,9 +516,7 @@ export async function handleOpsRequest(
           response: jsonResponse(
             {
               error: "idempotency_conflict",
-              message: orderExternalId
-                ? "Order external_id already used with different parameters"
-                : "Idempotency-Key already used with a different request payload",
+              message: "Idempotency-Key already used with a different request payload",
             },
             409,
           ),
@@ -942,6 +960,27 @@ export async function handleOpsRequest(
       };
     }
 
+    const badAmount = firstNonPositiveExplicitAmount([
+      { name: "pay.amount", value: payObj.amount, isCents: true },
+      { name: "total_escrow_usd", value: args.total_escrow_usd },
+      { name: "budget_cents", value: args.budget_cents ?? args.budgetCents, isCents: true },
+    ]);
+    if (badAmount) {
+      return {
+        service: "rentahuman",
+        response: jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpcId,
+            error: { code: -32602, message: `Invalid params: ${badAmount} must be a positive amount` },
+          },
+          200,
+          mcpHeaders,
+        ),
+        responseSummary: { invalidBountyAmount: badAmount },
+      };
+    }
+
     const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const totalEscrowUsd = numField(args, "total_escrow_usd", 0);
     const payAmount = typeof payObj.amount === "number" && payObj.amount > 0 ? payObj.amount : 0;
@@ -1246,6 +1285,20 @@ export async function handleOpsRequest(
   }
 
   if (path === "/ops/tremendous/api/v2/orders" && req.method === "POST") {
+    const reqExternalId = typeof body.external_id === "string" && body.external_id.trim() ? body.external_id.trim() : undefined;
+    if (reqExternalId) {
+      const existingOrder = [...ctx.state.opsRecords.values()].find(
+        (rec) => rec.provider === "tremendous" && rec.kind === "payout" && rec.payload.external_id === reqExternalId,
+      );
+      if (existingOrder) {
+        const replayResp = { order: existingOrder.payload };
+        return {
+          service: "tremendous",
+          response: jsonResponse(replayResp, 200, { "idempotent-replayed": "true" }),
+          responseSummary: { id: existingOrder.id, deduplicatedByExternalId: true },
+        };
+      }
+    }
     const rewardObj =
       body.reward && typeof body.reward === "object" && !Array.isArray(body.reward)
         ? (body.reward as Record<string, unknown>)
@@ -1283,7 +1336,7 @@ export async function handleOpsRequest(
     const rewardPayload = {
       id: rewardId,
       order_id: id,
-      external_id: orderExternalId || undefined,
+      external_id: reqExternalId ?? id,
       created_at: new Date(nowMs).toISOString(),
       value: {
         denomination: Number((amountCents / 100).toFixed(2)),
@@ -1295,7 +1348,7 @@ export async function handleOpsRequest(
     };
     const orderPayload = {
       id,
-      external_id: orderExternalId || undefined,
+      external_id: reqExternalId ?? id,
       status: orderStatus,
       amount_cents: amountCents,
       rewards: [rewardPayload],
@@ -1317,7 +1370,7 @@ export async function handleOpsRequest(
       payload: rewardPayload,
       createdAtMs: nowMs,
     });
-    saveIdem(resp, orderExternalId ? 201 : 200);
+    saveIdem(resp);
     const eventName = forceFail ? "REWARDS.DELIVERY.FAILED" : "REWARDS.DELIVERY.SUCCEEDED";
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "tremendous", eventName, {
       event: eventName,
