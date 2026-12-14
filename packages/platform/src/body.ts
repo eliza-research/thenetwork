@@ -10,7 +10,6 @@ export async function readCapped(req: Pick<Request, "headers" | "body">, max: nu
   const declared = req.headers.get("content-length");
   if (declared !== null) {
     const parts = declared.split(",").map((part) => part.trim());
-    // Conflicting or non-decimal declared lengths are refused unread, like an over-cap one.
     if (!parts.every((part) => /^\d+$/.test(part) && part === parts[0]) || Number(parts[0]) > max) return "too_large";
   }
   if (!req.body) return new Uint8Array(new ArrayBuffer(0));
