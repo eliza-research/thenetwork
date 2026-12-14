@@ -32,6 +32,7 @@ export function makeCandidate(p: CandidateFields): Candidate {
     key: `${p.generator}:${p.kind}:${p.anchor?.id ?? "-"}:${[...parts].sort().join(",")}`,
     alternates: [], exploration: false, safetyClass: "low", timeSensitive: false, riskText: p.objective,
     warm: 0, channels: new Set(), ...p,
+    participants: parts, alternates: p.alternates ? [...p.alternates] : [], channels: p.channels ? new Set(p.channels) : new Set(),
   } as Candidate;
 }
 
