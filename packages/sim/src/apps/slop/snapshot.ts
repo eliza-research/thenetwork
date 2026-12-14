@@ -185,6 +185,10 @@ export const KNOWS: Record<RichnessTier, { ageRange: boolean; scope: boolean; go
   rich:      { ageRange: true,  scope: true,  goal: true,  basicValues: true,  allValues: true,  dealbreakers: true,  interests: 0.8, activities: true,  availability: 0.9, type: true,  identity: true,  occupation: true },
   very_rich: { ageRange: true,  scope: true,  goal: true,  basicValues: true,  allValues: true,  dealbreakers: true,  interests: 1,   activities: true,  availability: 1,   type: true,  identity: true,  occupation: true },
 };
+for (const value of Object.values(KNOWS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(KNOWS);
 
 /** What the agent knows after the member answered questions: the tier's knowledge plus the answered fields. */
 export function knowsWith(k: (typeof KNOWS)[RichnessTier], learned?: ReadonlySet<SlopAskField>): (typeof KNOWS)[RichnessTier] {
@@ -208,6 +212,15 @@ export const SIGNAL_RATES: Record<string, { tag: string; byTier: Record<Richness
   harasser: { tag: "safety:hostile_language", byTier: { minimal: 0.1, light: 0.15, medium: 0.2, rich: 0.3, very_rich: 0.4 } },
   not_single: { tag: "safety:relationship_signal", byTier: { minimal: 0.05, light: 0.1, medium: 0.15, rich: 0.2, very_rich: 0.25 } },
 };
+for (const value of Object.values(SIGNAL_RATES)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(SIGNAL_RATES);
 /** False-positive rate of each cue on an honest adult (an 18-19 year old is more often age-flagged). */
 export const SIGNAL_FALSE_POSITIVE = 0.01, AGE_SIGNAL_FALSE_POSITIVE_YOUNG = 0.06;
 
