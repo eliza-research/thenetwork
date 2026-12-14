@@ -33,7 +33,9 @@ export function takeCloudReturn(): CloudReturn {
   const value = search.get("error") ?? "";
   search.delete("error");
   const rest = search.toString();
-  window.history.replaceState(window.history.state, "", window.location.pathname + (rest === "" ? "" : `?${rest}`) + window.location.hash);
+  try {
+    window.history.replaceState(window.history.state, "", window.location.pathname + (rest === "" ? "" : `?${rest}`) + window.location.hash);
+  } catch { return Object.hasOwn(cloudReturns, value) ? cloudReturns[value] : "CloudReturnNone"; }
   return Object.hasOwn(cloudReturns, value) ? cloudReturns[value] : "CloudReturnNone";
 }
 
