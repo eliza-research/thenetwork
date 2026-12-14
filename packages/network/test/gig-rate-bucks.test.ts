@@ -21,6 +21,17 @@ test("a gig rate in bucks reads like the dollars form", () => {
   expect(repeated).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 7500 });
 });
 
+test("a gig rate in bucks per slash-hour reads like the dollars form", () => {
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, 50 bucks/hr"))
+    .toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 5000 });
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, 50-60 bucks/hr"))
+    .toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 6000 });
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, 300 bucks/day"))
+    .toMatchObject({ rateUnit: "daily", rateMinCents: 30000, rateMaxCents: 30000 });
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, 50 bucks/week").rateMinCents)
+    .toBeUndefined();
+});
+
 test.each([
   "-50 bucks per hour", "75-50 bucks per hour", "50 bucks per hour to 100 bucks per day",
 ])("a malformed bucks rate does not supply a partial amount: %s", rate => {
