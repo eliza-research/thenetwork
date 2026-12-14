@@ -54,7 +54,11 @@ export async function pool<T, R>(items: readonly T[], work: (item: T) => Promise
       results[i] = await work(items[i]);
     }
   };
-  await allDone(Array.from({ length: Math.min(items.length, Math.max(1, concurrency)) }, lane));
+  // A NaN concurrency (e.g. from a parsed flag) must not size the lane
+  // array to zero: Math.max/min propagate NaN and Array.from reads a NaN
+  // length as 0, so no lane ever ran and the caller got back holes.
+  const lanes = Math.min(items.length, Math.max(1, Math.floor(concurrency) || 1));
+  await allDone(Array.from({ length: lanes }, lane));
   return results;
 }
 
