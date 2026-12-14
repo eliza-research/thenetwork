@@ -91,12 +91,14 @@ const FORBIDDEN_BILLING_KEYS_NORMALIZED = new Set(
   [...FORBIDDEN_BILLING_KEYS].map((k) => k.toLowerCase().replace(/[_-]/g, "")),
 );
 
-function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
+function findForbiddenBillingKeys(value: unknown, prefix = "", seen: WeakSet<object> = new WeakSet()): string[] {
   if (!value || typeof value !== "object") return [];
+  if (seen.has(value)) return [];
+  seen.add(value);
   if (Array.isArray(value)) {
     const found: string[] = [];
     for (let i = 0; i < value.length; i += 1) {
-      found.push(...findForbiddenBillingKeys(value[i], `${prefix}[${i}]`));
+      found.push(...findForbiddenBillingKeys(value[i], `${prefix}[${i}]`, seen));
     }
     return found;
   }
@@ -108,7 +110,7 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
       if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(key.toLowerCase().replace(/[_-]/g, ""))) {
         found.push(path);
       }
-      found.push(...findForbiddenBillingKeys(v, path));
+      found.push(...findForbiddenBillingKeys(v, path, seen));
     }
     return found;
   }
@@ -116,7 +118,7 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
     const found: string[] = [];
     let i = 0;
     for (const v of value.values()) {
-      found.push(...findForbiddenBillingKeys(v, `${prefix}[${i}]`));
+      found.push(...findForbiddenBillingKeys(v, `${prefix}[${i}]`, seen));
       i += 1;
     }
     return found;
@@ -127,7 +129,7 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
     if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(k.toLowerCase().replace(/[_-]/g, ""))) {
       found.push(path);
     }
-    found.push(...findForbiddenBillingKeys(v, path));
+    found.push(...findForbiddenBillingKeys(v, path, seen));
   }
   return found;
 }
