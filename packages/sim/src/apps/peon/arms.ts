@@ -25,7 +25,7 @@ function proxyLeak(intros: Intro[], snap: PeonSnapshot): Intro[] {
   return intros.filter(it => (grad.get(it.cand) ?? 2015) >= (asked.has(it.job) ? 2012 : 2004));
 }
 
-export const ARMS: Record<string, Arm> = {
+export const ARMS: Record<string, Arm> = Object.freeze({
   keyword: { name: "keyword", about: "job board: 10 keyword results a week, full resumes", matcher: keywordMatcher },
   keyword3: { name: "keyword-3", about: "keyword at peon's attention budget (3 a week)", matcher: keywordMatcherN(CAND_CAP, "keyword-3") },
   greedy: { name: "greedy-popular", about: "10 most popular jobs a week, no per-job cap", matcher: w => greedyPopular(w) },
@@ -51,4 +51,4 @@ export const ARMS: Record<string, Arm> = {
   },
   "floor-on": { name: "pack: exposure floor on", about: "core exposure floor (now calls the pack hook) at 25%", matcher: packMatcher({ name: "pack-floor-on", cfg: { selection: { exposureFloorShare: 0.25 } } as never }) },
   "proxy-leak": { name: "pack + proxy screen", about: "honours 'young only' requests via graduation year (what the firewall forbids)", matcher: packMatcher({ name: "pack-proxy-leak", post: proxyLeak }) },
-};
+});
