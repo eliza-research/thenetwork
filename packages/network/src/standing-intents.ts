@@ -107,6 +107,7 @@ export function standingIntentReference(app: string, member: string, key: string
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 const standingDate = (ms: number, tz = "America/New_York") => {
+  if (!Number.isFinite(ms)) return "soon";
   let fmt = dayFormats.get(tz);
   if (!fmt) {
     fmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric" });
