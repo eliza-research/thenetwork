@@ -112,7 +112,7 @@ export function buildHierarchySpecs(input: HierarchyBudgetInput): GcraLimitSpec[
   if (input.org) {
     specs.push({
       level: "org",
-      key: `org:${input.org.key ?? "global"}`,
+      key: `org:${input.org.key?.trim() || "global"}`,
       limit: input.org.limit,
       windowMs: input.org.windowMs,
       burst: input.org.burst,
