@@ -57,28 +57,44 @@ export const ALCOHOL_OPTIONAL_TOKENS: ReadonlySet<string> = new Set([
   "mocktail_friendly",
 ]);
 
-export const VEGETARIAN_TOKENS: ReadonlySet<string> = new Set([
+class ImmutableDietaryTokens extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("VEGETARIAN_TOKENS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("VEGETARIAN_TOKENS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("VEGETARIAN_TOKENS is immutable");
+  }
+}
+
+export const VEGETARIAN_TOKENS: ReadonlySet<string> = new ImmutableDietaryTokens([
   "vegetarian",
 ]);
 
-export const VEGAN_TOKENS: ReadonlySet<string> = new Set([
+export const VEGAN_TOKENS: ReadonlySet<string> = new ImmutableDietaryTokens([
   "vegan",
 ]);
 
-export const HALAL_TOKENS: ReadonlySet<string> = new Set([
+export const HALAL_TOKENS: ReadonlySet<string> = new ImmutableDietaryTokens([
   "halal",
 ]);
 
-export const KOSHER_TOKENS: ReadonlySet<string> = new Set([
+export const KOSHER_TOKENS: ReadonlySet<string> = new ImmutableDietaryTokens([
   "kosher",
 ]);
 
-export const GLUTEN_FREE_TOKENS: ReadonlySet<string> = new Set([
+export const GLUTEN_FREE_TOKENS: ReadonlySet<string> = new ImmutableDietaryTokens([
   "gluten_free",
   "celiac",
 ]);
 
-export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
+export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new ImmutableDietaryTokens([
   "severe_allergen",
   "nut_allergy",
   "peanut_allergy",
