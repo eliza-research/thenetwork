@@ -261,7 +261,7 @@ export async function handleDatingRequest(
   // ── GET /dating/:app/v1/feed | recs ─────────────────────────────────────
   if ((subPath === "feed" || subPath === "recs" || subPath === "profiles") && method === "GET") {
     const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
-    const excludeAdversarial = url.searchParams.get("excludeAdversarial") === "true";
+    const excludeAdversarial = (url.searchParams.get("excludeAdversarial") ?? "").toLowerCase() === "true";
     const limitParam = Number(url.searchParams.get("limit") ?? "0") || 0;
     const allProfiles = [...l2.datingProfiles.values()]
       .filter((p) => p.app === app)
