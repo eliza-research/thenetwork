@@ -1302,12 +1302,12 @@ export async function handleDiscoveryRequest(
     };
   }
 
-  const redditMatch = /^\/discovery\/reddit\/r\/([^/]+)\/new\.json$/.exec(path);
+  const redditMatch = /^\/discovery\/reddit\/r\/([^/]+)\/new(?:\.json)?$/.exec(path);
   if (redditMatch) {
     const sub = redditMatch[1]!;
     const subLower = sub.toLowerCase();
     const statefulPosts = [...ctx.state.socialPosts.values()]
-      .filter((p) => p.platform === "reddit" && (!p.channelOrSubreddit || p.channelOrSubreddit.toLowerCase() === subLower))
+      .filter((p) => p.platform === "reddit" && !p.shadowbanned && (!p.channelOrSubreddit || p.channelOrSubreddit.toLowerCase() === subLower))
       .map((p) => ({
         kind: "t3",
         data: {
@@ -1316,6 +1316,8 @@ export async function handleDiscoveryRequest(
           title: p.text.slice(0, 120),
           selftext: p.text,
           author: p.authorHandle,
+          score: p.likes,
+          num_comments: p.replies,
           created_utc: Math.floor(p.createdAtMs / 1000),
           permalink: `/r/${sub}/comments/${p.id}/post/`,
         },
