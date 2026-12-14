@@ -78,7 +78,7 @@ export const DEFAULT_CONFIG: SchedulerConfig = {
 };
 
 function requireSummary(input: InboxItemInput): void {
-  if (!input.summary.trim()) throw new Error("inbox item needs a summary");
+  if (typeof input.summary !== "string" || !input.summary.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "").trim()) throw new Error("inbox item needs a summary");
 }
 
 export function parseSavedQuietHours(value: unknown): readonly [number, number] | undefined {
