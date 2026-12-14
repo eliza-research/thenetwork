@@ -33,6 +33,7 @@ export const IDENTITY = {
   GIT_AUTHOR_NAME: "vibestack remote", GIT_AUTHOR_EMAIL: "remote@vibestack.invalid", GIT_AUTHOR_DATE: "1970-01-01T00:00:00Z",
   GIT_COMMITTER_NAME: "vibestack remote", GIT_COMMITTER_EMAIL: "remote@vibestack.invalid", GIT_COMMITTER_DATE: "1970-01-01T00:00:00Z",
 };
+Object.freeze(IDENTITY);
 
 /** `timeoutMs` and `signal` end git and every process it started (SIGKILL): a fetch from a stalled server otherwise never ends. */
 export function git(cwd: string, args: readonly string[], options: { env?: NodeJS.ProcessEnv; input?: string | Buffer; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
