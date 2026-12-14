@@ -20,7 +20,11 @@ const REPO = resolve(import.meta.dirname, "../..");
 // ENOENT; Number("") is port 0, which the server refuses). deploy/backup/lib.ts already picks its
 // PG_BIN_DIR the same way (filter(Boolean)).
 export const DEV_PG_DIR = process.env.OBSERVATORY_PG_DIR?.trim() || join(REPO, "runs", "pg");
-const DEV_PG_USER = process.env.USER?.trim() || "postgres";
+const rawDevPgUser = process.env.USER?.trim() || "postgres";
+if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(rawDevPgUser)) {
+  throw new Error(`USER must be a plain postgres role name for the dev cluster, got "${rawDevPgUser}"`);
+}
+const DEV_PG_USER = rawDevPgUser;
 const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
 export const DEV_PG_URL = `${DEV_PG_SERVER}/network`;
 const TEST_TEMPLATE_DB = "thenetwork_test_template";
