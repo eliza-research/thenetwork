@@ -61,7 +61,8 @@ export async function generateLLMPersonas(opts: GeneratorOptions & { llm: LLM; c
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T, i: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+  const workers = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : items.length;
+  await Promise.all(Array.from({ length: Math.min(workers, items.length) }, async () => {
     while (next < items.length) { const i = next++; out[i] = await fn(items[i]!, i); }
   }));
   return out;
