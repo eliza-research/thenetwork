@@ -52,12 +52,14 @@ export function localMinutes(ms: number, tz: string): number {
 }
 
 export function isQuietAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET): boolean {
+  if (!Number.isFinite(ms)) return true;
   if (w.startHour === w.endHour) return false;
   return withinQuietHours(localMinutes(ms, tz), w.startHour * 60, w.endHour * 60);
 }
 
 /** The first instant at or after `ms` that is outside quiet hours. */
 export function nextAllowedAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET, spread?: QuietSpreadOptions): number {
+  if (!Number.isFinite(ms)) return Infinity;
   if (!isQuietAt(ms, tz, w)) return ms;
   const end = w.endHour * 60;
   let cursor = Temporal.Instant.fromEpochMilliseconds(Math.floor(ms)).toZonedDateTimeISO(tz);
