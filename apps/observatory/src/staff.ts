@@ -12,7 +12,7 @@ export const REPO = resolve(import.meta.dirname, "../../..");
 
 export function parseGrant(spec: string, where: string): RoleGrant {
   const at = spec.indexOf("@");
-  const role = (at < 0 ? spec : spec.slice(0, at)).trim() as StaffRole, app = at < 0 ? "*" : spec.slice(at + 1).trim().toLowerCase();
+  const role = (at < 0 ? spec : spec.slice(0, at)).trim().toLowerCase() as StaffRole, app = at < 0 ? "*" : spec.slice(at + 1).trim().toLowerCase();
   if (!STAFF_ROLES.includes(role)) throw new Error(`${where}: unknown role "${role}" (one of ${STAFF_ROLES.join(", ")})`);
   if (app !== "*" && !isAppId(app)) throw new Error(`${where}: unknown app "${app}" (one of ${APP_IDS.join(", ")} or *)`);
   if (role === "cross_app_safety" && app !== "*") throw new Error(`${where}: cross_app_safety is for every app: use cross_app_safety@*`);
