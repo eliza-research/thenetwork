@@ -794,6 +794,8 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     },
   },
 ];
+for (const entry of BUILTIN_TWIN_REWRITE_RULES) Object.freeze(entry);
+Object.freeze(BUILTIN_TWIN_REWRITE_RULES);
 
 export function rewriteUrlToTwin(
   rawUrl: string,
