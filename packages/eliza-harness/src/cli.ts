@@ -18,6 +18,11 @@ if (args.includes("--link")) {
     process.stdout.write("Pinned Eliza v4 checkout is valid.\n");
   }
 } else {
-  const at = await prepare();
-  process.stdout.write(`Pinned Eliza v4 (${at.commit.slice(0, 12)}) ready at ${at.root}\n`);
+  try {
+    const at = await prepare();
+    process.stdout.write(`Pinned Eliza v4 (${at.commit.slice(0, 12)}) ready at ${at.root}\n`);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  }
 }
