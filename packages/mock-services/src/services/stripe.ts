@@ -511,7 +511,7 @@ export async function handleStripeRequest(
             },
             400,
             headers,
-            ),
+          ),
           rateLimit: rateMeta,
         };
       }
@@ -726,24 +726,24 @@ export async function handleStripeRequest(
           rateLimit: rateMeta,
         };
       }
-        const currency = strField(body, "currency", "usd").toLowerCase();
-        if (currency !== "usd") {
-          return {
-            service: "stripe",
-            response: jsonResponse(
-              {
-                error: {
-                  type: "invalid_request_error",
-                  code: "from_balance_unsupported_currency",
-                  message: `Balance does not support currency '${currency}'; supported currency is 'usd'`,
-                },
+      const currency = strField(body, "currency", "usd").toLowerCase();
+      if (currency !== "usd") {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            {
+              error: {
+                type: "invalid_request_error",
+                code: "from_balance_unsupported_currency",
+                message: `Balance does not support currency '${currency}'; supported currency is 'usd'`,
               },
-              400,
-              headers,
-              ),
-            rateLimit: rateMeta,
-          };
-        }
+            },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
       if (amount > ctx.state.stripeBalanceCents) {
         return {
           service: "stripe",
