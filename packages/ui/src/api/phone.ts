@@ -36,7 +36,7 @@ export async function startNumberChange(phone: string): Promise<PhoneStartResult
   if (result.status === 200) return { answer: "PhoneStartSent" };
   if (result.status === 401) return { answer: "PhoneStartSignedOut" };
   if (result.status === 429) return { answer: "PhoneStartRateLimited", ...(result.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: result.retryAfterSeconds }) };
-  return { answer: startRefusals[`${result.status} ${result.code}`] ?? "PhoneStartFailed" };
+  return { answer: startRefusals[`${result.status} ${result.code.trim().toLowerCase()}`] ?? "PhoneStartFailed" };
 }
 
 /** The answer to a change code, with the masked new number that the server gives on a move. */
@@ -57,5 +57,5 @@ export async function confirmNumberChange(code: string): Promise<ConfirmAnswer> 
     return { answer: "PhoneConfirmMoved", ...(typeof phoneMasked === "string" ? { phoneMasked } : {}) };
   }
   if (result.status === 401) return { answer: "PhoneConfirmSignedOut" };
-  return { answer: confirmRefusals[`${result.status} ${result.code}`] ?? "PhoneConfirmFailed" };
+  return { answer: confirmRefusals[`${result.status} ${result.code.trim().toLowerCase()}`] ?? "PhoneConfirmFailed" };
 }
