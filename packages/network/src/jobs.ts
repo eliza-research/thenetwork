@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:concierge\ service\ benefit|concierge\ service\ benefit\ program|concierge\ service\ provided\ benefit|concierge\ service\ allowance\ benefit|concierge\ service\ stipend\ benefit|concierge\ service\ coverage\ benefit|concierge\ service\ perk\ benefit\ program|concierge\ service\ access\ benefit\ program|concierge\ service\ benefit\ provided|employee\ concierge\ service\ benefit|concierge\ service\ benefits|concierge\ service\ benefit\ included|concierge\-service\ benefit|concierge\-service\ benefit\ program|concierge\ service\ benefit\ package|includes\ concierge\ service\ benefit|free\ concierge\ service\ benefit|concierge\ service\ benefit\-program|concierge\-service\ benefit\-program|concierge\ service\-benefit|concierge\-service\-benefit|concierge\ service\-benefit\ program|concierge\ service\ benefit\ plan|concierge\ service\ benefit\ offered|concierge\ service\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
