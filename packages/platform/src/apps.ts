@@ -37,14 +37,17 @@ const ID_TO_MEMBER_DOMAIN: Record<DomainId, MemberDomain> = {
 };
 
 export function toMemberDomain(domain: DomainId): MemberDomain {
+  if (!Object.hasOwn(ID_TO_MEMBER_DOMAIN, domain)) throw new RangeError(`unknown domain: ${domain}`);
   return ID_TO_MEMBER_DOMAIN[domain];
 }
 
 export function fromMemberDomain(domain: MemberDomain): DomainId {
+  if (!Object.hasOwn(MEMBER_DOMAIN_TO_ID, domain)) throw new RangeError(`unknown member domain: ${domain}`);
   return MEMBER_DOMAIN_TO_ID[domain];
 }
 
 export function toMemberDomainBrand(app: AppId): MemberDomainBrand {
+  if (!Object.hasOwn(APP_TO_BRAND, app)) throw new RangeError(`unknown app: ${app}`);
   return APP_TO_BRAND[app];
 }
 
