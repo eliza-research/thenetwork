@@ -24,7 +24,7 @@ function parseDatingApp(raw: string): DatingApp | null {
 export function isBumbleMatchExpired(match: SeedDatingMatch, nowMs: number): boolean {
   if (match.app !== "bumble" || match.expiresAtMs === undefined) return false;
   if (match.messages.length > 0) return false;
-  return nowMs >= match.expiresAtMs;
+  return !Number.isFinite(nowMs) || !Number.isFinite(match.expiresAtMs) || nowMs >= match.expiresAtMs;
 }
 
 function resolveProfileCitizen(ctx: ServiceContext, profile: SeedDatingProfile | undefined): ExternalCitizen | undefined {
