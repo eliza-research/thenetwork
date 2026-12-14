@@ -84,7 +84,8 @@ export async function readSession(receipt?: string): Promise<SessionAnswer> {
   const { app, canJoin, phoneMasked, signupView, reason } = answer.data;
   const membership = answer.data.membership === null ? null : recordField(answer.data, "membership");
   if (typeof canJoin !== "boolean" || typeof phoneMasked !== "string" || membership === undefined) return { result: "ReadFailed", account: "", reason: "NoBlock" };
-  const view = typeof signupView === "string" && signupView !== "" ? signupView : undefined;
+  const trimmedView = typeof signupView === "string" ? signupView.trim() : "";
+  const view = trimmedView !== "" && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(trimmedView) ? trimmedView : undefined;
   const account = view ?? `phone:${phoneMasked}`;
   const result: SessionResult = canJoin ? "MayJoin" : membership ? "AlreadyIn" : "MayNotJoin";
   const blocked: BlockReason = result !== "MayNotJoin" || typeof reason !== "string" ? "NoBlock" : (serverReasons[reason] ?? "OtherReason");
