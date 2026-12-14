@@ -47,7 +47,25 @@ export const OBJECTIVES: ExtendedObjectiveDef[] = [
   { id: "civic_action_coalition", pattern: /\b(urbanis[mt]|yimby|housing coalition|park cleanup|community garden|transit advocacy|civic (action|working group)|volunteer crew)\b/i, needs: ["civic_organizer", "climate_policy"], pool: "civic_coalition", interests: ["urbanism", "volunteering", "gardening", "climate_tech"], connectionType: "civic_action_coalition", domain: "civic", crossClassGuild: true, freeAnchor: true, extended: true },
   { id: "language_tandem", pattern: /\b(language (exchange|tandem|partner)|practice (spanish|mandarin|french|japanese|english|portuguese|korean|german)|hablar espa[nñ]ol|conversational practice)\b/i, needs: ["spanish_native", "english_native", "mandarin_native", "french_native", "japanese_native"], pool: "language_tandem", interests: ["language_exchange"], connectionType: "language_tandem", domain: "language", crossClassGuild: true, freeAnchor: true, extended: true },
 ];
-export const objectiveById = new Map(OBJECTIVES.map(o => [o.id, o]));
+for (const entry of OBJECTIVES) Object.freeze(entry);
+Object.freeze(OBJECTIVES);
+class ImmutableObjectiveByIdMap extends Map<string, ExtendedObjectiveDef> {
+  constructor(entries: Iterable<readonly [string, ExtendedObjectiveDef]>) {
+    super();
+    for (const [key, value] of entries) super.set(key, value);
+  }
+  set(): this {
+    throw new TypeError("objectiveById is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("objectiveById is immutable");
+  }
+  clear(): void {
+    throw new TypeError("objectiveById is immutable");
+  }
+}
+
+export const objectiveById = new ImmutableObjectiveByIdMap(OBJECTIVES.map(o => [o.id, o] as const));
 
 const DETAIL_TAGS = /\btags:\s*([a-z0-9_,\s]+)/i;
 
