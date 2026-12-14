@@ -87,7 +87,8 @@ export class MemoryNotifyStore implements NotifyStore {
   async addItem(input: InboxItemInput, now: number) {
     const key = dedupeKey(input);
     const existing = this.byKey.get(key);
-    if (existing) return { item: { ...this.items.get(existing)! }, created: false };
+    const prior = existing ? this.items.get(existing) : undefined;
+    if (existing && !(prior?.expiresAt !== undefined && prior.expiresAt <= now)) return { item: { ...prior! }, created: false };
     const item: InboxItem = { ...input, id: `inb_${++this.seq}`, dedupeKey: key, createdAt: now };
     this.items.set(item.id, item);
     this.byKey.set(key, item.id);
