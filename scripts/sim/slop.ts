@@ -54,6 +54,10 @@ import { Block, digest, expect } from "./gate.ts";
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 export const SLOP_PINNED = { seeds: [13, 14, 15, 16], weeks: 4, perCity: 300 };
+for (const value of Object.values(SLOP_PINNED)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(SLOP_PINNED);
 const POPULATION: WorldSpec = { catfish: 0.005, bodyTypes: true };
 // Founder decision 9: no ID check (production has no verification step), so the pinned world has none.
 const WORLD: WorldSpec = { relay: { engine: true }, review: 3, widen: true, checkin: true };
