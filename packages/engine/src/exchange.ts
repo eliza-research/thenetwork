@@ -250,15 +250,19 @@ export function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boo
   if (a.eventDate !== undefined && b.eventDate !== undefined) {
     if (Math.abs(a.eventDate - b.eventDate) > DAY) return false;
   }
-  if (
-    a.availableFrom !== undefined && a.availableTo !== undefined
-    && b.availableFrom !== undefined && b.availableTo !== undefined
-  ) {
-    const overlap = Math.min(a.availableTo, b.availableTo) - Math.max(a.availableFrom, b.availableFrom);
+  const aFrom = a.availableFrom ?? Number.NEGATIVE_INFINITY;
+  const aTo = a.availableTo ?? Number.POSITIVE_INFINITY;
+  const bFrom = b.availableFrom ?? Number.NEGATIVE_INFINITY;
+  const bTo = b.availableTo ?? Number.POSITIVE_INFINITY;
+  if (a.availableFrom !== undefined || a.availableTo !== undefined
+    || b.availableFrom !== undefined || b.availableTo !== undefined) {
+    const overlap = Math.min(aTo, bTo) - Math.max(aFrom, bFrom);
     if (overlap <= 0) return false;
-    const shorter = Math.min(a.availableTo - a.availableFrom, b.availableTo - b.availableFrom);
-    if (shorter > 0 && overlap / shorter < 0.5) return false;
+    const shorter = Math.min(aTo - aFrom, bTo - bFrom);
+    if (Number.isFinite(shorter) && shorter > 0 && overlap / shorter < 0.5) return false;
   }
+  if (a.eventDate !== undefined && (a.eventDate < bFrom || a.eventDate > bTo)) return false;
+  if (b.eventDate !== undefined && (b.eventDate < aFrom || b.eventDate > aTo)) return false;
   return true;
 }
 
