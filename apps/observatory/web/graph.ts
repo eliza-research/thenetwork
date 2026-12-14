@@ -94,7 +94,8 @@ export function memberPaint(m: ObsMember, lens: ColorLens): Paint {
   switch (lens) {
     case "state": return STATE_PAINT[m.state] ?? { ink: "primary", alpha: 1 };
     case "activity": {
-      const a = Math.min(1, (m.counters.meetings * 2 + m.counters.accepted + m.counters.proposals * 0.15) / 8);
+      const raw = (m.counters.meetings * 2 + m.counters.accepted + m.counters.proposals * 0.15) / 8;
+      const a = Number.isNaN(raw) ? 0 : Math.min(1, Math.max(0, raw));
       return { ink: "primary", alpha: 0.25 + a * 0.75 };
     }
     case "truth": {
