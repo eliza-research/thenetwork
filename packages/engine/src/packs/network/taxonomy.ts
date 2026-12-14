@@ -49,11 +49,11 @@ export const OBJECTIVES: ExtendedObjectiveDef[] = [
 ];
 export const objectiveById = new Map(OBJECTIVES.map(o => [o.id, o]));
 
-const DETAIL_TAGS = /\btags:\s*([a-z0-9_,\s]+)/i;
+const DETAIL_TAGS = /\btags:\s*([a-z0-9_,\s-]+)/i;
 
 export function detailTags(details: string | undefined): string[] {
   const m = DETAIL_TAGS.exec(details ?? "");
-  return m ? m[1]!.split(",").map(t => t.trim().toLowerCase()).filter(Boolean) : [];
+  return m ? m[1]!.split(",").map(t => t.trim().toLowerCase().replace(/-/g, "_")).filter(t => t && !/^_+$/.test(t)) : [];
 }
 
 export function detailProse(details: string | undefined): string {
