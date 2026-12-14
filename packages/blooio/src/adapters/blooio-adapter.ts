@@ -155,7 +155,7 @@ export class DryRunAdapter implements ChannelAdapter {
   #n = 0;
   constructor(inner: ChannelAdapter, private log: (line: string) => void = console.log) { this.kind = inner.kind; }
   async send(req: SendRequest): Promise<SendReceipt> {
-    this.sent.push(req);
+    this.sent.push({ ...req, ...(req.mediaUrls ? { mediaUrls: [...req.mediaUrls] } : {}), ...(req.context ? { context: { ...req.context } } : {}) });
     const len = req.text?.length ?? 0;
     this.log(`[dry-run] would send to ${maskDestination(req.to)} len=${len} (key ${req.idempotencyKey})`);
     return { providerMessageId: `dry_${++this.#n}`, status: "queued" };
