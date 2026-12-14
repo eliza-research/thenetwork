@@ -35,6 +35,8 @@ export class Rng {
   }
   bool(p = 0.5): boolean { return this.next() < p; }
   int(min: number, maxInclusive: number): number {
+    if (!Number.isSafeInteger(min) || !Number.isSafeInteger(maxInclusive) || min > maxInclusive)
+      throw new RangeError(`Rng.int bounds must be safe integers with min <= max, got ${min}..${maxInclusive}`);
     return min + Math.floor(this.next() * (maxInclusive - min + 1));
   }
   range(min: number, max: number): number { return min + this.next() * (max - min); }
