@@ -77,7 +77,7 @@ export function isStepAheadPeerIntent(it: { details?: string }): boolean {
 }
 
 export function objectivesFor(text: string, details?: string, category?: string): ExtendedObjectiveDef[] {
-  if (category === "romance") return [objectiveById.get("dating")!];
+  if (category?.trim().toLowerCase().replace(/[\s-]+/g, "_") === "romance") return [objectiveById.get("dating")!];
   const tags = new Set(detailTags(details));
   if (tags.has("moonshot_8rung") || tags.has("step_ahead_peer")) return [objectiveById.get("step_ahead_career_mentor")!];
   const byText = OBJECTIVES.filter(o => !o.romance && o.pattern.test(text));
