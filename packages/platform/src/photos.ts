@@ -64,6 +64,7 @@ export const PHOTO_CONSENT = {
   version: "2026-11-23",
   text: "I agree that slop.date may store these photos privately. The matchmaker may use them, privately, to learn who I might like and who might like me. No other member sees them unless I ask the agent to send one to a match, and no score from them is ever shown to anyone. A person on the safety team looks at a photo after a report, and at a photo that I send to a match when the automatic check does not clear it. Photos are for adults (18+) only. I can delete them and their rating by texting DELETE PHOTOS, except after a ban, when the safety team keeps them.",
 } as const;
+Object.freeze(PHOTO_CONSENT);
 
 export function newPhotoBatchId(): string { return randomBytes(16).toString("hex"); }
 const PHOTO_LABEL = /^[a-z0-9]+([ -][a-z0-9]+){0,2}$/;
