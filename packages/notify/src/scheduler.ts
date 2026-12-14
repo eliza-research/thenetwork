@@ -76,6 +76,7 @@ export const DEFAULT_CONFIG: SchedulerConfig = {
   isQuiet: (ms, tz, quiet) => isQuietAt(ms, tz, quiet),
   rand: randomInt,
 };
+Object.freeze(DEFAULT_CONFIG);
 
 function requireSummary(input: InboxItemInput): void {
   if (!input.summary.trim()) throw new Error("inbox item needs a summary");
