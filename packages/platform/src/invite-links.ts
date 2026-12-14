@@ -86,7 +86,7 @@ interface ReviewRow {
 function invitationReview(row: ReviewRow): MemberInvitationReview {
   return {
     id: row.id, inviterMemberId: row.inviter_member_id, relationship: row.relationship,
-    durationMonths: row.duration_months, depth: row.depth, reviewReasons: row.review_reasons,
+    durationMonths: row.duration_months, depth: row.depth, reviewReasons: [...row.review_reasons],
     at: row.requested_at.getTime(), expiresAt: row.expires_at.getTime(),
   };
 }
