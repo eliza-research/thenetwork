@@ -12,14 +12,19 @@ export function headline(n: number): string {
   return n === 1 ? "You have a new update from The Network." : `You have ${n} new updates from The Network.`;
 }
 
-export function composeThreadText(items: readonly InboxItem[]): string {
+const uniqueItems = (items: readonly InboxItem[]): InboxItem[] =>
+  [...new Map(items.map(i => [i.id, i])).values()];
+
+export function composeThreadText(rawItems: readonly InboxItem[]): string {
+  const items = uniqueItems(rawItems);
   const lines = items.slice(0, MAX_THREAD_LINES).map(i => i.summary.replace(/\s+/g, " ").trim());
   const more = items.length - lines.length;
   if (more > 0) lines.push(`+${more} more. ${UPDATE_REPLY}`);
   return lines.join("\n");
 }
 
-export function composeText(items: InboxItem[], delivery: Delivery, token?: string, pageBase?: string): string {
+export function composeText(rawItems: InboxItem[], delivery: Delivery, token?: string, pageBase?: string): string {
+  const items = uniqueItems(rawItems);
   if (items.length === 0) throw new Error("nothing to compose");
   if (delivery.mode === "thread") return composeThreadText(items);
   if (!token) throw new Error("a link delivery needs a task token");
