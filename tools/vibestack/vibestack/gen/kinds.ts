@@ -16,6 +16,7 @@ export interface Kind { spec: Spec; types: string[]; rules: KindRule[] }
 
 /** The names gen gives a spec that holds instances: what it knows of the spec's machine, its senders by name, and, in its module, the instances together. */
 export const REFLECTED = ["reflected", "senderName", "instances"];
+Object.freeze(REFLECTED);
 /** The module gen writes beside a spec that holds instances, gen/<name>.reflect.qnt. */
 export const reflectModule = (name: string) => `${name}_reflect`;
 export const reflectFile = (name: string) => `${name}.reflect.qnt`;
