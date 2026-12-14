@@ -231,15 +231,18 @@ export const priceFor = (model: unknown) => (typeof model === "string" ? OPENAI_
  */
 export function usageOf(data: any, requestedModel?: string): Pick<ResponseInfo, "usage" | "costMicro" | "costKnown" | "finishReason"> {
   const u = data?.usage ?? {};
-  const promptTokens = u.prompt_tokens ?? 0, completionTokens = u.completion_tokens ?? 0;
-  const reported = u.buyer_cost_micro ?? (typeof u.cost === "number" ? u.cost * 1e6 : undefined);
+  const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  const promptTokens = count(u.prompt_tokens), completionTokens = count(u.completion_tokens);
+  const reportedRaw = u.buyer_cost_micro ?? (typeof u.cost === "number" ? u.cost * 1e6 : undefined);
+  const reported = typeof reportedRaw === "number" && Number.isFinite(reportedRaw) && reportedRaw >= 0 ? reportedRaw : undefined;
   const p = priceFor(data?.model) ?? priceFor(requestedModel);
-  const cached = u.prompt_tokens_details?.cached_tokens ?? 0, writes = u.prompt_tokens_details?.cache_write_tokens ?? 0;
+  const cached = Math.min(count(u.prompt_tokens_details?.cached_tokens), promptTokens);
+  const writes = Math.min(count(u.prompt_tokens_details?.cache_write_tokens), promptTokens - cached);
   const priced = p ? Math.max(0, promptTokens - cached - writes) * p.input + cached * p.cachedInput + writes * p.cacheWrite + completionTokens * p.output : 0;
   const usage: ResponseInfo["usage"] = {
     promptTokens,
     completionTokens,
-    reasoningTokens: u.completion_tokens_details?.reasoning_tokens ?? 0,
+    reasoningTokens: count(u.completion_tokens_details?.reasoning_tokens),
     cachedPromptTokens: cached,
     cacheWriteTokens: writes,
   };
