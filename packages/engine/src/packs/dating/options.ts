@@ -57,8 +57,8 @@ export function datingOptions(over: DeepPartial<SlopPackOptions> = {}): SlopPack
   const merge = (b: any, o: any): any => {
     if (o === undefined) return Array.isArray(b) ? [...b] : b && typeof b === "object" ? merge(b, {}) : b;
     if (Array.isArray(b) || typeof b !== "object" || b === null) return Array.isArray(o) ? [...o] : o;
-    const out: any = { ...b };
-    for (const k of Object.keys(o)) out[k] = merge(b[k], o[k]);
+    const out: any = {};
+    for (const k of new Set([...Object.keys(b), ...Object.keys(o)])) out[k] = merge(b[k], o[k]);
     return out;
   };
   return merge(SLOP_DEFAULT_OPTIONS, over);
