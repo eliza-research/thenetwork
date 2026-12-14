@@ -513,7 +513,7 @@ export function rescheduleNoticeCurrent(
 ): boolean {
   const { meetingAt, reschedule: draft } = booking;
   const revision = booking.scheduleRevision ?? 0;
-  if (!booking.current || meetingAt === undefined || meetingAt <= now || !roster.includes(member)) return false;
+  if (!booking.current || meetingAt === undefined || !Number.isFinite(meetingAt) || !Number.isFinite(now) || meetingAt <= now || !roster.includes(member)) return false;
   if (id === rescheduleUpdateKey(booking.id, revision, member)) return revision > 0;
   return !!draft && id === rescheduleOfferKey(draft, member) && draft.offered.includes(member) && !draft.accepted.includes(member)
     && rescheduleDraftCurrent(true, draft.originalAt === meetingAt, sameRescheduleRoster(draft.roster, roster),
