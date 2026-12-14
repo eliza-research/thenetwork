@@ -185,8 +185,9 @@ export function sampleLaplace(rng: Rng, scale: number): number {
 }
 
 export function classifySpanDataDomain(span: TrajectorySpan, explicitDomain?: DataDomainKind): DataDomainKind {
-  if (span.app === "friends") return "FriendsPrivateDm";
-  if (span.app === "slop") return "SlopPrivateDm";
+  const app = span.app.trim().toLowerCase();
+  if (app === "friends") return "FriendsPrivateDm";
+  if (app === "slop") return "SlopPrivateDm";
   if (explicitDomain) return explicitDomain;
   return "ApprovedAdultCoordinationOutcome";
 }
