@@ -213,11 +213,11 @@ export class TwilioSmsRcsAdapter implements OutboundTransport {
       ...(this.opts.mode === "rcs"
         ? {
             rcsAgentId: req.senderPool.rcsAgentId,
-            rcsCapable: req.message.rcsCapable ?? true,
+            rcsCapable: req.message.rcsCapable ?? false,
             ...(req.message.richCard ? { richCard: req.message.richCard } : {}),
           }
         : {
-            campaignVerified: req.message.campaignVerified ?? true,
+            campaignVerified: req.message.campaignVerified ?? false,
           }),
     };
     const { status, body } = await postJson(url, payload, {
