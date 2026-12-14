@@ -212,8 +212,9 @@ function mulberry(seed: number) { let a = seed >>> 0 || 1; return () => { a = (a
 
 /** Paired (same seeds) effect of the effort lever on the bottom/top V14 ratio: on - off. */
 export function attributable(on: Metrics[], off: Metrics[]) {
-  const d = on.map((m, i) => m.v14Ratio - off[i]!.v14Ratio);
-  const top = on.map((m, i) => m.v14Top - off[i]!.v14Top), bottom = on.map((m, i) => m.v14Bottom - off[i]!.v14Bottom);
+  const paired = Math.min(on.length, off.length);
+  const d = on.slice(0, paired).map((m, i) => m.v14Ratio - off[i]!.v14Ratio);
+  const top = on.slice(0, paired).map((m, i) => m.v14Top - off[i]!.v14Top), bottom = on.slice(0, paired).map((m, i) => m.v14Bottom - off[i]!.v14Bottom);
   const lower = mean(d) - 1.96 * se(d);
   return { diff: mean(d), se: se(d), lower, seeds: d.length, topGain: mean(top), bottomGain: mean(bottom), ok: d.length >= GATE_MIN_SEEDS && lower >= -FAIRNESS_MAX_DROP };
 }
