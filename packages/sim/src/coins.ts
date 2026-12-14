@@ -13,7 +13,7 @@ export class Coins {
   private readonly next = new Map<string, number>();
 
   key(meaning: string, instance: string): string {
-    const id = `${meaning}\u0000${instance}`;
+    const id = JSON.stringify([meaning, instance]);
     const known = this.byInstance.get(id);
     if (known !== undefined) return known;
     const n = this.next.get(meaning) ?? 0;
