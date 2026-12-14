@@ -666,9 +666,13 @@ export function parseEmulateDevCliArgs(
     allowPositionals: false,
   });
 
-  const seedRaw = Number.parseInt(values.seed ?? "1", 10);
-  const tickMsRaw = Number.parseInt(values["tick-ms"] ?? String(EMULATE_DEFAULT_TICK_MS), 10);
-  const timeScaleRaw = Number.parseInt(values["time-scale"] ?? String(EMULATE_DEFAULT_TIME_SCALE), 10);
+  const count = (raw: string | undefined) => {
+    const trimmed = raw?.trim() ?? "";
+    return /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+  };
+  const seedRaw = count(values.seed ?? "1");
+  const tickMsRaw = count(values["tick-ms"] ?? String(EMULATE_DEFAULT_TICK_MS));
+  const timeScaleRaw = count(values["time-scale"] ?? String(EMULATE_DEFAULT_TIME_SCALE));
 
   return {
     smoke: Boolean(values.smoke),
