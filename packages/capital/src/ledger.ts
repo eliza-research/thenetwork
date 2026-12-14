@@ -438,7 +438,8 @@ export class CapitalLedger {
     // Per category and period.
     const catMult = 1 / (1 + nCat / ag.categorySoftN[cat]);
     const room = capitalPeriodRoom(ag.periodCap - inPeriod);
-    const amount = round(Math.min(base * pairMult * catMult, room));
+    // Clamp after rounding too: rounding a fractional room up must not exceed the hard period cap.
+    const amount = Math.min(round(Math.min(base * pairMult * catMult, room)), room);
     return this.write(member, cat, 1, amount, base, pairMult * catMult, ev, { counterparts, confirmedBy, outcome, ...extra }, out);
   }
 
