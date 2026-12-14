@@ -67,7 +67,7 @@ export interface StepCodeAnswer {
  * @model spec/oneStepPage.md
  */
 export async function startStepCode(phone: string, turnstileToken?: string): Promise<StepCodeAnswer> {
-  const result = await stepCall("/api/auth/otp/start", { method: "POST", json: turnstileToken ? { phone, turnstileToken } : { phone } });
+  const result = await stepCall("/api/auth/otp/start", { method: "POST", json: turnstileToken?.trim() ? { phone, turnstileToken: turnstileToken.trim() } : { phone } });
   if (!result.reached) return { answer: "SignInAnswerFailed" };
   if (result.status === 200) return { answer: "SignInAnswerOk" };
   if (result.status === 429) return { answer: "SignInAnswerRateLimited", ...(result.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: result.retryAfterSeconds }) };
