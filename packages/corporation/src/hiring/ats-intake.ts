@@ -155,7 +155,7 @@ export class SanctionedAtsIntakeAdapter {
       const compCents = cand.priceCents ?? 0;
 
       return {
-        roleId: `role_${check.system}_${cand.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
+        roleId: `role_${check.system}_${cand.id.replace(/[^a-zA-Z0-9-]/g, (ch) => `_${ch.codePointAt(0)!.toString(16)}_`)}`,
         employerId,
         companyName: cand.venue ?? companyName,
         title: cand.title,
