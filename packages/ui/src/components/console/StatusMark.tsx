@@ -37,6 +37,7 @@ export type StatusMarkProps = Omit<ComponentProps<"span">, "children"> & {
 
 /** A status as a colored shape, with the status word as its accessible name. Use it in place of a badge. */
 export function StatusMark({ tone = "neutral", label, showLabel = false, className, ...props }: StatusMarkProps) {
+  if (!Object.hasOwn(shapes, tone)) tone = "neutral";
   const ring = tone === "neutral";
   return (
     <span className={cn(markVariants({ tone }), className)} {...props}>
