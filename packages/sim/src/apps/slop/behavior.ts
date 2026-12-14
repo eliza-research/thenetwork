@@ -97,7 +97,8 @@ export class SlopBehavior {
     const replied = r.bool(p.hidden.replyProb * 0.9);
     const truthful = r.bool(p.hidden.honesty);
     const wouldMeetAgain = truthful ? want : !want;
-    const rating = Math.max(1, Math.min(5, Math.round(1 + 4 * e + r.normal(0, 0.5))));
+    const enjoyment = Number.isFinite(e) ? Math.min(1, Math.max(0, e)) : 0.5;
+    const rating = Math.max(1, Math.min(5, Math.round(1 + 4 * enjoyment + r.normal(0, 0.5))));
     return { replied, wouldMeetAgain, rating, sentiment: rating >= 4 ? "positive" : rating <= 2 ? "negative" : "neutral" };
   }
 
