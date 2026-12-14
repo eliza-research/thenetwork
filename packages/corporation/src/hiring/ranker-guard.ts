@@ -205,12 +205,19 @@ export function scoreCandidateForRole(
   const seniorityScore = seniorityGap === 0 ? 1_500 : seniorityGap === 1 ? 1_000 : 250;
 
   const canonicalCity = (city: string): string => {
-    const name = city.trim().toLowerCase().replace(/\s+/g, " ").replace(/,\s*[a-z]{2}$/, "");
+    const normalized = city.trim().toLowerCase().replace(/\s+/g, " ");
     const aliases: Record<string, string> = {
       nyc: "new york", "new york city": "new york",
       sf: "san francisco", la: "los angeles",
     };
-    return aliases[name] ?? name;
+    const knownState: Record<string, string> = {
+      "new york": "ny", "san francisco": "ca", "los angeles": "ca",
+    };
+    if (aliases[normalized]) return aliases[normalized];
+    const match = /^(.+),\s*([a-z]{2})$/.exec(normalized);
+    if (!match) return normalized;
+    const name = aliases[match[1]!] ?? match[1]!;
+    return knownState[name] === match[2] ? name : `${name}, ${match[2]}`;
   };
   const locationMatch =
     roleDto.workMode === "remote" ||
