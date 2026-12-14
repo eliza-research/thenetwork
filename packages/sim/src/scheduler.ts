@@ -73,6 +73,7 @@ export class Scheduler {
 
   /** Run events until the queue is empty or the next event is past `until`. */
   async runUntil(until: number): Promise<void> {
+    if (Number.isNaN(until)) throw new RangeError("runUntil horizon must not be NaN");
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
     const speed = this.opts.mode === "realtime" ? 1 : this.opts.speed ?? 1440;
     let waitedUntil = this.clock.now();
@@ -95,6 +96,8 @@ export class Scheduler {
       await h(due);
       this.processed++;
     }
-    if (this.clock.now() < until) this.clock.set(until);
+    // An infinite horizon drains the queue; the clock stays at the last
+    // event instead of being set to a non-finite time it must refuse.
+    if (Number.isFinite(until) && this.clock.now() < until) this.clock.set(until);
   }
 }
