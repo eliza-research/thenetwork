@@ -60,7 +60,16 @@ let devPgUpCache: { key: string; promise: Promise<string> } | undefined;
 
 export async function devPgUp(): Promise<string> {
   const key = `${DEV_PG_PORT}|${DEV_PG_DIR}|${process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY ?? ""}`;
-  if (devPgUpCache?.key === key) return devPgUpCache.promise;
+  if (devPgUpCache?.key === key) {
+    let ready = 1;
+    try {
+      ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
+    } catch {
+      ready = 1;
+    }
+    if (ready === 0) return devPgUpCache.promise;
+    devPgUpCache = undefined;
+  }
   const promise = devPgUpUncached().catch((err) => {
     if (devPgUpCache?.promise === promise) devPgUpCache = undefined;
     throw err;
