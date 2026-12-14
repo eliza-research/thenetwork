@@ -208,7 +208,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async signals(personId: string) {
-    return [...(this.sigs.get(personId)?.values() ?? [])].map(s => ({ ...s }));
+    return [...(this.sigs.get(personId)?.values() ?? [])]
+      .sort((a, b) => a.surface.localeCompare(b.surface)).map(s => ({ ...s }));
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
