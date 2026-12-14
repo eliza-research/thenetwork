@@ -77,7 +77,11 @@ function routeParams(parts: string[], path: string) {
     if (segments[i] === undefined) return;
     if (part.startsWith(":")) {
       if (!segments[i]) return;
-      params[part.slice(1)] = segments[i]!;
+      try {
+        params[part.slice(1)] = decodeURIComponent(segments[i]!);
+      } catch {
+        return;
+      }
     } else if (part !== segments[i]) return;
   }
   return parts.length === segments.length ? params : undefined;
