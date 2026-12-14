@@ -21,8 +21,9 @@ const REPO = resolve(import.meta.dirname, "../..");
 // PG_BIN_DIR the same way (filter(Boolean)).
 export const DEV_PG_DIR = process.env.OBSERVATORY_PG_DIR?.trim() || join(REPO, "runs", "pg");
 const rawDevPgUser = process.env.USER?.trim() || "postgres";
-if (rawDevPgUser.length > 63) {
-  throw new Error(`USER must be at most 63 characters for the dev cluster role, got ${rawDevPgUser.length}`);
+const rawDevPgUserBytes = Buffer.byteLength(rawDevPgUser, "utf8");
+if (rawDevPgUserBytes > 63) {
+  throw new Error(`USER must be at most 63 bytes for the dev cluster role, got ${rawDevPgUserBytes}`);
 }
 const DEV_PG_USER = rawDevPgUser;
 const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
