@@ -129,7 +129,7 @@ const DAY_PATTERNS: readonly { re: RegExp; days: readonly number[] }[] = [
   { re: /\b(sun|sunday|sundays)\b/i, days: [0] },
   { re: /\b(mon|monday|mondays)\b/i, days: [1] },
   { re: /\b(tue|tues|tuesday|tuesdays)\b/i, days: [2] },
-  { re: /\b(wed|wednesday|wednesdays)\b/i, days: [3] },
+  { re: /\b(wed|weds|wednesday|wednesdays)\b/i, days: [3] },
   { re: /\b(thu|thur|thurs|thursday|thursdays)\b/i, days: [4] },
   { re: /\b(fri|friday|fridays)\b/i, days: [5] },
   { re: /\b(sat|saturday|saturdays)\b/i, days: [6] },
@@ -139,7 +139,7 @@ const HOUR_PATTERNS: readonly { re: RegExp; hours: readonly [number, number] }[]
   { re: /\b(morning|mornings|breakfast|coffee)\b/i, hours: [7, 12] },
   { re: /\b(lunch|midday|noon)\b/i, hours: [11, 14] },
   { re: /\b(afternoon|afternoons|daytime)\b/i, hours: [13, 18] },
-  { re: /\b(evening|evenings|night|nights|dinner|after\s*work|after\s*[567])\b/i, hours: [17, 23] },
+  { re: /\b(evening|evenings|eve|eves|night|nights|dinner|after\s*work|after\s*[567])\b/i, hours: [17, 23] },
 ];
 
 export function buildWeeklyAvailabilityMask(
