@@ -238,7 +238,9 @@ export interface PlanScore { score: number; u: Record<MemberId, number>; min: nu
  * member with two or more (a closed clique), nothing for a newcomer with none; total clamped.
  * Returns null when a hard pair rule fails (block, dealbreaker, cooldown: compat = -Infinity).
  */
-export function scorePlanGroup(members: readonly PlanMemberInput[], compat: (a: MemberId, b: MemberId) => number, familiar: (a: MemberId, b: MemberId) => boolean, pcfg: PlansConfig = DEFAULT_PLANS): PlanScore | null {
+export function scorePlanGroup(input: readonly PlanMemberInput[], compat: (a: MemberId, b: MemberId) => number, familiar: (a: MemberId, b: MemberId) => boolean, pcfg: PlansConfig = DEFAULT_PLANS): PlanScore | null {
+  const seen = new Set<MemberId>();
+  const members = input.filter(m => !seen.has(m.id) && (seen.add(m.id), true));
   const ids = members.map(m => m.id);
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity || compat(ids[j]!, ids[i]!) === -Infinity) return null;
   const u: Record<MemberId, number> = {};
