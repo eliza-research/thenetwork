@@ -106,6 +106,8 @@ export const LIMITS = {
   mcpIpCeilingMinute: connectorAddressCeilingMinute,
   statusPerGrantMinute: 30,
 };
+Object.freeze(TTL);
+Object.freeze(LIMITS);
 
 export interface McpHandler {
   /** The answer for an MCP or OAuth path, or undefined for any other path. Pass the HTTP server for the socket address. */
