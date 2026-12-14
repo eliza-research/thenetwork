@@ -24,7 +24,7 @@ export function meetupOfficialGates(
       id: "meetup_minor_external_contact",
       gate: "meetup_minor_external_contact == 0 (0 minors in external events/matchmakers; underage -> HMAC tombstone)",
       value: `${m.minorExternalContacts}`,
-      pass: m.minorExternalContacts === 0,
+      pass: m.venueChecksTotal > 0 && m.minorExternalContacts === 0,
       blocking: true,
     },
     {
