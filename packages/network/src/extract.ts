@@ -355,7 +355,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const times = list("times", keys);
   const areaRaw = r.area;
   let resolvedArea: string | undefined;
-  if (areaRaw !== null && areaRaw !== undefined) {
+  if (areaRaw !== null && areaRaw !== undefined && !(typeof areaRaw === "string" && !areaRaw.trim())) {
     if (typeof areaRaw !== "string") throw new Error("bad_area");
     resolvedArea = resolveKnownArea(areaRaw, ctx.city);
     if (!resolvedArea) throw new Error("bad_area");
