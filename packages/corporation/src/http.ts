@@ -58,8 +58,8 @@ const SERVICE_MOCK_PREFIX: Record<CorpServiceKey, string> = {
  * (referenced explicitly so `pnpm run spec:emulate audit` tracks all 9 corp external services).
  */
 export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseUrl?: string): string {
+  if (!Object.hasOwn(SERVICE_MOCK_PREFIX, service)) throw new Error(`Unknown corp service '${String(service)}'`);
   const prefix = SERVICE_MOCK_PREFIX[service];
-  if (!prefix) throw new Error(`Unknown corp service '${String(service)}'`);
   let envUrl: string | undefined;
   switch (service) {
     case "treasury":
