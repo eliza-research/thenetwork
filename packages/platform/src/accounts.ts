@@ -62,6 +62,7 @@ const numberChangeRefused = (failure: PhoneChangeFailure): { ok: false; error: N
 });
 /** Base-profile fields a person may share from one app to another. Sensitive classes are not in this list and never will be. */
 export const SHAREABLE_FIELDS = ["first_name", "city", "age_band", "interests"] as const;
+Object.freeze(SHAREABLE_FIELDS);
 
 const HOME_CITY_ALIASES: Record<string, City> = {
   sf: "sf",
@@ -125,7 +126,23 @@ export interface SignupAttribution {
 
 export type JoinInput = JoinProfile & ({ age: number; birthDate?: undefined } | { birthDate: number; age?: undefined });
 
-export const VOIP_LINE_TYPES: ReadonlySet<string> = new Set([
+class ImmutableVoipLineTypes extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("VOIP_LINE_TYPES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("VOIP_LINE_TYPES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("VOIP_LINE_TYPES is immutable");
+  }
+}
+
+export const VOIP_LINE_TYPES: ReadonlySet<string> = new ImmutableVoipLineTypes([
   "voip", "non_fixed_voip", "nonfixedvoip", "virtual", "burner", "toll_free", "tollfree",
 ]);
 
