@@ -223,7 +223,7 @@ const DROP_KEYS = new Set([
 ]);
 
 export function redact(s: string): string {
-  let out = s;
+  let out = s.replace(/[０-９＋（）－．]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
   for (const re of PHONE_RES) out = out.replace(re, "[phone]");
   return out;
 }
