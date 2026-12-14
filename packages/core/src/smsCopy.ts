@@ -25,7 +25,13 @@ export function timeZoneLabel(tz?: string): string {
   const raw = tz?.trim();
   if (!raw) return "local time";
   const zone = raw.toLowerCase();
-  if (zone === "utc") return "UTC";
+  if (zone === "utc" || zone === "etc/gmt" || zone === "gmt") return "UTC";
+  if (zone === "us/pacific") return "Pacific time";
+  if (zone === "us/mountain") return "Mountain time";
+  if (zone === "us/central") return "Central time";
+  if (zone === "us/eastern") return "Eastern time";
+  if (zone === "america/boise") return "Mountain time";
+  if (zone === "america/indiana/indianapolis" || zone === "america/kentucky/louisville") return "Eastern time";
   if (zone === "america/los_angeles" || zone === "america/vancouver") return "Pacific time";
   if (zone === "america/chicago" || zone === "america/winnipeg") return "Central time";
   if (zone === "america/denver" || zone === "america/edmonton") return "Mountain time";
