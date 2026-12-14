@@ -13,6 +13,7 @@ export class EventQueue {
   private seq = 0;
   get size() { return this.heap.length; }
   push<T>(at: number, kind: string, data: T): ScheduledEvent<T> {
+    if (!Number.isFinite(at)) throw new RangeError(`event time must be finite, got ${at}`);
     const ev = { at, seq: this.seq++, kind, data };
     this.heap.push(ev);
     this.up(this.heap.length - 1);
