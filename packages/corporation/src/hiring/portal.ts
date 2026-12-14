@@ -236,7 +236,7 @@ export async function handleNtwrkWorkPortalRequest(
   // POST /candidates/notice — deliver mandatory 10-business-day LL 144 AEDT notice (18+ adult-only)
   if (sub === "/candidates/notice" && method === "POST") {
     const senderBrand = (asString(body.senderBrand, NTWRK_WORK_SENDER_BRAND) as HiringSenderBrand);
-    const jurRaw = asString(body.jurisdiction, "nyc");
+    const jurRaw = asString(body.jurisdiction, "nyc").toLowerCase();
     const jurisdiction = jurRaw === "co" || jurRaw === "us_other" ? jurRaw : "nyc";
     const res = engine.deliverCandidateAedtNotice({
       candidateId: asString(body.candidateId),
