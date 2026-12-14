@@ -244,11 +244,12 @@ export function annoyance(ledger: readonly AttentionLedgerEntry[], memberId: Mem
     if (e.memberId !== memberId || !e.countsAgainstCap || e.at > now || seen.has(e.messageId)) continue;
     seen.add(e.messageId);
     const dl = e.at + A.unansweredHours * HOUR;
-    const replied = e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= now && e.repliedAt <= dl;
+    const replied = e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= now;
+    const repliedByDeadline = replied && e.repliedAt! <= dl;
     if (replied && (e.replyKind === "less" || e.replyKind === "stop")) ev.push({ t: e.repliedAt!, f: A.less });
     else if (replied && e.replyKind === "more") ev.push({ t: e.repliedAt!, f: A.positive });
     else if (replied && e.replyKind === "pick" && e.repliedAt! - e.at <= A.fastPickHours * HOUR) ev.push({ t: e.repliedAt!, f: A.positive, learnedPositive: true });
-    if (!replied && dl <= now) ev.push({ t: dl, f: A.unanswered });
+    if (!repliedByDeadline && dl <= now) ev.push({ t: dl, f: A.unanswered });
   }
   ev.sort((a, b) => a.t - b.t);
   let r = 1, last = ev[0]?.t ?? now;
