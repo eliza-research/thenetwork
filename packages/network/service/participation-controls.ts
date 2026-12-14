@@ -18,7 +18,7 @@ const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "
 
 const CATEGORY_NAMES = new Map<string, Category>([
   ["social", "social"], ["friend", "social"], ["friends", "social"], ["friendship", "social"],
-  ["professional", "professional"], ["work", "professional"], ["jobs", "professional"], ["career", "professional"], ["networking", "professional"],
+  ["professional", "professional"], ["work", "professional"], ["jobs", "professional"], ["career", "professional"], ["networking", "professional"], ["business", "professional"],
   ["romance", "romance"], ["dating", "romance"], ["dates", "romance"], ["hobby", "hobby"], ["hobbies", "hobby"],
   ["help", "help"], ["event", "events"], ["events", "events"], ["growth", "growth"], ["invitations", "growth"],
 ]);
