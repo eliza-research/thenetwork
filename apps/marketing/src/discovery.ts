@@ -2485,7 +2485,13 @@ export function parseClinicalTrialsPis(
   const profile = resolveCityProfile(city);
   for (const study of payload.studies ?? []) {
     const idMod = study.protocolSection?.identificationModule;
-    const official = study.protocolSection?.contactsLocationsModule?.overallOfficials?.[0];
+    const officials = study.protocolSection?.contactsLocationsModule?.overallOfficials ?? [];
+    // overallOfficials mixes roles (STUDY_CHAIR, STUDY_DIRECTOR,
+    // SUB_INVESTIGATOR, ...); only PRINCIPAL_INVESTIGATOR is the PI this
+    // lead claims to name. Role-less entries keep the legacy behavior.
+    const official =
+      officials.find((entry) => entry.role === "PRINCIPAL_INVESTIGATOR") ??
+      officials.find((entry) => !entry.role);
     const respParty = study.protocolSection?.sponsorCollaboratorsModule?.responsibleParty;
     const leadSponsor = study.protocolSection?.sponsorCollaboratorsModule?.leadSponsor;
     const nctId = cleanText(idMod?.nctId, 32);
