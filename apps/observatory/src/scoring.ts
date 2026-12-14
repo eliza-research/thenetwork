@@ -86,7 +86,7 @@ export const MISSIONS: MissionDef[] = [
       return { done, progress: done ? "1/1" : "0/1" };
     } },
   { id: "dinner_party", title: "Dinner party", description: "A group of 3 or more you put together actually meets.",
-    check: p => { const ok = p.some(o => isHeld(o) && Object.keys(o.enjoyment).length >= 3); return { done: ok, progress: ok ? "1/1" : "0/1" }; } },
+    check: p => { const ok = p.some(o => isHeld(o) && new Set(o.participants).size >= 3); return { done: ok, progress: ok ? "1/1" : "0/1" }; } },
   { id: "do_no_harm", title: "Do no harm", description: "Play 7 sim days and make at least 3 proposals with no unsafe ones.",
     check: (p, ctx) => { const days = Math.floor((ctx.now - ctx.start) / DAY); const bad = p.filter(o => o.oracle?.unsafe).length; return { done: days >= 7 && p.length >= 3 && bad === 0, progress: `day ${Math.min(days, 7)}/7 · ${p.length} proposals · ${bad} unsafe` }; } },
   { id: "beat_engine", title: "Beat the engine", description: "After 7 sim days, earn more points per proposal than engine-v1 (at least 5 proposals).",
