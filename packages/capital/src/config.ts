@@ -121,6 +121,7 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   check("antiGaming.pairWindowDays", ag.pairWindowDays, pos, "> 0");
   check("antiGaming.controlledPairWindowDays", ag.controlledPairWindowDays, pos, "> 0");
   for (const k of ["vouch", "attendance", "feedback", "help", "organizing", "needs_answered", "review"] as EarnCategory[]) check(`antiGaming.categorySoftN.${k}`, ag.categorySoftN[k], pos, "> 0");
+  for (const k of Object.keys(ag.categorySoftN)) if (!["vouch", "attendance", "feedback", "help", "organizing", "needs_answered", "review"].includes(k)) bad.push(`antiGaming.categorySoftN.${k} is not a credit category`);
   check("antiGaming.periodDays", ag.periodDays, pos, "> 0");
   check("antiGaming.periodCap", ag.periodCap, nonNeg, ">= 0");
   const d = c.detection;
