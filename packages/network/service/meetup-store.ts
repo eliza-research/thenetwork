@@ -842,11 +842,12 @@ export async function reserveVenueConcurrentHold(
   });
 }
 
-export async function releaseVenueConcurrentHold(sql: SQL, opportunityId: string): Promise<number> {
+export async function releaseVenueConcurrentHold(sql: SQL, opportunityId: string, venueId?: string): Promise<number> {
   const rows = await sql<{ id: string }[]>`
     update platform.venue_concurrent_holds
     set status = 'released', updated_at = now()
     where opportunity_id = ${opportunityId} and status = 'active'
+      and (${venueId ?? null}::text is null or venue_id = ${venueId ?? null})
     returning id
   `;
   return rows.length;
@@ -2635,8 +2636,8 @@ export class PgMeetupStore {
   reserveVenueConcurrentHold(input: ReserveVenueConcurrentHoldInput) {
     return reserveVenueConcurrentHold(this.sql, input);
   }
-  releaseVenueConcurrentHold(opportunityId: string) {
-    return releaseVenueConcurrentHold(this.sql, opportunityId);
+  releaseVenueConcurrentHold(opportunityId: string, venueId?: string) {
+    return releaseVenueConcurrentHold(this.sql, opportunityId, venueId);
   }
   releaseExpiredVenueHolds(nowMs: number) {
     return releaseExpiredVenueHolds(this.sql, nowMs);
