@@ -33,7 +33,10 @@ export function visibleExclusions(ctx: MatcherContext): { pairBlocked: (a: Membe
 export function visibleCandidates(ctx: MatcherContext, a: VisibleProfile, pool: VisibleProfile[], ex = visibleExclusions(ctx)): { b: VisibleProfile; cities: SlopCity[] }[] {
   if (ex.held.has(a.id)) return [];
   const out: { b: VisibleProfile; cities: SlopCity[] }[] = [];
+  const seen = new Set<MemberId>();
   for (const b of pool) {
+    if (seen.has(b.id)) continue;
+    seen.add(b.id);
     if (ex.held.has(b.id) || ex.pairBlocked(a.id, b.id)) continue;
     const cities = visibleMutualCities(a, b);
     if (!cities.length || visibleDealbreakerHit(a, b) || visibleDealbreakerHit(b, a)) continue;
