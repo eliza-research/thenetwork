@@ -206,6 +206,7 @@ function createPost(
 }
 
 export function advanceSocialEngagement(ctx: ServiceContext, hours = 1): { updatedPosts: number; newClicks: number } {
+  if (!Number.isFinite(hours) || hours <= 0) return { updatedPosts: 0, newClicks: 0 };
   let updatedPosts = 0;
   let newClicks = 0;
   const nowMs = ctx.registry.clock.now();
