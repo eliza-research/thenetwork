@@ -20,8 +20,8 @@ function nonceOf(text: string): string {
 /** Break up "<<<" and ">>>" (including angle-bracket lookalikes and format/combining-mark-separated runs) so text cannot forge a fence marker. */
 const defang = (text: string) =>
   text
-    .replace(/≪/g, "<<")
-    .replace(/≫/g, ">>")
+    .replace(/[≪⟪《]/g, "<<")
+    .replace(/[≫⟫》]/g, ">>")
     .replace(/(?:[<＜‹〈«⟨❮][\p{Cf}\p{Mn}]*){3,}/gu, m => [...m.replace(/[\p{Cf}\p{Mn}]+/gu, "")].join(" "))
     .replace(/(?:[>＞›〉»⟩❯][\p{Cf}\p{Mn}]*){3,}/gu, m => [...m.replace(/[\p{Cf}\p{Mn}]+/gu, "")].join(" "));
 
