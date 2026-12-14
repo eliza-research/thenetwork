@@ -63,7 +63,7 @@ export function landingLinks(app: AppKey, { textLine, siteHost = "" }: LandingIn
     skillUrl: `https://${location}`,
     joinMessage,
     textLine,
-    messagesHref: `sms:${textLine}?body=${encodeURIComponent(joinMessage)}`,
+    messagesHref: `sms:${textLine.replace(/[\s()-]/g, "")}?body=${encodeURIComponent(joinMessage)}`,
   };
 }
 
