@@ -261,6 +261,11 @@ export type PassVerdict = "yes" | "no" | "insufficient_information";
 
 /** Probability in [0,1]; accepts "0.7", 70 (percent). Undefined if invalid. */
 export function prob(x: unknown): number | undefined {
+  const signed = typeof x === "string" ? /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*%\s*$/.exec(x) : null;
+  if (signed) {
+    const p = Number(signed[1]) / 100;
+    return p >= 0 && p <= 1 ? p : undefined;
+  }
   const n = typeof x === "string" ? (x.trim() === "" ? NaN : Number(x)) : x;
   if (typeof n !== "number" || !Number.isFinite(n)) return undefined;
   // A percent only from 2 up (engine-pipeline-23): 1.5 is ambiguous (150%? 1.5%?) and is rejected.
