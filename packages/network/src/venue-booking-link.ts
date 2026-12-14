@@ -24,6 +24,7 @@ const cofounderRevealPrefix = `${cofounderDeliveryIdPrefix}reveal:`;
 const wholeCount = (value: number): number => Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
 
 export function venueBookingNoticeKey(opportunity: string, member: string, venue: string, revision = 0): string {
+  if (!opportunity.trim() || !member.trim() || !venue.trim()) throw new RangeError("venue booking notice needs an opportunity, member and venue");
   const rev = wholeCount(revision);
   return venueBookingNoticePrefix + [opportunity, member, venue].map(encodeURIComponent).join(":")
     + (rev > 0 ? `:r${rev}` : "");
@@ -32,6 +33,7 @@ export function venueBookingNoticeKey(opportunity: string, member: string, venue
 export const bookingNoticePrefix = "booking-notice:";
 
 export function bookingNoticeKey(opportunity: string, member: string, revision: number, seq: number): string {
+  if (!opportunity.trim() || !member.trim()) throw new RangeError("booking notice needs an opportunity and member");
   return bookingNoticePrefix + [opportunity, member].map(encodeURIComponent).join(":") + `:r${wholeCount(revision)}:${wholeCount(seq)}`;
 }
 
