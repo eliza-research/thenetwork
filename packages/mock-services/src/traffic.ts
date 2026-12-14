@@ -40,6 +40,8 @@ function isSecretKey(key: string): boolean {
     squashed.includes("apikey") ||
     squashed.includes("privatekey") ||
     squashed.includes("credential") ||
+    squashed.includes("authorization") ||
+    squashed.includes("signature") ||
     squashed.includes("cookie")
   );
 }
