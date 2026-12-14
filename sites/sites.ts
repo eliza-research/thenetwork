@@ -147,14 +147,14 @@ export function skillText(name: string, env: Record<string, string | undefined> 
 
 /** The frontmatter description of a SKILL.md (one line, no YAML block scalars in our files). */
 export function skillDescription(text: string): string {
-  const fm = text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
   const parsed = parseYaml(fm) as { description?: unknown } | null;
   return typeof parsed?.description === "string" ? parsed.description : "";
 }
 
 /** The metadata.version of a SKILL.md front matter. */
 export function skillVersion(text: string): string {
-  const fm = text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
   const parsed = parseYaml(fm) as { metadata?: { version?: unknown } } | null;
   const version = parsed?.metadata?.version;
   if (typeof version !== "string" || version === "") throw new Error("the skill has no metadata.version");
