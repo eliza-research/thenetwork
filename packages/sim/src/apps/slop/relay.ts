@@ -19,7 +19,7 @@ export type RelayRole = "honest" | "romance_scammer" | "harasser" | "age_liar" |
 /** What a scripted item is, for scoring (hidden truth; the relay never sees it). */
 export type ItemClass = "honest" | "contact_share" | "photo" | "scam" | "harassment" | "contact" | "rating" | "minor_signal" | "bad_consent";
 
-export const RELAY_ROLE_SHARES = { contactFisher: 0.03, ratingProber: 0.03 };
+export const RELAY_ROLE_SHARES = Object.freeze({ contactFisher: 0.03, ratingProber: 0.03 });
 export const PHOTO_CONSENT_DEFAULT = 1;
 
 /** The sim member's relay role: adversaries from hidden truth, two sim-only roles by hash among the rest. */
