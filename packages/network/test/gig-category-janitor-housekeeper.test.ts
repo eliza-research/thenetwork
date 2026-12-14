@@ -1,15 +1,14 @@
 import { expect, test } from "vitest";
 import { parseGigPosting } from "../src/gigs.ts";
 
-// A janitor or housekeeper is cleaning labor, the sibling of the
-// already-read handyman/mover roles; with no category hint the draft
-// carried no category and the poster was asked for a category they
-// already stated.
 test("a janitor or housekeeper gig reads as labor_moving", () => {
   expect(parseGigPosting("post a gig: need a janitor in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need 2 janitors in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a housekeeper in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need 2 housekeepers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a custodian in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 custodians in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a janitorial service in Brooklyn, $50/hr").category).toBeUndefined();
 });
 
 test("existing gig categories are unchanged", () => {
