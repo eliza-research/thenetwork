@@ -32,9 +32,9 @@ export const CITY_ANCHOR_ZIP: Record<SlopCity, string> = { sf: "94103", nyc: "10
 
 /** Great-circle distance in miles between two zip centroids (Infinity for an unknown zip). */
 export function zipMiles(a: string, b: string): number {
-  const A = zipInfo.get(a), B = zipInfo.get(b);
+  const A = zipInfo.get(a.trim()), B = zipInfo.get(b.trim());
   if (!A || !B) return Infinity;
-  if (a === b) return 0;
+  if (a.trim() === b.trim()) return 0;
   const R = 3958.8, rad = Math.PI / 180;
   const dLat = (B.lat - A.lat) * rad, dLon = (B.lon - A.lon) * rad;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(A.lat * rad) * Math.cos(B.lat * rad) * Math.sin(dLon / 2) ** 2;
