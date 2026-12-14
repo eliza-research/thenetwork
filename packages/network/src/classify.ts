@@ -7,7 +7,7 @@
 //
 // The rules were rebuilt against hand-written corpora (test/fixtures), not the simulator's own
 // sentences (audit 2026-10-08, network-consent-1, -2, -8, -9, -10, matching-e2e-1, -M1).
-import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, opposesRepeat, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
+import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_AGE_END, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, opposesRepeat, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
 import { ageOnDay, birthKeyUsable, precedingBirthdayAge } from "../../core/src/generated/memberAge.ts";
 import { absenceAboutDifferentPerson, attendanceAbsences, otherAgeStated } from "./reports.ts";
 import { hasOrElseThreat } from "../../core/src/abuse.ts";
@@ -463,10 +463,23 @@ const ES_AGE_WORDS: Record<string, number> = {
   uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
   once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, "dieciséis": 16,
   diecisiete: 17, dieciocho: 18, diecinueve: 19, veinte: 20,
-  veintiuno: 21, veintidos: 22, "veintidós": 22, veintitres: 23, "veintitrés": 23, veinticuatro: 24,
+  veintiuno: 21, veintiun: 21, "veintiún": 21, veintidos: 22, "veintidós": 22, veintitres: 23, "veintitrés": 23, veinticuatro: 24,
   veinticinco: 25, veintiseis: 26, "veintiséis": 26, veintisiete: 27, veintiocho: 28, veintinueve: 29,
+  cien: 100,
 };
-const ES_AGE_WORD = Object.keys(ES_AGE_WORDS).sort((a, b) => b.length - a.length).join("|");
+for (const [word, tens] of [["treinta", 30], ["cuarenta", 40], ["cincuenta", 50], ["sesenta", 60], ["setenta", 70], ["ochenta", 80], ["noventa", 90]] as const) {
+  ES_AGE_WORDS[word] = tens;
+  for (const unit of ["un", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"]) {
+    ES_AGE_WORDS[`${word} y ${unit}`] = tens + (unit === "un" ? 1 : ES_AGE_WORDS[unit]!);
+  }
+}
+const ES_AGE_WORD = Object.keys(ES_AGE_WORDS).sort((a, b) => b.length - a.length).join("|").replaceAll(" ", "\\s+");
+const ES_AGE = String.raw`(\d{1,3}|${ES_AGE_WORD})\s+a[nñ]os\b`;
+const ES_AGE_ANSWER = new RegExp(String.raw`^(?:(?:yo\s+)?tengo\s+)?${ES_AGE}(?:\s+de\s+edad)?\s*[.!]*$`);
+function spanishAge(value: string): number {
+  const n = /^\d/.test(value) ? Number(value) : ES_AGE_WORDS[value.replace(/\s+/g, " ")];
+  return validAge(n) ? n : NaN;
+}
 const ORDINAL: Record<string, number> = { sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12 };
 const ME = "(?:i'?m|i am|im)";
 /** "only 15", "just 15", "literally 15" are the age; "almost 16", "turning 16" are one less. */
@@ -517,7 +530,7 @@ const ageNumber = (value: string) => /^\d/.test(value) ? Number(value) : AGE_WOR
 
 const AGE_RX: AgeRule[] = [
   // Explicit: "I am 12 years old", "im 15 y/o", "my age is 12", "15 y/o here", "age: 15", "tengo 11 años".
-  { rx: new RegExp(`\\b(?:yo\\s+)?tengo\\s+(\\d{1,2}|${ES_AGE_WORD})\\s+a[nñ]os\\b`), age: m => /^\d/.test(m[1]!) ? Number(m[1]) : ES_AGE_WORDS[m[1]!] ?? NaN, explicit: true },
+  { rx: new RegExp(String.raw`\b(?:yo\s+)?tengo\s+${ES_AGE}${SPANISH_AGE_END}`), age: m => spanishAge(m[1]!), explicit: true },
   { rx: new RegExp(`(?:${SELF_CURRENT_AGE}|\\bmy age is\\s+)(\\d{1,2})${NOT_UPCOMING_AGE}\\s*${YEARS_OLD}`), age: m => Number(m[1]), explicit: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}(one|two|three|four|five|six|seven|eight|nine|${NUM_WORD})${NOT_UPCOMING_AGE}[\\s-]+${YEARS_OLD}`), age: m => AGE_WORDS[m[1]!]!, explicit: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}an?\\s+(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|${NUM_WORD})${NOT_UPCOMING_AGE}[\\s-]*${YEARS_OLD}${ARTICLE_AGE_END}`), age: m => ageNumber(m[1] ?? ""), explicit: true },
@@ -666,10 +679,10 @@ const AGE_ANSWER_RX = new RegExp(`^(?:${ME}\\s+)?(\\d{1,3}|(?:${TENS_WORD})(?:[\
  */
 export function ageAnswer(body: string): number | undefined {
   const t = normText(body).trim();
-  const es = new RegExp(`^(?:(?:yo\\s+)?tengo\\s+)?(\\d{1,3}|${ES_AGE_WORD})\\s+a[nñ]os\\s*[.!]*$`).exec(t);
+  const es = ES_AGE_ANSWER.exec(t);
   if (es) {
-    const n = /^\d/.test(es[1]!) ? Number(es[1]) : ES_AGE_WORDS[es[1]!] ?? NaN;
-    return n > 0 && n < 120 ? n : undefined;
+    const n = spanishAge(es[1]!);
+    return Number.isFinite(n) ? n : undefined;
   }
   const m = AGE_ANSWER_RX.exec(t);
   if (!m) return undefined;
