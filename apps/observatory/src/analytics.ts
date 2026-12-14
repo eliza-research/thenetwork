@@ -286,6 +286,7 @@ export function buildAnalyticsEngineFromState(
     const reachedMember =
       o.state !== "IN_REVIEW" &&
       o.state !== "REJECTED_IN_REVIEW" &&
+      o.state !== "SKIPPED" &&
       o.review?.decision !== "reject" &&
       o.review?.decision !== "expired" &&
       !o.review?.invalidated;

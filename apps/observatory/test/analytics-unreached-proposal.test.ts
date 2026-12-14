@@ -73,6 +73,24 @@ describe("analytics proposals that never reached a member", () => {
     expect(proposalCount(unreached)).toBe(0);
   });
 
+  it("does not count SKIPPED opportunities that were never sent", () => {
+    // The projector marks never-sent opportunities SKIPPED: re-rolled in
+    // review with no alternate (no review decision), approved then stopped
+    // on the re-check (decision approve, no invalidated marker), and generic
+    // not-sent terminals. None of them reached a member.
+    const skipped = [
+      opp("o-rerolled", T - 6 * DAY, "SKIPPED", { queuedAt: T - 6 * DAY, deadline: T - 5 * DAY }),
+      opp("o-stopped", T - 5 * DAY, "SKIPPED", {
+        queuedAt: T - 6 * DAY,
+        deadline: T - 5 * DAY,
+        decision: "approve",
+        decidedAt: T - 5 * DAY,
+      }),
+      opp("o-not-sent", T - 4 * DAY, "SKIPPED"),
+    ];
+    expect(proposalCount(skipped)).toBe(0);
+  });
+
   it("still counts an opportunity that reached its participants", () => {
     const reached = opp("o-sent", T - 5 * DAY, "PROPOSED", {
       queuedAt: T - 6 * DAY,
