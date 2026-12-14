@@ -101,6 +101,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
 }
 
 export function standingIntentReference(app: string, member: string, key: string): string {
+  if (!app.trim() || !member.trim() || !key.trim()) throw new RangeError("standing intent reference needs an app, member and key");
   const digest = createHash("sha256").update(JSON.stringify([app, member, key])).digest("hex");
   return encodeReference(digest.slice(0, 12));
 }
