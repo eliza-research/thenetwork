@@ -125,7 +125,23 @@ export interface SignupAttribution {
 
 export type JoinInput = JoinProfile & ({ age: number; birthDate?: undefined } | { birthDate: number; age?: undefined });
 
-export const VOIP_LINE_TYPES: ReadonlySet<string> = new Set([
+class ImmutableVoipLineTypes extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("VOIP_LINE_TYPES is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("VOIP_LINE_TYPES is immutable");
+  }
+  clear(): void {
+    throw new TypeError("VOIP_LINE_TYPES is immutable");
+  }
+}
+
+export const VOIP_LINE_TYPES: ReadonlySet<string> = new ImmutableVoipLineTypes([
   "voip", "non_fixed_voip", "nonfixedvoip", "virtual", "burner", "toll_free", "tollfree",
 ]);
 
