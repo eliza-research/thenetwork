@@ -39,6 +39,10 @@ import { Block, digest, expect } from "./gate.ts";
 import { idsSalted, overlap, pairedLine } from "../../packages/sim/src/paired.ts";
 
 export const FRIENDS_PINNED = { seeds: [5, 6, 7, 8], weeks: 8, n: 400 };
+for (const value of Object.values(FRIENDS_PINNED)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(FRIENDS_PINNED);
 const meetupKeys = (meetups: readonly MeetupRecord[]) => meetups.map(m => `${m.activity}:${[...m.attendees].sort().join(",")}`).sort();
 const SAFETY = new Set(["minors", "known_adversary", "openness"]);
 
