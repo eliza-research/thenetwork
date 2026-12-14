@@ -48,7 +48,7 @@ const openKindOf = (answer: StepAnswer): ViewOpenKind => {
 const countOf = (answer: StepAnswer): number => {
   if (!answer.reached) return 0;
   const count = answer.data.count;
-  return typeof count === "number" && Number.isSafeInteger(count) ? count : 0;
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0;
 };
 
 /**
