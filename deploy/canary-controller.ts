@@ -88,11 +88,11 @@ export function verifyBuildProvenance(
       reason: "SLSA provenance artifactDigestSha256 does not match built bundle digest.",
     };
   }
-  if (!SHA256_HEX_RE.test(provenance.sigstoreBundleHash) || !Number.isInteger(provenance.rekorLogIndex) || provenance.rekorLogIndex < 1) {
+  if (!SHA256_HEX_RE.test(provenance.sigstoreBundleHash) || !Number.isInteger(provenance.rekorLogIndex) || provenance.rekorLogIndex < 0) {
     return {
       ok: false,
       code: "SIGSTORE_ATTESTATION_INVALID",
-      reason: "Valid Sigstore bundle hash and Rekor transparency log index (>= 1) are required.",
+      reason: "Valid Sigstore bundle hash and Rekor transparency log index (>= 0) are required.",
     };
   }
   return {
