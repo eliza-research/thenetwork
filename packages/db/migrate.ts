@@ -131,6 +131,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
+  const log = (s: string) => { try { opts.log?.(s); } catch {} };
   try {
     await withDevMigrationLock(url, () => sql.begin(async tx => {
       // Fail fast instead of waiting forever when another process holds a lock on the schema.
@@ -149,7 +150,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
         const m = list[i], sum = checksum(texts[i]);
         const prev = done.get(m.id);
         if (prev === sum || (prev !== undefined && !m.repeatable)) {
-          if (prev !== sum) opts.log?.(`warning: ${m.id} changed after it ran; add a new migration instead`);
+          if (prev !== sum) log(`warning: ${m.id} changed after it ran; add a new migration instead`);
           out.skipped.push(m.id);
           continue;
         }
@@ -157,7 +158,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
         out.applied.push(m.id);
-        opts.log?.(`applied ${m.id}`);
+        log(`applied ${m.id}`);
       }
     }));
   } finally {
