@@ -116,6 +116,12 @@ export function checkout(): ElizaCheckout {
     rawRemote !== undefined && rawRemote.trim() !== ""
       ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
+  if (/^https?:\/\//i.test(remote)) {
+    const parsedRemote = new URL(remote);
+    if (parsedRemote.username || parsedRemote.password || parsedRemote.search || parsedRemote.hash) {
+      throw new Error("NETWORK_ELIZA_SOURCE must not carry credentials, a query or a fragment");
+    }
+  }
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
