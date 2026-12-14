@@ -310,18 +310,20 @@ export function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTe
   let model: string | undefined;
   let provider: string | undefined;
 
+  const count = (value: number | undefined): number =>
+    typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
   for (const r of responses) {
     model ??= r.model;
     provider ??= r.baseUrl;
-    promptTokens += r.usage.promptTokens;
-    const cached = r.usage.cachedPromptTokens ?? 0;
+    promptTokens += count(r.usage.promptTokens);
+    const cached = count(r.usage.cachedPromptTokens);
     cachedPromptTokens += cached;
     if (cached > 0) cacheHits += 1;
     else cacheMisses += 1;
-    completionTokens += r.usage.completionTokens;
-    reasoningTokens += r.usage.reasoningTokens;
-    costMicro += r.costMicro;
-    latencySum += r.latencyMs;
+    completionTokens += count(r.usage.completionTokens);
+    reasoningTokens += count(r.usage.reasoningTokens);
+    costMicro += count(r.costMicro);
+    latencySum += count(r.latencyMs);
     if (r.fallback) fallbacks += 1;
   }
 
