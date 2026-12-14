@@ -125,7 +125,16 @@ export interface SignupAttribution {
 
 export type JoinInput = JoinProfile & ({ age: number; birthDate?: undefined } | { birthDate: number; age?: undefined });
 
-export const VOIP_LINE_TYPES: ReadonlySet<string> = new Set([
+class LockedVoipLineTypes extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const v of values) super.add(v);
+  }
+  add(): this { throw new Error("VoIP line types are locked"); }
+  delete(): boolean { throw new Error("VoIP line types are locked"); }
+  clear(): void { throw new Error("VoIP line types are locked"); }
+}
+export const VOIP_LINE_TYPES: ReadonlySet<string> = new LockedVoipLineTypes([
   "voip", "non_fixed_voip", "nonfixedvoip", "virtual", "burner", "toll_free", "tollfree",
 ]);
 
