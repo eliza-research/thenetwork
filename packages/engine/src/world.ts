@@ -305,7 +305,7 @@ export class World {
         if (!list) { list = []; this.feedbackByPair.set(pk, list); }
         list.push(f);
       }
-      if (f.sentiment === "negative" || (f.wouldMeetAgain === false && f.sentiment !== "positive")) {
+      if ((f.sentiment === "negative" || (f.wouldMeetAgain === false && f.sentiment !== "positive")) && Number.isFinite(f.at)) {
         const k = pairKey(f.from, f.about);
         this.negativeFeedback.set(k, Math.max(this.negativeFeedback.get(k) ?? -Infinity, f.at));
       }
@@ -361,9 +361,11 @@ export class World {
         }
       }
       for (const id of cooling) {
+        const declinedAt = r.declinedAt?.[id] ?? r.at;
+        if (!Number.isFinite(declinedAt)) continue;
         if (!this.memberCategoryDeclines.has(id)) this.memberCategoryDeclines.set(id, new Map());
         const times = this.memberCategoryDeclines.get(id)!;
-        times.set(r.category, Math.max(times.get(r.category) ?? -Infinity, r.declinedAt?.[id] ?? r.at));
+        times.set(r.category, Math.max(times.get(r.category) ?? -Infinity, declinedAt));
       }
     }
     // Recent proposals (not yet resolved in interactions) are active duplicates for a while.
