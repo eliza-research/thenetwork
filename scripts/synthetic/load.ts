@@ -47,14 +47,18 @@ const toPresence = ({ synthetic: _s, ...p }: PresenceRecord): Presence => ({ ...
 const toEdge = ({ synthetic: _s, relation: _r, ...e }: EdgeRecord): Edge => e;
 
 export function toSnapshot(d: PublicData, opts: { now?: number; cities?: ("sf" | "nyc")[] } = {}): WorldSnapshot {
+  const now = opts.now ?? d.manifest.snapshotNow;
   const keep = new Set(d.members.filter(m => !opts.cities || opts.cities.includes(m.homeCity as "sf" | "nyc")).map(m => m.id));
   return {
-    now: opts.now ?? d.manifest.snapshotNow,
+    now,
     members: d.members.filter(m => keep.has(m.id)).map(toMember),
     facets: d.facets.filter(f => keep.has(f.memberId)).map(toFacet),
     intents: d.intents.filter(i => keep.has(i.memberId)).map(toIntent),
     presence: d.presence.filter(p => keep.has(p.memberId)).map(toPresence),
-    edges: d.edges.filter(e => keep.has(e.from) && keep.has(e.to)).map(toEdge),
+    // As-of `now`: an edge created after the snapshot time does not exist yet for the engine.
+    // (The shipped v1 data has vouched_for edges dated after snapshotNow; the engine's warm
+    // graph does not filter on createdAt, so they would otherwise score as existing vouches.)
+    edges: d.edges.filter(e => keep.has(e.from) && keep.has(e.to) && e.createdAt <= now).map(toEdge),
     recentProposals: [],
   };
 }
