@@ -96,7 +96,7 @@ export interface RichnessCandidate { id: string; archetype: Archetype; tenureDay
  * active, long-tenured members skew rich; newcomers and never-repliers skew minimal.
  */
 export function assignRichness(cands: RichnessCandidate[], r: Rng, mix: Partial<Record<RichnessTier, number>> = DEFAULT_RICHNESS_MIX): Map<string, RichnessTier> {
-  const m = { ...DEFAULT_RICHNESS_MIX, ...mix };
+  const m = Object.fromEntries(RICHNESS_TIERS.map(t => [t, Number.isFinite(mix[t] ?? DEFAULT_RICHNESS_MIX[t]) ? Math.max(0, mix[t] ?? DEFAULT_RICHNESS_MIX[t]) : DEFAULT_RICHNESS_MIX[t]])) as Record<RichnessTier, number>;
   const total = RICHNESS_TIERS.reduce((s, t) => s + m[t], 0) || 1;
   const n = cands.length;
   const raw = RICHNESS_TIERS.map(t => (m[t] / total) * n);
