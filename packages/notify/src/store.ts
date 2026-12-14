@@ -113,6 +113,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async markSeen(personId: string, surface: Surface, now: number, ids?: string[]) {
+    if (ids !== undefined && !Array.isArray(ids)) return [];
     const wanted = ids ? new Set(ids) : undefined;
     const changed: string[] = [];
     for (const i of this.items.values()) {
