@@ -42,6 +42,8 @@ export const samplePages: SamplePage[] = [
   { name: "Connected assistants: access removed", render: app => consentsPage(app, [], String, { removal: "Removed" }) },
   ...titles.map(title => ({ name: title, render: (app: McpApp) => messagePage(app, title, "Go back to the assistant and connect again.", 400, "/oauth/consents") })),
 ];
+for (const entry of samplePages) Object.freeze(entry);
+Object.freeze(samplePages);
 
 /** Every sample page for every app. */
 export const allSamples = (): Array<{ app: McpApp; sample: SamplePage }> =>
