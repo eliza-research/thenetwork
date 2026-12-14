@@ -316,7 +316,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:meditation\ room\ benefit|meditation\ room\ benefit\ program|meditation\ room\ provided\ benefit|meditation\ room\ allowance\ benefit|meditation\ room\ stipend\ benefit|meditation\ room\ coverage\ benefit|meditation\ room\ perk\ benefit\ program|meditation\ room\ access\ benefit\ program|meditation\ room\ benefit\ provided|employee\ meditation\ room\ benefit|meditation\ room\ benefit\ program\ provided|meditation\ room\ benefits|meditation\ room\ benefit\ included|meditation\-room\ benefit|meditation\-room\ benefit\ program|meditation\ room\ benefit\ package|includes\ meditation\ room\ benefit|free\ meditation\ room\ benefit|meditation\ room\ benefit\-program|meditation\-room\ benefit\-program|meditation\ room\-benefit|meditation\-room\-benefit|meditation\ room\-benefit\ program|meditation\ room\ benefit\ plan|meditation\ room\ benefit\ offered|meditation\ room\ benefits\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
