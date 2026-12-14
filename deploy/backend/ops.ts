@@ -108,8 +108,15 @@ export interface LineMetrics {
 }
 
 export async function lineMetrics(sql: SQL): Promise<LineMetrics> {
-  const restricted = ((await sql`select action, at from platform.line_safety where action <> 'none' order by at, action`) as { action: string; at: Date }[])
+  const rows = ((await sql`select action, at from platform.line_safety where action <> 'none' order by at, action`) as { action: string; at: Date }[])
     .map(r => ({ action: r.action, since: new Date(r.at).getTime() }));
+  const seenActions = new Set<string>();
+  const restricted = rows.filter(r => {
+    const key = String(r.action).trim().toLowerCase();
+    if (!Number.isFinite(r.since) || seenActions.has(key)) return false;
+    seenActions.add(key);
+    return true;
+  });
   const leak = (await sql`select app_id, count(*)::int as n from platform.outbound where status = 'parked_leak_review' group by app_id order by app_id`) as { app_id: string; n: number }[];
   return { restricted, leakReview: Object.fromEntries(leak.map(r => [r.app_id, r.n])) };
 }
