@@ -204,10 +204,11 @@ export function scoreCandidateForRole(
   const seniorityGap = Math.abs(SENIORITY_RANK[candidate.seniority] - SENIORITY_RANK[roleDto.seniority]);
   const seniorityScore = seniorityGap === 0 ? 1_500 : seniorityGap === 1 ? 1_000 : 250;
 
+  const workMode = String(roleDto.workMode).trim().toLowerCase();
   const locationMatch =
-    roleDto.workMode === "remote" ||
+    workMode === "remote" ||
     candidate.city.trim().toLowerCase() === roleDto.city.trim().toLowerCase() ||
-    (candidate.acceptsRemote && roleDto.workMode === "hybrid");
+    (candidate.acceptsRemote && workMode === "hybrid");
   const locationScore = locationMatch ? 500 : 0;
 
   const compMaxCents = finiteCents(roleDto.compMaxCents);
