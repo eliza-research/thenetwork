@@ -216,10 +216,13 @@ export class DemandMiner {
           continue;
         }
         piiHitCount += countSignalPiiMatches([sig.topic, sig.anonymizedSummary]);
+        const firstFromMember = !uniqueAdults.has(sig.memberId);
         uniqueAdults.add(sig.memberId);
-        summaries.push(sig.anonymizedSummary);
-        const monthlyValue = sig.estimatedMonthlyValueUsd ?? 12;
-        totalMonthlyValueUsd += Number.isFinite(monthlyValue) ? Math.max(0, monthlyValue) : 0;
+        if (firstFromMember) {
+          summaries.push(sig.anonymizedSummary);
+          const monthlyValue = sig.estimatedMonthlyValueUsd ?? 12;
+          totalMonthlyValueUsd += Number.isFinite(monthlyValue) ? Math.max(0, monthlyValue) : 0;
+        }
       }
 
       if (minorSignalCount > 0) {
