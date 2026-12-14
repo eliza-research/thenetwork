@@ -46,7 +46,7 @@ export function memberFacets(app: string, facets: Facet[], revealed: boolean): F
 }
 
 const tagsOf = (facets: Facet[]) => facets.filter(f => !isScoreFacet(f)).flatMap(f => f.tags);
-const after = (tags: string[], prefix: string) => tags.filter(t => t.startsWith(prefix)).map(t => t.slice(prefix.length));
+const after = (tags: string[], prefix: string) => [...new Set(tags.filter(t => t.startsWith(prefix)).map(t => t.slice(prefix.length)))];
 
 /** Adult for the photo rule: a valid age of 18 or more and not treated as under 18 by the Network (unknown age fails closed). */
 function adultOf(d: MemberDetail): boolean {
