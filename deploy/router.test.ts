@@ -282,6 +282,25 @@ describe("headers", () => {
     for (const k of ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "true-client-ip", "forwarded", "cf-connecting-ip"]) expect(s.headers[k], k).toBeUndefined();
   });
 
+  test("does not forward hop-by-hop headers, proxy credentials, or headers named by Connection", async () => {
+    const { seen, run } = setup();
+    await run("/api/app", {
+      headers: {
+        "cf-connecting-ip": "203.0.113.7",
+        connection: "keep-alive, x-hop-secret",
+        "x-hop-secret": "one-hop-only",
+        "proxy-authorization": "Basic visitor-proxy-credential",
+        "proxy-authenticate": "Basic realm=visitor-proxy",
+        "content-length": "5",
+      },
+    });
+    const h = seen[0]!.headers;
+    for (const k of ["connection", "x-hop-secret", "proxy-authorization", "proxy-authenticate", "content-length"]) {
+      expect(h[k], k).toBeUndefined();
+    }
+    expect(h[PROXY_HEADERS.ip]).toBe("203.0.113.7");
+  });
+
   test("the backend's verifier (packages/platform proxy.ts) accepts what the router sends, and refuses a forgery", async () => {
     const { seen, run } = setup();
     await run("/api/me/export?x=1", { headers: { "cf-connecting-ip": "203.0.113.7", "x-network-proxy-ip": "6.6.6.6", "x-network-proxy-host": "peon.biz" } });

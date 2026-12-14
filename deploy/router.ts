@@ -444,6 +444,7 @@ async function handleTelemetryEndpoint(
 
 /** Headers that belong to one hop, or that only Cloudflare or this Worker may set (plus every cf-* header). */
 const DROP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection", "te", "trailer",
+  "proxy-authorization", "proxy-authenticate", "content-length",
   "x-forwarded-host", "x-forwarded-for", "x-forwarded-proto", "x-real-ip", "true-client-ip", "forwarded", "cdn-loop"]);
 
 /** The signed proxy headers for one forwarded request (packages/platform/src/proxy.ts). Exported for scripts/sites-dev.ts and tests. */
@@ -527,9 +528,11 @@ export async function handle(
   if (!secret || !env.BACKEND_ORIGIN || !env.APP_ID || !env.SITE_HOST) return jsonError(503, "proxy_not_configured");
 
   const headers = new Headers();
+  // Connection names the other hop-by-hop headers of this one hop (RFC 9110 7.6.1): they end here too.
+  const hopByHop = new Set((req.headers.get("connection") ?? "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean));
   req.headers.forEach((v, k) => {
     const key = k.toLowerCase();
-    if (!DROP.has(key) && !isProxyHeader(key) && !key.startsWith("cf-")) headers.set(key, v);
+    if (!DROP.has(key) && !hopByHop.has(key) && !isProxyHeader(key) && !key.startsWith("cf-")) headers.set(key, v);
   });
   const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
   const target = new URL(url.pathname + url.search, env.BACKEND_ORIGIN);
