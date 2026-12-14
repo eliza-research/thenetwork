@@ -169,22 +169,24 @@ export const BUSINESS_SEARCH_INTENT = "business:search";
 export const BUSINESS_JOB_INTENT = "business:job";
 export const BUSINESS_GIG_INTENT = "business:gig";
 export const BUSINESS_GIG_SEARCH_INTENT = "business:gig_search";
+const intentIs = (d: string, intent: string): boolean =>
+  d === intent || d.startsWith(`${intent}:`) || d.startsWith(`${intent} `);
 export const isBusinessSearchDetails = (details?: string): boolean => {
   const d = details ?? "";
-  return d.startsWith(SEARCH_INTENT) || d.startsWith(BUSINESS_SEARCH_INTENT);
+  return intentIs(d, SEARCH_INTENT) || intentIs(d, BUSINESS_SEARCH_INTENT);
 };
 export const isBusinessJobDetails = (details?: string): boolean => {
   const d = details ?? "";
-  return d.startsWith(JOB_INTENT) || d.startsWith(BUSINESS_JOB_INTENT);
+  return intentIs(d, JOB_INTENT) || intentIs(d, BUSINESS_JOB_INTENT);
 };
 export const isBusinessGigDetails = (details?: string): boolean => {
   const d = details ?? "";
-  return (d.startsWith(GIG_INTENT) && !d.startsWith(GIG_SEARCH_INTENT))
-    || (d.startsWith(BUSINESS_GIG_INTENT) && !d.startsWith(BUSINESS_GIG_SEARCH_INTENT));
+  return (intentIs(d, GIG_INTENT) && !intentIs(d, GIG_SEARCH_INTENT))
+    || (intentIs(d, BUSINESS_GIG_INTENT) && !intentIs(d, BUSINESS_GIG_SEARCH_INTENT));
 };
 export const isBusinessGigSearchDetails = (details?: string): boolean => {
   const d = details ?? "";
-  return d.startsWith(GIG_SEARCH_INTENT) || d.startsWith(BUSINESS_GIG_SEARCH_INTENT);
+  return intentIs(d, GIG_SEARCH_INTENT) || intentIs(d, BUSINESS_GIG_SEARCH_INTENT);
 };
 
 /** Employers and candidate exclusions use the same key, including existing verified employer rows. */
