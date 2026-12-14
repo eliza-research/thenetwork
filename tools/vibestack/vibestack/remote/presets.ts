@@ -55,6 +55,15 @@ export const TARGET_PRESETS: Readonly<Record<TargetPresetId, RemoteProject>> = {
     cpus: 4,
   },
 };
+for (const value of Object.values(TARGET_PRESETS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(TARGET_PRESETS);
 
 function dedupConcat(lists: readonly (readonly string[] | undefined)[]): string[] | undefined {
   let sawAny = false;
