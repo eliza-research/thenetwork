@@ -162,6 +162,7 @@ export function toE164(input: string): string | null {
   const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
   if (national.length !== 10) return null;
   if (/^[01]/.test(national) || /^[01]/.test(national.slice(3))) return null;
+  if (/^[2-9]11/.test(national) || /^[2-9]11/.test(national.slice(3))) return null;
   return `+1${national}`;
 }
 
