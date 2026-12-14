@@ -60,15 +60,34 @@ function relabel<T>(v: T, ids: ReadonlyMap<string, string>): T {
   return v;
 }
 
+function collectStrings(v: unknown, out: Set<string>, seen: Set<object>): void {
+  if (typeof v === "string") { out.add(v); return; }
+  if (v === null || typeof v !== "object" || seen.has(v)) return;
+  seen.add(v);
+  if (Array.isArray(v)) { for (const x of v) collectStrings(x, out, seen); return; }
+  if (v instanceof Map) { for (const [k, x] of v) { collectStrings(k, out, seen); collectStrings(x, out, seen); } return; }
+  if (v instanceof Set) { for (const x of v) collectStrings(x, out, seen); return; }
+  if (Object.getPrototypeOf(v) === Object.prototype) {
+    for (const [k, x] of Object.entries(v)) { out.add(k); collectStrings(x, out, seen); }
+  }
+}
+
 export function idsSalted<C extends { snapshot: { members: readonly { id: string }[] } }, R>(m: { name: string; propose(ctx: C): R }, salt: number): { name: string; propose(ctx: C): R } {
   if (salt === 0) return m;
   return {
     name: m.name,
     propose(ctx) {
       const to = new Map<string, string>(), back = new Map<string, string>();
+      // An alias must not equal any string already in the context: relabel
+      // rewrites member ids to aliases and leaves other strings untouched, so
+      // an alias that collides with an existing key or value merges the two
+      // (Object.fromEntries keeps only the later entry, and the round trip
+      // back rewrites the unrelated string into the member id).
+      const taken = new Set<string>();
+      collectStrings(ctx, taken, new Set());
       for (const { id } of ctx.snapshot.members) {
         let alias = `m${mix("alias", salt, id).toString(36)}`;
-        while (back.has(alias)) alias += "x";
+        while (back.has(alias) || taken.has(alias)) alias += "x";
         to.set(id, alias); back.set(alias, id);
       }
       const out = m.propose(relabel(ctx, to));
