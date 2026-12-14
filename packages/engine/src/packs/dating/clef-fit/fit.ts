@@ -443,6 +443,7 @@ export function kendallTau(a: ReadonlyMap<string, number>, b: ReadonlyMap<string
   let c = 0, d = 0, ta = 0, tb = 0;
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
     const x = Math.sign(a.get(ids[i]!)! - a.get(ids[j]!)!), y = Math.sign(b.get(ids[i]!)! - b.get(ids[j]!)!);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     if (x === 0 && y === 0) continue;
     if (x === 0) { ta++; continue; }
     if (y === 0) { tb++; continue; }
