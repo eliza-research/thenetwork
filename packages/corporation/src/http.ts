@@ -147,7 +147,8 @@ export async function corpRequest<T = Record<string, unknown>>(
   reqOpts?: CorpRequestOptions,
 ): Promise<CorpHttpResponse<T>> {
   const fetchFn = opts.fetchImpl ?? globalThis.fetch;
-  const base = (opts.baseUrl ?? "").replace(/\/+$/, "");
+  const base = (opts.baseUrl ?? "").trim().replace(/\/+$/, "");
+  if (!base) throw new Error("corpRequest requires a non-empty baseUrl.");
   const fullPath = appendCorpQueryParams(path, reqOpts);
   const headers: Record<string, string> = {
     accept: "application/json",
