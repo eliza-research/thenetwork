@@ -34,12 +34,18 @@ const positiveTagNumber = (v: string | undefined): number | undefined => {
   const n = tagNumber(v);
   return n !== undefined && n > 0 ? n : undefined;
 };
+/** Miles the onboarding reader accepts (`slopRadiusMilesInBounds`): 1-200, so a finite-but-huge
+ *  spelling like `radius:1e9` is not an effectively unlimited radius either. */
+const milesTagNumber = (v: string | undefined): number | undefined => {
+  const n = positiveTagNumber(v);
+  return n !== undefined && n <= 200 ? n : undefined;
+};
 const parseAgeRange = (age: string | undefined): [number, number] | undefined => {
   if (!age) return undefined;
   const parts = age.split("-");
   if (parts.length !== 2) return undefined;
   const lo = tagNumber(parts[0]), hi = tagNumber(parts[1]);
-  return lo !== undefined && hi !== undefined && lo > 0 && hi >= lo ? [lo, hi] : undefined;
+  return lo !== undefined && hi !== undefined && lo > 0 && hi >= lo && hi <= 99 ? [lo, hi] : undefined;
 };
 const traitVector = (tags: readonly string[]): number[] | undefined => {
   const values = tags.map(t => (t.includes("=") ? tagNumber(t.slice(t.indexOf("=") + 1)) : undefined));
@@ -56,7 +62,7 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
     const zip = has("slop:zip:")[0] ?? "";
     const age = has("romance:age:")[0];
     const sc = has("slop:scope:")[0];
-    const radiusMiles = sc?.startsWith("radius:") ? positiveTagNumber(sc.slice(7)) : undefined;
+    const radiusMiles = sc?.startsWith("radius:") ? milesTagNumber(sc.slice(7)) : undefined;
     const scope: LocationScope | undefined = !sc ? undefined : sc === "city" ? { mode: "city" }
       : sc.startsWith("radius:") ? (radiusMiles !== undefined ? { mode: "radius", zip, miles: radiusMiles } : undefined)
       : sc.startsWith("multi:") ? { mode: "multi_city", cities: [...new Set(sc.slice(6).split(",").map(c => c.trim().toLowerCase()).filter(Boolean))] as SlopCity[] }
@@ -74,7 +80,7 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
       matchGender: has("romance:is:")[0] as MatchGender | undefined, seeks: has("romance:seeks:") as MatchGender[],
       dating: datingStatementOf(datingFactsOf(tags.map(x => x.t))),
       ageRange: parseAgeRange(age),
-      scope, maxMiles: positiveTagNumber(has("slop:max_miles:")[0]),
+      scope, maxMiles: milesTagNumber(has("slop:max_miles:")[0]),
       goal: has("slop:goal:")[0] as Goal | undefined, values,
       dealbreakers: has("slop:dealbreaker:") as Dealbreaker[],
       interests: interestFacets.map(f => f.tags[0]!), shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!),
