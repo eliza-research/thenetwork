@@ -143,6 +143,9 @@ export class BountiedAdultQaLoop {
       };
     }
 
+    if (this.recruitedTesters.has(id)) {
+      return { ok: false, code: "DUPLICATE_QA_TESTER", reason: `Tester '${id}' is already recruited.` };
+    }
     this.recruitedTesters.set(id, { ...tester, testerId: id });
     return { ok: true, tester: { ...tester, testerId: id } };
   }
