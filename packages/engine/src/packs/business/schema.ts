@@ -149,7 +149,7 @@ const BUSINESS_FIREWALL_BLOCKED_PREFIXES = [
 ] as const;
 
 export function isBusinessFirewallBlockedTag(tag: string): boolean {
-  const low = tag.toLowerCase();
+  const low = tag.trim().toLowerCase().replace(/[- ]+/g, "_").replace(/_:/g, ":").replace(/^([a-z_]+)[/.]/, "$1:");
   if (isBusinessProxyTag(low)) return true;
   return BUSINESS_FIREWALL_BLOCKED_PREFIXES.some(prefix => low.startsWith(prefix));
 }
