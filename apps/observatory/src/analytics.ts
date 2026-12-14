@@ -245,6 +245,11 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
   const filter = analyticsDimensions(appId, key => rawFilter[key]);
   if (typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs)) filter.fromMs = rawFilter.fromMs;
   if (typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs)) filter.toMs = rawFilter.toMs;
+  if ((filter.fromMs !== undefined && filter.fromMs < 0)
+    || (filter.toMs !== undefined && filter.toMs < 0)
+    || (filter.fromMs !== undefined && filter.toMs !== undefined && filter.fromMs > filter.toMs)) {
+    return { ok: false, error: "fromMs and toMs must be non-negative and fromMs must not exceed toMs" };
+  }
   return {
     ok: true,
     query: {
