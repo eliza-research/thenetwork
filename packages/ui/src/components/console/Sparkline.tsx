@@ -52,28 +52,32 @@ export function Sparkline({ points, target, tone = "chart-1", showArea = true, l
   const width = 120;
   const height = 32;
   const padY = 4;
-  const values = target !== undefined ? [...points, target] : points;
+  // A non-finite sample (or target) is a gap, not a value: it must not poison the scale
+  // and blank the finite samples around it, as TimeSeriesChart already treats them.
+  const finiteTarget = target !== undefined && Number.isFinite(target) ? target : undefined;
+  const samples = points.flatMap((value, index) => (Number.isFinite(value) ? [{ value, index }] : []));
+  const values = finiteTarget !== undefined ? [...samples.map((sample) => sample.value), finiteTarget] : samples.map((sample) => sample.value);
   const min = values.length ? Math.min(...values) : 0;
   const max = values.length ? Math.max(...values) : 1;
   const span = max - min || 1;
   const yOf = (value: number) => height - padY - ((value - min) / span) * (height - padY * 2);
 
   const coords =
-    points.length === 0
+    samples.length === 0
       ? []
       : points.length === 1
-        ? [{ x: 0, y: yOf(points[0]) }, { x: width, y: yOf(points[0]) }]
-        : points.map((value, index) => ({
+        ? [{ x: 0, y: yOf(samples[0].value) }, { x: width, y: yOf(samples[0].value) }]
+        : samples.map(({ value, index }) => ({
             x: (index / (points.length - 1)) * width,
             y: yOf(value),
           }));
 
   const polyline = coords.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
   const area = coords.length
-    ? `0,${height} ${polyline} ${width},${height}`
+    ? `${coords[0].x.toFixed(1)},${height} ${polyline} ${coords[coords.length - 1].x.toFixed(1)},${height}`
     : "";
   const last = coords[coords.length - 1];
-  const targetY = target !== undefined ? yOf(target) : undefined;
+  const targetY = finiteTarget !== undefined ? yOf(finiteTarget) : undefined;
   const decorative = props["aria-hidden"] === true || props["aria-hidden"] === "true";
 
   return (
