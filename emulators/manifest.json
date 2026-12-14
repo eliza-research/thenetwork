@@ -891,8 +891,8 @@
         "test/twins/services/luma.ts"
       ],
       "status": "verified",
-      "contractHash": "fbaaee29cd44d8c8942b26f8b4030c8ee656a70e77159927b922e2fa4729544a",
-      "verifiedAt": "2026-12-14T08:11:16.827Z",
+      "contractHash": "42988068393522060a8da228d7318e617907eca0d64d994c7a7973cb2354c36a",
+      "verifiedAt": "2026-12-14T14:08:49.133Z",
       "verifiedEndpoints": [
         "GET /web/luma",
         "GET /web/luma/nyc"
@@ -1399,8 +1399,8 @@
         "test/twins/services/turnstile.ts"
       ],
       "status": "verified",
-      "contractHash": "5993cad3fe5f2ff2698f741f955a486364aec22eac82baa32d848a88c1fff5f1",
-      "verifiedAt": "2026-12-14T08:11:17.399Z",
+      "contractHash": "2a6ddbbb87efd916b7b1024f8b40c93dabf90790239b6ea0110d24aec2de9b0c",
+      "verifiedAt": "2026-12-14T14:08:50.519Z",
       "verifiedEndpoints": [
         "POST /turnstile/v0/siteverify"
       ],

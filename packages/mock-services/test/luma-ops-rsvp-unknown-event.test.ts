@@ -59,8 +59,8 @@ describe("luma ops rsvp refuses an unknown or non-luma event", () => {
       { authorization: "Bearer test" },
     );
     expect(created.status).toBe(201);
-    expect(created.json.status).toBe("approved");
-    return created.json;
+    expect(created.json.rsvp.status).toBe("approved");
+    return created.json.rsvp;
   }
 
   async function meetupGuestStatus(guestId: string) {
