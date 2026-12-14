@@ -41,6 +41,8 @@ export const PLAN_VENUES: PlanVenue[] = VENUES.map(v => ({
   priceTier: 0 as const, ageMin: venueAgeMin(v), hours: HOURS[v.kind], public: true as const, source: "curated" as const,
   allAges: v.allAges, adultPlans: v.adultPlans,
 })).filter(v => v.activities.length > 0);
+for (const entry of PLAN_VENUES) Object.freeze(entry);
+Object.freeze(PLAN_VENUES);
 
 export const PLAN_VENUE_AGES: plans.VenueAges = plans.venueAgesIn(PLAN_VENUES);
 
