@@ -206,39 +206,53 @@ export async function handleProfessionalWeb(
       const form = await parseFormBody(req);
       const note = (form.note || "").trim();
       const action = (form.action || "connect").trim().toLowerCase();
+      const fromHandle = session?.handle.toLowerCase() ?? "ntwrk_official";
       const citizen = resolveCitizen(ctx.state, { linkedinHandle: handle, citizenId: handle, apolloPersonId: handle });
       if (citizen) {
         if (action === "withdraw") {
           for (const inv of ctx.state.linkedinInvitations.values()) {
-            if (inv.toCitizenId === citizen.citizenId && inv.status === "pending") {
+            if (inv.fromHandle === fromHandle && inv.toCitizenId === citizen.citizenId && inv.status === "pending") {
               inv.status = "withdrawn";
               inv.updatedAtMs = nowMs;
             }
           }
-          if (citizen.state.linkedinConnection === "pending") {
+          const stillPending = [...ctx.state.linkedinInvitations.values()].some(
+            inv => inv.toCitizenId === citizen.citizenId && inv.status === "pending",
+          );
+          if (!stillPending && citizen.state.linkedinConnection === "pending") {
             citizen.state.linkedinConnection = "withdrawn";
           }
         } else if (citizen.state.linkedinConnection !== "1st" && citizen.state.linkedinConnection !== "blocked") {
-          const invId = ctx.registry.nextId(ctx.state, "li_inv");
-          ctx.state.linkedinInvitations.set(invId, {
-            id: invId,
-            fromHandle: session?.handle ?? "network_agent",
-            toHandle: citizen.identities.linkedinHandle,
-            toCitizenId: citizen.citizenId,
-            note,
-            status: "pending",
-            createdAtMs: nowMs,
-            updatedAtMs: nowMs,
+          const pendingInv = [...ctx.state.linkedinInvitations.values()].find((inv) => {
+            if (inv.fromHandle !== fromHandle || inv.status !== "pending") return false;
+            if (inv.toCitizenId === citizen.citizenId) return true;
+            const invHandle = inv.handle ?? inv.toHandle ?? "";
+            return invHandle !== "" && invHandle.toLowerCase() === citizen.identities.linkedinHandle.toLowerCase();
           });
-          citizen.state.linkedinConnection = "pending";
-          onCitizenOutboundTouch(ctx, {
-            surface: "linkedin_invite",
-            platform: "linkedin",
-            citizen,
-            senderHandle: session?.handle ?? "network_agent",
-            text: note,
-            invitationId: invId,
-          });
+          if (pendingInv) {
+            pendingInv.updatedAtMs = nowMs;
+          } else {
+            const invId = ctx.registry.nextId(ctx.state, "li_inv");
+            ctx.state.linkedinInvitations.set(invId, {
+              id: invId,
+              fromHandle,
+              toHandle: citizen.identities.linkedinHandle,
+              toCitizenId: citizen.citizenId,
+              note,
+              status: "pending",
+              createdAtMs: nowMs,
+              updatedAtMs: nowMs,
+            });
+            citizen.state.linkedinConnection = "pending";
+            onCitizenOutboundTouch(ctx, {
+              surface: "linkedin_invite",
+              platform: "linkedin",
+              citizen,
+              senderHandle: fromHandle,
+              text: note,
+              invitationId: invId,
+            });
+          }
         }
         return {
           service: "linkedin",

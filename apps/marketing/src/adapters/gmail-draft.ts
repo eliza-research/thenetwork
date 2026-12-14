@@ -21,7 +21,8 @@ import {
   resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
 import { marketingLeakAllowlist, type SocialObjectionKey } from "../constants.ts";
-import { classifyInboundMessage, isBareNoText, stripQuotedInboundText } from "../inbound-classifier.ts";
+import { stripQuotedInboundText } from "../../../../packages/core/src/replies.ts";
+import { classifyInboundMessage, isBareNoText } from "../inbound-classifier.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
 import { createMarketingLeakGuard, keyedContactHash } from "../policy.ts";
 import type { MarketingStore } from "../store.ts";
@@ -175,6 +176,7 @@ export interface GmailLocalSendInput {
   readonly brandName?: string;
   readonly humanId?: string;
   readonly city?: string;
+  readonly beforeSend?: () => Promise<void>;
   readonly idempotencyKey?: string;
   readonly recipientCountry?: string;
   readonly hasRecordedConsent?: boolean;
@@ -2036,9 +2038,9 @@ export class GmailLocalAdapter {
       executedAt,
     });
 
-    if (input.idempotencyKey) {
+    if (!input.forceDryRun && input.idempotencyKey) {
       const prior = this.idempotencyReceipts.get(`${mode}:${input.idempotencyKey}`);
-      if (prior) return prior;
+      if (prior?.ok && prior.mode === mode) return prior;
     }
 
     if (this.needsTakeover) {
@@ -2199,7 +2201,7 @@ export class GmailLocalAdapter {
       }
     }
 
-    const breakerCheck = this.compliance.getBreaker(scopeKey).canDispatch();
+    using breakerCheck = this.compliance.acquireDispatch(scopeKey);
     if (!breakerCheck.allowed) {
       return fail("blocked_policy", "blocked", `Circuit breaker open for ${scopeKey}: ${breakerCheck.reason ?? "open"}`);
     }
@@ -2260,10 +2262,6 @@ export class GmailLocalAdapter {
         reason: "Dry-run receipt requested (all compliance gates passed; no browser opened).",
         executedAt,
       };
-      if (input.idempotencyKey) {
-        this.recordIdempotencyReceipt(`${mode}:${input.idempotencyKey}`, dryReceipt);
-        await this.persistState();
-      }
       return dryReceipt;
     }
 
@@ -2287,6 +2285,10 @@ export class GmailLocalAdapter {
       return fail("blocked_policy", "compose_unavailable", "Another local Gmail browser action is already running.");
     }
 
+    if (mode === "send" && input.beforeSend) await input.beforeSend();
+    if (this.inFlight) {
+      return fail("blocked_policy", "compose_unavailable", "Another local Gmail browser action is already running.");
+    }
     this.inFlight = true;
     const startMs = this.clock.now();
     try {
@@ -2300,6 +2302,9 @@ export class GmailLocalAdapter {
         subject: draft.subject,
         text: finalText,
         attachments: attachmentCheck.files,
+      }).catch(error => {
+        breakerCheck.recordHttpOutcome({ ok: false, status: 503, latencyMs: Math.max(0, this.clock.now() - startMs) });
+        throw error;
       });
 
       this.lastCdpConnected = Boolean(response.cdpConnected ?? this.lastCdpConnected);
@@ -2309,13 +2314,13 @@ export class GmailLocalAdapter {
         this.lastCheck = null;
         this.needsTakeover = true;
         this.takeoverReason = response.reason ?? failures.get(response.status) ?? "gmail_takeover_required";
-        this.compliance.recordHttpOutcome(scopeKey, { ok: false, status: 403, latencyMs });
+        breakerCheck.recordHttpOutcome({ ok: false, status: 403, latencyMs });
         await this.persistState();
         return fail("needs_takeover", response.status, this.takeoverReason);
       }
 
       if (mode === "draft" && response.status === "open_for_review") {
-        this.compliance.recordHttpOutcome(scopeKey, { ok: true, status: 200, latencyMs });
+        breakerCheck.recordHttpOutcome({ ok: true, status: 200, latencyMs });
         const receipt: GmailLocalSendResult = {
           ok: true,
           mode: "draft",
@@ -2336,7 +2341,7 @@ export class GmailLocalAdapter {
 
       if (mode === "send" && response.status === "sent") {
         this.sentTodayCount += 1;
-        this.compliance.recordHttpOutcome(scopeKey, { ok: true, status: 200, latencyMs });
+        breakerCheck.recordHttpOutcome({ ok: true, status: 200, latencyMs });
         const threadId = response.threadId ?? null;
         const externalRef = threadId
           ? `gmail:thread:${threadId}`
@@ -2359,7 +2364,7 @@ export class GmailLocalAdapter {
         return receipt;
       }
 
-      this.compliance.recordHttpOutcome(scopeKey, { ok: false, status: 503, latencyMs });
+      breakerCheck.recordHttpOutcome({ ok: false, status: 503, latencyMs });
       const uncertain = response.status === "check_open_draft" || response.status === "send_unconfirmed";
       return fail(
         uncertain ? "uncertain" : "blocked_policy",

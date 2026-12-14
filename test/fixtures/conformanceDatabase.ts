@@ -1,27 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { applySchema, DEV_PG_URL } from "../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_URL } from "../../packages/db/dev-pg.ts";
 import { deferred } from "./deferred.ts";
-
-function databaseUrl(database: string): string {
-  const url = new URL(DEV_PG_URL);
-  url.pathname = `/${database}`;
-  return url.href;
-}
 
 export async function withConformanceDatabaseUrl(prefix: string, run: (url: string) => Promise<void>) {
   const database = `${prefix}_${randomUUID().replaceAll("-", "")}`;
-  const url = databaseUrl(database);
-  const admin = new SQL({ url: databaseUrl("postgres"), max: 1 });
-  let created = false;
+  if (!/^[a-z0-9_]+$/.test(prefix) || database.length > 63) throw new Error("Invalid conformance database name");
   try {
-    await admin.unsafe(`create database ${database}`);
-    created = true;
-    await applySchema(url, { lockTimeout: "5s" });
-    await run(url);
+    await run(await cloneTestDb(database, { skipUp: true }));
   } finally {
-    if (created) await admin.unsafe(`drop database if exists ${database} with (force)`);
-    await admin.close();
+    const admin = new SQL({ url: new URL("/postgres", DEV_PG_URL).href, max: 1 });
+    try {
+      await admin.unsafe(`drop database if exists ${database} with (force)`);
+    } finally {
+      await admin.close();
+    }
   }
 }
 

@@ -163,7 +163,7 @@ test("a fresh-time retry keeps a current alternate's join notice pending", async
   expect(opp.timeRetry).toContain("r");
   const retry = w.to("r", from).find(message => message.body.startsWith("No problem. Would one of these work instead:"));
   expect(retry).toMatchObject({ reply: true, meta: { type: "scheduling" } });
-  expect(retry!.meta.proposalId).toBeUndefined();
+  expect(retry!.meta.proposalId).toBe(oppId);
   expect(retry!.meta.timeOptions?.length).toBeGreaterThan(0);
   expect(retry!.meta.timeOptions?.some(option => oldTimes.includes(option.start))).toBe(false);
   expect(retry!.body).not.toContain("Theo");

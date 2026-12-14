@@ -11,6 +11,25 @@ import { createServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
 import type { ControlCommand, ControlResult, ObsState } from "../src/types.ts";
 
+test("reset retires waiting and incoming safety actions", async () => {
+  const game = new GameSource({ seed: 1, personas: 24, days: 8, engine: "off" });
+  try {
+    await game.init();
+    const memberId = game.state().members[0]!.id;
+    const action = () => game.safetyAction({ action: "clear_minor", memberId, note: "checking the original world" }, "staff");
+    const waiting = action();
+    const reset = game.control({ type: "reset", seed: 2 });
+    const incoming = action();
+    expect(await reset).toEqual({ ok: true });
+    for (const result of await Promise.all([waiting, incoming])) {
+      expect(result).toMatchObject({ ok: false, code: "simulator_resetting" });
+    }
+    expect(await action()).toMatchObject({ ok: false, code: "unknown_member" });
+  } finally {
+    await game.dispose();
+  }
+}, 30_000);
+
 test("reset drains a world waiting for a controlled member before replacing it", async () => {
   const dir = await mkdtemp(join(tmpdir(), "obs-reset-drain-"));
   const token = "reset-drain-local-test-0123456789abcdef";

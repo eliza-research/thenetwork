@@ -5,6 +5,8 @@ import { type FractionalAgeEvidence as memberAge_FractionalAgeEvidence, type Bir
 /** Story: Hand off a work introduction over the right digital channel / Work introductions select only WarmEmail, ScheduledVideo, RelayShare, or NoChannel (spec/workIntroChannel.md) */
 export type WorkIntroChannel = "NoChannel" | "WarmEmail" | "ScheduledVideo" | "RelayShare";
 
+/** Story: Hand off a work introduction over the right digital channel / A reminder checks the current email thread again before delivery (spec/workIntroChannel.md) */
+export const workReminderDelayMs: number = exact_workIntroChannel(exact_workIntroChannel(exact_workIntroChannel(72 * 60) * 60) * 1000);
 
 /** Story: Hand off a work introduction over the right digital channel / Work introductions select only WarmEmail, ScheduledVideo, RelayShare, or NoChannel (spec/workIntroChannel.md) @throws {never} */
 //@ pure
@@ -79,4 +81,69 @@ export function lawGigIntroDefaultsToRelayShare(workerAge: number, posterAge: nu
 export function lawGigNoScheduledVideoWithoutConfirmedSlot(workerAge: number, posterAge: number, workerOptedIn: boolean, posterOptedIn: boolean, workerHasEmail: boolean, posterHasEmail: boolean, wantsEmail: boolean, wantsVideo: boolean): boolean {
   //@ ensures \result === true
   return chooseGigIntroChannel(workerAge, posterAge, workerOptedIn, posterOptedIn, workerHasEmail, posterHasEmail, wantsEmail, false, wantsVideo) !== "ScheduledVideo";
+}
+
+/** Story: Hand off a work introduction over the right digital channel / A reminder checks the current email thread again before delivery (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function workChannelReady(channel: WorkIntroChannel, pending: boolean, sent: boolean, hasRoom: boolean): boolean {
+  return !pending && (channel === "RelayShare" || (channel === "WarmEmail" && sent) || (channel === "ScheduledVideo" && hasRoom));
+}
+
+/** Story: Hand off a work introduction over the right digital channel / A reminder checks the current email thread again before delivery (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function lawPendingNeverOpensWorkChannel(channel: WorkIntroChannel, sent: boolean, hasRoom: boolean): boolean {
+  //@ ensures \result === true
+  return !workChannelReady(channel, true, sent, hasRoom);
+}
+
+/** Story: Hand off a work introduction over the right digital channel / A reminder checks the current email thread again before delivery (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function lawConfirmedWorkChannelRequiresItsEvidence(sent: boolean, hasRoom: boolean): boolean {
+  //@ ensures \result === true
+  return workChannelReady("WarmEmail", false, sent, hasRoom) === sent && workChannelReady("ScheduledVideo", false, sent, hasRoom) === hasRoom && workChannelReady("RelayShare", false, sent, hasRoom) && !workChannelReady("NoChannel", false, sent, hasRoom);
+}
+
+/** Story: Hand off a work introduction over the right digital channel / A reminder checks the current email thread again before delivery (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function workEmailReminderDue(warmEmail: boolean, bounced: boolean, answered: boolean, elapsedMs: number, beforeOutcome: boolean): boolean {
+  return warmEmail && (bounced || !answered) && elapsedMs >= workReminderDelayMs && beforeOutcome;
+}
+
+/** Story: Hand off a work introduction over the right digital channel / A reminder checks the current email thread again before delivery (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function lawWorkReminderRespectsThreadAndWindow(warmEmail: boolean, bounced: boolean, answered: boolean, elapsedMs: number, beforeOutcome: boolean): boolean {
+  //@ ensures \result === true
+  return !workEmailReminderDue(warmEmail, bounced, answered, elapsedMs, beforeOutcome) || (warmEmail && beforeOutcome && elapsedMs >= workReminderDelayMs && (!answered || bounced));
+}
+
+/** Story: Hand off a work introduction over the right digital channel / A reminder checks the current email thread again before delivery (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function lawWorkReminderCoversUnansweredEmail(bounced: boolean): boolean {
+  //@ ensures \result === true
+  return workEmailReminderDue(true, bounced, false, workReminderDelayMs, true);
+}
+
+/** Story: Hand off a work introduction over the right digital channel / Resolve a work email event to one sent introduction (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function workEmailCandidate(supportedApp: boolean, sentWarmEmail: boolean, identifiersAgree: boolean, hasIdentifier: boolean, hasAddress: boolean, needRecipient: boolean, candidateMatches: boolean, managerMatches: boolean): boolean {
+  return supportedApp && sentWarmEmail && identifiersAgree && (hasAddress ? candidateMatches !== managerMatches : hasIdentifier && !needRecipient);
+}
+
+/** Story: Hand off a work introduction over the right digital channel / Resolve a work email event to one sent introduction (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function workEmailUniqueTarget(found: boolean, ambiguous: boolean): boolean {
+  return found && !ambiguous;
+}
+
+/** Story: Hand off a work introduction over the right digital channel / Resolve a work email event to one sent introduction (spec/workIntroChannel.md) @throws {never} */
+//@ pure
+export function lawWorkEmailNeverGuessesRecipient(hasIdentifier: boolean, sameAddress: boolean): boolean {
+  //@ ensures \result === true
+  return !workEmailCandidate(true, true, true, hasIdentifier, false, true, false, false) && !workEmailCandidate(true, true, true, hasIdentifier, true, true, sameAddress, sameAddress) && !workEmailUniqueTarget(true, true);
+}
+
+/** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
+export function exact_workIntroChannel(n: number): number {
+  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  return n === 0 ? 0 : n;
 }

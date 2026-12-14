@@ -50,10 +50,12 @@ describe("MultiSignalCircuitBreaker recovery and safety-signal isolation", () =>
     expect(breaker.snapshot().throttled).toBe(true);
 
     clock.advance(30_000);
-    expect(breaker.canDispatch().state).toBe("half_open");
-    breaker.recordDelivery({ ok: true, status: 200 });
-    expect(breaker.canDispatch().state).toBe("half_open");
-    const closed = breaker.recordDelivery({ ok: true, status: 200 });
+    const probe1 = breaker.canDispatch();
+    expect(probe1.state).toBe("half_open");
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe1.probeGrant });
+    const probe2 = breaker.canDispatch();
+    expect(probe2.state).toBe("half_open");
+    const closed = breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe2.probeGrant });
 
     expect(closed.state).toBe("closed");
     expect(closed.throttled).toBe(false);
@@ -96,18 +98,21 @@ describe("MultiSignalCircuitBreaker recovery and safety-signal isolation", () =>
     breaker.recordDelivery({ ok: false, status: 503 });
     clock.advance(30_000);
 
-    expect(breaker.canDispatch().state).toBe("half_open");
-    const after400 = breaker.recordDelivery({ ok: false, status: 400 });
+    const probe400 = breaker.canDispatch();
+    expect(probe400.state).toBe("half_open");
+    const after400 = breaker.recordDelivery({ ok: false, status: 400, probeGrant: probe400.probeGrant });
     expect(after400.state).toBe("half_open");
     expect(after400.halfOpenSuccesses).toBe(0);
 
-    expect(breaker.canDispatch().state).toBe("half_open");
-    const afterStop = breaker.recordDelivery({ ok: true, status: 200, stopped: true });
+    const probeStop = breaker.canDispatch();
+    expect(probeStop.state).toBe("half_open");
+    const afterStop = breaker.recordDelivery({ ok: true, status: 200, stopped: true, probeGrant: probeStop.probeGrant });
     expect(afterStop.state).toBe("half_open");
     expect(afterStop.halfOpenSuccesses).toBe(0);
 
-    expect(breaker.canDispatch().state).toBe("half_open");
-    const afterOk = breaker.recordDelivery({ ok: true, status: 200 });
+    const probeOk = breaker.canDispatch();
+    expect(probeOk.state).toBe("half_open");
+    const afterOk = breaker.recordDelivery({ ok: true, status: 200, probeGrant: probeOk.probeGrant });
     expect(afterOk.state).toBe("closed");
   });
 
@@ -122,9 +127,10 @@ describe("MultiSignalCircuitBreaker recovery and safety-signal isolation", () =>
     breaker.recordDelivery({ ok: false, status: 503 });
     breaker.recordDelivery({ ok: false, status: 503 });
     clock.advance(30_000);
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    const probe = breaker.canDispatch();
+    expect(probe).toMatchObject({ allowed: true, state: "half_open" });
 
-    expect(breaker.recordDelivery(outcome)).toMatchObject({ state: "open", tripCount: 2, cooldownUntilMs: clock.now() + 60_000,
+    expect(breaker.recordDelivery({ ...outcome, probeGrant: probe.probeGrant })).toMatchObject({ state: "open", tripCount: 2, cooldownUntilMs: clock.now() + 60_000,
       tripReason: "half_open_probe_failed", tripSignal: "http_error", requiresManualReset: false });
     expect(breaker.canDispatch()).toMatchObject({ allowed: false, state: "open" });
     clock.advance(60_000);

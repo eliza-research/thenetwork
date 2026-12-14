@@ -12,7 +12,10 @@ export function medianOrNull(xs: readonly number[]): number | null {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   const m = s.length >> 1;
-  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+  if (s.length % 2) return s[m]!;
+  const lower = s[m - 1]!, upper = s[m]!;
+  const sum = lower + upper;
+  return Number.isFinite(sum) ? sum / 2 : lower / 2 + upper / 2;
 }
 
 export function median(xs: readonly number[], empty = 0): number {

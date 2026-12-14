@@ -5,6 +5,8 @@
 export type DigestPhase = "DigestStarting" | "ReusingDigest" | "RebuildingDigest" | "EnqueueingDigest" | "DigestQueued" | "DigestCancelled" | "ReadingQueuedItems" | "QueuedDigestNeeded" | "QueuedDigestObsolete";
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) */
 export interface DigestFlow { phase: DigestPhase }
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) */
+export type DigestReceipt = "AwaitingDigestReceipt" | "DigestAccepted" | "DigestUnsent";
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -78,6 +80,26 @@ export function rereadItems(digest: DigestFlow, plannedCount: number, remainingC
 export function lawMissingRecipientCancels(plannedCount: number, remainingCount: number, destinationChanged: boolean): boolean {
   //@ ensures \result === true
   return rereadItems(initial, plannedCount, remainingCount, false, destinationChanged).phase === "DigestCancelled";
+}
+
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} */
+//@ pure
+export function digestAppAllowsItem(active: boolean, paused: boolean, requested: boolean): boolean {
+  return active && inboxItemAllowedForRecipient(requested, !paused);
+}
+
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} */
+//@ pure
+export function lawPausedAppRequiresARequest(active: boolean): boolean {
+  //@ ensures \result === true
+  return !digestAppAllowsItem(active, true, false) && digestAppAllowsItem(active, true, true) === active;
+}
+
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} */
+//@ pure
+export function lawInactiveAppCannotNotify(paused: boolean, requested: boolean): boolean {
+  //@ ensures \result === true
+  return !digestAppAllowsItem(false, paused, requested);
 }
 
 /** Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest (spec/notificationDispatch.md) @throws {never} */
@@ -179,6 +201,26 @@ export function sometimesKeepsQueuedDigest(digest: DigestFlow): boolean {
 //@ pure
 export function sometimesSuppressesQueuedDigest(digest: DigestFlow): boolean {
   return digest.phase === "QueuedDigestObsolete";
+}
+
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} */
+//@ pure
+export function digestReceipt(status: string, sent: boolean): DigestReceipt {
+  return sent && (status === "accepted" || status === "sent" || status === "delivered" || status === "read") ? "DigestAccepted" : (!sent && (status === "refused_not_approved" || status === "refused_opted_out" || status === "refused_person_cap" || status === "suppressed_ineligible" || status === "dropped_forgotten" || status === "dropped_leak_review" || status === "failed" || status === "expired") ? "DigestUnsent" : "AwaitingDigestReceipt");
+}
+
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} */
+//@ pure
+export function lawDigestAcceptanceNeedsTime(status: string): boolean {
+  //@ ensures \result === true
+  return digestReceipt(status, false) !== "DigestAccepted" && digestReceipt(status, true) !== "DigestUnsent";
+}
+
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} */
+//@ pure
+export function lawUncertainDigestKeepsItsSlot(sent: boolean): boolean {
+  //@ ensures \result === true
+  return digestReceipt("failed_unknown", sent) === "AwaitingDigestReceipt" && digestReceipt("parked_leak_review", sent) === "AwaitingDigestReceipt";
 }
 
 /** Story: Get a pending inbox update only while it is relevant / Recheck assistant access before claiming an immutable queued text (spec/notificationDispatch.md) @throws {never} */

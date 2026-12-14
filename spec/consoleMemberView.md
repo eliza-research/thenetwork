@@ -2,6 +2,30 @@
 
 The staff console reads member, timeline, app, and opportunity details through HTTP. The browser carries a scope made from the app, mode, credentials, and selected subject. The [standalone console model](models/console_views.md) also covers the drawer and simulated proposals.
 
+## Story: Record a staff age check
+
+> As safety staff, I want to record an age check for the person and app I reviewed, so that teen introductions depend on a confirmed result.
+
+### Record a result only on the current member and version
+
+In real mode, show the age check for a joined member on friends.help or ntwrk to a person with the [VerifyMember permission](staffPermissions.md) and an active service. Use the member’s source app. Name the app and member in the confirmation. Record only a pass or failure with a fixed audit note. Do not collect a document, date of birth or explanation here.
+
+Send the version from that member detail. The service checks it under the member lock. Reject a stale version and read the current result before another attempt. Existing authorized callers without a version keep their service contract. A failed or unknown response never confirms a pass. A current pass satisfies only the check for that person on that app. [Teen friendship introductions](friendIntroAge.md) require a current pass for every participant, including a peer aged 18, and all the other eligibility checks.
+
+```quint
+pure def staffAgeCheckOffered(realMode: bool, teenApp: bool, canVerify: bool, canAct: bool, joined: bool): bool =
+  realMode and teenApp and canVerify and canAct and joined
+
+pure def staffAgeCheckCurrent(expectedVersion: str, currentVersion: str): bool =
+  expectedVersion == currentVersion
+
+pure def lawStaffAgeCheckRequiresAuthority(realMode: bool, teenApp: bool, canAct: bool, joined: bool): bool =
+  not(staffAgeCheckOffered(realMode, teenApp, false, canAct, joined))
+
+pure def lawStaffAgeCheckCannotReplaceNewer(expectedVersion: str, currentVersion: str): bool =
+  expectedVersion != currentVersion implies not(staffAgeCheckCurrent(expectedVersion, currentVersion))
+```
+
 ## Story: Read details for the current subject
 
 > As a staff member, I want a refresh to update the detail I am reading without an older reply replacing it.

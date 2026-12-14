@@ -33,12 +33,13 @@ import {
 import {
   createMarketingLeakGuard,
   evaluateBdDealBounds,
+  signedBdContract,
   evaluateBdKitOrLivePolicy,
   evaluateContactHygiene,
   isLocalQuietHours,
   keyedContactHash,
 } from "./policy.ts";
-import type { MarketingStore } from "./store.ts";
+import { QrBatchCodeConflict, type MarketingStore } from "./store.ts";
 import type {
   AppId,
   BdDeal,
@@ -334,7 +335,7 @@ export class BdPipelineEngine {
     let removed = 0;
     for (const [dealId, challenge] of this.dtmfChallenges.entries()) {
       const expMs = Date.parse(challenge.expiresAtIso);
-      if (!Number.isFinite(expMs) || nowMs > expMs) {
+      if (!Number.isFinite(expMs) || nowMs >= expMs) {
         this.dtmfChallenges.delete(dealId);
         removed += 1;
       }
@@ -356,6 +357,7 @@ export class BdPipelineEngine {
     dealId: string,
     submittedPin: string,
     signingSecret?: string,
+    expectedPhone?: string | null,
   ): { readonly verified: boolean; readonly reason?: string } {
     const challenge = this.getDtmfChallenge(dealId);
     if (!challenge) {
@@ -366,7 +368,7 @@ export class BdPipelineEngine {
       this.dtmfChallenges.delete(dealId);
       return { verified: false, reason: "dtmf_max_attempts_exceeded" };
     }
-    const res = this.verifyDtmfPin(challenge, submittedPin, signingSecret);
+    const res = this.verifyDtmfPin(challenge, submittedPin, signingSecret, expectedPhone);
     if (res.verified) {
       this.dtmfChallenges.delete(dealId);
       return res;
@@ -417,12 +419,13 @@ export class BdPipelineEngine {
     dealId: string,
     submittedPin: string,
     signingSecret?: string,
+    expectedPhone?: string | null,
   ): Promise<{ readonly verified: boolean; readonly reason?: string }> {
     const stateKey = `${DTMF_STATE_KEY_PREFIX}${dealId}`;
     if (typeof this.runtimeStore?.verifyDtmfChallengeAtomic === "function") {
       const result = await this.runtimeStore.verifyDtmfChallengeAtomic(
         stateKey,
-        (challenge) => this.verifyDtmfPin(challenge, submittedPin, signingSecret),
+        (challenge) => this.verifyDtmfPin(challenge, submittedPin, signingSecret, expectedPhone),
         MAX_DTMF_FAILED_ATTEMPTS,
       );
       if (
@@ -445,7 +448,7 @@ export class BdPipelineEngine {
           this.dtmfChallenges.delete(dealId);
         }
       }
-      const result = this.verifyStoredDtmfPin(dealId, submittedPin, signingSecret);
+      const result = this.verifyStoredDtmfPin(dealId, submittedPin, signingSecret, expectedPhone);
       if (
         result.verified ||
         result.reason === "dtmf_max_attempts_exceeded" ||
@@ -465,7 +468,7 @@ export class BdPipelineEngine {
   }
 
   validateDealBoundsForWrite(
-    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash" | "stage" | "qrBatchId">,
+    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash" | "contractText" | "contractAcceptedAt" | "stage" | "qrBatchId">,
     maxVenueCents = this.maxVenueOfferCents,
   ): { readonly allowed: boolean; readonly reason?: string } {
     if (!Number.isFinite(deal.offeredCents) || deal.offeredCents < 0) {
@@ -486,7 +489,7 @@ export class BdPipelineEngine {
               offeredCents: deal.offeredCents,
               maxVenueCents,
               dtmfCallbackVerified: deal.phoneCallbackVerified,
-              contractSigned: Boolean(deal.contractHash && deal.contractHash.trim().length >= 16),
+              contractSigned: signedBdContract(deal),
               contactSafe: true,
             })
           : this.evaluateBounds(deal, maxVenueCents);
@@ -506,14 +509,14 @@ export class BdPipelineEngine {
   }
 
   evaluateBounds(
-    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash">,
+    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash" | "contractText" | "contractAcceptedAt">,
     maxVenueCents = this.maxVenueOfferCents,
   ): { readonly allowed: boolean; readonly reason?: string } {
     return evaluateBdDealBounds({
       offeredCents: deal.offeredCents,
       maxVenueCents,
       hasPhoneCallback: deal.phoneCallbackVerified,
-      contractSigned: Boolean(deal.contractHash && deal.contractHash.trim().length >= 16),
+      contractSigned: signedBdContract(deal),
     });
   }
 
@@ -539,7 +542,7 @@ export class BdPipelineEngine {
               offeredCents: deal.offeredCents,
               maxVenueCents: maxCents,
               dtmfCallbackVerified: deal.phoneCallbackVerified,
-              contractSigned: Boolean(deal.contractHash && deal.contractHash.trim().length >= 16),
+              contractSigned: signedBdContract(deal),
               contactSafe: true,
             })
           : this.evaluateBounds(deal, maxCents);
@@ -629,10 +632,14 @@ export class BdPipelineEngine {
     challenge: DtmfCallbackChallenge,
     submittedPin: string,
     signingSecret?: string,
+    expectedPhone?: string | null,
   ): { readonly verified: boolean; readonly reason?: string } {
     const nowMs = this.clock.now();
     const expMs = Date.parse(challenge.expiresAtIso);
-    if (!Number.isFinite(expMs) || nowMs > expMs) {
+    if (expectedPhone !== undefined && expectedPhone?.trim() !== challenge.businessPhone) {
+      return { verified: false, reason: "dtmf_phone_changed" };
+    }
+    if (!Number.isFinite(expMs) || nowMs >= expMs) {
       return { verified: false, reason: "dtmf_challenge_expired" };
     }
     const normalized = submittedPin.trim();
@@ -1330,21 +1337,42 @@ export function buildBringAFriendQrBatchPlan(
   };
 }
 
+async function reserveBdQrBatch(input: PrepareBdKitShipmentInput, engine: BdPipelineEngine) {
+  const { store, deal } = input;
+  const prefix = input.prefix ?? "COAST";
+  const requested = Math.floor(input.sequenceNumber ?? 0);
+  let sequenceNumber = Number.isSafeInteger(requested) && requested > 0
+    ? requested
+    : (await store.listQrBatches({ campaignId: deal.campaignId, city: deal.city })).length + 1;
+  const maxAttempts = 100;
+  for (let attempt = 0; attempt < maxAttempts && Number.isSafeInteger(sequenceNumber); attempt++, sequenceNumber++) {
+    const qrPlan = engine.buildQrBatchPlan({ deal, prefix, sequenceNumber });
+    let batch = await store.getQrBatchByCode(qrPlan.batchCode);
+    if (!batch) {
+      try {
+        batch = await store.createQrBatch({
+          campaignId: deal.campaignId, city: deal.city, batchCode: qrPlan.batchCode,
+          destinationUrl: qrPlan.destinationUrl, printQty: input.printQty ?? 250,
+          assignedToType: "bd_deal", assignedToId: deal.id,
+        });
+      } catch (error) {
+        if (!(error instanceof QrBatchCodeConflict)) throw error;
+        batch = await store.getQrBatchByCode(qrPlan.batchCode);
+      }
+    }
+    if (batch?.campaignId === deal.campaignId && batch.assignedToType === "bd_deal" && batch.assignedToId === deal.id) {
+      return { qrPlan, batch };
+    }
+  }
+  throw new Error("No available QR batch code for this shipment");
+}
+
 export async function prepareBdKitShipment(
   input: PrepareBdKitShipmentInput,
 ): Promise<PrepareBdKitShipmentResult> {
   const clock = input.clock ?? input.store.clock ?? new RealClock();
   const engine = input.engine ?? new BdPipelineEngine({ clock, store: input.store });
-  const existingBatches = await input.store.listQrBatches({
-    campaignId: input.deal.campaignId,
-    city: input.deal.city,
-  });
-  const sequenceNumber = input.sequenceNumber ?? existingBatches.length + 1;
-  const qrPlan = engine.buildQrBatchPlan({
-    deal: input.deal,
-    prefix: input.prefix ?? "COAST",
-    sequenceNumber,
-  });
+  const { qrPlan, batch } = await reserveBdQrBatch(input, engine);
 
   let dubLinkId: string | null = null;
   let dubDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
@@ -1420,24 +1448,12 @@ export async function prepareBdKitShipment(
     }
   }
 
-  const existingBatch = await input.store.getQrBatchByCode(qrPlan.batchCode);
-  const qrBatch = existingBatch
-    ? await input.store.updateQrBatch(existingBatch.id, {
+  const qrBatch = dubLinkId || batch.destinationUrl !== qrPlan.destinationUrl
+    ? await input.store.updateQrBatch(batch.id, {
         destinationUrl: qrPlan.destinationUrl,
-        dubLinkId,
-        assignedToType: "bd_deal",
-        assignedToId: input.deal.id,
+        ...(dubLinkId ? { dubLinkId } : {}),
       })
-    : await input.store.createQrBatch({
-        campaignId: input.deal.campaignId,
-        city: input.deal.city,
-        batchCode: qrPlan.batchCode,
-        destinationUrl: qrPlan.destinationUrl,
-        dubLinkId,
-        printQty: input.printQty ?? 250,
-        assignedToType: "bd_deal",
-        assignedToId: input.deal.id,
-      });
+    : batch;
 
   const cityCfg = getCityConfig(input.deal.city);
   const auditNeighborhood = cityCfg.corridors[0]?.neighborhood ?? cityCfg.label;

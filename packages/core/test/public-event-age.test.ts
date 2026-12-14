@@ -66,6 +66,21 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Gallery night", description: "Minimum age of 21." })).toBe(21);
   });
 
+  it("distinguishes age limits on events from quantities of things", () => {
+    for (const title of ["Over 21 party", "Over-21 event", "Over 21 mixer", "Over twenty one social", "Over 21 celebration"]) {
+      expect(listedEventMinimumAge({ title }), title).toBe(21);
+    }
+    expect(listedEventMinimumAge({ title: "Gallery", description: "An over eighteen gathering." })).toBe(18);
+  });
+
+  it("keeps listing quantities separate from the age of entry", () => {
+    for (const description of ["Over 21 party favors", "Over twenty-one event tickets", "Over 21 dance classes", "Over 21 festival booths"]) {
+      expect(listedEventMinimumAge({ title: "Fair", description }), description).toBe(0);
+    }
+    expect(listedEventMinimumAge({ title: "Over 21", description: "Party favors for everyone" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Over 21 party tonight", description: "Over 50 party favors" })).toBe(21);
+  });
+
   it("does not read a count after an age limit as an age", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit 21 people attended." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit: 21 tickets available." })).toBe(0);

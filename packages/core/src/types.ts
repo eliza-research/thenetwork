@@ -171,6 +171,8 @@ export interface Member {
   teenBarred?: boolean;
   teenHeld?: boolean;
   teenReady?: boolean;
+  ageCheckFailed?: boolean;
+  ageCheckPassed?: boolean;
 }
 export type EdgeType =
   | "invited_by" | "vouched_for" | "knows" | "met" | "introduced" | "helped" | "hosted"
@@ -216,7 +218,7 @@ export interface NetworkEvent {
   id: string; title: string; description?: string; city: City; area?: string;
   start: number; end: number; tags: string[]; category: Category; capacity?: number;
   riskTags?: string[];
-  listing?: { url: string; venue: string; lat: number; lng: number };
+  listing?: { url: string; venue: string; lat: number; lng: number; minimumAge?: number };
 }
 
 export interface ReliabilityEvidence {
@@ -459,6 +461,7 @@ export interface WorkIntroState {
   managerOptIn: boolean;
   channel: WorkIntroChannel;
   emailSentAt?: number;
+  emailMessageId?: string;
   videoSlotAt?: number;
   videoUrl?: string;
   followupDueAt?: number;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { DAY } from "@thenetwork/core";
 import { businessSeats } from "@thenetwork/engine";
 import { POSTING_COPY, isPostingCommand, parsePosting, postingFacts, postingFromDraft, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { Mini } from "./mini.ts";
@@ -161,7 +162,7 @@ describe("posting close command", () => {
     };
     w = new Mini(baseMembers, { plans: false, hooks: { postings: true }, onPosting: syncSeats });
     await w.onboard("mgr");
-    await w.say("mgr", "We're hiring a data analyst, $90k-$120k, remote");
+    await w.say("mgr", "We're hiring a data analyst, level 2, $90k-$120k, remote");
     await w.say("mgr", "yes");
     expect(saved.at(-1)).toMatchObject({ title: "data analyst", status: "active" });
 
@@ -177,6 +178,14 @@ describe("posting close command", () => {
       await w.say("mgr", "yes");
       expect(saved, refusal).toMatchObject([{ status: "active" }]);
     }
+    const deadline = saved[0]!.createdAt + 90 * DAY;
+    const listed = () => w.net.standingView("mgr").entries.filter(e => e.kind === "posting");
+    w.clock.set(deadline - 1);
+    expect(listed()).toMatchObject([{ status: "open", endsAt: deadline }]);
+    w.clock.set(deadline);
+    expect(listed()).toEqual([]);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.status).toBe("active");
 
     await w.say("mgr", "I filled the data analyst role");
     expect(w.to("mgr").at(-1)?.body).toBe(POSTING_COPY.readBackClose("data analyst"));
@@ -205,10 +214,11 @@ describe("posting close command", () => {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
   });
-  test("a posting with no stated seniority still saves a level the matcher can use", () => {
+  test("a posting needs a stated level before it can supply a seniority fact", () => {
     const draft = { ...parsePosting("We're hiring a data analyst, 2 openings, $90k-$120k, hybrid in Brooklyn, must have SQL"), id: "job-2" };
-    const posting = postingFromDraft(draft, "mgr", 2);
-    expect(posting?.seniority).toBeDefined();
+    expect(postingFromDraft(draft, "mgr", 2)).toBeUndefined();
+    const posting = postingFromDraft({ ...draft, seniority: 2 }, "mgr", 2);
+    expect(posting?.seniority).toBe(2);
     const tags = postingFacts(posting!).facets.flatMap(f => f.tags);
     expect(tags.some(t => t.includes("seniority"))).toBe(true);
   });

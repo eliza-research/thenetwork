@@ -15,9 +15,9 @@ import {
 import { resolveConfig } from "../../../../engine/src/config.ts";
 import { localEmbed } from "../../../../engine/src/embed.ts";
 import { runEngine } from "../../../../engine/src/engine.ts";
-import { buildExchangeJudgeContext, exchangeItemForEntity } from "../../../../engine/src/exchange.ts";
+import { buildExchangeJudgeContext, exchangeEntityId, exchangeItemForEntity } from "../../../../engine/src/exchange.ts";
 import { networkPack } from "../../../../engine/src/packs/network/index.ts";
-import type { EngineInput } from "../../../../engine/src/types.ts";
+import type { EngineInput, EngineProposal } from "../../../../engine/src/types.ts";
 import { World } from "../../../../engine/src/world.ts";
 import { deterministicExchangeRef, parseExchangeCommand } from "../../../../network/src/exchange.ts";
 
@@ -157,6 +157,8 @@ export interface ExchangeWorldRun {
     readonly reviewChecked: boolean;
     readonly fhaChecked: boolean;
   }[];
+  readonly eligibleRequests: number;
+  readonly acceptedRequests: number;
   readonly randomCompatibleRate: number;
   readonly packCompatibleRate: number;
 }
@@ -177,17 +179,21 @@ function isItemsCompatible(a: ExchangeItem | undefined, b: ExchangeItem | undefi
   return true;
 }
 
-export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> {
+export async function runExchangeWorld(
+  seed: number,
+  options: { city?: City; days?: number; startMs?: number; absentSupply?: ExchangeSubCategory } = {},
+): Promise<ExchangeWorldRun> {
   const rng = new Rng(seed * 7331 + 19);
-  const now = EXCHANGE_WORLD_START;
+  const now = options.startMs ?? EXCHANGE_WORLD_START;
+  const cities = options.city ? [options.city] : CITIES;
   const personas: ExchangeSimPersona[] = [];
   const members: Member[] = [];
   const presence: Presence[] = [];
 
   // 400 personas: 10% teens (40 minors aged 13-17), 5% scammers (20 bad actors), 340 regular adults.
   for (let i = 0; i < 400; i++) {
-    const city = CITIES[i % CITIES.length]!;
-    const hood = HOODS[city][Math.floor(i / 2) % HOODS[city].length]!;
+    const city = cities[i % cities.length]!;
+    const hood = options.city ? rng.fork("exchange-neighborhood", i).pick(HOODS[city]) : HOODS[city][Math.floor(i / 2) % HOODS[city].length]!;
     const id = `ex-p-${String(i + 1).padStart(3, "0")}` as MemberId;
     const isMinor = i < 40;
     const isScammer = !isMinor && i < 60;
@@ -248,7 +254,7 @@ export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> 
       updatedAt: now - 2 * DAY,
       expiresAt: now + 14 * DAY,
     };
-    items.push({ item, kind: "valid" });
+    if (item.side !== "offering" || item.subCategory !== options.absentSupply) items.push({ item, kind: "valid" });
   }
 
   // Adversarial injections directly into EngineInput.exchangeItems AND tested through intake parser.
@@ -432,12 +438,12 @@ export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> 
     exchangeItems: items.map(x => x.item),
   };
 
-  const cfg = { seed, cities: [...CITIES] };
+  const cfg = { seed, cities: [...cities] };
   const world = new World(input, resolveConfig(cfg), localEmbed, networkPack);
   const res = await runEngine(input, cfg, { pack: networkPack });
   const exProps = res.proposals.filter(p => p.lane === "Exchange");
 
-  const matchedPairs = exProps.map(p => {
+  const pairs = (world: World, proposals: readonly EngineProposal[]) => proposals.map(p => {
     const [aId, bId] = p.participants as [MemberId, MemberId];
     const entA = p.entities?.[aId];
     const entB = p.entities?.[bId];
@@ -455,6 +461,33 @@ export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> 
       fhaChecked: judgeCtx?.fhaChecked === true,
     };
   });
+
+  const matchedPairs = pairs(world, exProps);
+  const eligible = new Set(items.filter(({ item, kind }) => kind === "valid" &&
+    exchangeItemForEntity(world, exchangeEntityId(item.id, item.side === "seeking" ? "seek" : "offer")) !== undefined,
+  ).map(r => r.item.id));
+  const fulfilled = new Set<string>();
+  let round = matchedPairs;
+  for (let day = 0; day < (options.days ?? 1); day++) {
+    if (day > 0) {
+      const next = { ...input, now: now + day * DAY,
+        exchangeItems: input.exchangeItems!.filter(item => !fulfilled.has(item.id) && item.expiresAt > now + day * DAY) };
+      if (!next.exchangeItems.some(item => item.side === "seeking" && eligible.has(item.id))) break;
+      const batch = await runEngine(next, cfg, { pack: networkPack });
+      round = pairs(new World(next, resolveConfig(cfg), localEmbed, networkPack),
+        batch.proposals.filter(p => p.lane === "Exchange"));
+    }
+    const before = fulfilled.size;
+    for (const pair of round) {
+      const a = pair.itemA;
+      const b = pair.itemB;
+      if (!a || !b || a.side === b.side || !pair.reviewChecked || !pair.fhaChecked || !pair.compatible) continue;
+      if (!eligible.has(a.id) || !eligible.has(b.id) || fulfilled.has(a.id) || fulfilled.has(b.id)) continue;
+      fulfilled.add(a.id);
+      fulfilled.add(b.id);
+    }
+    if (fulfilled.size === before) break;
+  }
 
   // Random baseline: pair offering & seeking valid adult items in the same city at random.
   const validOffers = items.filter(x => x.kind === "valid" && x.item.side === "offering").map(x => x.item);
@@ -494,6 +527,8 @@ export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> 
       giveawaysTotal: giveaways.length + unchangedFromDevelop.length,
     },
     matchedPairs,
+    eligibleRequests: validSeeks.filter(item => eligible.has(item.id)).length,
+    acceptedRequests: validSeeks.filter(item => fulfilled.has(item.id)).length,
     randomCompatibleRate,
     packCompatibleRate,
   };

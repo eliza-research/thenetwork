@@ -142,6 +142,52 @@ export function lawCreatorProofRequiresLikenessRelease(hasEvidenceUrl: boolean, 
   return !canApproveCreatorProof(hasEvidenceUrl, ftcDisclosed, geoTimeValid, verifiedSignupsOrShiftDone, workerAge, workerBanned, true, false);
 }
 
+/** Story: Hire and pay only verified adult participants within campaign limits / Proof review uses the recorded work and the decision on that submission (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function workCompletionRecorded(verifiedSignups: number, shiftDone: boolean): boolean {
+  return verifiedSignups > 0 || shiftDone;
+}
+
+/** Story: Hire and pay only verified adult participants within campaign limits / Proof review uses the recorded work and the decision on that submission (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function proofReviewAllowed(reject: boolean, wasRejected: boolean, sameWorker: boolean, creatorTask: boolean, videoEvidence: boolean): boolean {
+  return !reject && !wasRejected && sameWorker && (!creatorTask || videoEvidence);
+}
+
+/** Story: Hire and pay only verified adult participants within campaign limits / Proof review uses the recorded work and the decision on that submission (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function lawProofRejectionWins(sameWorker: boolean, creatorTask: boolean, videoEvidence: boolean): boolean {
+  //@ ensures \result === true
+  return !proofReviewAllowed(true, false, sameWorker, creatorTask, videoEvidence) && !proofReviewAllowed(false, true, sameWorker, creatorTask, videoEvidence);
+}
+
+/** Story: Hire and pay only verified adult participants within campaign limits / Proof review uses the recorded work and the decision on that submission (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function lawCreatorTaskNeedsVideo(reject: boolean, wasRejected: boolean, sameWorker: boolean): boolean {
+  //@ ensures \result === true
+  return !proofReviewAllowed(reject, wasRejected, sameWorker, true, false);
+}
+
+/** Story: Hire and pay only verified adult participants within campaign limits / Proof review uses the recorded work and the decision on that submission (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function lawCompletedShiftOrVerifiedSignups(verifiedSignups: number): boolean {
+  //@ ensures \result === true
+  return workCompletionRecorded(verifiedSignups, true) && (!workCompletionRecorded(verifiedSignups, false) || verifiedSignups > 0);
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function claimReviewAllowed(vesting: boolean, quarantined: boolean, w9Resolved: boolean, approve: boolean, reject: boolean, termsChanged: boolean, recheckPassed: boolean): boolean {
+  return !termsChanged && ((reject && !approve && (vesting || quarantined)) || (approve && !reject && recheckPassed && (vesting || (quarantined && w9Resolved))));
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function lawClaimReviewCannotOverride(vesting: boolean, quarantined: boolean, w9Resolved: boolean, recheckPassed: boolean): boolean {
+  //@ ensures \result === true
+  return !claimReviewAllowed(vesting, quarantined, w9Resolved, true, false, false, false) && !claimReviewAllowed(vesting, quarantined, w9Resolved, true, false, true, recheckPassed) && !claimReviewAllowed(false, false, w9Resolved, true, false, false, recheckPassed);
+}
+
 /** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) @throws {never} */
 //@ pure
 export function antiFraudPayoutAllowed(tier: number, amountCents: number, isPrepaidOrMvno: boolean, isVoip: boolean, priorLifetimeCents: number, annualWorkerCents: number, hasW9: boolean, mediaDuplicate: boolean, clusterQuarantined: boolean): boolean {
@@ -188,6 +234,19 @@ export function lawW9RequiredOver500Usd(tier: number, amountCents: number, isPre
 export function lawDuplicateOrQuarantinedBlocked(tier: number, amountCents: number, isPrepaidOrMvno: boolean, isVoip: boolean, priorLifetimeCents: number, annualWorkerCents: number, hasW9: boolean): boolean {
   //@ ensures \result === true
   return !antiFraudPayoutAllowed(tier, amountCents, isPrepaidOrMvno, isVoip, priorLifetimeCents, annualWorkerCents, hasW9, true, false) && !antiFraudPayoutAllowed(tier, amountCents, isPrepaidOrMvno, isVoip, priorLifetimeCents, annualWorkerCents, hasW9, false, true);
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Generating a venue agreement does not sign it (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function bdContractSigned(hasReceipt: boolean, matchesTerms: boolean): boolean {
+  return hasReceipt && matchesTerms;
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Generating a venue agreement does not sign it (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function lawBdDraftCannotSign(matchesTerms: boolean): boolean {
+  //@ ensures \result === true
+  return !bdContractSigned(false, matchesTerms);
 }
 
 /** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Automated BD venue deals stay inside venue budget bounds and require phone callback and signed contract (spec/marketingPolicy.md) @throws {never} */
@@ -518,6 +577,19 @@ export function lawSlopAndPeonStrictlyIsolated(sourceBrand: MarketingBrand, targ
 //@ pure
 export function canTransitionVideoStage(fromStage: VideoStage, toStage: VideoStage, safetyLintPass: boolean, qaApproved: boolean): boolean {
   return fromStage === "VideoTrend" && (toStage === "VideoScript" || toStage === "VideoKilled") ? true : (fromStage === "VideoScript" && toStage === "VideoVoiceRender" ? safetyLintPass : (fromStage === "VideoScript" && toStage === "VideoKilled" ? true : (fromStage === "VideoVoiceRender" && (toStage === "VideoQa" || toStage === "VideoKilled") ? true : (fromStage === "VideoQa" && toStage === "VideoPublished" ? safetyLintPass && qaApproved : (fromStage === "VideoQa" && (toStage === "VideoScript" || toStage === "VideoKilled") ? true : (fromStage === "VideoPublished" && (toStage === "VideoMeasured" || toStage === "VideoKilled") ? true : (fromStage === "VideoMeasured" && toStage === "VideoKilled" ? true : false)))))));
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function videoPublicationConfirmed(hasVideo: boolean, completed: boolean, live: boolean, localSimulation: boolean): boolean {
+  return hasVideo && completed && (live || localSimulation);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function lawUnconfirmedVideoStaysInQa(hasVideo: boolean, completed: boolean, live: boolean, localSimulation: boolean): boolean {
+  //@ ensures \result === true
+  return !videoPublicationConfirmed(hasVideo, completed, live, localSimulation) || (hasVideo && completed && (live || localSimulation));
 }
 
 /** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) @throws {never} */

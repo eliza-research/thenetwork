@@ -92,6 +92,8 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
           status: "EXECUTED",
           rewards: [{
             id: "trm_rwd_sandbox_1",
+            order_id: "trm_ord_sandbox_1",
+            delivery: { method: "EMAIL" },
             value: { denomination: 25, currency_code: "USD" },
             recipient: { email: "worker@example.com", name: "worker_1" },
           }],
@@ -595,6 +597,9 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
       if (url.includes("oauth.reddit.com")) {
         return new Response(JSON.stringify({ json: { errors: [], data: { name: "t3_abc" } } }), { status: 200 });
       }
+      if (url === "https://cdn.example/reel.mp4") {
+        return new Response("0000ftypisom-media-bytes", { headers: { "content-type": "video/mp4" } });
+      }
       if (url.includes("googleapis.com/upload/youtube/v3/videos")) {
         return new Response(JSON.stringify({ id: "yt_vid_1" }), { status: 200 });
       }
@@ -631,6 +636,7 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
       env: {
         NODE_ENV: "test",
         MARKETING_LIVE_SEND: "1",
+        MARKETING_PUBLIC_BASE_URL: "https://cdn.example/",
         MARKETING_LIVE_ALLOWLIST_HANDLES: "alice,80351110224678912",
         LINKEDIN_ACCESS_TOKEN: "li_tok",
         LINKEDIN_AUTHOR_URN: "urn:li:person:abc",
@@ -677,8 +683,10 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
       platform: "youtube_shorts",
       title: "NYC Clip #Ad",
       text: "Sponsored by The Network #Ad",
+      mediaUrl: "https://cdn.example/reel.mp4",
       idempotencyKey: "yt-1",
     });
+    expect(calls.at(-1)?.body).toContain("ftypisom-media-bytes");
     expect(yt.ok).toBe(true);
     expect(calls.at(-1)?.url).toBe("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status");
     expect(calls.at(-1)?.headers["content-type"]).toContain("multipart/related; boundary=");
@@ -701,15 +709,21 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
     const ig = await social.dispatch({
       platform: "instagram",
       text: "Sponsored by The Network #Ad",
+      mediaUrl: "https://cdn.example/reel.mp4",
       idempotencyKey: "ig-1",
     });
     expect(ig.ok).toBe(true);
     expect(calls.some((c) => c.url === "https://graph.instagram.com/v22.0/ig_cnt_1?fields=status_code")).toBe(true);
 
+    expect(JSON.parse(calls.find(c => c.url.endsWith("/me/media"))!.body)).toMatchObject({
+      media_type: "REELS", video_url: "https://cdn.example/reel.mp4",
+    });
+
     // TikTok rejects error.code !== ok on HTTP 200 + sends charset=UTF-8 + blocks DMs
     const ttErr = await social.dispatch({
       platform: "tiktok",
       text: "Sponsored by The Network #Ad",
+      mediaUrl: "https://cdn.example/reel.mp4",
       idempotencyKey: "tt-1",
     });
     expect(ttErr.ok).toBe(false);
@@ -913,7 +927,7 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
       status: "online",
     });
     const tap = await bridge.executeDeviceAction(
-      dev,
+      await store.acquireDeviceLease(dev.id, "ops-1", 60_000),
       { kind: "wda_tap", x: 120, y: 240 },
       { leaseHolder: "ops-1", lockdown: false, targetStopped: false, wdaBaseUrl: "http://127.0.0.1:8100" },
     );

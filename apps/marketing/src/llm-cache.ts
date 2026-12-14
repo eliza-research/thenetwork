@@ -664,7 +664,7 @@ export function tryDeterministicRoute(
           handled: true,
           rule: "opt_out_check",
           outputText:
-            "Understood — I've marked you opted out and suppressed further messages (STOP honored).",
+            "STOP received.",
           data,
           inputTokens: 0,
           outputTokens: 0,
@@ -698,18 +698,18 @@ export function tryDeterministicRoute(
     }
 
     if (BARE_CTA_KEYWORD_RE.test(trimmed)) {
-      const playbook = PERSONA_SOCIAL_PLAYBOOKS[input.personaId ?? "operator"];
+      const rendered = renderSocialPlaybookReply(input.personaId ?? "operator", "x", trimmed);
       const keyword = trimmed.replace(/[!?.]+$/g, "").toUpperCase();
       const data = {
-        objection: "ready_to_join",
+        objection: rendered.objection,
         bareCtaKeyword: true,
         keyword,
-        includesLink: true,
+        includesLink: rendered.includesLink,
       };
       return {
         handled: true,
         rule: "social_objection",
-        outputText: playbook.handoffScript,
+        outputText: rendered.reply,
         data,
         inputTokens: 0,
         outputTokens: 0,

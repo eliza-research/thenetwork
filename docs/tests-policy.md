@@ -80,7 +80,7 @@ Helper of the integration files: `packages/network/test/mini.ts` (`START`, the s
 | `deploy/backend/ops-catalog.integration.test.ts` | The public event catalog alert starts after a day and one retry hour without a successful scan, and the next scan resolves it |
 | `deploy/backend/selection-delivery.integration.test.ts` | Through `createBackend` on Postgres: a selected pair waits in review with nobody contacted, and a staff approval of the held item leads the tick to a dry-run delivery to the pair |
 
-The security suite is part of the integration suite. `pnpm run security` runs it alone (the file list is in `package.json`). AGENTS.md has the same list. The 12 files:
+The security suite is part of the integration suite. `pnpm run security` runs it alone (the file list is in `package.json`). The 13 files below also appear in AGENTS.md.
 
 | File | What it checks |
 |---|---|
@@ -96,6 +96,7 @@ The security suite is part of the integration suite. `pnpm run security` runs it
 | `deploy/router.test.ts` | The site router strips client-sent proxy headers and signs its own |
 | `packages/network/test/shared-agent.integration.test.ts` | Signed `/internal/turn` calls: replay, isolation between people, STOP, deletion |
 | `apps/observatory/test/staff.test.ts` | Staff roles, Cloudflare Access, the per-member PII reveal and the audit log |
+| `packages/corporation/test/corp-security.test.ts` | Age evidence, private data, erasure, payment and compute limits, and change approval across the eight corporation engines |
 
 Helpers: `packages/platform/test/pg.ts`, `packages/mcp/test/harness.ts`, `apps/observatory/test/pg.ts`.
 

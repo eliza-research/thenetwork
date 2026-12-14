@@ -39,6 +39,8 @@ async function bookedFixture() {
     const line = w.to(member).find(message => message.body.includes("Reply RESCHEDULE YES"))?.body;
     expect(line, JSON.stringify({ member, messages: w.to(member), guard: w.log("guard_blocked"), refusals: w.log("send_refused") })).toBeDefined();
     expect(line!).toContain(describeBookingStart(proposedAt));
+    expect(line!).toContain("If this is your only pending question");
+    expect(line!).not.toMatch(/just reply yes or no/i);
     return /RESCHEDULE YES [a-p]{16}/.exec(line!)![0];
   };
   return { w, id, booking, vote };
@@ -660,4 +662,29 @@ test("explicit reschedule requests accept a single trailing period or exclamatio
   expect(parseRescheduleCommand(`${request}?`)?.kind).not.toBe("request");
   expect(parseRescheduleCommand(`${request}..`)?.kind).not.toBe("request");
   expect(parseRescheduleCommand(`${request} please`)?.kind).not.toBe("request");
+});
+
+test.each(["yes", "no"])("a bare %s cannot select the other change after an exact vote while both bookings are pending", async answer => {
+  const { w, id } = await bookedFixture();
+  const state = w.net.exportState();
+  const second = structuredClone(state.opps.find(item => item.id === id)!);
+  second.id = `${id}-second`;
+  second.meetingAt = originalAt + 5 * HOUR;
+  state.opps.push(second);
+  w.net.importState(state);
+  await w.say("a", request);
+  await w.run(HOUR);
+  await w.say("a", `RESCHEDULE ${localBookingStart(second.meetingAt)} TO ${localBookingStart(proposedAt - 4 * HOUR)}`);
+  await w.run(HOUR);
+  const votes = w.to("b").flatMap(item => item.body.match(/RESCHEDULE YES [a-p]{16}/g) ?? []);
+  expect(new Set(votes).size).toBe(2);
+  const pending = () => w.net.exportState().opps.filter(item => item.id === id || item.id === second.id);
+  await w.say("b", answer);
+  expect(pending().map(item => item.reschedule?.accepted)).toEqual([[], []]);
+  await w.say("b", votes[0]!);
+  expect(pending().map(item => item.reschedule?.accepted)).toEqual([["b"], []]);
+  await w.say("b", answer);
+  expect(pending().map(item => item.reschedule?.accepted)).toEqual([["b"], []]);
+  await w.say("b", votes[1]!);
+  expect(pending().map(item => item.reschedule?.accepted)).toEqual([["b"], ["b"]]);
 });

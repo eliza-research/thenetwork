@@ -43,6 +43,23 @@ pure def lawOnsiteDraftWithoutAreaNeedsAnswer(isClose: bool, remote: bool): bool
   postingNeedsArea(isClose, remote, false) == not(isClose or remote)
 ```
 
+### A job needs the employer's role level before publication
+
+The [Hire lane](product/stories.md#role-level-and-candidate-level-fit-both-ways) checks the level of the job against the candidate's level. The employer supplies the job level. The five levels are entry, mid-level, senior, staff and principal. A skill requirement or worksite does not supply a role level.
+
+When the other required terms are present, ask for a missing or invalid level. A reply to this question may use the level name or its number from 1 to 5. Read the level back with the role before a yes can publish it. Keep a known level during unrelated edits. An explicit correction needs a fresh read-back. Apply the same requirement to older drafts and staff saves. A close needs no level. The shell passes zero for a missing or noninteger level.
+
+```quint
+pure def postingNeedsLevel(isClose: bool, level: int): bool =
+  not(isClose) and (level < 1 or level > 5)
+
+pure def lawPublishedPostingHasLevel(level: int): bool =
+  not(postingNeedsLevel(false, level)) implies (level >= 1 and level <= 5)
+
+pure def lawCloseDoesNotNeedLevel(level: int): bool =
+  not(postingNeedsLevel(true, level))
+```
+
 ### A posting has between one and fifty openings
 
 The opening count is an integer. The shell validates the numeric type before calling this rule.
@@ -132,4 +149,21 @@ pure def lawOmittedJobTypeAllowed(jobType: str): bool =
 
 pure def lawOmittedTimezoneAllowed(timezone: str): bool =
   postingTimezoneAllowed(false, timezone)
+```
+
+### Official Peon jobs and gigs share three places in each city
+
+The signed staff posting path marks a Network operations role privately. The mark never becomes an applicant skill. A save counts the other official jobs and gigs in the same city that are active and within their original horizon. Check the limit and save in one transaction. Edits keep the mark, a close releases the place, and ordinary jobs and gigs remain independent.
+
+```quint
+pure val officialRoleLimit: int = 3
+
+pure def officialRoleAllowed(otherActive: int): bool =
+  otherActive >= 0 and otherActive < officialRoleLimit
+
+pure def lawNoFourthOfficialRole(otherActive: int): bool =
+  officialRoleAllowed(otherActive) implies otherActive + 1 <= 3
+
+pure def lawEveryAvailableOfficialPlace(otherActive: int): bool =
+  (otherActive >= 0 and otherActive <= 2) implies officialRoleAllowed(otherActive)
 ```

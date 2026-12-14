@@ -16,6 +16,7 @@ import {
   keyedContactHash,
   normalizeE164Phone,
   platformPhoneHash,
+  signedBdContract,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
 import type {
@@ -158,6 +159,7 @@ export function computeDemandSteeringWeights(
 export interface DeficitRankedProspect<T> {
   readonly prospect: T;
   readonly pps: ExternalProspectScoreResult;
+  readonly deficit?: SupplyDeficitSignal;
 }
 
 /**
@@ -177,15 +179,15 @@ export function rankProspectsWithDeficitPps<T>(
     const prevApp = byCityApp.get(`${c}:${d.appId}`);
     if (!prevApp || d.urgencyScore > prevApp.urgencyScore) byCityApp.set(`${c}:${d.appId}`, d);
     const l = d.desireLane.trim().toLowerCase();
-    const prevLane = byCityLane.get(`${c}:${l}`);
-    if (!prevLane || d.urgencyScore > prevLane.urgencyScore) byCityLane.set(`${c}:${l}`, d);
+    const prevLane = byCityLane.get(`${c}:${d.appId}:${l}`);
+    if (!prevLane || d.urgencyScore > prevLane.urgencyScore) byCityLane.set(`${c}:${d.appId}:${l}`, d);
   }
   const ranked: DeficitRankedProspect<T>[] = [];
   for (const prospect of prospects) {
     const mk = matchKey(prospect);
     const c = mk.city.trim().toLowerCase();
     const laneKey = mk.desireLane?.trim().toLowerCase();
-    const deficit = (laneKey ? byCityLane.get(`${c}:${laneKey}`) : undefined) ?? byCityApp.get(`${c}:${mk.appId}`);
+    const deficit = laneKey ? byCityLane.get(`${c}:${mk.appId}:${laneKey}`) : byCityApp.get(`${c}:${mk.appId}`);
     const baseInput = buildInput(prospect, deficit);
     const mergedInput: ExternalProspectScoringInput = deficit && !baseInput.supplyGap
       ? {
@@ -199,7 +201,7 @@ export function rankProspectsWithDeficitPps<T>(
       : baseInput;
     const pps = scoreExternalProspect(mergedInput);
     if (pps.eligible && pps.admitted) {
-      ranked.push({ prospect, pps });
+      ranked.push({ prospect, pps, deficit });
     }
   }
   ranked.sort((a, b) => b.pps.pps - a.pps.pps);
@@ -396,7 +398,7 @@ export function buildBdVenueCandidate(
 ): BdVenueCandidate | null {
   if (deal.vertical === "peon") return null;
   if (!SIGNED_DEAL_STAGES.has(deal.stage)) return null;
-  if (!deal.phoneCallbackVerified || !deal.contractHash || !deal.contractHash.trim()) {
+  if (!deal.phoneCallbackVerified || !deal.contractHash || !signedBdContract(deal)) {
     return null;
   }
   const vertical: BrandAppId = deal.vertical === "all" ? "friends" : deal.vertical;
@@ -1536,6 +1538,7 @@ export interface RegisterHostedEventCoreInput {
 
 export interface DogfoodPeonRoleInput {
   kind?: "job" | "gig";
+  seniority?: number;
   ownerId: string;
   title: string;
   city: string;
@@ -1757,13 +1760,17 @@ export async function postDogfoodPeonRole(
   if (!input.ownerId.trim() || !input.title.trim() || !city) {
     return { ok: false, status: 400, error: "invalid_dogfood_peon_role" };
   }
+  const skills = [...new Set(input.skills ?? [kind === "job" ? "growth_ops" : "field_marketing"])]
+    .filter(skill => skill.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_") !== "official_network_role").slice(0, 8);
   if (kind === "job") {
-    const must = [...new Set([...(input.skills ?? ["growth_ops"]), "official_network_role"])].slice(0, 8);
     return callCoreServiceJson<{ posting?: Record<string, unknown> }>(
       "POST",
       "/apps/peon/postings",
       {
         managerId: input.ownerId,
+        officialRole: true,
+        city,
+        seniority: input.seniority,
         title: input.title,
         family: input.family ?? "growth_operations",
         jobType: input.jobType ?? "contract",
@@ -1772,22 +1779,22 @@ export async function postDogfoodPeonRole(
         openings: input.openings ?? 1,
         payMin: input.payMin ?? 45,
         payMax: input.payMax ?? Math.max(input.payMin ?? 45, 75),
-        must,
+        must: skills,
         nice: [...(input.niceSkills ?? [])],
       },
       opts,
       "admin",
     );
   }
-  const skills = [...new Set([...(input.skills ?? ["field_marketing"]), "official_network_role"])].slice(0, 8);
   return callCoreServiceJson<{ gig?: Record<string, unknown> }>(
     "POST",
     "/apps/peon/gigs",
     {
       ownerId: input.ownerId,
+      officialRole: true,
       title: input.title,
       category: input.category ?? "event_staff",
-      rateUnit: input.rateUnit ?? "hour",
+      rateUnit: input.rateUnit ?? "hourly",
       rateMinCents: input.rateMinCents ?? 2500,
       rateMaxCents: input.rateMaxCents ?? Math.max(input.rateMinCents ?? 2500, 4000),
       mode: input.mode ?? "onsite",

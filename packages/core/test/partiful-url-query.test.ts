@@ -5,7 +5,8 @@ const kit = { partifulUrl: undefined } as unknown as PartifulEventKit;
 
 describe("attachPartifulUrl shared-link spellings", () => {
   test("query string, trailing slash and uppercase host are accepted", () => {
-    expect(attachPartifulUrl(kit, "https://partiful.com/e/AbC123?utm_source=share").ok).toBe(true);
+    const shared = attachPartifulUrl(kit, "https://partiful.com/e/AbC123?utm_source=share");
+    expect(shared).toMatchObject({ ok: true, kit: { tracking: { partifulUrl: "https://partiful.com/e/AbC123" } } });
     expect(attachPartifulUrl(kit, "https://partiful.com/e/AbC123/").ok).toBe(true);
     expect(attachPartifulUrl(kit, "https://Partiful.com/e/AbC123").ok).toBe(true);
   });

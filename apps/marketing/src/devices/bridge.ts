@@ -14,6 +14,7 @@
 import { RealClock } from "../../../../packages/core/src/clock.ts";
 import { type LeakGuard } from "../../../../packages/core/src/guard.ts";
 import {
+  deviceActionLeaseActive,
   deviceBatterySafe,
   warmupDailyCap,
 } from "../../../../packages/core/src/generated/marketingDevice.ts";
@@ -1674,6 +1675,11 @@ export class DeviceBridge {
       safetyInput,
       executedAt,
     });
+    const leaseReady = () => !liveAllowed || context.reserveAction !== undefined || deviceActionLeaseActive(
+      device.status === "leased", Boolean(device.leaseHolder) && device.leaseHolder === context.leaseHolder,
+      Boolean(device.leaseExpiresAt && Date.parse(device.leaseExpiresAt) > this.clock.now()),
+    );
+    if (!leaseReady()) return refuse("active_device_lease_required");
     let telemetry: DeviceOperatingTelemetry | undefined;
     if (liveAllowed) {
       const battery = await this.readHostBattery(device).catch(() => null);
@@ -1689,6 +1695,7 @@ export class DeviceBridge {
       return refuse(policyDecision.reason ?? "blocked by device safety core");
     }
     const reserve = async (): Promise<DeviceExecutionResult | undefined> => {
+      if (!leaseReady()) return refuse("active_device_lease_required");
       const reservation = await context.reserveAction?.(telemetry);
       if (reservation?.allowed === false) {
         return refuse(reservation.reason ?? "device action reservation refused");

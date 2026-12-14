@@ -538,6 +538,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const cases = [
       { key: "after", text: "Please stop receiving these messages after 10 pm.", stopped: false },
       { key: "before", text: "Stop getting notifications before 7 am.", stopped: false },
+      { key: "before-text", text: "Stop texting me before 7 am.", stopped: false },
+      { key: "after-email", text: "Stop emailing me after 10 pm.", stopped: false },
+      { key: "after-contact", text: "Please do not contact me after 10 pm.", stopped: false },
+      { key: "unbounded-text", text: "Stop texting me.", stopped: true },
+      { key: "unbounded-email", text: "Stop emailing me.", stopped: true },
+      { key: "independent-stop", text: "Stop texting me before 7 am. STOP please.", stopped: true },
       { key: "for-now", text: "Please stop receiving these messages for now.", stopped: false },
       { key: "for-now-first", text: "For now, please stop receiving these messages.", stopped: false },
       { key: "for-now-comma", text: "Please stop receiving these messages, for now.", stopped: false },
@@ -575,6 +581,37 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     expect(actual).toEqual(cases.map(({ key, stopped }) => ({
       key, result: { ok: true, platform: "x", isStop: stopped }, suppressed: stopped, status: stopped ? "blocked_stop" : "queued",
     })));
+  }, TEST_TIMEOUT);
+
+  test("signed email suppression reads the sender's own words and targets only that mailbox", async () => {
+    const inbox = "team@marketing.example";
+    const cases: { type: string; text: string; expected: boolean; subject?: string; sender?: "missing" | "display" }[] = [
+      { type: "email.replied", text: "Stop emailing me after 10 pm.", expected: false },
+      { type: "email.replied", text: "Thanks.\nOn Monday, Jo wrote:\n> STOP", expected: false },
+      { type: "email.replied", text: "Thanks.\n---------- Forwarded message ---------\nFrom: Jo\nSTOP", expected: false },
+      { type: "email.replied", text: "Thanks.\n-- \nSTOP", expected: false },
+      { type: "email.received", text: "STOP", sender: "missing", expected: false },
+      { type: "email.received", text: "STOP please\nOn Monday, Jo wrote:\n> Here's the invite.", sender: "display", expected: true },
+      { type: "email.replied", text: "Stop emailing me.\n-- \nSignature", expected: true },
+      { type: "email.replied", text: "", subject: "STOP", sender: "missing", expected: false },
+      { type: "email.delivered", text: "Reply STOP to opt out.", expected: false },
+    ];
+    const suppressed = (email: string) => store.isContactSuppressed(
+      keyedContactHash("email", email, { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY })!,
+    ).then(Boolean);
+    for (const [i, { type, text, expected, subject, sender: address }] of cases.entries()) {
+      const sender = `mail-stop-${i}@marketing.example`;
+      const from = address === "missing" ? undefined : address === "display" ? `Alex <${sender}>` : sender;
+      const to = type === "email.delivered" ? sender : inbox;
+      const body = JSON.stringify({ type, data: { from, to: [to], email_id: `received-${i}`, text, subject } });
+      const signature = createHmac("sha256", TEST_WEBHOOK_SECRET).update(body).digest("hex");
+      const response = await fetch(`${baseUrl}/api/webhooks/email/resend`, {
+        method: "POST", headers: { "content-type": "application/json", "x-webhook-signature": signature }, body,
+      });
+      expect(response.status).toBe(200);
+      expect.soft(await suppressed(sender), text).toBe(expected);
+      expect.soft(await suppressed(inbox), text).toBe(false);
+    }
   }, TEST_TIMEOUT);
 
   test("Spanish formal signed Marketing opt-out preserves authored scope", async () => {
@@ -1231,25 +1268,25 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
-  test("LT-MKT-22 reserves the last warm-up action before dispatch across HTTP servers", async () => {
+  test.each([3, 4])("LT-MKT-22 reserves the device and its warm-up slot across HTTP servers with %i actions used", async (used) => {
     const device = await store.upsertDevice({
-      label: "Quota fixture Android",
+      label: `Quota fixture Android ${used}`,
       platform: "android",
-      serialOrUdid: "QUOTAFIXTURE01",
+      serialOrUdid: `QUOTAFIXTURE0${used}`,
       batteryPct: 62,
       tempC: 31,
       warmupDay: 1,
-      dailyActionsUsed: 4,
+      dailyActionsUsed: used,
       status: "online",
     });
     const firstDispatched = Promise.withResolvers<void>();
     const finishFirst = Promise.withResolvers<void>();
     let dispatches = 0;
     const exec: ExecFn = async (cmd) => {
-      if (cmd.join(" ") === "adb -s QUOTAFIXTURE01 shell dumpsys battery") {
+      if (cmd.join(" ") === `adb -s ${device.serialOrUdid} shell dumpsys battery`) {
         return { exitCode: 0, stdout: "level: 62\ntemperature: 310", stderr: "" };
       }
-      expect(cmd).toEqual(["adb", "-s", "QUOTAFIXTURE01", "shell", "input", "tap", "1", "1"]);
+      expect(cmd).toEqual(["adb", "-s", device.serialOrUdid, "shell", "input", "tap", "1", "1"]);
       dispatches += 1;
       if (dispatches === 1) {
         firstDispatched.resolve();
@@ -1268,13 +1305,15 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const firstServer = await start();
     try {
       const secondServer = await start();
-      const dispatch = (server: typeof firstServer) =>
+      const dispatch = (server: typeof firstServer, dryRun = false) =>
         fetch(`${server.url}/api/devices/${device.id}/action`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
-          body: JSON.stringify({ action: { kind: "tap", x: 1, y: 1 }, leaseHolder: "fixture" }),
+          body: JSON.stringify({ action: { kind: "tap", x: 1, y: 1 }, leaseHolder: "fixture", dryRun }),
           signal: AbortSignal.timeout(15_000),
         });
+      const preview = await dispatch(firstServer, true);
+      expect(await preview.json()).toMatchObject({ executed: false, dryRun: true, device: { dailyActionsUsed: used, leaseHolder: null } });
       const first = dispatch(firstServer);
       try {
         await Promise.race([
@@ -1296,9 +1335,26 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           firstStatus: 200,
           secondStatus: 403,
           secondExecuted: false,
-          storedActions: 5,
+          storedActions: used + 1,
         });
-        expect(denied.reason).toMatch(/warmup_cap_reached/);
+        expect(denied.reason).toMatch(used === 4 ? /warmup_cap_reached/ : /leased_by_other/);
+        expect((await store.getDevice(device.id))?.leaseHolder).toBeNull();
+        if (used === 3) {
+          const campaign = await store.createCampaign({
+            slug: "device-lockdown", name: "Device lockdown", appId: "ntwrk", riskDial: "lockdown",
+          });
+          try {
+            const blocked = await dispatch(secondServer);
+            expect(blocked.status).toBe(403);
+            expect(await blocked.json()).toMatchObject({ executed: false, reason: "lockdown" });
+            expect((await store.getDevice(device.id))?.dailyActionsUsed).toBe(4);
+            expect(dispatches).toBe(1);
+          } finally {
+            await store.setRiskDial(campaign.id, "conservative", false);
+          }
+          expect((await dispatch(secondServer)).status).toBe(200);
+          expect(dispatches).toBe(2);
+        }
       } finally {
         finishFirst.resolve();
         await Promise.allSettled([first]);
@@ -1810,7 +1866,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const raceEval = await store.evaluateProof(raceProof.id, {
         workerAge: 24,
         workerBanned: false,
-        shiftDone: true,
       });
       expect(raceEval.approved).toBe(true);
 
@@ -1910,6 +1965,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     { scenario: "provider-definitively-refused", live: true, mode: "no_effect", paid: false, pending: false },
     { scenario: "provider-missing-receipt", live: true, mode: "unknown", paid: false, pending: true },
     { scenario: "provider-mismatched-receipt", live: true, mode: "mismatch", paid: false, pending: true },
+    { scenario: "manual-confirmed", live: true, mode: "manual", paid: true, pending: false },
     { scenario: "provider-confirmed", live: true, mode: "settled", paid: true, pending: false },
     { scenario: "w9-threshold", live: true, mode: "settled", paid: true, pending: false, amountCents: 50_000 },
     { scenario: "w9-required-above-threshold", live: true, mode: "w9-required", paid: false, pending: false, amountCents: 50_001 },
@@ -1968,6 +2024,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     });
     try {
       const proof = {
+        ...(mode === "manual" ? { authorizePayout: false } : {}),
         taskId: task.id, proofKind: mode === "proof-kind" ? "street_shift" : "creator_video",
         evidenceUrl: "https://www.youtube.com/watch?v=synthetic-local-proof",
         ftcDisclosed: true, geoTimeValid: true, verifiedSignupsCount: 1, likenessReleaseOk: true, workerAge: 30,
@@ -1980,9 +2037,31 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         });
         submissions.push({ status: response.status, body: await response.json() });
       }
+      const manualPay = () => fetch(`${listener.url}/api/tasks/${task.id}/pay`, {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${listener.token}` },
+        body: JSON.stringify({ idempotencyKey: `task-pay:${task.id}` }),
+      });
+      if (mode === "manual") {
+        expect(submissions).toMatchObject([{ status: 201, body: { approved: true, payoutAuthorized: false } }]);
+        expect(providerRequests).toBe(0);
+        const payment = await manualPay();
+        expect(payment.status).toBe(200);
+        expect(await payment.json()).toMatchObject({ payoutAuthorized: true, task: { status: "paid" } });
+        expect((await manualPay()).status).toBe(403);
+        expect(await store.listProofs({ taskId: task.id })).toHaveLength(1);
+      }
+      if ((mode === "unconfigured" && live) || mode === "w9-required" || mode === "proof-kind") {
+        expect((await manualPay()).status).toBe(403);
+        const directCommit = await fetch(`${listener.url}/api/budget-ledger/spend`, {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${listener.token}` },
+          body: JSON.stringify({ campaignId: campaign.id, taskId: task.id, amountCents, idempotencyKey: `spend:${task.id}` }),
+        });
+        expect(directCommit.status).toBe(403);
+        expect((await store.getCampaign(campaign.id))?.spentCents).toBe(0);
+      }
       expect(providerRequests).toBe(["unconfigured", "revoked", "unsigned", "low-tier", "proof-kind", "legacy", "w9-required"].includes(mode) ? 0 : 1);
       const externalRef = live ? receipt : null;
-      const status = paid ? "paid" : pending || mode === "legacy" ? "payout_queued" : "proof_verified";
+      const status = mode === "proof-kind" ? "disputed" : paid ? "paid" : pending || mode === "legacy" ? "payout_queued" : "proof_verified";
       expect(await sql`select amount_cents, external_ref from marketing.budget_ledger where task_id = ${task.id}`)
         .toEqual(paid ? [{ amount_cents: amountCents, external_ref: externalRef }] : []);
       expect(await store.getCampaign(campaign.id)).toMatchObject({
@@ -1996,6 +2075,14 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             ? expect.stringMatching(/^(?:FIAT_PAYOUT_|ANTIFRAUD_BLOCKED \(vesting\): tier2_vesting_hold_active)/)
             : expect.stringMatching(/^FIAT_PAYOUT_/);
       for (const submission of submissions) {
+        if (mode === "manual") continue;
+        if (mode === "proof-kind") {
+          expect(submission).toMatchObject({
+            status: 400,
+            body: { approved: false, payoutAuthorized: false, task: { status }, rejectionReason: "creator_video_proof_required" },
+          });
+          continue;
+        }
         expect(submission).toMatchObject({
           status: paid || pending ? 201 : 403,
           body: { approved: true, payoutAuthorized: paid, task: { status },
@@ -2109,6 +2196,58 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     } finally {
       await listener.stop();
     }
+  }, TEST_TIMEOUT);
+
+  test("LT-MKT-19 prior approved claims and a pending payout share one annual limit (spec/marketingPolicy.md)", async () => {
+    const campaign = await store.createCampaign({
+      slug: "proof-payout-pending-cap", name: "Annual worker limit", appId: "ntwrk",
+      city: "nyc", billingArmed: true, status: "active",
+    });
+    const worker = await store.upsertHuman({
+      handleOrEmailHmac: "proof-payout-pending-cap", displayLabel: "Local adult creator",
+      channel: "email", role: "creator", city: "nyc", lowestAge: 30,
+    });
+    const fiatStore = await fixtureFiatStore(worker.id);
+    await fiatStore.createAntiFraudClaim({
+      campaignId: campaign.id, workerId: worker.id, personKey: worker.id, phoneLineType: "postpaid",
+      vestingTier: 4, amountCents: 48_500, status: "approved",
+    });
+    const engine = new CrowdsourcingEngine({ store: fiatStore, clock });
+    const prepare = async (label: string) => {
+      const task = await fiatStore.createTask({
+        campaignId: campaign.id, tier: 4, taskKind: "creator_video", city: "nyc",
+        title: "Synthetic creator proof", briefText: "Annual worker limit", vendorChannel: "creator_direct",
+        assigneeHumanId: worker.id, assigneeAgeYears: 30, amountCents: 1_000, payoutRail: "fiat_stripe", status: "hired",
+      });
+      const submission = await engine.submitAndEvaluateProof({
+        taskId: task.id, proofKind: "creator_video", evidenceUrl: `https://www.youtube.com/watch?v=${label}`,
+        ftcDisclosed: true, geoTimeValid: true, shiftDone: true, likenessReleaseOk: true, authorizePayout: false,
+      });
+      expect(submission).toMatchObject({ approved: true, payoutAuthorized: false });
+      return { taskId: task.id, proofId: submission.proof.id };
+    };
+    const first = await prepare("pending-cap-first");
+    const second = await prepare("pending-cap-second");
+    expect(await fiatStore.claimFiatPayout(first)).toMatchObject({ kind: "dispatch" });
+    expect(await fiatStore.claimFiatPayout(second)).toEqual({ kind: "blocked", reason: "FIAT_PAYOUT_W9_REQUIRED" });
+    const review = await fiatStore.createAntiFraudClaim({
+      campaignId: campaign.id, workerId: worker.id, personKey: worker.id, phoneLineType: "postpaid",
+      vestingTier: 4, amountCents: 1_000, status: "vesting",
+    });
+    await expect(fiatStore.updateAntiFraudClaim(review.id, { status: "approved" }))
+      .rejects.toMatchObject({ code: "CLAIM_REVIEW_BLOCKED" });
+    expect(await fiatStore.getAntiFraudClaim(review.id)).toMatchObject({ status: "vesting" });
+    expect(await fiatStore.readPendingFiatPayout(second.taskId)).toBeNull();
+    expect(await fiatStore.getCampaign(campaign.id)).toMatchObject({ reservedCents: 1_000, spentCents: 0 });
+    const submit = () => api<{ evaluation: { allowed: boolean }; claim: { status: string } }>("POST", "/api/antifraud", {
+      campaignId: campaign.id, workerId: worker.id, personKey: worker.id,
+      phoneLineType: "postpaid", vestingTier: 4, amountCents: 400,
+    });
+    const requests = await Promise.all([submit(), submit()]);
+    expect(requests.map(r => r.status)).toEqual([201, 201]);
+    expect(requests.map(r => r.data.claim.status).sort()).toEqual(["approved", "quarantined"]);
+    expect(requests.filter(r => r.data.evaluation.allowed)).toHaveLength(1);
+    expect(await fiatStore.getAnnualWorkerPaidCents(worker.id, new Date(clock.now()).getUTCFullYear())).toBe(48_900);
   }, TEST_TIMEOUT);
 
   test("LT-MKT-19 concurrent verified proofs dispatch at most one payout (spec/marketingPolicy.md)", async () => {
@@ -2482,7 +2621,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(mvnoOver.status).toBe(403);
       expect(mvnoOver.data.evaluation.allowed).toBe(false);
 
-      // Lifetime $20 cap (2_000c): first 1_500c enters vesting hold (201), once approved next 1_000c is blocked (403)
       const firstBonus = await api<{
         evaluation: { status: string; allowed: boolean };
         claim: { id: string; status: string };
@@ -2495,7 +2633,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       });
       expect(firstBonus.status).toBe(201);
       expect(firstBonus.data.claim.status).toBe("vesting");
-      await store.updateAntiFraudClaim(firstBonus.data.claim.id, { status: "approved" });
+      expect((await api("PATCH", `/api/antifraud/${firstBonus.data.claim.id}`, { status: "approved" })).status).toBe(403);
+      expect((await store.getAntiFraudClaim(firstBonus.data.claim.id))?.status).toBe("vesting");
 
       const overLifetime = await api<{ evaluation: { allowed: boolean } }>(
         "POST",
@@ -2612,6 +2751,20 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       claim: { status: "approved" },
     });
     expect(await store.getAnnualWorkerPaidCents(workerId, year)).toBe(50_001);
+    const held = claimsBeforeMalformed.find(c => c.status === "quarantined");
+    const approved = claimsBeforeMalformed.find(c => c.status === "approved");
+    if (!held || !approved) throw new Error("Expected a held and a verified claim.");
+    const url = `/api/antifraud/${held.id}`;
+    const w9 = `/api/humans/${workerId}/w9`;
+    expect((await api("PATCH", url, { status: "approved" })).status).toBe(403);
+    expect((await api("PATCH", `/api/antifraud/${approved.id}`, { amountCents: 500_000 })).status).toBe(403);
+    for (const body of [{}, { verified: "false" }]) expect((await api("POST", w9, body)).status).toBe(400);
+    expect(await store.isHumanW9Verified(workerId)).toBe(false);
+    expect((await api("POST", w9, { verified: true })).status).toBe(200);
+    expect((await api("PATCH", url, { status: "approved", vestingTier: 1 })).status).toBe(403);
+    expect((await api("PATCH", url, { status: "approved" })).status).toBe(200);
+    expect((await api("PATCH", url, { status: "rejected" })).status).toBe(403);
+    expect(await store.getAnnualWorkerPaidCents(workerId, year)).toBe(50_002);
     expect(await store.listBudgetEntries({ campaignId: campaign.id })).toEqual([]);
   }, TEST_TIMEOUT);
 
@@ -2734,8 +2887,11 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "10. Zero-Human BD Pipeline & Serialized QR Batches: DTMF callback, SHA-256 contract, QR bind & stage FSM",
     async () => {
+      const campaign = await store.createCampaign({
+        slug: "bd-signature", name: "Venue contract", appId: "friends", city: "nyc", status: "active",
+      });
       const created = await api<{ deal: { id: string; stage: string } }>("POST", "/api/bd", {
-        campaignId: seededCampaignId,
+        campaignId: campaign.id,
         city: "nyc",
         venueName: "Bleecker Espresso Bar",
         vertical: "friends",
@@ -2746,7 +2902,13 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(created.status).toBe(201);
       const dealId = created.data.deal.id;
 
-      // Issue DTMF callback challenge & verify PIN
+      const previous = await api<{expectedPin: string}>("POST", `/api/bd/${dealId}/callback`, {});
+      expect(previous.status).toBe(200);
+      await store.updateBdDeal(dealId, { businessPhone: "+12125550189" });
+      const stale = await api("POST", `/api/bd/${dealId}/callback`, { pin: previous.data.expectedPin });
+      expect(stale.status).toBe(403);
+      expect((await store.getBdDeal(dealId))?.phoneCallbackVerified).toBe(false);
+      await store.updateBdDeal(dealId, { businessPhone: "+12125550188" });
       const challengeRes = await api<{ expectedPin: string }>(
         "POST",
         `/api/bd/${dealId}/callback`,
@@ -2774,12 +2936,36 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(contractRes.data.contract.contractHash).toMatch(/^[0-9a-f]{64}$/);
       expect(contractRes.data.deal.contractHash).toBe(contractRes.data.contract.contractHash);
 
+      const { contractHash } = contractRes.data.contract;
+      expect((await api("POST", "/api/bd", {
+        campaignId: campaign.id, city: "nyc", vertical: "friends", venueName: "Injected",
+        stage: "live", contractHash, phoneCallbackVerified: true,
+      })).status).toBe(400);
+      expect((await api("POST", `/api/bd/${dealId}/ship-kit`, {})).status).toBe(403);
+      const callback = `/api/bd/${dealId}/callback`;
+      const clickwrap = `/api/bd/${dealId}/clickwrap`;
+      expect((await api("POST", callback, { businessPhone: "+12125550189", contractHash })).status).toBe(409);
+      expect((await api("POST", clickwrap, {
+        accepted: true, contractHash, pin: challengeRes.data.expectedPin,
+      })).status).toBe(403);
+      const confirmation = await api<{ expectedPin: string }>("POST", callback, { contractHash });
+      const pin = confirmation.data.expectedPin;
+      expect(pin).toMatch(/^\d{6}$/);
+      expect((await api("POST", clickwrap, { contractHash, pin })).status).toBe(400);
+      expect((await api("POST", clickwrap, { contractHash: "b".repeat(64), pin, accepted: true })).status).toBe(409);
+      expect((await api("POST", clickwrap, { contractHash, pin, accepted: true })).status).toBe(200);
+      const persisted = await store.getBdDeal(dealId);
+      expect(persisted?.contractAcceptedAt).toBeTruthy();
+      expect(persisted?.contractText).toContain(dealId);
+      expect((await api("POST", clickwrap, { contractHash, pin, accepted: true })).status).toBe(409);
+      expect((await api("PATCH", `/api/bd/${dealId}`, { offeredCents: 1000 })).status).toBe(409);
+
       // Create & bind serialized QR batch to BD deal
       const qrRes = await api<{ batch: { id: string; batchCode: string } }>(
         "POST",
         "/api/qr-batches",
         {
-          campaignId: seededCampaignId,
+          campaignId: campaign.id,
           city: "nyc",
           batchCode: "BD-BLEECKER-001",
           destinationUrl: "https://friends.help/r/bleecker",
@@ -2907,11 +3093,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       await sql`insert into platform.venues (id, city, neighborhood, name, lat, lon, category, price_tier)
         select 'mkt-closure-cursor-' || n, 'nyc', 'East Village', 'Synthetic venue ' || n, 40.73, -73.98, 'cafe', 2
         from generate_series(1, 100) n`;
-      const createDeal = async (venueName: string, notes: string) => {
-        return store.createBdDeal({
+      const createDeal = (venueName: string, notes: string) =>
+        store.createBdDeal({
           campaignId: campaign.id, city: "nyc", venueName, vertical: "ntwrk", stage: "live", notes,
         });
-      };
       const ambiguous = await createDeal("Twó Branch Tea", "East Village fixture");
       const unique = await createDeal("One Branch Tea", "Exact catalog identity");
       const bridge = createNetworkCoreBridge({ sql: store.getSql(), clock, env: { NODE_ENV: "test" } });
@@ -3129,8 +3314,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect((await store.getVideoAsset(id))?.stage).toBe("qa");
 
       const published = await api("POST", stagePath, { stage: "published", qaApproved: true });
-      expect(published.status).toBe(200);
-      expect(await store.getVideoAsset(id)).toMatchObject({ stage: "published", videoUrl });
+      expect(published.status).toBe(202);
+      expect(published.data).toMatchObject({ code: "PUBLICATION_PREVIEW", publishReceipt: { mode: "dry_run",
+        data: { source_info: { video_url: videoUrl } } } });
+      expect(await store.getVideoAsset(id)).toMatchObject({ stage: "qa", videoUrl });
     },
     TEST_TIMEOUT,
   );

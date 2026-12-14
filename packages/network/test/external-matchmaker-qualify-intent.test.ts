@@ -27,6 +27,7 @@ const adapter: ExternalPlatformAdapter = {
     },
   ],
   sendOutreach: async () => ({ ok: true, channel: "hinge", externalThreadId: "thread-1" }),
+  sendFollowup: async externalThreadId => ({ ok: externalThreadId === "thread-1", channel: "hinge", externalThreadId }),
 };
 
 const request: SparseMemberSourcingRequest = {
@@ -46,6 +47,7 @@ async function tickWithReply(replyText: string) {
     clock: new SimClock(START_MS),
     env: {
       PLATFORM_ENV: "dev",
+      SIMULATION_MODE: "1",
       PLATFORM_HASH_KEY: "k".repeat(40),
       NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1",
     },
@@ -88,6 +90,9 @@ describe("ExternalMatchmakerRunner qualification intent", () => {
 
   test("an accepting reply still qualifies", async () => {
     const res = await tickWithReply("Yes, I'm 29 and open to grabbing coffee in Manhattan.");
+    expect(res.simulatedReviews.map(review => [review.phase, review.decision.approver])).toEqual([
+      ["brief_review", "JudgeApprover"], ["pair_review_desk", "JudgeApprover"], ["quality_gate", "JudgeApprover"],
+    ]);
     expect(res.qualifiedCount).toBe(1);
     expect(res.memberProbedCount).toBe(1);
     expect(res.warmInvitesSent).toBe(1);

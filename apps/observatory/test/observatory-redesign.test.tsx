@@ -292,6 +292,9 @@ test("drawer resize modes, visual analytics sub-tabs, and mock traffic panel ren
     await wait(() => (box.textContent ?? "").includes("warm_v2") && (box.textContent ?? "").includes("climbing"), "heatmap & demand");
 
     await clickText("Trajectories");
+    await wait(() => (box.textContent ?? "").includes("tr_demo_001"), "trajectories list");
+    expect(box.textContent).not.toContain("review_judge");
+    await clickText("tr_demo_001");
     await wait(() => (box.textContent ?? "").includes("tr_demo_001") && (box.textContent ?? "").includes("review_judge"), "trajectories waterfall");
 
     await clickText("Explorer");
@@ -328,6 +331,7 @@ test("drawer resize modes, visual analytics sub-tabs, and mock traffic panel ren
 
 test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSwitch, and CostPanel LLM telemetry use exact API contracts", async () => {
   const calls: { method: string; path: string; body?: unknown }[] = [];
+  let event = { id: "ev1", city: "nyc", title: "Sunday Chess", startAt: NOW + DAY, updatedAt: NOW, status: "pending_review", reviewApproved: false, description: "Adult chess at the cafe" };
   const api = await serveHttp({
     hostname: "127.0.0.1", port: 0,
     fetch: async req => {
@@ -337,7 +341,13 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
       if (u.pathname === "/api/staff/review/judged") {
         return Response.json({
           ok: true,
-          items: [{ oppId: "opp_live_9", revision: 2, verdict: "approve", reason: "none", rubric: "adult", decidedAt: NOW, model: "gpt-6-luna", promptVersion: "review-judge-v4", approver: "judge", decision: "approve", stage: "PROBING" }],
+          items: [
+            { oppId: "opp_live_9", revision: 2, verdict: "approve", reason: "none", rubric: "adult", decidedAt: NOW, model: "gpt-6-luna", promptVersion: "review-judge-v4", approver: "judge", decision: "approve", stage: "PROPOSED" },
+            { oppId: "opp_live_10", revision: 0, verdict: "flag", approver: "staff", decision: "approve", stage: "PROPOSED" },
+            { oppId: "opp_live_9", revision: 1, verdict: "approve", decision: null, stage: "PROPOSED" },
+            { oppId: "opp_met", revision: 0, verdict: "approve", decision: "approve", stage: "COMPLETED" },
+            { oppId: "opp_revealed", revision: 0, verdict: "approve", decision: "approve", stage: "SCHEDULED" },
+          ],
         });
       }
       if (u.pathname === "/api/staff/review/opp_live_9/stop") {
@@ -364,8 +374,15 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
       if (u.pathname === "/api/staff/external-events") {
         return Response.json({
           ok: true,
-          events: [{ id: "ev1", city: "nyc", title: "Sunday Chess", startAt: NOW + DAY, status: "pending_review", reviewApproved: false, allAges: true }],
+          events: [event, { ...event, id: "ev2", title: "Game night", status: "active", reviewApproved: true }],
         });
+      }
+      if (u.pathname === "/api/staff/external-events/ev1/review") {
+        const request = body as { approveHeldPacket?: string; publish: boolean };
+        if (request.publish) return Response.json({ ok: true, event, publishError: "provider_receipt_pending" });
+        if (!request.approveHeldPacket) return Response.json({ ok: false, reason: "review_held", heldPacket: "packet1" }, { status: 403 });
+        event = { ...event, reviewApproved: true, updatedAt: NOW + 1000 };
+        return Response.json({ ok: true, event });
       }
       if (u.pathname === "/api/ops/cost") {
         return Response.json({
@@ -420,7 +437,9 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
 
     await act(async () => { root.render(createElement(ReviewQueue)); });
     await wait(() => (box.textContent ?? "").includes("opp_live_9") && (box.textContent ?? "").includes("gpt-6-luna"), "judged review row");
-    const stopBtn = [...box.querySelectorAll("button")].find(b => b.textContent === "Stop before reveal")!;
+    const stops = () => [...box.querySelectorAll("button")].filter(b => b.textContent === "Stop before reveal");
+    expect(stops()).toHaveLength(2);
+    const stopBtn = stops()[0]!;
     await act(async () => { stopBtn.click(); });
     const reasonInput = box.querySelector('input[aria-label="Reason to stop before reveal"]') as unknown as HTMLInputElement;
     expect(reasonInput).toBeTruthy();
@@ -429,11 +448,21 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
       setter.call(reasonInput, "Safety hold before reveal");
       reasonInput.dispatchEvent(new window.Event("input", { bubbles: true }) as unknown as Event);
     });
+    await act(async () => { stops()[0]!.click(); });
+    expect((box.querySelector('input[aria-label="Reason to stop before reveal"]') as unknown as HTMLInputElement).value).toBe("");
+    await act(async () => { stops()[0]!.click(); });
+    await act(async () => {
+      const input = box.querySelector('input[aria-label="Reason to stop before reveal"]')!;
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, "Safety hold before reveal");
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
     const confirmStop = [...box.querySelectorAll("button")].find(b => b.textContent === "Confirm stop")!;
     await act(async () => { confirmStop.click(); });
     await wait(() => calls.some(c => c.path.startsWith("/api/staff/review/opp_live_9/stop")), "stop POST");
     const stopCall = calls.find(c => c.path.startsWith("/api/staff/review/opp_live_9/stop"))!;
     expect(stopCall.body).toEqual({ revision: 2, reason: "Safety hold before reveal" });
+    await wait(() => store.ui.toast?.text === "Stopped approved introduction before reveal", "stop accepted");
+    expect(stops()).toHaveLength(1);
 
     await act(async () => { root.render(createElement(TeenIntrosSwitch)); });
     await wait(() => (box.textContent ?? "").includes("Stopped (single-player only)"), "real mode teenIntrosStopped");
@@ -452,6 +481,20 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
     const eventsTab = [...box.querySelectorAll("button")].find(b => b.textContent === "External events")!;
     await act(async () => { eventsTab.click(); });
     await wait(() => (box.textContent ?? "").includes("Sunday Chess") && (box.textContent ?? "").includes("pending review"), "external events row");
+    const eventButton = (label: string) => [...box.querySelectorAll("button")].find(b => b.textContent === label);
+    expect(box.textContent).toContain(event.description);
+    expect([...box.querySelectorAll("button")].filter(b => b.textContent === "Reject")).toHaveLength(1);
+    await act(async () => { eventButton("Approve")!.click(); });
+    await wait(() => !!eventButton("Approve held draft"), "held event confirmation");
+    await act(async () => { eventButton("Approve held draft")!.click(); });
+    await wait(() => !!eventButton("Publish"), "approved draft");
+    await act(async () => { eventButton("Publish")!.click(); });
+    await wait(() => store.ui.toast?.tone === "bad" && /receipt pending/i.test(store.ui.toast.text), "pending provider receipt");
+    expect(calls.filter(c => c.path.startsWith("/api/staff/external-events/ev1/review")).map(c => c.body)).toEqual([
+      { decision: "approve", publish: false, expectedUpdatedAt: NOW, reason: "Console event approve" },
+      { decision: "approve", publish: false, expectedUpdatedAt: NOW, approveHeldPacket: "packet1", reason: "Console event approve" },
+      { decision: "approve", publish: true, expectedUpdatedAt: NOW + 1000, reason: "Console event publish" },
+    ]);
 
     await act(async () => { root.render(createElement(CostPanel)); });
     await wait(() => (box.textContent ?? "").includes("LLM calls") && (box.textContent ?? "").includes("p50 780ms") && (box.textContent ?? "").includes("310"), "cost panel llm telemetry");

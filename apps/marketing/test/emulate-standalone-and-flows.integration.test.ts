@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
@@ -333,6 +333,30 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     expect(supList.some((s) => s.sourceChannel === "twilio" && s.isMinor)).toBe(true);
   });
 
+  test("the signed social webhook binds join keywords to one app and respects a declined link", async () => {
+    const brands = ["slop", "friends", "peon", "ntwrk"];
+    let sequence = 0;
+    const check = async (appId: string, text: string, ready: boolean) => {
+      const before = new Set((await store.listIntakeCandidates({ limit: 100 })).map(c => c.id));
+      const body = JSON.stringify({ from_handle: `@keyword_user_${++sequence}`, text, appId, city: "nyc", eventType: "message" });
+      const response = await fetch(`${server.url}/api/webhooks/social/x`, {
+        method: "POST", body,
+        headers: { "Content-Type": "application/json", "x-webhook-signature": signHmacHex(webhookSecret, body) },
+      });
+      expect(response.status).toBe(200);
+      const result = await response.json() as { isStop: boolean; objection?: string; autoReplyText?: string };
+      expect(result.isStop).toBe(text === "STOP");
+      expect(result.objection === "ready_to_join", `${appId} ${text}`).toBe(ready);
+      expect(/go\.(?:slop|friends|peon|ntwrk)\./i.test(result.autoReplyText ?? "")).toBe(ready);
+      const next = (await store.listIntakeCandidates({ limit: 100 })).filter(c => !before.has(c.id));
+      expect(next.some(c => c.explicitPositiveSignal)).toBe(ready);
+    };
+    for (const app of brands) for (const keyword of brands) await check(app, keyword.toUpperCase(), app === keyword);
+    await check("friends", "I don't need a link.", false);
+    await check("friends", "Send me the link", true);
+    await check("friends", "STOP", false);
+  });
+
   test("ignores missing handle on social webhook and detects minor signal on social DM", async () => {
     const supBefore = await store.listContactSuppressions(200, 0);
 
@@ -510,6 +534,17 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       const attrsAfter = await unsignedStore.listAttributionEvents({ campaignId: seeded.campaign.id, limit: 200 });
       expect(attrsAfter.length).toBe(attrsBefore.length);
       expect(attrsAfter.some((e) => e.metadata?.actorKey === "atomic-v-1")).toBe(false);
+      const send = (events: unknown[]) => fetch(`${unsignedServer.url}/api/webhooks/beacon`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ events }),
+      });
+      const action = { appId: "friends", event: "cta_open_sms", campaignId: seeded.campaign.id, visitorId: "campus-a" };
+      for (const bad of [{ event: "invented" }, { ...action, appId: "unknown" }, null]) {
+        expect.soft((await send([action, bad])).status).toBe(400);
+      }
+      expect.soft((await unsignedStore.listAttributionEvents({ campaignId: seeded.campaign.id, limit: 200 })).length).toBe(attrsBefore.length);
+      expect((await send([action])).status).toBe(200);
+      const results = await unsignedStore.listAttributionEvents({ campaignId: seeded.campaign.id, limit: 200 });
+      expect(results.filter(row => row.metadata?.actorKey === "campus-a")).toMatchObject([{ appId: "friends", eventKind: "cta_triggered" }]);
     } finally {
       await unsignedServer.stop();
     }
@@ -1078,7 +1113,9 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       vertical: "friends",
       stage: "live",
       phoneCallbackVerified: true,
-      contractHash: "sha256:verified-contract-hash-1",
+      contractHash: createHash("sha256").update("Signed fixture terms").digest("hex"),
+      contractText: "Signed fixture terms",
+      contractAcceptedAt: "2026-10-01T00:00:00Z",
     });
     const verifiedSyncRes = await fetch(`${server.url}/api/bd/${encodeURIComponent(verifiedDeal.id)}/sync-venue`, {
       method: "POST",
@@ -1203,6 +1240,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       script: "Curated small-table introductions in Brooklyn for builders and creatives. Paid partnership with The Network — ntwrk.party #ad",
       stage: "qa",
       platform: "youtube_shorts",
+      videoUrl: "https://cdn.example/reel.mp4",
       ftcDisclosed: true,
       sponsored: true,
     });
@@ -1285,6 +1323,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       script: "Curated small-table introductions in Brooklyn for builders and creatives. ntwrk.party",
       stage: "qa",
       platform: "youtube_shorts",
+      videoUrl: "https://cdn.example/reel.mp4",
       ftcDisclosed: false,
       sponsored: false,
     });

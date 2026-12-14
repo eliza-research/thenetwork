@@ -65,8 +65,10 @@ test("the monitor turns photo standing off on production outcomes whose gap pred
 
   const records = w.net.exportState().interactions;
   expect(records.filter(r => r.outcome === "completed").length).toBeGreaterThanOrEqual(PAIRS);
-  expect(records.filter(r => r.outcome === "expired")).toHaveLength(PAIRS);
-  expect(records.some(r => r.acceptedBy || r.declinedBy?.length)).toBe(false);
+  const refused = records.filter(r => r.outcome === "declined");
+  expect(refused).toHaveLength(PAIRS);
+  expect(refused.every(r => declines.includes(r.id) && r.declinedBy?.length === 1 && r.declinedAt?.[r.declinedBy[0]!] === r.at)).toBe(true);
+  expect(records.filter(r => r.outcome === "expired")).toEqual([]);
   for (let c = 0; c < CHAINS; c++) expect(records.some(r => r.participants.includes(woman(c)) && r.participants.includes(man(c + 10)))).toBe(false);
 
   const now = w.clock.now();

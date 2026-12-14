@@ -1102,6 +1102,7 @@ export class ExternalWorldDriver {
   private readonly rng: Rng;
   private readonly mockBaseUrl?: string;
   private readonly mockSessionId?: string;
+  private readonly citizensCount?: number;
   private readonly citizensById = new Map<string, ExternalCitizenRecord>();
   private readonly leakGuard: LeakGuard;
   private readonly responseEngine?: DualResponseEngine;
@@ -1172,6 +1173,7 @@ export class ExternalWorldDriver {
     this.cities = opts.cities && opts.cities.length > 0 ? opts.cities : DEFAULT_CITIES;
     this.mockBaseUrl = opts.mockBaseUrl?.replace(/\/+$/, "");
     this.mockSessionId = opts.mockSessionId;
+    this.citizensCount = opts.citizensCount;
     this.responseMode = opts.responseMode ?? "canned";
     this.rng = new Rng(hash32("external-world-driver", this.seed, this.startMs));
     this.leakGuard = new LeakGuard({
@@ -1243,6 +1245,7 @@ export class ExternalWorldDriver {
   }
 
   async syncFromMock(): Promise<boolean> {
+    this.controlPlaneSynced = false;
     if (!this.mockBaseUrl) return false;
     try {
       const res = await fetch(`${this.mockBaseUrl}/__control/citizens?limit=250`, {
@@ -1250,33 +1253,37 @@ export class ExternalWorldDriver {
         headers: this.mockSessionId ? { "X-Mock-Session": this.mockSessionId } : undefined,
       });
       if (!res.ok) return false;
-      const body = (await res.json()) as { citizens?: Record<string, unknown>[] } | Record<string, unknown>[];
-      const list = Array.isArray(body) ? body : Array.isArray(body.citizens) ? body.citizens : [];
-      if (list.length === 0) return false;
-
-      const remoteMapped = new Map<string, ExternalCitizenRecord>();
-      let oooSeen = 0;
-      for (let i = 0; i < list.length; i += 1) {
-        const rec = normalizeRemoteCitizen(list[i]!, this.startMs, this.rng, i + 1);
-        if (rec.archetype === "out_of_office_auto") {
-          oooSeen += 1;
-          if (rec.oooStopTrap === undefined) {
-            (rec as { oooStopTrap?: boolean }).oooStopTrap = oooSeen % 2 === 0;
-          }
-        }
-        remoteMapped.set(rec.citizenId, rec);
+      const body = await res.json() as { ok?: unknown; citizens?: Record<string, unknown>[] };
+      if (body.ok !== true || !Array.isArray(body.citizens)) return false;
+      const count = this.citizensCount ?? body.citizens.length;
+      if (!Number.isSafeInteger(count) || count > body.citizens.length) return false;
+      const remote = new Map<string, ExternalCitizenRecord>();
+      for (const [i, row] of body.citizens.entries()) {
+        if (typeof row.citizenId !== "string" || !row.citizenId || remote.has(row.citizenId)) return false;
+        if (!ALL_EXTERNAL_CITIZEN_ARCHETYPES.some(arch => arch === row.archetype)) return false;
+        remote.set(row.citizenId, normalizeRemoteCitizen(row, this.startMs, this.rng, i + 1));
       }
-
-      const presentArch = new Set([...remoteMapped.values()].map((c) => c.archetype));
-      for (const local of this.citizensById.values()) {
-        if (!presentArch.has(local.archetype)) {
-          remoteMapped.set(local.citizenId, local);
-          presentArch.add(local.archetype);
-        }
+      const records = [...remote.values()];
+      const primary = records.filter(c => c.city === this.cities[0]);
+      const selected = new Set<ExternalCitizenRecord>();
+      for (const arch of ALL_EXTERNAL_CITIZEN_ARCHETYPES) {
+        const actor = primary.find(c => c.archetype === arch) ?? records.find(c => c.archetype === arch);
+        if (!actor) return false;
+        selected.add(actor);
+      }
+      for (const trap of [false, true]) {
+        const actor = records.find(c => c.archetype === "out_of_office_auto" && Boolean(c.oooStopTrap) === trap);
+        if (!actor) return false;
+        selected.add(actor);
+      }
+      if (selected.size > count) return false;
+      for (const actor of [...primary, ...records]) {
+        if (selected.size === count) break;
+        selected.add(actor);
       }
       this.citizensById.clear();
-      for (const [id, c] of remoteMapped.entries()) {
-        this.citizensById.set(id, c);
+      for (const actor of records) {
+        if (selected.has(actor)) this.citizensById.set(actor.citizenId, actor);
       }
       this.controlPlaneSynced = true;
       return true;
@@ -1296,23 +1303,13 @@ export class ExternalWorldDriver {
           ...(opts.nowMs !== undefined ? { nowMs: opts.nowMs } : {}),
         }),
       });
-      if (!res.ok) return { ok: false, executed: 0 };
-      const body = (await res.json().catch(() => ({}))) as {
-        executedCount?: number;
-        executed?: unknown[] | number;
-        processed?: number;
-        count?: number;
-      };
-      const executed =
-        typeof body.executedCount === "number"
-          ? body.executedCount
-          : Array.isArray(body.executed)
-            ? body.executed.length
-            : Number(body.executed ?? body.processed ?? body.count ?? 0);
-      return { ok: true, executed };
-    } catch {
-      return { ok: false, executed: 0 };
-    }
+      const body = await res.json() as { ok?: unknown; executedCount?: unknown; executed?: unknown };
+      if (res.ok && body.ok === true && Array.isArray(body.executed) && body.executedCount === body.executed.length) {
+        return { ok: true, executed: body.executed.length };
+      }
+    } catch {}
+    this.controlPlaneSynced = false;
+    return { ok: false, executed: 0 };
   }
 
   async triggerMockCitizen(
@@ -1327,10 +1324,11 @@ export class ExternalWorldDriver {
         headers: this.headers(),
         body: JSON.stringify({ action, ...extra }),
       });
-      return res.ok;
-    } catch {
-      return false;
-    }
+      const body = await res.json() as { ok?: unknown; citizenId?: unknown; action?: unknown };
+      if (res.ok && body.ok === true && body.citizenId === citizenId && body.action === action) return true;
+    } catch {}
+    this.controlPlaneSynced = false;
+    return false;
   }
 
   private async maybeEnhanceReplyText(citizen: ExternalCitizenRecord, baseText: string, sentiment: "warm" | "skeptical" | "stop"): Promise<string> {
@@ -1602,10 +1600,10 @@ export class ExternalWorldDriver {
         return { convertedMemberId: joined.memberId, citizenId: citizen.citizenId };
       }
     }
-    return { citizenId: citizen.citizenId };
+    return emailRes.ok ? { citizenId: citizen.citizenId } : {};
   }
 
-  async runDatingMatchmakerSmsJoin(ctx: ExternalWorldFlowContext): Promise<{ convertedMemberId?: string; bumbleExpired: boolean }> {
+  async runDatingMatchmakerSmsJoin(ctx: ExternalWorldFlowContext): Promise<{ convertedMemberId?: string; contactedId?: string; bumbleExpired: boolean }> {
     const citizen = this.pickCitizen("dating_prospect_connector", ctx.primaryCity);
     let bumbleExpired = false;
 
@@ -1693,10 +1691,10 @@ export class ExternalWorldDriver {
         await this.triggerMockCitizen(citizen.citizenId, "convert", { memberId: joined.memberId });
         ctx.onConvertedMember?.(citizen, "slop", joined.memberId);
         this.surfaces.datingMatchmakerSmsJoin += 1;
-        return { convertedMemberId: joined.memberId, bumbleExpired };
+        return { convertedMemberId: joined.memberId, contactedId: citizen.citizenId, bumbleExpired };
       }
     }
-    return { bumbleExpired };
+    return { bumbleExpired, ...(matchReplyOk ? { contactedId: citizen.citizenId } : {}) };
   }
 
   async runHostedEventRsvpConvert(ctx: ExternalWorldFlowContext): Promise<{
@@ -1899,9 +1897,10 @@ export class ExternalWorldDriver {
     upworkPaid: boolean;
     tremendousPaid: boolean;
     exchangeReplied: boolean;
+    craigslistRead: boolean;
   }> {
     const freelancer = this.pickCitizen("freelancer_gig_seeker", ctx.primaryCity);
-    if (!freelancer) return { upworkPaid: false, tremendousPaid: false, exchangeReplied: false };
+    if (!freelancer) return { upworkPaid: false, tremendousPaid: false, exchangeReplied: false, craigslistRead: false };
 
     let upworkPaid = false;
     const upwJobsRes = await fetch(`${ctx.mockBaseUrl}/exchange/upwork/jobs?city=${encodeURIComponent(ctx.primaryCity)}`);
@@ -1921,7 +1920,7 @@ export class ExternalWorldDriver {
       });
       const propJson = (propRes.ok ? await propRes.json().catch(() => ({})) : {}) as { proposal?: { id?: string } };
       if (propJson.proposal?.id) {
-        await fetch(`${ctx.mockBaseUrl}/exchange/upwork/proposals/${encodeURIComponent(propJson.proposal.id)}/award`, {
+        const awardRes = await fetch(`${ctx.mockBaseUrl}/exchange/upwork/proposals/${encodeURIComponent(propJson.proposal.id)}/award`, {
           method: "POST",
           headers: this.headers(),
         });
@@ -1929,7 +1928,11 @@ export class ExternalWorldDriver {
           `${ctx.mockBaseUrl}/exchange/upwork/proposals/${encodeURIComponent(propJson.proposal.id)}/milestone`,
           { method: "POST", headers: this.headers() },
         );
-        upworkPaid = mileRes.ok;
+        const milestone = (mileRes.ok ? await mileRes.json().catch(() => ({})) : {}) as {
+          proposal?: { id?: string; jobId?: string; status?: string };
+        };
+        upworkPaid = awardRes.ok && milestone.proposal?.id === propJson.proposal.id &&
+          milestone.proposal.jobId === job.id && milestone.proposal.status === "milestone_paid";
       }
     }
 
@@ -1946,29 +1949,43 @@ export class ExternalWorldDriver {
         },
       }),
     });
-    const tremendousPaid = trmRes.ok;
+    const { order } = (trmRes.ok ? await trmRes.json().catch(() => ({})) : {}) as {
+      order?: { id: string; status: string; external_id: string; rewards?: {
+        order_id: string; recipient?: { email?: string }; value?: { denomination: number; currency_code: string };
+      }[] };
+    };
+    const reward = order?.rewards?.[0];
+    const tremendousPaid = Boolean(order?.id && order.status === "EXECUTED" &&
+      order.external_id === `gig_payout_${freelancer.citizenId}_${this.seed}` &&
+      reward?.order_id === order.id && reward?.recipient?.email === freelancer.identities.email &&
+      reward.value?.denomination === 45 && reward.value.currency_code === "USD");
 
-    const clRes = await fetch(`${ctx.mockBaseUrl}/exchange/craigslist/${encodeURIComponent(ctx.primaryCity)}`);
-    const clJson = (clRes.ok ? await clRes.json().catch(() => ({})) : {}) as { listings?: Array<{ id: string }> };
+    const city = encodeURIComponent(ctx.primaryCity);
+    const clRes = await fetch(`${ctx.mockBaseUrl}/exchange/craigslist/${city}`);
+    const clJson = (clRes.ok ? await clRes.json().catch(() => ({})) : {}) as { listings?: { id: string }[] };
+    const craigslistRead = Boolean(clJson.listings?.[0]?.id);
+    const items = await fetch(`${ctx.mockBaseUrl}/exchange/fb-marketplace/v1/items?city=${city}`);
+    const page = (items.ok ? await items.json().catch(() => ({})) : {}) as { items?: { id: string }[] };
+    const listingId = page.items?.[0]?.id;
     let exchangeReplied = false;
-    if (clJson.listings?.[0]) {
-      const repRes = await fetch(
-        `${ctx.mockBaseUrl}/exchange/craigslist/reply/${encodeURIComponent(clJson.listings[0].id)}`,
-        {
-          method: "POST",
-          headers: this.headers(),
-          body: JSON.stringify({
-            fromName: freelancer.name,
-            fromEmail: freelancer.identities.email,
-            message: "Still available? Can pick up in neighborhood today.",
-          }),
-        },
-      );
-      exchangeReplied = repRes.ok || clJson.listings.length > 0;
-    } else {
-      exchangeReplied = clRes.ok;
+    if (listingId) {
+      const repRes = await fetch(`${ctx.mockBaseUrl}/exchange/fb-marketplace/v1/messages`, {
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify({
+          listingId,
+          name: freelancer.name,
+          email: freelancer.identities.email,
+          message: "Still available? Can pick up in neighborhood today.",
+        }),
+      });
+      const { message } = (repRes.ok ? await repRes.json().catch(() => ({})) : {}) as {
+        message?: { id: string; site: string; status: string; listingId: string; fromEmail: string };
+      };
+      exchangeReplied = Boolean(message?.id && message.listingId === listingId && message.status === "sent" &&
+        message.site === "fb-marketplace" && message.fromEmail === freelancer.identities.email);
+      if (exchangeReplied) this.recordTouch(freelancer, "fb-marketplace", "citizen_message", message?.id);
     }
-    this.recordTouch(freelancer, "gig_exchange", "gig_payout_exchange", freelancer.citizenId);
 
     const joined = await ctx.joinActor(this.toActorProfile(freelancer, "peon"), {
       app: "peon",
@@ -1984,7 +2001,7 @@ export class ExternalWorldDriver {
       freelancer.state.convertedMemberId = joined.memberId;
       await this.triggerMockCitizen(freelancer.citizenId, "convert", { memberId: joined.memberId });
       ctx.onConvertedMember?.(freelancer, "peon", joined.memberId);
-      if (upworkPaid && tremendousPaid && exchangeReplied) {
+      if (upworkPaid && tremendousPaid && craigslistRead && exchangeReplied) {
         this.surfaces.gigPayoutExchangeJoin += 1;
       }
     }
@@ -1995,6 +2012,7 @@ export class ExternalWorldDriver {
       upworkPaid,
       tremendousPaid,
       exchangeReplied,
+      craigslistRead,
     };
   }
 
@@ -2044,24 +2062,43 @@ export class ExternalWorldDriver {
             headers: ctx.marketingHeaders,
             body: JSON.stringify({ pin: expectedPin }),
           });
-          dtmfVerified = goodRes.status === 200;
+          const confirmed = (goodRes.ok ? await goodRes.json().catch(() => ({})) : {}) as {
+            verified?: boolean; deal?: { id: string; phoneCallbackVerified: boolean };
+          };
+          dtmfVerified = confirmed.verified === true && confirmed.deal?.id === deal.id && confirmed.deal.phoneCallbackVerified;
         }
       }
-      const cwRes = await fetch(`${ctx.marketingUrl}/api/bd/${deal.id}/clickwrap`, {
-        method: "POST",
-        headers: ctx.marketingHeaders,
-        body: JSON.stringify({
-          acceptedBy: owner.name,
-          acceptedEmail: owner.identities.email,
-          acceptedAtMs: this.clock.now(),
-          termsVersion: "bd-partner-v1",
-        }),
-      });
-      clickwrapAccepted = cwRes.ok || dtmfVerified;
+      if (dtmfVerified) {
+        const post = async (step: string, body: Record<string, unknown>) =>
+          fetch(`${ctx.marketingUrl}/api/bd/${deal.id}/${step}`, {
+            method: "POST",
+            headers: ctx.marketingHeaders,
+            body: JSON.stringify(body),
+          });
+        const draft = await post("contract", { kind: "event_host_afterparty" });
+        const { contract } = (draft.ok ? await draft.json().catch(() => ({})) : {}) as {
+          contract?: { dealId: string; contractHash: string; text: string };
+        };
+        if (contract?.dealId === deal.id && contract.text && contract.contractHash) {
+          const contractHash = contract.contractHash;
+          const challenge = await post("callback", { contractHash });
+          const { expectedPin } = (challenge.ok ? await challenge.json().catch(() => ({})) : {}) as { expectedPin?: string };
+          if (expectedPin) {
+            const receipt = await post("clickwrap", { contractHash, accepted: true, pin: expectedPin });
+            const result = (receipt.ok ? await receipt.json().catch(() => ({})) : {}) as {
+              deal?: { id: string; contractHash: string; contractAcceptedAt: string };
+            };
+            clickwrapAccepted = result.deal?.id === deal.id && result.deal.contractHash === contractHash &&
+              Number.isFinite(Date.parse(result.deal.contractAcceptedAt));
+          }
+        }
+      }
     }
+    const blocked = { dtmfVerified, clickwrapAccepted, qrScanned: false, lumaCoHosted: false };
+    if (!dtmfVerified || !clickwrapAccepted) return blocked;
 
     const qrCode = `EXT-BD-QR-${owner.city.toUpperCase()}-${this.seed}`;
-    await fetch(`${ctx.marketingUrl}/api/qr-batches`, {
+    const batch = await fetch(`${ctx.marketingUrl}/api/qr-batches`, {
       method: "POST",
       headers: ctx.marketingHeaders,
       body: JSON.stringify({
@@ -2071,12 +2108,14 @@ export class ExternalWorldDriver {
         destinationUrl: `https://friends.help/?utm_campaign=${ctx.campaignSlug}&qr=${qrCode}`,
       }),
     });
+    if (!batch.ok) return blocked;
     const dubSlug = `bd-qr-${owner.citizenId.slice(-6)}-${this.seed}`;
-    await fetch(`${ctx.mockBaseUrl}/ops/dub/links`, {
+    const link = await fetch(`${ctx.mockBaseUrl}/ops/dub/links`, {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify({ url: `https://friends.help/?qr=${qrCode}`, key: dubSlug }),
     });
+    if (!link.ok) return blocked;
     const qrScanned = await this.clickDubShortlink(ctx.mockBaseUrl, dubSlug, owner);
 
     const lumaRes = await fetch(`${ctx.mockBaseUrl}/ops/luma/public/v1/event/create`, {

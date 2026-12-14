@@ -183,9 +183,7 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
       await agree(page);
       const from = joins.length;
       // spec/browserJoin.md, "A form that waits for an answer refuses a second submit"
-      const firstPost = page.waitForRequest(`${origin}/api/join`);
-      await submit(page);
-      await firstPost;
+      await Promise.all([page.waitForRequest(`${origin}/api/join`), submit(page)]);
       await page.getByRole("button", { name: "Saving…" }).waitFor();
       expect(await page.getByLabel("First name").evaluate((input: HTMLInputElement) => input.readOnly)).toBe(true);
       await page.locator('[data-join-step="Profile"] form').evaluate((form: HTMLFormElement) => form.requestSubmit());
@@ -218,9 +216,11 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
       await verifyInSession(page, reassigned);
 
       const prior = joins.length;
-      const staleResponse = page.waitForResponse(`${origin}/api/join`);
-      await submit(page);
-      expect((await staleResponse).status()).toBe(409);
+      const [staleResponse] = await Promise.all([
+        page.waitForResponse(`${origin}/api/join`),
+        submit(page),
+      ]);
+      expect(staleResponse.status()).toBe(409);
       await page.getByText("Your account changed. Please check your details again.").waitFor();
       expect(await page.getByLabel("First name").inputValue()).toBe("");
       expect(await page.getByLabel("Birthday", { exact: true }).inputValue()).toBe("");

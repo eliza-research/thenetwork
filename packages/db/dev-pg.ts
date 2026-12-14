@@ -23,17 +23,14 @@ export const DEV_PG_DIR = process.env.OBSERVATORY_PG_DIR?.trim() || join(REPO, "
 const DEV_PG_USER = process.env.USER?.trim() || "postgres";
 const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
 export const DEV_PG_URL = `${DEV_PG_SERVER}/network`;
-const TEST_TEMPLATE_DB = "thenetwork_test_template";
+const TEST_TEMPLATE_DB = `thenetwork_test_template_${createHash("sha256").update(REPO).digest("hex").slice(0, 12)}`;
 
-let cachedMigrationFingerprint: string | undefined;
 function migrationFingerprint(): string {
-  if (cachedMigrationFingerprint) return cachedMigrationFingerprint;
   const h = createHash("sha256");
   for (const m of migrations()) {
     h.update(m.id).update("\0").update(readFileSync(m.file, "utf8")).update("\0");
   }
-  cachedMigrationFingerprint = h.digest("hex");
-  return cachedMigrationFingerprint;
+  return h.digest("hex");
 }
 
 function pgBin(name: string): string {
@@ -105,12 +102,11 @@ export async function applySchema(url: string, opts: { reset?: boolean; lockTime
   await migrate(url, opts);
 }
 
-const TEMPLATE_LOCK = "hashtext('thenetwork:dev-pg:test-template')";
+const TEMPLATE_LOCK = `hashtext('${TEST_TEMPLATE_DB}')`;
 
 async function withTestTemplate<T>(use: (admin: SQL) => Promise<T>): Promise<T> {
-  const fp = migrationFingerprint();
   const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
-  const current = async () => {
+  const current = async (fp: string) => {
     const rows = await admin<{ description: string | null }[]>`
       select shobj_description(oid, 'pg_database') as description
       from pg_database where datname = ${TEST_TEMPLATE_DB}
@@ -119,15 +115,19 @@ async function withTestTemplate<T>(use: (admin: SQL) => Promise<T>): Promise<T> 
   };
   try {
     await admin.unsafe(`select pg_advisory_lock_shared(${TEMPLATE_LOCK})`);
-    if (await current()) return await use(admin);
+    if (await current(migrationFingerprint())) return await use(admin);
     await admin.unsafe(`select pg_advisory_unlock_shared(${TEMPLATE_LOCK})`);
     await admin.unsafe(`select pg_advisory_lock(${TEMPLATE_LOCK})`);
-    if (!(await current())) {
+    const fp = migrationFingerprint();
+    if (!(await current(fp))) {
       await admin.unsafe(`drop database if exists ${TEST_TEMPLATE_DB} with (force)`);
       await admin.unsafe(`create database ${TEST_TEMPLATE_DB}`);
       await migrate(`${DEV_PG_SERVER}/${TEST_TEMPLATE_DB}`, { lockTimeout: "5s" });
+      if (migrationFingerprint() !== fp) throw new Error("Migrations changed during template creation");
       await admin.unsafe(`comment on database ${TEST_TEMPLATE_DB} is '${fp}'`);
     }
+    await admin.unsafe(`select pg_advisory_lock_shared(${TEMPLATE_LOCK})`);
+    await admin.unsafe(`select pg_advisory_unlock(${TEMPLATE_LOCK})`);
     return await use(admin);
   } finally {
     await admin.close();

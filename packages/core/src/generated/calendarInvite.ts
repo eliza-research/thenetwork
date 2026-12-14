@@ -11,6 +11,19 @@ export const calendarInvitePath: string = "/api/calendar/invite";
 
 /** Story: Add my booked meeting to my calendar / The member asks for one current booking (spec/calendarInvite.md) @throws {never} */
 //@ pure
+export function calendarOwnerEligible(currentAdult: boolean, teenBooking: boolean): boolean {
+  return currentAdult && !teenBooking;
+}
+
+/** Story: Add my booked meeting to my calendar / The member asks for one current booking (spec/calendarInvite.md) @throws {never} */
+//@ pure
+export function lawCalendarExcludesTeenBooking(currentAdult: boolean): boolean {
+  //@ ensures \result === true
+  return !calendarOwnerEligible(currentAdult, true);
+}
+
+/** Story: Add my booked meeting to my calendar / The member asks for one current booking (spec/calendarInvite.md) @throws {never} */
+//@ pure
 export function calendarMeetingEligible(currentAdult: boolean, scheduled: boolean, confirmedSeat: boolean, bookingTold: boolean, publicVenue: boolean, remainingMs: number): boolean {
   return currentAdult && scheduled && confirmedSeat && bookingTold && publicVenue && remainingMs > 0;
 }

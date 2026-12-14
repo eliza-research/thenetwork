@@ -646,19 +646,20 @@ export async function handleOpsRequest(
     const guestId = ctx.registry.nextId(ctx.state, "gst");
     const l2 = getLayer2State(ctx.state);
     const ev = l2.events.get(eventId);
-    if (ev) {
-      ev.guests.push({
-        id: guestId,
-        eventId: ev.id,
-        firstName: guestName.split(/\s+/)[0] || guestName,
-        fullName: guestName,
-        email: guestEmail,
-        phone: guestPhone,
-        status: guestStatus,
-        registrationAnswers: [],
-        registeredAtMs: nowMs,
-      });
+    if (!ev || ev.site !== "luma") {
+      return { service: "luma", response: jsonResponse({ error: "event_not_found" }, 404) };
     }
+    ev.guests.push({
+      id: guestId,
+      eventId: ev.id,
+      firstName: guestName.split(/\s+/)[0] || guestName,
+      fullName: guestName,
+      email: guestEmail,
+      phone: guestPhone,
+      status: guestStatus,
+      registrationAnswers: [],
+      registeredAtMs: nowMs,
+    });
     const webhookPayload = {
       type: "guest.registered",
       data: {
@@ -1453,7 +1454,8 @@ export async function handleOpsRequest(
   const trmGetMatch = /^\/ops\/tremendous\/api\/v2\/orders\/([^/]+)$/.exec(path);
   if (trmGetMatch && req.method === "GET") {
     const id = decodeURIComponent(trmGetMatch[1]!);
-    const rec = ctx.state.opsRecords.get(id);
+    const rec = ctx.state.opsRecords.get(id) ?? [...ctx.state.opsRecords.values()].find(row =>
+      row.provider === "tremendous" && row.kind === "payout" && row.payload.external_id === id);
     if (!rec || rec.provider !== "tremendous" || rec.kind !== "payout") {
       return { service: "tremendous", response: jsonResponse({ errors: { message: "Order not found" } }, 404) };
     }

@@ -28,7 +28,7 @@ import {
   MeterBars, Segments, Select, SelectItem, StatusMark, TableRow, type DrawerTabCount, type MeterRow, type MeterTone, type SegmentOption,
 } from "@thenetwork/ui";
 import type { EngineRunSummary, ObsFeedItem } from "../src/types.ts";
-import { Config, Lab, Requests, RunDiffView, SafetyCases, TeenIntrosSwitch } from "./admin.tsx";
+import { CityOpsConsole, Config, Lab, Requests, RunDiffView, SafetyCases, TeenIntrosSwitch } from "./admin.tsx";
 import { AnalyticsWorkspace, MockTrafficPanel, PipelineFunnel } from "./analytics.tsx";
 import { handleFeedRowKey } from "./feed-row-key.ts";
 import { gamePanelsOf, Levels } from "./network.tsx";
@@ -420,6 +420,7 @@ function Safety() {
   const canSafety = s.can("safety");
   return (
     <div className="flex flex-col gap-4">
+      {s.mode === "real" && s.canAct() && !s.can("analyst") && (s.can("reviewer") || canSafety) && <CityOpsConsole />}
       <KpiGrid className="lg:grid-cols-4">
         {abuse !== undefined && <Kpi label="abuse handled" value={num(abuse)} title="Spam, sales, money asks, contact extraction, prompt injection and pressure, refused and scored" />}
         <Kpi label="on watch" value={num(members.filter(m => m.trust === "watch").length)} tone={members.some(m => m.trust === "watch") ? "warn" : undefined} onSelect={() => store.setFilters({ members: "watch" })} />

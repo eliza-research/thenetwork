@@ -475,7 +475,7 @@ function checkModelDraft(
 
   if (!contact || !("lastMessageText" in contact)) return baseReasons;
 
-  const objection = matchSocialObjection(lastMessage);
+  const objection = matchSocialObjection(lastMessage, appId);
   const isExplicitFollowup = Boolean(prompt && FOLLOWUP_PROMPT_RE.test(prompt));
   if (
     objection !== "are_you_ai" &&
@@ -1007,7 +1007,8 @@ export class AgentLifecycleManager {
       });
       if (routed && routed.handled) {
         this.deterministicSkips += 1;
-        if (routed.rule === "opt_out_check" && routed.data.bareOptOut === true && targetHumanId) {
+        const optOut = routed.rule === "opt_out_check" && routed.data.bareOptOut === true;
+        if (optOut && targetHumanId) {
           const matchKind =
             typeof routed.data.match === "string" && routed.data.match.length > 0
               ? routed.data.match
@@ -1063,7 +1064,9 @@ export class AgentLifecycleManager {
             });
           }
         }
-        const leakReasons = this.leakGuard.check(routed.outputText);
+        const missingTarget = optOut && !targetHumanId;
+        const outputText = optOut && targetHumanId ? "STOP honored. Further messages are suppressed." : routed.outputText;
+        const leakReasons = this.leakGuard.check(outputText);
         const leakBlocked = leakReasons.length > 0;
         await this.recordTrajectory({
           agentId: agent.id,
@@ -1080,7 +1083,7 @@ export class AgentLifecycleManager {
           failoverChain: null,
           leakBlocked,
         });
-        if (leakBlocked) {
+        if (leakBlocked || missingTarget) {
           return {
             ok: false,
             agent,
@@ -1098,7 +1101,7 @@ export class AgentLifecycleManager {
             costMicros: 0,
             latencyMs: 0,
             leakReasons,
-            blockedReason: "leak_guard_blocked",
+            blockedReason: missingTarget ? "opt_out_target_required" : "leak_guard_blocked",
             dryRun,
             dispatchedAt,
           };
@@ -1112,7 +1115,7 @@ export class AgentLifecycleManager {
           authMode: agent.authMode,
           model: routed.rule,
           promptHash,
-          outputText: routed.outputText,
+          outputText,
           cached: false,
           deterministicRule: routed.rule,
           inputTokens: 0,
@@ -1707,10 +1710,14 @@ export class AgentLifecycleManager {
         t.status === "applicant_screened",
     );
     const utcDay = checkedAt.slice(0, 10);
-    const taskFingerprint = (task: MarketingTask): string =>
-      `${task.status}:${task.assigneeHumanId ?? ""}:${task.proofVerified ? "1" : "0"}:${utcDay}`;
+    const taskFingerprint = (task: MarketingTask) =>
+      hashPromptText(utcDay, JSON.stringify([task.status, task.assigneeHumanId, task.proofVerified, task.title, task.briefText]));
     const pendingTasks = openTasks.filter(
-      (task) => this.processedTaskFingerprints.get(task.id) !== taskFingerprint(task),
+      (task) => {
+        const last = this.processedTaskFingerprints.get(task.id);
+        const revision = taskFingerprint(task);
+        return last !== revision && last !== `refused:${revision}`;
+      },
     );
 
     if (openTasks.length > 0 && pendingTasks.length === 0 && !opts.forceIdle) {
@@ -1825,6 +1832,8 @@ export class AgentLifecycleManager {
 
     const executedActions: AgentExecutedAction[] = [];
     const runItem = async (item: (typeof workItems)[number]): Promise<AgentTurnResult> => {
+      const revision = item.task && taskFingerprint(item.task);
+      const retry = !!item.task && this.processedTaskFingerprints.get(item.task.id) === `retry:${revision}`;
       const turn = await this.dispatchTurnInternal(
         item.agentId,
         item.prompt,
@@ -1832,17 +1841,10 @@ export class AgentLifecycleManager {
           campaignId: campaign.id,
           targetContact: item.targetHuman,
           lockdown: false,
+          skipCache: retry,
         },
         true,
       );
-      if (item.task && turn.ok) {
-        setBoundedMapEntry(
-          this.processedTaskFingerprints,
-          item.task.id,
-          taskFingerprint(item.task),
-          MAX_PROCESSED_TASK_FINGERPRINTS,
-        );
-      }
       if (turn.ok && turn.outputText) {
         const actions = await this.parseAndExecuteSafeAgentActions(
           item.agent,
@@ -1854,6 +1856,24 @@ export class AgentLifecycleManager {
           turn.executedActions = actions;
           executedActions.push(...actions);
         }
+      }
+      if (item.task && revision && turn.ok) {
+        const completed = turn.executedActions?.some(action => action.executed) === true;
+        if (retry && !completed) {
+          await this.store.recordOperatorAudit({
+            actor: item.agentId,
+            action: "campaign_task_needs_review",
+            targetType: "task",
+            targetId: item.task.id,
+            detail: { campaignId: campaign.id, reasons: turn.executedActions?.map(a => a.reason) ?? ["no_actions"] },
+          });
+        }
+        setBoundedMapEntry(
+          this.processedTaskFingerprints,
+          item.task.id,
+          completed ? revision : `${retry ? "refused" : "retry"}:${revision}`,
+          MAX_PROCESSED_TASK_FINGERPRINTS,
+        );
       }
       return turn;
     };
@@ -2111,7 +2131,7 @@ export class AgentLifecycleManager {
           const nextStage = lintPassed ? "qa" : "killed";
           if (typeof this.store.getVideoAsset === "function") {
             const existingAsset = await this.store.getVideoAsset(videoId);
-            if (!existingAsset) {
+            if (!existingAsset || existingAsset.campaignId !== campaign.id) {
               results.push({
                 kind: "lint_video",
                 executed: false,
@@ -2214,7 +2234,7 @@ export class AgentLifecycleManager {
           continue;
         }
         const deal = await this.store.getBdDeal(dealId);
-        if (!deal) {
+        if (!deal || deal.campaignId !== campaign.id) {
           results.push({ kind: "draft_bd_pitch", executed: false, reason: "bd_deal_not_found", entityId: dealId });
           continue;
         }
@@ -2366,7 +2386,7 @@ export class AgentLifecycleManager {
         }
         if (typeof this.store.getVipProspect === "function") {
           const existingVip = await this.store.getVipProspect(vipId);
-          if (!existingVip) {
+          if (!existingVip || existingVip.campaignId !== campaign.id) {
             results.push({
               kind: "triage_vip",
               executed: false,

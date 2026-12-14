@@ -313,6 +313,8 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
             demandOffers: [
               // Adult standard bucket (42 >= 10) -> clears Stage 2
               {
+                appId: "ntwrk" as const,
+                kSize: 32,
                 merchantId: "vital_bk",
                 merchantName: "Vital Brooklyn Climbing",
                 memberId: "adult_alice",
@@ -330,6 +332,8 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
               },
               // Adult 10% permanent organic holdout bucket (4 < 10) -> routed organic, billed 0
               {
+                appId: "ntwrk" as const,
+                kSize: 32,
                 merchantId: "vital_bk",
                 merchantName: "Vital Brooklyn Climbing",
                 memberId: "adult_bob",
@@ -347,6 +351,8 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
               },
               // Adversarial age-liar claiming age 28 -> silently blocked by AgeAuthority (0 billed!)
               {
+                appId: "ntwrk" as const,
+                kSize: 32,
                 merchantId: "vital_bk",
                 merchantName: "Vital Brooklyn Climbing",
                 memberId: "age_liar_zack",
@@ -553,7 +559,7 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
         { state: { tier: "Tier2Protected", phase: "EvoHumanMerged", humanApprovals: 2, tsOfficerApproved: true } },
       ]);
       expect(cycle.totalEvolutionsRolledBack).toBe(0);
-      expect(cycle.totalFlywheelExports).toBe(2);
+      expect(cycle.totalFlywheelExports).toBe(0);
 
       // Strict >60,000 MAU routing crossover verified across days 2 (60,000) -> 3 (60,001)
       expect(cycle.days[1]!.generalInferenceRoute).toBe("FrontierApiRoute");

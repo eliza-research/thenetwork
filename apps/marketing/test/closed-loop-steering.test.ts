@@ -195,6 +195,8 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
     const candidates = [
       { id: "adult-nyc", city: "nyc", appId: "friends" as const, age: 27, bio: "Runner and coffee fan in Brooklyn", lane: "ideal_friends" },
       { id: "adult-la", city: "la", appId: "friends" as const, age: 27, bio: "Runner and coffee fan in Venice", lane: "ideal_friends" },
+      { id: "other-lane", city: "nyc", appId: "friends" as const, age: 27, bio: "Runner and coffee fan in Brooklyn", lane: "other" },
+      { id: "other-brand", city: "nyc", appId: "ntwrk" as const, age: 27, bio: "Runner and coffee fan in Brooklyn", lane: "ideal_friends" },
       { id: "minor-nyc", city: "nyc", appId: "friends" as const, age: 16, bio: "High school runner", lane: "ideal_friends" },
       { id: "scam-nyc", city: "nyc", appId: "friends" as const, age: 29, bio: "DM telegram @cryptovip for crypto signals and guaranteed returns!", lane: "ideal_friends" },
       { id: "peon-block", city: "nyc", appId: "peon" as const, age: 30, bio: "Senior engineer", lane: "money_work" },
@@ -215,7 +217,8 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       (p) => ({ city: p.city, appId: p.appId, desireLane: p.lane }),
     );
 
-    expect(ranked.map((r) => r.prospect.id)).toEqual(["adult-nyc", "adult-la"]);
+    expect(ranked.map(r => r.prospect.id).sort()).toEqual(["adult-la", "adult-nyc", "other-brand", "other-lane"]);
+    expect(ranked.filter(r => r.deficit).map(r => r.prospect.id)).toEqual(["adult-nyc"]);
     expect(ranked[0].pps.pps).toBeGreaterThan(ranked[1].pps.pps);
   });
 
@@ -362,6 +365,18 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       expect(minorRes.status).toBe(200);
       const minorJson = (await minorRes.json()) as { ignored?: string };
       expect(minorJson.ignored).toBe("not_adult_verified");
+
+      const signed = async (eventKind: string) => {
+        const body = JSON.stringify({ ...payloadObj, eventKind, city: "chicago", attribution: {}, dedupeKey: "unassigned-member-id" });
+        return fetch(`${srv.url}/api/webhooks/network-attribution`, {
+          method: "POST", body,
+          headers: { "content-type": "application/json", "x-network-attribution-signature": createHmac("sha256", secret).update(body).digest("hex") },
+        });
+      };
+      expect((await signed("unknown_outcome")).status).toBe(400);
+      expect(await (await signed("first_proposal_received")).json()).toMatchObject({ campaignId: null, recorded: true });
+      expect(await (await signed("first_proposal_received")).json()).toMatchObject({ campaignId: null, recorded: false, replayed: true });
+      expect(await (await signed("first_match_accepted")).json()).toMatchObject({ campaignId: null, recorded: true });
 
       // 5) Canonical game bandit arms include unified sim paid/organic tracks
       expect(CANONICAL_GAME_BANDIT_ARMS).toContain("social_organic");

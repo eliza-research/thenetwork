@@ -81,7 +81,8 @@ export class ProfileFactEdits {
       and f.kind in ('interest','skill','goal','desire','availability_pattern','preference','resource','trait','fact')
       and coalesce(f.source,'') not in ('staff','photo_rater','home_help_command')
       and not exists (select 1 from unnest(f.tags) tag(value) where tag.value like any(array[
-        'signal:%','verify:%','appearance:%','photo:%','peon:posting:%','peon:verified%','peon:company:%','slop:zip:%','safety:%'
+        'signal:%','verify:%','appearance:%','photo:%','peon:posting:%','peon:verified%','peon:company:%',
+        'business:posting:%','business:verified%','business:company:%','external_scout_opt_%','external_sourcing_opt_%','slop:zip:%','safety:%'
       ]::text[]))
       and (f.provenance in ('said','connected_source') or (f.provenance='inferred' and f.source in ('gmail','google_calendar')
         and exists (select 1 from platform.profile_suggestions s join platform.profile_suggestion_batches b

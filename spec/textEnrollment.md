@@ -280,25 +280,25 @@ pure def lawMinorEnrollsOnlyInFriendApps(appName: str): bool =
 
 ### A first-contact notice cannot substitute for enrollment
 
-The notice is available only in the signed turn for a number without a current or older runtime membership and with no applicable ban. A known underage floor or refused age prevents the notice. The service can collect the reply while the turn is running. It records the one-time notice key only when it commits a completed response containing the notice. A failed or abandoned turn leaves the notice available to the next eligible turn. A join refused for age discards any collected notice. Normal enrollment separately checks age and consent.
+The notice is available only in the signed turn for a number without a current or older runtime membership and with no applicable ban. A known underage floor, refused age, current app opt-out, global STOP that still applies to the app or active number suppression prevents the notice. The notice remains available for a later eligible signup. The existing compliance replies and limited resume hint remain separate. The service can collect the reply while the turn is running. It records the one-time notice key only when it commits a completed response containing the notice. A failed or abandoned turn leaves the notice available to the next eligible turn. A join refused for age discards any collected notice. Normal enrollment separately checks age and consent.
 
 ```quint
 pure def firstContactMayCheckAge(signedTurn: bool, nonMember: bool, banned: bool): bool =
   signedTurn and nonMember and not(banned)
 
 pure def firstContactNoticeAllowed(signedTurn: bool, nonMember: bool, banned: bool,
-    joinAgeAllowed: bool, ageFloorAllowed: bool): bool =
-  firstContactMayCheckAge(signedTurn, nonMember, banned) and joinAgeAllowed and ageFloorAllowed
+    joinAgeAllowed: bool, ageFloorAllowed: bool, optedOut: bool, suppressed: bool): bool =
+  firstContactMayCheckAge(signedTurn, nonMember, banned) and joinAgeAllowed and ageFloorAllowed and not(optedOut) and not(suppressed)
 
 pure def lawFirstContactNoticeRequiresEligibleNumber(signedTurn: bool, nonMember: bool, banned: bool,
-    joinAgeAllowed: bool, ageFloorAllowed: bool): bool =
-  firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed)
-    implies (signedTurn and nonMember and not(banned) and joinAgeAllowed and ageFloorAllowed)
+    joinAgeAllowed: bool, ageFloorAllowed: bool, optedOut: bool, suppressed: bool): bool =
+  firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed, optedOut, suppressed)
+    implies (signedTurn and nonMember and not(banned) and joinAgeAllowed and ageFloorAllowed and not(optedOut) and not(suppressed))
 
 pure def lawMemberOrBannedGetsNoNotice(signedTurn: bool, nonMember: bool, banned: bool,
-    joinAgeAllowed: bool, ageFloorAllowed: bool): bool =
-  (not(nonMember) or banned or not(signedTurn)) implies
-    not(firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed))
+    joinAgeAllowed: bool, ageFloorAllowed: bool, optedOut: bool, suppressed: bool): bool =
+  (not(nonMember) or banned or not(signedTurn) or optedOut or suppressed) implies
+    not(firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed, optedOut, suppressed))
 ```
 
 ## Story: Tell a teen what the text line does with their age
@@ -439,12 +439,12 @@ pure def lawTypedAgeIsNoContradiction(birthKey: int, minDay: int, maxDay: int, s
 
 ### A minor hears which introductions the app makes
 
-A member under 18 hears one notice when the line learns that they are under 18, and the welcome of a member who joins under 18 says the same thing. On slop.date the notice says that slop.date matches nobody under 18 for dates; on peon.biz it says that peon.biz matches nobody under 18 for work and that the agent still helps them itself; both say that friendship introductions under 18 happen on friends.help and ntwrk.party. slop.date and peon.biz always give their own notice, also to a member with a stored doubt about their age. On friends.help and ntwrk.party, a member with a stored doubt about their age (an open minor signal, a minor report, an age conflict or a bar) hears the single-player notice, which promises no friendship introductions. On friends.help and ntwrk.party, while staff have not stopped teen introductions, a teen-ready member hears that they are introduced only for friendship, to people aged 13 to 18 born within 2 years of them, and that every introduction is checked before anyone hears about it; a member with no exact birth date also hears that a birthday lets the line look for friends close to their age. In every other case the member hears the single-player notice. Changed (owner decision 2026-11-22, D1 and D2): a teen heard only the single-player notice -> the slop.date and peon.biz notices say what the app does for a minor, friends.help and ntwrk.party promise friendship introductions only to a teen-ready member, and the notice says that each introduction is checked before contact with no claim that a person checks it, because the owner allowed teen friendship introductions on those two apps and the review judge approves every introduction.
+A member under 18 hears one notice when the line learns that they are under 18, and the welcome of a member who joins under 18 says the same thing. On slop.date the notice says that slop.date matches nobody under 18 for dates; on peon.biz it says that peon.biz matches nobody under 18 for work and that the agent still helps them itself; both say that friendship introductions under 18 happen on friends.help and ntwrk.party. slop.date and peon.biz always give their own notice, also to a member with a stored doubt about their age. On friends.help and ntwrk.party, a member with a stored doubt about their age (an open minor signal, a minor report, an age conflict or a bar) hears the single-player notice, which promises no friendship introductions. On friends.help and ntwrk.party, while staff have not stopped teen introductions, a teen-ready member hears that they are introduced only for friendship, to people aged 13 to 18 born within 2 years of them, and that every introduction is checked before anyone hears about it; a member without an exact birth date hears that introductions need both a birthday and a confirmed age check for everyone. A member with a birthday who is still waiting for age confirmation hears the age requirement and can use solo help. The notice gives no check result or information about another member. In every other case the member hears the single-player notice. Changed (owner decision 2026-11-22, D1 and D2): a teen heard only the single-player notice -> the slop.date and peon.biz notices say what the app does for a minor, friends.help and ntwrk.party promise friendship introductions only to a teen-ready member, and the notice says that each introduction is checked before contact with no claim that a person checks it, because the owner allowed teen friendship introductions on those two apps. The review judge approves or holds each introduction. Staff can approve a held item before it expires.
 
 ```quint
 import matchLane as Lane from "./matchLane"
 
-type MinorNotice = MinorSinglePlayerNotice | MinorBirthdayNotice | MinorTeenFriendNotice | MinorSlopNotice | MinorPeonNotice
+type MinorNotice = MinorSinglePlayerNotice | MinorBirthdayNotice | MinorAgeCheckNotice | MinorTeenFriendNotice | MinorSlopNotice | MinorPeonNotice
 
 pure val appValues = Set("ntwrk", "slop", "friends", "peon")
 
@@ -452,8 +452,9 @@ pure def minorNoticeFor(app: str, teenIntros: bool, teenReady: bool, birthExact:
   if (app == "slop") MinorSlopNotice
   else if (app == "peon") MinorPeonNotice
   else if (doubtStored) MinorSinglePlayerNotice
-  else if (Lane::teenFriendApp(app) and teenIntros and teenReady) MinorTeenFriendNotice
+  else if (Lane::teenFriendApp(app) and teenIntros and teenReady and birthExact) MinorTeenFriendNotice
   else if (Lane::teenFriendApp(app) and teenIntros and not(birthExact)) MinorBirthdayNotice
+  else if (Lane::teenFriendApp(app) and teenIntros) MinorAgeCheckNotice
   else MinorSinglePlayerNotice
 
 pure def lawSlopMinorHearsNoDates(teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
@@ -471,7 +472,10 @@ pure def lawNoFriendPromiseWithDoubt(app: str, teenIntros: bool, teenReady: bool
 
 pure def lawTeenFriendNoticeNeedsAReadyTeen(app: str, teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
   (minorNoticeFor(app, teenIntros, teenReady, birthExact, doubtStored) == MinorTeenFriendNotice) implies
-    (Lane::teenFriendApp(app) and teenIntros and teenReady and not(doubtStored))
+    (Lane::teenFriendApp(app) and teenIntros and teenReady and birthExact and not(doubtStored))
+
+pure def lawExactDateAloneNeedsAgeCheck(app: str): bool =
+  Lane::teenFriendApp(app) implies minorNoticeFor(app, true, false, true, false) == MinorAgeCheckNotice
 ```
 
 ### A minor on slop.date or peon.biz hears once what they get

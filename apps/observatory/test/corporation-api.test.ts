@@ -85,6 +85,26 @@ describe("observatory live corporation HTTP API", () => {
     expect((await postJson("/api/corporation/evolution/signoff", { proposalId: "evo_t2_treasury_cap_01", decision: "approve", reason: "unauthorized safety" }, SAFETY_TOKEN)).status).toBe(403);
   });
 
+  test("real mode keeps simulation evidence and commands out of the live console", async () => {
+    const real = await createServer({
+      port: 0, mode: "real", realOnly: true, platformEnv: "dev", peopleUrl: false,
+      tokens: `admin@*:${ADMIN_TOKEN}`, audit: { dir: join(dir, "real-audit") }, real: { url: undefined },
+    });
+    try {
+      const overview = await fetch(real.url + "/api/corporation/overview", { headers: auth(ADMIN_TOKEN) });
+      expect(overview.status).toBe(503);
+      expect(await overview.json()).toMatchObject({ code: "corporation_simulation_only" });
+      for (const endpoint of ["cycle", "evolution/signoff", "flywheel/shred", "treasury/vote"]) {
+        const response = await fetch(real.url + "/api/corporation/" + endpoint, {
+          method: "POST", headers: { ...auth(ADMIN_TOKEN), "content-type": "application/json" }, body: "{}",
+        });
+        expect(response.status).toBe(503);
+      }
+    } finally {
+      await real.stop();
+    }
+  }, T);
+
   test("GET /api/corporation/overview serves live seeded state across all 8 Minimal-Crypto Fiat-First domains", async () => {
     const res = await fetch(base + "/api/corporation/overview", { headers: auth(ADMIN_TOKEN) });
     expect(res.status).toBe(200);
@@ -280,10 +300,25 @@ describe("observatory live corporation HTTP API", () => {
     const before = (await (await fetch(base + "/api/corporation/overview", { headers: auth(SAFETY_TOKEN) })).json()) as CorporationOverview;
     const beforeShreds = before.domains.modelFlywheel.keyErasureShredCount;
     const beforeRecords = before.domains.modelFlywheel.activeAdultRecords;
+    const key = before.domains.modelFlywheel.trackedKeys.find(k => k.memberId === "adult_maya_01")!;
+    const mismatched = await postJson("/api/corporation/flywheel/shred", { memberId: "other_member", keyId: key.keyId }, SAFETY_TOKEN);
+    expect(mismatched.status).toBe(404);
+    const wrongOwner = await postJson("/api/corporation/flywheel/shred", {
+      memberId: key.memberId,
+      ageEvidence: { personId: "other_member" },
+    }, SAFETY_TOKEN);
+    expect(wrongOwner.status).toBe(404);
+    for (const badTarget of [
+      { keyId: key.keyId, memberId: true },
+      { memberId: key.memberId, keyId: " " },
+      { keyId: key.keyId, ageEvidence: [] },
+    ]) {
+      expect((await postJson("/api/corporation/flywheel/shred", badTarget, SAFETY_TOKEN)).status).toBe(400);
+    }
 
     const shredRes = await postJson(
       "/api/corporation/flywheel/shred",
-      { memberId: "adult_maya_01", reason: "member_requested_gdpr_erasure" },
+      { memberId: "adult_maya_01", reason: "member_requested_gdpr_erasure", ageEvidence: { personId: key.memberId, minorSignalAt: 1 } },
       SAFETY_TOKEN,
     );
     expect(shredRes.status).toBe(200);
@@ -301,16 +336,24 @@ describe("observatory live corporation HTTP API", () => {
     const missing = await postJson("/api/corporation/flywheel/shred", { memberId: "nonexistent_member_999" }, SAFETY_TOKEN);
     expect(missing.status).toBe(404);
 
-    // Age evidence does not replace the stated member age (34 matches the stored birth date) or the stored minor record
-    for (const body of [
-      { memberId: "adult_devon_02", memberAge: 16, ageEvidence: { statedAge: 34 } },
-      { memberId: "minor_reviewer_17", ageEvidence: { personId: "minor_reviewer_17_retry", statedAge: 30 } },
-    ]) {
-      const overridden = await postJson("/api/corporation/flywheel/shred", body, SAFETY_TOKEN);
-      expect(overridden.status).toBe(400);
-    }
-    const afterOverride = (await (await fetch(base + "/api/corporation/overview", { headers: auth(SAFETY_TOKEN) })).json()) as CorporationOverview;
-    expect(afterOverride.domains.modelFlywheel.trackedKeys.find(k => k.memberId === "adult_devon_02")?.status).toBe("KeyActive");
+    const otherOwner = await postJson("/api/corporation/flywheel/shred", {
+      memberId: "minor_reviewer_17",
+      ageEvidence: { personId: "minor_reviewer_17_retry", statedAge: 30 },
+    }, SAFETY_TOKEN);
+    expect(otherOwner.status).toBe(404);
+    const beforeRevocation = (await (await fetch(base + "/api/corporation/overview", { headers: auth(SAFETY_TOKEN) })).json()) as CorporationOverview;
+    const devon = beforeRevocation.domains.modelFlywheel.trackedKeys.find(k => k.memberId === "adult_devon_02");
+    expect(devon?.status).toBe("KeyActive");
+    expect(devon?.recordCount).toBeGreaterThan(0);
+
+    const revocation = await postJson("/api/corporation/flywheel/shred", {
+      memberId: "adult_devon_02", memberAge: 16, ageEvidence: { statedAge: 34 },
+    }, SAFETY_TOKEN);
+    expect(revocation.status).toBe(200);
+    const revoked = (await revocation.json()) as typeof shredded;
+    expect(revoked).toMatchObject({ ok: true, memberId: devon?.memberId, keyId: devon?.keyId, purgedRecords: devon?.recordCount });
+    expect(revoked.overview.domains.modelFlywheel.trackedKeys.find(k => k.keyId === devon?.keyId))
+      .toMatchObject({ status: "KeyErasureShredded", recordCount: 0 });
   });
 
   test("POST /api/corporation/treasury/vote enforces adult-only, >=60d tenure, <=50 bps cap, Sybil anchor, and 1-adult-1-vote", async () => {

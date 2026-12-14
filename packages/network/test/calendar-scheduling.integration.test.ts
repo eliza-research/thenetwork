@@ -97,12 +97,20 @@ test.skipIf(!pgAvailable)("a signed owner proof and fresh Cloud preload bind act
     expect(await world.runUntil(() => world.probed(first.id), 2 * DAY)).toBe(true);
     await world.say(first.id, "Yes, the first time works");
     expect(await world.runUntil(() => world.probed(second.id), DAY)).toBe(true);
-    const picked = world.to(second.id).find(sent => sent.meta.probe?.key === oppId)?.meta.timeOptions?.[0];
+    const probe = world.to(second.id).find(sent => sent.meta.probe?.key === oppId);
+    const picked = probe?.meta.timeOptions?.[0];
     expect(picked).toBeDefined();
     busy = { start: picked!.start, end: picked!.end };
     clock.set(world.clock.now());
     const fixture = world.net.exportState();
-    await rt.unitOfWork(n => n.importState({ ...n.exportState(), members: fixture.members, opps: fixture.opps }));
+    const question = fixture.members.find(member => member.id === second.id)?.awaiting;
+    if (!probe || question?.kind !== "probe" || !question.probeReceiptId || question.oppId !== oppId) throw new Error("Missing second invitation");
+    const deliveryId = question.probeReceiptId;
+    await rt.unitOfWork(n => {
+      n.importState({ ...n.exportState(), members: fixture.members, opps: fixture.opps });
+      rt.unit.sends.push({ id: deliveryId, memberId: second.id, to: phones[1], body: probe.body,
+        kind: "proactive", type: "probe", oppId, proactive: true, system: false, ts: question.at });
+    });
 
     const ownerInput: CalendarOwnerRequest = { app: app.id, e164: phones[0], organizationId, userId, connectionId, purpose: calendarSchedulingPurpose, nonce: randomUUID() };
     const ownerId = `calendar-owner:${ownerInput.nonce}`, ownerBody = JSON.stringify(ownerInput);

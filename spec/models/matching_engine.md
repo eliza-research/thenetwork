@@ -32,7 +32,7 @@ possible match's gender and age range from member facts. The resulting
 profile state uses only the member's own age for the age gate. A spelled
 distance and its equivalent in digits produce the same radius input.
 
-[Job posting policy](../postingPolicy.md#a-post-with-a-workplace-needs-a-supported-area) makes a supported site a condition of in-person read-back and publication. The Peon model below covers onsite and hybrid posts. A direct area answer can complete an unconfirmed draft, and an early yes leaves it open. The signed integration also covers an update to remote mode, which does not require a site.
+[Job posting policy](../postingPolicy.md#a-post-with-a-workplace-needs-a-supported-area) makes a supported site a condition of in-person read-back and publication. The Peon model below covers onsite and hybrid posts. The manager answers missing site and [role level](../postingPolicy.md#a-job-needs-the-employers-role-level-before-publication) questions before confirmation (SD-226). An early yes leaves the draft open. The [standing list](../standingIntent.md) and engine use the same 90-day deadline (SD-121). Expiry leaves the stored status intact so the manager can still close the job. The signed integration also covers an update to remote mode, which does not require a site.
 
 Imported from `quint/matching_engine.qnt` at `30d950e`. See [model index](README.md) for scope and commands.
 
@@ -86,7 +86,7 @@ Imported from `quint/matching_engine.qnt` at `30d950e`. See [model index](README
 //   readBackBeforeMatch (SD-060, skipped: founder decision), readBackHasPath (SD-418, not reproduced:
 //   the designed read-back cap), locatedBeforeMatchStrict (the 7-day silent fallback of the SD-209 fix,
 //   by design), noBasicsAfterAnswer (the SD-419 fix bounds the ask, it does not remove it),
-//   activeIsLive (SD-121, skipped), postedCanMatch (SD-226, skipped).
+//   activeIsLive (SD-121, stored status is distinct from time-limited matching).
 module matching_engine {
 
   // ------------------------------------------------------------------ constants
@@ -552,13 +552,18 @@ module matching_engine {
   }
   action mgrDraftUpdate(id: str, openings: int): bool = all {
     peon.draft.kind == "none", peon.posting.get(id).status == "active", not(peon.mgrHeld),
-    peon' = { ...peon, draft: { ...noDraft, kind: "update", id: id, openings: openings, areaOk: peon.posting.get(id).areaOk } },
+    peon' = { ...peon, draft: { ...noDraft, kind: "update", id: id, openings: openings, seniority: peon.posting.get(id).seniority, areaOk: peon.posting.get(id).areaOk } },
     ph' = ph, keepSlop, keepOther, now' = now, lastAction' = "mgrDraftUpdate",
   }
   action mgrAreaReply: bool = all {
     Set("new", "update").contains(peon.draft.kind), not(peon.draft.areaOk),
     peon' = { ...peon, draft: { ...peon.draft, areaOk: true } },
     ph' = ph, keepSlop, keepOther, now' = now, lastAction' = "mgrAreaReply",
+  }
+  action mgrLevelReply: bool = all {
+    Set("new", "update").contains(peon.draft.kind), peon.draft.areaOk, not(peon.draft.seniority),
+    peon' = { ...peon, draft: { ...peon.draft, seniority: true } },
+    ph' = ph, keepSlop, keepOther, now' = now, lastAction' = "mgrLevelReply",
   }
   // "Close my data analyst post" or "we filled it" (jobs.ts readPostingText; FILLED_COMMAND sets `filled`).
   action mgrDraftClose(id: str, said: str): bool = all {
@@ -597,13 +602,13 @@ module matching_engine {
       if (isClose) { ...prev, status: "closed", reason: if (d.said == "filled") "filled" else "closed", version: prev.version + 1 }
       else { status: "active", openings: openings, stated: stated, reason: "",
              createdAt: if (prev.status == "none") now else prev.createdAt, version: prev.version + 1,
-             seniority: if (d.kind == "new") d.seniority else prev.seniority, areaOk: d.areaOk }
-    val needsSite = not(isClose or d.areaOk)
-    val refused = not(isClose) and (peon.mgrHeld or needsSite)                        // managerProblem
+             seniority: d.seniority, areaOk: d.areaOk }
+    val needsAnswer = not(isClose or (d.areaOk and d.seniority))
+    val refused = not(isClose) and (peon.mgrHeld or needsAnswer)                        // managerProblem
     val saves = src == "sms" and not(isFinal) and not(refused)
     val postings = if (saves) peon.posting.set(d.id, saved) else peon.posting
     all {
-      peon' = if (src == "mcp" or needsSite) peon else { ...peon, draft: noDraft, posting: postings,
+      peon' = if (src == "mcp" or needsAnswer) peon else { ...peon, draft: noDraft, posting: postings,
         seat: if (isClose and saves) peon.seat.setBy(d.id, endSeat) else peon.seat },
       ph' = { ...ph,
         mcpConfirmed: ph.mcpConfirmed or (src == "mcp" and postings != peon.posting),
@@ -800,7 +805,7 @@ module matching_engine {
     nondet src = Set("sms", "mcp").oneOf()
     nondet said = Set("filled", "closed").oneOf()
     any {
-      any { all { n > 0, mgrDraftNew(id, n, b1, b2, b3) }, mgrDraftUpdate(id, n), mgrDraftClose(id, said), mgrAreaReply, mgrNo, mgrYes(src) },
+      any { all { n > 0, mgrDraftNew(id, n, b1, b2, b3) }, mgrDraftUpdate(id, n), mgrDraftClose(id, said), mgrAreaReply, mgrLevelReply, mgrNo, mgrYes(src) },
       any { staffClose(id, said), staffSave(id, n), staffVerify, harnessCandidate, all { safetyEvents, setMgrHold(b1) } },
       any { candidateDraft(b1), candidateConfirm(b2) },
       if (ph.seatFilled) {
@@ -918,7 +923,16 @@ module matching_engine {
   val planSeatHonorsHoldout = (plan.minor implies planReason(plan) == "underage") and (plan.reliabilityHold implies planReason(plan) != "")
   val judgeCacheReused = not(sh.judgeRepeat)
 
+  val postedCanMatch = POSTINGS.forall(id => peon.posting.get(id).status == "active" implies (peon.posting.get(id).seniority and peon.posting.get(id).areaOk))
+  val standingPostings = POSTINGS.filter(id => peon.posting.get(id).status == "active" and now < peon.posting.get(id).createdAt + HORIZON)
+  val standingPostingIsLive = POSTINGS.forall(id => {
+    val p = peon.posting.get(id)
+    (engineSeatOk(id) implies standingPostings.contains(id)) and
+    (standingPostings.contains(id) implies p.status == "active" and now - p.createdAt < HORIZON)
+  })
+
   val safety = all {
+    postedCanMatch, standingPostingIsLive,
     teenFriendAgeRule, heldNeverCandidate, proposedPairValued, locatedBeforeMatch, deletedFieldClearsTag,
     answersReachLoop, askTerminates, engineAgreesWithGate, unsentNotBilled, budgetAcrossAssign,
     activityFitsSlot, lawKnownDatePacingUsesBooking, lawFeedbackForAnotherDateCannotPace,
@@ -949,12 +963,7 @@ module matching_engine {
   // tags only, so a member who said "no dealbreakers" gets up to two basics asks. Changing needsBasics
   // changes who is asked, which the fix did not do.
   val noBasicsAfterAnswer = not(sh.basicsAfterAnswer)
-  // SD-121 (skipped: founder decision on posting expiry). jobs.ts: an active posting is a job seat
-  // the engine can match; after 90 days the intent is dropped and nobody is told.
   val activeIsLive = POSTINGS.forall(id => peon.posting.get(id).status == "active" implies now < peon.posting.get(id).createdAt + HORIZON)
-  // SD-226 (skipped: founder decision, intake questions or matching rules). jobs.ts copy "Posted": a job
-  // saved must be able to pass the pack's own filters (the Hire band, locationOk).
-  val postedCanMatch = POSTINGS.forall(id => peon.posting.get(id).status == "active" implies (peon.posting.get(id).seniority and peon.posting.get(id).areaOk))
 
   // ================================================================== witnesses (must be reachable)
   val witness_readBackConfirmed = not(SLOP_MEMBERS.exists(m => slop.ob.get(m).confirmed))
@@ -1154,6 +1163,12 @@ module matching_engine {
     .then(mgrAreaReply).then(mgrYes("sms"))
     .expect(peon.posting.get("A").status == "active" and peon.posting.get("A").areaOk and safety)
 
+  run postingNeedsRoleLevelTest = initWith("prod", false, "peon")
+    .then(mgrDraftNew("A", 1, false, true, false)).then(mgrYes("sms"))
+    .expect(peon.posting.get("A").status == "none" and peon.draft.kind == "new" and safety)
+    .then(mgrLevelReply).then(mgrYes("sms"))
+    .expect(peon.posting.get("A").status == "active" and peon.posting.get("A").seniority and safety)
+
   run mcpPostingTest = initWith("prod", false, "peon")
     .then(mgrDraftNew("A", 2, true, true, false)).then(mgrYes("mcp"))
     .expect(peon.posting.get("A").status == "none" and peon.draft.kind == "new" and confirmedInOwnThread)
@@ -1189,9 +1204,11 @@ module matching_engine {
   run prodCandidateTest = initWith("prod", false, "peon").then(candidateDraft(true)).then(candidateConfirm(false))
     .expect(not(peon.candOn)).then(candidateConfirm(true)).expect(peon.candOn and candidateProfileRequiresConfirmation)
 
-  // SD-121 (skipped): posted on day 0, still active on day 90 and later; the engine no longer sees a live intent.
   run silentExpiryTest = initWith("prod", false, "peon").then(mgrDraftNew("A", 1, true, true, false)).then(mgrYes("sms"))
-    .then(tick(30)).then(tick(30)).then(tick(30)).expect(not(activeIsLive))
+    .then(tick(30)).then(tick(30)).expect(standingPostings.contains("A") and safety)
+    .then(tick(30)).expect(not(activeIsLive) and not(standingPostings.contains("A")) and safety)
+    .then(mgrDraftClose("A", "filled")).then(mgrYes("sms"))
+    .expect(peon.posting.get("A").status == "closed" and safety)
 
   // SD-440: a later edit cannot authorize contact based on a candidate's earlier yes.
   run staleYesTest = initWith("harness", false, "peon")

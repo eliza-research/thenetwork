@@ -26,7 +26,7 @@ type Option = { event: NetworkEvent & { listing: NonNullable<NetworkEvent["listi
 interface SoloReply { body: string; publicLinks: string[] }
 type SoloConciergePlan =
   | { kind: "reply"; reply: SoloReply }
-  | { kind: "venue"; request: VenueRankRequest; emptyPrefix: string; requestedWindow: PresenceWindow; inNetworkCount: number };
+  | { kind: "venue"; request: VenueRankRequest; emptyPrefix: string; requestedWindow: PresenceWindow; availability?: readonly PresenceWindow[] };
 
 const EXCHANGE_TAG_RE = /\b(?:exchange|swap|barter|borrow|lend|classified|housing|sublet|furniture|gear)\b/i;
 
@@ -189,7 +189,7 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
       }
     }
     const allAges = event.soloAllAges ?? event.tags.some(tag => like(tag) === "all ages");
-    const minimumAge = Math.max(listedEventMinimumAge(event), event.soloMinimumAge ?? 0);
+    const minimumAge = listedEventMinimumAge(event);
     if (!soloEventAgeAllowed(age, minimumAge, allAges)
       || !soloEventEligible(true, presenceWindowCovers(requested, eventWindow), present, !!available, scheduled, minutes !== undefined && limit !== undefined, minutes ?? 0, limit ?? 0)) continue;
     const fit = new Set(event.tags.map(like).filter(tag => interest.has(tag))).size;
@@ -229,14 +229,8 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   const maxBudgetTier: VenuePriceTier = typeof rawBudget === "number" && Number.isInteger(rawBudget) && rawBudget >= 0 && rawBudget <= 4
     ? rawBudget as VenuePriceTier
     : 2;
-  const [historyMap, peerCountRows] = await Promise.all([
-    listMemberVenueHistory(tx, app, [id]).catch(() => new Map()),
-    tx<{ n: number }[]>`select count(*)::int as n from network.members
-      where app_id = ${app} and home_city = ${fallbackCity} and id <> ${id}
-        and account_status = 'active' and not opted_out`.catch(() => [{ n: 0 }]),
-  ]);
-  const history = historyMap.get(id);
-  const inNetworkCount = Number(peerCountRows[0]?.n ?? 0);
+  const history = (await listMemberVenueHistory(tx, app, [id]).catch(() => new Map())).get(id);
+  const availability = availableByCity.get(fallbackCity)?.map(({ start, end }) => ({ from: start, to: end }));
   const soloPrefs: MemberVenuePrefs = {
     ...redLines,
     memberId: id,
@@ -249,7 +243,7 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
     rejectedVenueIds: history?.rejectedVenueIds ?? [],
     hobbies: [...interest],
   };
-  return { kind: "venue", emptyPrefix, requestedWindow: requested, inNetworkCount, request: {
+  return { kind: "venue", emptyPrefix, requestedWindow: requested, availability, request: {
     city: fallbackCity,
     memberAreas: namedPlace?.area ? [namedPlace.area] : fallbackCity === city && member.home_area ? [member.home_area] : [],
     members: [soloPrefs],
@@ -302,7 +296,8 @@ export async function soloConciergeReply(
       },
       requestedWindow: plan.requestedWindow,
       ...(maxBudgetCents !== undefined ? { maxBudgetCents } : {}),
-      inNetworkCount: plan.inNetworkCount,
+      availability: plan.availability,
+      inNetworkCount: 0,
       hoursWaited: 48,
       memberRequested: true,
       ...(opts?.replay ? { replay: true, replayReceivedAt: receivedAt } : {}),

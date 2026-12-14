@@ -315,7 +315,7 @@ export class AdAdapterRegistry {
     }
 
     const scopeKey = `ads:${input.platform}`;
-    const breakerCheck = this.compliance.getBreaker(scopeKey).canDispatch();
+    using breakerCheck = this.compliance.acquireDispatch(scopeKey);
     if (!breakerCheck.allowed) {
       return {
         ok: false,
@@ -453,7 +453,7 @@ export class AdAdapterRegistry {
       });
       const json = await parseJsonSafe(res);
       const tiktokError = isTikTokBusinessError(input.platform, json);
-      this.compliance.recordHttpOutcome(scopeKey, {
+      breakerCheck.recordHttpOutcome({
         ok: res.ok && !tiktokError,
         status: res.status,
         latencyMs: Math.max(0, this.clock.now() - startMs),
@@ -512,7 +512,7 @@ export class AdAdapterRegistry {
         executedAt,
       };
     } catch (err) {
-      this.compliance.recordHttpOutcome(scopeKey, {
+      breakerCheck.recordHttpOutcome({
         ok: false,
         status: 503,
         latencyMs: Math.max(0, this.clock.now() - startMs),
@@ -563,7 +563,7 @@ export class AdAdapterRegistry {
     }
 
     const scopeKey = `ads:${input.platform}`;
-    const breakerCheck = this.compliance.getBreaker(scopeKey).canDispatch();
+    using breakerCheck = this.compliance.acquireDispatch(scopeKey);
     if (!breakerCheck.allowed) {
       return {
         ok: false,
@@ -728,7 +728,7 @@ export class AdAdapterRegistry {
       });
       const json = await parseJsonSafe(res);
       const tiktokError = isTikTokBusinessError(input.platform, json);
-      this.compliance.recordHttpOutcome(scopeKey, {
+      breakerCheck.recordHttpOutcome({
         ok: res.ok && !tiktokError,
         status: res.status,
         latencyMs: Math.max(0, this.clock.now() - startMs),
@@ -769,7 +769,7 @@ export class AdAdapterRegistry {
         executedAt,
       };
     } catch (err) {
-      this.compliance.recordHttpOutcome(scopeKey, {
+      breakerCheck.recordHttpOutcome({
         ok: false,
         status: 503,
         latencyMs: Math.max(0, this.clock.now() - startMs),
@@ -915,7 +915,7 @@ export class AdAdapterRegistry {
       };
     }
     const scopeKey = `ads:${input.platform}`;
-    const breakerCheck = this.compliance.getBreaker(scopeKey).canDispatch();
+    using breakerCheck = this.compliance.acquireDispatch(scopeKey);
     if (!breakerCheck.allowed) {
       return {
         ok: false,
@@ -967,7 +967,7 @@ export class AdAdapterRegistry {
       });
       const json = await parseJsonSafe(res);
       const tiktokError = isTikTokBusinessError(input.platform, json);
-      this.compliance.recordHttpOutcome(scopeKey, {
+      breakerCheck.recordHttpOutcome({
         ok: res.ok && !tiktokError,
         status: res.status,
         latencyMs: Math.max(0, this.clock.now() - startMs),
@@ -1008,7 +1008,7 @@ export class AdAdapterRegistry {
         executedAt,
       };
     } catch (err) {
-      this.compliance.recordHttpOutcome(scopeKey, {
+      breakerCheck.recordHttpOutcome({
         ok: false,
         status: 503,
         latencyMs: Math.max(0, this.clock.now() - startMs),

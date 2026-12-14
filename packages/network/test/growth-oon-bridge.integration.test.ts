@@ -13,8 +13,10 @@ import { CompositeExternalRecProvider } from "../../platform/src/external-recs/c
 import { ExternalFallbackOrchestrator } from "../service/fallback.ts";
 import {
   createExchangeItem,
+  exchangeFallbackCurrent,
   findIsoWakeupCandidates,
   handleExchangeStaff,
+  listActiveExchangeItemsForCity,
   publishExchangeDraft,
   resolveMemberQualityBand,
   writeExchangeStaffAudit,
@@ -162,6 +164,20 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
         });
       });
       expect(moreReply?.body).toContain("Brooklyn Supper");
+      await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'friends', true)`;
+        const [page] = await tx`select last_shown from network.external_fallback_sessions
+          where app_id = 'friends' and member_id = 'mem_fb_1'`;
+        const list = page!.last_shown;
+        const choice = (typeof list === "string" ? JSON.parse(list) : list)[0];
+        expect(choice.id).not.toBe(first.recs[0]!.id);
+        const saved = await orch1.handleSmsCommand(tx as unknown as SQL, {
+          appId: "friends", memberId: "mem_fb_1", memberAge: 29, command: { kind: "save", index: 1 },
+        });
+        expect(saved?.body).toContain(choice.title);
+        expect(await tx`select rec_id from network.external_rec_feedback where action = 'saved'`)
+          .toEqual([{ rec_id: choice.id }]);
+      });
 
       const score = await orch2.estimateBestExternalRecScore({
         appId: "friends",
@@ -174,6 +190,86 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       });
       expect(score).toBeGreaterThanOrEqual(700);
       expect(score).toBeLessThanOrEqual(950);
+    } finally {
+      await sql.end({ timeout: 2 });
+      await dropDb(url);
+    }
+  });
+
+  test("external pages reserve the remaining daily and weekly allowance across parallel workers", async () => {
+    const url = await migratedDb("external_page_caps");
+    const sql = new SQL({ url, max: 4 });
+    const clock = new SimClock(NOW);
+    try {
+      for (const count of [2, 9]) {
+        const id = `cap-${count}`;
+        await sql`insert into network.members (app_id, id, name, home_city, age) values ('friends', ${id}, 'Maya', 'nyc', 29)`;
+        await sql`insert into network.external_rec_feedback (app_id, member_id, rec_id, provider, domain, city, action, created_at)
+          select 'friends', ${id}, 'prior-' || i, 'luma', 'friendship', 'nyc', 'shown', ${new Date(count === 9 ? NOW - 2 * DAY : NOW)}
+          from generate_series(1, ${count}::int) as i`;
+        const page = () => sql.begin(async tx => {
+          await tx`select set_config('app.current_app', 'friends', true)`;
+          const provider = new CompositeExternalRecProvider({ providers: [makeStubEventsProvider()], clock });
+          const worker = new ExternalFallbackOrchestrator({ clock, provider });
+          return worker.fetchRecommendations(tx, {
+            appId: "friends", memberId: id, city: "nyc", domain: "friendship", memberAge: 29,
+            candidateTags: [], inNetworkCount: 0, hoursWaited: 48, limit: 2,
+          });
+        });
+        const results = await Promise.all([page(), page()]);
+        expect(results.flatMap(result => result.recs)).toHaveLength(1);
+        expect(await sql`select rec_id from network.external_rec_feedback where member_id = ${id} and action = 'shown'`).toHaveLength(count + 1);
+      }
+    } finally {
+      await sql.end({ timeout: 2 });
+      await dropDb(url);
+    }
+  });
+
+  test("more keeps the time, price and activity limits after restart and an empty window stays empty", async () => {
+    const url = await migratedDb("external_page_limits");
+    const sql = new SQL({ url, max: 4 });
+    const clock = new SimClock(NOW);
+    const base = makeStubEventsProvider();
+    const provider: ExternalRecProvider = {
+      ...base,
+      async fetchCandidates(query, ctx) {
+        const reply = await base.fetchCandidates(query, ctx);
+        return { ...reply, candidates: reply.candidates.map((item, index) => ({
+          ...item,
+          priceCents: index === 1 ? 5000 : 0,
+          ...(index === 2 ? { title: "Cocktails and wine tasting", venue: "Beer bar" } : {}),
+          ...(index === 3 ? { startsAt: undefined } : {}),
+        })) };
+      },
+    };
+    const worker = () => new ExternalFallbackOrchestrator({
+      provider: new CompositeExternalRecProvider({ providers: [provider], clock }), clock,
+    });
+    const input = {
+      appId: "friends", memberId: "m", memberAge: 29, city: "nyc", domain: "friendship",
+      candidateTags: [], inNetworkCount: 0, hoursWaited: 48, limit: 1,
+      redLines: { strictSober: true }, maxBudgetCents: 0,
+    } as const;
+    try {
+      await sql`insert into network.members (app_id, id, name, home_city, age) values ('friends', 'm', 'Maya', 'nyc', 29)`;
+      const none = await sql.begin(tx => worker().fetchRecommendations(tx, { ...input, requestedWindow: { from: NOW, to: NOW + 60_000 } }));
+      expect(none.recs).toEqual([]);
+      const first = await sql.begin(tx => worker().fetchRecommendations(tx, { ...input, requestedWindow: { from: NOW, to: NOW + 4 * DAY } }));
+      expect(first.recs.map(rec => rec.title)).toEqual(["Brooklyn Supper & Run Club #1"]);
+      const next = await sql.begin(tx => worker().handleSmsCommand(tx, { ...input, command: { kind: "more" } }));
+      expect(next?.publicLinks).toEqual([]);
+      expect(await sql`select rec_id from network.external_rec_feedback where member_id = 'm' and action = 'shown'`).toHaveLength(1);
+      const query = { ...input, kind: "ExtPublicEvent" } as const;
+      const replica = () => new CompositeExternalRecProvider({ providers: [provider], clock, sql });
+      const writer = replica();
+      const firstPage = await writer.query(query);
+      const reader = replica();
+      const warm = await reader.query(query);
+      expect(warm.cacheHit).toBe(true);
+      expect(warm.items).toEqual(firstPage.items);
+      await writer.quarantineKey("LU.MA", "domain", "reported listing");
+      expect((await reader.query(query)).items).toEqual([]);
     } finally {
       await sql.end({ timeout: 2 });
       await dropDb(url);
@@ -209,6 +305,17 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
           ('ntwrk', 'mem_ex_ops', 'Ops Host', 'nyc', 34),
           ('ntwrk', 'mem_ex_minor', 'Teen', 'nyc', 16)
       `;
+
+      const meetup = new PgMeetupStore(sql, new SimClock(now));
+      await sql`update platform.networks set matching_enabled = (app_id = 'ntwrk') where city = 'nyc'`;
+      expect((await meetup.cityReadinessSnapshot("nyc"))[0]?.activeNetworks).toEqual(["ntwrk:nyc"]);
+
+      for (const id of ["mem_ex_seller", "mem_ex_buyer"]) {
+        const [person] = await sql<{id: string}[]>`insert into platform.people (id, lowest_age) values (gen_random_uuid(), 28) returning id`;
+        await sql`update network.members set person_id = ${person!.id} where id = ${id} and app_id = 'ntwrk'`;
+        await sql`insert into platform.memberships (app_id, person_id, member_id, state, profile)
+          values ('ntwrk', ${person!.id}, ${id}, 'active', '{"lanesPreferences":{"exchangeEnabled":true}}')`;
+      }
 
       const isoRes = await sql.begin(async (tx) => {
         await tx`select set_config('app.current_app', 'ntwrk', true)`;
@@ -253,6 +360,18 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       }
       expect(published.wakeups.length).toBeGreaterThanOrEqual(1);
       expect(published.wakeups.some((w) => w.seekerItem.memberId === "mem_ex_buyer")).toBe(true);
+
+      expect(await listActiveExchangeItemsForCity(sql, "nyc", now)).toHaveLength(2);
+      expect(await listActiveExchangeItemsForCity(sql, "nyc", now, { createdBy: now - DAY })).toEqual([]);
+      if (!isoRes.ok) throw new Error(isoRes.reason);
+      const sendId = `exchange_fallback:${isoRes.item.id}:${Math.floor(now / DAY)}`;
+      expect(await exchangeFallbackCurrent(sql, "mem_ex_buyer", sendId, now)).toBe(true);
+      expect(await exchangeFallbackCurrent(sql, "mem_ex_seller", sendId, now)).toBe(false);
+      expect(await exchangeFallbackCurrent(sql, "mem_ex_buyer", sendId, isoRes.item.expiresAt)).toBe(false);
+      await sql`update platform.memberships set profile = '{"lanesPreferences":{"exchangeEnabled":false}}' where member_id='mem_ex_buyer'`;
+      expect(await exchangeFallbackCurrent(sql, "mem_ex_buyer", sendId, now)).toBe(false);
+      expect((await listActiveExchangeItemsForCity(sql, "nyc", now)).map(item => item.memberId)).toEqual(["mem_ex_seller"]);
+      if (published.pub.ok) expect(await findIsoWakeupCandidates(sql, published.pub.item, now)).toEqual([]);
 
       const minorPost = await handleExchangeStaff(
         deps,
@@ -510,6 +629,10 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
         `;
       });
 
+      await sql`update platform.external_event_rsvps set status='approved' where id='rsvp-adult-1'`;
+      expect(await listCompletedExternalEventPostInviteCandidates(sql, "friends", NOW)).toEqual([]);
+      expect(await markExternalEventRsvpInvited(sql, "rsvp-adult-1", NOW)).toBe(false);
+      await sql`update platform.external_event_rsvps set status='attended' where id='rsvp-adult-1'`;
       const candidatesBefore = await listCompletedExternalEventPostInviteCandidates(sql, "friends", NOW);
       expect(candidatesBefore.length).toBe(1);
       expect(candidatesBefore[0]?.firstName).toBe("Casey");

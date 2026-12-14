@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { HOUR } from "@thenetwork/core";
+import { buildWorld, DEFAULT_CONFIG, localEmbed } from "@thenetwork/engine";
 import { Mini, type Spec } from "./mini.ts";
 import { copy } from "../src/copy.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import { probeReplyReceiptKey } from "../src/network.ts";
 
 const climber = (id: string, name: string): Spec => ({ id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"],
   wants: [{ objective: "find a regular climbing partner", category: "hobby" }] });
@@ -14,10 +16,10 @@ async function probedPair(app: "ntwrk" | "slop") {
     : [climber("a", "Ana Diaz"), climber("b", "Ben Ito")];
   const w = new Mini(people, { app, inlineJudge: simulatedReviewJudge({ exceptions: false }) });
   await w.onboard("a", "b");
-  w.propose(["a", "b"], slop ? { category: "romance", objective: "a first date" } : {});
+  const oppId = w.propose(["a", "b"], slop ? { category: "romance", objective: "a first date" } : {});
   expect(await w.runUntil(() => w.probed("a") || w.probed("b"))).toBe(true);
   const id = w.probed("a") ? "a" : "b";
-  return { w, id, other: id === "a" ? "b" : "a" };
+  return { w, id, oppId, other: id === "a" ? "b" : "a" };
 }
 
 const lastAsk = (w: Mini, id: string, type: string) => w.to(id).filter(s => s.meta.type === type).at(-1)!;
@@ -26,6 +28,135 @@ async function tickAt(w: Mini, at: number) {
   w.clock.set(at);
   await w.net.tick(at);
 }
+
+describe("matchingHistory: Use what each invitee did", () => {
+  const history = (w: Mini) => buildWorld(w.net.engineInput(w.clock.now()), DEFAULT_CONFIG, localEmbed);
+
+  test.each(["at deadline", "too late", "clarified"] as const)("only an accepted question can expire unanswered (%s)", async scenario => {
+    const { w, id, oppId } = await probedPair("ntwrk");
+    const slot = w.net.memberList().find(member => member.id === id)!.awaiting!;
+    const key = probeReplyReceiptKey(oppId, id, slot);
+    const deadline = slot.at + 48 * HOUR;
+    const acceptedAt = scenario === "clarified" ? slot.at : deadline + Number(scenario === "too late");
+    w.net.init({ ...w.ctx(), initialInviteReceipt: message => message === key ? { kind: "accepted", at: acceptedAt } : undefined });
+    if (scenario === "clarified") {
+      await w.say(id, "How about next week instead?");
+      expect(w.probed(id)).toBe(true);
+    }
+    await tickAt(w, deadline + HOUR);
+    w.restart();
+    const world = history(w);
+    const unanswered = scenario === "too late" ? [] : [id];
+    expect(world.interactions.find(row => row.id === oppId)).toMatchObject({ outcome: "expired", declinedBy: [], noResponse: unanswered });
+    expect([...world.memberCategoryDeclines.keys()]).toEqual(unanswered);
+    expect(w.log("probe_answer").filter(row => row.detail.expired)).toHaveLength(unanswered.length);
+    if (scenario === "clarified") expect(w.net.memberList().find(member => member.id === id)!.unanswered).toBe(0);
+  });
+
+  test.each(["no", "private block"] as const)("a partial acceptance followed by %s preserves each member's history", async scenario => {
+    const { w, id, other, oppId } = await probedPair("ntwrk");
+    await w.say(id, "yes");
+    expect(await w.runUntil(() => w.probed(other))).toBe(true);
+    const at = w.clock.now();
+    const mark = w.mark();
+    await w.say(other, scenario === "no" ? "No thanks" : id === "a" ? "block Ana" : "block Ben");
+    w.restart();
+    const world = history(w);
+    const record = world.interactions.find(row => row.id === oppId);
+    if (scenario === "no") {
+      expect(record).toMatchObject({ outcome: "declined", declinedBy: [other], declinedAt: { [other]: at } });
+      expect([...world.memberCategoryDeclines.keys()]).toEqual([other]);
+      expect(world.memberCategoryDeclines.get(other)?.get("hobby")).toBe(at);
+    } else {
+      expect(w.net.opps.get(oppId)?.closedReason).toBe("blocked");
+      expect(record).toMatchObject({ outcome: "expired", declinedBy: [], noResponse: [] });
+      expect(world.memberCategoryDeclines.size).toBe(0);
+      expect(w.to(id, mark)).toEqual([]);
+    }
+  });
+});
+
+describe("probeReply: A regular probe needs a receipt before a member can answer", () => {
+  test("the second yes cannot reveal a pair before the second invitation arrives", async () => {
+    const { w, id, other, oppId } = await probedPair("ntwrk");
+    await w.say(id, "Yes I am in");
+    expect(await w.runUntil(() => w.probed(other))).toBe(true);
+    const slot = w.net.memberList().find(member => member.id === other)!.awaiting!;
+    const key = probeReplyReceiptKey(oppId, other, slot);
+    const acceptedAt = w.clock.now() + HOUR;
+    w.net.init({ ...w.ctx(), initialInviteReceipt: message => message === key && w.clock.now() >= acceptedAt
+      ? { kind: "accepted", at: acceptedAt } : undefined });
+    const mark = w.mark();
+    await w.say(other, "Yes I am in");
+    expect(w.probed(other)).toBe(true);
+    expect(w.meetings).toEqual([]);
+    expect(w.sent.slice(mark).filter(row => row.meta.type === "proposal")).toEqual([]);
+    w.clock.set(acceptedAt);
+    await w.say(other, "Yes I am in");
+    expect(w.meetings).toHaveLength(1);
+    expect(w.meetings[0]?.participants.toSorted()).toEqual([id, other].toSorted());
+  });
+
+  test.each(["No thanks", "Yes I am in", "👍"] as const)("a reaction cannot answer a delivered probe (%s)", async body => {
+    const { w, id, oppId } = await probedPair("ntwrk");
+    const slot = w.net.memberList().find(member => member.id === id)!.awaiting!;
+    await w.net.onInbound({ id: "probe-reaction", memberId: id, channel: "imessage", body,
+      reaction: { kind: "like", to: slot.probeReceiptId! }, ts: w.clock.now() });
+    expect(w.probed(id)).toBe(true);
+    expect(w.log("probe_answer")).toEqual([]);
+    expect(w.net.opps.get(oppId)?.status.get(id)).toBe("probing");
+    await w.say(id, "Yes I am in");
+    expect(w.net.opps.get(oppId)?.status.get(id)).toBe("available");
+  });
+
+  test.each(["pick", "withdraw"])("a replacement time question needs its own receipt and preserves the first consent (%s)", async action => {
+    const { w, id, other, oppId } = await probedPair("ntwrk");
+    const slot = () => w.net.memberList().find(member => member.id === id)!.awaiting!;
+    const first = slot();
+    const receipts = new Map([[probeReplyReceiptKey(oppId, id, first), first.at]]);
+    const loadReceipts = () => w.net.init({ ...w.ctx(), initialInviteReceipt: key => {
+      const at = receipts.get(key);
+      return at === undefined ? undefined : { kind: "accepted", at };
+    } });
+    loadReceipts();
+    const agreedAt = first.at + HOUR;
+    w.clock.set(agreedAt + 1000);
+    await w.net.onInbound({ id: "original-consent", memberId: id, body: "Yes, but none of those times work for me",
+      ts: w.clock.now(), signedReceivedAt: agreedAt, channel: "sms" });
+    const retry = slot();
+    expect(retry.probeReceiptId).not.toBe(first.probeReceiptId);
+    expect(lastAsk(w, id, "scheduling").meta.proposalId).toBe(oppId);
+    w.restart();
+    loadReceipts();
+    w.clock.advance(HOUR);
+    await w.net.onInbound({ id: "old-no", memberId: id, body: "No thanks", ts: w.clock.now(), signedReceivedAt: agreedAt - 1, channel: "sms" });
+    await w.net.onInbound({ id: "future-no", memberId: id, body: "No thanks", ts: w.clock.now(), signedReceivedAt: w.clock.now() + 1, channel: "sms" });
+    await w.say(id, "No, Tuesday instead");
+    await w.say(id, "No, none of those times work");
+    await w.say(id, "The first one works for me");
+    expect(w.log("time_answer")).toEqual([]);
+    expect(w.log("probe_consent_withdrawn")).toEqual([]);
+    expect(w.probed(id)).toBe(true);
+    expect(w.probed(other)).toBe(false);
+    if (action === "withdraw") {
+      await w.net.onInbound({ id: "withdraw-before-times", memberId: id, body: "No thanks",
+        ts: w.clock.now(), signedReceivedAt: agreedAt + 1, channel: "sms" });
+      expect(w.log("probe_consent_withdrawn").map(row => row.detail.memberId)).toEqual([id]);
+      expect(w.net.opps.get(oppId)?.stage).toBe("closed");
+      expect(w.net.exportState().interactions.find(row => row.id === oppId)).toMatchObject({
+        outcome: "declined", declinedBy: [id], declinedAt: { [id]: agreedAt + 1 },
+      });
+      await tickAt(w, retry.at + 24 * HOUR);
+      expect(w.probed(other)).toBe(false);
+      expect(w.meetings).toEqual([]);
+      return;
+    }
+    receipts.set(probeReplyReceiptKey(oppId, id, retry), w.clock.now());
+    await w.say(id, "The first one works for me");
+    expect(w.log("time_answer").map(row => row.detail.picked)).toEqual([["a"]]);
+    expect(w.probed(other)).toBe(true);
+  });
+});
 
 describe("probeDispatch: A reply or an expired deadline settles the probe", () => {
   test.each([["ntwrk", 48], ["slop", 24]] as const)("an unanswered %s probe expires %d hours after it went out", async (app, hours) => {
@@ -44,6 +175,7 @@ describe("probeDispatch: A reply or an expired deadline settles the probe", () =
     await w.say(id, "Yes, but none of those times work for me");
     const question = lastAsk(w, id, "scheduling");
     expect(question).toBeDefined();
+    expect(question.meta.proposalId).toBe(lastAsk(w, id, "probe").meta.probe!.key);
     expect(w.probed(id)).toBe(true);
     await tickAt(w, question.t + 24 * HOUR - 1);
     expect(w.probed(id)).toBe(true);

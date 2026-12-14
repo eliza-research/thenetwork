@@ -129,10 +129,18 @@ pure val dayBValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30, 31)
 
 ### Physical device leases are time-bounded and reject VoIP-only SIM carriers
 
+An API action reserves a unique active lease and spends the quota in one transaction. When the caller supplies no such reservation, the driver requires a current lease for that caller before it issues a live action. An absent lease or one expiring at the current clock reading cannot authorize an action.
+
 Acquiring a local device lease requires a positive lease duration of at most 300 seconds (`deviceLeaseMaxSeconds`), a non-VoIP carrier SIM (`isVoipSim == false`), and all device safety, warm-up, and takeover preconditions.
 
 ```quint
 pure val deviceLeaseMaxSeconds: int = 300
+
+pure def deviceActionLeaseActive(leased: bool, holderMatches: bool, unexpired: bool): bool =
+  leased and holderMatches and unexpired
+
+pure def lawStaleDeviceLeaseBlocked(leased: bool, holderMatches: bool): bool =
+  not(deviceActionLeaseActive(leased, holderMatches, false))
 
 pure def deviceLeaseDurationAndCarrierSafe(leaseSeconds: int, isVoipSim: bool): bool =
   leaseSeconds > 0

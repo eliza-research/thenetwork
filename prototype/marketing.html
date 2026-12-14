@@ -14,6 +14,14 @@
       color: var(--foreground);
       font-size: 0.8125rem;
     }
+    .mkt-shell .segments {
+      max-width: 100%;
+      flex-wrap: wrap;
+    }
+    .topbar > .chip-row, .simbar > .chip-row {
+      min-width: 0;
+      max-width: 100%;
+    }
     .topbar {
       position: sticky;
       top: 0;
@@ -71,17 +79,17 @@
     }
     .grid-2 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
       gap: 1rem;
     }
     .grid-3 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
       gap: 1rem;
     }
     .grid-4 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
       gap: 0.5rem;
     }
     .stack { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -116,6 +124,21 @@
       align-items: center;
       gap: 0.5rem;
       padding: 0.2rem 0;
+    }
+    @media (max-width: 36rem) {
+      .funnel-main, .meter-row {
+        grid-template-columns: minmax(0, 1fr) minmax(2rem, 0.6fr) 4.75rem;
+        gap: 0.375rem;
+      }
+      .funnel-meta { padding-left: 0; flex-wrap: wrap; }
+      .mkt-shell .input { max-width: 100%; }
+      .mkt-shell .chip-row { min-width: 0; }
+      [data-use-my-gmail], [data-fleet-use-self] {
+        white-space: normal;
+        height: auto;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
     }
     .mini-grid-3 {
       display: grid;
@@ -412,14 +435,15 @@
 
         trustTab: "ops",
         tasks: [
-          { id: "t1", title: "SoHo Street Interview Shoot #1", kind: "creator_video", vendor: "creator_direct", rail: "fiat_stripe", amountCents: 25000, status: "proof_verified", proofVerified: true, assignee: "Devon Okafor", hasW9: true },
-          { id: "t2", title: "Print Batch NYC-001 (5,000 4x6 QR Postcards)", kind: "print_order", vendor: "print_api", rail: "fiat_stripe", amountCents: 60000, status: "drafted", proofVerified: false, assignee: "Devon Okafor", hasW9: false },
-          { id: "t3", title: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_fliering", vendor: "craigslist", rail: "fiat_stripe", amountCents: 8800, status: "proof_submitted", proofVerified: false, assignee: "Devon Okafor", hasW9: true },
+          { id: "t1", campaignId: "camp-nyc", humanId: "h3", title: "SoHo Street Interview Shoot #1", kind: "creator_video", vendor: "creator_direct", rail: "fiat_stripe", amountCents: 25000, status: "proof_verified", assignee: "Devon Okafor", hasW9: true },
+          { id: "t2", campaignId: "camp-nyc", humanId: "h3", title: "Print Batch NYC-001 (5,000 4x6 QR Postcards)", kind: "print_order", vendor: "print_api", rail: "fiat_stripe", amountCents: 60000, status: "drafted", assignee: "Devon Okafor", hasW9: false },
+          { id: "t3", campaignId: "camp-nyc", humanId: "h3", title: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_fliering", vendor: "craigslist", rail: "fiat_stripe", amountCents: 8800, status: "proof_submitted", assignee: "Devon Okafor", hasW9: true },
+          { id: "t4", campaignId: "camp-nyc", humanId: "h3", title: "Brooklyn Reel Draft #9", kind: "creator_video", vendor: "creator_direct", rail: "fiat_stripe", amountCents: 10000, status: "proof_submitted", assignee: "Devon Okafor", hasW9: true },
         ],
         proofs: [
-          { id: "p1", taskTitle: "SoHo Street Interview Shoot #1", kind: "creator_video", ftc: true, geo: true, release: true, signups: 14, verdict: "verified", notes: "FTC #Ad in first 2s; signed release on file." },
-          { id: "p2", taskTitle: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_shift", ftc: true, geo: true, release: true, signups: 9, verdict: "pending", notes: "" },
-          { id: "p3", taskTitle: "Brooklyn Reel Draft #9 (missing #Ad)", kind: "creator_video", ftc: false, geo: true, release: true, signups: 6, verdict: "pending", notes: "Missing visible #Ad disclosure." },
+          { id: "p1", taskId: "t1", evidence: "https://proof.example/p1", kind: "creator_video", ftc: true, geo: true, release: true, signups: 14, verdict: "verified", notes: "FTC #Ad in first 2s; signed release on file." },
+          { id: "p2", taskId: "t3", evidence: "https://proof.example/p2", kind: "street_shift", ftc: true, geo: true, release: true, signups: 9, verdict: "pending", notes: "" },
+          { id: "p3", taskId: "t4", evidence: "https://proof.example/p3", kind: "creator_video", ftc: false, geo: true, release: true, signups: 6, verdict: "pending", notes: "Missing visible #Ad disclosure." },
         ],
         sybilScanned: false,
         claims: [
@@ -449,8 +473,11 @@
           { at: "2026-12-03 13:41:19", actor: "daemon", action: "bandit_rebalance", target: "campaign:camp-nyc", detail: "arms=4 · maxDeltaBps=2000 · stopGatePass=true" },
         ],
         intakeCandidates: [
-          { id: "ic1", platform: "reddit", city: "nyc", targetApp: "ntwrk", score: 88, status: "qualified", isMinor: false },
-          { id: "ic2", platform: "tiktok", city: "nyc", targetApp: "slop", score: 76, status: "scored", isMinor: true },
+          { id: "ic1", platform: "reddit", city: "nyc", targetApp: "ntwrk", age: 31, score: 88, status: "Qualified", valueDelivered: true, explicitPositiveSignal: true, inviteAttempts: 0 },
+          { id: "ic2", platform: "tiktok", city: "nyc", targetApp: "slop", age: 17, score: 0, status: "Suppressed", valueDelivered: false, explicitPositiveSignal: false, inviteAttempts: 0 },
+          { id: "ic3", platform: "luma", city: "nyc", targetApp: "ntwrk", age: 35, score: 100, status: "Qualified", valueDelivered: true, explicitPositiveSignal: true, inviteAttempts: 1 },
+          { id: "ic4", platform: "luma", city: "nyc", targetApp: "ntwrk", age: 32, score: 95, status: "Qualified", valueDelivered: false, explicitPositiveSignal: true, inviteAttempts: 0 },
+          { id: "ic5", platform: "luma", city: "nyc", targetApp: "ntwrk", age: 33, score: 95, status: "Qualified", valueDelivered: true, explicitPositiveSignal: false, inviteAttempts: 0 },
         ],
         playbooks: [
           { platform: "gmail_local", sent: 14, replyRate: 0.286, stopRate: 0.0, status: "healthy" },
@@ -486,6 +513,45 @@
         modal: null,
       };
 
+      function deviceBlocked(d) {
+        if (isLockdownActive()) return "Emergency lockdown";
+        if (d.status === "needs_takeover") return "Resolve takeover first";
+        if (d.status !== "online") return "Device unavailable";
+        if (d.battery < 35 || d.battery > 80 || d.temp < 0 || d.temp > 41) return "Unsafe device telemetry";
+        if (d.used >= d.cap) return "Daily limit reached";
+        return "";
+      }
+
+      function deviceAudit(d, action) {
+        state.auditLog.unshift({
+          at: `Day ${state.simDay} · ${state.simHour}:${String(state.simMin).padStart(2, "0")}`,
+          actor: "operator", action, target: d.id, detail: `${d.label} · ${d.used}/${d.cap}`,
+        });
+      }
+
+      function stepClock(minutes) {
+        const total = state.simHour * 60 + state.simMin + minutes;
+        const days = Math.floor(total / 1440);
+        state.simDay += days;
+        state.simHour = Math.floor((total % 1440) / 60);
+        state.simMin = total % 60;
+        if (days > 0) {
+          state.gmailWarmupUsed = 0;
+          state.gmailWarmupDay += days;
+          const day = state.gmailWarmupDay;
+          state.gmailWarmupCap = day <= 3 ? 5 : day <= 7 ? 15 : day <= 14 ? 30 : 50;
+          for (const d of state.devices) {
+            d.used = 0;
+            d.day += days;
+            d.cap = d.day <= 3 ? 5 : d.day <= 7 ? 12 : d.day <= 14 ? 25 : d.day <= 30 ? 50 : 80;
+          }
+          for (const agent of state.agents) agent.turns = 0;
+        }
+        render();
+      }
+
+      const updateTimer = P.simulationTimer(stepClock);
+
       function hashContact(raw) {
         const s = String(raw || "").trim().toLowerCase();
         let h = 2166136261;
@@ -494,6 +560,15 @@
           h = Math.imul(h, 16777619) >>> 0;
         }
         return `${h.toString(16).padStart(8, "0")}e9a1b2c3`;
+      }
+
+      function suppressContact(raw, reason, isMinor) {
+        const hash = hashContact(raw);
+        const prior = state.suppressions.find((item) => item.hash === hash);
+        if (prior?.isMinor || prior && !isMinor) return;
+        const contact = raw.trim().toLowerCase();
+        state.suppressions = state.suppressions.filter((item) => item.hash !== hash);
+        state.suppressions.unshift({ hash, contact, channel: contact.includes("@") ? "email" : "sms_opted_in", reason, isMinor });
       }
 
       function isLockdownActive() {
@@ -514,12 +589,40 @@
         return state.suppressions.some((s) => s.hash === hashed || (s.contact && s.contact.toLowerCase() === norm));
       }
 
+      function canPromoteIntake(c) {
+        return c?.status === "Qualified" && c.age >= 18 && c.age <= 120 && c.score >= 70 && c.score <= 100
+          && c.valueDelivered && c.explicitPositiveSignal && c.inviteAttempts === 0
+          && !isLockdownActive() && !state.chaos.has("Core Backlog") && !state.chaos.has("Blooio Safety");
+      }
+
+      function taskForProof(pr) {
+        return state.tasks.find((task) => task.id === pr.taskId && task.campaignId === state.selectedCampaignId);
+      }
+
       function proofApprovalBlockReason(pr) {
         if (!pr) return "Proof not found.";
+        const task = taskForProof(pr);
+        const human = state.humans.find((h) => h.id === task?.humanId);
+        if (!human || !Number.isInteger(human.age) || human.age < 18 || human.age > 120 || human.banned) return "Choose a verified adult worker.";
+        if (!URL.canParse(pr.evidence) || new URL(pr.evidence).protocol !== "https:") return "Evidence URL required.";
+        if (!pr.shiftDone && (!Number.isSafeInteger(pr.signups) || pr.signups < 1)) return "Verify signups or a completed shift.";
         if (!pr.ftc) return "FTC disclosure required before approval.";
         if (!pr.geo) return "Valid geolocation and time window required before approval.";
         if (pr.kind === "creator_video" && !pr.release) return "Signed 18+ commercial likeness release required for creator video proofs.";
         return "";
+      }
+
+      function payoutBlockReason(task) {
+        if (isLockdownActive()) return "Emergency lockdown halts payouts.";
+        if (task.status !== "proof_verified" || task.rail === "none") return "This task has no pending payment.";
+        const proof = state.proofs.find((p) => p.taskId === task.id);
+        if (proof?.verdict !== "verified") return "Verified proof required.";
+        const campaign = activeCampaign();
+        if (!campaign.billingArmed || campaign.status !== "active") return "Arm billing for the active campaign.";
+        if (campaign.spentCents + campaign.reservedCents + task.amountCents > campaign.monthlyBudgetCents) return "Monthly budget exceeded.";
+        const paid = state.tasks.filter((t) => t.humanId === task.humanId && t.status === "paid").reduce((sum, t) => sum + t.amountCents, 0);
+        if (paid + task.amountCents > 50000 && !task.hasW9) return "Verified W-9 required over $500 per year.";
+        return proofApprovalBlockReason(proof);
       }
 
       function claimApprovalBlockReason(c) {
@@ -787,7 +890,7 @@
             <section class="card card-compact stack-sm" data-proto-id="cmd-city-readiness">
               <div class="row-between">
                 <strong>City Readiness</strong>
-                <select class="select" style="width:9.5rem;height:2rem;font-size:0.75rem" data-cmd-city>
+                <select class="select" style="width:9.5rem;height:2rem;font-size:0.75rem" aria-label="City readiness" data-cmd-city>
                   ${CITIES.map((c) => `<option value="${c.code}"${state.selectedCity === c.code ? " selected" : ""}>${c.label}</option>`).join("")}
                 </select>
               </div>
@@ -843,7 +946,7 @@
                 <span class="truncate" style="font-weight:500">${P.escapeHtml(camp.name)}</span>
                 ${P.statusMarkHtml(camp.status === "active" ? "ok" : "warn", camp.status === "active" ? "Active" : "Paused")}
               </div>
-              <div class="segments" role="radiogroup" aria-label="Campaign risk dial">
+              <div class="segments" role="group" aria-label="Campaign risk dial">
                 ${[["conservative", "Conservative"], ["balanced", "Balanced"], ["blitz", "Blitz"], ["lockdown", "Lockdown"]].map(([v, l]) => `<button type="button" class="segment${camp.riskDial === v ? " active" : ""}" data-risk="${v}">${l}</button>`).join("")}
               </div>
               <div class="chip-row">
@@ -971,7 +1074,7 @@
                     <td class="tabular">${a.signups}</td>
                     <td class="tabular">${formatUsd(a.spendCents)}</td>
                     <td class="tabular">${a.stopEvents}</td>
-                    <td><div class="chip-row"><input class="input tabular" style="width:4rem;height:1.75rem;font-size:0.75rem" type="number" min="0" max="100" value="${Math.round(a.weight * 100)}" data-arm-w="${a.id}" /><button type="button" class="btn btn-outline btn-sm" data-set-arm-w="${a.id}">Set</button></div></td>
+                    <td><div class="chip-row"><input class="input tabular" style="width:4rem;height:1.75rem;font-size:0.75rem" type="number" min="0" max="100" value="${Math.round(a.weight * 100)}" aria-label="${P.escapeHtml(a.label)} weight in percent" data-arm-w="${a.id}" /><button type="button" class="btn btn-outline btn-sm" data-set-arm-w="${a.id}">Set</button></div></td>
                     <td>${P.statusMarkHtml(a.status === "killed" ? "destructive" : a.status === "paused" ? "warn" : "ok", a.status)}</td>
                     <td><div class="chip-row">
                       <button type="button" class="btn btn-outline btn-sm" data-toggle-arm="${a.id}">${a.status === "paused" ? "Resume" : "Pause"}</button>
@@ -1152,7 +1255,7 @@
 
         return `<div class="stack" data-proto-id="mkt-ws-outreach">
           <div class="row-between">
-            <div class="segments" role="radiogroup" aria-label="Outreach pipeline section" data-proto-id="outreach-subtabs">
+            <div class="segments" role="group" aria-label="Outreach pipeline section" data-proto-id="outreach-subtabs">
               ${[["bd", "Venues & BD"], ["vip", "VIP Salons"], ["video", "Video Factory"], ["inbox", "Outreach & Local Gmail"], ["ads", "Paid Ads"]].map(([v, l]) => `<button type="button" class="segment${state.outreachSub === v ? " active" : ""}" data-outreach-sub="${v}" data-proto-id="sub-${v}">${l}</button>`).join("")}
             </div>
             <div class="chip-row">
@@ -1270,13 +1373,13 @@
               <div class="row-between">
                 <div class="chip-row">
                   <strong>Compose &amp; Dispatch Outreach</strong>
-                  <div class="segments" role="radiogroup" aria-label="Recipient input mode">
+                  <div class="segments" role="group" aria-label="Recipient input mode">
                     <button type="button" class="segment${state.recipientMode === "contact" ? " active" : ""}" data-rec-mode="contact">Existing Contact</button>
                     <button type="button" class="segment${state.recipientMode === "direct" ? " active" : ""}" data-rec-mode="direct" data-proto-id="direct-email-toggle">Direct / Self Email</button>
                   </div>
                   <button type="button" class="btn btn-ghost btn-sm" data-use-my-gmail data-proto-id="use-my-gmail-btn">Use my Gmail (${P.escapeHtml(state.gmailAccount)})</button>
                 </div>
-                <div class="segments" role="radiogroup" aria-label="Local Gmail delivery mode">
+                <div class="segments" role="group" aria-label="Local Gmail delivery mode">
                   <button type="button" class="segment${state.deliveryMode === "gmail_draft" ? " active" : ""}" data-del-mode="gmail_draft">Prepare Gmail draft</button>
                   <button type="button" class="segment${state.deliveryMode === "gmail_send" ? " active" : ""}" data-del-mode="gmail_send">Send via Local Gmail</button>
                   <button type="button" class="segment${state.deliveryMode === "standard" ? " active" : ""}" data-del-mode="standard">Queue Standard</button>
@@ -1318,7 +1421,7 @@
 
             <div class="row-between">
               <strong>Outreach Log (${filtered.length})</strong>
-              <div class="segments" role="radiogroup" aria-label="Filter outreach by status" data-proto-id="outreach-filter-chips">
+              <div class="segments" role="group" aria-label="Filter outreach by status" data-proto-id="outreach-filter-chips">
                 ${[["all", "All"], ["pending", "Pending / Draft"], ["sent", "Sent"], ["replied", "Replied"], ["blocked", "Blocked / Failed"]].map(([v, l]) => `<button type="button" class="segment${state.outreachFilter === v ? " active" : ""}" data-out-filter="${v}">${l}</button>`).join("")}
               </div>
             </div>
@@ -1382,8 +1485,10 @@
       }
 
       function renderFieldTrust() {
+        const tasks = state.tasks.filter((t) => t.campaignId === state.selectedCampaignId);
+        const proofs = state.proofs.filter(taskForProof);
         return `<div class="stack" data-proto-id="mkt-ws-fieldtrust">
-          <div class="segments" role="radiogroup" aria-label="Field and Trust section" data-proto-id="trust-subtabs">
+          <div class="segments" role="group" aria-label="Field and Trust section" data-proto-id="trust-subtabs">
             ${[["ops", "Tasks, Proofs & Anti-Fraud"], ["humans", "Humans & STOP"], ["compliance", "Compliance & Audit Log"], ["intake", "Intake & Playbooks"]].map(([v, l]) => `<button type="button" class="segment${state.trustTab === v ? " active" : ""}" data-trust-tab="${v}" data-proto-id="trust-tab-${v}">${l}</button>`).join("")}
           </div>
 
@@ -1400,14 +1505,14 @@
                 <table class="data-table">
                   <thead><tr><th>Task</th><th>Kind &amp; Channel</th><th>Payout Rail</th><th>Budget</th><th>Status</th><th>Actions</th></tr></thead>
                   <tbody>
-                    ${state.tasks.map((t) => `<tr>
+                    ${tasks.map((t) => `<tr>
                       <td><strong>${P.escapeHtml(t.title)}</strong><div class="muted" style="font-size:0.75rem">${t.assignee ? `Assigned: ${P.escapeHtml(t.assignee)}` : "Unassigned"}</div></td>
                       <td class="muted">${t.kind} · ${t.vendor}</td>
                       <td><div class="chip-row"><span class="muted">${t.rail}</span>${t.rail !== "none" ? (t.hasW9 ? P.statusMarkHtml("ok", "W-9 on file") : t.amountCents > 50000 ? P.statusMarkHtml("warn", "W-9 required") : "") : ""}</div></td>
                       <td class="tabular">${formatUsd(t.amountCents)}</td>
                       <td>${P.statusMarkHtml(t.status === "paid" || t.status === "proof_verified" ? "ok" : "neutral", t.status)}</td>
                       <td><div class="chip-row">
-                        ${t.proofVerified && t.status !== "paid" ? `<button type="button" class="btn btn-primary btn-sm" data-pay-task="${t.id}">Pay</button>` : `<span class="muted">—</span>`}
+                        ${t.status === "proof_verified" && t.rail !== "none" ? `<button type="button" class="btn btn-primary btn-sm" data-pay-task="${t.id}" ${payoutBlockReason(t) ? `disabled title="${P.escapeHtml(payoutBlockReason(t))}"` : ""}>Pay</button>` : `<span class="muted">—</span>`}
                       </div></td>
                     </tr>`).join("")}
                   </tbody>
@@ -1418,24 +1523,24 @@
             <section class="stack-sm" data-proto-id="trust-proofs">
               <div class="row-between">
                 <strong>Proof Review Queue</strong>
-                <button type="button" class="btn btn-outline btn-sm" data-open-modal="submit-proof">Submit Proof</button>
+                <button type="button" class="btn btn-outline btn-sm" data-open-modal="submit-proof" ${tasks.some((t) => t.status === "drafted") ? "" : 'disabled title="Create a task or reject a pending proof first."'}>Submit Proof</button>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead><tr><th>Task &amp; Proof</th><th>FTC / Geo / Release</th><th>Verified 18+</th><th>Verdict</th><th>Verifier Notes</th><th>Decision</th></tr></thead>
                   <tbody>
-                    ${state.proofs.map((pr) => {
-                      const proofBlock = proofApprovalBlockReason(pr);
+                    ${proofs.map((pr) => {
+                      const proofBlock = pr.verdict === "pending" ? proofApprovalBlockReason(pr) : "";
                       return `<tr>
-                      <td><strong>${P.escapeHtml(pr.taskTitle)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(pr.kind)}</div></td>
+                      <td><strong>${P.escapeHtml(taskForProof(pr).title)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(pr.kind)}</div><div class="muted" style="overflow-wrap:anywhere">${P.escapeHtml(pr.evidence)}</div></td>
                       <td><div class="chip-row">${P.statusMarkHtml(pr.ftc ? "ok" : "destructive", "FTC")}${P.statusMarkHtml(pr.geo ? "ok" : "warn", "Geo")}${P.statusMarkHtml(pr.release ? "ok" : "warn", "Release")}</div></td>
-                      <td class="tabular">${pr.signups}</td>
+                      <td class="tabular">${pr.signups}${pr.shiftDone ? " · Completed shift" : ""}</td>
                       <td>${P.statusMarkHtml(pr.verdict === "verified" ? "ok" : pr.verdict === "rejected" ? "destructive" : "warn", pr.verdict)}</td>
                       <td>${pr.notes ? `<div style="font-size:0.75rem">${P.escapeHtml(pr.notes)}</div>` : `<span class="muted">—</span>`}</td>
                       <td><div class="stack-sm">
                         <div class="chip-row">
-                          <button type="button" class="btn btn-primary btn-sm" ${pr.verdict === "verified" || proofBlock ? "disabled" : ""} title="${P.escapeHtml(proofBlock)}" data-proof-act="${pr.id}:verified">Approve</button>
-                          <button type="button" class="btn btn-destructive btn-sm" ${pr.verdict === "rejected" ? "disabled" : ""} data-proof-act="${pr.id}:rejected">Reject</button>
+                          <button type="button" class="btn btn-primary btn-sm" ${pr.verdict !== "pending" || proofBlock ? "disabled" : ""} title="${P.escapeHtml(proofBlock)}" data-proof-act="${pr.id}:verified">Approve</button>
+                          <button type="button" class="btn btn-destructive btn-sm" ${pr.verdict === "rejected" || !["proof_submitted", "proof_verified"].includes(taskForProof(pr).status) ? "disabled" : ""} data-proof-act="${pr.id}:rejected">Reject</button>
                         </div>
                         ${proofBlock ? `<span class="tone-destructive" style="font-size:0.75rem">${P.escapeHtml(proofBlock)}</span>` : ""}
                       </div></td>
@@ -1466,8 +1571,8 @@
                       <td><div class="chip-row">${P.statusMarkHtml(c.status === "approved" ? "ok" : c.status === "quarantined" || c.status === "rejected" ? "destructive" : "warn", c.status)}${!c.hasW9 && (c.amountCents > 50000 || /w-?9/i.test(c.reason || "")) ? P.statusMarkHtml("warn", "W-9 required") : c.hasW9 ? P.statusMarkHtml("ok", "W-9 on file") : ""}</div></td>
                       <td><div class="stack-sm">
                         <div class="chip-row">
-                          ${c.status !== "approved" ? `<button type="button" class="btn btn-outline btn-sm" ${claimBlock ? `disabled title="${P.escapeHtml(claimBlock)}"` : ""} data-claim-act="${c.id}:approved">Approve</button>` : ""}
-                          ${c.status !== "rejected" ? `<button type="button" class="btn btn-destructive btn-sm" data-claim-act="${c.id}:rejected">Reject</button>` : ""}
+                          ${c.status !== "approved" && c.status !== "rejected" ? `<button type="button" class="btn btn-outline btn-sm" ${claimBlock ? `disabled title="${P.escapeHtml(claimBlock)}"` : ""} data-claim-act="${c.id}:approved">Approve</button>` : ""}
+                          ${c.status !== "approved" && c.status !== "rejected" ? `<button type="button" class="btn btn-destructive btn-sm" data-claim-act="${c.id}:rejected">Reject</button>` : ""}
                         </div>
                         ${claimBlock && c.status !== "rejected" ? `<span class="tone-destructive" style="font-size:0.75rem">${P.escapeHtml(claimBlock)}</span>` : ""}
                       </div></td>
@@ -1562,19 +1667,20 @@
             </section>
           </div>` : ""}
 
-          ${state.trustTab === "intake" ? `<div class="grid-2" data-proto-id="trust-intake">
+          ${state.trustTab === "intake" ? `<div class="grid-12" data-proto-id="trust-intake">
             <section class="stack-sm">
               <strong>Quality Intake Bridge</strong>
               <div class="table-wrap">
                 <table class="data-table">
-                  <thead><tr><th>Platform &amp; City</th><th>Target App</th><th>Score</th><th>Status</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Platform &amp; City</th><th>Target App</th><th>Age</th><th>Score</th><th>Status</th><th>Action</th></tr></thead>
                   <tbody>
                     ${state.intakeCandidates.map((c) => `<tr>
                       <td>${P.escapeHtml(c.platform)} · ${P.escapeHtml(String(c.city || "").toUpperCase())}</td>
                       <td class="muted">${P.escapeHtml(c.targetApp)}</td>
+                      <td class="tabular">${c.age}</td>
                       <td class="tabular">${c.score}</td>
-                      <td>${P.statusMarkHtml(c.isMinor ? "destructive" : c.status === "promoted" ? "ok" : "neutral", c.isMinor ? "Minor blocked" : c.status)}</td>
-                      <td>${!c.isMinor && c.status !== "promoted" ? `<button type="button" class="btn btn-outline btn-sm" data-promote-intake="${c.id}">Promote</button>` : `<span class="muted">—</span>`}</td>
+                      <td>${P.statusMarkHtml(c.age < 18 ? "destructive" : c.status === "Qualified" ? "ok" : "neutral", c.age < 18 ? "Minor blocked" : c.status)}</td>
+                      <td>${canPromoteIntake(c) ? `<button type="button" class="btn btn-outline btn-sm" data-promote-intake="${c.id}">Promote</button>` : `<span class="muted">—</span>`}</td>
                     </tr>`).join("")}
                   </tbody>
                 </table>
@@ -1646,8 +1752,8 @@
             <div class="row-between">
               <strong>5-Agent Fleet</strong>
               <div class="chip-row">
-                <input class="input" style="width:18rem;height:2rem;font-size:0.75rem" placeholder="Prompt (default: Review NYC funnel pressure...)" value="${P.escapeHtml(state.fleetPrompt)}" data-fleet-prompt />
-                <div class="segments" role="radiogroup" aria-label="Agent tick mode">
+                <input class="input" style="width:18rem;height:2rem;font-size:0.75rem" placeholder="Prompt (default: Review NYC funnel pressure...)" value="${P.escapeHtml(state.fleetPrompt)}" aria-label="Agent prompt" data-fleet-prompt />
+                <div class="segments" role="group" aria-label="Agent tick mode">
                   <button type="button" class="segment${state.fleetTickMode === "live" ? " active" : ""}" data-tick-mode="live">Live LLM</button>
                   <button type="button" class="segment${state.fleetTickMode === "dry_run" ? " active" : ""}" data-tick-mode="dry_run">Dry-Run</button>
                 </div>
@@ -1662,7 +1768,7 @@
                 <div class="row-between muted tabular" style="font-size:0.75rem"><span>Daily turns</span><span class="mono">${ag.turns}/${ag.cap}</span></div>
                 <div class="progress-track"><div class="progress-fill" style="width:${Math.round((ag.turns / ag.cap) * 100)}%"></div></div>
                 <div class="chip-row">
-                  <select class="select" style="width:6.5rem;height:2rem;font-size:0.75rem" data-ag-prov="${ag.id}">
+                  <select class="select" style="width:6.5rem;height:2rem;font-size:0.75rem" aria-label="Provider for ${P.escapeHtml(ag.name)}" data-ag-prov="${ag.id}">
                     ${["surplus", "claude", "chatgpt", "gemini"].map((pr) => `<option value="${pr}"${ag.provider === pr ? " selected" : ""}>${pr}</option>`).join("")}
                   </select>
                   <button type="button" class="btn btn-primary btn-sm" data-tick-agent="${ag.id}" ${isLockdownActive() || ag.paused || ag.turns >= ag.cap ? `disabled title="${P.escapeHtml(isLockdownActive() ? "Blocked: emergency lockdown halts agent turns." : ag.paused ? "Agent is paused." : "Daily turn cap reached.")}"` : ""}>Tick</button>
@@ -1686,7 +1792,7 @@
             <div class="row-between">
               <strong>Device Telemetry</strong>
               <div class="chip-row">
-                <div class="segments" role="radiogroup" aria-label="Device action mode">
+                <div class="segments" role="group" aria-label="Device action mode">
                   <button type="button" class="segment${!state.deviceLiveMode ? " active" : ""}" data-dev-mode="dry">Dry-Run</button>
                   <button type="button" class="segment${state.deviceLiveMode ? " active" : ""}" data-dev-mode="live">Live</button>
                 </div>
@@ -1707,7 +1813,7 @@
                   <div class="stat-tile"><div class="stat-tile-k">Actions</div><div class="stat-tile-v">${d.used}/${d.cap}</div></div>
                 </div>
                 <div class="chip-row">
-                  <button type="button" class="btn btn-outline btn-sm" data-dev-tap="${d.id}">${d.platform === "ios" ? "WDA Tap" : "ADB Tap"}</button>
+                  <button type="button" class="btn btn-outline btn-sm" data-dev-tap="${d.id}" ${deviceBlocked(d) ? "disabled" : ""} title="${deviceBlocked(d)}">${d.platform === "ios" ? "WDA Tap" : "ADB Tap"}</button>
                   ${d.status === "needs_takeover" ? `<button type="button" class="btn btn-destructive btn-sm" data-resolve-takeover="${d.id}">Resolve Takeover</button>` : ""}
                 </div>
               </div>`).join("")}
@@ -1814,7 +1920,7 @@
             <div class="row-between"><strong>Create Paid Ad Campaign</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
             <input class="input" placeholder="NYC Friends Launch" data-nad-name />
             <div class="grid-2">
-              <select class="select" data-nad-platform>
+              <select class="select" aria-label="Ad platform" data-nad-platform>
                 <option value="meta">Meta Ads</option>
                 <option value="google">Google Ads</option>
                 <option value="tiktok">TikTok Ads</option>
@@ -1855,7 +1961,7 @@
           return `<div class="modal-backdrop" data-proto-id="modal-screen"><div class="modal-card">
             <div class="row-between"><strong>Screen Applicant: ${P.escapeHtml(h ? h.displayLabel : "")}</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
             <textarea class="textarea" placeholder="Paste applicant reply text (18+ age gate + STOP fence)..." data-scr-reply></textarea>
-            <input class="input" type="number" value="24" data-scr-age aria-label="Stated age" />
+            <input class="input" type="number" min="0" max="120" value="${h?.age ?? ""}" data-scr-age aria-label="Stated age" />
             <div class="row-between">
               <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
               <button type="button" class="btn btn-primary btn-sm" data-run-screen="${m.humanId}">Run Screening</button>
@@ -1986,9 +2092,11 @@
             </div>
             <div class="grid-2">
               <input class="input" type="number" min="0" value="160" aria-label="Budget USD" data-tk-budget />
-              <input class="input" placeholder="Assignee name" aria-label="Assignee" value="Devon Okafor" data-tk-assignee />
+              <select class="select" aria-label="Assignee" data-tk-assignee>
+                ${state.humans.filter((h) => h.role === "creator" && !h.banned).map((h) => `<option value="${h.id}">${P.escapeHtml(h.displayLabel)}</option>`).join("")}
+              </select>
             </div>
-            <label class="chip-row" style="font-size:0.75rem"><input type="checkbox" checked data-tk-w9 /> W-9 verified on file (required above $500/yr)</label>
+            <label class="chip-row" style="font-size:0.75rem"><input type="checkbox" data-tk-w9 /> W-9 verified on file (required above $500/yr)</label>
             <div class="row-between">
               <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
               <button type="button" class="btn btn-primary btn-sm" data-save-task>Create Task</button>
@@ -1996,34 +2104,33 @@
           </div></div>`;
         }
         if (m.type === "submit-proof") {
-          const pfKind = m.kind || "street_shift";
+          const tasks = state.tasks.filter((t) => t.campaignId === state.selectedCampaignId && t.status === "drafted");
+          const selected = tasks.find((t) => t.id === m.taskId) ?? tasks[0];
+          const pfKind = { creator_video: "creator_video", print_order: "print_receipt", street_fliering: "street_shift" }[selected?.kind];
           return `<div class="modal-backdrop" data-proto-id="modal-submit-proof"><div class="modal-card">
             <div class="row-between"><strong>Submit Task Proof</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
             <select class="select" aria-label="Task" data-pf-task>
-              ${state.tasks.map((t) => `<option value="${t.id}"${m.taskId === t.id ? " selected" : ""}>${P.escapeHtml(t.title)}</option>`).join("")}
+              ${tasks.map((t) => `<option value="${t.id}"${m.taskId === t.id ? " selected" : ""}>${P.escapeHtml(t.title)}</option>`).join("")}
             </select>
             <div class="grid-2">
-              <select class="select" aria-label="Proof kind" data-pf-kind>
-                <option value="street_shift"${pfKind === "street_shift" ? " selected" : ""}>Street Shift Photo + Geo</option>
-                <option value="creator_video"${pfKind === "creator_video" ? " selected" : ""}>Creator Video Link</option>
-                <option value="event_checkin"${pfKind === "event_checkin" ? " selected" : ""}>Event Check-in</option>
-                <option value="print_receipt"${pfKind === "print_receipt" ? " selected" : ""}>Print Receipt</option>
-              </select>
-              <input class="input tabular" type="number" min="0" value="12" aria-label="Verified 18+ signups" data-pf-signups />
+              <input class="input" readonly aria-label="Proof kind" value="${pfKind}" data-pf-kind />
+              <input class="input tabular" type="number" min="0" max="1000000" value="0" aria-label="Verified 18+ signups" data-pf-signups />
             </div>
+            <input class="input" type="url" placeholder="Evidence URL" aria-label="Evidence URL" data-pf-url required />
             <div class="chip-row" style="font-size:0.75rem">
-              <label class="chip-row"><input type="checkbox" checked data-pf-ftc /> FTC #Ad</label>
-              <label class="chip-row"><input type="checkbox" checked data-pf-geo /> Geo verified</label>
-              <label class="chip-row"><input type="checkbox" checked data-pf-rel /> 18+ Release</label>
+              <label class="chip-row"><input type="checkbox" data-pf-shift /> Completed shift</label>
+              <label class="chip-row"><input type="checkbox" data-pf-ftc /> FTC #Ad</label>
+              <label class="chip-row"><input type="checkbox" data-pf-geo /> Geo and time verified</label>
+              <label class="chip-row"><input type="checkbox" data-pf-rel /> 18+ Release</label>
             </div>
             ${pfKind === "creator_video" ? `<div class="stat-tile stack-sm" style="font-size:0.75rem" data-proto-id="proof-triple-ftc">
               <strong>Structured Creator Disclosure (Triple-FTC)</strong>
               <div class="chip-row">
-                <label class="chip-row"><input type="checkbox" checked data-pf-native /> Native Commercial Toggle</label>
-                <label class="chip-row"><input type="checkbox" checked data-pf-overlay /> Visual #Ad Overlay</label>
-                <label class="chip-row"><input type="checkbox" checked data-pf-spoken /> Spoken Disclosure</label>
+                <label class="chip-row"><input type="checkbox" data-pf-native /> Native Commercial Toggle</label>
+                <label class="chip-row"><input type="checkbox" data-pf-overlay /> Visual #Ad Overlay</label>
+                <label class="chip-row"><input type="checkbox" data-pf-spoken /> Spoken Disclosure</label>
               </div>
-              <input class="input" value="#Ad Paid partnership with The Network" aria-label="Creator caption or transcript" data-pf-caption />
+              <input class="input" placeholder="Creator caption or transcript" aria-label="Creator caption or transcript" data-pf-caption />
             </div>` : ""}
             <input class="input" placeholder="Verifier notes (optional)" aria-label="Verifier notes" data-pf-notes />
             <div class="row-between">
@@ -2045,7 +2152,7 @@
                 <option value="agency">Agency</option>
                 <option value="applicant">Applicant</option>
               </select>
-              <input class="input tabular" type="number" min="13" max="99" value="26" aria-label="Age" data-hm-age />
+              <input class="input tabular" type="number" min="18" max="120" placeholder="Verified age" aria-label="Age" data-hm-age />
             </div>
             <div class="grid-2">
               <input class="input" type="email" placeholder="partner@example.com" aria-label="Partner email" data-hm-email />
@@ -2068,7 +2175,7 @@
               </select>
               <input class="input" value="local-mac" aria-label="Host" data-dv-host />
             </div>
-            <input class="input tabular" type="number" min="1" max="50" value="10" aria-label="Daily action cap" data-dv-cap />
+            <span class="muted">Day 1 · 5 actions</span>
             <div class="row-between">
               <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
               <button type="button" class="btn btn-primary btn-sm" data-save-device>Register Device</button>
@@ -2079,8 +2186,10 @@
       }
 
       function render() {
+        const focused = document.activeElement;
         P.setBrand(state.brand.id);
         const root = document.getElementById("app");
+        updateTimer(state.authenticated && state.simRunning && !state.modal, state.simSpeed);
         if (!state.authenticated) {
           root.innerHTML = renderGate();
           root.querySelector("[data-mkt-connect]")?.addEventListener("click", () => { state.authenticated = true; render(); dock.refresh(); });
@@ -2106,7 +2215,7 @@
                 ${P.brandMarkSvg(state.brand.logo, 22)}
                 <span>Command Center</span>
               </a>
-              <div class="segments" role="radiogroup" aria-label="Command Center workspace" data-proto-id="mkt-ws-tabs">
+              <div class="segments" role="group" aria-label="Command Center workspace" data-proto-id="mkt-ws-tabs">
                 ${Object.entries(wsLabels).map(([id, l]) => `<button type="button" class="segment${state.workspace === id ? " active" : ""}" data-ws="${id}" data-proto-id="ws-${id}">${l}</button>`).join("")}
               </div>
             </div>
@@ -2146,7 +2255,7 @@
               </div>
             </div>
             <div class="chip-row">
-              <select class="select" style="width:9.5rem;height:2rem;font-size:0.75rem" data-sim-scen>
+              <select class="select" style="width:9.5rem;height:2rem;font-size:0.75rem" aria-label="Simulation scenario" data-sim-scen>
                 ${["City Launch", "Viral Spike", "Platform Crackdown", "Cold Start", "High Volume Stress"].map((sc) => `<option value="${sc}"${state.simScenario === sc ? " selected" : ""}>${sc}</option>`).join("")}
               </select>
               <div class="segments">
@@ -2181,6 +2290,7 @@
         </div>`;
 
         bindEvents(root);
+        P.bindConsoleControls(focused);
       }
 
       function bindEvents(root) {
@@ -2197,13 +2307,7 @@
 
         root.querySelector("[data-sim-toggle]")?.addEventListener("click", () => { state.simRunning = !state.simRunning; render(); });
         root.querySelectorAll("[data-sim-step]").forEach((el) => el.addEventListener("click", () => {
-          const mins = Number(el.getAttribute("data-sim-step"));
-          const total = state.simDay * 1440 + state.simHour * 60 + state.simMin + mins;
-          state.simDay = Math.floor(total / 1440);
-          state.simHour = Math.floor((total % 1440) / 60);
-          state.simMin = total % 60;
-          state.simScore += 2;
-          render();
+          stepClock(Number(el.getAttribute("data-sim-step")));
         }));
         root.querySelectorAll("[data-sim-speed]").forEach((el) => el.addEventListener("click", () => { state.simSpeed = el.getAttribute("data-sim-speed"); render(); }));
         root.querySelector("[data-sim-scen]")?.addEventListener("change", (e) => { state.simScenario = e.target.value; pushToast("info", `Loaded ${state.simScenario}`); });
@@ -2521,31 +2625,19 @@
         root.querySelectorAll("[data-trust-tab]").forEach((el) => el.addEventListener("click", () => { state.trustTab = el.getAttribute("data-trust-tab"); render(); }));
         root.querySelectorAll("[data-pay-task]").forEach((el) => el.addEventListener("click", () => {
           const t = state.tasks.find((x) => x.id === el.getAttribute("data-pay-task"));
-          if (t) {
-            if (isLockdownActive()) {
-              pushToast("destructive", "Blocked by policy: emergency lockdown halts payouts.");
-              return;
-            }
-            if (t.rail !== "none" && !activeCampaign().billingArmed) {
-              pushToast("destructive", "Blocked by policy: billing must be armed for paid payouts.");
-              return;
-            }
-            if (t.rail !== "none" && t.amountCents > 50000 && !t.hasW9) {
-              pushToast("destructive", "Blocked by policy: verified W-9 required over $500/yr.");
-              return;
-            }
-            if (!t.proofVerified) {
-              pushToast("destructive", "Blocked by policy: verified proof required before payout.");
-              return;
-            }
-            t.status = "paid";
-            pushToast("ok", `Recorded payout for "${t.title}".`);
-          }
+          if (!t || t.campaignId !== state.selectedCampaignId) return;
+          const block = payoutBlockReason(t);
+          if (block) return pushToast("destructive", block);
+          activeCampaign().spentCents += t.amountCents;
+          t.status = "paid";
+          pushToast("ok", `Recorded payout for "${t.title}".`);
         }));
         root.querySelectorAll("[data-proof-act]").forEach((el) => el.addEventListener("click", () => {
           const [id, v] = el.getAttribute("data-proof-act").split(":");
           const pr = state.proofs.find((x) => x.id === id);
-          if (pr) {
+          const task = pr && taskForProof(pr);
+          if ((task?.status === "proof_submitted" && pr.verdict === "pending") ||
+              (task?.status === "proof_verified" && pr.verdict === "verified" && v === "rejected")) {
             if (v === "verified") {
               const reason = proofApprovalBlockReason(pr);
               if (reason) {
@@ -2553,7 +2645,9 @@
                 return;
               }
             }
-            pr.verdict = v; pr.notes = v === "verified" ? "Verified by operator." : "Rejected by operator."; pushToast("ok", `Proof marked ${v}.`);
+            task.status = v === "verified" ? "proof_verified" : "drafted";
+            pr.verdict = v;
+            pushToast("ok", `Proof marked ${v}.`);
           }
         }));
         root.querySelectorAll("[data-toggle-ad]").forEach((el) => el.addEventListener("click", () => {
@@ -2577,7 +2671,7 @@
         root.querySelectorAll("[data-claim-act]").forEach((el) => el.addEventListener("click", () => {
           const [id, st] = el.getAttribute("data-claim-act").split(":");
           const cl = state.claims.find((x) => x.id === id);
-          if (cl) {
+          if (cl && cl.status !== "approved" && cl.status !== "rejected") {
             if (st === "approved") {
               const reason = claimApprovalBlockReason(cl);
               if (reason) {
@@ -2600,13 +2694,14 @@
         root.querySelector("[data-add-sup]")?.addEventListener("click", () => {
           const raw = state.supInput.trim();
           if (!raw) return;
-          state.suppressions.unshift({ hash: hashContact(raw), contact: raw.toLowerCase(), channel: raw.includes("@") ? "email" : "sms_opted_in", reason: state.supReason, isMinor: state.supMinor });
+          suppressContact(raw, state.supReason, state.supMinor);
           state.supInput = ""; state.supMinor = false;
           pushToast("ok", "Added to global STOP suppression registry.");
         });
         root.querySelectorAll("[data-unsup]").forEach((el) => el.addEventListener("click", () => {
           const hash = el.getAttribute("data-unsup");
-          state.suppressions = state.suppressions.filter((s) => s.hash !== hash);
+          if (!state.suppressions.some((s) => s.hash === hash && !s.isMinor)) return;
+          state.suppressions = state.suppressions.filter((s) => s.hash !== hash || s.isMinor);
           pushToast("ok", "Removed non-minor suppression entry.");
         }));
         root.querySelectorAll("[data-reset-breaker]").forEach((el) => el.addEventListener("click", () => {
@@ -2615,7 +2710,10 @@
         }));
         root.querySelectorAll("[data-promote-intake]").forEach((el) => el.addEventListener("click", () => {
           const c = state.intakeCandidates.find((x) => x.id === el.getAttribute("data-promote-intake"));
-          if (c) { c.status = "promoted"; pushToast("ok", "Promoted intake candidate."); }
+          if (!canPromoteIntake(c)) return;
+          c.inviteAttempts += 1;
+          c.status = "Invited";
+          pushToast("ok", "Promoted intake candidate.");
         }));
 
         root.querySelector("[data-fleet-use-self]")?.addEventListener("click", () => { state.fleetTestTo = state.gmailAccount; render(); });
@@ -2679,10 +2777,19 @@
         }));
         root.querySelectorAll("[data-dev-mode]").forEach((el) => el.addEventListener("click", () => { state.deviceLiveMode = el.getAttribute("data-dev-mode") === "live"; render(); }));
         root.querySelector("[data-scan-devices]")?.addEventListener("click", () => { state.deviceDiagnostics = "Scan diagnostics: adb=ok · devicectl=ok · android_found=1 · ios_found=1"; pushToast("ok", "Scanned connected devices (2 found)."); });
-        root.querySelectorAll("[data-dev-tap]").forEach((el) => el.addEventListener("click", () => pushToast("ok", `Ran ${state.deviceLiveMode ? "live" : "dry-run"} tap on ${el.getAttribute("data-dev-tap")}.`)));
+        root.querySelectorAll("[data-dev-tap]").forEach((el) => el.addEventListener("click", () => {
+          const d = state.devices.find((device) => device.id === el.dataset.devTap);
+          if (!d || deviceBlocked(d)) return;
+          d.used += 1;
+          deviceAudit(d, "device_tap");
+          pushToast("ok", `Simulated ${state.deviceLiveMode ? "live" : "dry-run"} tap on ${d.label}.`);
+        }));
         root.querySelectorAll("[data-resolve-takeover]").forEach((el) => el.addEventListener("click", () => {
           const d = state.devices.find((x) => x.id === el.getAttribute("data-resolve-takeover"));
-          if (d) { d.status = "online"; pushToast("ok", `Cleared takeover on ${d.label}`); }
+          if (d?.status !== "needs_takeover") return;
+          deviceAudit(d, "device_takeover_resolved");
+          d.status = "online";
+          pushToast("ok", `Cleared takeover on ${d.label}`);
         }));
         root.querySelector("[data-refresh-mock-traffic]")?.addEventListener("click", () => {
           state.mockTraffic.unshift({ id: `mt-${Date.now()}`, service: "gmail_web", method: "GET", path: "/gmail/u/1/#inbox", status: 200, ms: 31 });
@@ -2750,30 +2857,37 @@
           const h = state.humans.find((x) => x.id === humanId);
           const reply = (root.querySelector("[data-scr-reply]")?.value || "").trim();
           const ageInp = root.querySelector("[data-scr-age]");
-          const age = Number(ageInp ? ageInp.value : 24);
+          const entered = ageInp?.value.trim();
+          const age = entered ? Number(entered) : h?.age;
+          if (!reply) return pushToast("destructive", "Enter the applicant’s reply.", { toastOnly: true });
           const minorReply = /\b(?:i am|i'm|im|age(?:d)?)\s*(1[0-7]|[1-9])\b|\b(minor|under\s*18|high school|teenager)\b/i.test(reply);
           const stopReply = /\b(stop|unsubscribe|opt[\s-]*out|do not contact|remove me)\b/i.test(reply);
-          const isMinor = !Number.isFinite(age) || age < 18 || age > 120 || minorReply;
+          const validAge = ageInp.validity.valid && Number.isInteger(age) && age >= 0 && age <= 120;
+          const isMinor = (validAge && age < 18) || minorReply;
+          if (!isMinor && !stopReply && !validAge) {
+            return pushToast("destructive", "Enter the stated age.", { toastOnly: true });
+          }
           state.modal = null;
           if (isMinor) {
             if (h) {
               h.banned = true;
               h.stopped = true;
-              if (Number.isFinite(age) && age < 18) h.age = age;
+              if (validAge && age < 18) h.age = age;
             }
             const key = h ? (h.email || h.phone || h.id) : (reply || "applicant");
-            state.suppressions.unshift({ hash: hashContact(key), contact: key.toLowerCase(), channel: h && h.phone && !h.email ? "sms_opted_in" : "email", reason: "underage_fence", isMinor: true });
+            suppressContact(key, "underage_fence", true);
             pushToast("destructive", "Blocked: paid participant must be 18+ (minor signal suppressed permanently).");
             return;
           }
           if (stopReply) {
             if (h) h.stopped = true;
             const key = h ? (h.email || h.phone || h.id) : (reply || "applicant");
-            state.suppressions.unshift({ hash: hashContact(key), contact: key.toLowerCase(), channel: h && h.phone && !h.email ? "sms_opted_in" : "email", reason: "screening_stop", isMinor: false });
+            suppressContact(key, "screening_stop", false);
             pushToast("destructive", "Blocked: STOP signal detected in applicant reply — contact suppressed.");
             return;
           }
-          if (h) h.age = age;
+          if (h?.banned || h?.stopped) return pushToast("destructive", "This applicant is blocked.");
+          if (h) h.age = Math.min(age, h.age ?? age);
           pushToast("ok", "Applicant passed 18+ and STOP screening.");
         });
         root.querySelector("[data-save-bd]")?.addEventListener("click", () => {
@@ -2831,10 +2945,9 @@
           };
           render();
         });
-        root.querySelector("[data-pf-kind]")?.addEventListener("change", (e) => {
+        root.querySelector("[data-pf-task]")?.addEventListener("change", (e) => {
           if (state.modal && state.modal.type === "submit-proof") {
-            state.modal.kind = e.target.value;
-            state.modal.taskId = root.querySelector("[data-pf-task]")?.value;
+            state.modal.taskId = e.target.value;
             render();
           }
         });
@@ -2843,43 +2956,55 @@
           const kind = root.querySelector("[data-tk-kind]")?.value || "street_fliering";
           const rail = root.querySelector("[data-tk-rail]")?.value || "fiat_stripe";
           const budget = Math.max(0, Number(root.querySelector("[data-tk-budget]")?.value || 160));
-          const assignee = (root.querySelector("[data-tk-assignee]")?.value || "").trim() || null;
+          const worker = state.humans.find((h) => h.id === root.querySelector("[data-tk-assignee]")?.value);
+          if (!worker || (rail !== "none" && !(budget > 0))) return pushToast("destructive", "Choose a worker and a positive budget.", { toastOnly: true });
           const hasW9 = Boolean(root.querySelector("[data-tk-w9]")?.checked);
-          state.tasks.unshift({ id: `t-${Date.now()}`, title, kind, vendor: kind === "print_order" ? "print_api" : "creator_direct", rail, amountCents: Math.round(budget * 100), status: "drafted", proofVerified: false, assignee, hasW9 });
+          state.tasks.unshift({ id: `t-${state.tasks.length + 1}`, title, kind, humanId: worker.id, campaignId: state.selectedCampaignId, vendor: kind === "print_order" ? "print_api" : "creator_direct", rail, amountCents: Math.round(budget * 100), status: "drafted", assignee: worker.displayLabel, hasW9 });
           state.modal = null;
           pushToast("ok", `Created task "${title}"`);
         });
         root.querySelector("[data-save-proof]")?.addEventListener("click", () => {
           const taskId = root.querySelector("[data-pf-task]")?.value;
           const task = state.tasks.find((t) => t.id === taskId);
-          const kind = root.querySelector("[data-pf-kind]")?.value || "street_shift";
-          const signups = Math.max(0, Number(root.querySelector("[data-pf-signups]")?.value || 0));
+          if (!task || task.campaignId !== state.selectedCampaignId || task.status !== "drafted") return;
+          const evidence = root.querySelector("[data-pf-url]").value.trim();
+          if (!URL.canParse(evidence) || new URL(evidence).protocol !== "https:") {
+            return pushToast("destructive", "Enter an HTTPS evidence URL.", { toastOnly: true });
+          }
+          const shiftDone = root.querySelector("[data-pf-shift]").checked;
+          const kind = root.querySelector("[data-pf-kind]").value;
+          const signups = Number(root.querySelector("[data-pf-signups]")?.value || 0);
+          if (!Number.isSafeInteger(signups) || signups < 0 || signups > 1000000 || !shiftDone && signups < 1) {
+            return pushToast("destructive", "Verify signups or a completed shift.", { toastOnly: true });
+          }
           let ftc = Boolean(root.querySelector("[data-pf-ftc]")?.checked);
           if (kind === "creator_video") {
             const nat = Boolean(root.querySelector("[data-pf-native]")?.checked);
             const ov = Boolean(root.querySelector("[data-pf-overlay]")?.checked);
             const sp = Boolean(root.querySelector("[data-pf-spoken]")?.checked);
             const cap = (root.querySelector("[data-pf-caption]")?.value || "").trim();
-            if (!nat || !ov || !sp || !/#ad|paid partnership/i.test(cap)) ftc = false;
+            if (!nat || !ov || !sp || !/(?:^|\s)#ad\b/i.test(cap)) ftc = false;
           }
           const geo = Boolean(root.querySelector("[data-pf-geo]")?.checked);
           const release = Boolean(root.querySelector("[data-pf-rel]")?.checked);
           const notes = (root.querySelector("[data-pf-notes]")?.value || "").trim();
-          state.proofs.unshift({ id: `p-${Date.now()}`, taskTitle: task ? task.title : "Field Task", kind, ftc, geo, release, signups, verdict: "pending", notes });
-          if (task) task.status = "proof_submitted";
+          const proof = { id: `p-${state.proofs.length + 1}`, taskId, evidence, shiftDone, kind, ftc, geo, release, signups, verdict: "verified", notes };
+          const blocked = proofApprovalBlockReason(proof);
+          if (blocked) return pushToast("destructive", blocked, { toastOnly: true });
+          state.proofs.unshift(proof);
+          task.status = "proof_verified";
           state.modal = null;
-          pushToast(ftc ? "ok" : "destructive", ftc ? "Submitted task proof for review." : "Submitted proof flagged: Triple-FTC disclosure incomplete.");
+          pushToast("ok", "Proof verified. No payment requested.");
         });
         root.querySelector("[data-save-human]")?.addEventListener("click", () => {
-          const displayLabel = (root.querySelector("[data-hm-name]")?.value || "").trim() || "Samira Patel";
+          const displayLabel = (root.querySelector("[data-hm-name]")?.value || "").trim();
+          if (!displayLabel) return pushToast("destructive", "Enter a display name.", { toastOnly: true });
           const role = root.querySelector("[data-hm-role]")?.value || "creator";
-          const age = Number(root.querySelector("[data-hm-age]")?.value || 26);
-          const email = (root.querySelector("[data-hm-email]")?.value || "").trim() || "samira@creators.example";
+          const age = Number(root.querySelector("[data-hm-age]")?.value);
+          const email = (root.querySelector("[data-hm-email]")?.value || "").trim();
           const phone = (root.querySelector("[data-hm-phone]")?.value || "").trim();
-          if (!Number.isFinite(age) || age < 18 || age > 120) {
-            state.modal = null;
-            pushToast("destructive", "Blocked: human partner must be 18+.");
-            return;
+          if (!Number.isInteger(age) || age < 18 || age > 120) {
+            return pushToast("destructive", "Enter a verified age from 18 to 120.", { toastOnly: true });
           }
           state.humans.unshift({ id: `h-${Date.now()}`, displayLabel, role, email, phone, age, stopped: false, banned: false });
           state.modal = null;
@@ -2889,13 +3014,20 @@
           const label = (root.querySelector("[data-dv-label]")?.value || "").trim() || "iPhone 16 · NYC-03";
           const platform = root.querySelector("[data-dv-platform]")?.value || "ios";
           const host = (root.querySelector("[data-dv-host]")?.value || "").trim() || "local-mac";
-          const cap = Math.max(1, Number(root.querySelector("[data-dv-cap]")?.value || 10));
-          state.devices.push({ id: `dev-${Date.now()}`, label, platform, host, day: 1, battery: 96, temp: 31, used: 0, cap, status: "online" });
+          state.devices.push({ id: `dev-${state.devices.length + 1}`, label, platform, host, day: 1, battery: 60, temp: 31, used: 0, cap: 5, status: "online" });
           state.modal = null;
           pushToast("ok", `Registered device "${label}"`);
         });
         bindToasterDismiss(root.querySelector('[data-proto-id="mkt-toaster"]'));
       }
+
+      document.getElementById("app").addEventListener("focusin", (e) => {
+        if (state.simRunning && e.target.matches("input, textarea, select")) {
+          state.simRunning = false;
+          updateTimer(false);
+          document.querySelector("[data-sim-toggle]").textContent = "Play";
+        }
+      });
 
       const dock = P.mountProtoDock({
         pageId: "marketing",
@@ -2924,7 +3056,7 @@
           </div>`;
         },
         bindExtra(panel, refresh) {
-          panel.querySelectorAll("[data-mkt-auth]").forEach((btn) => btn.addEventListener("click", () => { state.authenticated = btn.getAttribute("data-mkt-auth") === "1"; render(); refresh(); }));
+          panel.querySelectorAll("[data-mkt-auth]").forEach((btn) => btn.addEventListener("click", () => { state.authenticated = btn.getAttribute("data-mkt-auth") === "1"; state.simRunning = false; state.modal = null; render(); refresh(); }));
           panel.querySelectorAll("[data-gm-st]").forEach((btn) => btn.addEventListener("click", () => { state.gmailState = btn.getAttribute("data-gm-st"); render(); refresh(); }));
           panel.querySelectorAll("[data-gm-drv]").forEach((btn) => btn.addEventListener("click", () => { state.gmailDriver = btn.getAttribute("data-gm-drv"); render(); refresh(); }));
         },

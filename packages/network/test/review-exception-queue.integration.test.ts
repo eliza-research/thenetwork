@@ -195,7 +195,7 @@ describe.skipIf(!pgAvailable)("staff exception queue of the automated review (ow
     expect(judgedResponse.status).toBe(200);
     const judged = await judgedResponse.json();
     expect(judged.items).toEqual([{ oppId: item.oppId, revision: item.revision, verdict: "approve", reason: "none", rubric: "adult", decidedAt: clock.now(),
-      model: "fixture", promptVersion: REVIEW_JUDGE_PROMPT_VERSION, approver: "judge", decision: "approve", stage: expect.any(String) }]);
+      model: "fixture", promptVersion: REVIEW_JUDGE_PROMPT_VERSION, approver: "judge", decision: "approve", stage: "PROPOSED" }]);
     expect(JSON.stringify(judged)).not.toContain(APPROVE_EXPLANATION);
     const again = await staff(s, "rev-tok", "POST", `/review/${item.oppId}`, { decision: "approve", revision: item.revision });
     expect([again.status, await again.json()]).toEqual([409, { ok: false, reason: "not_in_review" }]);
@@ -235,6 +235,9 @@ describe.skipIf(!pgAvailable)("staff exception queue of the automated review (ow
     expect((await sql`select state from network.opportunities where app_id = 'ntwrk' and id = ${item.oppId}`)).toEqual([{ state: "SKIPPED" }]);
     const late = await staff(s, "rev-tok", "POST", `/review/${item.oppId}/stop`, { revision: item.revision });
     expect([late.status, await late.json()]).toEqual([409, { ok: false, reason: "not_stoppable" }]);
+    await sql`update network.review_items set rerolls = rerolls + 1 where app_id = 'ntwrk' and opportunity_id = ${item.oppId}`;
+    const history = await (await request("/api/staff/review/judged?app=ntwrk&since=0")).json();
+    expect(history.items[0]).toMatchObject({ oppId: item.oppId, revision: item.revision, approver: null, decision: null });
   }, T);
 
   test("staff may reject an item that waits for the judge, and nobody hears about it", async () => {

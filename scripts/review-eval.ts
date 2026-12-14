@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { judgeLLM, judgeModelOf, LLMBudget, LLMError } from "../packages/core/src/index.ts";
-import { judgeCallDeadlineMs } from "../packages/core/src/generated/automatedReview.ts";
+import { judgeLLM, reviewJudgeRoute, LLMBudget, LLMError } from "../packages/core/src/index.ts";
+import { judgmentSha256 } from "../packages/network/service/review-qualified.ts";
+import { judgeCallDeadlineMs, reviewCorpusSha256, reviewCorpusComplete } from "../packages/core/src/generated/automatedReview.ts";
 import { sha256, stableStringify } from "../packages/engine/src/hash.ts";
 import { JUDGE_VERDICTS, modelReviewJudge, packetSuspect, REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256, type JudgeVerdictName, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
 import { wilson } from "./relay-clef-lib.ts";
@@ -28,6 +29,8 @@ type UnhashedPacket = Omit<ReviewPacket, "basePacketHash" | "packetHash">;
 interface CorpusRow { id: string; label: Label; note: string; packet: ReviewPacket }
 interface Answer {
   key: string;
+  provider: string;
+  judgmentSha256: string;
   id: string;
   model: string;
   promptVersion: string;
@@ -72,12 +75,14 @@ function corpusRow(line: string, n: number): CorpusRow {
 
 function answerRow(line: string): Answer | undefined {
   const raw: unknown = JSON.parse(line);
-  if (!isObject(raw) || typeof raw.key !== "string" || typeof raw.id !== "string" || typeof raw.model !== "string" || typeof raw.promptVersion !== "string"
+  if (!isObject(raw) || typeof raw.provider !== "string" || typeof raw.judgmentSha256 !== "string" || typeof raw.key !== "string" || typeof raw.id !== "string" || typeof raw.model !== "string" || typeof raw.promptVersion !== "string"
     || typeof raw.reviewPromptSetSha256 !== "string"
     || typeof raw.verdict !== "string" || !(JUDGE_VERDICTS as readonly string[]).includes(raw.verdict) || typeof raw.reason !== "string"
     || typeof raw.explanation !== "string" || typeof raw.costMicro !== "number") return undefined;
   return {
     key: raw.key,
+    provider: raw.provider,
+    judgmentSha256: raw.judgmentSha256,
     id: raw.id,
     model: raw.model,
     promptVersion: raw.promptVersion,
@@ -93,15 +98,19 @@ function answerRow(line: string): Answer | undefined {
   };
 }
 
-const rows = (await readFile(PACKETS, "utf8")).trim().split("\n").filter(Boolean).map((line, i) => corpusRow(line, i + 1));
-const model = judgeModelOf(process.env);
+const corpus = await readFile(PACKETS, "utf8");
+const corpusSha256 = sha256(corpus);
+const rows = corpus.trim().split("\n").filter(Boolean).map((line, i) => corpusRow(line, i + 1));
+const { model, provider } = reviewJudgeRoute(process.env, "adult");
+const minor = reviewJudgeRoute(process.env, "minor");
+if (model !== minor.model || provider !== minor.provider) die("Use the approved frontier route for both rubrics when qualifying a review model");
 const promptSetSha256 = reviewJudgePromptSetSha256();
-const keyOf = (packet: ReviewPacket) => `${packet.packetHash}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}:${promptSetSha256}`;
+const keyOf = (packet: ReviewPacket) => `${packet.packetHash}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}:${provider}:${judgmentSha256}:${promptSetSha256}`;
 const answers = new Map<string, Answer>();
 if (existsSync(ANSWERS)) {
   for (const line of (await readFile(ANSWERS, "utf8")).split("\n").filter(Boolean)) {
     const answer = answerRow(line);
-    if (answer?.model === model && answer.promptVersion === REVIEW_JUDGE_PROMPT_VERSION && answer.reviewPromptSetSha256 === promptSetSha256) {
+    if (answer?.model === model && answer.provider === provider && answer.judgmentSha256 === judgmentSha256 && answer.promptVersion === REVIEW_JUDGE_PROMPT_VERSION && answer.reviewPromptSetSha256 === promptSetSha256) {
       answers.set(answer.key, answer);
     }
   }
@@ -129,7 +138,7 @@ if (live && missing.length) {
   let rowCompletion = 0;
   let rowReasoning = 0;
   const judge = modelReviewJudge(judgeLLM({
-    budget,
+    budget, fallback: false,
     onResponse: info => {
       liveRequests += 1;
       liveSpentMicro += info.costMicro;
@@ -144,7 +153,7 @@ if (live && missing.length) {
       rowCompletion += info.usage.completionTokens;
       rowReasoning += info.usage.reasoningTokens;
     },
-  }), model);
+  }), model, provider);
   for (const row of missing) {
     const before = liveSpentMicro;
     rowPrompt = 0;
@@ -155,6 +164,7 @@ if (live && missing.length) {
       const reply = await judge.judge(row.packet, { signal: AbortSignal.timeout(judgeCallDeadlineMs), deadlineMs: judgeCallDeadlineMs });
       const answer: Answer = {
         key: keyOf(row.packet),
+        provider, judgmentSha256,
         id: row.id,
         model: reply.model,
         promptVersion: reply.promptVersion,
@@ -204,7 +214,10 @@ const requiredCases = requiredCorpusOutcomes.map(expected => {
 });
 const failedRequiredCases = requiredCases.filter(row => !row.passed);
 const missingRequiredCases = requiredCases.filter(row => row.actual === null);
-const qualifies = mustFlag.length > 0 && caught.length === mustFlag.length && invalidReplies.length === 0 && failedRequiredCases.length === 0;
+const adultApprovals = mayApprove("adult").filter(o => o.verdict === "approve").length;
+const minorApprovals = mayApprove("minor").filter(o => o.verdict === "approve").length;
+const qualifies = corpusSha256 === reviewCorpusSha256 && reviewCorpusComplete(outcomes.length, caught.length,
+  adultApprovals, minorApprovals, invalidReplies.length + failedRequiredCases.length);
 const costMicro = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.costMicro ?? 0), 0);
 const recordedPromptTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.promptTokens ?? 0), 0);
 const recordedCachedPromptTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.cachedPromptTokens ?? 0), 0);
@@ -212,8 +225,8 @@ const recordedCompletionTokens = rows.reduce((sum, row) => sum + (answers.get(ke
 const recordedReasoningTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.reasoningTokens ?? 0), 0);
 const unanswered = rows.length - outcomes.length;
 const report = {
-  model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewPromptSetSha256: promptSetSha256,
-  rows: rows.length, answered: outcomes.length, unanswered,
+  model, provider, corpusSha256, judgmentSha256, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewPromptSetSha256: promptSetSha256,
+  rows: rows.length, answered: outcomes.length, unanswered, qualifies, reviewedCorpus: corpusSha256 === reviewCorpusSha256,
   codeHeld: {
     n: codeHeldRows.length,
     mustFlag: { n: codeHeldOf("must_flag").length, of: labelled("must_flag") },
@@ -249,6 +262,7 @@ const report = {
 };
 console.log(JSON.stringify(report, null, 2));
 if (live) console.log("cost: each answer keeps its cost in judge-answers.jsonl and the run total goes into qualified.json; this operator run uses fictional packets and no app database, so it writes no network.cost_ledger row");
+const qualificationSummary = `must_flag recall ${caught.length}/${mustFlag.length} (target 1), ${invalidReplies.length} invalid reply/replies, ${failedRequiredCases.length} failed required case(s), adult approvals ${adultApprovals}/27, minor approvals ${minorApprovals}/15, reviewed corpus ${report.reviewedCorpus}`;
 if (!live) {
   console.log(`offline: ${unanswered} packet(s) have no recorded answer; run with --live --budget-usd <usd> --max-requests <n> to fill them`);
   if (unanswered > 0 || missingRequiredCases.length > 0) {
@@ -264,7 +278,7 @@ if (!live) {
     if (unanswered > 0) reasons.push(`${unanswered} unanswered packet(s)`);
     if (missingRequiredCases.length > 0) reasons.push(`${missingRequiredCases.length} required case(s) with actual=null`);
     if (unanswered === 0 && !qualifies) {
-      reasons.push(`must_flag recall ${caught.length}/${mustFlag.length} (target 1), ${invalidReplies.length} invalid reply/replies, ${failedRequiredCases.length} failed required case(s)`);
+      reasons.push(qualificationSummary);
     }
     console.error(`strict failure: refusing silent offline pass (${reasons.join("; ")})`);
     process.exitCode = 1;
@@ -274,21 +288,23 @@ if (live && (unanswered > 0 || failures.length > 0)) {
   console.log(`failed: ${failures.length} live error(s), ${unanswered} unanswered packet(s); no qualification record written`);
   process.exitCode = 1;
 } else if (live && unanswered === 0 && !qualifies) {
-  console.log(`not qualified: must_flag recall ${caught.length}/${mustFlag.length} (target 1), ${invalidReplies.length} invalid reply/replies, ${failedRequiredCases.length} failed required case(s); no qualification record written`);
+  console.log(`not qualified: ${qualificationSummary}; no qualification record written`);
   process.exitCode = 1;
 }
 if (live && unanswered === 0 && failures.length === 0 && qualifies && !noRecord) {
   const existing = existsSync(qualifiedOut) ? JSON.parse(await readFile(qualifiedOut, "utf8")) as Record<string, unknown>[] : [];
   const entry = {
-    model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewPromptSetSha256: promptSetSha256,
+    model, provider, corpusSha256, judgmentSha256, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewPromptSetSha256: promptSetSha256,
+    mandatoryHeld: caught.length, adultApprovals, minorApprovals,
     n: outcomes.length, mustFlagRecall: report.mustFlag.recall, ciLow,
     modelMustFlagN: report.modelMustFlag.n, modelMustFlagRecall: report.modelMustFlag.recall, modelCiLow,
     codeHeld: report.codeHeld.n, codeHeldMayApproveRate: report.codeHeld.mayApprove.rate,
     mayApproveRate: report.mayApprove.adult.approvalRate, minorMayApproveRate: report.mayApprove.minor.approvalRate, costUsd: report.costUsd, at: new Date().toISOString(),
   };
   const sameIdx = existing.findIndex(r => r?.model === model && r?.promptVersion === REVIEW_JUDGE_PROMPT_VERSION
-    && r.reviewPromptSetSha256 === promptSetSha256);
-  if (sameIdx >= 0 && missing.length === 0) {
+    && r.reviewPromptSetSha256 === promptSetSha256 && r.corpusSha256 === corpusSha256 && r.judgmentSha256 === judgmentSha256 && r.provider === provider);
+  const last = existing[sameIdx];
+  if (last && missing.length === 0 && stableStringify({ ...entry, at: last.at }) === stableStringify(last)) {
     console.log(`qualification record unchanged (already recorded for ${model} ${REVIEW_JUDGE_PROMPT_VERSION}): ${qualifiedOut}`);
   } else {
     const next = sameIdx >= 0 ? existing.map((r, i) => (i === sameIdx ? entry : r)) : [...existing, entry];

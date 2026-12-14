@@ -45,6 +45,21 @@ pure def lawMissingRecipientCancels(plannedCount: int, remainingCount: int, dest
   rereadItems(initial, plannedCount, remainingCount, false, destinationChanged).phase == DigestCancelled
 ```
 
+### Respect the member's settings in every source app
+
+The member who carries the digest on a shared line does not grant permission for a different app. Check current membership, consent and safety state in the carrier and each source app. A pause holds proactive items from that app. The member can still receive requested items. Filter at planning and refresh. Recheck the complete set before committing it and before the provider claims it. If an item loses permission after the text is fixed, withhold the whole text.
+
+```quint
+pure def digestAppAllowsItem(active: bool, paused: bool, requested: bool): bool =
+  active and inboxItemAllowedForRecipient(requested, not(paused))
+
+pure def lawPausedAppRequiresARequest(active: bool): bool =
+  not(digestAppAllowsItem(active, true, false)) and digestAppAllowsItem(active, true, true) == active
+
+pure def lawInactiveAppCannotNotify(paused: bool, requested: bool): bool =
+  not(digestAppAllowsItem(false, paused, requested))
+```
+
 ### The sink receives only a recorded digest
 
 Record the final plan before asking the sink to enqueue it. The store locks the selected items and requires every item to belong to the recipient and remain unseen, unnotified and unexpired at recording. It rejects repeated IDs and overlapping claims. A recording rejection cancels that plan, using its final delivery ID. Count the plan as queued only after the sink accepts it. A digest that counts toward the weekly cap is recorded only while the person's counted messages of the last seven days, read under a lock of that person, are under the cap; otherwise the plan is cancelled and its items stay pending. Changed 2026-11-21: the cap was checked only when the plan was made, so two overlapping scheduler replicas could each record a counting digest and pass the cap (SD-150, found by the notify_capital model).
@@ -89,6 +104,28 @@ pure def revalidateQueuedItems(digest: DigestFlow, allPresent: bool, anyExpired:
 
 pure def sometimesKeepsQueuedDigest(digest: DigestFlow): bool = digest.phase == QueuedDigestNeeded
 pure def sometimesSuppressesQueuedDigest(digest: DigestFlow): bool = digest.phase == QueuedDigestObsolete
+```
+
+### Settle a reserved slot from the queue outcome
+
+Recording a digest in the persistent queue reserves its slot. Until the provider accepts the text, the reservation cannot teach the scheduler that the member acted on or ignored it. Reconcile with the durable queue before the outcome sweep. Acceptance opens the response window at the provider timestamp. A definitive refusal or expiry releases the slot. Keep the item readable and its dispatch identity spent. A retry, staff hold, unknown result or missing acceptance time keeps the reservation.
+
+```quint
+type DigestReceipt = AwaitingDigestReceipt | DigestAccepted | DigestUnsent
+
+pure def digestReceipt(status: str, sent: bool): DigestReceipt =
+  if (sent and (status == "accepted" or status == "sent" or status == "delivered" or status == "read")) DigestAccepted
+  else if (not(sent) and (status == "refused_not_approved" or status == "refused_opted_out" or status == "refused_person_cap"
+    or status == "suppressed_ineligible" or status == "dropped_forgotten" or status == "dropped_leak_review"
+    or status == "failed" or status == "expired")) DigestUnsent
+  else AwaitingDigestReceipt
+
+pure def lawDigestAcceptanceNeedsTime(status: str): bool =
+  digestReceipt(status, false) != DigestAccepted and digestReceipt(status, true) != DigestUnsent
+
+pure def lawUncertainDigestKeepsItsSlot(sent: bool): bool =
+  digestReceipt("failed_unknown", sent) == AwaitingDigestReceipt and
+    digestReceipt("parked_leak_review", sent) == AwaitingDigestReceipt
 ```
 
 ### Recheck assistant access before claiming an immutable queued text

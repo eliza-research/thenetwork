@@ -164,8 +164,6 @@ export function bridgeSupplyDemandToCorporation(
 export interface PlatformErasureBridgeOptions {
   /** Optional shared `TrajectoryKeyRing` (e.g. `PgTrajectoryKeyRing`) to guarantee durable tombstone persistence even when no flywheel record was ingested in-process. */
   keyRing?: TrajectoryKeyRing;
-  /** Optional resolver returning additional flywheel key IDs bound to `personId`. */
-  resolveKeyIds?: (personId: string) => readonly string[];
 }
 
 export interface PlatformErasureReceipt {
@@ -225,17 +223,6 @@ export function createPlatformErasureBridge(
         shreddedKeyIdSet.add(k.keyId);
       }
       purgedRecords += memberShred.purgedRecords;
-    }
-
-    for (const extraId of opts.resolveKeyIds?.(normalizedId) ?? []) {
-      const resolvedExtra = extraId && corp.modelFlywheel.getKey(extraId) ? extraId : extraId.trim();
-      if (!resolvedExtra || shreddedKeyIdSet.has(resolvedExtra)) continue;
-      const res = await corp.modelFlywheel.shredKey(resolvedExtra);
-      if (res.ok) {
-        shreddedKeyIdSet.add(res.key.keyId);
-        purgedRecords += res.purgedRecords;
-        keyRingShredded = true;
-      }
     }
 
     if (opts.keyRing) {

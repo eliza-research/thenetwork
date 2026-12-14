@@ -6,7 +6,7 @@
 // - F24 (spec/product/stories.md#story-f24--export-or-delete-my-data)
 import { describe, expect, test } from "vitest";
 import {
-  appLeaveBindingCurrent,
+  phoneConsentBindingCurrent,
   appLeaveMemberCurrent,
   beginPrivacyRequest,
   canBeginPrivacyRequest,
@@ -15,7 +15,7 @@ import {
   hasScopedMembership,
   initial as privacyInitial,
   inv as privacyInv,
-  lawLeaveNeverPredatesPhoneBinding,
+  lawConsentCannotPredatePhoneBinding,
   privacySupportReasonMax,
   privacySupportReasonMin,
   privacySupportWindowMs,
@@ -408,11 +408,13 @@ describe("Bounded Help, Calendar, Group Replacement, and Privacy Story QA (F7, F
 
         expect(hasScopedMembership(true, true, false)).toBe(true);
         expect(hasScopedMembership(true, true, true)).toBe(false);
-        expect(appLeaveBindingCurrent("p1", "p1", false, 1_000, 2_000)).toBe(true);
-        expect(appLeaveBindingCurrent("p1", "p2", false, 1_000, 2_000)).toBe(false);
-        expect(appLeaveBindingCurrent("p1", "p1", true, 1_000, 2_000)).toBe(false);
+        expect(phoneConsentBindingCurrent("p1", "p1", false, 1_000, 2_000)).toBe(true);
+        expect(phoneConsentBindingCurrent("p1", "p1", false, 1_000, 1_000)).toBe(true);
+        expect(phoneConsentBindingCurrent("p1", "p1", false, 1_000, 999)).toBe(false);
+        expect(phoneConsentBindingCurrent("p1", "p2", false, 1_000, 2_000)).toBe(false);
+        expect(phoneConsentBindingCurrent("p1", "p1", true, 1_000, 2_000)).toBe(false);
         expect(appLeaveMemberCurrent("m1", "m1", 1_000, 2_000)).toBe(true);
-        expect(lawLeaveNeverPredatesPhoneBinding("p1", 3_000, 2_000)).toBe(true);
+        expect(lawConsentCannotPredatePhoneBinding("p1", 3_000, 2_000)).toBe(true);
 
         expect(canBeginPrivacyRequest(privacyInitial)).toBe(true);
         const leaveReq = beginPrivacyRequest(privacyInitial, "LeaveApp");

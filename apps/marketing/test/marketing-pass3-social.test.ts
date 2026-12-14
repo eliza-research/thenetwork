@@ -436,6 +436,11 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
         expect(aiObj.includesLink).toBe(false);
         expect(aiObj.reply).not.toMatch(/not\s+a\s+bot/i);
         expect(leakGuard.check(aiObj.reply)).toEqual([]);
+        for (const question of ["Is it a real person?", "Is this a scam?"]) {
+          const answer = renderSocialPlaybookReply(personaId, ch, question);
+          expect(answer.disclosedAi).toBe(true);
+          expect(answer.reply).not.toMatch(/^yes\b/i);
+        }
 
         // STOP -> polite opt-out & suppress
         const stopObj = renderSocialPlaybookReply(personaId, ch, "STOP messaging me");
@@ -632,6 +637,9 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     expect(followUpBlocked.inputTokens).toBe(0);
 
     // D. Bare "STOP" / opt-out messages route deterministically at 0 tokens without CHECK_STOP prefix
+    const anonymous = await managerWithKey.dispatchTurn(chadwick.id, "STOP", { campaignId: campaign.id, channel: "x" });
+    expect(anonymous).toMatchObject({ ok: false, blockedReason: "opt_out_target_required", outputText: null,
+      deterministicRule: "opt_out_check", costMicros: 0 });
     for (const bareMsg of ["STOP", "stop", "UNSUBSCRIBE", "stop texting me"]) {
       const bareTurn = await managerWithKey.dispatchTurn(chadwick.id, bareMsg, {
         campaignId: campaign.id,

@@ -1099,6 +1099,10 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect((await getWorkIntro(sql, "peon", "opp-peon-1"))?.channel).toBe("warm_email");
     expect((await getWorkIntro(sql, "ntwrk", "opp-ntwrk-1"))?.channel).toBe("scheduled_video");
     expect(await getWorkIntro(sql, "slop", "opp-peon-1")).toBeUndefined();
+    const unchanged = { opportunityId: "opp-ntwrk-1", channel: "ScheduledVideo", stage: "scheduled", updatedAt: nowMs + 1 } as const;
+    expect((await upsertWorkIntro(sql, "ntwrk", unchanged)).meetUrl).toBe("https://meet.example.com/abc");
+    await upsertWorkIntro(sql, "ntwrk", { ...unchanged, meetUrl: null, updatedAt: nowMs + 2 });
+    expect((await getWorkIntro(sql, "ntwrk", unchanged.opportunityId))?.meetUrl).toBeNull();
 
     const asRole = (role: string, app: string | undefined, fn: (tx: SQL) => Promise<any>): Promise<any> =>
       sql.begin(async tx => {

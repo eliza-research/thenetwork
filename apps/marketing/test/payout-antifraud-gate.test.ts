@@ -368,6 +368,25 @@ describe("proof payout concurrency", () => {
     expect(statuses.filter((s) => s === "paid")).toHaveLength(1);
   });
 
+  test("manual and automatic payments share the worker's annual limit", async () => {
+    const { store, campaign, engine, mkTask } = await setup({
+      extraClaims: [{ amountCents: 49_400, status: "approved" }],
+    });
+    const manual = await mkTask(400);
+    const automatic = await mkTask(400);
+    const verified = await engine.submitAndEvaluateProof({
+      taskId: manual.id, ...proof(["manual-w9"]), authorizePayout: false,
+    });
+    expect(verified).toMatchObject({ approved: true, payoutAuthorized: false });
+    const results = await Promise.all([
+      engine.payVerifiedTask(manual.id, { adapterId: "payouts", idempotencyKey: "manual-worker-cap" }),
+      engine.submitAndEvaluateProof({ taskId: automatic.id, ...proof(["automatic-w9"]) }),
+    ]);
+    expect(results.filter(r => r.payoutAuthorized)).toHaveLength(1);
+    expect(results.find(r => !r.payoutAuthorized)?.payoutError).toMatch(/w9/i);
+    expect((await store.getCampaign(campaign.id))?.spentCents).toBe(400);
+  });
+
   test("concurrent same media hash on two tasks pays only one", async () => {
     const { engine, mkTask } = await setup();
     const t1 = await mkTask(5_000);
@@ -383,6 +402,7 @@ describe("proof payout concurrency", () => {
     const { store, campaign, mkTask } = await setup();
     const task = await mkTask(10_000);
     const submitted = await store.createProof({
+      shiftDone: true,
       taskId: task.id,
       proofKind: "street_shift",
       evidenceUrl: "https://cdn.example.com/race-shift.jpg",
@@ -396,7 +416,6 @@ describe("proof payout concurrency", () => {
     const evaluated = await store.evaluateProof(submitted.id, {
       workerAge: 27,
       workerBanned: false,
-      shiftDone: true,
     });
     expect(evaluated.approved).toBe(true);
     const results = await Promise.allSettled([
@@ -418,6 +437,7 @@ describe("proof payout concurrency", () => {
     });
     const verify = async (taskId: string, hashes: string[]) => {
       const submitted = await store.createProof({
+        shiftDone: true,
         taskId,
         proofKind: "street_shift",
         evidenceUrl: "https://cdn.example.com/w9-race.jpg",
@@ -431,7 +451,6 @@ describe("proof payout concurrency", () => {
       const evaluated = await store.evaluateProof(submitted.id, {
         workerAge: 27,
         workerBanned: false,
-        shiftDone: true,
       });
       expect(evaluated.approved).toBe(true);
     };

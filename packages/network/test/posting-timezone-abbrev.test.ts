@@ -36,7 +36,7 @@ test("an explicit schedule reaches the confirmed job", async () => {
     app: "peon", plans: false, hooks: { postings: true }, onPosting: job => jobs.push(job),
   });
   await w.onboard("mgr");
-  await w.say("mgr", "We're hiring a data analyst, $90k-$120k, remote, 9am-5pm ET");
+  await w.say("mgr", "We're hiring a data analyst, level 2, $90k-$120k, remote, 9am-5pm ET");
   expect(jobs).toHaveLength(0);
   expect(w.to("mgr").at(-1)?.body).toContain("Eastern time");
   await w.say("mgr", "yes, PT");

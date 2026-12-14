@@ -8,6 +8,8 @@ export const maxOpenings: number = 50;
 export const postingJobTypes: string[] = ["full_time", "part_time", "contract", "internship"];
 /** Story: Publish a job with a clear pay range / Optional employment type and timezone must come from supported sets when supplied (spec/postingPolicy.md) */
 export const postingTimezones: string[] = ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "UTC"];
+/** Story: Publish a job with a clear pay range / Official Peon jobs and gigs share three places in each city (spec/postingPolicy.md) */
+export const officialRoleLimit: number = 3;
 
 /** Story: Only the manager's own text controls a job posting / Only the member's own text in the thread issues a command (spec/postingPolicy.md) @throws {never} */
 //@ pure
@@ -39,6 +41,26 @@ export function postingNeedsArea(isClose: boolean, remote: boolean, hasArea: boo
 export function lawOnsiteDraftWithoutAreaNeedsAnswer(isClose: boolean, remote: boolean): boolean {
   //@ ensures \result === true
   return postingNeedsArea(isClose, remote, false) === !(isClose || remote);
+}
+
+/** Story: Publish a job with a clear pay range / A job needs the employer's role level before publication (spec/postingPolicy.md) @throws {never} */
+//@ pure
+export function postingNeedsLevel(isClose: boolean, level: number): boolean {
+  return !isClose && (level < 1 || level > 5);
+}
+
+/** Story: Publish a job with a clear pay range / A job needs the employer's role level before publication (spec/postingPolicy.md) @throws {never} */
+//@ pure
+export function lawPublishedPostingHasLevel(level: number): boolean {
+  //@ ensures \result === true
+  return !(!postingNeedsLevel(false, level)) || (level >= 1 && level <= 5);
+}
+
+/** Story: Publish a job with a clear pay range / A job needs the employer's role level before publication (spec/postingPolicy.md) @throws {never} */
+//@ pure
+export function lawCloseDoesNotNeedLevel(level: number): boolean {
+  //@ ensures \result === true
+  return !postingNeedsLevel(true, level);
 }
 
 /** Story: Publish a job with a clear pay range / A posting has between one and fifty openings (spec/postingPolicy.md) @throws {never} */
@@ -151,4 +173,30 @@ export function lawOmittedJobTypeAllowed(jobType: string): boolean {
 export function lawOmittedTimezoneAllowed(timezone: string): boolean {
   //@ ensures \result === true
   return postingTimezoneAllowed(false, timezone);
+}
+
+/** Story: Publish a job with a clear pay range / Official Peon jobs and gigs share three places in each city (spec/postingPolicy.md) @throws {never} */
+//@ pure
+export function officialRoleAllowed(otherActive: number): boolean {
+  return otherActive >= 0 && otherActive < officialRoleLimit;
+}
+
+/** Story: Publish a job with a clear pay range / Official Peon jobs and gigs share three places in each city (spec/postingPolicy.md) @throws {never} */
+//@ pure
+export function lawNoFourthOfficialRole(otherActive: number): boolean {
+  //@ ensures \result === true
+  return !officialRoleAllowed(otherActive) || exact_postingPolicy(otherActive + 1) <= 3;
+}
+
+/** Story: Publish a job with a clear pay range / Official Peon jobs and gigs share three places in each city (spec/postingPolicy.md) @throws {never} */
+//@ pure
+export function lawEveryAvailableOfficialPlace(otherActive: number): boolean {
+  //@ ensures \result === true
+  return !(otherActive >= 0 && otherActive <= 2) || officialRoleAllowed(otherActive);
+}
+
+/** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
+export function exact_postingPolicy(n: number): number {
+  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  return n === 0 ? 0 : n;
 }

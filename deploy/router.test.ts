@@ -3,6 +3,7 @@
 //   pnpm exec vitest run deploy
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
 import { join, posix } from "node:path";
 import { build } from "esbuild";
 import { parse as parseToml } from "smol-toml";
@@ -412,6 +413,28 @@ test("an app id that is not known fails closed on every path the Worker decides"
 });
 
 describe("first-party telemetry /_t and shortlink /r/*", () => {
+  test("a site receipt requires a working sink and never signs a browser claim of a verified signup", async () => {
+    const event = (name: string) => new Request("https://slop.date/_t", {
+      method: "POST", headers: { origin: "https://slop.date", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ event: name, app: "peon", cta: "prompt_selected", utmSource: "campus" }),
+    });
+    const secret = "local-beacon-fixture";
+    const { env } = setup({ TELEMETRY_SINK_URL: "https://analytics.example.test/api/webhooks/beacon", MARKETING_BEACON_SECRET: secret });
+    const received: Request[] = [];
+    const send: typeof fetch = async (url, init) => {
+      received.push(new Request(url, init));
+      return new Response(null, { status: 204 });
+    };
+    expect.soft((await handle(event("site_visit"), setup().env, send, () => NOW)).status).toBe(503);
+    expect.soft((await handle(event("cta_triggered"), env, async () => new Response(null, { status: 503 }), () => NOW)).status).toBe(502);
+    expect.soft((await handle(event("signup_verified"), env, send, () => NOW)).status).toBe(400);
+    expect((await handle(event("cta_triggered"), env, send, () => NOW)).status).toBe(204);
+    expect(received).toHaveLength(1);
+    const body = await received[0]!.text();
+    expect(JSON.parse(body)).toMatchObject({ appId: "slop", event: "cta_triggered", cta: "prompt_selected", utmSource: "campus" });
+    expect(received[0]!.headers.get("x-beacon-signature")).toBe(createHmac("sha256", secret).update(body).digest("hex"));
+  });
+
   test("/_t accepts same-origin allowlisted JSON, strips raw IP via rotating visitHash, returns 204 without backend load", async () => {
     const pipelineEvents: Record<string, unknown>[] = [];
     const aePoints: Array<{ blobs?: string[]; doubles?: number[]; indexes?: string[] }> = [];
@@ -552,6 +575,18 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(pipelineEvents[0]?.event).toBe("qr_scan");
     expect(JSON.stringify(pipelineEvents[0])).not.toContain("198.51.100.7");
 
+    const probes: RequestInit[] = [{ method: "HEAD" }, { headers: { purpose: "prefetch" } }, { headers: { "sec-purpose": "prefetch;prerender" } }];
+    for (const opts of probes) {
+      const probe = await handle(new Request("https://slop.date/r/COAST-SOHO-001", opts), env, fetch, () => NOW, ctx);
+      expect(probe.status).toBe(302);
+      expect(probe.headers.get("location")).toBe(qrRes.headers.get("location"));
+    }
+    await Promise.all(pending);
+    expect.soft(pipelineEvents).toHaveLength(1);
+    const vip = await handle(new Request("https://slop.date/r/vip_nyc"), env, fetch, () => NOW, ctx);
+    expect.soft(vip.status).toBe(302);
+    expect.soft(vip.headers.get("location")).toBe("/join?utm_source=vip");
+
     const openRedirect = await handle(new Request("https://slop.date/r/abc?to=//evil.example"), env, fetch, () => NOW, ctx);
     expect(openRedirect.status).toBe(400);
     const badMapped = await handle(new Request("https://slop.date/r/bad_open"), env, fetch, () => NOW, ctx);
@@ -562,7 +597,7 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(badMethod.status).toBe(405);
   });
 
-  test("/_t accepts canonical analytics event names (site_visit, signup_started, signup_verified, join_underage_declined)", async () => {
+  test("/_t accepts anonymous visit, action and start events", async () => {
     const pipelineEvents: Record<string, unknown>[] = [];
     const pending: Promise<unknown>[] = [];
     const ctx: ExecutionContextLike = { waitUntil(p) { pending.push(p); } };
@@ -570,7 +605,7 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
       TELEMETRY_PIPELINE: { send(evts) { pipelineEvents.push(...evts); } },
       TELEMETRY_SALT: "canonical-salt",
     });
-    for (const event of ["site_visit", "cta_triggered", "signup_started", "signup_verified", "join_underage_declined"]) {
+    for (const event of ["site_visit", "cta_triggered", "signup_started"]) {
       const res = await handle(
         new Request("https://slop.date/_t", {
           method: "POST",
@@ -594,8 +629,6 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
       "site_visit",
       "cta_triggered",
       "signup_started",
-      "signup_verified",
-      "join_underage_declined",
     ]);
   });
 

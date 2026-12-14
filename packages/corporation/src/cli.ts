@@ -316,6 +316,7 @@ function makeAdultSpan(dayIdx: number, spanIdx: number, personId: string, city: 
 export async function runCorpDemoSimulation(
   opts: Omit<CorpDemoOptions, "json">,
 ): Promise<CorpDemoSummary> {
+  if (!Number.isFinite(opts.days) || opts.days < 1) throw new TypeError("The Corporation demo needs at least one day.");
   const startedPerf = performance.now();
   const profile = SCENARIO_PROFILES[opts.scenario];
   const clock = new SimClock(DEMO_EPOCH_MS);
@@ -382,7 +383,6 @@ export async function runCorpDemoSimulation(
 
   const startDayKey = utcDayKey(clock.now());
   let currentMau = profile.startMau;
-  const scheduledDays: AutonomousDayInput[] = [];
   const flywheelKeyIds: string[] = [];
 
   for (let d = 1; d <= opts.days; d += 1) {
@@ -446,6 +446,7 @@ export async function runCorpDemoSimulation(
       const simPct = rng.int(72, 92);
       const actualPct = Math.max(0, Math.min(100, simPct + rng.int(-4, 4)));
       demandOffers.push({
+        appId: "ntwrk",
         merchantId: merchant.id,
         merchantName: merchant.name,
         memberId: `adult_mem_${(d * 7 + j) % 400}`,
@@ -767,7 +768,6 @@ export async function runCorpDemoSimulation(
       treasuryPayouts,
       assemblyVotes,
     };
-    scheduledDays.push(dayInput);
 
     const dayReport = await corp.runAutonomousDay(dayInput);
     totalRevenueCents += baseRevenueCents + dayReport.sponsorshipSettledCents + dayReport.demandBidClearedCents;
@@ -826,14 +826,12 @@ export async function runCorpDemoSimulation(
   const trState = corp.treasury.getState();
   const fwState = corp.modelFlywheel.getState();
 
-  // Compute runway projection using last day's unit economics
-  const lastDay = scheduledDays.at(-1)!;
   const arpuCents = currentMau > 0 ? Math.trunc((totalRevenueCents / opts.days) * 30 / currentMau) : 0;
   const cogsPerMauCents = currentMau > 0 ? Math.trunc((totalOperatingCostsCents / opts.days) * 30 / currentMau) : 0;
   const runway = corp.treasury.projectRunway({
     arpuCents,
     cogsPerMauCents,
-    fixedMonthlyBurnCents: lastDay.fixedMonthlyBurnCents ?? profile.fixedMonthlyBurnCents,
+    fixedMonthlyBurnCents: profile.fixedMonthlyBurnCents,
   });
 
   // Aggregate hard safety & invariant counters from actual engine states

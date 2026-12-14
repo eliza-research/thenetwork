@@ -10,8 +10,6 @@ import { buildProfiles, compareText, type EntityId, type MatchProfile } from "./
 import { emptySearchTally, mutualEdges, PairMemo, searchCandidates, tallySearch, type MatchEdge, type SearchResult } from "./search.ts";
 import { standingKey } from "./standing.ts";
 
-const SEARCH_OUTCOME_LOG_LIMIT = 500;
-
 const existingFriendPlanProfiles = new WeakMap<World, ReadonlyMap<MemberId, MatchProfile>>();
 
 export function existingFriendPlanPairValues(w: World, memberId: MemberId, peers: readonly MemberId[]): number[] | undefined {
@@ -99,8 +97,6 @@ export class MatchRun {
       if (!profile || (result.exact && result.kept.length > 0)) continue;
       outcomes.push({ memberId: profile.memberId, lane: profile.lane, outcome: result.exact ? "empty" : "budgeted", unseenBound: result.unseenBound });
     }
-    return outcomes
-      .sort((a, b) => b.unseenBound - a.unseenBound || compareText(a.memberId, b.memberId) || compareText(a.lane, b.lane))
-      .slice(0, SEARCH_OUTCOME_LOG_LIMIT);
+    return outcomes.sort((a, b) => b.unseenBound - a.unseenBound || compareText(a.memberId, b.memberId) || compareText(a.lane, b.lane));
   }
 }

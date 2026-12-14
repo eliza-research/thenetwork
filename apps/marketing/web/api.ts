@@ -1,3 +1,4 @@
+import type { IntakeCandidateRecord } from "../src/types.ts";
 import type {
   AdAdapterStatusItem,
   AdCampaignRecord,
@@ -21,7 +22,6 @@ import type {
   GmailPollResult,
   GmailStatusPayload,
   HiringPacketDto,
-  IntakeCandidateDto,
   MockTrafficEntry,
   OpsSummaryPayload,
   OutreachHeatmap,
@@ -545,6 +545,7 @@ export function createApiClient(getToken: () => string) {
 
     getProofs: () => request<{ proofs: unknown[] }>("GET", "/api/proofs?limit=200"),
     submitProof: (payload: {
+      expectedHumanId: string | null;
       taskId: string;
       proofKind: string;
       evidenceUrl?: string | null;
@@ -615,7 +616,7 @@ export function createApiClient(getToken: () => string) {
     resetBreaker: (scope: string) =>
       request<Record<string, unknown>>("POST", `/api/compliance/breakers/${encodeURIComponent(scope)}/reset`, {}),
 
-    getIntakeCandidates: () => requestOptional<{ candidates?: IntakeCandidateDto[] }>("GET", "/api/intake?limit=100"),
+    getIntakeCandidates: () => requestOptional<{ candidates?: IntakeCandidateRecord[] }>("GET", "/api/intake?limit=100"),
     scoreIntakeCandidate: (payload: {
       campaignId?: string;
       city: string;
@@ -627,8 +628,8 @@ export function createApiClient(getToken: () => string) {
       replyOrBioText: string;
       persist?: boolean;
     }) => request<Record<string, unknown>>("POST", "/api/intake/score", payload),
-    promoteIntakeCandidate: (id: string, payload: { channel?: string; valueDelivered?: boolean; explicitPositiveSignal?: boolean } = {}) =>
-      request<Record<string, unknown>>("POST", `/api/intake/${encodeURIComponent(id)}/promote`, payload),
+    promoteIntakeCandidate: (id: string) =>
+      request<Record<string, unknown>>("POST", `/api/intake/${encodeURIComponent(id)}/promote`, {}),
     getPlaybookHealth: () => requestOptional<{ ok?: boolean; platforms?: PlaybookHealthItem[] }>("GET", "/api/playbooks/health"),
 
     getAgents: () => request<{ agents: unknown[] }>("GET", "/api/agents?limit=50"),
@@ -917,16 +918,16 @@ export function createApiClient(getToken: () => string) {
     postDogfoodPeonRole: (payload: {
       city: string;
       role: "venue_scout" | "event_host" | "flyer_captain" | "video_shooter";
-      ownerId: string;
-      neighborhood?: string;
+      ownerId?: string;
+      neighborhood: string;
       hourlyRateUsd?: number;
       shiftHours?: number;
     }) => request<Record<string, unknown>>("POST", "/api/dogfood/peon-role", payload),
     postDogfoodExchangeTask: (payload: {
       city: string;
       kind: "cohost_dinner" | "venue_scouting" | "table_setup";
-      memberId: string;
-      neighborhood?: string;
+      memberId?: string;
+      neighborhood: string;
       dateLabel?: string;
     }) => request<Record<string, unknown>>("POST", "/api/dogfood/exchange-task", payload),
     postDogfoodLaunchEvent: (payload: {

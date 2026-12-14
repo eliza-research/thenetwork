@@ -7,7 +7,13 @@ function startWorker(file: string) {
   if (!root) throw new Error("Run the journey through scripts/vibestack.ts");
   const child = spawn(process.execPath, ["--import", "tsx", join(root, "test/fixtures", file)], {
     cwd: root,
-    env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, USER: process.env.USER },
+    env: {
+      PATH: process.env.PATH,
+      TMPDIR: process.env.TMPDIR,
+      USER: process.env.USER,
+      OBSERVATORY_PG_PORT: process.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: process.env.OBSERVATORY_PG_DIR,
+    },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();

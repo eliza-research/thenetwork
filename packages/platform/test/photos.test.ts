@@ -2,14 +2,14 @@ import { fileAt } from "../../core/src/runtime/files.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createHash, createHmac } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS, type AppId } from "../src/apps.ts";
 import { createPublicApi } from "../src/api.ts";
 import {
-  BadImage, LocalDiskPhotoStorage, PgPhotoStore, PHOTO_CONSENT, R2PhotoStorage, PHOTO_MAX_BYTES, PHOTO_MAX_PER_PERSON, PHOTO_VIEW_TTL_MS, PhotoService, sniffType, stripMetadata, withRetry,
+  BadImage, LocalDiskPhotoStorage, PgPhotoStore, PHOTO_CONSENT, R2PhotoStorage, PHOTO_MAX_BYTES, PHOTO_MAX_PER_PERSON, PHOTO_PENDING_MS, PHOTO_VIEW_TTL_MS, PhotoService, sniffType, stripMetadata, withRetry,
   type PhotoRater, type PhotoRefusal, type PhotoStorage,
 } from "../src/photos.ts";
 import { PHOTO_SEND_NOTICE, PhotoRelayService, PgPhotoRelayStore } from "../src/photo-relay.ts";
@@ -704,8 +704,9 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     let onNowRead: (() => number) | undefined;
     const readNow = () => (onNowRead ? onNowRead() : now);
     const verified = new Set<string>();
+    const storage = new LocalDiskPhotoStorage(dir);
     const photos = new PhotoService({
-      people, meta: new PgPhotoStore(sql), storage: new LocalDiskPhotoStorage(dir), signingKey: "k", now: () => now,
+      people, meta: new PgPhotoStore(sql), storage, signingKey: "k", now: () => now,
       eligible: async (personId, app) => app === "slop" && verified.has(personId),
       banned: personId => people.isBanned("", personId),
     });
@@ -725,9 +726,9 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       verified.add(p.id);
       return p.id;
     };
-    const postUpload = async (host: string, token: string, extraHeaders: Record<string, string> = {}) => {
+    const postUpload = async (host: string, token: string, extraHeaders: Record<string, string> = {}, files = [jpeg()]) => {
       const form = new FormData();
-      form.append("photo", new Blob([jpeg()], { type: "image/jpeg" }), "a.jpg");
+      for (const file of files) form.append("photo", new Blob([new Uint8Array(file)], { type: "image/jpeg" }), "a.jpg");
       const res = (await api.fetch(new Request(`http://${host}${PHOTO_UPLOAD_PATH}`, {
         method: "POST",
         headers: { host, origin: `http://${host}`, "x-photo-upload-link": token, ...extraHeaders },
@@ -779,5 +780,48 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const validAfter = await linkRow(validPerson);
     expect(validAfter.used_at).not.toBeNull();
     expect(validAfter.outcome).toBe("uploaded");
+
+    const receipt = async (personId: string) => (await sql`select outcome, requested_count, stored_count
+      from platform.photo_upload_links where person_id = ${personId}::uuid order by issued_at desc limit 1`)[0];
+    expect(await receipt(validPerson)).toEqual({ outcome: "uploaded", requested_count: 1, stored_count: 1 });
+    const issue = async () => {
+      now++;
+      const result = await photoLinks.issue(validPerson, "slop", "text");
+      if (!result.ok) throw new Error(result.reason);
+      return linkToken(result.url);
+    };
+    const invalid = new Uint8Array([0, 1, 2]);
+    const invalidToken = await issue();
+    expect((await postUpload("localhost:5102", invalidToken, {}, [invalid])).status).toBe(422);
+    expect(await receipt(validPerson)).toEqual({ outcome: "refused", requested_count: 1, stored_count: 0 });
+    expect((await postUpload("localhost:5102", invalidToken)).status).toBe(410);
+    const mixed = await issue();
+    expect(await postUpload("localhost:5102", mixed, {}, [jpeg(), invalid])).toMatchObject({ status: 200, body: { stored: 1 } });
+    expect(await receipt(validPerson)).toEqual({ outcome: "uploaded", requested_count: 2, stored_count: 1 });
+    const failedToken = await issue();
+    renameSync(dir, dir + "-saved");
+    try {
+      writeFileSync(dir, "This path cannot contain an object");
+      expect((await postUpload("localhost:5102", failedToken)).status).toBe(503);
+    } finally {
+      rmSync(dir, { force: true });
+      renameSync(dir + "-saved", dir);
+    }
+    expect(await receipt(validPerson)).toEqual({ outcome: "refused", requested_count: 1, stored_count: 0 });
+    expect((await postUpload("localhost:5102", failedToken)).status).toBe(410);
+    const slowPerson = await makePerson("+12125550294");
+    const slowIssued = await photoLinks.issue(slowPerson, "slop", "text");
+    if (!slowIssued.ok) throw new Error(slowIssued.reason);
+    const slowToken = linkToken(slowIssued.url);
+    const put = storage.put.bind(storage);
+    storage.put = async (key, bytes) => {
+      await put(key, bytes);
+      now += PHOTO_PENDING_MS;
+      await photoLinks.finishInterrupted();
+    };
+    expect((await postUpload("localhost:5102", slowToken, { "x-photo-consent": PHOTO_CONSENT.version })).status).toBe(410);
+    expect(await receipt(slowPerson)).toEqual({ outcome: "refused", requested_count: 1, stored_count: 0 });
+    expect(await sql`select id from platform.photos where person_id=${slowPerson}`).toHaveLength(0);
+    expect(await sql`select id from platform.photos where person_id = ${validPerson} and stored_at is not null`).toHaveLength(2);
   }, T);
 });

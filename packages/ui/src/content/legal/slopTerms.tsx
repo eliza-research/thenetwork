@@ -1,6 +1,6 @@
 // spec/sitePages.md, "The terms name the join page as a way to opt in only where the site serves it"
 import type { LegalText } from "./types.ts";
-import { PrivacyLink, SupportEmail } from "./parts.tsx";
+import { PrivacyLink, ResumeTexts, SupportEmail, TextSignup } from "./parts.tsx";
 
 /** The terms of slop.date. slop.date has no join page, so a person opts in through the agent or by text. */
 export const slopTerms: LegalText = {
@@ -20,16 +20,16 @@ export const slopTerms: LegalText = {
           label: <strong>How you opt in:</strong>,
           ways: {
             OptInInAgent: <>in your AI agent, you ask the agent to sign you up, confirm your number with a code, and approve this wording: "I agree to receive recurring text messages from slop.date at this number: questions from the matchmaker, introductions I agree to, date plans and reminders. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase." We record that wording with the date and time.</>,
-            OptInByText: <>You can also opt in by text: send <strong>slop</strong> or <strong>slop.date</strong> as your first message to our number. We record that message as your opt-in.</>,
+            OptInByText: <TextSignup app="Slop" />,
           },
         },
         optInNote: <strong>Consent is not a condition of any purchase.</strong>,
         items: {
           SmsProgram: <><strong>Program:</strong> slop.date sends conversational text messages (SMS and iMessage): questions from the matchmaker, introductions you agree to, first-date plans, reminders and check-ins after a date.</>,
           SmsFrequency: <><strong>Frequency:</strong> message frequency varies with how you use slop.date. Unprompted messages are limited (two a week by default), and we do not text during quiet hours in your time zone.</>,
-          SmsStopEverything: <><strong>Stop:</strong> reply <strong>STOP</strong> to stop every text from our number, for slop.date and every other app on the same number. You get one confirmation and nothing else.</>,
+          SmsStopEverything: <><strong>Stop:</strong> reply <strong>STOP</strong> to stop every text from our number, for slop.date and every other app on the same number. You get one confirmation.</>,
           SmsLeaveOne: <><strong>Leave:</strong> to stop slop.date only, text <strong>leave slop.date</strong>.</>,
-          SmsStartAgain: <><strong>Start again:</strong> reply <strong>START</strong>.</>,
+          SmsStartAgain: <ResumeTexts />,
           SmsHelp: <><strong>Help:</strong> reply <strong>HELP</strong>, or email <SupportEmail />.</>,
           SmsCosts: <><strong>Costs:</strong> message and data rates may apply. Carriers are not liable for delayed or undelivered messages.</>,
           SmsNoMarketingShare: <><strong>Privacy:</strong> Mobile numbers and opt-in data are not shared with third parties or affiliates for marketing. See the <PrivacyLink />.</>,

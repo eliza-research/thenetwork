@@ -520,6 +520,50 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     expect(shipped.deal.id).toBe(deal.id);
   });
 
+  test("5d. concurrent shipments reserve distinct codes before dispatch, even for the same venue", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const seeded = await seedCityLaunch(store, "nyc");
+    const secondCampaign = await store.createCampaign({
+      slug: "nyc-second", name: "NYC second", city: "nyc", appId: "all",
+      monthlyBudgetCents: 500_000, dailyCapCents: 50_000, maxTaskCents: 5_000, status: "active",
+    });
+    const deals = await Promise.all([seeded.campaign, secondCampaign].map(campaign => store.createBdDeal({
+      campaignId: campaign.id, city: "nyc", desireLane: "soulmate_dating", venueName: "Balthazar SoHo",
+      vertical: "slop", stage: "contracted", offeredCents: 10_000,
+    })));
+    const dispatched: string[] = [];
+    const shipments = await Promise.all(deals.map(deal => prepareBdKitShipment({
+      deal, store, clock, dryRun: true, sequenceNumber: 1,
+      paidAdapters: {
+        async execute(tool: string, data: Record<string, unknown>) {
+          expect(tool).toBe("dub");
+          const code = String(data.key);
+          expect(await store.getQrBatchByCode(code)).toMatchObject({
+            campaignId: deal.campaignId, assignedToType: "bd_deal", assignedToId: deal.id,
+          });
+          dispatched.push(code);
+          return { ok: true, data: { id: "dub-" + code } };
+        },
+      },
+    })));
+    expect(dispatched.map(code => code.slice(-3)).sort()).toEqual(["001", "002"]);
+    for (const { qrBatch, deal } of shipments) {
+      const sequenceNumber = Number(qrBatch.batchCode.slice(-3));
+      const retry = await prepareBdKitShipment({ deal, store, clock, dryRun: true, sequenceNumber });
+      expect(retry.qrBatch).toMatchObject({ id: qrBatch.id, dubLinkId: "dub-" + qrBatch.batchCode, assignedToId: deal.id });
+    }
+  });
+
+  test("5e. a non-incrementable QR sequence never reaches a stored code", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const { campaign } = await seedCityLaunch(store, "nyc");
+    const deal = await store.createBdDeal({ campaignId: campaign.id, venueName: "Café", vertical: "slop" });
+    const result = await prepareBdKitShipment({ deal, store, clock, dryRun: true, sequenceNumber: Number.MAX_SAFE_INTEGER + 1 });
+    expect(result.qrBatch.batchCode).toMatch(/-001$/);
+  });
+
   test("6. crowdsourcing closes W-9 bypass, parses shift hours without parens, preserves dispatch errors, and adds Reverse-Classifieds, self-dogfooding & ambassador packets", async () => {
     expect(parseShiftEstimatedHours("1:00 PM - 5:00 PM")).toBe(4);
     expect(parseShiftEstimatedHours("13:00 - 16:30")).toBe(3.5);
@@ -647,6 +691,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
       platform: "youtube_shorts",
       title: "Why NYC supper clubs beat swipe apps",
       text: "Real neighborhood tables in SoHo this Thursday.",
+      mediaUrl: "https://cdn.example/reel.mp4",
       idempotencyKey: "yt-short-key-1",
     });
     expect(receipt.ok).toBe(true);
@@ -740,6 +785,48 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
 
     const resolved = resolveBanditArmForChannel(seeded.banditArms, { channel: "tiktok" });
     expect(resolved?.track).toBe("creator_video");
+  });
+
+  test("a refused campaign action retries on a corrected brief and records one durable draft", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const campaign = await store.createCampaign({
+      slug: "retry-salon", name: "Salon", city: "nyc", appId: "ntwrk", riskZone: "zone_1_green",
+      riskDial: "conservative", monthlyBudgetCents: 100_000, dailyCapCents: 10_000, maxTaskCents: 5_000,
+      billingArmed: false, slopCashEnabled: false, status: "active",
+    });
+    await store.upsertAgent({
+      id: "agent-operator", personaId: "operator", displayName: "The Operator", appId: "ntwrk", provider: "surplus",
+      failoverProvider: "claude", authMode: "api", sessionRef: "surplus:operator", dailyTurnCap: 50, status: "idle",
+    });
+    const deal = await store.createBdDeal({
+      campaignId: campaign.id, city: "nyc", desireLane: "elite_serendipity", venueName: "Mercer Salon Room",
+      vertical: "ntwrk", stage: "prospect", offeredCents: 0,
+    });
+    const task = await store.createTask({
+      campaignId: campaign.id, tier: 1, taskKind: "digital_outreach", city: "nyc", title: "Salon pitch",
+      briefText: "Prepare a small table.", vendorChannel: "internal", amountCents: 0, payoutRail: "fiat_stripe", status: "drafted",
+    });
+    const responses = ["empty", "missing", "corrected"];
+    const llm: LLM = {
+      chat() {
+        const outcome = responses.shift();
+        return Promise.resolve(JSON.stringify({ actions: outcome === "empty" ? [] : [{
+          action: "draft_bd_pitch", dealId: outcome === "missing" ? "unknown" : deal.id,
+          subject: "A quiet neighborhood table", body: "Can we book a small table on Tuesday?",
+        }] }));
+      },
+    };
+    const manager = () => new AgentLifecycleManager({
+      store, clock, dryRun: false, surplusClientFactory: () => llm, env: { NODE_ENV: "test", SURPLUS_API_KEY: "test-key" },
+    });
+    expect((await manager().runAutopilotTick(campaign.id)).executedActions).toEqual([]);
+    expect((await manager().runAutopilotTick(campaign.id)).executedActions).toMatchObject([{ executed: false, reason: "bd_deal_not_found" }]);
+    expect((await manager().runAutopilotTick(campaign.id)).skipped).toBe(true);
+    await store.updateTask(task.id, { briefText: "Prepare the pitch for Mercer Salon Room." });
+    expect((await manager().runAutopilotTick(campaign.id)).executedActions).toMatchObject([{ executed: true, entityId: deal.id }]);
+    expect((await manager().runAutopilotTick(campaign.id)).skipped).toBe(true);
+    expect((await store.getBdDeal(deal.id))?.notes?.match(/bd_pitch_draft/g)).toHaveLength(1);
   });
 
   test("9. agent-lifecycle enforces VIP FSM on triage_vip, injects real idle entities, allows luma/eventbrite/partiful, and executes draft_bd_pitch & draft_playbook_reply", async () => {

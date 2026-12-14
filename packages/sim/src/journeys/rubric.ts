@@ -19,6 +19,7 @@ export interface JourneyCheck {
   readonly name: string;
   readonly pass: boolean;
   readonly detail: string;
+  readonly observedChannel?: JourneyChannelId;
 }
 
 export interface JourneyTelemetry {

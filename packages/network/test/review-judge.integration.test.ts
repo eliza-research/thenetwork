@@ -132,6 +132,8 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
           consent: { sms: true, wording: APPS.friends.consent.text },
         });
         if (!joined.ok) throw new Error(`Teen fixture join failed for ${name}: ${joined.error}`);
+        const staff = { id: "fixture-safety", roles: ["safety" as const], grants: [{ role: "safety" as const, app: "friends" as const }], via: "sso" as const };
+        expect(await fx.service.verify(staff, rt, joined.membership.memberId, "age", "pass", "verified for teen group")).toEqual({ ok: true });
         members.push(joined.membership);
         for (const text of ["I enjoy climbing and hiking.", "Weekends mostly.", "A small group is good."]) {
           await fx.sendTurn(phone, text, { app: "friends" });
@@ -245,6 +247,26 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "approve", reason: "none" })]);
       expect(await audits(fx)).toBe(1);
       expect(await outbound(fx)).toBeGreaterThan(0);
+    });
+  }, T);
+
+  test.each([
+    { cityBudget: "0.009999", callsExpected: 0 },
+    { cityBudget: "0.010000", callsExpected: 1 },
+  ])("the first review reservation respects a city budget of $cityBudget USD", async ({ cityBudget, callsExpected }) => {
+    const { calls, judge } = countingJudge(async () => reply("approve", "none"));
+    await withItem(judge, async fx => {
+      await settle(fx);
+      expect(calls).toHaveLength(callsExpected);
+      expect(await requestsToday(fx)).toBe(callsExpected);
+      if (!callsExpected) {
+        expect(await rowsOf(fx)).toEqual([]);
+        expect(await outbound(fx)).toBe(0);
+      }
+    }, {
+      NETWORK_REVIEW_JUDGE_BUDGET_USD: "4",
+      NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "400",
+      NETWORK_REVIEW_JUDGE_CITY_BUDGET_USD: cityBudget,
     });
   }, T);
 
@@ -803,6 +825,8 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
           consent: { sms: true, wording: APPS.friends.consent.text },
         });
         if (!joined.ok) throw new Error(`Teen fixture join failed for ${name}: ${joined.error}`);
+        const staff = { id: "fixture-safety", roles: ["safety" as const], grants: [{ role: "safety" as const, app: "friends" as const }], via: "sso" as const };
+        expect(await fx.service.verify(staff, rt, joined.membership.memberId, "age", "pass", "verified for teen group")).toEqual({ ok: true });
         members.push(joined.membership);
         for (const text of ["I enjoy climbing and hiking.", "Weekends mostly.", "A small group is good."]) {
           await fx.sendTurn(phone, text, { app: "friends" });

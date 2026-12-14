@@ -11,9 +11,11 @@ import {byRole,installDom} from "./dom.ts";
 test("photo review waits for successful image load and acknowledgment, keeps Reject on errors, and clears preview across app changes",async()=>{
   const id="pri_"+"a".repeat(32),requests:{path:string;body?:any}[]=[];
   let fail=true;
+  const replacement=Promise.withResolvers<void>();
   const api=await serveHttp({hostname:"127.0.0.1",port:0,fetch:async req=>{
     const u=new URL(req.url);expect(["slop","friends"]).toContain(u.searchParams.get("app")??"");const credential=req.headers.get("authorization");expect(["Bearer fixture-safety-token","Bearer replacement-safety-token",null]).toContain(credential);
     if(!credential)return Response.json({error:"unauthorized"},{status:401});
+    if(credential==="Bearer replacement-safety-token")await replacement.promise;
     if(u.pathname==="/api/mode")return Response.json({mode:"real"});
     if(u.pathname==="/api/me")return Response.json({id:credential==="Bearer replacement-safety-token"?"replacement":"fixture",roles:["safety"],grants:[{role:"safety",app:"*"}],via:"token"});
     if(u.pathname==="/api/ws-ticket")return Response.json({error:"No live socket in this fixture"},{status:403});
@@ -41,8 +43,12 @@ test("photo review waits for successful image load and acknowledgment, keeps Rej
     store.mode="real";store.app="slop";store.setToken("fixture-safety-token");store.me={id:"fixture",roles:["safety"],grants:[{role:"safety",app:"*"}],via:"token"};
     await act(async()=>{root.render(createElement(SafetyCases));});await wait(()=>!!button("Held relay"));
     await act(async()=>{button("Held relay").click();});await wait(()=>!!button("Load selected photo"));
-    const reason=[...box.querySelectorAll("input")].find(input=>input.placeholder.startsWith("Reason"))!;
-    await act(async()=>{const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value")!.set!;set.call(reason,"Selected item consent and safety checked");reason.dispatchEvent(new window.Event("input",{bubbles:true}));});
+    const enterReason=async()=>{
+      const reason=[...box.querySelectorAll("input")].find(input=>input.placeholder.startsWith("Reason"))!;
+      expect(reason.value).toBe("");
+      await act(async()=>{const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value")!.set!;set.call(reason,"Selected item consent and safety checked");reason.dispatchEvent(new window.Event("input",{bubbles:true}));});
+    };
+    await enterReason();
     await wait(()=>!button("Reject").disabled);expect(button("Release").disabled).toBe(true);
     await act(async()=>{button("Load selected photo").click();});await wait(()=>!!box.querySelector('[role="alert"]'));
     expect(button("Release").disabled).toBe(true);expect(button("Reject").disabled).toBe(false);expect(requests.some(r=>r.body?.decision==="release")).toBe(false);
@@ -50,21 +56,28 @@ test("photo review waits for successful image load and acknowledgment, keeps Rej
     expect(button("Release").disabled).toBe(true);const image=box.querySelector("img")!;
     await act(async()=>{image.dispatchEvent(new window.Event("load"));});const acknowledged=acknowledgment();expect(acknowledged.getAttribute("aria-checked")).toBe("false");
     expect(button("Release").disabled).toBe(true);await act(async()=>{acknowledged.click();});expect(acknowledgment().getAttribute("aria-checked")).toBe("true");expect(button("Release").disabled).toBe(false);
-    // AuthPrompt can overlay this still-mounted panel. A real credential change must clear private bytes and consent immediately.
     const epoch=store.authEpoch;
-    await act(async()=>{store.setToken("replacement-safety-token");await sleep(35);});
-    expect(store.authEpoch).toBeGreaterThan(epoch);expect(box.querySelector("img")).toBeNull();expect(button("Release").disabled).toBe(true);
-    await wait(()=>store.me?.id==="replacement"&&!store.loading);await act(async()=>{await sleep(35);});await wait(()=>button("Load selected photo")?.disabled===false);
+    await act(async()=>{store.setToken("replacement-safety-token");});
+    await wait(()=>!button("Release"));
+    expect(store.authEpoch).toBeGreaterThan(epoch);expect(store.me).toBeUndefined();expect(box.querySelector("img")).toBeNull();
+    replacement.resolve();
+    await wait(()=>store.me?.id==="replacement"&&!store.loading&&!!button("Held relay"));
+    await act(async()=>{button("Held relay").click();});await wait(()=>!!button("Load selected photo"));
+    expect(button("Release").disabled).toBe(true);
+    await enterReason();
+    await wait(()=>button("Load selected photo")?.disabled===false);
     await act(async()=>{button("Load selected photo").click();});await wait(()=>!!box.querySelector("img"));
     await act(async()=>{box.querySelector("img")!.dispatchEvent(new window.Event("load"));});
     const nextAck=acknowledgment();expect(nextAck.getAttribute("aria-checked")).toBe("false");
     await act(async()=>{nextAck.click();});expect(button("Release").disabled).toBe(false);
-    await act(async()=>{store.setToken("");await sleep(35);});
-    expect(box.querySelector("img")).toBeNull();expect(button("Release").disabled).toBe(true);expect(store.authNeeded).toBe(true);
+    await act(async()=>{store.setToken("");});
+    await wait(()=>store.authNeeded&&!button("Release"));
+    expect(box.querySelector("img")).toBeNull();expect(store.me).toBeUndefined();
     // The loaded object URL and acknowledgment also cannot survive a changed app scope.
     await act(async()=>{store.app="friends";store.notify();await sleep(35);});expect(box.querySelector("img")).toBeNull();
     expect(requests.some(r=>r.body?.decision==="release")).toBe(false);
   }finally{
+    replacement.resolve();
     await act(async()=>{root.unmount();});disconnectStore?.();globalThis.fetch=nativeFetch;await api.stop(true);await window.happyDOM.close();
     restoreDom();
   }

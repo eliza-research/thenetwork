@@ -27,14 +27,14 @@ test("existing count readings are unchanged", () => {
 test("a multiplier reaches bare hiring, gig intake and opening corrections", () => {
   const ctx = { postings: [], newId: "design", storedPosting: () => undefined };
   for (const count of ["2x", "2 x", "2X", "2×"]) {
-    const body = "Hiring " + count + " designers, $90k-$120k, remote";
+    const body = "Hiring " + count + " designers, level 2, $90k-$120k, remote";
     expect(isPostingCommand(body), count).toBe(true);
     expect(readPostingText(body, ctx)).toMatchObject({ ready: true, draft: { title: "designers", openings: 2 } });
     const gig = "Need " + count + " movers in Brooklyn $50/hr";
     expect(isGigCommand(gig), count).toBe(true);
     expect(parseGigPosting(gig)).toMatchObject({ title: "movers", slots: 2 });
   }
-  const draft = { title: "designers", mode: "remote", payMin: 90, payMax: 120, asked: "openings" } as const;
+  const draft = { title: "designers", mode: "remote", payMin: 90, payMax: 120, seniority: 2, asked: "openings" } as const;
   expect(readPostingText("2x", { ...ctx, draft })).toMatchObject({ ready: true, draft: { openings: 2 } });
   expect(postingDetailsChanged("Yes, 2x openings", { ...draft, openings: 1 })).toBe(true);
   expect(postingDetailsChanged("Yes, 2x designers", { ...draft, openings: 1 })).toBe(true);
@@ -55,4 +55,10 @@ test("a malformed multiplier is not a valid headcount or a partial count", () =>
   expect(parsePosting("Hiring six designers").openings).toBe(6);
   expect(parseGigPosting("Need two dozen movers").slots).toBe(24);
   expect(parsePosting("Hiring 2x dozen designers").openings).toBe(24);
+  expect(parsePosting("Hiring a half dozen data analysts, $90k-$120k, remote").openings).toBe(6);
+  expect(parsePosting("Hiring a couple of dozen data analysts, $90k-$120k, remote").openings).toBe(24);
+  expect(parsePosting("Hiring half a dozen data analysts, $90k-$120k, remote").openings).toBe(6);
+  expect(parsePosting("Hiring a couple dozen data analysts, $90k-$120k, remote").openings).toBe(24);
+  expect(parseGigPosting("post a gig: need a half dozen movers in Brooklyn, $50/hr").slots).toBe(6);
+  expect(parseGigPosting("post a gig: need a couple of dozen movers in Brooklyn, $50/hr").slots).toBe(24);
 });

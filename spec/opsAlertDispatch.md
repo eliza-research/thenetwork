@@ -66,7 +66,7 @@ pure def lawUnreadSourceKeepsEpisode(episodeOpen: bool, seenThisRound: bool, pos
 
 ### One batch consumes one attempt in the rolling hour
 
-Send one body with all the pending notices when the rolling post count is below its limit. At the limit, hold all notices. Count both a successful and a failed attempt. Record the attempt and save episode changes in the same store transaction. Mark firing notices as sent and close resolved episodes after a successful delivery. An episode with a failed delivery can be eligible again next round.
+Send one body with all the pending notices when the rolling post count is below its limit. At the limit, hold all notices. Count every attempt, including a failed or unknown result. One dispatcher holds the database lock. Before a post, commit its identity, the provisional episode list and an unknown result. Use each episode start time in the batch identity. Reuse the delivery key for the same unresolved batch on a retry. After a quiet close, the next occurrence starts a new episode with its own key. Store the accepted episodes with the receipt before saving the current episode list. Apply any pending receipt on restart before deciding what to send. Save episodes and remove the pending copy atomically. Mark firing notices as sent and close resolved episodes only after successful delivery. An unconfirmed post is eligible for retry on the next round. A receiver that ignores delivery keys can see a duplicate if it accepts a request but the dispatcher never receives or stores that answer.
 
 ```quint
 pure val alertPostWindowMs = 3600000

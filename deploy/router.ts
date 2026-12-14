@@ -171,6 +171,7 @@ export interface Env {
   ANALYTICS_ENGINE?: AnalyticsEngineLike;
   TELEMETRY_PIPELINE?: TelemetryPipelineLike;
   TELEMETRY_SINK_URL?: string;
+  MARKETING_BEACON_SECRET?: string;
   TELEMETRY_SALT?: string;
   SHORTLINK_TARGETS?: Readonly<Record<string, string>>;
 }
@@ -179,19 +180,16 @@ const ALLOWED_TELEMETRY_EVENTS = new Set([
   "page_view",
   "cta_click",
   "join_started",
-  "join_completed",
   "qr_scan",
   "link_click",
   "agent_handoff",
   "site_visit",
   "cta_triggered",
   "signup_started",
-  "signup_verified",
   "cta_copy_prompt",
   "cta_open_sms",
   "cta_open_join",
   "oauth_start",
-  "join_underage_declined",
 ]);
 
 const ALLOWED_TELEMETRY_KEYS = new Set([
@@ -319,30 +317,42 @@ async function dispatchTelemetry(
     await env.TELEMETRY_PIPELINE.send([record]);
   }
   if (env.TELEMETRY_SINK_URL) {
-    await fetchFn(env.TELEMETRY_SINK_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json; charset=utf-8" },
-      body: JSON.stringify(record),
-      redirect: "error",
-    }).catch(() => {});
+    const target = new URL(env.TELEMETRY_SINK_URL);
+    const local = target.protocol === "http:" && isRouterLoopbackHost(target.hostname);
+    const secret = env.MARKETING_BEACON_SECRET?.trim();
+    if (!local && (target.protocol !== "https:" || !secret)) throw new Error("Invalid site telemetry configuration");
+    const body = JSON.stringify({ ...record, appId: env.APP_ID, timestamp: record.ts });
+    const headers = new Headers({ "content-type": "application/json; charset=utf-8" });
+    if (secret) {
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      const digest = await crypto.subtle.sign("HMAC", key, enc.encode(body));
+      headers.set("x-beacon-signature", Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""));
+    }
+    const response = await fetchFn(target.toString(), { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(5000) });
+    await response.body?.cancel();
+    if (!response.ok) throw new Error("Site telemetry delivery failed");
   }
 }
 
 function resolveSafeRedirectTarget(slug: string, url: URL, env: Env): string | null {
   const mapped = env.SHORTLINK_TARGETS?.[slug];
   if (mapped !== undefined) {
-    if (SAFE_RELATIVE_PATH_RE.test(mapped) && !mapped.startsWith("//") && !mapped.includes("..")) {
-      return mapped;
-    }
     try {
-      const targetUrl = new URL(mapped);
-      if (targetUrl.protocol === "https:" && targetUrl.hostname === env.SITE_HOST) {
-        return targetUrl.toString();
+      const origin = `https://${env.SITE_HOST}`;
+      const relative = mapped.startsWith("/");
+      if (!relative && !mapped.startsWith("https://")) return null;
+      if (mapped.startsWith("//") || /[\\\r\n]/.test(mapped) || mapped.split("?")[0]!.includes("..")) return null;
+      const target = new URL(mapped, origin);
+      if (target.origin !== origin || target.username || target.password || target.hash) return null;
+      if (!SAFE_RELATIVE_PATH_RE.test(target.pathname) || target.pathname.startsWith("//")) return null;
+      for (const [key, value] of target.searchParams) {
+        if (!/^(?:utm_(?:source|medium|campaign|content|term)|qr|ref)$/.test(key) || value.length > 128 || piiLike(value)) return null;
       }
+      return relative ? target.pathname + target.search : target.href;
     } catch {
       return null;
     }
-    return null;
   }
   const requestedTo = url.searchParams.get("to");
   if (requestedTo !== null) {
@@ -392,9 +402,16 @@ async function handleTelemetryEndpoint(
       visitHash,
       ts: nowMs,
     };
-    const task = dispatchTelemetry(env, record, fetchFn).catch(() => {});
-    if (ctx) ctx.waitUntil(task);
-    else void task;
+    if (!env.ANALYTICS_ENGINE && !env.TELEMETRY_PIPELINE && !env.TELEMETRY_SINK_URL) {
+      return env.PLATFORM_ENV === "dev" ? Response.json({ recorded: false }, { headers: strictNoStoreHeaders() }) : jsonError(503, "telemetry_unconfigured");
+    }
+    const task = dispatchTelemetry(env, record, fetchFn);
+    ctx?.waitUntil(task.catch(() => undefined));
+    try {
+      await task;
+    } catch {
+      return jsonError(502, "telemetry_unavailable");
+    }
     return new Response(null, { status: 204, headers: strictNoStoreHeaders() });
   }
 
@@ -413,6 +430,10 @@ async function handleTelemetryEndpoint(
     const location = resolveSafeRedirectTarget(slug, url, env);
     if (!location) {
       return jsonError(400, "invalid_redirect");
+    }
+    const purpose = req.headers.get("sec-purpose") ?? req.headers.get("purpose") ?? "";
+    if (req.method === "HEAD" || /prefetch|prerender|preview/i.test(purpose)) {
+      return new Response(null, { status: 302, headers: strictNoStoreHeaders({ location }) });
     }
     const nowMs = now();
     const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
@@ -433,7 +454,7 @@ async function handleTelemetryEndpoint(
       visitHash,
       ts: nowMs,
     };
-    const task = dispatchTelemetry(env, record, fetchFn).catch(() => {});
+    const task = dispatchTelemetry(env, record, fetchFn).catch(() => console.error("Shortlink telemetry delivery failed"));
     if (ctx) ctx.waitUntil(task);
     else void task;
     return new Response(null, { status: 302, headers: strictNoStoreHeaders({ location }) });

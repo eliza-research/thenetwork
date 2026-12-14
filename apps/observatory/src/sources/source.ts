@@ -80,7 +80,7 @@ export interface DataSource {
   analyticsSlice?(query: SliceQuery): Promise<SliceResult>;
   analyticsSql?(sqlText: string): Promise<ObservatorySqlResult>;
   trajectories?(query: TrajectoryQuery, opts?: { allowPayload?: boolean }): Promise<ObservatoryTrajectoriesResponse>;
-  trajectoryDetail?(traceId: string, opts?: { decrypt?: boolean; allowPayload?: boolean }): Promise<ObservatoryTraceDetailResponse>;
+  trajectoryDetail?(traceId: string, opts?: { decrypt?: boolean; allowPayload?: boolean; memberId?: string }): Promise<ObservatoryTraceDetailResponse>;
   mockBaseUrl?(): Promise<string | null>;
   mockTraffic?(filter?: { service?: string; status?: number; limit?: number }): Promise<MockTrafficResponse>;
   mockChaos?(): Promise<UnifiedChaosRule[]>;

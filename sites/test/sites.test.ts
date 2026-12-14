@@ -23,6 +23,7 @@ import { TEXT_LINE } from "../skills.config.ts";
 import { SITES, SKILLS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, turnstileScriptUrl, type Site } from "../sites.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
+import { resetSiteApp, siteApp } from "../../apps/site/prerender.ts";
 import { serveSite } from "../../scripts/sites-dev.ts";
 import { toE164 } from "../../packages/ui/src/api/join.ts";
 import { brandFor, hubTextsOnAppSurface } from "../../packages/core/src/generated/brandIdentity.ts";
@@ -160,6 +161,15 @@ describe.each(SITES)("$domain", (s) => {
     if (s.app === "peon") expect(text(renderJoin(joinAt("MayJoin", true), joinOptions(s)))).toContain(wording);
   });
 
+  test("the SMS terms distinguish starting signup, consenting and resuming one app", () => {
+    const terms = text(read(s, "terms.html"));
+    expect(terms).toContain(`join ${joinKeyword(s.key)}`);
+    expect(terms).toContain("We record your opt-in when you complete signup");
+    expect(terms).toContain("START to resume only the app named in the STOP confirmation");
+    expect(terms).toContain("If you text while stopped, you may get a reminder about how to resume");
+    expect(terms).not.toContain("We record that message as your opt-in");
+  });
+
   test("privacy and SMS terms carry the 10DLC sentence", () => {
     expect(text(read(s, "privacy.html"))).toContain(TENDLC);
     expect(text(read(s, "terms.html"))).toContain(TENDLC);
@@ -180,12 +190,12 @@ describe.each(SITES)("$domain", (s) => {
         expect([app.minJoinAge, app.minMatchAge], `${f}: "${m[0]}"`).toContain(Number(m[1]));
       }
     }
-    // Plain words for minors on the join page (its profile step): they can join, and they are never matched.
     const profile = joinAt("MayJoin", true);
     expect(profile.screen).toBe("Profile");
     const ageText = text(s.app === "peon" ? renderJoin(profile, joinOptions(s)) : read(s, "SKILL.md"));
     expect(ageText).toMatch(/13(?: or older|\s*\+)/);
     if (s.app === "peon") {
+      expect(ageText).toContain("separate Friends lane");
       expect(ageText).toMatch(/18(?: and older|\s*\+)/);
       const html = renderJoin(profile, joinOptions(s));
       expect(html).toMatch(/<input[^>]*name="birthdate"[^>]*>/);
@@ -194,7 +204,7 @@ describe.each(SITES)("$domain", (s) => {
     } else if (s.app === "slop") {
       expect(ageText).toContain("Anyone 13 or older may join. slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.");
       expect(ageText).not.toMatch(/18 (?:or|and) older/);
-    } else expect(ageText).toContain("Anyone 13 or older may join. Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.");
+    } else expect(ageText).toContain("Anyone 13 or older may join. Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart.");
   });
 
   test("STOP stops every app; 'leave <app>' stops one (PRD 40.3). No page says STOP ALL", () => {
@@ -585,10 +595,14 @@ test("members aged 13 to 17 keep their birthday out of tools, are never matched 
       expect(t, f).toMatch(/Never send a birthday or an age through a tool/);
       expect(t, f).toMatch(/never matche[sd] (them )?on dates/i);
       expect(t, f).toContain("Never promise them an introduction.");
+      expect(t, f).toContain("Each introduction needs approval before contact. An automatic check can approve it or hold it for staff review.");
+      expect(t, f).not.toContain("an automatic check approves each one");
       expect(t, f).not.toMatch(/introductions and matching are for adults 18 and older\./);
       expect(t, f).not.toMatch(/Today nobody under 18 is introduced/);
       if (s.app === "friends" || s.app === "ntwrk") {
-        expect(t, f).toContain("only for friendship, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.");
+        expect(t, f).toContain("only for friendship, to people aged 13 to 18 born at most 2 years apart.");
+        expect(t, f).toContain("Everyone involved must pass an age check on this app.");
+        expect(t, f).toContain("Never ask for proof of age or identity documents in chat or through a tool.");
       } else {
         expect(t, f).toContain("Friendship introductions for people under 18 happen on friends.help and ntwrk.party.");
       }
@@ -598,7 +612,10 @@ test("members aged 13 to 17 keep their birthday out of tools, are never matched 
       const legal = text(read(s, f)).replace(/\s+/g, " ");
       expect(legal, `${s.domain} ${f}`).not.toContain("Today, no member under 18 is introduced");
       expect(legal, `${s.domain} ${f}`).not.toContain("If introductions ever open to members under 18");
-      if (s.app === "friends" || s.app === "ntwrk") expect(legal, `${s.domain} ${f}`).toMatch(/friendship[^.]*(13 to 18|under 18)[^.]*2 years|friendship[^.]*2 years[^.]*(13 to 18|under 18)/i);
+      if (s.app === "friends" || s.app === "ntwrk") {
+        expect(legal, `${s.domain} ${f}`).toMatch(/friendship[^.]*(13 to 18|under 18)[^.]*2 years|friendship[^.]*2 years[^.]*(13 to 18|under 18)/i);
+        expect(legal, `${s.domain} ${f}`).toContain("Everyone involved must pass an age check on this app.");
+      }
     }
   }
   expect(read(SITES.find((s) => s.app === "slop")!, "SKILL.md").replace(/\s+/g, " ")).toContain("slop.date will not match them on dates");
@@ -646,7 +663,10 @@ test("the production build refuses draft legal text, and today's pages pass it",
   const dir = mkdtempSync(join(tmpdir(), "sites-prod-"));
   try {
     for (const s of SITES) {
-      const r = await buildSite(s, join(dir, s.domain), { ...process.env, DEPLOY_TARGET: "production" });
+      const missing = await buildSite(s, join(dir, s.domain), { ...process.env, DEPLOY_TARGET: "production", TURNSTILE_SITE_KEY: "   " });
+      expect.soft(missing.ok).toBe(false);
+      expect.soft(missing.logs.join(" ")).toContain("TURNSTILE_SITE_KEY");
+      const r = await buildSite(s, join(dir, s.domain), { ...process.env, DEPLOY_TARGET: "production", TURNSTILE_SITE_KEY: "local_fixture" });
       expect(r.ok, `${s.domain}: ${r.logs.join("; ")}`).toBe(true);
     }
   } finally {
@@ -717,6 +737,14 @@ test("each plugin skill and its MCP dependency use its own app's ntwrk.party end
     expect(text, skill).toContain(url);
   }
   for (const skill of PLUGINS.claude.skills) expect(files.get(join("claude", "skills", skill, "SKILL.md")), skill).toContain(`https://ntwrk.party${hubPath(appOf(skill))}`);
+  for (const provider of ["claude", "openai"]) {
+    for (const skill of ["friends-help", "ntwrk-party"]) {
+      const path = join(provider, "skills", skill, "SKILL.md");
+      const text = files.get(path)?.replace(/\s+/g, " ");
+      expect(text, path).toContain("Everyone involved must pass an age check on this app.");
+      expect(text, path).toContain("Never ask for proof of age or identity documents in chat or through a tool.");
+    }
+  }
   const manifest = JSON.parse(files.get(join("openai", "mcp.json"))!) as { mcpServers: Record<string, { url: string }> };
   expect(Object.values(manifest.mcpServers).map(x => x.url)).toEqual([OPENAI_MCP_URL]);
   expect(OPENAI_MCP_URL).toBe("https://ntwrk.party/mcp/openai");
@@ -968,3 +996,19 @@ test("legal and landing copy reflects 2026-11-22 automated review, age authority
     }
   }
 });
+
+test("rebuilding serves both pending copies and releases the old build directory", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sites-reload-"));
+  try {
+    const first = siteApp(join(dir, "first"));
+    const second = siteApp(join(dir, "second"));
+    resetSiteApp();
+    const [a, b, next] = await Promise.all([first, second, siteApp(join(dir, "next"))]);
+    expect(b.clientDir).toBe(a.clientDir);
+    expect(existsSync(a.clientDir)).toBe(false);
+    expect(existsSync(next.clientDir)).toBe(true);
+    for (const site of ["first", "second", "next"]) expect(readdirSync(join(dir, site))).toContainEqual(expect.stringMatching(/\.js$/));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);

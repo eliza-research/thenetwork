@@ -6,9 +6,13 @@ Work introductions on `peon.biz` connect adult candidates and verified hiring ma
 
 ### Safety rules, adult-only policy, and bounds
 
-The generated decision in [work introduction channel](../workIntroChannel.md) selects the channel. This whole-flow model checks sequential probe ordering (`managerNeverProbedBeforeCandidateYes`), double opt-in (`workIntroDoubleOptInRequired`), zero physical venues (`workIntroNeverInPersonVenue`), zero unsolicited group SMS or cold three-way calls (`noUnsolicitedGroupSmsOrColdCall`), mutual slot locking before video invites (`videoIntroRequiresMutualSlotConfirmation`), adult-only eligibility (`noMinorInWorkIntro`), opt-out handling, and `T+72h` bounce / `T+7d` outcome follow-ups.
+The generated decision in [work introduction channel](../workIntroChannel.md) selects the channel. This whole-flow model checks sequential probe ordering (`managerNeverProbedBeforeCandidateYes`), double opt-in (`workIntroDoubleOptInRequired`), zero physical venues (`workIntroNeverInPersonVenue`), zero unsolicited group SMS or cold three-way calls (`noUnsolicitedGroupSmsOrColdCall`), mutual slot locking before video invites (`videoIntroRequiresMutualSlotConfirmation`), adult-only eligibility (`noMinorInWorkIntro`), opt-out handling, and `T+72h` bounce or unanswered email / `T+7d` outcome follow-ups.
 
-Bounds: one candidate and one hiring manager pair, exploring adult/minor eligibility, email availability, video preference, mutual slot lock, bilateral relay share consent, declines, opt-outs, and bounce/outcome follow-ups.
+If the provider has not confirmed an email, the pair waits. A receipt can complete the same introduction while the opt-ins remain valid. Expiry closes it with no delivery. Neither waiting nor expiry opens a relay, records a reveal or authorizes a reminder. The model uses the expiry event for the deadline. The serving test advances the Clock across it.
+
+The independent search varies the availability of each address from the first step. A hard bounce still needs a reminder when the other recipient has already answered. A STOP from either participant prevents new follow-ups.
+
+The model covers one candidate and one hiring manager pair, exploring adult/minor eligibility, email availability, video preference, mutual slot lock, bilateral relay share consent, declines, opt-outs, and bounce/outcome follow-ups.
 
 ```quint
 // quint-check: max-steps=30 max-samples=4000 verify-steps=8
@@ -43,13 +47,13 @@ module work_intro {
   var candOptedOut: bool
   var mgrOptedOut: bool
 
-  var probeStage: str                // none | candidate_probed | candidate_yes | manager_probed | mutual_yes | declined
+  var probeStage: str
   var selectedChannel: str           // none | warm_email | scheduled_video | relay_share
   var physicalVenueAssigned: bool    // MUST ALWAYS BE FALSE
   var unsolicitedGroupSmsSent: bool  // MUST ALWAYS BE FALSE
   var coldThreeWayCallSent: bool     // MUST ALWAYS BE FALSE
   var introDelivered: bool
-  var emailBounced: bool
+  var emailResponse: str
   var followupStage: str             // none | bounce_72h | checkin_7d | completed
 
   // Ghost state for strict ordering and delivery-time verification
@@ -58,13 +62,19 @@ module work_intro {
   var introSnap: IntroSnap
 
   // ------------------------------------------------------------------------------------------ init
-  action init = all {
+  action init = {
+    nondet candidateEmail = Set(true, false).oneOf()
+    nondet managerEmail = Set(true, false).oneOf()
+    initWithEmails(candidateEmail, managerEmail)
+  }
+
+  action initWithEmails(candidateEmail: bool, managerEmail: bool): bool = all {
     candAdult' = true,
     mgrAdult' = true,
     candOptIn' = false,
     mgrOptIn' = false,
-    candHasEmail' = true,
-    mgrHasEmail' = true,
+    candHasEmail' = candidateEmail,
+    mgrHasEmail' = managerEmail,
     wantsVideo' = false,
     candSlotConfirmed' = false,
     mgrSlotConfirmed' = false,
@@ -78,7 +88,7 @@ module work_intro {
     unsolicitedGroupSmsSent' = false,
     coldThreeWayCallSent' = false,
     introDelivered' = false,
-    emailBounced' = false,
+    emailResponse' = "unanswered",
     followupStage' = "none",
     mgrProbed' = false,
     candWasYesBeforeMgrProbe' = true,
@@ -109,7 +119,7 @@ module work_intro {
     physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent,
     coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced,
+    introDelivered' = introDelivered, emailResponse' = emailResponse,
     followupStage' = followupStage, mgrProbed' = mgrProbed,
     candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
@@ -129,7 +139,7 @@ module work_intro {
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
     selectedChannel' = selectedChannel, physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -146,7 +156,7 @@ module work_intro {
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
     selectedChannel' = selectedChannel, physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -161,7 +171,7 @@ module work_intro {
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
     selectedChannel' = selectedChannel, physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -183,7 +193,7 @@ module work_intro {
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
     selectedChannel' = selectedChannel, physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     introSnap' = introSnap,
   }
 
@@ -203,7 +213,7 @@ module work_intro {
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
     selectedChannel' = selectedChannel, physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -218,13 +228,11 @@ module work_intro {
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
     selectedChannel' = selectedChannel, physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
-  // Default channel: double-opt-in warm email intro when both have email and are not locking video.
-  action deliverWarmEmailIntro: bool = all {
-    probeStage == "mutual_yes",
+  val emailEligible = and {
     not(introDelivered),
     candAdult,
     mgrAdult,
@@ -235,6 +243,26 @@ module work_intro {
     not(wantsVideo and candSlotConfirmed and mgrSlotConfirmed),
     not(candOptedOut),
     not(mgrOptedOut),
+  }
+
+  action waitOrExpireEmail: bool = all {
+    (probeStage == "mutual_yes" and emailEligible) or probeStage == "email_pending",
+    probeStage' = if (probeStage == "email_pending") "expired" else "email_pending",
+    mgrOptIn' = mgrOptIn,
+    candAdult' = candAdult, mgrAdult' = mgrAdult, candOptIn' = candOptIn,
+    candHasEmail' = candHasEmail, mgrHasEmail' = mgrHasEmail, wantsVideo' = wantsVideo,
+    candSlotConfirmed' = candSlotConfirmed, mgrSlotConfirmed' = mgrSlotConfirmed,
+    candShareConsent' = candShareConsent, mgrShareConsent' = mgrShareConsent,
+    candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
+    selectedChannel' = selectedChannel, physicalVenueAssigned' = physicalVenueAssigned,
+    unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
+    mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
+  }
+
+  action deliverWarmEmailIntro: bool = all {
+    probeStage == "mutual_yes" or probeStage == "email_pending",
+    emailEligible,
     selectedChannel' = "warm_email",
     introDelivered' = true,
     introSnap' = {
@@ -251,9 +279,9 @@ module work_intro {
     candSlotConfirmed' = candSlotConfirmed, mgrSlotConfirmed' = mgrSlotConfirmed,
     candShareConsent' = candShareConsent, mgrShareConsent' = mgrShareConsent,
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
-    probeStage' = probeStage, physicalVenueAssigned' = false,
+    probeStage' = "mutual_yes", physicalVenueAssigned' = false,
     unsolicitedGroupSmsSent' = false, coldThreeWayCallSent' = false,
-    emailBounced' = emailBounced, followupStage' = followupStage,
+    emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe,
   }
 
@@ -277,7 +305,7 @@ module work_intro {
     probeStage' = probeStage, selectedChannel' = selectedChannel,
     physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -313,7 +341,7 @@ module work_intro {
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
     probeStage' = probeStage, physicalVenueAssigned' = false,
     unsolicitedGroupSmsSent' = false, coldThreeWayCallSent' = false,
-    emailBounced' = emailBounced, followupStage' = followupStage,
+    emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe,
   }
 
@@ -336,7 +364,7 @@ module work_intro {
     probeStage' = probeStage, selectedChannel' = selectedChannel,
     physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -372,16 +400,16 @@ module work_intro {
     candOptedOut' = candOptedOut, mgrOptedOut' = mgrOptedOut,
     probeStage' = probeStage, physicalVenueAssigned' = false,
     unsolicitedGroupSmsSent' = false, coldThreeWayCallSent' = false,
-    emailBounced' = emailBounced, followupStage' = followupStage,
+    emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe,
   }
 
-  action markEmailBounced: bool = all {
+  action recordEmailResponse(response: str): bool = all {
     introDelivered,
     selectedChannel == "warm_email",
-    not(emailBounced),
+    response == "bounced" or response == "answered",
     followupStage == "none",
-    emailBounced' = true,
+    emailResponse' = if (emailResponse == "bounced") "bounced" else response,
     candAdult' = candAdult, mgrAdult' = mgrAdult, candOptIn' = candOptIn, mgrOptIn' = mgrOptIn,
     candHasEmail' = candHasEmail, mgrHasEmail' = mgrHasEmail, wantsVideo' = wantsVideo,
     candSlotConfirmed' = candSlotConfirmed, mgrSlotConfirmed' = mgrSlotConfirmed,
@@ -397,9 +425,9 @@ module work_intro {
   action sendBounceNudge72h: bool = all {
     introDelivered,
     selectedChannel == "warm_email",
-    emailBounced,
+    emailResponse == "bounced" or emailResponse == "unanswered",
     followupStage == "none",
-    not(candOptedOut and mgrOptedOut),
+    not(candOptedOut or mgrOptedOut),
     followupStage' = "bounce_72h",
     candAdult' = candAdult, mgrAdult' = mgrAdult, candOptIn' = candOptIn, mgrOptIn' = mgrOptIn,
     candHasEmail' = candHasEmail, mgrHasEmail' = mgrHasEmail, wantsVideo' = wantsVideo,
@@ -409,14 +437,14 @@ module work_intro {
     probeStage' = probeStage, selectedChannel' = selectedChannel,
     physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced,
+    introDelivered' = introDelivered, emailResponse' = emailResponse,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
   action sendOutcomeCheckin7d: bool = all {
     introDelivered,
     followupStage == "none" or followupStage == "bounce_72h",
-    not(candOptedOut and mgrOptedOut),
+    not(candOptedOut or mgrOptedOut),
     followupStage' = "checkin_7d",
     candAdult' = candAdult, mgrAdult' = mgrAdult, candOptIn' = candOptIn, mgrOptIn' = mgrOptIn,
     candHasEmail' = candHasEmail, mgrHasEmail' = mgrHasEmail, wantsVideo' = wantsVideo,
@@ -426,7 +454,7 @@ module work_intro {
     probeStage' = probeStage, selectedChannel' = selectedChannel,
     physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced,
+    introDelivered' = introDelivered, emailResponse' = emailResponse,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -442,7 +470,7 @@ module work_intro {
     probeStage' = probeStage, selectedChannel' = selectedChannel,
     physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced,
+    introDelivered' = introDelivered, emailResponse' = emailResponse,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -458,7 +486,7 @@ module work_intro {
     probeStage' = probeStage, selectedChannel' = selectedChannel,
     physicalVenueAssigned' = physicalVenueAssigned,
     unsolicitedGroupSmsSent' = unsolicitedGroupSmsSent, coldThreeWayCallSent' = coldThreeWayCallSent,
-    introDelivered' = introDelivered, emailBounced' = emailBounced, followupStage' = followupStage,
+    introDelivered' = introDelivered, emailResponse' = emailResponse, followupStage' = followupStage,
     mgrProbed' = mgrProbed, candWasYesBeforeMgrProbe' = candWasYesBeforeMgrProbe, introSnap' = introSnap,
   }
 
@@ -475,12 +503,14 @@ module work_intro {
     probeManager,
     managerAccepts,
     managerDeclines,
+    waitOrExpireEmail,
     deliverWarmEmailIntro,
     confirmMutualVideoSlot,
     deliverScheduledVideoIntro,
     grantMutualShareConsent,
     deliverRelayShareIntro,
-    markEmailBounced,
+    nondet response = Set("bounced", "answered").oneOf()
+    recordEmailResponse(response),
     sendBounceNudge72h,
     sendOutcomeCheckin7d,
     recordWorkOutcome,
@@ -519,7 +549,17 @@ module work_intro {
     (probeStage != "none" implies (candAdult and mgrAdult)) and
     (introDelivered implies introSnap.bothAdult)
 
+  val workNudgeRequiresEligibleEmail =
+    (followupStage == "bounce_72h") implies
+      (selectedChannel == "warm_email" and emailResponse != "answered")
+
+  val pendingOrExpiredHasNoDelivery =
+    (probeStage == "email_pending" or probeStage == "expired") implies
+      (not(introDelivered) and selectedChannel == "none" and followupStage == "none" and not(introSnap.delivered))
+
   val safety = and {
+    pendingOrExpiredHasNoDelivery,
+    workNudgeRequiresEligibleEmail,
     workIntroNeverInPersonVenue,
     noUnsolicitedGroupSmsOrColdCall,
     workIntroDoubleOptInRequired,
@@ -545,11 +585,45 @@ module work_intro {
     probeStage == "declined" and not(mgrProbed)
   )
 
+  val witness_expiredUndelivered = not(probeStage == "expired" and not(introDelivered))
+
   val witness_bounceNudgeReached = not(followupStage == "bounce_72h")
 
   // ------------------------------------------------------------------------------------------ run tests
+  run pendingEmailCannotRevealTest =
+    initWithEmails(true, true)
+      .then(probeCandidate)
+      .then(candidateAccepts)
+      .then(probeManager)
+      .then(managerAccepts)
+      .then(waitOrExpireEmail)
+      .expect(probeStage == "email_pending" and not(introDelivered) and safety)
+      .then(waitOrExpireEmail)
+      .expect(probeStage == "expired" and not(introDelivered) and safety)
+
+  run pendingEmailReceiptTest =
+    initWithEmails(true, true)
+      .then(probeCandidate)
+      .then(candidateAccepts)
+      .then(probeManager)
+      .then(managerAccepts)
+      .then(waitOrExpireEmail)
+      .then(deliverWarmEmailIntro)
+      .expect(introDelivered and selectedChannel == "warm_email" and safety)
+
+  run expiredEmailRejectsReceiptTest =
+    initWithEmails(true, true)
+      .then(probeCandidate)
+      .then(candidateAccepts)
+      .then(probeManager)
+      .then(managerAccepts)
+      .then(waitOrExpireEmail)
+      .then(waitOrExpireEmail)
+      .then(deliverWarmEmailIntro)
+      .fail()
+
   run happyWarmEmailIntroTest =
-    init
+    initWithEmails(true, true)
       .then(probeCandidate)
       .then(candidateAccepts)
       .then(probeManager)
@@ -566,7 +640,7 @@ module work_intro {
       .expect(followupStage == "completed" and safety)
 
   run fallbackScheduledVideoIntroTest =
-    init
+    initWithEmails(true, true)
       .then(configureParties(true, true, false, true, false))
       .then(probeCandidate)
       .then(candidateAccepts)
@@ -586,7 +660,7 @@ module work_intro {
       .expect(followupStage == "completed" and safety)
 
   run explicitVideoPreferenceWithEmailTest =
-    init
+    initWithEmails(true, true)
       .then(configureParties(true, true, true, true, true))
       .then(probeCandidate)
       .then(candidateAccepts)
@@ -602,7 +676,7 @@ module work_intro {
       )
 
   run candidateDeclineStopsBeforeManagerTest =
-    init
+    initWithEmails(true, true)
       .then(probeCandidate)
       .then(candidateDeclines)
       .expect(
@@ -614,14 +688,14 @@ module work_intro {
       )
 
   run managerProbeAfterCandidateDeclineRefusedTest =
-    init
+    initWithEmails(true, true)
       .then(probeCandidate)
       .then(candidateDeclines)
       .then(probeManager)
       .fail()
 
   run relayShareFallbackMissingEmailTest =
-    init
+    initWithEmails(true, true)
       .then(configureParties(true, true, false, false, false))
       .then(probeCandidate)
       .then(candidateAccepts)
@@ -637,7 +711,7 @@ module work_intro {
       )
 
   run unsolicitedVideoInviteRefusedTest =
-    init
+    initWithEmails(true, true)
       .then(configureParties(true, true, false, true, false))
       .then(probeCandidate)
       .then(candidateAccepts)
@@ -647,25 +721,70 @@ module work_intro {
       .fail()
 
   run minorCandidateBlockedFromWorkIntroTest =
-    init
+    initWithEmails(true, true)
       .then(configureParties(false, true, true, true, false))
       .then(probeCandidate)
       .fail()
 
   run minorManagerBlockedFromWorkIntroTest =
-    init
+    initWithEmails(true, true)
       .then(configureParties(true, false, true, true, false))
       .then(probeCandidate)
       .fail()
 
-  run bounceNudgeThenCheckinTest =
-    init
+  run unansweredEmailReminderTest =
+    initWithEmails(true, true)
       .then(probeCandidate)
       .then(candidateAccepts)
       .then(probeManager)
       .then(managerAccepts)
       .then(deliverWarmEmailIntro)
-      .then(markEmailBounced)
+      .then(sendBounceNudge72h)
+      .expect(followupStage == "bounce_72h" and safety)
+
+  run answeredEmailSkipsReminderTest =
+    initWithEmails(true, true)
+      .then(probeCandidate)
+      .then(candidateAccepts)
+      .then(probeManager)
+      .then(managerAccepts)
+      .then(deliverWarmEmailIntro)
+      .then(recordEmailResponse("answered"))
+      .then(sendBounceNudge72h)
+      .fail()
+
+  run noReminderAfterOneStopTest =
+    initWithEmails(true, true)
+      .then(probeCandidate)
+      .then(candidateAccepts)
+      .then(probeManager)
+      .then(managerAccepts)
+      .then(deliverWarmEmailIntro)
+      .then(partyOptOut("manager"))
+      .then(sendBounceNudge72h)
+      .fail()
+
+  run answerThenOtherRecipientBouncesTest =
+    initWithEmails(true, true)
+      .then(probeCandidate)
+      .then(candidateAccepts)
+      .then(probeManager)
+      .then(managerAccepts)
+      .then(deliverWarmEmailIntro)
+      .then(recordEmailResponse("answered"))
+      .then(recordEmailResponse("bounced"))
+      .then(sendBounceNudge72h)
+      .expect(followupStage == "bounce_72h" and safety)
+
+  run bounceNudgeThenCheckinTest =
+    initWithEmails(true, true)
+      .then(probeCandidate)
+      .then(candidateAccepts)
+      .then(probeManager)
+      .then(managerAccepts)
+      .then(deliverWarmEmailIntro)
+      .then(recordEmailResponse("bounced"))
+      .then(recordEmailResponse("answered"))
       .then(sendBounceNudge72h)
       .expect(followupStage == "bounce_72h" and safety)
       .then(sendOutcomeCheckin7d)

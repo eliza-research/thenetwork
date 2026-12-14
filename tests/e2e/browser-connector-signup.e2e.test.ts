@@ -16,7 +16,7 @@ import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 const timeoutMs = 120_000;
 const evidence = process.env.CONNECTOR_SIGNUP_BROWSER_EVIDENCE_DIR;
 const signupPath = "/oauth/authorize/signup";
-const birthdayDisclosure = "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff.";
+const birthdayDisclosure = "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday. Everyone involved must pass an age check on the app making the introduction. Staff can pause introductions. Never send identity documents in chat.";
 
 interface BrowserRequest {
   url(): string;
@@ -76,9 +76,11 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
             new URLSearchParams(req.postData() ?? "").get("decision") === "join") joins++;
       });
       const clickAndWait = async (name: string, path: string) => {
-        const response = page.waitForResponse((res: BrowserResponse) =>
-          res.request().method() === "POST" && new URL(res.url()).pathname === path);
-        await page.getByRole("button", { name, exact: true }).click();
+        const [response] = await Promise.all([
+          page.waitForResponse((res: BrowserResponse) =>
+            res.request().method() === "POST" && new URL(res.url()).pathname === path),
+          page.getByRole("button", { name, exact: true }).click(),
+        ]);
         return response;
       };
       const first = await page.goto(`${origin}/oauth/authorize?${query}`);
@@ -155,7 +157,7 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
       expect(await friends.isEnabled()).toBe(true);
       expect(await dating.isDisabled()).toBe(true);
       expect(await work.isDisabled()).toBe(true);
-      await page.getByText(/^Under 18: friendship introductions only/).waitFor();
+      await page.getByText(/^Under 18: friendship introductions only.+pass an age check/).waitFor();
       await consent.uncheck();
       await page.getByRole("button", { name: "Finish signup", exact: true }).click();
       expect(await consent.evaluate((field: HTMLInputElement) => field.validity.valueMissing)).toBe(true);
@@ -194,6 +196,8 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
     const { birthday, page, consent } = flow;
     try {
       await flow.details("Ari", "2014-06-15");
+      expect(await page.locator("[data-lane-picker]").isVisible()).toBe(false);
+      expect(await page.locator('input[name="birthdate"]').evaluate((birth: HTMLInputElement) => new FormData(birth.form!).getAll("domains"))).toEqual([]);
       await consent.check();
       expect((await flow.submit()).status()).toBe(400);
       await page.locator('#signup-birthdate[aria-invalid="true"]').waitFor();
@@ -207,7 +211,10 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
       });
       expect(floor?.firstExact).not.toBe(true);
       expect(await sql`select id from oauth.grants`).toEqual([]);
+      expect(await page.locator("[data-lane-picker]").isVisible()).toBe(false);
       await flow.screen("friends-signup-under-13");
+      await birthday.fill("1997-04-14");
+      expect(await page.locator("[data-lane-picker]").isVisible()).toBe(false);
     } finally { await flow.close(); }
   }, timeoutMs);
 

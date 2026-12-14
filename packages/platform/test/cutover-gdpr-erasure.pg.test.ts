@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, test } from "vitest";
+import { SimClock } from "../../core/src/clock.ts";
+import { PgTrajectoryKeyRing } from "../../core/src/trajectory/keyring.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { migrate } from "../../db/migrate.ts";
 import { APPS } from "../src/apps.ts";
@@ -121,6 +123,8 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       const deks = await sql`select * from analytics.trajectory_deks where person_id = ${personId}::uuid`;
       expect(deks).toHaveLength(0);
 
+      const lateWriter = new PgTrajectoryKeyRing({ sql: sql, clock: new SimClock(1), masterKey: "a".repeat(40) });
+      expect(await lateWriter.getOrCreateDek({ personId, dayKey: "2026-12-11" })).toBe("redacted");
       const [manifest] = await sql<{ trace_id: string; person_id: string | null }[]>`
         select trace_id, person_id::text from analytics.trajectory_manifests where trace_id = ${traceId}`;
       expect(manifest).toEqual({ trace_id: traceId, person_id: null });
@@ -323,6 +327,8 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       const deks = await targetSql`select * from analytics.trajectory_deks where person_id = ${personId}::uuid`;
       expect(deks).toHaveLength(0);
 
+      const lateWriter = new PgTrajectoryKeyRing({ sql: targetSql, clock: new SimClock(1), masterKey: "a".repeat(40) });
+      expect(await lateWriter.getOrCreateDek({ personId, dayKey: "2026-12-11" })).toBe("redacted");
       const [manifest] = await targetSql<{ trace_id: string; person_id: string | null }[]>`
         select trace_id, person_id::text from analytics.trajectory_manifests where trace_id = ${traceId}`;
       expect(manifest).toEqual({ trace_id: traceId, person_id: null });

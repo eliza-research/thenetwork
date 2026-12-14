@@ -133,6 +133,27 @@ test("known-unsent plan invite past deadline is released as unsent rather than e
   expect(w.to("c", mark).some(s => s.body === copy.probeEnded)).toBe(false);
 });
 
+test.each(["pending", "accepted"] as const)("the group plan records only confirmed non-responses (%s)", async receipt => {
+  const { w, oppId, probeAt } = await probedGroupPlan();
+  w.net.init({ ...w.ctx(), initialInviteReceipt: () => receipt === "pending" ? undefined : { kind: "accepted", at: probeAt } });
+  w.clock.set(probeAt + 48 * HOUR);
+  await w.net.tick(w.clock.now());
+  const unanswered = receipt === "pending" ? [] : ["c"];
+  expect(w.log("probe_answer").filter(row => row.detail.expired).map(row => row.detail.memberId)).toEqual(unanswered);
+  expect(w.net.exportState().interactions.find(record => record.id === oppId)).toMatchObject({
+    outcome: "expired", declinedBy: [], noResponse: unanswered,
+  });
+});
+
+test("a refused group plan attributes the refusal to the member who said no", async () => {
+  const { w, oppId } = await probedGroupPlan();
+  const at = w.clock.now();
+  await w.say("c", "No thanks");
+  expect(w.net.exportState().interactions.find(record => record.id === oppId)).toMatchObject({
+    outcome: "declined", declinedBy: ["c"], declinedAt: { c: at },
+  });
+});
+
 test("expired late-join plan probe answer on an already scheduled plan is not counted", async () => {
   const { w, oppId, probeAt } = await probedGroupPlan({
     ids: ["a", "b", "c", "d"],

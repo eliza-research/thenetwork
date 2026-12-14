@@ -10,6 +10,8 @@ function ignoreListingCounts(field: string): string {
   const keepAge = (phrase: string, count: string, offset: number, text: string) =>
     AGE_CONTEXT.test(text.slice(0, offset)) ? phrase : count;
   return field
+    .replace(/\btwenty[ -]one\b/gi, "21")
+    .replace(/\beighteen\b/gi, "18")
     .replace(LISTING_COUNT, keepAge)
     .replace(ADVERTISED_COUNT, keepAge)
     .replace(ATTENDANCE_FORECAST, keepAge)
@@ -25,6 +27,7 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\bover[ -](\d{1,3})s\b/gi,
   /\bstrictly[ -]over[ -](\d{1,3})(?!\d)(?!\s*(?:%|(?:people|guests?|attendees|members?|players?|tickets?|vendors?|artists?|booths?|songs?|books?|items?|characters?|minutes?|hours?|days?|weeks?|months?|years?(?![\s-]+(?:old|of[\s-]+age)\b)|yrs?(?![\s-]+(?:old|of[\s-]+age)\b)|miles?|km|ft|feet|inches?|in\b|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?|st|nd|rd|th)\b))/gi,
   /\bover[ -](\d{1,3})(?!\d)[.,]?\s+(?:only|welcome|admitted|id\s+required)\b/gi,
+  /\bover[ -](\d{1,3})[ \t-]+(?:party|event|gathering|mixer|social|celebration|bash|gala|soiree|rave|dance|ball|prom|reception|meetup|hangout|night|festival)\b(?![ \t-]+(?:favou?rs?|tickets?|booths?|vendors?|stalls?|classes|lessons|groups|shifts|games|passes|guests|attendees|participants)\b)/gi,
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\b(?:over|above)\s+the\s+age\s+of\s+(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,
@@ -41,7 +44,7 @@ const ADULT_21_CUES = /\b(?:(?<!\$)21\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?
 const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|no\s+minors|minors\s+(?:are\s+)?not\s+(?:allowed|admitted|permitted)|(?<!\$)18\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|singles\s*(?:mixer|night|event|party)|speed\s*dating)\b/i;
 
 export function listedEventMinimumAge(
-  event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string } },
+  event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string; minimumAge?: number } },
 ): number {
   const words = [
     event.title,
@@ -53,8 +56,6 @@ export function listedEventMinimumAge(
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
-  const spelledMin = /\btwenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 21
-    : /\beighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 18 : 0;
-  const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
-  return Math.max(cueMin, ...explicit, ...ranged);
+  const cueMin = ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0;
+  return Math.max(event.listing?.minimumAge ?? 0, cueMin, ...explicit, ...ranged);
 }

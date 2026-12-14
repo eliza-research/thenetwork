@@ -34,7 +34,8 @@ export const NTWRK_BRAND: CopyBrand = { agent: "the Network's agent", name: "the
 /** The copy brand of an app in the registry: "The Network" reads "the Network" inside a sentence. */
 export const brandOf = (app: { name: string; brand: { agentName: string } }): CopyBrand => ({ agent: app.brand.agentName, name: app.name.replace(/^The /, "the ") });
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const MINOR_BIRTHDAY_ASK = "If you tell me your birthday (month, day and year), I can look for friends close to your age.";
+const MINOR_WAITING = "I can suggest public places and events now.";
+const MINOR_BIRTHDAY_ASK = "For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age.";
 const MINOR_TEEN_FRIENDS = "Since you're under 18, I only introduce you for friendship, to people aged 13 to 18 born within 2 years of you, and every introduction is checked before anyone hears about it.";
 const MINOR_SLOP = "slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
 const MINOR_PEON = "peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
@@ -42,11 +43,13 @@ const MINOR_SINGLE_PLAYER_WELCOME = "Since you're under 18, I won't introduce yo
 const MINOR_NOTICE = "Thanks for telling me. Since you're under 18, I won't introduce you to other members, but I'm happy to suggest public places and events.";
 const minorScope = (notice: MinorNotice, singlePlayer: string): string => ({
   MinorSinglePlayerNotice: singlePlayer,
-  MinorBirthdayNotice: `${singlePlayer} ${MINOR_BIRTHDAY_ASK}`,
+  MinorAgeCheckNotice: `${MINOR_WAITING} Before a friendship introduction, we need to verify everyone's age.`,
+  MinorBirthdayNotice: `${MINOR_WAITING} ${MINOR_BIRTHDAY_ASK}`,
   MinorTeenFriendNotice: MINOR_TEEN_FRIENDS,
   MinorSlopNotice: MINOR_SLOP,
   MinorPeonNotice: MINOR_PEON,
 } satisfies Record<MinorNotice, string>)[notice];
+const rescheduleUnavailable = "I couldn't apply that time change.";
 const REPORT_SAFETY_HINT = " If you're ever in danger, call 911 first.";
 
 /** Every member-facing text for one app. No text asks a member to reply "cancel" (a bare CANCEL is STOP). */
@@ -150,22 +153,34 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   rescheduleFormat: `Tell me which day and time you'd like to move it to (for example, “reschedule to Thursday 7pm”), or use RESCHEDULE YYYY-MM-DD HH:MM TO YYYY-MM-DD HH:MM with the old and proposed ${cancelDateLabel()} starts in 24-hour time.`,
   rescheduleFormatFor: (city?: CityId) =>
     `Tell me which day and time you'd like to move it to (for example, “reschedule to Thursday 7pm”), or use RESCHEDULE YYYY-MM-DD HH:MM TO YYYY-MM-DD HH:MM with the old and proposed ${tzLabel(city)} starts in 24-hour time.`,
-  rescheduleUnavailable: "I couldn't apply that time change.",
+  rescheduleUnavailable,
+  rescheduleExactReply: "Please use the RESCHEDULE YES or RESCHEDULE NO code from the time change you mean.",
   reschedulePending: "The time change needs everyone's acceptance.",
+  videoChangePending: "I'm still checking the new time with the video service.",
+  videoRoomUnconfirmed: "I couldn't confirm the video room. Please don't use the old link. You can ask for another time.",
+  videoChangeDeclined: "I couldn't move the video call. The original time and link still apply.",
+  videoChangeUpdated: (proposed: string, zone: string, url: string) =>
+    `Everyone agreed. Your video call is now ${proposed} (${zone}). Join here ${url}`,
   rescheduleDeclined: "Thanks. I closed that time change request.",
-  rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) =>
-    `Got it — I've asked the others about moving to ${proposed} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`,
-  rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string, multipleOpen = true) =>
-    multipleOpen
-      ? `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees. Just reply yes or no (or if you have more than one open change, Reply RESCHEDULE YES ${ref} / RESCHEDULE NO ${ref}).`
-      : `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees — just reply yes or no.`,
-  rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string, venue?: string) =>
-    venue
-      ? `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}) at ${venue}.`
-      : `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
-  arrivalRelayed: (summary?: string) => summary ? `Got it — I've updated them (${summary}).` : "Got it — I've passed that along.",
-  arrivalPreBriefNoted: (summary?: string) => summary
-    ? `Got it — noted (${summary}). I'll keep everyone posted as meetup time gets closer.`
+  rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) => proposed.trim()
+    ? `Got it — I've asked the others about moving to ${proposed.trim()} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`
+    : rescheduleUnavailable,
+  rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string, multipleOpen = true) => {
+    const from = original.trim(), to = proposed.trim(), reference = ref.trim();
+    if (!from || !to || (multipleOpen && !reference)) return rescheduleUnavailable;
+    const offer = `Could your meeting move from ${from} to ${to} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees`;
+    return multipleOpen
+      ? `${offer}. Reply RESCHEDULE YES ${reference} / RESCHEDULE NO ${reference}. If this is your only pending question, you can also reply yes or no.`
+      : `${offer} — just reply yes or no.`;
+  },
+  rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string, venue?: string) => {
+    if (!proposed.trim()) return "I couldn't confirm the new meeting time.";
+    const place = venue?.trim();
+    return `Everyone agreed. Your meeting is now ${proposed.trim()} (${resolveTzLabel(cityOrTzLabel)})${place ? ` at ${place}` : ", at the same place"}.`;
+  },
+  arrivalRelayed: (summary?: string) => summary?.trim() ? `Got it — I've updated them (${summary.trim()}).` : "Got it — I've passed that along.",
+  arrivalPreBriefNoted: (summary?: string) => summary?.trim()
+    ? `Got it — noted (${summary.trim()}). I'll keep everyone posted as meetup time gets closer.`
     : "Got it — noted. I'll keep everyone posted as meetup time gets closer.",
   venueSwapProposed: (venue: string, area?: string) =>
     `No problem — how about ${venue}${area ? ` in ${area}` : ""} instead? Still works for you?`,
@@ -442,39 +457,18 @@ export function formatCrossDomainBridge(
 }
 
 export interface BringAFriendInviteCopyOpts {
-  readonly planLabel?: string;
   readonly friendName?: string;
   readonly adultAllowed?: boolean;
   readonly canInvite?: boolean;
-  readonly inviteLink?: string;
 }
 
-/** LeakGuard-safe, adult-only copy for +1 Bring a Friend invites on confirmed plans or hosted events. */
 export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {}): string {
-  if (opts.adultAllowed === false) {
-    return "Bringing a +1 friend through an invite link is for adults 18+. I can still help you join all-ages public plans.";
-  }
-  if (opts.canInvite === false) {
-    return "You don't have an open invite spot right now, so I can't issue a +1 invite link yet.";
-  }
-  const plan = opts.planLabel ? ` for ${cleanPhrase(opts.planLabel)}` : "";
-  const friend = opts.friendName ? cleanPhrase(opts.friendName) : undefined;
-  if (friend && opts.inviteLink) {
-    return clampSms(
-      `Here is a personal +1 invite link for ${friend}${plan}: ${opts.inviteLink}`,
-      `Here is a +1 invite link for ${friend}: ${opts.inviteLink}`,
-    );
-  }
-  if (friend) {
-    return clampSms(
-      `Love that — to send a +1 invite link for ${friend}${plan}, tell me how long and how well you've known them.`,
-      `To send a +1 invite link for ${friend}, tell me how long and how well you've known them.`,
-    );
-  }
-  return clampSms(
-    `Want to bring a +1${plan}? Reply with your friend's first name (for example, "Invite my friend Maya") and I'll start a personal vouch link.`,
-    `Want to bring a +1? Reply with your friend's first name to start a personal vouch link.`,
-  );
+  if (opts.adultAllowed === false) return "Membership invitations are for adults 18+. I can't add a guest to a plan.";
+  if (opts.canInvite === false) return "You have no membership invitations available right now. I can't add a guest to a plan.";
+  const limit = "A membership invitation doesn't reserve a seat at a plan.";
+  return opts.friendName
+    ? `${limit} To invite ${cleanPhrase(opts.friendName)} to join, tell me how long and how well you've known them.`
+    : `${limit} Want to invite a friend to join? Reply with your friend's first name.`;
 }
 
 export function isSpanishText(text: string): boolean {

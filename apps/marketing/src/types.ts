@@ -369,6 +369,8 @@ export interface MarketingTask {
 
 export interface ProofSubmission {
   id: string;
+  humanId: string | null;
+  shiftDone: boolean;
   taskId: string;
   proofKind: ProofKind;
   evidenceUrl: string | null;
@@ -520,6 +522,8 @@ export interface BdDeal {
   offeredCents: number;
   phoneCallbackVerified: boolean;
   contractHash: string | null;
+  contractText?: string | null;
+  contractAcceptedAt?: string | null;
   qrBatchId: string | null;
   notes: string | null;
   createdAt: string;

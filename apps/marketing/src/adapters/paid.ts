@@ -1203,8 +1203,8 @@ function buildAdapter<TInput>(
     }
 
     const scopeKey = `paid:${def.id}:${active.id}`;
-    if (opts.compliance) {
-      const breakerCheck = opts.compliance.getBreaker(scopeKey).canDispatch();
+    using breakerCheck = opts.compliance?.acquireDispatch(scopeKey);
+    if (opts.compliance && breakerCheck) {
       if (!breakerCheck.allowed) {
         return {
           ok: false,
@@ -1352,12 +1352,18 @@ function buildAdapter<TInput>(
         }
       }
 
-      const wrappedFetch: FetchFn = opts.compliance
+      const wrappedFetch: FetchFn = breakerCheck
         ? async (url, init) => {
-            const res = await opts.fetchFn(url, init);
+            let res: Response;
+            try {
+              res = await opts.fetchFn(url, init);
+            } catch (error) {
+              breakerCheck.recordHttpOutcome({ ok: false, status: 503, latencyMs: Math.max(0, opts.clock.now() - startMs) });
+              throw error;
+            }
             const remRaw = res.headers.get("x-rate-limit-remaining");
             const limRaw = res.headers.get("x-rate-limit-limit");
-            opts.compliance?.recordHttpOutcome(scopeKey, {
+            breakerCheck.recordHttpOutcome({
               ok: res.ok,
               status: res.status,
               latencyMs: Math.max(0, opts.clock.now() - startMs),

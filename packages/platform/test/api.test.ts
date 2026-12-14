@@ -430,7 +430,8 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   });
 
   test("delete all: every membership forgotten, phone and sessions gone, a tombstone and the suppression hash stay", async () => {
-    const c = make(store), phone = newPhone();
+    const erased: string[] = [];
+    const c = make(store, { onPersonErased: id => { erased.push(id); } }), phone = newPhone();
     const cookie = await login(c, "friends", phone);
     await join(c, "friends", cookie, 40);
     await join(c, "peon", await login(c, "peon", phone), 40);
@@ -439,6 +440,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect(r.status).toBe(200);
     expect(r.setCookie).toContain("Max-Age=0");
     expect(c.forgotten.length).toBe(2);
+    expect(erased).toEqual([person!.id]);
     expect(await store.findPhone(phone)).toBeUndefined();
     expect(await store.memberships(person!.id)).toEqual([]);
     const tomb = await store.getPerson(person!.id);

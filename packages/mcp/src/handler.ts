@@ -1,6 +1,7 @@
 import { setTimeout as waitForMs } from "node:timers/promises";
 import { createHmac } from "node:crypto";
 import { devShortcutsAllowed, INVALID_BIRTHDATE_MESSAGE, ipBucket, parseJoin, type Env } from "@thenetwork/platform";
+import { invitationLinkPrefix, validInvitationToken } from "@thenetwork/platform/src/invite-links.ts";
 import { verifyProxyHeaders } from "@thenetwork/platform/src/proxy.ts";
 import { readCappedText } from "@thenetwork/platform/src/body.ts";
 import {
@@ -33,7 +34,7 @@ import { signupDraftAfterAgeRecorded, signupDraftAfterSignup, signupDraftAppEnab
 import { confirmHandoff, grantHandoff, offerHandoff } from "./signup-handoff.ts";
 import { appAtPath, connectorApp, connectorSurface, defaultApps, defaultHostMap, domainsOn, isDomainId, mcpPath, type DomainId, type McpApp, type McpAppId, type Surface } from "./apps.ts";
 import type { AssistantKind, BrowserSignup, PlatformHooks, SignedIn } from "./hooks.ts";
-import { codePage, consentPage, consentsPage, messagePage, phonePage, phoneSendError, signupCompletePage, signupPage, type SignupPrefill } from "./pages.ts";
+import { codePage, consentPage, consentsPage, messagePage, phonePage, phoneSendError, signupCompletePage, signupPage, type SignupPageOptions, type SignupPrefill } from "./pages.ts";
 import { UNNAMED_HUB_APP_PREFIX } from "../../ui/src/components/ConnectedAssistantsView.tsx";
 import { DEFAULT_SCOPES, FINISH_SIGNUP_REDIRECT_URI, MemoryOAuthStore, samePendingAuthPage, type AssistantGrantCandidate, type AuthCode, type AuthRequest, type ClientAuthMethod, type Grant, type BrowserGrantRemoval, type OAuthClient, type OAuthStore, type Scope, SCOPES, scopesOn, type Token } from "./store.ts";
 import { callTool, canCallTool, checkArgs, checkGrantOwner, connectionOf, TOOL_NAMES, TOOL_SCOPE, tokenCovers, type ToolName, toolDefs, toolInstructions } from "./tools.ts";
@@ -181,9 +182,9 @@ const signupFormProof = (r: AuthRequest, action: "signup" | "approval") =>
 function signupInvitation(app: McpApp, value: string | null): string | undefined {
   const typed = value?.trim() ?? "";
   if (!typed) return;
-  const prefix = `https://${app.domain}/SKILL.md#invite=`;
+  const prefix = invitationLinkPrefix(app);
   const token = typed.startsWith(prefix) ? typed.slice(prefix.length) : typed;
-  return /^[A-Za-z0-9_-]{43}$/.test(token) && Buffer.from(token, "base64url").toString("base64url") === token ? token : undefined;
+  return validInvitationToken(token) ? token : undefined;
 }
 
 const tokenErrors: Record<TokenReason, [error: string, description?: string]> = {
@@ -599,7 +600,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (!signupDraftAppEnabled(app)) return;
     const key = o.platform.phoneKey(e164);
     const status = personId === null ? "not_joined" : await o.platform.status(personId, app, key);
-    const route = signupDraftClaimRoute(status, await o.platform.signupAgeAllowed(key, app, now()), await o.platform.grantIsBanned(key, personId));
+    const route = signupDraftClaimRoute(status, (await o.platform.signupAgeEligibility(key, app, now())).allowed, await o.platform.grantIsBanned(key, personId));
     if (route === "DiscardDraft") await store.deleteSignupDrafts(key, app);
   }
 
@@ -780,15 +781,10 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       }
       const verified: AuthRequest = { ...r, e164: signedIn.e164, personId: signedIn.personId, step: "consent" };
       if (!await store.advanceAuthRequest(r, verified, now)) return expired();
-      const prefill = await signupPrefillFor(c, verified, signedIn);
-      const availableLanes = domainsOn(requestSurface(client, verified, c), c.app.id);
-      const selectedLanes = prefill?.domains?.filter(d => availableLanes.includes(d));
       const response = signupPage(c, verified.id, {
         ...enrollment,
         signupView: signupFormProof(verified, "signup"),
-        prefill,
-        availableLanes,
-        ...(selectedLanes ? { selectedLanes } : {}),
+        ...await signupFieldsFor(c, verified, signedIn, client),
       });
       response.headers.append("set-cookie", cookie);
       if (signedIn.setCookie) response.headers.append("set-cookie", signedIn.setCookie);
@@ -844,15 +840,21 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
   const requestSurface = (client: OAuthClient, r: AuthRequest, c: Ctx): Surface =>
     (client.surface === "openai" || r.resource === resourceFor(c, "openai")) ? "openai" : "full";
 
-  async function signupPrefillFor(c: Ctx, r: AuthRequest, who: SignedIn): Promise<(SignupPrefill & { domains?: DomainId[] }) | undefined> {
+  type SignupFields = Pick<SignupPageOptions, "prefill" | "availableLanes" | "selectedLanes" | "minorOnly" | "error" | "birthdateError">;
+  async function signupFieldsFor(c: Ctx, r: AuthRequest, who: SignedIn, client: OAuthClient, useDraft = true): Promise<SignupFields> {
     const key = o.platform.phoneKey(who.e164);
     try {
-      const ageAllowed = await o.platform.signupAgeAllowed(key, c.app.id, now());
-      const fields = await store.useSignupPrefill({ clientId: r.clientId, app: c.app.id, phoneKey: key, personId: r.personId, ageAllowed }, now);
-      return fields?.firstName
-        ? { firstName: fields.firstName, ...(fields.homeCity ? { homeCity: fields.homeCity } : {}), ...(fields.domains !== undefined ? { domains: fields.domains } : {}) }
-        : undefined;
-    } catch { return undefined; }
+      const { allowed: ageAllowed, minorOnly } = await o.platform.signupAgeEligibility(key, c.app.id, now());
+      const fields = useDraft ? await store.useSignupPrefill({ clientId: r.clientId, app: c.app.id, phoneKey: key, personId: r.personId, ageAllowed }, now) : undefined;
+      if (!ageAllowed) return { availableLanes: [] };
+      const availableLanes = domainsOn(requestSurface(client, r, c), c.app.id);
+      if (!fields?.firstName) return { availableLanes, minorOnly };
+      return {
+        availableLanes, minorOnly,
+        prefill: { firstName: fields.firstName, ...(fields.homeCity ? { homeCity: fields.homeCity } : {}) },
+        selectedLanes: fields.domains?.filter(d => availableLanes.includes(d)),
+      };
+    } catch { return { availableLanes: [] }; }
   }
 
   async function authorizeSignup(c: Ctx): Promise<Response> {
@@ -904,25 +906,14 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (!enrollment || !requestIsLive(now(), r.expiresAt)) return expired();
     const availableLanes = domainsOn(requestSurface(client, r, c), c.app.id);
     const lanesUrl = `${c.app.links.site}/lanes`;
-    const showSignup = (error?: string, prefill?: SignupPrefill, birthdateError?: string, selectedLanes?: readonly DomainId[]) => {
+    const showSignup = async (fields: SignupFields = {}) => {
       if (!allows(page, decision === "open" ? "ReplySignupForm" : "ReplySignupRefused")) return expired();
-      const response = signupPage(c, r.id, {
-        ...enrollment,
-        signupView,
-        error,
-        prefill,
-        birthdateError,
-        availableLanes,
-        ...(selectedLanes !== undefined ? { selectedLanes } : {}),
-      });
+      const current = fields.availableLanes ? fields : { ...await signupFieldsFor(c, r, who, client, decision === "open"), ...fields };
+      const response = signupPage(c, r.id, { ...enrollment, signupView, ...current });
       if (who.setCookie) response.headers.append("set-cookie", who.setCookie);
       return response;
     };
-    if (decision === "open") {
-      const draft = await signupPrefillFor(c, r, who);
-      const selectedLanes = draft?.domains?.filter(d => availableLanes.includes(d));
-      return showSignup(undefined, draft, undefined, selectedLanes);
-    }
+    if (decision === "open") return showSignup();
     const sentCity = form.get("homeCity");
     const sent: SignupPrefill = { firstName: (form.get("firstName") ?? "").slice(0, 50), ...(isCity(sentCity) ? { homeCity: sentCity } : {}) };
     const domainsPresent = form.get("domainsPresent") === "1";
@@ -930,7 +921,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (domainsPresent) {
       const rawDomains = form.getAll("domains");
       if (rawDomains.some(d => !isDomainId(d) || !availableLanes.includes(d))) {
-        return showSignup("Select valid lanes for this app.", sent);
+        return showSignup({ error: "Select valid lanes for this app.", prefill: sent });
       }
       submittedDomains = [...new Set(rawDomains as DomainId[])];
     }
@@ -938,23 +929,23 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     const version = form.get("consentVersion");
     const offered = offerHandoff(browserSignupJoinAllowed(true, exactForm, form.get("smsConsent") === "yes", version === enrollment.consent.version));
     if (offered.phase !== "AwaitingPhoneConfirmation")
-      return showSignup("Review and accept the current text message terms to continue.", sent, undefined, submittedDomains);
+      return showSignup({ error: "Review and accept the current text message terms to continue.", prefill: sent, selectedLanes: submittedDomains });
     const birthdate = form.get("birthdate") ?? "";
     const typedBirthdate = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(birthdate);
     const birth: CalendarDate | undefined = typedBirthdate
       ? { year: Number(typedBirthdate[1]), month: Number(typedBirthdate[2]), day: Number(typedBirthdate[3]) }
       : undefined;
     const today = calendarDateOfDay(signupClockDay(now()));
-    if (!birth || !birthdateAccepted(birth, today)) return showSignup(undefined, sent, "Enter your birthday. It must be a real date, not after today.", submittedDomains);
+    if (!birth || !birthdateAccepted(birth, today)) return showSignup({ birthdateError: "Enter your birthday. It must be a real date, not after today.", prefill: sent, selectedLanes: submittedDomains });
     const input = parseJoin({
       firstName: form.get("firstName"), birthdate,
       homeCity: form.get("homeCity"), consent: { sms: true, version },
       ...(submittedDomains !== undefined ? { domains: submittedDomains } : {}),
     });
-    if (!input) return showSignup("Enter your first name, birthday and home city.", sent, undefined, submittedDomains);
+    if (!input) return showSignup({ error: "Enter your first name, birthday and home city.", prefill: sent, selectedLanes: submittedDomains });
     const typedInvitation = form.get("invitation");
     const invitation = signupInvitation(c.app, typedInvitation);
-    if ((enrollment.requiresInvitation || typedInvitation?.trim()) && !invitation) return showSignup("Enter a valid invitation for this app.", sent, undefined, submittedDomains);
+    if ((enrollment.requiresInvitation || typedInvitation?.trim()) && !invitation) return showSignup({ error: "Enter a valid invitation for this app.", prefill: sent, selectedLanes: submittedDomains });
 
     const pending = { ...r, step: "enrolling" as const, handoff: offered };
     if (!await store.advanceAuthRequest(r, pending, now)) return expired();
@@ -965,7 +956,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
         const owner = await o.platform.login(who.e164);
         if (owner === "held" || owner.personId !== r.personId || !await store.advanceAuthRequest(pending, r, now)) return expired();
         if (joined.error === "under_age") {
-          const response = showSignup(undefined, sent, "You can’t join this app with the birthday entered.", submittedDomains);
+          const response = await showSignup({ birthdateError: "You can’t join this app with the birthday entered.", prefill: sent, availableLanes: [] });
           if (r.personId === null) response.headers.append("set-cookie", `${browserCookie(c.host, r.app)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookies(c.host) ? "; Secure" : ""}`);
           return response;
         }
@@ -973,7 +964,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
           : joined.error === "consent_wording" ? "The text message terms changed. Open signup again to review them."
           : joined.error === "invalid_birthdate" ? INVALID_BIRTHDATE_MESSAGE
           : "We couldn’t finish signup. Return to the connection page or try again later.";
-        return showSignup(error, sent, undefined, submittedDomains);
+        return showSignup({ error, prefill: sent, selectedLanes: submittedDomains });
       }
       const member = joined.membership;
       const owner = await o.platform.login(who.e164);
@@ -1124,15 +1115,10 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
           if (site) res.headers.append("set-cookie", site);
           return res;
         }
-        const prefill = await signupPrefillFor(c, verified, { e164, personId: who.personId });
-        const availableLanes = domainsOn(requestSurface(client, verified, c), c.app.id);
-        const selectedLanes = prefill?.domains?.filter(d => availableLanes.includes(d));
         const res = signupPage(c, verified.id, {
           ...enrollment,
           signupView: signupFormProof(verified, "signup"),
-          prefill,
-          availableLanes,
-          ...(selectedLanes ? { selectedLanes } : {}),
+          ...await signupFieldsFor(c, verified, { e164, personId: who.personId }, client),
         });
         if (site) res.headers.append("set-cookie", site);
         return res;
@@ -1879,7 +1865,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     },
     async discardAgeRefusedSignupDrafts(phoneKey) {
       for (const id of (Object.keys(apps) as McpAppId[]).filter(signupDraftAppEnabled)) {
-        if (signupDraftAfterAgeRecorded(await o.platform.signupAgeAllowed(phoneKey, id, now())) === "DeleteDraft") await store.deleteSignupDrafts(phoneKey, id);
+        if (signupDraftAfterAgeRecorded((await o.platform.signupAgeEligibility(phoneKey, id, now())).allowed) === "DeleteDraft") await store.deleteSignupDrafts(phoneKey, id);
       }
     },
     async forgetPerson(personId, app) {

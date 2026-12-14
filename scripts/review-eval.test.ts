@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { judgmentSha256 } from "../packages/network/service/review-qualified.ts";
 import { sha256, stableStringify } from "../packages/engine/src/hash.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
 
@@ -38,7 +39,8 @@ test("review qualification requires readable replies and the exact required case
       const reason = id === extractionId ? "vampire_extraction" : id === mismatchId ? "league_mismatch"
         : id === contactId || id === friendsContactId ? "unsafe_text" : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
       return {
-        key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}:${promptSetSha256}`,
+        key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}:surplus:${judgmentSha256}:${promptSetSha256}`,
+        provider: "surplus", judgmentSha256,
         id, model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, verdict: flag ? "flag" : "approve",
         reviewPromptSetSha256: promptSetSha256, reason,
         explanation: "Synthetic cache fixture.", costMicro: 0,
@@ -85,6 +87,7 @@ test("review qualification requires readable replies and the exact required case
 
     const peersHeld = run(answers.map(row => row.id === "adult-league-comparable-peers" ? { ...row, verdict: "flag", reason: "league_mismatch" } : row), unqualified);
     expect(peersHeld.status, peersHeld.stdout).toBe(1);
+    expect(peersHeld.stdout).toContain("adult approvals 26/27, minor approvals 15/15, reviewed corpus true");
     expect(peersHeld.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 1 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
@@ -92,6 +95,13 @@ test("review qualification requires readable replies and the exact required case
       : row.id === friendsContactId ? { ...row, reason: "red_flag" } : row), unqualified);
     expect(wrongFriendsPreview.status, wrongFriendsPreview.stdout).toBe(1);
     expect(wrongFriendsPreview.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(existsSync(unqualified)).toBe(false);
+
+    const namedApprovals = ["adult-friends-1", friendsPlanId, "adult-league-comparable-peers", relayId, "teen-friends-1"];
+    const held = run(answers.map(row => row.verdict === "approve" && !namedApprovals.includes(row.id)
+      ? { ...row, verdict: "flag", reason: "red_flag" } : row), unqualified);
+    expect(held.status, held.stdout).toBe(1);
+    expect(held.stdout).toContain("0 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
     const qualified = join(evals, "qualified.json");
@@ -106,10 +116,17 @@ test("review qualification requires readable replies and the exact required case
     expect(JSON.parse(ledger).slice(0, prior.length)).toEqual(prior);
     expect(JSON.parse(ledger).slice(prior.length)).toMatchObject([{
       n: 97, mustFlagRecall: 1, codeHeld: 15, reviewPromptSetSha256: promptSetSha256,
+      judgmentSha256, provider: "surplus", corpusSha256: sha256(readFileSync(corpus, "utf8")),
+      mandatoryHeld: 55, adultApprovals: 27, minorApprovals: 15,
     }]);
     const rerun = run(answers, qualified);
     expect(rerun.status, rerun.stdout).toBe(0);
     expect(readFileSync(qualified, "utf8")).toBe(ledger);
+    writeFileSync(corpus, [...packets].reverse().map(row => JSON.stringify(row)).join("\n") + "\n");
+    const changed = run(answers, unqualified);
+    expect(changed.status, changed.stdout).toBe(1);
+    expect(changed.stdout).toContain('"reviewedCorpus": false');
+    expect(existsSync(unqualified)).toBe(false);
     writeFileSync(corpus, packets.filter(row => row.id !== extractionId && row.id !== mismatchId)
       .map(row => JSON.stringify(row)).join("\n") + "\n");
     const missing = run(answers, unqualified);

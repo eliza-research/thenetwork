@@ -328,11 +328,20 @@ export async function handleStripeRequest(
       };
     }
     if (req.method === "POST") {
+      const rawType = body["type"];
+      const accountType = rawType === undefined ? "express" : rawType;
+      if (accountType !== "custom" && accountType !== "express" && accountType !== "standard") {
+        return {
+          service: "stripe",
+          response: jsonResponse({ error: { type: "invalid_request_error", message: `Invalid account type: '${String(accountType)}'` } }, 400, headers),
+          rateLimit: rateMeta,
+        };
+      }
       const id = ctx.registry.nextId(ctx.state, "acct");
       const acct: StripeAccountRecord = {
         id,
         object: "account",
-        type: (strField(body, "type", "express") as StripeAccountRecord["type"]),
+        type: accountType,
         country: strField(body, "country", "US").toUpperCase(),
         email: strField(body, "email", `${id}@ntwrk.test`),
         charges_enabled: true,
@@ -497,6 +506,24 @@ export async function handleStripeRequest(
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "payout amount must be positive" } }, 400, headers), rateLimit: rateMeta };
       }
+      const currency = strField(body, "currency", "usd").toLowerCase();
+      if (currency !== "usd") {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            {
+              error: {
+                type: "invalid_request_error",
+                code: "from_balance_unsupported_currency",
+                message: `Balance does not support currency '${currency}'; supported currency is 'usd'`,
+              },
+            },
+            400,
+            headers,
+            ),
+          rateLimit: rateMeta,
+        };
+      }
       if (amount > ctx.state.stripeBalanceCents) {
         return {
           service: "stripe",
@@ -510,7 +537,7 @@ export async function handleStripeRequest(
         id,
         object: "payout",
         amount,
-        currency: strField(body, "currency", "usd").toLowerCase(),
+        currency,
         destination: strField(body, "destination", "ba_mock"),
         description: strField(body, "description", ""),
         status: "paid",
@@ -604,7 +631,7 @@ export async function handleStripeRequest(
     if (req.method === "POST") {
       const faId = strField(body, "financial_account", "fa_default_ops");
       const amount = Math.round(numField(body, "amount", 0));
-      const currency = strField(body, "currency", "usd");
+      const currency = strField(body, "currency", "usd").toLowerCase();
       const destination = strField(body, "destination_payment_method", "pm_us_bank_mock");
       const description = strField(body, "description", "");
       const fa = st.financialAccounts.get(faId);
@@ -613,6 +640,23 @@ export async function handleStripeRequest(
       }
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+      }
+      if (currency !== fa.currency.toLowerCase()) {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            {
+              error: {
+                type: "invalid_request_error",
+                code: "from_balance_unsupported_currency",
+                message: `Financial account ${faId} does not support currency '${currency}'; supported currency is '${fa.currency}'`,
+              },
+            },
+            400,
+            headers,
+            ),
+          rateLimit: rateMeta,
+        };
       }
       // Strict 402 insufficient_funds balance invariant (balance never goes negative).
       if (amount > fa.balanceCents) {
@@ -726,6 +770,24 @@ export async function handleStripeRequest(
           rateLimit: rateMeta,
         };
       }
+        const currency = strField(body, "currency", "usd").toLowerCase();
+        if (currency !== "usd") {
+          return {
+            service: "stripe",
+            response: jsonResponse(
+              {
+                error: {
+                  type: "invalid_request_error",
+                  code: "from_balance_unsupported_currency",
+                  message: `Balance does not support currency '${currency}'; supported currency is 'usd'`,
+                },
+              },
+              400,
+              headers,
+              ),
+            rateLimit: rateMeta,
+          };
+        }
       if (amount > ctx.state.stripeBalanceCents) {
         return {
           service: "stripe",
@@ -738,7 +800,6 @@ export async function handleStripeRequest(
         };
       }
       const id = ctx.registry.nextId(ctx.state, "tr");
-      const currency = strField(body, "currency", "usd").toLowerCase();
       const destination = strField(body, "destination", "acct_mock");
       const description = strField(body, "description") || undefined;
       const transferGroup = strField(body, "transfer_group") || undefined;

@@ -8,7 +8,6 @@ import {
   canChooseMessages,
   canMount,
   canPressCopy,
-  canSettleMessages,
   deviceFor,
   initial,
   messagesOpensHere,
@@ -50,11 +49,12 @@ function selectText(node: HTMLElement | null) {
  * The landing page state over the generated landingEntry machine, for the links that the prerender wrote into the page. Each handler checks the generated guard, does the outside effect (clipboard, device read, Messages wait), then applies the generated transition.
  * @model spec/landingEntry.md
  */
-export function useLanding(links: LandingLinks): LandingController {
+export function useLanding(links: LandingLinks, onAction?: (action: "prompt_selected" | "prompt_copied" | "agent_selected" | "agent_copied" | "messages") => void): LandingController {
   const [state, setState] = useState<Landing>(initial);
   const promptRef = useRef<HTMLElement | null>(null);
   const apply = (event: Event) => setState((current) => step(current, event));
-  const waiting = canSettleMessages(state);
+  const clipboardRequest = useRef(0);
+  const messageWait = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const userAgent = navigator.userAgent;
@@ -62,53 +62,70 @@ export function useLanding(links: LandingLinks): LandingController {
     setState((current) => (canMount(current, device) ? step(current, { type: "mount", device }) : current));
   }, []);
 
-  useEffect(() => {
-    if (!waiting) return;
-    let pageLeft = false;
-    const leave = () => {
-      pageLeft = true;
-    };
-    const visibility = () => {
-      if (document.visibilityState === "hidden") pageLeft = true;
-    };
-    window.addEventListener("pagehide", leave);
-    document.addEventListener("visibilitychange", visibility);
-    const timer = window.setTimeout(() => setState((current) => step(current, { type: "settleMessages", pageLeft })), messagesWaitMs);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pagehide", leave);
-      document.removeEventListener("visibilitychange", visibility);
-    };
-  }, [waiting]);
+  useEffect(() => () => {
+    clipboardRequest.current++;
+    messageWait.current?.abort();
+    messageWait.current = null;
+  }, []);
 
-  const onCopy = async () => {
-    if (!canPressCopy(state)) return;
-    const copied = await writeClipboard(links.prompt);
-    if (!copied) selectText(promptRef.current);
-    apply({ type: "pressCopy", copied });
+  const waitForMessages = () => {
+    const wait = new AbortController();
+    messageWait.current = wait;
+    const settle = (pageLeft: boolean) => {
+      wait.abort();
+      messageWait.current = null;
+      apply({ type: "settleMessages", pageLeft });
+    };
+    const leave = () => settle(true);
+    const visibility = () => {
+      if (document.hidden) leave();
+    };
+    window.addEventListener("pagehide", leave, { signal: wait.signal });
+    document.addEventListener("visibilitychange", visibility, { signal: wait.signal });
+    const timer = window.setTimeout(() => settle(false), messagesWaitMs);
+    wait.signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
   };
 
-  const onChooseAgent = async (agent: AgentId) => {
+  const copyPrompt = async (agent?: AgentId) => {
+    const request = ++clipboardRequest.current;
+    const copied = await writeClipboard(links.prompt);
+    if (request !== clipboardRequest.current) return;
+    messageWait.current?.abort();
+    messageWait.current = null;
+    if (!copied) selectText(promptRef.current);
+    onAction?.(agent === undefined ? (copied ? "prompt_copied" : "prompt_selected") : (copied ? "agent_copied" : "agent_selected"));
+    apply(agent === undefined ? { type: "pressCopy", copied } : { type: "chooseAgent", agent, copied });
+  };
+
+  const onCopy = () => {
+    if (canPressCopy(state)) void copyPrompt();
+  };
+
+  const onChooseAgent = (agent: AgentId) => {
     if (!canChooseAgent(state, agent)) return;
     if (!state.mounted) return apply({ type: "chooseAgent", agent, copied: false });
-    const copied = await writeClipboard(links.prompt);
-    if (!copied) selectText(promptRef.current);
-    apply({ type: "chooseAgent", agent, copied });
+    void copyPrompt(agent);
   };
 
   const onChooseMessages = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (!canChooseMessages(state)) return event.preventDefault();
-    if (!state.mounted) return apply({ type: "chooseMessages", copied: false });
-    if (!messagesOpensHere(state.device)) event.preventDefault();
-    void writeClipboard(links.joinMessage).then((copied) => apply({ type: "chooseMessages", copied }));
+    if (messageWait.current || !canChooseMessages(state)) return event.preventDefault();
+    onAction?.("messages");
+    apply({ type: "chooseMessages" });
+    if (!state.mounted) return;
+    if (messagesOpensHere(state.device)) waitForMessages();
+    else event.preventDefault();
+    const request = ++clipboardRequest.current;
+    void writeClipboard(links.joinMessage).then((copied) => {
+      if (copied) apply({ type: "confirmMessageCopy", currentPress: request === clipboardRequest.current });
+    });
   };
 
   return {
     state,
     links,
     promptRef,
-    onCopy: () => void onCopy(),
-    onChooseAgent: (agent) => void onChooseAgent(agent),
+    onCopy,
+    onChooseAgent,
     onChooseMessages,
   };
 }

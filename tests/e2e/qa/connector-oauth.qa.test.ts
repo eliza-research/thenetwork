@@ -175,11 +175,12 @@ describe.skipIf(!pgAvailable)("QA Suite 2: Connector OAuth, phone handoff, conse
       expect(consentAudit.horizontalOverflows).toEqual([]);
 
       // 6. Approve consent -> captures redirect back to client with authorization code.
-      const consentRespPromise = page.waitForResponse(
-        (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/oauth/authorize/consent",
-      );
-      await page.getByRole("button", { name: "Allow", exact: true }).click();
-      const consentResp = await consentRespPromise;
+      const [consentResp] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/oauth/authorize/consent",
+        ),
+        page.getByRole("button", { name: "Allow", exact: true }).click(),
+      ]);
       expect([302, 303]).toContain(consentResp.status());
       const redirectTarget = capturedRedirect ?? consentResp.headers()["location"];
       expect(redirectTarget).toBeTruthy();

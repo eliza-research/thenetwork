@@ -16,7 +16,10 @@ import {
   TableRow,
   Textarea,
 } from "@thenetwork/ui";
+import { isAppAllowedToReadExternalProspects } from "../../../../packages/core/src/externalMatchmaker.ts";
+import { canPromoteOutOfNetworkCandidate, claimReviewAllowed, marketingAdultAge, workCompletionRecorded } from "../../../../packages/core/src/generated/marketingPolicy.ts";
 import type { HumanPartner, MarketingTask } from "../../src/types.ts";
+import { ApiError } from "../api.ts";
 import { formatPct, formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
 import { FieldOperatorTools } from "./OperatorTools.tsx";
@@ -105,18 +108,19 @@ export function FieldTrustWorkspace() {
   const [packetData, setPacketData] = useState<HiringPacketDto | null>(null);
 
   const [proofDialogOpen, setProofDialogOpen] = useState(false);
-  const [proofTaskId, setProofTaskId] = useState("");
+  const [proofTarget, setProofTarget] = useState<MarketingTask | null>(null);
   const [proofKind, setProofKind] = useState("street_shift");
   const [proofUrl, setProofUrl] = useState("");
-  const [proofScans, setProofScans] = useState("10");
-  const [proofSignups, setProofSignups] = useState("3");
-  const [proofFtc, setProofFtc] = useState(true);
-  const [proofGeo, setProofGeo] = useState(true);
-  const [proofRelease, setProofRelease] = useState(true);
-  const [proofNativeCommercial, setProofNativeCommercial] = useState(true);
-  const [proofVisualAdTag, setProofVisualAdTag] = useState(true);
-  const [proofSpokenDisclosure, setProofSpokenDisclosure] = useState(true);
-  const [proofCaptionText, setProofCaptionText] = useState("#Ad Paid partnership with The Network");
+  const [proofScans, setProofScans] = useState("0");
+  const [proofSignups, setProofSignups] = useState("0");
+  const [proofShiftDone, setProofShiftDone] = useState(false);
+  const [proofFtc, setProofFtc] = useState(false);
+  const [proofGeo, setProofGeo] = useState(false);
+  const [proofRelease, setProofRelease] = useState(false);
+  const [proofNativeCommercial, setProofNativeCommercial] = useState(false);
+  const [proofVisualAdTag, setProofVisualAdTag] = useState(false);
+  const [proofSpokenDisclosure, setProofSpokenDisclosure] = useState(false);
+  const [proofCaptionText, setProofCaptionText] = useState("");
 
   const [humanDialogOpen, setHumanDialogOpen] = useState(false);
   const [humanName, setHumanName] = useState("");
@@ -124,11 +128,11 @@ export function FieldTrustWorkspace() {
   const [humanPhone, setHumanPhone] = useState("");
   const [humanRole, setHumanRole] = useState("street_worker");
   const [humanChannel, setHumanChannel] = useState("gmail_local");
-  const [humanAge, setHumanAge] = useState("24");
+  const [humanAge, setHumanAge] = useState("");
 
   const [screenHumanTarget, setScreenHumanTarget] = useState<HumanPartner | null>(null);
   const [screenReplyText, setScreenReplyText] = useState("");
-  const [screenStatedAge, setScreenStatedAge] = useState("24");
+  const [screenStatedAge, setScreenStatedAge] = useState("");
 
   const [supEmail, setSupEmail] = useState("");
   const [supPhone, setSupPhone] = useState("");
@@ -139,7 +143,7 @@ export function FieldTrustWorkspace() {
   const [scorePlatform, setScorePlatform] = useState("reddit");
   const [scoreAppId, setScoreAppId] = useState("ntwrk");
   const [scoreContact, setScoreContact] = useState("");
-  const [scoreAge, setScoreAge] = useState("26");
+  const [scoreAge, setScoreAge] = useState("");
   const [scoreBio, setScoreBio] = useState("");
 
   const { campaigns, tasks, proofs, claims, humans, suppressions, intakeCandidates, playbookHealth } = s.datasets;
@@ -149,6 +153,32 @@ export function FieldTrustWorkspace() {
   const breakerEntries = Object.entries(compliance?.breakers ?? {});
   const auditEntries = compliance?.audit ?? compliance?.auditRecent ?? [];
   const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const humanById = new Map(humans.map(h => [h.id, h]));
+  const suppressionByHash = new Map(suppressions.map(item => [item.contactHash, item]));
+  const minorBlocked = (hash: string, age: number | null) =>
+    (age !== null && age < marketingAdultAge) || suppressionByHash.get(hash)?.isMinor === true;
+
+  const proofTasks = tasks.filter(t => !["paid", "payout_queued", "pending_settlement", "cancelled"].includes(t.status));
+  const selectedProofTask = proofTasks.find(t => t.id === proofTarget?.id && t.assigneeHumanId === proofTarget.assigneeHumanId);
+  const verifiedSignupsCount = Number(proofSignups);
+  const proofReady = selectedProofTask && /^https:\/\//i.test(proofUrl.trim()) && proofFtc && proofGeo
+    && workCompletionRecorded(verifiedSignupsCount, proofShiftDone)
+    && (proofKind !== "creator_video" || (proofRelease && proofNativeCommercial && proofVisualAdTag && proofSpokenDisclosure));
+  const resetProof = (target: MarketingTask | null, kind?: string) => {
+    setProofTarget(target);
+    setProofKind(kind ?? (target?.taskKind === "creator_video" ? "creator_video" : "street_shift"));
+    setProofUrl("");
+    setProofScans("0");
+    setProofSignups("0");
+    setProofShiftDone(false);
+    setProofFtc(false);
+    setProofGeo(false);
+    setProofRelease(false);
+    setProofNativeCommercial(false);
+    setProofVisualAdTag(false);
+    setProofSpokenDisclosure(false);
+    setProofCaptionText("");
+  };
 
   const openCreateTask = () => {
     setEditingTask(null);
@@ -169,7 +199,7 @@ export function FieldTrustWorkspace() {
     setTaskKind(task.taskKind);
     setTaskVendor(task.vendorChannel);
     setTaskRail(task.payoutRail);
-    setTaskAmountUsd(String(Math.round(task.amountCents / 100)));
+    setTaskAmountUsd(String(task.amountCents / 100));
     setTaskStatus(task.status);
     setTaskAssigneeId(task.assigneeHumanId ?? "unassigned");
     setTaskBrief(task.briefText);
@@ -192,7 +222,7 @@ export function FieldTrustWorkspace() {
           title: taskTitle.trim(),
           status: taskStatus,
           assigneeHumanId,
-          assigneeAgeYears: assignee?.lowestAge ?? editingTask.assigneeAgeYears,
+          assigneeAgeYears: assignee?.lowestAge ?? (assigneeHumanId === editingTask.assigneeHumanId ? editingTask.assigneeAgeYears : null),
           amountCents,
           payoutRail: taskRail,
           briefText: taskBrief.trim() || editingTask.briefText,
@@ -226,8 +256,9 @@ export function FieldTrustWorkspace() {
   const handlePayTask = async (task: MarketingTask) => {
     setBusy(`pay-${task.id}`);
     try {
-      await marketingStore.api.payTask(task.id);
-      marketingStore.pushToast("ok", `Recorded payout for "${task.title}"`);
+      const result = await marketingStore.api.payTask(task.id);
+      if (result.payoutAuthorized) marketingStore.pushToast("ok", `Recorded payout for "${task.title}"`);
+      else marketingStore.pushToast("info", `Payment pending for "${task.title}"`);
       await Promise.all([marketingStore.loadCore(), marketingStore.loadWorkspaceData("trust")]);
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Task payout blocked");
@@ -258,23 +289,21 @@ export function FieldTrustWorkspace() {
 
   const handleSubmitProof = async (event: FormEvent) => {
     event.preventDefault();
-    const targetTaskId = proofTaskId || tasks[0]?.id || "";
-    if (!targetTaskId) {
-      marketingStore.pushToast("destructive", "Select a task before submitting proof.");
-      return;
-    }
+    if (!selectedProofTask || !proofReady || busy) return;
     setBusy("submit-proof");
     try {
       await marketingStore.api.submitProof({
-        taskId: targetTaskId,
+        taskId: selectedProofTask.id,
+        expectedHumanId: selectedProofTask.assigneeHumanId,
         proofKind,
         evidenceUrl: proofUrl.trim() || null,
-        qrScansCount: Math.max(0, Number.parseInt(proofScans, 10) || 0),
-        verifiedSignupsCount: Math.max(0, Number.parseInt(proofSignups, 10) || 0),
+        qrScansCount: Number(proofScans),
+        verifiedSignupsCount,
         ftcDisclosed: proofFtc,
         geoTimeValid: proofGeo,
         likenessReleaseOk: proofRelease,
-        shiftDone: true,
+        shiftDone: proofShiftDone,
+        authorizePayout: false,
         ...(proofKind === "creator_video"
           ? {
               tripleFtc: {
@@ -287,8 +316,8 @@ export function FieldTrustWorkspace() {
           : {}),
       });
       setProofDialogOpen(false);
-      setProofUrl("");
-      marketingStore.pushToast("ok", "Submitted proof for review");
+      resetProof(null);
+      marketingStore.pushToast("ok", "Proof verified. No payment requested.");
       await marketingStore.loadWorkspaceData("trust");
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Proof submission failed");
@@ -302,7 +331,7 @@ export function FieldTrustWorkspace() {
     try {
       const notes = proofNotes[proofId]?.trim() || undefined;
       const res = await marketingStore.api.reviewProof(proofId, verdict, notes);
-      if (verdict === "verified" && res.approved === false) {
+      if (res.approved !== (verdict === "verified")) {
         const reason = res.reason ?? res.reasons?.join("; ") ?? "Policy check blocked verification";
         marketingStore.pushToast("destructive", reason);
       } else {
@@ -346,7 +375,7 @@ export function FieldTrustWorkspace() {
     try {
       const email = humanEmail.trim() || null;
       const phone = humanPhone.trim() || undefined;
-      const ageNum = humanAge.trim() ? Number.parseInt(humanAge, 10) : null;
+      const ageNum = humanAge.trim() ? Number(humanAge) : null;
       const slug = humanName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-");
       await marketingStore.api.createHuman({
         ...(email ? {} : { handleOrEmailHmac: `partner:${slug}-${s.selectedCity}` }),
@@ -377,7 +406,7 @@ export function FieldTrustWorkspace() {
     if (!screenHumanTarget || !screenReplyText.trim()) return;
     setBusy("screen-human");
     try {
-      const ageNum = screenStatedAge.trim() ? Number.parseInt(screenStatedAge, 10) : null;
+      const ageNum = screenStatedAge.trim() ? Number(screenStatedAge) : null;
       await marketingStore.api.screenHuman(screenHumanTarget.id, {
         replyText: screenReplyText.trim(),
         statedAge: ageNum !== null && Number.isFinite(ageNum) ? ageNum : null,
@@ -387,7 +416,14 @@ export function FieldTrustWorkspace() {
       setScreenReplyText("");
       await marketingStore.loadWorkspaceData("trust");
     } catch (err) {
-      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Screening failed");
+      const screen = err instanceof ApiError && err.status === 400 ? err.data.screen : null;
+      if (screen && typeof screen === "object" && "decision" in screen && screen.decision === "rejected_underage") {
+        setScreenHumanTarget(null);
+        marketingStore.pushToast("destructive", "The applicant did not pass the 18+ check.");
+        await marketingStore.loadWorkspaceData("trust");
+      } else {
+        marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Screening failed");
+      }
     } finally {
       setBusy(null);
     }
@@ -448,7 +484,7 @@ export function FieldTrustWorkspace() {
     }
     setBusy("score-intake");
     try {
-      const parsedAge = scoreAge.trim() ? Number.parseInt(scoreAge, 10) : null;
+      const parsedAge = scoreAge.trim() ? Number(scoreAge) : null;
       await marketingStore.api.scoreIntakeCandidate({
         ...(activeCampaignId ? { campaignId: activeCampaignId } : {}),
         city: s.selectedCity,
@@ -465,7 +501,12 @@ export function FieldTrustWorkspace() {
       marketingStore.pushToast("ok", "Scored and recorded intake candidate");
       await marketingStore.loadWorkspaceData("trust");
     } catch (err) {
-      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Intake scoring blocked");
+      if (err instanceof ApiError && err.status === 403 && err.data.isMinorSignal === true) {
+        setScoreDialogOpen(false);
+        marketingStore.pushToast("destructive", "Contact blocked because of a minor signal.");
+      } else {
+        marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Intake scoring blocked");
+      }
       await marketingStore.loadWorkspaceData("trust");
     } finally {
       setBusy(null);
@@ -531,13 +572,7 @@ export function FieldTrustWorkspace() {
                 empty={tasks.length === 0 ? "No field tasks scheduled." : undefined}
               >
                 {tasks.map((task) => {
-                  const assignee = humans.find((h) => h.id === task.assigneeHumanId);
-                  const workerAnnualCents = task.assigneeHumanId
-                    ? tasks
-                        .filter((t) => t.assigneeHumanId === task.assigneeHumanId && t.status !== "cancelled")
-                        .reduce((sum, t) => sum + t.amountCents, 0)
-                    : task.amountCents;
-                  const needsW9 = task.payoutRail !== "none" && workerAnnualCents > 50_000;
+                  const assignee = task.assigneeHumanId ? humanById.get(task.assigneeHumanId) : undefined;
                   return (
                     <TableRow key={task.id}>
                       <DataCell>
@@ -550,10 +585,10 @@ export function FieldTrustWorkspace() {
                       <DataCell muted>
                         <div className="flex flex-col gap-1">
                           <span>{humanize(task.payoutRail)}</span>
-                          {task.payoutRail !== "none" ? (
+                          {task.payoutRail !== "none" && assignee ? (
                             <StatusMark
-                              tone={needsW9 && task.status !== "paid" ? "warn" : "ok"}
-                              label={needsW9 && task.status !== "paid" ? "W-9 required" : "W-9 on file"}
+                              tone={assignee.w9Verified ? "ok" : "neutral"}
+                              label={assignee.w9Verified ? "W-9 on file" : "No W-9 on file"}
                               showLabel
                             />
                           ) : null}
@@ -572,7 +607,7 @@ export function FieldTrustWorkspace() {
                           <Button variant="outline" size="sm" onClick={() => openEditTask(task)}>
                             Edit / Hire
                           </Button>
-                          {task.proofVerified && task.status !== "paid" ? (
+                          {task.proofVerified && task.status === "proof_verified" && task.amountCents > 0 && task.payoutRail !== "none" ? (
                             <Button variant="primary" size="sm" loading={busy === `pay-${task.id}`} onClick={() => void handlePayTask(task)}>
                               Pay
                             </Button>
@@ -594,7 +629,7 @@ export function FieldTrustWorkspace() {
                 size="sm"
                 disabled={tasks.length === 0}
                 onClick={() => {
-                  setProofTaskId(tasks[0]?.id ?? "");
+                  resetProof(null);
                   setProofDialogOpen(true);
                 }}
               >
@@ -615,6 +650,11 @@ export function FieldTrustWorkspace() {
               >
                 {proofs.map((proof) => {
                   const task = taskById.get(proof.taskId);
+                  const canReview = proofTasks.some(t => t.id === proof.taskId && t.assigneeHumanId === proof.humanId);
+                  const evidenceMissing = !proof.evidenceUrl || !proof.ftcDisclosed || !proof.geoTimeValid
+                    || !workCompletionRecorded(proof.verifiedSignupsCount, proof.shiftDone)
+                    || (task?.taskKind === "creator_video" && proof.proofKind !== "creator_video")
+                    || (proof.proofKind === "creator_video" && !proof.likenessReleaseOk);
                   return (
                     <TableRow key={proof.id}>
                       <DataCell>
@@ -632,7 +672,8 @@ export function FieldTrustWorkspace() {
                         <div className="flex items-center gap-2">
                           <StatusMark tone={proof.ftcDisclosed ? "ok" : "destructive"} label="FTC" showLabel />
                           <StatusMark tone={proof.geoTimeValid ? "ok" : "warn"} label="Geo" showLabel />
-                          <StatusMark tone={proof.likenessReleaseOk ? "ok" : "warn"} label="Release" showLabel />
+                          {proof.proofKind === "creator_video" ? <StatusMark tone={proof.likenessReleaseOk ? "ok" : "warn"} label="Release" showLabel /> : null}
+                          {proof.shiftDone ? <StatusMark tone="ok" label="Completed shift" showLabel /> : null}
                         </div>
                       </DataCell>
                       <DataCell numeric>{proof.verifiedSignupsCount}</DataCell>
@@ -665,7 +706,7 @@ export function FieldTrustWorkspace() {
                             <Button
                               variant="primary"
                               size="sm"
-                              disabled={proof.verdict === "verified" || !proof.ftcDisclosed || busy === `proof-${proof.id}-verified`}
+                              disabled={!canReview || proof.verdict !== "pending" || evidenceMissing || !!busy}
                               loading={busy === `proof-${proof.id}-verified`}
                               title={!proof.ftcDisclosed ? "FTC disclosure required before approval" : undefined}
                               onClick={() => void handleReviewProof(proof.id, "verified")}
@@ -675,15 +716,15 @@ export function FieldTrustWorkspace() {
                             <Button
                               variant="destructive"
                               size="sm"
-                              disabled={proof.verdict === "rejected" || busy === `proof-${proof.id}-rejected`}
+                              disabled={!canReview || proof.verdict === "rejected" || !!busy}
                               loading={busy === `proof-${proof.id}-rejected`}
                               onClick={() => void handleReviewProof(proof.id, "rejected")}
                             >
                               Reject
                             </Button>
                           </div>
-                          {!proof.ftcDisclosed ? (
-                            <span className="text-xs text-destructive">FTC disclosure required before approval</span>
+                          {proof.verdict === "pending" && evidenceMissing ? (
+                            <span className="text-xs text-destructive">{!proof.ftcDisclosed ? "FTC disclosure required before approval" : "Incomplete proof. Submit a correction."}</span>
                           ) : null}
                         </div>
                       </DataCell>
@@ -726,7 +767,12 @@ export function FieldTrustWorkspace() {
                 ]}
                 empty={claims.length === 0 ? "No anti-fraud claims recorded." : undefined}
               >
-                {claims.map((claim) => (
+                {claims.map((claim) => {
+                  const verified = !!claim.workerId && humanById.get(claim.workerId)?.w9Verified === true;
+                  const w9Hold = claim.reason === "w9_required_over_50000c";
+                  const vesting = claim.status === "vesting";
+                  const quarantined = claim.status === "quarantined";
+                  return (
                   <TableRow key={claim.id}>
                     <DataCell>{claim.personKey}</DataCell>
                     <DataCell muted>{humanize(claim.phoneLineType)}</DataCell>
@@ -739,16 +785,14 @@ export function FieldTrustWorkspace() {
                           label={humanize(claim.status)}
                           showLabel
                         />
-                        {claim.reason && /w-?9/i.test(claim.reason) ? (
-                          <StatusMark tone="warn" label="W-9 required" showLabel />
-                        ) : claim.status === "approved" && claim.amountCents > 50_000 ? (
-                          <StatusMark tone="ok" label="W-9 on file" showLabel />
-                        ) : null}
+                        {verified ? <StatusMark tone="ok" label="W-9 on file" showLabel /> : null}
+                        {quarantined && w9Hold && !verified ? <StatusMark tone="warn" label="W-9 required" showLabel /> : null}
+                        {claim.reason && !w9Hold ? <span>{humanize(claim.reason)}</span> : null}
                       </div>
                     </DataCell>
                     <DataCell>
                       <div className="flex items-center gap-1">
-                        {claim.status !== "approved" ? (
+                        {claimReviewAllowed(vesting, quarantined, w9Hold && verified, true, false, false, true) ? (
                           <Button
                             variant="outline"
                             size="sm"
@@ -768,10 +812,10 @@ export function FieldTrustWorkspace() {
                               })();
                             }}
                           >
-                            Approve
+                            Recheck and approve
                           </Button>
                         ) : null}
-                        {claim.status !== "rejected" ? (
+                        {claimReviewAllowed(vesting, quarantined, false, false, true, false, false) ? (
                           <Button
                             variant="destructive"
                             size="sm"
@@ -797,7 +841,8 @@ export function FieldTrustWorkspace() {
                       </div>
                     </DataCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </DataTable>
             </div>
           </section>
@@ -809,7 +854,13 @@ export function FieldTrustWorkspace() {
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-foreground">Human Partners</h2>
-              <Button variant="primary" size="sm" onClick={() => setHumanDialogOpen(true)}>
+              <Button variant="primary" size="sm" onClick={() => {
+                setHumanName("");
+                setHumanEmail("");
+                setHumanPhone("");
+                setHumanAge("");
+                setHumanDialogOpen(true);
+              }}>
                 Add Human
               </Button>
             </div>
@@ -833,15 +884,17 @@ export function FieldTrustWorkspace() {
                     <DataCell numeric>{human.lowestAge ?? "—"}</DataCell>
                     <DataCell>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {human.banned ? (
+                        {minorBlocked(human.handleOrEmailHmac, human.lowestAge) ? (
+                          <StatusMark tone="destructive" label="Minor blocked" showLabel />
+                        ) : human.banned ? (
                           <StatusMark tone="destructive" label="Banned" showLabel />
                         ) : human.stopped ? (
                           <StatusMark tone="destructive" label="STOP" showLabel />
                         ) : (
                           <>
                             <StatusMark
-                              tone={Reflect.get(human, "w9Verified") === true ? "ok" : "warn"}
-                              label={Reflect.get(human, "w9Verified") === true ? "W-9" : "No W-9"}
+                              tone={human.w9Verified === true ? "ok" : "warn"}
+                              label={human.w9Verified === true ? "W-9" : "No W-9"}
                               showLabel
                             />
                             <Button
@@ -850,7 +903,7 @@ export function FieldTrustWorkspace() {
                               loading={busy === `w9-${human.id}`}
                               onClick={() => {
                                 void (async () => {
-                                  const nextVerified = Reflect.get(human, "w9Verified") !== true;
+                                  const nextVerified = human.w9Verified !== true;
                                   setBusy(`w9-${human.id}`);
                                   try {
                                     await marketingStore.api.setHumanW9(human.id, nextVerified);
@@ -869,7 +922,7 @@ export function FieldTrustWorkspace() {
                                 })();
                               }}
                             >
-                              {Reflect.get(human, "w9Verified") === true ? "Revoke W-9" : "Verify W-9"}
+                              {human.w9Verified === true ? "Revoke W-9" : "Verify W-9"}
                             </Button>
                             <Button
                               variant="outline"
@@ -877,7 +930,7 @@ export function FieldTrustWorkspace() {
                               onClick={() => {
                                 setScreenHumanTarget(human);
                                 setScreenReplyText("");
-                                setScreenStatedAge(String(human.lowestAge ?? 24));
+                                setScreenStatedAge(String(human.lowestAge ?? ""));
                               }}
                             >
                               Screen
@@ -1107,7 +1160,12 @@ export function FieldTrustWorkspace() {
           <section className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-foreground">Quality Intake Bridge</h2>
-              <Button variant="primary" size="sm" onClick={() => setScoreDialogOpen(true)}>
+              <Button variant="primary" size="sm" onClick={() => {
+                setScoreContact("");
+                setScoreBio("");
+                setScoreAge("");
+                setScoreDialogOpen(true);
+              }}>
                 Score Candidate
               </Button>
             </div>
@@ -1125,6 +1183,20 @@ export function FieldTrustWorkspace() {
               >
                 {intakeCandidates.map((cand) => {
                   const isDatingSource = datingIntakeSources.has(cand.sourcePlatform.toLowerCase());
+                  const blockedForAge = minorBlocked(cand.contactHash, cand.statedAge);
+                  const suppressed = blockedForAge || suppressionByHash.has(cand.contactHash) || cand.status === "suppressed";
+                  const queue = `${cand.city.trim().toLowerCase()}:${cand.targetAppId}`;
+                  const canPromote = cand.status === "qualified"
+                    && (!isDatingSource || isAppAllowedToReadExternalProspects(cand.targetAppId))
+                    && canPromoteOutOfNetworkCandidate(
+                      cand.statedAge ?? 0,
+                      cand.qualityScore,
+                      cand.valueDelivered,
+                      cand.explicitPositiveSignal,
+                      !suppressed && campaigns.find(c => c.id === cand.campaignId)?.riskDial !== "lockdown",
+                      s.summary?.corePressure.pausedQueues.includes(queue) ?? true,
+                      cand.inviteAttempts,
+                    );
                   return (
                     <TableRow key={cand.id}>
                       <DataCell>
@@ -1138,16 +1210,16 @@ export function FieldTrustWorkspace() {
                         {cand.desireLane ? <div className="text-xs">{humanize(cand.desireLane)}</div> : null}
                       </DataCell>
                       <DataCell numeric>{cand.statedAge ?? "—"}</DataCell>
-                      <DataCell numeric>{cand.qualityScore ?? cand.score ?? 0}</DataCell>
+                      <DataCell numeric>{cand.qualityScore}</DataCell>
                       <DataCell>
                         <StatusMark
-                          tone={cand.isMinorSignal ? "destructive" : cand.status === "promoted" || cand.status === "qualified" ? "ok" : "neutral"}
-                          label={cand.isMinorSignal ? "Minor blocked" : humanize(cand.status)}
+                          tone={suppressed ? "destructive" : cand.status === "qualified" ? "ok" : "neutral"}
+                          label={blockedForAge ? "Minor blocked" : suppressed ? "Suppressed" : humanize(cand.status)}
                           showLabel
                         />
                       </DataCell>
                       <DataCell>
-                        {!cand.isMinorSignal && cand.status !== "promoted" ? (
+                        {canPromote ? (
                           <Button
                             variant="outline"
                             size="sm"
@@ -1156,15 +1228,12 @@ export function FieldTrustWorkspace() {
                               void (async () => {
                                 setBusy(`promote-${cand.id}`);
                                 try {
-                                  await marketingStore.api.promoteIntakeCandidate(cand.id, {
-                                    valueDelivered: true,
-                                    explicitPositiveSignal: true,
-                                  });
+                                  await marketingStore.api.promoteIntakeCandidate(cand.id);
                                   marketingStore.pushToast("ok", "Promoted intake candidate");
-                                  await marketingStore.loadWorkspaceData("trust");
                                 } catch (err) {
                                   marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Promote blocked");
                                 } finally {
+                                  await marketingStore.loadWorkspaceData("trust");
                                   setBusy(null);
                                 }
                               })();
@@ -1251,7 +1320,7 @@ export function FieldTrustWorkspace() {
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="t-amt" className="text-xs">Budget ($)</Label>
-                <Input id="t-amt" type="number" min="0" value={taskAmountUsd} onChange={(e) => setTaskAmountUsd(e.target.value)} className="h-8 text-xs" />
+                <Input id="t-amt" type="number" min="0" step="0.01" value={taskAmountUsd} onChange={(e) => setTaskAmountUsd(e.target.value)} className="h-8 text-xs" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -1371,22 +1440,28 @@ export function FieldTrustWorkspace() {
           <DialogTitle>Submit Task Proof</DialogTitle>
           <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleSubmitProof(e)}>
             <div className="grid grid-cols-2 gap-2">
-              <Select aria-label="Task" value={proofTaskId} onValueChange={setProofTaskId} className="h-8 text-xs">
-                {tasks.map((t) => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
+              <Select aria-label="Task" placeholder="Select task" value={selectedProofTask?.id ?? ""} onValueChange={(id) => resetProof(taskById.get(id) ?? null)} className="h-8 text-xs">
+                {proofTasks.map((t) => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
               </Select>
-              <Select aria-label="Proof kind" value={proofKind} onValueChange={setProofKind} className="h-8 text-xs">
+              <Select aria-label="Proof kind" value={proofKind} disabled={!selectedProofTask || selectedProofTask.taskKind === "creator_video"} onValueChange={kind => resetProof(proofTarget, kind)} className="h-8 text-xs">
                 {proofKinds.map((pk) => <SelectItem key={pk} value={pk}>{humanize(pk)}</SelectItem>)}
               </Select>
             </div>
-            <Input aria-label="Evidence HTTPS URL" placeholder="https://example.com/proof.jpg" value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} className="h-8 text-xs" />
+            <p className="text-xs text-muted-foreground">Enter verified signups or confirm the completed shift. Submitting proof does not pay the worker.</p>
+            <Input type="url" required aria-label="Evidence HTTPS URL" placeholder="https://example.com/proof.jpg" value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} className="h-8 text-xs" />
             <div className="grid grid-cols-2 gap-2">
-              <Input aria-label="QR scans count" type="number" min="0" placeholder="QR scans" value={proofScans} onChange={(e) => setProofScans(e.target.value)} className="h-8 text-xs" />
-              <Input aria-label="Verified signups" type="number" min="0" placeholder="Verified 18+" value={proofSignups} onChange={(e) => setProofSignups(e.target.value)} className="h-8 text-xs" />
+              <Label className="flex flex-col items-start gap-1 text-xs">QR scans count
+                <Input aria-label="QR scans count" type="number" min="0" max="1000000" placeholder="QR scans" value={proofScans} onChange={(e) => setProofScans(e.target.value)} className="h-8 text-xs" />
+              </Label>
+              <Label className="flex flex-col items-start gap-1 text-xs">Verified signups
+                <Input aria-label="Verified signups" type="number" min="0" max="1000000" placeholder="Verified 18+" value={proofSignups} onChange={(e) => setProofSignups(e.target.value)} className="h-8 text-xs" />
+              </Label>
             </div>
             <div className="flex flex-wrap gap-3">
+              <Label className="text-xs"><Checkbox checked={proofShiftDone} onCheckedChange={(v) => setProofShiftDone(v === true)} />Completed shift</Label>
               <Label className="text-xs"><Checkbox checked={proofFtc} onCheckedChange={(v) => setProofFtc(v === true)} />FTC #Ad</Label>
               <Label className="text-xs"><Checkbox checked={proofGeo} onCheckedChange={(v) => setProofGeo(v === true)} />Geo/Time Valid</Label>
-              <Label className="text-xs"><Checkbox checked={proofRelease} onCheckedChange={(v) => setProofRelease(v === true)} />Likeness Release</Label>
+              {proofKind === "creator_video" ? <Label className="text-xs"><Checkbox checked={proofRelease} onCheckedChange={(v) => setProofRelease(v === true)} />Likeness Release</Label> : null}
             </div>
             {proofKind === "creator_video" ? (
               <div className="flex flex-col gap-2 rounded-sm border border-border bg-muted/30 p-2.5">
@@ -1416,7 +1491,7 @@ export function FieldTrustWorkspace() {
             ) : null}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setProofDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" variant="primary" size="sm" loading={busy === "submit-proof"}>Submit Proof</Button>
+              <Button type="submit" variant="primary" size="sm" disabled={!proofReady || !!busy} loading={busy === "submit-proof"}>Submit Proof</Button>
             </div>
           </form>
         </DialogContent>
@@ -1438,7 +1513,7 @@ export function FieldTrustWorkspace() {
               <Select aria-label="Channel" value={humanChannel} onValueChange={setHumanChannel} className="h-8 text-xs">
                 {humanChannels.map((ch) => <SelectItem key={ch} value={ch}>{humanize(ch)}</SelectItem>)}
               </Select>
-              <Input aria-label="Verified age" type="number" min="18" max="120" placeholder="Age (18+)" value={humanAge} onChange={(e) => setHumanAge(e.target.value)} className="h-8 text-xs" />
+              <Input aria-label="Verified age" required={humanRole === "street_worker" || humanRole === "creator"} type="number" min="18" max="120" placeholder="Age (18+)" value={humanAge} onChange={(e) => setHumanAge(e.target.value)} className="h-8 text-xs" />
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setHumanDialogOpen(false)}>Cancel</Button>
@@ -1459,7 +1534,7 @@ export function FieldTrustWorkspace() {
               <Select aria-label="Target app" value={scoreAppId} onValueChange={setScoreAppId} className="h-8 text-xs">
                 {intakeApps.map((app) => <SelectItem key={app} value={app}>{app}</SelectItem>)}
               </Select>
-              <Input aria-label="Stated age" type="number" min="13" max="120" placeholder="Age" value={scoreAge} onChange={(e) => setScoreAge(e.target.value)} className="h-8 text-xs" />
+              <Input aria-label="Stated age" type="number" min="0" max="120" placeholder="Age" value={scoreAge} onChange={(e) => setScoreAge(e.target.value)} className="h-8 text-xs" />
             </div>
             <Input
               aria-label="Contact identifier"
@@ -1494,7 +1569,7 @@ export function FieldTrustWorkspace() {
               value={screenReplyText}
               onChange={(e) => setScreenReplyText(e.target.value)}
             />
-            <Input aria-label="Stated age" type="number" min="13" max="120" value={screenStatedAge} onChange={(e) => setScreenStatedAge(e.target.value)} className="h-8 text-xs" />
+            <Input aria-label="Stated age" type="number" min="0" max="120" value={screenStatedAge} onChange={(e) => setScreenStatedAge(e.target.value)} className="h-8 text-xs" />
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setScreenHumanTarget(null)}>Cancel</Button>
               <Button type="submit" variant="primary" size="sm" loading={busy === "screen-human"}>Run Screening</Button>

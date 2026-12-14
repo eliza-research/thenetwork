@@ -78,6 +78,7 @@ browserTest("Peon keeps the approved name, and no birthday or age, through the e
       await route.fulfill({ status: 303, headers: { location: callback.href } });
     });
     const page = await context.newPage();
+    await page.clock.setFixedTime(new Date(now));
     let restoredReceipt: string | undefined;
     await page.route(`${origin}/api/me`, async (route: any) => {
       const receipt = route.request().headers()["x-ntwrk-join-receipt"];
@@ -136,6 +137,16 @@ browserTest("Peon keeps the approved name, and no birthday or age, through the e
     expect(secondTab.url()).toBe(`${origin}/join?via=agent`);
     expect(await secondTab.evaluate(() => sessionStorage.getItem("peon-cloud-join-receipt"))).toBeNull();
 
+    const birthday = page.getByLabel("Birthday", { exact: true });
+    await birthday.fill("2013-11-17");
+    expect(await page.locator("[data-lane-picker]").count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Join", exact: true }).isEnabled()).toBe(true);
+    await birthday.fill("2013-11-16");
+    expect(await page.locator('[data-lane-checkbox="friendship"]').isEnabled()).toBe(true);
+    expect(await page.locator('[data-lane-checkbox="business"]').isEnabled()).toBe(false);
+    expect(await page.locator('[data-lane-checkbox="dating"]').isEnabled()).toBe(false);
+    expect(await page.locator("[data-minor-lane-note]").innerText()).toContain("pass an age check");
+    expect(joins).toHaveLength(0);
     await page.locator('[data-consent-checkbox="true"]').click();
     await page.getByLabel("Birthday", { exact: true }).fill("1995-03-14");
     await page.getByRole("button", { name: "Join", exact: true }).click();

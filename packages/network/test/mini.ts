@@ -131,7 +131,8 @@ export class Mini {
    */
   async answerProbes(ids: MemberId[], answer: (id: MemberId) => string = () => "yes", max = 4 * DAY) {
     const booked = this.meetings.length;
-    for (let i = 0; i < 6 && this.meetings.length === booked; i++) {
+    const workIntros = this.log("work_intro").length;
+    for (let i = 0; i < 6 && this.meetings.length === booked && this.log("work_intro").length === workIntros; i++) {
       if (!(await this.runUntil(() => ids.some(id => this.probed(id)), max))) return;
       for (const id of ids) if (this.probed(id)) await this.say(id, answer(id));
     }

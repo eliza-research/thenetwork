@@ -16,7 +16,7 @@ export interface LandingPageProps {
  * @model spec/landingEntry.md
  */
 export function LandingPageClient({ brand, site }: LandingPageProps) {
-  const landing = useLanding(site.links);
+  const landing = useLanding(site.links, cta => sendSiteEvent("cta_triggered", { cta, app: brand.app.toLowerCase() }));
   const sentRef = useRef(false);
   useEffect(() => {
     if (sentRef.current) return;

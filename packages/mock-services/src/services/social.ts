@@ -1116,6 +1116,51 @@ export async function handleSocialRequest(
         normalizeLinkedInSlug(rawTarget.replace(/^@/, ""));
       const invitee = strField(body, "invitee") || matchedPerson?.linkedin.urn || `urn:li:person:${toHandle}`;
       const campaignId = strField(body, "campaignId") || undefined;
+      const latestInv = [...ctx.state.linkedinInvitations.values()]
+        .filter((existing) => {
+          if (existing.fromHandle !== acc.handle) return false;
+          const existingHandle = existing.handle ?? existing.toHandle ?? "";
+          return (
+            (citizen !== undefined && existing.toCitizenId === citizen.citizenId) ||
+            normalizeLinkedInSlug(existingHandle) === normalizeLinkedInSlug(toHandle) ||
+            (existing.invitee !== undefined && existing.invitee === invitee)
+          );
+        })
+        .pop();
+      if (ctx.state.livingWorld.isEnabled() && matchedPerson && matchedPerson.linkedin.connectionStatus !== "none" && latestInv) {
+        latestInv.status = matchedPerson.linkedin.connectionStatus;
+        if (matchedPerson.linkedin.respondedAtMs) {
+          latestInv.updatedAtMs = Math.max(latestInv.updatedAtMs, matchedPerson.linkedin.respondedAtMs);
+        }
+      }
+      if (latestInv && (latestInv.status === "pending" || latestInv.status === "accepted")) {
+        if (latestInv.status === "pending") {
+          latestInv.updatedAtMs = nowMs;
+        }
+        return {
+          service: "linkedin",
+          response: jsonResponse(
+            {
+              id: latestInv.id,
+              invitee: latestInv.invitee ?? invitee,
+              handle: toHandle,
+              status: latestInv.status,
+              toHandle,
+              toCitizenId: latestInv.toCitizenId ?? citizen?.citizenId ?? null,
+              linkedinConnection: citizen?.state.linkedinConnection ?? latestInv.status,
+              createdAt: new Date(latestInv.createdAtMs).toISOString(),
+              invitation: latestInv,
+              ...(latestInv.status === "pending" ? { alreadyPending: true } : {}),
+            },
+            200,
+            { ...rateHeaders, "x-restli-id": latestInv.id },
+          ),
+          requestSummary: { toHandle, invitee, hasNote: note.length > 0 },
+          responseSummary: { id: latestInv.id, handle: toHandle, status: latestInv.status },
+          rateLimit: rateMeta,
+          chaosApplied: accountGuard.chaosRuleId,
+        };
+      }
       const inv: LinkedInInvitationRecord = {
         id: invId,
         fromHandle: acc.handle,

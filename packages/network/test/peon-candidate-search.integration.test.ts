@@ -239,7 +239,7 @@ test.skipIf(!pgAvailable)("a signed Peon candidate read-back becomes a Hire prof
   expect(await status()).toBe("closed");
 });
 
-test.skipIf(!pgAvailable)("a posting displaces the queued manager question and a fresh receipt can book the same introduction", async () => {
+test.skipIf(!pgAvailable).each(["Yes", "No"] as const)("a posting displaces the queued manager question and a fresh receipt can book the same introduction (%s)", async answer => {
   expect((await turn("join-candidate", candidate, "join peon\nMy name is Rae. I am 29 years old.")).body).toMatchObject({ reason: "joined" });
   expect((await turn("join-manager", manager, "join peon\nMy name is Sam. I am 36 years old.")).body).toMatchObject({ reason: "joined" });
   const [owner] = await service.memberApps(candidate);
@@ -273,7 +273,7 @@ test.skipIf(!pgAvailable)("a posting displaces the queued manager question and a
   const asked = employerQuestions();
 
   clock.advance(MINUTE);
-  const posting = await turn("manager-starts-different-post", manager, "We're hiring a barista, 1 opening, $40k-$50k, onsite in Manhattan");
+  const posting = await turn("manager-starts-different-post", manager, "We're hiring a barista, level 1, 1 opening, $40k-$50k, onsite in Manhattan");
   expect(posting.body.replies.join(" ")).toContain("Reply yes to post it");
   holdPeonQueue = false;
   await runtime.deliver();
@@ -301,8 +301,16 @@ test.skipIf(!pgAvailable)("a posting displaces the queued manager question and a
   await runtime.deliver();
   expect(accepted.has(`tn:${fresh!.id}`)).toBe(true);
   clock.advance(MINUTE);
-  await turn("manager-yes-after-fresh-delivery", manager, "Yes");
-  expect(opportunity()?.stage).toBe("scheduled");
+  await turn("manager-after-fresh-delivery", manager, answer);
+  if (answer === "Yes") {
+    expect(opportunity()?.stage).toBe("scheduled");
+  } else {
+    expect(opportunity()?.stage).toBe("closed");
+    const roleId = opportunity()!.seat!.id;
+    const history = runtime.net.packInput(clock.now()).interactions?.find(row => row.id === item.oppId);
+    expect(history).toMatchObject({ outcome: "declined", acceptedBy: [owner!.memberId], declinedBy: [roleId] });
+    expect(history?.declinedAt).toEqual({ [roleId]: clock.now() });
+  }
 });
 
 test.skipIf(!pgAvailable)("a signed Peon gig read-back reaches the member, rejects double marks, blocks stale replay, and saves on confirmation", async () => {

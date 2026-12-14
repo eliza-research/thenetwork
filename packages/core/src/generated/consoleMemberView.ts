@@ -23,6 +23,32 @@ export function inv(current: DetailGate): boolean {
   return alwaysTicketBounds(current);
 }
 
+/** Story: Record a staff age check / Record a result only on the current member and version (spec/consoleMemberView.md) @throws {never} */
+//@ pure
+export function staffAgeCheckOffered(realMode: boolean, teenApp: boolean, canVerify: boolean, canAct: boolean, joined: boolean): boolean {
+  return realMode && teenApp && canVerify && canAct && joined;
+}
+
+/** Story: Record a staff age check / Record a result only on the current member and version (spec/consoleMemberView.md) @throws {never} */
+//@ pure
+export function staffAgeCheckCurrent(expectedVersion: string, currentVersion: string): boolean {
+  return expectedVersion === currentVersion;
+}
+
+/** Story: Record a staff age check / Record a result only on the current member and version (spec/consoleMemberView.md) @throws {never} */
+//@ pure
+export function lawStaffAgeCheckRequiresAuthority(realMode: boolean, teenApp: boolean, canAct: boolean, joined: boolean): boolean {
+  //@ ensures \result === true
+  return !staffAgeCheckOffered(realMode, teenApp, false, canAct, joined);
+}
+
+/** Story: Record a staff age check / Record a result only on the current member and version (spec/consoleMemberView.md) @throws {never} */
+//@ pure
+export function lawStaffAgeCheckCannotReplaceNewer(expectedVersion: string, currentVersion: string): boolean {
+  //@ ensures \result === true
+  return !(expectedVersion !== currentVersion) || !staffAgeCheckCurrent(expectedVersion, currentVersion);
+}
+
 /** Story: Read details for the current subject / Only an outstanding read in the current view can publish (spec/consoleMemberView.md) @throws {never} */
 //@ pure
 export function beginDetail(gate: DetailGate): DetailGate {

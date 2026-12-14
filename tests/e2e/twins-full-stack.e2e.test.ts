@@ -11,7 +11,6 @@
 // spec/cloudSignIn.md, "Story: Use my Cloud identity to sign in to this app"
 // spec/staffSignIn.md, "Story: Start a console that holds real data only behind single sign-on"
 // spec/opsAlertDispatch.md, "Story: Receive useful operations alerts without duplicate notices"
-// spec/databaseRestore.md, "Story: Check a backup by restoring it into a new database"
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
@@ -769,7 +768,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       expect(await verifier.verify(validJwt)).toEqual({ error: "unknown signing key" });
 
       const alertPoster = webhookPoster(fleet.webhooksSink.alertWebhookUrl);
-      expect(await alertPoster({ text: "e2e alert", source: "the-network-backend", env: "dev", alerts: [] })).toBe(true);
+      expect(await alertPoster({ text: "e2e alert", source: "the-network-backend", env: "dev", alerts: [] }, "fixture-alert")).toBe(true);
       expect(fleet.webhooksSink.alerts).toHaveLength(1);
 
       const opsConfig = opsConfigFromEnv(st.twinEnv, {

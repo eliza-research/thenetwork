@@ -74,6 +74,8 @@ The runner gives only a warning for a migration whose text changed after it ran.
 
 ## Game mode projection
 
+The default Friends consent game uses explicit synthetic age and liveness passes for 20 named adult fixtures in each of New York and San Francisco. The list is in `FRIENDS_V1_AGE_AND_LIVENESS_PASSES` in `src/sources/game.ts`. The other 230 fixtures in each city have no simulated pass. This control applies only to the bundled v1 data. Named scenarios, generated populations, custom data and real accounts use their own verification records. The matching engine and the review judge still decide which opportunities can proceed.
+
 `src/projector.ts` turns the simulator's run records (`packages/core/src/runlog.ts`) into console state. Opportunities follow the PRD 32.10 state machine as far as the records show it, and learned edges follow PRD 32.13 (introduced, met, enjoyed, would interact again, avoid).
 
 - A terminal opportunity stays terminal. A close of a booked plan (`opportunity_closed` on SCHEDULED) reads CANCELLED. The world can still write an outcome for that meeting: the console adds a feed line and changes no state, count or edge.

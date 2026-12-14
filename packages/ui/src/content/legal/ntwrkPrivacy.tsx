@@ -1,6 +1,6 @@
 // spec/brandIdentity.md, "ntwrk.party names no app on its landing page, its not-found page or its own skill"
 import type { LegalText } from "./types.ts";
-import { SupportEmail } from "./parts.tsx";
+import { AgePrivacy, SupportEmail, teenIntroductionApproval } from "./parts.tsx";
 
 /** The privacy policy of The Network. */
 export const ntwrkPrivacy: LegalText = {
@@ -14,7 +14,7 @@ export const ntwrkPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong> and the channel you use (iMessage or SMS), to verify you and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check teen readiness, update your age on your birthday, and apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Profiles, review packets and other members never see your birth date.</li>
+            <AgePrivacy />
             <li><strong>What you tell The Network</strong> in conversation: your interests, what you're looking for, your availability, your city and neighbourhood, and your preferences about how often to hear from us.</li>
             <li><strong>What you choose to share from elsewhere</strong>, such as profile text you paste, a summary from your AI assistant, or calendar free/busy times if you connect a calendar. We read free/busy only, never event details.</li>
             <li><strong>Vouch notes</strong> written by the member who invited you. They are not used for matching until you accept, and are deleted if you decline or after 30 days.</li>
@@ -64,7 +64,7 @@ export const ntwrkPrivacy: LegalText = {
     },
     {
       heading: "Members under 18",
-      body: <p>The Network is not for children under 13. Members aged 13 to 17 can use The Network for their own help and recommendations: answers, public events and plans for themselves. They are never matched on dates or for work. On The Network, members aged 13 to 17 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. We ask for your birth date or your age at signup to apply these rules.</p>,
+      body: <p>The Network is not for children under 13. Members aged 13 to 17 can use The Network for their own help and recommendations: answers, public events and plans for themselves. They are never matched on dates or for work. On The Network, members aged 13 to 17 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart. {teenIntroductionApproval} We ask for your birth date or your age at signup to apply these rules.</p>,
     },
     {
       heading: "Security",

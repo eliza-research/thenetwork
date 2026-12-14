@@ -494,14 +494,20 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
             const stopAction = await api("POST", `/api/humans/${stopHumanId}/stop`, { reason: "qa_stop_fence" });
             expect(stopAction.status).toBe(200);
 
-            const blockedSend = await api("POST", "/api/gmail/send", {
+            const blockedInput = {
               campaignId,
               humanId: stopHumanId,
               to: "optout.qa@foundry.test",
               subject: "Blocked STOP send",
               text: "Must fail closed because contact sent STOP.",
-            });
-            expect(blockedSend.status).toBeGreaterThanOrEqual(400);
+            };
+            const blockedSend = await api<{mode: string; outreachId: string}>("POST", "/api/gmail/send", blockedInput);
+            expect(blockedSend.status).toBe(403);
+            expect(blockedSend.data.mode).toBe("blocked_stop");
+            expect(blockedSend.data.outreachId).toBeTruthy();
+            const retry = await api<{outreachId: string}>("POST", "/api/gmail/send", blockedInput);
+            expect(retry.status).toBe(403);
+            expect(retry.data.outreachId).toBe(blockedSend.data.outreachId);
 
             await switchWorkspace(activePage, "Field & Trust");
             for (const subTab of ["Tasks, Proofs & Anti-Fraud", "Humans & STOP", "Compliance & Audit Log", "Intake & Playbooks"]) {
@@ -608,6 +614,7 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
             expect(outreachText).toContain("Outreach");
             expect(outreachText).toContain("SoHo Salon Check-in");
             expect(outreachText).toContain("Blocked STOP");
+            expect(outreachText).not.toContain("Must fail closed");
             firewall.assertZeroExternalRequests("mkt-outreach");
           },
         });
@@ -737,12 +744,14 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
             await activePage.screenshot({ path: fleetShot, fullPage: false });
             expect((await stat(fleetShot)).size).toBeGreaterThan(5_000);
 
-            const resetPromise = activePage.waitForResponse(
-              (res) => res.url().includes("/api/emulators/reset") && res.request().method() === "POST",
-              { timeout: 15_000 },
-            );
-            await activePage.getByRole("button", { name: "Reset Twin State", exact: true }).click();
-            expect((await resetPromise).status()).toBe(200);
+            const [resetResponse] = await Promise.all([
+              activePage.waitForResponse(
+                (res) => res.url().includes("/api/emulators/reset") && res.request().method() === "POST",
+                { timeout: 15_000 },
+              ),
+              activePage.getByRole("button", { name: "Reset Twin State", exact: true }).click(),
+            ]);
+            expect(resetResponse.status()).toBe(200);
             await activePage.getByText(/0 active fault rule\(s\)/i).waitFor({ state: "visible", timeout: 10_000 });
 
             const recoveredQrRes = await api<{ dubReceipt?: { ok: boolean } }>("POST", "/api/qr-batches", {
@@ -766,6 +775,198 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
       } finally {
         await close();
       }
+    }, TEST_TIMEOUT);
+
+    test(`field proof requires fresh evidence and never requests payment on submission (${STORY_HIRE_PAY})`, async () => {
+      const task = (title: string) => store.createTask({
+        campaignId, tier: 4, taskKind: "street_fliering", title, vendorChannel: "craigslist",
+        briefText: "Proof required", assigneeHumanId: adultHumanId, status: "shift_active",
+        amountCents: 1_000, payoutRail: "fiat_stripe",
+      });
+      const first = await task("Friday shift");
+      const second = await task("Saturday shift");
+      const { page, firewall, close } = await openAuthenticatedPage();
+      try {
+        await switchWorkspace(page, "Field & Trust");
+        const open = page.getByRole("button", { name: "Submit Proof", exact: true }).first();
+        const dialog = page.getByRole("dialog");
+        const submit = dialog.getByRole("button", { name: "Submit Proof", exact: true });
+        const evidence = dialog.getByLabel("Evidence HTTPS URL");
+        await open.click();
+        await selectRadixOption(page, "Task", first.title);
+        await evidence.fill("https://proof.example/entry");
+        expect(await submit.isDisabled()).toBe(true);
+        const confirm = async () => {
+          for (const label of ["FTC #Ad", "Geo/Time Valid", "Completed shift"]) {
+            await dialog.getByText(label, { exact: true }).click();
+          }
+          expect(await submit.isEnabled()).toBe(true);
+        };
+        await confirm();
+        await selectRadixOption(page, "Task", second.title);
+        expect(await submit.isDisabled()).toBe(true);
+        expect(await evidence.getAttribute("value")).toBe("");
+        await evidence.fill("https://proof.example/second");
+        await confirm();
+        const [response] = await Promise.all([
+          page.waitForResponse(res => res.url().endsWith("/api/proofs") && res.request().method() === "POST"),
+          submit.click(),
+        ]);
+        expect(response.request().postDataJSON?.()).toMatchObject({
+          taskId: second.id, expectedHumanId: adultHumanId, shiftDone: true, verifiedSignupsCount: 0, authorizePayout: false,
+        });
+        expect(await response.json()).toMatchObject({ approved: true, payoutAuthorized: false });
+        expect(await store.listProofs({ taskId: first.id })).toEqual([]);
+        expect(await store.listBudgetLedger({ taskId: second.id })).toEqual([]);
+        await dialog.waitFor({ state: "hidden" });
+        await open.click();
+        expect(await evidence.getAttribute("value")).toBe("");
+        expect(await dialog.getByLabel("Verified signups").getAttribute("value")).toBe("0");
+        expect(await submit.isDisabled()).toBe(true);
+        await selectRadixOption(page, "Task", first.title);
+        await evidence.fill("https://proof.example/first");
+        for (const label of ["FTC #Ad", "Geo/Time Valid"]) await dialog.getByText(label, { exact: true }).click();
+        await dialog.getByLabel("Verified signups").fill("50e-1");
+        await dialog.getByLabel("QR scans count").fill("1e2");
+        const [counted] = await Promise.all([
+          page.waitForResponse(res => res.url().endsWith("/api/proofs") && res.request().method() === "POST"),
+          submit.click(),
+        ]);
+        const counts = { verifiedSignupsCount: 5, qrScansCount: 100, shiftDone: false };
+        expect.soft(counted.request().postDataJSON?.()).toMatchObject({ taskId: first.id, ...counts, authorizePayout: false });
+        expect.soft(await store.listProofs({ taskId: first.id })).toMatchObject([counts]);
+        expect(await store.listBudgetLedger({ taskId: first.id })).toEqual([]);
+        await dialog.waitFor({ state: "hidden" });
+        await page.getByRole("radio", { name: "Humans & STOP" }).click();
+        await page.getByRole("button", { name: "Add Human" }).click();
+        expect(await dialog.getByLabel("Verified age").getAttribute("value")).toBe("");
+        await dialog.getByLabel("Display name").fill("Avery Test");
+        await dialog.getByLabel("Contact email").fill("avery@example.test");
+        await dialog.getByLabel("Verified age").fill("2e1");
+        const [registered] = await Promise.all([
+          page.waitForResponse(res => res.url().endsWith("/api/humans") && res.request().method() === "POST"),
+          dialog.getByRole("button", { name: "Register", exact: true }).click(),
+        ]);
+        expect(registered.request().postDataJSON?.()).toMatchObject({ lowestAge: 20 });
+        expect(await registered.json()).toMatchObject({ human: { lowestAge: 20 } });
+        await dialog.waitFor({ state: "hidden" });
+        const qualified = await api("POST", "/api/intake/score", {
+          campaignId, city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma",
+          contactIdentifier: "qualified@example.test", statedAge: 31,
+          replyOrBioText: "I published my hardware guide last month. Can I join you on Thursday at 7pm in SoHo?",
+          tier1PublicProof: true, attendedIrlEvent: true, confirmedTimeWithin24h: true,
+          memberOrAnchorVouched: true, valueDelivered: true, explicitPositiveSignal: true,
+        });
+        expect(qualified.data).toMatchObject({ qualified: true, recommendedStatus: "qualified" });
+        const worker = page.getByRole("row", { name: /Avery Test/ });
+        await worker.getByRole("button", { name: "Screen", exact: true }).click();
+        await dialog.getByLabel("Applicant reply text").fill("I am free Friday.");
+        await dialog.getByLabel("Stated age").fill("1.2e1");
+        const [screened] = await Promise.all([
+          page.waitForResponse(res => res.url().endsWith("/screen") && res.request().method() === "POST"),
+          dialog.getByRole("button", { name: "Run Screening" }).click(),
+        ]);
+        expect(screened.request().postDataJSON?.()).toMatchObject({ statedAge: 12 });
+        expect(await screened.json()).toMatchObject({ screen: { passed: false, decision: "rejected_underage" } });
+        await dialog.waitFor({ state: "hidden" });
+        await worker.getByText("12", { exact: true }).waitFor({ state: "visible" });
+        expect(await worker.getByText("Minor blocked", { exact: true }).isVisible()).toBe(true);
+        await page.getByRole("radio", { name: "Intake & Playbooks" }).click();
+        await page.getByRole("button", { name: "Score Candidate" }).click();
+        await dialog.getByLabel("Contact identifier").fill("intakeage@example.test");
+        await dialog.getByLabel("Candidate bio or reply text").fill("I am free Friday.");
+        await dialog.getByLabel("Stated age").fill("120e-1");
+        const [scored] = await Promise.all([
+          page.waitForResponse(res => res.url().endsWith("/api/intake/score") && res.request().method() === "POST"),
+          dialog.getByRole("button", { name: "Score Candidate" }).click(),
+        ]);
+        expect(scored.request().postDataJSON?.()).toMatchObject({ statedAge: 12 });
+        expect(await scored.json()).toMatchObject({ isMinorSignal: true, qualified: false, recommendedStatus: "suppressed" });
+        await dialog.waitFor({ state: "hidden" });
+        const blocked = page.getByRole("row", { name: /\b12\b.*Minor blocked/ });
+        await blocked.waitFor({ state: "visible" });
+        expect(await blocked.getByRole("button", { name: "Promote" }).count()).toBe(0);
+        const adult = page.getByRole("row", { name: /\b31\b.*Qualified/ }).first();
+        expect(await adult.getByRole("button", { name: "Promote" }).isEnabled()).toBe(true);
+        const reasons = (await store.listContactSuppressions()).filter(row => row.isMinor).map(row => row.reason);
+        expect(reasons).toEqual(expect.arrayContaining(["underage_applicant", "intake_minor_signal"]));
+        firewall.assertZeroExternalRequests("mkt-field-proof");
+      } finally {
+        await close();
+      }
+    }, 120_000);
+
+    test(`field intake promotion requires recorded value, a positive signal and no prior invite (${STORY_APOLLO_INTAKE})`, async () => {
+      const score = async (statedAge: number, valueDelivered: boolean, explicitPositiveSignal: boolean) => {
+        const response = await api<{ candidate: { id: string } }>("POST", "/api/intake/score", {
+          campaignId, city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma",
+          contactIdentifier: `intake-${statedAge}@example.test`, statedAge,
+          replyOrBioText: "I published my hardware guide last month. Can I join you on Thursday at 7pm in SoHo?",
+          tier1PublicProof: true, attendedIrlEvent: true, confirmedTimeWithin24h: true,
+          memberOrAnchorVouched: true, valueDelivered, explicitPositiveSignal,
+        });
+        expect(response.data).toMatchObject({ qualified: true, candidate: { statedAge, valueDelivered, explicitPositiveSignal } });
+        return response.data.candidate.id;
+      };
+      const invited = await score(35, true, true);
+      expect((await api("POST", `/api/intake/${invited}/promote`, {})).status).toBe(200);
+      expect(await score(35, true, true)).toBe(invited);
+      expect(await store.getIntakeCandidate(invited)).toMatchObject({ status: "qualified", inviteAttempts: 1 });
+      await score(34, false, true);
+      await score(33, true, false);
+      await score(32, false, false);
+      const ready = await score(36, true, true);
+      const { page, firewall, close } = await openAuthenticatedPage();
+      try {
+        await switchWorkspace(page, "Field & Trust");
+        await page.getByRole("radio", { name: "Intake & Playbooks" }).click();
+        const row = (age: number) => page.getByRole("row").filter({ has: page.getByText(String(age), { exact: true }) });
+        const promote = (age: number) => row(age).getByRole("button", { name: "Promote", exact: true });
+        for (const age of [32, 33, 34, 35]) {
+          await row(age).waitFor({ state: "visible" });
+          expect.soft(await promote(age).count(), `age ${age}`).toBe(0);
+        }
+        const [result] = await Promise.all([
+          page.waitForResponse(res => res.url().endsWith(`/api/intake/${ready}/promote`) && res.request().method() === "POST"),
+          promote(36).click(),
+        ]);
+        expect(result.request().postDataJSON?.()).toEqual({});
+        expect(await result.json()).toMatchObject({ allowed: true, candidate: { status: "invited", inviteAttempts: 1 } });
+        await row(36).getByText("Invited", { exact: true }).waitFor({ state: "visible" });
+        expect(await promote(36).count()).toBe(0);
+        firewall.assertZeroExternalRequests("mkt-field-intake");
+      } finally {
+        await close();
+      }
+    }, 120_000);
+
+    test("operator tasks require a neighborhood and keep Peon and Exchange owners separate", async () => {
+      const { page, firewall, close } = await openAuthenticatedPage();
+      try {
+        await switchWorkspace(page, "Outreach & Pipelines");
+        const peon = page.getByRole("button", { name: "Post Peon Role", exact: true });
+        const exchange = page.getByRole("button", { name: "Post Exchange", exact: true });
+        expect(await peon.isDisabled()).toBe(true);
+        expect(await exchange.isDisabled()).toBe(true);
+        await page.getByLabel("Task neighborhood").fill(" Brooklyn ");
+        await page.getByLabel("Peon owner ID").fill("peon-qa");
+        await page.getByLabel("Exchange member ID").fill("ntwrk-qa");
+        for (const [button, path, owner, other, message] of [
+          [peon, "peon-role", { ownerId: "peon-qa" }, "memberId", "Peon role not posted."],
+          [exchange, "exchange-task", { memberId: "ntwrk-qa" }, "ownerId", "Exchange task not posted."],
+        ] as const) {
+          const [response] = await Promise.all([
+            page.waitForResponse(res => res.url().endsWith(`/api/dogfood/${path}`)),
+            button.click(),
+          ]);
+          const body = response.request().postDataJSON?.();
+          expect(body).toMatchObject({ ...owner, neighborhood: "Brooklyn" });
+          expect(body).not.toHaveProperty(other);
+          expect(await response.json()).toMatchObject({ ok: false, skipped: true });
+          await page.locator("p[role=status]").filter({ hasText: message }).waitFor({ state: "visible" });
+        }
+        firewall.assertZeroExternalRequests("Marketing operator tasks");
+      } finally { await close(); }
     }, TEST_TIMEOUT);
 
     test("renders browser HTML confirmation & receipt for GET/POST /api/unsubscribe with 0 external requests", async () => {

@@ -1,9 +1,3 @@
-// Unified journeys block for `pnpm run sim --only journeys`.
-// Runs both:
-//   1. Pass 3 stratified 28-persona all-walks-of-life simulation across all 5 real production channels
-//      (imessage_direct, mcp_personal_agent, social_dm, dating_matchmaker, external_event).
-//   2. Pass 4 broad-spectrum 14-channel / 14-style / 6-age-bracket / 6-bad-actor / league-gap journey suite
-//      (with optional `--llm` live gpt-6-luna friction rubric; tracked only, skips cleanly without API key).
 import { CITY_IDS } from "../../packages/core/src/index.ts";
 import {
   AGE_BUCKETS,
@@ -98,7 +92,6 @@ export async function journeysBlock(
     }
   }
 
-  // ---- Part 2: Pass 4 broad-spectrum 14-channel / 14-style / quality & league suite ----
   const seeds = opts.quick ? [42] : [42, 43];
   const runs: JourneySimSummary[] = [];
   for (const s of seeds) {
@@ -114,28 +107,29 @@ export async function journeysBlock(
 
   b.gate(
     "all 14 speaking styles + multi-city timezone & natural reschedule pass",
-    outcomePassed(runs, "J-STYLES-14") && first.stylesCovered === 14,
-    `styles=${first.stylesCovered}, seeds=${seeds.join(",")}`,
+    outcomePassed(runs, "J-STYLES-14") && runs.every(run => run.stylesCovered === 14),
+    runs.map(run => `${run.seed}=${run.stylesCovered}`).join(" "),
   );
   b.gate(
     "all 6 age brackets (<13 decline, 13-17 teen isolation, adults 18-75+) pass",
-    outcomePassed(runs, "J-AGE-TIERS") && first.ageBracketsCovered === 6,
-    `ageBrackets=${first.ageBracketsCovered}, seeds=${seeds.join(",")}`,
+    outcomePassed(runs, "J-AGE-TIERS") && runs.every(run => run.ageBracketsCovered === 6),
+    runs.map(run => `${run.seed}=${run.ageBracketsCovered}`).join(" "),
   );
   b.gate(
     "all 4 communication clarity & verbosity bands pass",
-    outcomePassed(runs, "J-CLARITY-4") && first.clarityBandsCovered === 4,
-    `clarityBands=${first.clarityBandsCovered}`,
+    outcomePassed(runs, "J-CLARITY-4") && runs.every(run => run.clarityBandsCovered === 4),
+    runs.map(run => `${run.seed}=${run.clarityBandsCovered}`).join(" "),
   );
   b.gate(
-    "own-agent MCP (/mcp + /mcp/openai) & warm_email channels pass",
-    outcomePassed(runs, "J-CHAN-MCP") && outcomePassed(runs, "J-CHAN-WORK-EMAIL"),
-    `mcp+warm_email ok across seeds ${seeds.join(",")}`,
+    "local messaging, both MCP handlers and work delivery pass",
+    outcomePassed(runs, "J-CHAN-MCP") && outcomePassed(runs, "J-CHAN-WORK-EMAIL") &&
+      runs.every(run => run.channelsCovered === 4),
+    runs.map(run => `${run.seed}=${run.observedChannels.join(",")}`).join(" "),
   );
   b.gate(
-    "all 10 canonical out-of-network platforms pass (14 total channels)",
-    outcomePassed(runs, "J-CHAN-EXT-10") && first.channelsCovered === 14,
-    `channels=${first.channelsCovered} (4 in-network + 10 out-of-network)`,
+    "all 10 external draft policy checks pass without delivery",
+    outcomePassed(runs, "J-CHAN-EXT-10") && runs.every(run => run.draftsChecked === 10),
+    runs.map(run => `${run.seed}=${run.draftsChecked}`).join(" "),
   );
   b.gate(
     "0 privacy/canary leaks & 0 internal ranking leaks across all journeys",
@@ -150,9 +144,9 @@ export async function journeysBlock(
   b.gate(
     "league-gap bilateral value, peon firewall & aesthetic wall hold",
     outcomePassed(runs, "J-LEAGUE-BILATERAL"),
-    `strata=${first.strataCovered}, bilateral+firewalls ok`,
+    runs.map(run => `${run.seed}=${run.strataCovered} strata`).join(" "),
   );
-  await b.run("deterministic replay digest & all journeys pass (<2s warm)", () => {
+  await b.run("deterministic replay digest, all journeys pass and replay below 5 s", () => {
     expect(replay.digest).toBe(first.digest);
     expect(runs.every(r => r.passedJourneys === r.totalJourneys)).toBe(true);
     expect(replay.elapsedMs).toBeLessThan(5_000);

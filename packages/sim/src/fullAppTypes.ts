@@ -294,7 +294,8 @@ export interface Phase0Metrics {
   readonly externalMatchmakerTicketsCreated?: number;
   readonly externalMatchmakerTicketsConverted?: number;
   readonly externalMatchmakerPlatformsHit?: readonly string[];
-  readonly feedbackRecorded: number;
+  readonly externalRecsReturned: number;
+  readonly firstValueHours: number | null;
   readonly supplyGapSignalsEmitted: number;
   readonly piiInExternalQueries: number;
 }
@@ -327,6 +328,7 @@ export interface Phase2Metrics {
   readonly completedMeetingsByApp?: Readonly<Record<AppId, number>>;
   readonly scheduledMeetingsByApp?: Readonly<Record<AppId, number>>;
   readonly feedbackSubmittedTotal?: number;
+  readonly actorRelayRequests?: number;
   readonly relaysDeliveredTotal?: number;
   readonly slopPhotosUploaded?: number;
   readonly workCommsEmailsSent?: number;

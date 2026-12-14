@@ -104,6 +104,22 @@ describe.skipIf(!pgAvailable)("live dev wiring, trajectory recording, dev tick, 
     ).toThrow(/PLATFORM_DEV/);
   });
 
+  test("a deployed archive never publishes Postgres pointers to ephemeral data", async () => {
+    const clock = new SimClock(1);
+    const env = { PLATFORM_ENV: "production", TRAJECTORY_MASTER_KEY: "k".repeat(48) };
+    const disabled = await createTrajectorySystem({ sql, clock, env, registerGlobal: false });
+    try {
+      expect(disabled.driver).toBe("disabled");
+      expect(disabled.hasManifestStore).toBe(false);
+    } finally {
+      await disabled.shutdown();
+    }
+    for (const mode of ["memory", "r2", "local"]) {
+      await expect(createTrajectorySystem({ sql, clock, env: { ...env, TRAJECTORY_STORAGE: mode }, registerGlobal: false }))
+        .rejects.toThrow(/TRAJECTORY_STORAGE/);
+    }
+  });
+
   test("CostLedger.llmHooks emits trajectoryMeta and createTrajectorySystem persists + crypto-shreds DEK", async () => {
     const clock = new SimClock(Date.UTC(2026, 10, 29, 15, 0, 0));
     const trajectory = await createTrajectorySystem({
@@ -117,6 +133,7 @@ describe.skipIf(!pgAvailable)("live dev wiring, trajectory recording, dev tick, 
     });
     try {
       expect(trajectory.driver).toBe("local");
+      if (!trajectory.writer) throw new Error("archive unavailable");
       expect(trajectory.hasManifestStore).toBe(true);
       expect(trajectory.hasKeyRing).toBe(true);
       expect(getGlobalTrajectoryRecorder()).toBeDefined();

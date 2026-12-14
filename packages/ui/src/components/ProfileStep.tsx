@@ -1,6 +1,7 @@
 // spec/browserJoin.md, "The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked"
 import { type ComponentProps, type FormEvent, useId } from "react";
 import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "../../../core/src/generated/authorizationPages.ts";
+import { joinableAge, matchableAge } from "../../../core/src/generated/memberAge.ts";
 import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
 import type { DomainId } from "../../../core/src/types.ts";
 import { Button } from "./Button.tsx";
@@ -44,13 +45,11 @@ export type ProfileStepProps = Omit<ComponentProps<"section">, "children" | "tit
   onSubmitProfile: () => void;
 };
 
-function minorAgeFromBirthdate(text: string, today: CalendarDate): boolean {
+function profileAge(text: string, today: CalendarDate): number | undefined {
   const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
-  if (!parts) return false;
+  if (!parts) return undefined;
   const birth: CalendarDate = { year: Number(parts[1]), month: Number(parts[2]), day: Number(parts[3]) };
-  if (!birthdateAccepted(birth, today)) return false;
-  const age = ageOnDate(birth, today);
-  return age >= 13 && age < 18;
+  return birthdateAccepted(birth, today) ? ageOnDate(birth, today) : undefined;
 }
 
 /**
@@ -75,9 +74,11 @@ export function ProfileStep({
   const consentId = useId();
   const errorId = useId();
   const clockToday = today ?? calendarDateOfDay(signupClockDay((now ?? Date.now)()));
-  const minorOnly = minorAgeFromBirthdate(values.birthdate, clockToday);
+  const age = profileAge(values.birthdate, clockToday);
+  const offerLanes = age === undefined || joinableAge(age);
+  const minorOnly = age !== undefined && !matchableAge(age);
   const selectedDomains = values.domains ?? defaultLanesForApp(app, availableLanes);
-  const startingLane = primaryLaneLabel(app);
+  const startingLane = !offerLanes || (minorOnly && app !== "Friends") ? undefined : primaryLaneLabel(app);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!loading) onSubmitProfile();
@@ -89,17 +90,17 @@ export function ProfileStep({
         <Field label="First name">
           <Input name="firstName" type="text" autoComplete="given-name" required data-focus readOnly={loading} value={values.firstName} onChange={(event) => onValuesChange({ firstName: event.target.value })} />
         </Field>
-        <Field label="Birthday" description={`Join at ${minJoinAge}+. Matching is 18+ only, except friendship for ages 13–17.`} error={birthdateError}>
+        <Field label="Birthday" description={`Join at ${minJoinAge}+. Work introductions are for ages 18+. People aged 13–17 can choose the separate Friends lane.`} error={birthdateError}>
           <Input name="birthdate" type="date" autoComplete="off" required readOnly={loading} value={values.birthdate} onChange={(event) => onValuesChange({ birthdate: event.target.value })} />
         </Field>
-        <LanePicker
+        {offerLanes ? <LanePicker
           app={app}
           availableLanes={availableLanes}
           selected={selectedDomains}
           minorOnly={minorOnly}
           loading={loading}
           onChange={(domains) => onValuesChange({ domains })}
-        />
+        /> : null}
         <div className="flex items-start gap-3">
           <Checkbox
             id={consentId}

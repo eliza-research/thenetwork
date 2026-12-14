@@ -250,7 +250,7 @@
   }
 
   function setBrand(brandId) {
-    const id = BRANDS[brandId] ? brandId : "network";
+    const id = Object.hasOwn(BRANDS, brandId) ? brandId : "network";
     document.documentElement.setAttribute("data-brand", id);
     return BRANDS[id];
   }
@@ -264,14 +264,13 @@
 
   function parseHashParams() {
     const raw = (global.location.hash || "").replace(/^#/, "");
-    const out = {};
-    if (!raw) return out;
-    const parts = raw.split("&");
-    for (const part of parts) {
-      const idx = part.indexOf("=");
-      if (idx === -1) out.view = decodeURIComponent(part);
-      else out[decodeURIComponent(part.slice(0, idx))] = decodeURIComponent(part.slice(idx + 1));
+    const out = Object.create(null);
+    for (const part of raw.split("&")) {
+      if (!part) continue;
+      const params = new URLSearchParams(part.includes("=") ? part : "view=" + part);
+      for (const [name, value] of params) out[name] = value;
     }
+    if (!Object.hasOwn(BRANDS, out.brand)) delete out.brand;
     return out;
   }
 
@@ -282,6 +281,32 @@
     friends: ["Friendship", "Dating", "Business"],
     network: ["Friendship", "Dating", "Business"],
   };
+
+  const minJoinAge = 13;
+  const adultAge = 18;
+  const excludedAreas = new Set([
+    "242", "246", "264", "268", "284", "345", "441", "473", "649", "658", "664", "721", "758", "767", "784", "809", "829", "849", "868", "869", "876",
+    "500", "521", "522", "523", "524", "525", "526", "527", "528", "529", "532", "533", "535", "538", "542", "543", "544", "545", "546", "547", "549",
+    "550", "552", "553", "554", "556", "566", "569", "577", "578", "588", "589", "600", "622", "700", "710", "800", "833", "844", "855", "866", "877", "888", "900",
+  ]);
+
+  function validInvitationToken(value) {
+    return /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value);
+  }
+
+  function phoneDigits(raw) {
+    if (raw.length > 40 || /[^0-9+().\-\s]/.test(raw)) return "";
+    const digits = raw.replace(/\D/g, "");
+    if (raw.trim().startsWith("+") && !digits.startsWith("1")) return "";
+    const number = digits.replace(/^1/, "");
+    if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(number)) return "";
+    if (excludedAreas.has(number.slice(0, 3)) || /^(?:.11|.9.|37.|96.|....11)/.test(number)) return "";
+    return number;
+  }
+
+  function maskPhone(raw) {
+    return "+1 •••-•••-" + phoneDigits(raw).slice(-4);
+  }
 
   // Calendar date in UTC-12 (spec/authorizationPages.md signupClockDay)
   function signupClockDay(ms) {
@@ -336,15 +361,28 @@
     fab.className = "proto-fab";
     fab.setAttribute("data-proto-id", "proto-dock-toggle");
     fab.setAttribute("aria-expanded", String(open));
+    panel.id = "prototype-controls";
+    fab.setAttribute("aria-controls", panel.id);
     fab.innerHTML = `<span class="tone-primary">${statusMarkSvg("primary")}</span><span>Prototype</span>`;
 
+    function setOpen(next) {
+      open = next;
+      panel.hidden = !open;
+      fab.setAttribute("aria-expanded", String(open));
+      if (open) {
+        renderDock();
+        panel.querySelector("[data-close-dock]").focus();
+      } else fab.focus();
+    }
+
     function renderDock() {
+      const focused = panel.contains(document.activeElement) ? document.activeElement : null;
       const currentBrand = document.documentElement.getAttribute("data-brand") || "network";
       const navLinks = PROTOTYPE_PAGES.map(
         (p) => `<a class="proto-pill${p.id === opts.pageId ? " active" : ""}" href="${p.href}" data-proto-id="nav-${p.id}">${p.label}</a>`
       ).join("");
 
-      const brandRow = opts.showBrand !== false
+      const brandRow = (typeof opts.showBrand === "function" ? opts.showBrand() : opts.showBrand !== false)
         ? `<div class="proto-group">
             <div class="proto-group-label">Brand (data-brand)</div>
             <div class="proto-pills">
@@ -380,11 +418,8 @@
         ${extraHtml}
       `;
 
-      panel.querySelector("[data-close-dock]")?.addEventListener("click", () => {
-        open = false;
-        panel.hidden = true;
-        fab.setAttribute("aria-expanded", "false");
-      });
+      const close = panel.querySelector("[data-close-dock]");
+      close.addEventListener("click", () => setOpen(false));
 
       panel.querySelectorAll("[data-set-brand]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -406,14 +441,21 @@
       if (typeof opts.bindExtra === "function") {
         opts.bindExtra(panel, renderDock);
       }
+      if (focused) {
+        const replacement = Array.from(panel.querySelectorAll("button, a, select, input")).find((node) =>
+          node.tagName === focused.tagName && node.textContent === focused.textContent &&
+          node.dataset.protoId === focused.dataset.protoId);
+        (replacement || close).focus();
+      }
     }
 
-    fab.addEventListener("click", () => {
-      open = !open;
-      panel.hidden = !open;
-      fab.setAttribute("aria-expanded", String(open));
-      if (open) renderDock();
-    });
+    fab.addEventListener("click", () => setOpen(!open));
+    document.addEventListener("keydown", (event) => {
+      if (!open || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    }, true);
 
     renderDock();
     dock.appendChild(panel);
@@ -446,14 +488,67 @@
   const TAG_BY_ID = Object.fromEntries(TAG_CATALOG.map((t) => [t.id, t]));
 
   function tagsForAge(age) {
-    const isAdult = typeof age === "number" && age >= 18;
+    const isAdult = typeof age === "number" && age >= adultAge;
     return TAG_CATALOG.filter((t) => !t.sensitive && !t.adultSubstance && (isAdult || (t.teenAllowed && t.allAgesSafe)));
   }
 
+  function simulationTimer(advance) {
+    let timer;
+    let seconds = 0;
+    let speed = 0;
+    function sync() {
+      clearInterval(timer);
+      if (!speed || document.hidden) return;
+      timer = setInterval(() => {
+        seconds += speed;
+        if (seconds < 60) return;
+        const minutes = Math.floor(seconds / 60);
+        seconds %= 60;
+        advance(minutes);
+      }, 1000);
+    }
+    document.addEventListener("visibilitychange", sync);
+    return (playing, multiplier) => {
+      const next = playing ? (multiplier === "Turbo" ? 3600 : parseInt(multiplier, 10)) : 0;
+      if (next === speed) return;
+      speed = next;
+      if (!playing) seconds = 0;
+      sync();
+    };
+  }
+
+  const scrollRegions = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      if (target.scrollWidth > target.clientWidth || target.scrollHeight > target.clientHeight) target.tabIndex = 0;
+      else target.removeAttribute("tabindex");
+    }
+  });
+
+  function bindConsoleControls(focused) {
+    scrollRegions.disconnect();
+    document.querySelectorAll(".table-wrap, .chat-box, .tui-log").forEach((region) => scrollRegions.observe(region));
+    for (const button of document.querySelectorAll("button.segment, button.tui-row")) {
+      button.setAttribute("aria-pressed", String(button.matches(".active, .selected")));
+    }
+    if (!focused?.matches("button.segment, button.tui-row, button[data-tab]")) return;
+    const key = focused.getAttributeNames().find((name) => name.startsWith("data-"));
+    if (!key) return;
+    const value = focused.getAttribute(key);
+    const next = Array.from(document.querySelectorAll("button[" + key + "]")).find((button) => button.getAttribute(key) === value);
+    next?.focus();
+  }
+
   global.NetworkProto = {
+    bindConsoleControls,
+    simulationTimer,
     BRANDS,
     AGENTS,
     LANE_ORDER_BY_APP,
+    minJoinAge,
+    adultAge,
+    validInvitationToken,
+    phoneDigits,
+    maskPhone,
     TAG_CATALOG,
     TAG_BY_ID,
     tagsForAge,

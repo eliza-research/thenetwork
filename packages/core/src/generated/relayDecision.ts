@@ -81,15 +81,22 @@ export function lawDirectRefusalWithdrawsPendingSwap(namesOwnContact: boolean, w
 
 /** Story: Share only the item I approved / A phone exchange must still have consent at dispatch (spec/relayDecision.md) @throws {never} */
 //@ pure
-export function relayRecordMayDispatch(passed: boolean, rejected: boolean, withdrawn: boolean): boolean {
-  return passed && !rejected && !withdrawn;
+export function relayRecordMayDispatch(passed: boolean, review: string, withdrawn: boolean): boolean {
+  return passed && (review === "" || review === "released") && !withdrawn;
 }
 
 /** Story: Share only the item I approved / A phone exchange must still have consent at dispatch (spec/relayDecision.md) @throws {never} */
 //@ pure
-export function lawWithdrawnRelayRecordsCannotDispatch(passed: boolean, rejected: boolean): boolean {
+export function lawLegacyReviewCannotReopen(review: string): boolean {
   //@ ensures \result === true
-  return !relayRecordMayDispatch(passed, rejected, true);
+  return !relayRecordMayDispatch(true, review, false) || (review === "" || review === "released");
+}
+
+/** Story: Share only the item I approved / A phone exchange must still have consent at dispatch (spec/relayDecision.md) @throws {never} */
+//@ pure
+export function lawWithdrawnRelayRecordsCannotDispatch(passed: boolean, review: string): boolean {
+  //@ ensures \result === true
+  return !relayRecordMayDispatch(passed, review, true);
 }
 
 /** Story: Keep unsafe items from reaching a match / Any reason from the relay checks blocks the item (spec/relayDecision.md) @throws {never} */

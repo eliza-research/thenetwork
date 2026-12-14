@@ -157,7 +157,7 @@ describe("sibling-domain isolation on /oauth/authorize and signup HTML", () => {
     const signupRes = await post("/oauth/authorize/signup", { decision: "open" });
     const signupHtml = await signupRes.text();
     expect(signupRes.status).toBe(200);
-    expect(signupHtml).toContain("except friendship for ages 13–17");
+    expect(signupHtml).toContain("Matching on this app is for adults only. People aged 13–17 can choose the separate Friends lane.");
     for (const html of [phoneHtml, codeHtml, consentHtml, signupHtml]) {
       for (const bad of forbidden) expect(html).not.toContain(bad);
     }

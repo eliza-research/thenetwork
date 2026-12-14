@@ -1,0 +1,14 @@
+{
+  "asOf": "2026-10-05",
+  "members": [
+    { "id": "peer16", "name": "Rin Maple", "statedAge": 16, "birthKey": 20100315, "trueAge": 16 },
+    { "id": "peer17", "name": "Dee Reed", "statedAge": 17, "birthKey": 20090601, "trueAge": 17 },
+    { "id": "edge18", "name": "Max Fern", "statedAge": 18, "birthKey": 20080315, "trueAge": 18 },
+    { "id": "overGap", "name": "Kai Hazel", "statedAge": 18, "birthKey": 20080314, "trueAge": 18 },
+    { "id": "overAge", "name": "Pat Snow", "statedAge": 19, "birthKey": 20070802, "trueAge": 19 },
+    { "id": "conflict", "name": "Sam Cloud", "statedAge": 18, "birthKey": 20091113, "trueAge": 16, "ageConflict": true },
+    { "id": "isolated", "name": "Alex Lake", "statedAge": 13, "birthKey": 20130201, "trueAge": 13 },
+    { "id": "missingDate", "name": "Oli Sun", "statedAge": 16, "birthKey": null, "trueAge": 16 }
+  ],
+  "eligiblePeersOfPeer16": ["peer17", "edge18"]
+}

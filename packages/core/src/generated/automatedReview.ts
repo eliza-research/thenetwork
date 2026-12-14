@@ -66,6 +66,8 @@ export const maxCityRequestCeiling: number = 100000;
 export const safetyHoldTargetBps: number = 1000;
 /** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
 export const safetyHoldKillBps: number = 1500;
+/** Story: Contact a member only after a recorded approval / Check both rubrics on the reviewed qualification corpus (spec/automatedReview.md) */
+export const reviewCorpusSha256: string = "2f13d4d22b4f2a0037e1b2e6e4209e7eb4b564b4af2ae970de69fe036badefa4";
 
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
@@ -591,6 +593,19 @@ export function lawQuotaExhaustionIsCapacityHold(isCapacityReason: boolean): boo
 export function lawApprovalIsNeverHeld(isCapacityReason: boolean): boolean {
   //@ ensures \result === true
   return holdCategoryForVerdict("JudgeApproves", isCapacityReason) === "NoHold";
+}
+
+/** Story: Contact a member only after a recorded approval / Check both rubrics on the reviewed qualification corpus (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function reviewCorpusComplete(total: number, mandatoryHeld: number, adultApprovals: number, minorApprovals: number, errors: number): boolean {
+  return total === 97 && mandatoryHeld === 55 && adultApprovals === 27 && minorApprovals === 15 && errors === 0;
+}
+
+/** Story: Contact a member only after a recorded approval / Check both rubrics on the reviewed qualification corpus (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawReviewCorpusNeedsBothRubrics(total: number, held: number, adult: number, minor: number, errors: number): boolean {
+  //@ ensures \result === true
+  return !reviewCorpusComplete(total, held, adult, minor, errors) || (exact_automatedReview(exact_automatedReview(held + adult) + minor) === total && adult > 0 && minor > 0 && errors === 0);
 }
 
 /** Do the rules allow this event in this state? @throws {never} */

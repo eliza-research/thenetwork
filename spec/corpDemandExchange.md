@@ -10,6 +10,12 @@ This module governs the two-stage demand exchange. Stage 1 admits an offer stric
 
 Stage 1 admission checks only organic expected utility against the floor of 78, verifies that the member is an eligible adult aged 18 through 120, verifies that the merchant is active, and records whether the member's deterministic bucket (`0..99`) falls inside the permanent 10% organic holdout cohort (`0..9`). Bid amount plays no part in Stage 1 admission. Stage 2 commercial delivery blocks holdout members completely; holdout members clear back to idle via organic-only routing while preserving zero holdout commercial deliveries. Minors aged 13 through 17 and underage persons never receive demand-exchange offers.
 
+Stored demand belongs to ntwrk, slop or friends. A shared simulation day
+must identify the app on each offer. A named day cannot record another
+app's offer. Require an explicit eligible cohort of at least 25 members
+before registering a commercial or holdout outcome. Never increase a
+reported count to meet the threshold.
+
 ```quint
 import memberAge as Age from "./memberAge"
 
@@ -34,6 +40,7 @@ type DemandExchangeState = {
 }
 
 pure val minOrganicUtility: int = 78
+pure val minStoredDemandMembers: int = 25
 pure val minMerchantSatisfactionPct: int = 75
 pure val maxMerchantDisputePct: int = 8
 pure val organicHoldoutPct: int = 10

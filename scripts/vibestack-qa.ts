@@ -15,6 +15,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -89,7 +90,13 @@ interface VitestRunOutcome {
   stdout: string;
   stderr: string;
   durationMs: number;
+  unexplainedFailure: boolean;
   fileResults: Map<string, { passed: boolean; messages: string[] }>;
+}
+
+function executionFingerprint(...args: Parameters<typeof computeStoryFingerprint>) {
+  const fp = computeStoryFingerprint(...args);
+  return { ...fp, fingerprint: createHash("sha256").update("complete-vitest-v1:").update(fp.fingerprint).digest("hex") };
 }
 
 function toPosix(rel: string): string {
@@ -397,6 +404,13 @@ export function discoverMonorepoStories(root: string, options: { specs?: readonl
   const dirs = discoverMonorepoCodeDirs(resolvedRoot);
   const citedByTarget = indexCitations(citations(resolvedRoot, dirs));
   const prodImportersBySpec = indexGeneratedAndVibeImports(resolvedRoot, dirs, new Set(byName.keys()));
+  const prototypeAssets = fs.globSync("prototype/**/*", { cwd: resolvedRoot, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => toPosix(path.relative(resolvedRoot, path.join(entry.parentPath, entry.name))));
+  const browserInputs = new Map([
+    ["tests/qa/prototypes.qa.test.ts", prototypeAssets.filter(file => file !== "prototype/corporation.html")],
+    ["tests/qa/corporation-prototype.qa.test.ts", prototypeAssets.filter(file => !file.endsWith(".html") || file === "prototype/corporation.html")],
+  ]);
 
   const usedSlugs = new Map<string, number>();
   const stories: QaStory[] = [];
@@ -431,6 +445,7 @@ export function discoverMonorepoStories(root: string, options: { specs?: readonl
       for (const file of [...citingFiles].sort()) {
         const qa = isQaPath(file);
         const test = isRunnableTestPath(file);
+        for (const input of browserInputs.get(file) ?? []) srcSet.add(input);
         if (qa) qaFiles.push(file);
         if (test) testFiles.push(file);
         if (!qa && !test) srcSet.add(file);
@@ -612,7 +627,7 @@ export function planMonorepoQa(root: string, options: QaPlanOptions = {}): QaPla
   const entries: QaPlanEntry[] = [];
 
   for (const story of allStories) {
-    const fp = computeStoryFingerprint(resolvedRoot, story, {
+    const fp = executionFingerprint(resolvedRoot, story, {
       maxImportDepth: options.maxImportDepth,
       emulatorManifest: options.emulatorManifest,
       specs,
@@ -826,33 +841,40 @@ async function runRootVitestBatch(
     const durationMs = Math.round(performance.now() - started);
     const fileResults = new Map<string, { passed: boolean; messages: string[] }>();
     const realRoot = fs.realpathSync(root);
+    let reportedFailure = false;
 
     if (fs.existsSync(reportFile)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(reportFile, "utf8")) as { testResults?: VitestJsonFileResult[] };
         for (const item of parsed.testResults ?? []) {
           if (!item.name) continue;
+          if (item.status === "failed") reportedFailure = true;
           let realFile = item.name;
           try { realFile = fs.realpathSync(item.name); } catch { /* keep raw path */ }
           const key = toPosix(path.relative(realRoot, realFile));
           const messages: string[] = [];
           if (item.message) messages.push(item.message.trim());
-          for (const assertion of item.assertionResults ?? []) {
+          const assertions = item.assertionResults ?? [];
+          if (!assertions.length) messages.push(`No test results for ${key}`);
+          for (const assertion of assertions) {
             if (assertion.status === "failed") {
               const title = assertion.fullName || assertion.title || "failed test";
               const details = assertion.failureMessages?.join("\n").trim();
               messages.push(details ? `${title}: ${details}` : title);
+            } else if (assertion.status !== "passed") {
+              messages.push(`${assertion.fullName || assertion.title || key}: ${assertion.status || "no status"}`);
             }
           }
-          fileResults.set(key, { passed: item.status === "passed", messages });
+          fileResults.set(key, { passed: item.status === "passed" && assertions.length > 0 && assertions.every(a => a.status === "passed"), messages });
         }
       } catch {
-        // Fall back to process exit code below.
+        fileResults.clear();
       }
     }
 
     return {
       exitCode: result.exitCode,
+      unexplainedFailure: result.exitCode !== 0 && !reportedFailure,
       stdout: result.stdout,
       stderr: result.stderr,
       durationMs,
@@ -1031,7 +1053,7 @@ export async function runMonorepoQaCommand(
         return fail(`multiple stories matched "${flags.story}": ${matches.map((m) => m.id).join(", ")}`);
       }
       const story = matches[0];
-      const fp = computeStoryFingerprint(targetRoot, story);
+      const fp = executionFingerprint(targetRoot, story);
       const receipt = recordReceiptWithDefault(targetRoot, defaultBranch, {
         storyId: story.id,
         fingerprint: fp.fingerprint,
@@ -1091,24 +1113,17 @@ export async function runMonorepoQaCommand(
       const deployWorkerFiles = testFiles.filter((file) => file === DEPLOY_WORKER_TEST);
       const rootFiles = testFiles.filter((file) => file !== DEPLOY_WORKER_TEST);
 
-      const allFileResults = new Map<string, { passed: boolean; messages: string[] }>();
       const batchOutcomes = new Map<string, VitestRunOutcome>();
 
       if (rootFiles.length > 0) {
         const outcome = await runRootVitestBatch(plan.root, rootFiles);
         batchOutcomes.set("root", outcome);
-        for (const [file, res] of outcome.fileResults) {
-          allFileResults.set(file, res);
-        }
       }
 
       if (deployWorkerFiles.length > 0) {
-        runPnpmScript(plan.root, "sites:build", ["ntwrk"]);
+        runPnpmScript(plan.root, "sites:build");
         const outcome = await runRootVitestBatch(plan.root, deployWorkerFiles, "deploy/vitest.config.ts");
         batchOutcomes.set("deploy", outcome);
-        for (const [file, res] of outcome.fileResults) {
-          allFileResults.set(file, res);
-        }
       }
 
       const recorded: QaReceipt[] = [];
@@ -1124,16 +1139,14 @@ export async function runMonorepoQaCommand(
           const batchKey = testFile === DEPLOY_WORKER_TEST ? "deploy" : "root";
           const batch = batchOutcomes.get(batchKey);
           if (batch) storyDurationMs = Math.max(storyDurationMs, batch.durationMs);
-          const fileRes = allFileResults.get(testFile);
-          if (fileRes) {
-            if (!fileRes.passed) {
-              storyPassed = false;
-              storyMessages.push(...fileRes.messages);
-            }
-          } else if (!batch || batch.exitCode !== 0) {
+          const fileRes = batch?.fileResults.get(testFile);
+          if (!fileRes?.passed) {
             storyPassed = false;
-            const fallbackMsg = `${batch?.stderr ?? ""}\n${batch?.stdout ?? ""}`.trim().slice(-2000);
-            if (fallbackMsg) storyMessages.push(fallbackMsg);
+            if (fileRes?.messages.length) storyMessages.push(...fileRes.messages);
+            else storyMessages.push(`No passing Vitest result for ${testFile}`);
+          } else if (batch?.unexplainedFailure) {
+            storyPassed = false;
+            storyMessages.push(`Vitest exited with ${batch?.exitCode} outside a reported test failure`);
           }
         }
 
@@ -1168,12 +1181,12 @@ export async function runMonorepoQaCommand(
       }
 
       const durationMs = Math.round(performance.now() - started);
-      const ok = failedCount === 0;
+      const ok = failedCount === 0 && [...batchOutcomes.values()].every(batch => batch.exitCode === 0);
       const payload = {
         ok,
         skipped: false,
         durationMs,
-        ranTestFiles: testFiles,
+        ranTestFiles: testFiles.filter(file => batchOutcomes.get(file === DEPLOY_WORKER_TEST ? "deploy" : "root")?.fileResults.has(file)),
         recorded,
         evidence,
         plan: serializePlan(plan, flags.summary),

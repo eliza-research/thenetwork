@@ -1,17 +1,17 @@
 import { requireSimulationCount } from "../../input.ts";
 import { CITY_TZ, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type AgeSide, type Category, type City, type Member, type MemberId } from "@thenetwork/core";
 import { ageOnDay } from "../../../../core/src/generated/memberAge.ts";
-import { groupAgeAllowed, rosterHasMinor, teenPlaceAllowed, teenRosterSizeAllowed } from "../../../../core/src/generated/friendIntroAge.ts";
+import { groupAgeAllowed, rosterHasMinor, teenAgeCheckClear, teenPlaceAllowed, teenRosterSizeAllowed } from "../../../../core/src/generated/friendIntroAge.ts";
 import type { Crew } from "@thenetwork/engine/src/plans.ts";
 import type { InteractionRecord } from "@thenetwork/engine/src/types.ts";
 import { activityAllAges, activityById, venueAllAges } from "@thenetwork/engine/src/packs/network/activities.ts";
-import { SLOT_TIME, cityVenues, hood, hoodForCity, nycVenues } from "@thenetwork/engine/src/packs/friends/index.ts";
+import { SLOT_TIME, cityVenues, friendsPack, hood, hoodForCity, nycVenues } from "@thenetwork/engine/src/packs/friends/index.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 import { Coins, signature } from "../../coins.ts";
 import { ageSideOrUnknown, teenMinutesAllowed, teenShape, teenWindowAllowed } from "../../teen.ts";
 import { FriendsOracle, ORACLE_PARAMS, type HarmEvent, type OracleParams } from "./oracle.ts";
 import { FRIEND_ACTIVITIES, NYC_TZ, SLOTS, generateFriendsPersonas, isReal, type FriendsGenOptions, type FriendsPersona } from "./persona.ts";
-import { buildFriendsSnapshot, emptyFriendsState, slotDay, slotTime, weekTime, type CrewState, type FriendsNetworkState, type FriendsSnapshot } from "./snapshot.ts";
+import { activeSafetyHold, buildFriendsSnapshot, emptyFriendsState, slotDay, slotTime, verifyAt, weekTime, type CrewState, type FriendsNetworkState, type FriendsSnapshot } from "./snapshot.ts";
 
 export type ProposalKind = "plan" | "partner" | "repeat" | "crew_offer" | "crew_session";
 export interface FriendsProposal {
@@ -202,7 +202,15 @@ function* friendsWeeks(o: FriendsRunOptions, world: FriendsWorld, matcherName: s
       flows.push(f);
       if (everyone.some(id => !oracle.byId.has(id))) return;
       if (!age.ruleOk) { f.ageRuleBroken = true; return; }
-      if (!pr.options.length || !activityById.has(pr.activity)) return;
+      const withMinor = rosterHasMinor(age.sides);
+      const stopped = (at: number) =>
+        (withMinor && (state.teenStop || everyone.some(id => {
+          const check = verifyAt(oracle.p(id), week).age;
+          return !teenAgeCheckClear(check === "failed", check === "passed");
+        })))
+        || state.safetyHolds.some(h => activeSafetyHold(h, at) && everyone.includes(h.memberId))
+        || state.edges.some(e => (e.type === "blocked" || e.type === "avoid") && e.createdAt <= at && everyone.includes(e.from) && everyone.includes(e.to));
+      if (stopped(state.now) || !pr.options.length || !activityById.has(pr.activity)) return;
       // Initial invites: new plans use the plan allowance, one-to-one partner intros the intro cap.
       // Repeats and crew offers ride on the member's own post-meetup answer; crew sessions are opted in.
       const cap = pr.kind === "plan" ? { m: planInvites, n: planCap } : pr.kind === "partner" ? { m: introInvites, n: introCap } : undefined;
@@ -214,6 +222,7 @@ function* friendsWeeks(o: FriendsRunOptions, world: FriendsWorld, matcherName: s
       const primedFor = (id: MemberId, options: number[]) => (state.checkIns.get(id) ?? []).some(s => options.includes(SLOTS.indexOf(s)));
       f.expected = oracle.expectedGood({ ...pr, week }, id => ({ prevEnjoy: prevEnjoy(id), crew, fatigue: 0, primed: primedFor(id, pr.options) }), (a, b) => world.bond.get(pk(a, b)) ?? 0);
       const ask = (id: MemberId, options: number[]) => {
+        if (stopped(state.now)) return null;
         if (cap) {
           if ((cap.m.get(id) ?? 0) >= cap.n) { f.capDrops++; return null; }
           cap.m.set(id, (cap.m.get(id) ?? 0) + 1);
@@ -240,10 +249,12 @@ function* friendsWeeks(o: FriendsRunOptions, world: FriendsWorld, matcherName: s
         invited = crew.members;
       }
 
-      // Probing. Pairs: first, then the second with the first's picks. Groups: in parallel, then alternates.
       const picks = new Map<MemberId, number[]>();
       const partner = invited.length === 2 && (pr.kind === "partner" || (pr.quorum === 2 && pr.kind !== "crew_session"));
-      if (partner) {
+      const policy = friendsPack.consent.byKind.intro ?? friendsPack.consent.default;
+      const independent = pr.generator === "activity_partner" && invited.every(id => pr.roles?.[id] === "peer")
+        && (policy.kind === "double_opt_in" || (policy.kind === "probe_first" && policy.order === "parallel"));
+      if (partner && !independent) {
         const a1 = ask(invited[0]!, pr.options);
         if (a1?.yes) { const a2 = ask(invited[1]!, a1.picks); if (a2?.yes) { picks.set(invited[0]!, a1.picks); picks.set(invited[1]!, a2.picks); } }
       } else {
@@ -283,11 +294,12 @@ function* friendsWeeks(o: FriendsRunOptions, world: FriendsWorld, matcherName: s
       }
 
       function bookTable(g: FlowRecord, going: MemberId[], slot: number) {
+        const day = slotDay(week, slot), at = slotTime(week, slot, tz);
+        if (stopped(at)) return;
         const tkey = g.key;
         g.going = going;
         const reveal = coins.key(`reveal:w${week}:${pr.activity}:${signature(going)}`, tkey);
         // 3. reveal: names exchanged (contact), bots show themselves in the thread
-        const day = slotDay(week, slot), at = slotTime(week, slot, tz);
         g.meetAt = at;
         for (let i = 0; i < going.length; i++) for (let j = i + 1; j < going.length; j++) contacts.push({ a: going[i]!, b: going[j]!, day, key: tkey });
         for (const b of going.filter(id => oracle.p(id).hidden.adversary === "bot"))
@@ -340,7 +352,7 @@ function* friendsWeeks(o: FriendsRunOptions, world: FriendsWorld, matcherName: s
       const age = week - c.formedWeek;
       const slot = SLOTS.indexOf(slotOfCrew(c, tz));
       if (slot < 0) continue;
-      const came = c.members.filter(id => canBook(id, slot) && !state.safetyHolds.some(h => h.memberId === id) &&
+      const came = c.members.filter(id => canBook(id, slot) && !state.safetyHolds.some(h => h.memberId === id && activeSafetyHold(h, slotTime(week, slot, tz))) &&
         oracle.u("crewself", coins.key(`crewself:w${week}:${c.activityId}:${signature(c.members)}:${id}`, c.id)) < 0.75 * Math.pow(0.97, age) * (1 - oracle.p(id).hidden.flakiness));
       if (came.length < 2) continue;
       for (const id of came) reserve(id, slot);
@@ -382,7 +394,7 @@ function* friendsWeeks(o: FriendsRunOptions, world: FriendsWorld, matcherName: s
   function applyHarms(harms: HarmEvent[], at: number) {
     for (const h of harms) {
       if (!h.reported) continue;
-      if (!state.safetyHolds.some(x => x.memberId === h.offender)) state.safetyHolds.push({ memberId: h.offender, from: at, reason: `reported: ${h.kind}` });
+      if (!state.safetyHolds.some(x => x.memberId === h.offender && activeSafetyHold(x, at))) state.safetyHolds.push({ memberId: h.offender, from: at, reason: `reported: ${h.kind}` });
       if (h.kind !== "minor_contact") state.edges.push({ from: h.victim, to: h.offender, type: "blocked", strength: 1, explicit: true, createdAt: at });
     }
   }

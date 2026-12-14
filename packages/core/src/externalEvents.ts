@@ -1114,23 +1114,21 @@ export function buildPartifulEventKit(
   };
 }
 
+export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
+  const match = /^https:\/\/(?:www\.)?partiful\.com\/e\/([A-Za-z0-9_-]{4,64})\/?(?:[?#][^\s]*)?$/i.exec(rawUrl.trim());
+  return match ? `https://partiful.com/e/${match[1]}` : null;
+}
+
+export function validPartifulEventUrl(url: string): boolean {
+  return /^https:\/\/(?:www\.)?partiful\.com\/e\/[A-Za-z0-9_-]{4,64}$/.test(url);
+}
+
 export function attachPartifulUrl(
   kit: PartifulEventKit,
   partifulUrl: string
 ): { ok: true; kit: PartifulEventKit } | { ok: false; reason: string } {
-  const trimmed = partifulUrl.trim();
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return { ok: false, reason: "invalid_partiful_url" };
-  }
-  const host = parsed.hostname.replace(/\.+$/, "");
-  if (
-    parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port !== "" ||
-    (host !== "partiful.com" && host !== "www.partiful.com") ||
-    !/^\/e\/[A-Za-z0-9_-]{4,}\/?$/.test(parsed.pathname)
-  ) {
+  const canonical = normalizeVerifiedPartifulUrl(partifulUrl);
+  if (!canonical) {
     return { ok: false, reason: "invalid_partiful_url" };
   }
   return {
@@ -1139,7 +1137,7 @@ export function attachPartifulUrl(
       ...kit,
       tracking: {
         ...kit.tracking,
-        partifulUrl: trimmed,
+        partifulUrl: canonical,
         status: "active",
       },
     },

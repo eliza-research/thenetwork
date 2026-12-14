@@ -15,7 +15,7 @@ import { publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment
 import { minorNoticeFor, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
 import { photoSlotsMax } from "../../core/src/generated/photoRelayItem.ts";
 import { profileSubmissionAccepted } from "../../core/src/generated/mcpProfileSubmission.ts";
-import { appsOn, connectorApp, connectorSurface, DATING_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
+import { appsOn, connectorApp, connectorSurface, DATING_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, TEEN_FRIEND_RULE, WORK_AGE_RULE } from "./apps.ts";
 import type { AssistantKind, ExternalFeedbackInput, LeakContext, ListingDraftInput, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput, SubmitProfileExtras } from "./hooks.ts";
 import type { Grant, Scope, OAuthStore, SignupDraftFields } from "./store.ts";
 import { checkChildcareOrRideshareBoundary, exchangeCategoryMatchesSubCategory, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
@@ -237,6 +237,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
       },
       outputSchema: object({
         app: ownApp, submitted: bool, status, looking_for: arr, check_with_person: arr, next_step: text, next_question: text,
+        saved: object({ profile: bool, tags: bool, listing_draft: bool }),
       }, ["app", "submitted", "next_step"]),
       annotations: { title: "Submit", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       ...schemes("submit_profile"),
@@ -847,12 +848,14 @@ const textKeyword = (a: McpApp) => (a.keyword ? ` Or text "${a.keyword}" as your
 
 const MINOR_SINGLE_PLAYER = "You are signed up. Since you're under 18, I won't introduce you to other members, but I can suggest public places and events.";
 
+const MINOR_WAITING = "You are signed up. I can suggest public places and events now.";
 const MINOR_SIGNED_UP: Record<MinorNotice, string> = {
-  MinorTeenFriendNotice: "You are signed up. People under 18 are introduced only for friendship, to people close to their age.",
-  MinorBirthdayNotice: `${MINOR_SINGLE_PLAYER} If you tell me your birthday (month, day and year), I can look for friends close to your age.`,
+  MinorTeenFriendNotice: `You are signed up. ${TEEN_FRIEND_RULE}`,
+  MinorAgeCheckNotice: `${MINOR_WAITING} Before a friendship introduction, we need to verify everyone's age.`,
+  MinorBirthdayNotice: `${MINOR_WAITING} For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age.`,
   MinorSinglePlayerNotice: MINOR_SINGLE_PLAYER,
-  MinorSlopNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
-  MinorPeonNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Matching is 18+ only, except friendship for ages 13–17.",
+  MinorSlopNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. For ages 13–17, friendship introductions are available only through the separate Friends lane.",
+  MinorPeonNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. For ages 13–17, friendship introductions are available only through the separate Friends lane.",
 };
 
 const NEXT_TEXT: Record<NextStep, (a: McpApp, minor: MinorNotice | undefined) => string> = {
@@ -1088,7 +1091,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       }
       const connection = stepDraftPreparation(initialDraftPreparation, { type: "observeConnection", grantReady: !!g });
       if (connection.phase !== "CheckAge" || !g) return { kind: "invalid_grant" };
-      const aged = stepDraftPreparation(connection, { type: "observeAge", allowed: await c.hooks.signupAgeAllowed(g.phoneKey, g.app, c.now) });
+      const aged = stepDraftPreparation(connection, { type: "observeAge", allowed: (await c.hooks.signupAgeEligibility(g.phoneKey, g.app, c.now)).allowed });
       if (aged.phase !== "CheckOwner") return { kind: "error", message: "We cannot save the signup draft. Check the joining requirements in this app's signup instructions." };
       const owner = await checkGrantOwner(c.hooks, g);
       const refusal = grantOwnerRefusal(owner);
@@ -1101,7 +1104,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const saved = await store.putSignupDraft({ grantId: g.id, app: g.app, phoneKey: g.phoneKey, fields: chk.draft!, expiresAt: signupDraftDeadline(c.now + signupDraftLifetimeMs, g.expiresAt) }, c.now);
       const written = stepDraftPreparation(member, { type: "observeWrite", saved });
       if (written.phase !== "RecheckAge") return { kind: "error", message: "This connection already saved a draft or is no longer valid. Follow this app's signup instructions in your agent." };
-      const finished = stepDraftPreparation(written, { type: "observeAgeAfterWrite", allowed: await c.hooks.signupAgeAllowed(g.phoneKey, g.app, c.now) });
+      const finished = stepDraftPreparation(written, { type: "observeAgeAfterWrite", allowed: (await c.hooks.signupAgeEligibility(g.phoneKey, g.app, c.now)).allowed });
       if (finished.phase !== "Prepared") {
         await store.deleteSignupDrafts(g.phoneKey, g.app);
         return { kind: "error", message: "We cannot save the signup draft. Check the joining requirements in this app's signup instructions." };
@@ -1270,6 +1273,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       }
       const fpSource = effectiveExtras ? `${chk.about!}\n${JSON.stringify(effectiveExtras)}` : chk.about!;
       const fingerprint = profileSubmissionFingerprint(g.app, g.id, fpSource);
+      const receipt = (committed: boolean) => chk.profileExtras ? { saved: {
+        profile: committed,
+        tags: committed && Boolean(effectiveExtras?.tags?.length || effectiveExtras?.removeTags?.length),
+        listing_draft: committed && Boolean(effectiveExtras?.listingDraft),
+      } } : {};
       const unresolved: ToolOutcome = { kind: "error", message: "The profile delivery is unconfirmed. Check your app status before making changes." };
       let nextQuestion: string | undefined;
       try {
@@ -1284,6 +1292,15 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           if (typeof delivery === "object" && delivery.status === "accepted" && delivery.nextQuestion) nextQuestion = delivery.nextQuestion;
           const stored = await store.finishProfileSubmission(g.id, fingerprint, accepted);
           if (!accepted) {
+            if (!stored) return unresolved;
+            if (delivery === "listing_refused" || delivery === "tags_refused" || delivery === "retry") {
+              const next = delivery === "listing_refused"
+                ? "The listing was refused. Check the listing and Local Exchange setting with the person before trying again."
+                : delivery === "tags_refused"
+                  ? "Check the requested tags and remove unused ones before trying again."
+                  : "The save failed. You can retry this approved profile.";
+              return { kind: "ok", data: { app: a.id, submitted: false, ...receipt(false), status, next_step: "No profile changes were saved. " + next } };
+            }
             if (delivery === "stopped") {
               return { kind: "ok", data: { app: a.id, submitted: false, status: "stopped", next_step: nextStep("stopped", a) } };
             }
@@ -1320,11 +1337,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         view = await c.hooks.lookingFor?.(person, g.app, g.phoneKey);
       } catch (e) {
         c.log(`[mcp] ${g.app} submit_profile looking_for read failed grant=${g.id}: ${(e as Error).message}`);
-        return { kind: "ok", data: { app: a.id, submitted: true, status, looking_for: [], check_with_person: [], ...(safeQuestion ? { next_question: safeQuestion } : {}),
+        return { kind: "ok", data: { app: a.id, submitted: true, ...receipt(true), status, looking_for: [], check_with_person: [], ...(safeQuestion ? { next_question: safeQuestion } : {}),
           next_step: `${a.name} has it. What is active for the person could not be read now: call list_looking_for later to check. Change nothing unless they ask.` + draftNote } };
       }
       const shown = shownLookingFor(view, lc.forbidden);
-      return { kind: "ok", data: { app: a.id, submitted: true, status, looking_for: reads ? shown.looking_for : [], check_with_person: reads ? shown.check_with_person : [], ...(safeQuestion ? { next_question: safeQuestion } : {}),
+      return { kind: "ok", data: { app: a.id, submitted: true, ...receipt(true), status, looking_for: reads ? shown.looking_for : [], check_with_person: reads ? shown.check_with_person : [], ...(safeQuestion ? { next_question: safeQuestion } : {}),
         next_step: (!shown.check_with_person.length ? `${a.name} has it. It will only text the person if anything is still missing or when a match is ready.`
           : reads ? `${a.name} has it. Some of it may not match what is active for the person: see check_with_person. Ask them about each one. Change nothing unless they ask.`
           : `${a.name} has it. Some of it may not match what is active for the person. Ask them to text “what am I looking for” to ${a.name} to check. Change nothing unless they ask.`) + draftNote } };
@@ -1545,9 +1562,9 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const changed = callLookingForTool(connection, connectorTool[name], true, result.kind === "applied").lastResult === "LookingForChanged";
       return { kind: "ok", data: { app: a.id, changed, item: item ?? null, reason: null,
         next_step: result.kind === "unchanged" ? "No change: it was already in that state."
-          : change === "pause" && chk.ref!.startsWith("EX-") ? `Paused. ${a.name} texted the person a confirmation. They can reply "resume ${chk.ref}" to turn it back on.`
-          : change === "pause" ? `Paused. ${a.name} texted the person a confirmation. They can reply UNDO to turn it back on, or CLOSE to close it for good.`
-          : `Turned back on. ${a.name} texted the person a confirmation.` } };
+          : change === "pause" && chk.ref!.startsWith("EX-") ? `Paused. They can reply "resume ${chk.ref}" to turn it back on.`
+          : change === "pause" ? `Paused. They can reply UNDO to turn it back on, or CLOSE to close it for good.`
+          : "Turned back on." } };
     }
     case "my_photos": case "photo_request": {
       const g = c.grant;

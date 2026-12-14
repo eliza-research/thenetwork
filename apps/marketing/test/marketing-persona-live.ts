@@ -86,6 +86,7 @@ function copyFindings(text: string, persona: (typeof CANONICAL_MARKETING_AGENTS)
     .map(([, brand]) => brand);
   const copy = text.replace(/\bpart of The Network\b/gi, "");
   return [
+    ...(/^\s*(?:(?:hello|hi|hey)\W+)?yes\b/i.test(text) ? ["answers_unasked_question"] : []),
     ...(text.includes(BRAND_DISPLAY_NAMES[persona.appId]) ? [] : ["brand_missing"]),
     ...(otherBrands.some(brand => new RegExp(`\\b${brand}\\b`).test(copy)) ? ["cross_brand"] : []),
     ...(/\b(?:clef|looks? (?:score|rating)|(?:appearance|attractiveness|body[- ]type) (?:score|rating))\b/i.test(text)
@@ -132,9 +133,12 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
   let server: Awaited<ReturnType<typeof createMarketingServer>> | undefined;
   const fetchHttp = globalThis.fetch;
   let active: CaseReceipt | undefined;
+  let stage = "prerequisites";
   try {
     if (process.env.LLM_MAX_RETRIES !== "0" || cases.length !== maxRequests) throw new Error("Live test prerequisites");
+    stage = "provider_configuration";
     const key = await readSurplusKey();
+    stage = "agent_setup";
     for (const persona of CANONICAL_MARKETING_AGENTS) {
       await store.upsertAgent({
         id: persona.id, personaId: persona.personaId, displayName: persona.displayName, appId: persona.appId,
@@ -142,9 +146,11 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
         dailyTurnCap: 20, turnsUsedToday: 0, sessionHealthy: true, cooldownUntil: null, status: "idle",
       });
     }
+    stage = "server_setup";
     server = await createMarketingServer({
       store, hostname: "127.0.0.1", port: 0,
       env: {
+        NODE_ENV: "test", LLM_MAX_RETRIES: "0",
         MARKETING_LIVE_AGENTS: "1", MARKETING_LIVE_SEND: "0", MARKETING_LIVE_BILLING: "0",
         MARKETING_LIVE_DEVICE: "0", MARKETING_SLOP_CASH_ENABLED: "0",
         SURPLUS_API_KEY: key, SURPLUS_BASE_URL: surplusBaseUrl, MARKETING_SURPLUS_MODEL: model,
@@ -214,9 +220,11 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
       select id, app_id, (cost_usd * 1000000)::int as micros, quantity::int as quantity, estimated, detail
       from network.cost_ledger where kind = 'llm' and provider = 'surplus' and detail->>'source' = 'apps/marketing'
     `;
+    stage = "initial_readback";
     const previousOutreach = await countOutreach();
     const seenLedgerIds = new Set((await ledgerRows()).map(row => row.id));
     const prompt = "Write one initial message in your usual voice to a fictional adult in New York City. Reply with only the draft, no more than 220 characters.";
+    stage = "provider_run";
     for (const [index, { persona, channel }] of expected.entries()) {
       const row = cases[index];
       row.failures = [];
@@ -264,9 +272,10 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
       }
       persistReceipt();
     }
+    stage = "outreach_readback";
     outreachUnchanged = await countOutreach() === previousOutreach;
   } catch {
-    environmentFailures.push("setup_or_settlement_failed");
+    environmentFailures.push(`${stage}_failed`);
   } finally {
     globalThis.fetch = fetchHttp;
     try {

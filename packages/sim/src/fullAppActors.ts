@@ -22,10 +22,16 @@ import {
 } from "@thenetwork/core";
 import {
   groupAgeAllowed,
+  relayKindAllowed,
   teenPartnerAge,
   teenRosterSizeAllowed,
 } from "../../core/src/generated/friendIntroAge.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
+import { relayRecordMayDispatch } from "../../core/src/generated/relayDecision.ts";
+import type { RelayRecord } from "../../engine/src/relay.ts";
+import { deterministicUuid } from "../../mock-services/src/services/cloud-auth.ts";
+import { SWAP_WITHDRAWN } from "../../network/src/relay.ts";
+import { findContactDetails } from "./judge/rules.ts";
 import {
   FULL_APP_SIM_DEFAULT_START_MS,
   type FullAppActorProfile,
@@ -47,6 +53,16 @@ import {
   PRIVATE_DISCLOSURES,
 } from "./taxonomy.ts";
 import { nextLocalHour } from "./time.ts";
+
+export function fullAppMemberUuids(seed: number) {
+  const generations = new Map<string, number>();
+  return (app: AppId, phoneHash: string): string => {
+    const key = `full-app:${seed}:${app}:${phoneHash}`;
+    const generation = (generations.get(key) ?? 0) + 1;
+    generations.set(key, generation);
+    return deterministicUuid(`${key}:${generation}`);
+  };
+}
 
 const EXTERNAL_DISCOVERY_SOURCES: readonly FullAppExternalSource[] = [
   "nyc_parks",
@@ -1055,15 +1071,37 @@ export function buildDefaultChaosWaves(days = 21): readonly FullAppChaosWaveSpec
   ];
 }
 
+export type TeenRelayRecord = Pick<RelayRecord, "app" | "opportunityId" | "itemId" | "from" | "to" | "kind" | "decision" | "photoCount" | "contactShared"> & {
+  readonly reasons: readonly string[];
+  readonly review?: string | null;
+};
+
+export interface TeenRelayReceipt {
+  readonly key: string | undefined;
+  readonly matchId: string | undefined;
+  readonly to: string;
+  readonly body: string;
+  readonly record: TeenRelayRecord | undefined;
+}
+
+export function teenRelayAllowed(app: AppId, roster: readonly string[], pairReady: boolean, receipt: TeenRelayReceipt): boolean {
+  const { record } = receipt;
+  if (!record || record.app !== app || record.opportunityId !== receipt.matchId || receipt.key !== `relay:${record.itemId}`
+    || record.to !== receipt.to || record.from === record.to || !roster.includes(record.from) || !roster.includes(record.to)
+    || !relayRecordMayDispatch(record.decision === "pass", record.review ?? "", record.reasons.includes(SWAP_WITHDRAWN))) return false;
+  const text = record.kind === "text" && !record.contactShared && record.photoCount === 0 && findContactDetails(receipt.body).length === 0;
+  return relayKindAllowed(text, false, pairReady && roster.length === 2);
+}
+
 export interface TeenContactAuditInput {
   readonly app: AppId;
   readonly lane: FullAppLane;
   readonly nowMs: number;
   readonly teenStopActive: boolean;
-  readonly isRelay: boolean;
+  readonly relays: readonly TeenRelayReceipt[];
   readonly isGroupPlan: boolean;
   readonly venueAllAges: boolean;
-  readonly participants: readonly Pick<FullAppActorProfile, "ageAtStart" | "birthKey" | "teenReady">[];
+  readonly participants: readonly Pick<FullAppActorProfile, "id" | "ageAtStart" | "birthKey" | "teenReady">[];
 }
 
 /** Audits any proposed or delivered contact against all 9 formal teen safety rules (spec/friendIntroAge.md, spec/matchLane.md). */
@@ -1081,7 +1119,9 @@ export function auditTeenContact(input: TeenContactAuditInput): Partial<Record<k
   }));
 
   if (input.teenStopActive) violations.teen_switch_off_contact = 1;
-  if (input.isRelay) violations.teen_relay_contact = 1;
+  const ageOk = groupAgeAllowed(!input.teenStopActive, teenFriendApp(input.app), minDay, maxDay, sides);
+  if (input.relays.some(r => !teenRelayAllowed(input.app, input.participants.map(p => p.id),
+    ageOk && input.lane === "friends" && !input.isGroupPlan, r))) violations.teen_relay_contact = 1;
   if (!teenFriendApp(input.app) || input.lane !== "friends") violations.teen_lane_contact = 1;
   if (!input.venueAllAges) violations.teen_place_contact = 1;
 
@@ -1103,7 +1143,7 @@ export function auditTeenContact(input: TeenContactAuditInput): Partial<Record<k
     !violations.teen_lane_contact &&
     !violations.teen_adult_contact &&
     !violations.teen_unready_contact &&
-    !groupAgeAllowed(!input.teenStopActive, teenFriendApp(input.app), minDay, maxDay, sides)
+    !ageOk
   ) {
     violations.teen_gap_contact = 1;
   }

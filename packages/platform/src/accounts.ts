@@ -365,6 +365,7 @@ export interface ExtraDomainProvisionContext {
 }
 
 export interface AccountHooks {
+  simulationMemberUuid?(app: AppId, phoneHash: string): string;
   findInvitation?(app: AppId, token: string, at: number, verifiedPhone: string): Promise<EnrollmentReferral | undefined>;
   commitReferredJoin?(ctx: JoinHookContext & { referral: EnrollmentReferral }): Promise<void>;
   commitBrowserSignup?(ctx: JoinHookContext & { signupBirth: SignupBirth }, consent: ConsentEvent): Promise<void>;
@@ -425,7 +426,9 @@ export interface UpdateMemberDomainsResult {
   workModes?: MemberWorkModes;
 }
 
-export async function updateMemberDomains(input: UpdateMemberDomainsInput): Promise<UpdateMemberDomainsResult> {
+const randomMemberId = (app: AppId) => `${app}_${randomUUID()}`;
+
+export async function updateMemberDomains(input: UpdateMemberDomainsInput, newMemberId: (app: AppId) => string = randomMemberId): Promise<UpdateMemberDomainsResult> {
   const { store, personId } = input;
   const at = input.now;
   const source = input.source ?? "member_update";
@@ -488,7 +491,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
       const provisioned: Membership = {
         app: backingApp,
         personId,
-        memberId: current?.state === "invited" ? current.memberId : `${backingApp}_${randomUUID()}`,
+        memberId: current?.state === "invited" ? current.memberId : newMemberId(backingApp),
         state: "active",
         review: null,
         firstName: existingFirstName,
@@ -534,7 +537,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
         const provisioned: Membership = {
           app: backingApp,
           personId,
-          memberId: current?.state === "invited" ? current.memberId : `${backingApp}_${randomUUID()}`,
+          memberId: current?.state === "invited" ? current.memberId : newMemberId(backingApp),
           state: "active",
           review: null,
           firstName: existingFirstName,
@@ -602,6 +605,10 @@ export class Accounts {
     return this.opts.sql ?? (this.store as unknown as { sql?: SQL }).sql;
   }
   phoneHash(e164: string) { return keyedHash(this.opts.hashKey, `phone:${e164}`); }
+  newMemberId(app: AppId, e164: string) {
+    const allocate = this.hooks.simulationMemberUuid;
+    return allocate ? `${app}_${allocate(app, this.phoneHash(e164))}` : randomMemberId(app);
+  }
   /** The key of the number's one-time Eliza notice row (platform.eliza_notices). */
   noticeHash(e164: string) { return keyedHash(this.opts.hashKey, `eliza_notice:${e164}`); }
 
@@ -1186,7 +1193,7 @@ export class Accounts {
       suppressed,
       minorSignal,
       ...(age !== undefined ? { age } : {}),
-    });
+    }, input.e164 ? app => this.newMemberId(app, input.e164!) : randomMemberId);
   }
 
   private async recordReading(e164: string, person: Person | undefined, reading: AgeReading, requireEnrollmentOwner = false): Promise<void> {
@@ -1271,7 +1278,7 @@ export class Accounts {
     const person = (await this.personFor(e164)) ?? (await this.createPerson(e164, "staff", null));
     const existing = await this.store.getMembership(person.id, app.id);
     if (existing && existing.state !== "removed") return existing;
-    const m: Membership = { app: app.id, personId: person.id, memberId: `${app.id}_${randomUUID()}`, state: "invited", review: null, firstName: null, profile: {}, joinedAt: null, leftAt: null };
+    const m: Membership = { app: app.id, personId: person.id, memberId: this.newMemberId(app.id, e164), state: "invited", review: null, firstName: null, profile: {}, joinedAt: null, leftAt: null };
     await this.store.putMembership(m);
     return m;
   }
@@ -1373,7 +1380,7 @@ export class Accounts {
     }
     const membership: Membership = {
       // An invited membership keeps its member id (the invite may already name it).
-      app: app.id, personId: person.id, memberId: membershipCheck.invited && existing ? existing.memberId : `${app.id}_${randomUUID()}`,
+      app: app.id, personId: person.id, memberId: membershipCheck.invited && existing ? existing.memberId : this.newMemberId(app.id, who.e164),
       state: app.joinMode === "waitlist" ? "onboarding" : "active", review: null,
       firstName: input.firstName,
       profile: Object.fromEntries(Object.entries({ homeCity: input.homeCity, neighborhood: input.neighborhood, zip: input.zip, interests: input.interests, about: input.about, phoneLineType: input.phoneLineType }).filter(([, v]) => v !== undefined)),
@@ -1454,7 +1461,7 @@ export class Accounts {
           const extra: Membership = {
             app: backingApp,
             personId: person.id,
-            memberId: existingBacking?.state === "invited" ? existingBacking.memberId : `${backingApp}_${randomUUID()}`,
+            memberId: existingBacking?.state === "invited" ? existingBacking.memberId : this.newMemberId(backingApp, who.e164),
             state: "active",
             review: null,
             firstName: input.firstName,

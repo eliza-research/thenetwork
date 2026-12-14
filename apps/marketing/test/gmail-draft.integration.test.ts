@@ -766,6 +766,11 @@ describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {
     });
 
     const adapterA = new GmailLocalAdapter({ env, clock, store, driver: makeDriver() });
+    const preview = await adapterA.send({
+      to: "alice@partner.nyc", subject: "Hello Alice", text: "Wanted to share our SoHo event schedule for Thursday.",
+      idempotencyKey: "persist-send-1", forceDryRun: true,
+    });
+    expect(preview.mode).toBe("dry_run");
     const sendRes = await adapterA.send({
       to: "alice@partner.nyc",
       subject: "Hello Alice",

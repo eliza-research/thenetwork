@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { tombstoneTrajectoryKeys } from "../../packages/core/src/trajectory/keyring.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { hasPendingPlatformStopQueue, installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { managedReplayUsesOriginalReader, replaysErasure, replaysLeave, replaysPermanentProspectSuppression, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
@@ -374,6 +375,7 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
             select to_regclass('analytics.trajectory_deks') is not null as has_deks,
                    to_regclass('analytics.trajectory_manifests') is not null as has_manifests,
                    to_regclass('platform.signup_attribution') is not null as has_attribution`;
+          if (analyticsTables?.has_deks) await tombstoneTrajectoryKeys(tx, erase, o.queuedAt);
           if (analyticsTables?.has_deks) await tx`delete from analytics.trajectory_deks where person_id = any(${erase}::uuid[])`;
           if (analyticsTables?.has_manifests) await tx`update analytics.trajectory_manifests set person_id = null where person_id = any(${erase}::uuid[])`;
           if (analyticsTables?.has_attribution) await tx`update platform.signup_attribution set person_id = null where person_id = any(${erase}::uuid[])`;

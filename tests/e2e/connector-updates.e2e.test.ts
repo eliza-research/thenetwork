@@ -1,6 +1,8 @@
 // spec/accountPrivacy.md, "Story: Leave one app and keep my other memberships"
 // spec/sharedContext.md, "Story: Let my agent read the safe context for my current account"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { TAG_BY_ID, isTagAllowedInContext, maxActiveTagsPerMember, privacyScopeForTag } from "../../packages/core/src/index.ts";
+import { loadSnapshot } from "../../packages/network/service/snapshot.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
@@ -30,6 +32,117 @@ describe.skipIf(!pgAvailable)("connector updates and grant cleanup", () => {
     toolData(await rpc(st, "peon", "/mcp", "tools/call", { name: "get_updates", arguments: {} }, token));
   const seenAt = async (personId: string, subjectId: string) =>
     (await sql`select seen_at from notify.inbox_items where person_id = ${personId} and subject_id = ${subjectId}`)[0]?.seen_at;
+
+  const profileMember = async () => {
+    const phone = newPhone();
+    expect((await st.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
+    const { b, res } = await webJoin(st, "ntwrk", phone, { age: 30, homeCity: "nyc" });
+    expect(res.status).toBe(200);
+    const m = await member("ntwrk", phone);
+    const c = await connectMcp(st, "ntwrk", phone, { browser: b, scope: "membership:read profile:write profile:read" });
+    const token = c.token!.access_token as string;
+    const tool = async (name: string, args: Record<string, unknown> = {}) => toolData(await rpc(st, "ntwrk", "/mcp", "tools/call", { name, arguments: args }, token));
+    const lanes = async (json?: Record<string, unknown>) => {
+      const response = await st.site("ntwrk", "/api/me/domains?details=1", { browser: b, ...(json ? { json } : {}) });
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { tags: string[] }).tags;
+    };
+    const matching = async () => (await loadSnapshot(sql, st.clock.now(), { app: "ntwrk", city: "nyc" })).entityTags?.[m.id]?.map(t => t.tagId) ?? [];
+    const say = async (messageId: string, text: string) => {
+      const raw = JSON.stringify({ messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: "ntwrk" } satisfies TurnRequest);
+      const answer = await st.svc.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", body: raw,
+        headers: { "content-type": "application/json", ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body: raw, nowS: Math.floor(st.clock.now() / 1000) }) } }));
+      expect(answer.status).toBe(200);
+      return ((await answer.json()) as { replies: string[] }).replies.join(" ");
+    };
+    return { m, tool, lanes, matching, say };
+  };
+
+  test("a refused or failed profile draft rolls back tags and text and a retry saves the approved profile exactly once", async () => {
+    const { m, tool, lanes, matching } = await profileMember();
+    const send = () => tool("submit_profile", {
+      about: "I enjoy reading books.", tags: ["climbing"],
+      listing: { title: "Spare book", summary: "Available in Astoria", side: "offering", category: "items", mode: "free" },
+    });
+    const rows = async () => (await sql`select
+      (select count(*)::int from network.messages where member_id=${m.id} and type='agent_profile') as profiles,
+      (select count(*)::int from network.exchange_items where member_id=${m.id} and status='draft') as drafts`)[0];
+    await lanes({ exchangeEnabled: false });
+    const rolledBack = { profile: false, tags: false, listing_draft: false };
+    expect(await send()).toMatchObject({ submitted: false, saved: rolledBack, next_step: expect.stringMatching(/listing/i) });
+    expect(await rows()).toMatchObject({ profiles: 0, drafts: 0 });
+    expect(await matching()).not.toContain("interest:climbing");
+    await lanes({ exchangeEnabled: true });
+    await sql.unsafe(`create function network.e2e_fail_profile_draft() returns trigger language plpgsql as $$
+      begin raise exception 'e2e: draft storage unavailable'; end $$`);
+    await sql.unsafe(`create trigger e2e_fail_profile_draft before insert on network.exchange_items
+      for each row when (new.member_id = '${m.id}') execute function network.e2e_fail_profile_draft()`);
+    try {
+      expect(await send()).toMatchObject({ submitted: false, saved: rolledBack, next_step: expect.stringMatching(/retry/i) });
+      expect(await rows()).toMatchObject({ profiles: 0, drafts: 0 });
+      expect(await matching()).not.toContain("interest:climbing");
+    } finally {
+      await sql.unsafe("drop trigger e2e_fail_profile_draft on network.exchange_items");
+      await sql.unsafe("drop function network.e2e_fail_profile_draft()");
+    }
+    const committed = { profile: true, tags: true, listing_draft: true };
+    expect(await send()).toMatchObject({ submitted: true, saved: committed, next_step: expect.stringMatching(/confirm/i) });
+    expect(await send()).toMatchObject({ submitted: true, saved: committed });
+    expect(await rows()).toMatchObject({ profiles: 1, drafts: 1 });
+    expect((await matching()).filter(id => id === "interest:climbing")).toHaveLength(1);
+  }, T);
+
+  test("signed chat, profile reads, lanes and matching agree on public tags without publishing private tags", async () => {
+    const { tool, lanes, matching, say } = await profileMember();
+    const read = async () => (await tool("read_profile")).profile?.tags ?? [];
+    const tag = "interest:climbing";
+    expect(await say("add-tag", "add tag climbing")).toMatch(/added tag/i);
+    expect(await lanes()).toContain(tag);
+    expect(await read()).toContain(tag);
+    await lanes({ tags: [] });
+    expect(await matching()).not.toContain(tag);
+    expect(await read()).not.toContain(tag);
+    expect(await tool("submit_profile", { about: "I enjoy reading books.", tags: [tag, "lifestyle:sober"] })).toMatchObject({ submitted: true });
+    expect(await lanes()).toContain(tag);
+    expect(await lanes()).not.toContain("lifestyle:sober");
+    expect(await read()).not.toContain("lifestyle:sober");
+    expect(await say("read-visible", "my tags")).not.toMatch(/sober/i);
+    expect(await say("read-tags", "my tags")).toMatch(/climbing/i);
+    expect(await matching()).toContain(tag);
+    await lanes({ tags: [tag] });
+    expect(await tool("submit_profile", { about: "I enjoy reading books.", remove_tags: [tag] })).toMatchObject({ submitted: true });
+    expect(await read()).not.toContain(tag);
+    expect(await lanes()).not.toContain(tag);
+    expect(await matching()).not.toContain(tag);
+    await lanes({ tags: [tag] });
+    expect(await say("clear-tag", "remove tag climbing")).toMatch(/removed tag/i);
+    expect(await read()).not.toContain(tag);
+    expect(await lanes()).not.toContain(tag);
+    expect(await matching()).not.toContain(tag);
+  }, T);
+
+  test("a member with one tag slot left can add one tag concurrently, refresh it, then replace it", async () => {
+    const { tool, lanes, matching } = await profileMember();
+    const tags = [...TAG_BY_ID.values()].filter(node => !node.sensitive && !node.adultSubstance && privacyScopeForTag(node.id) === "matchable"
+      && isTagAllowedInContext(node.id, "Friend", "soft", "explicit_user", false, false)).map(node => node.id);
+    const initial = tags.slice(0, maxActiveTagsPerMember - 1);
+    const pair = tags.slice(maxActiveTagsPerMember - 1, maxActiveTagsPerMember + 1);
+    expect(pair).toHaveLength(2);
+    expect(await lanes({ tags: initial })).toHaveLength(maxActiveTagsPerMember - 1);
+    const add = (id: string) => tool("submit_profile", { about: "I enjoy reading books.", tags: [id] });
+    const results = await Promise.all(pair.map(add));
+    expect(results.filter(result => result.submitted)).toHaveLength(1);
+    expect(results.find(result => !result.submitted)?.next_step).toMatch(/tags/i);
+    const kept = pair[results.findIndex(result => result.submitted)]!;
+    const refused = pair.find(id => id !== kept)!;
+    expect(await lanes()).toHaveLength(maxActiveTagsPerMember);
+    expect(await tool("submit_profile", { about: "I also enjoy movies.", tags: [kept] })).toMatchObject({ submitted: true });
+    expect(await tool("submit_profile", { about: "I enjoy reading books.", tags: [refused], remove_tags: [kept] })).toMatchObject({ submitted: true });
+    const active = await matching();
+    expect(active).toHaveLength(maxActiveTagsPerMember);
+    expect(active).not.toContain(kept);
+    expect(active).toContain(refused);
+  }, T);
 
   test("a member whose age drops below 18 reads only their own updates, never one about another member", async () => {
     const phone = newPhone();
@@ -193,7 +306,7 @@ describe.skipIf(!pgAvailable)("connector updates and grant cleanup", () => {
     expect((await tool("list_looking_for")).looking_for).toEqual([]);
   }, T);
 
-  test("spec/connectorTools.md, \"The agent can list the person's standing things and pause or resume one, but never close one\": an exchange pause texts one confirmation, and a repeat pause changes nothing", async () => {
+  test("spec/connectorTools.md, \"The agent can list the person's standing things and pause or resume one, but never close one\": an exchange pause queues one confirmation, and a repeat pause changes nothing", async () => {
     const phone = newPhone();
     expect((await st.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
     const { b, res } = await webJoin(st, "ntwrk", phone, { age: 30, homeCity: "nyc" });
@@ -215,13 +328,18 @@ describe.skipIf(!pgAvailable)("connector updates and grant cleanup", () => {
     expect(pauses.filter(p => !p.changed)).toHaveLength(1);
     expect(pauses.find(p => p.changed)).toMatchObject({ app: "ntwrk", changed: true, reason: null, item: { ref, status: "paused" } });
     expect(await status()).toBe("paused");
+    const applied = pauses.find(p => p.changed)!;
+    expect(applied.next_step).toContain(`resume ${ref}`);
+    expect(applied.next_step).not.toMatch(/texted|sent|delivered/i);
     const sent = await confirmations();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain(ref);
     expect(sent[0]).toContain(`resume ${ref}`);
     expect(await tool("pause_looking_for", { ref })).toMatchObject({ app: "ntwrk", changed: false, reason: null });
     expect(await confirmations()).toHaveLength(1);
-    expect(await tool("resume_looking_for", { ref })).toMatchObject({ app: "ntwrk", changed: true, reason: null, item: { ref, status: "active" } });
+    const resumed = await tool("resume_looking_for", { ref });
+    expect(resumed).toMatchObject({ app: "ntwrk", changed: true, reason: null, item: { ref, status: "active" } });
+    expect(resumed.next_step).not.toMatch(/texted|sent|delivered/i);
     expect(await status()).toBe("active");
     expect(await confirmations()).toHaveLength(2);
     expect(await tool("pause_looking_for", { ref })).toMatchObject({ app: "ntwrk", changed: true, reason: null });

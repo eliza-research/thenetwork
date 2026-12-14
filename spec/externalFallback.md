@@ -8,7 +8,9 @@ This library holds pure rules for serving clearly attributed out-of-network reco
 
 ### Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets
 
-Out-of-network fallback activates only when the count of in-network candidates is below the sufficiency minimum and the wait duration has reached the fallback threshold. Every recommendation carries the attribution label `"Found outside The Network"`. A member receives at most three external recommendations per day and ten per week, and never receives them when opted out.
+Out-of-network fallback activates only when the count of in-network candidates is below the sufficiency minimum and the wait duration has reached the fallback threshold. Every recommendation carries the attribution label `"Found outside The Network"`. A member receives at most three external recommendations per day and ten per week, and never receives them when opted out. Count each shown item in the rolling day and week. In one transaction, serialize each member's page, count current usage and apply the allowance to each item. A retry of a recorded reply spends no allowance.
+
+A successful refresh replaces the prior items, including when it finds none. Only a failed refresh can reuse cached items, only while both the cache grace period and the item lifetime allow it, and only for callers who permit that. Recheck age, time, restrictions and reported items before serving any result. The adaptive concurrency limit applies across cities per provider on one service instance. A busy provider can decline new work.
 
 ```quint
 import memberAge as Age from "./memberAge"

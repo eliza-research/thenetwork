@@ -99,6 +99,7 @@ export interface TrajectoryManifestRow {
 }
 
 export interface TrajectoryQuery {
+  includeSegments?: boolean;
   appId?: TrajectoryApp;
   traceId?: string;
   entityType?: TrajectoryEntityType;

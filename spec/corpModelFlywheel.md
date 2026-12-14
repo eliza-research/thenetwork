@@ -10,6 +10,17 @@ This module governs clean-room adult data ingestion, key-erasure shredding (`Key
 
 A training or licensing record is ingested only for a verified adult aged 18 through 120 with explicit opt-in, no revocation, an approved adult coordination outcome domain (never `friends` or `slop` private DMs), and an allowed clean-room source (never closed-lab chain-of-thought distillation). Revoking consent performs key-erasure shredding (`KeyErasureShredded`) on the revoked member's active records immediately. Releasing a DP-synthetic batch requires active clean-room records, an approved adult coordination outcome domain, an allowed source, and positive epsilon spend that keeps cumulative scaled epsilon at or below 200 (2.00).
 
+Every use of an earlier record requires current adult eligibility and an
+active key for that person. A later minor signal, conflicting age or bar
+excludes the record from reads, decryption, contributor counts and release.
+The hold does not prevent erasure. Find keys by their registered owner.
+A key ID that matches someone's name or ID does not establish ownership.
+
+A stored export requires at least 25 distinct active contributors. Repeated
+records from the same person count once. A day below this threshold cannot
+register an export or spend its release budget. A game record identifies a
+simulation and does not certify a stored dataset.
+
 ```quint
 import memberAge as Age from "./memberAge"
 
@@ -52,6 +63,7 @@ type FlywheelState = {
 }
 
 pure val maxDpEpsilonScaled: int = 200
+pure val minStoredFlywheelMembers: int = 25
 pure val selfHostMauCrossover: int = 60000
 pure val minSelfHostMonthlyApiSpendCents: int = 2500000
 pure val minShadowSoakHours: int = 72

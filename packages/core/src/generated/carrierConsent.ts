@@ -99,6 +99,19 @@ export function lawStopWinsATie(at: number): boolean {
   return !appOptInBeatsStop(at, at);
 }
 
+/** Story: Stop texts across apps and resume an app / A shared-line START resumes the app in the STOP confirmation (spec/carrierConsent.md) @throws {never} */
+//@ pure
+export function startFollowsStop(sharedLine: boolean, globalStop: boolean, appNamed: boolean): boolean {
+  return sharedLine && globalStop && appNamed;
+}
+
+/** Story: Stop texts across apps and resume an app / A shared-line START resumes the app in the STOP confirmation (spec/carrierConsent.md) @throws {never} */
+//@ pure
+export function lawStartHonorsConfirmedApp(globalStop: boolean, appNamed: boolean): boolean {
+  //@ ensures \result === true
+  return startFollowsStop(true, globalStop, appNamed) === (globalStop && appNamed) && !startFollowsStop(false, globalStop, appNamed);
+}
+
 /** Story: Stop texts across apps and resume an app / An app with no opt-in has no permission to send (spec/carrierConsent.md) @throws {never} */
 //@ pure
 export function appMayText(appOptedIn: boolean, globalOptedOut: boolean, appAt: number, globalAt: number): boolean {

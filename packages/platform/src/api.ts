@@ -67,6 +67,10 @@ export type HomeHelpVenueRequest = { id: string; revision: number } & (
 );
 export type HomeHelpVenueAnswer = { address?: string } | { role: "requester" | "helper"; addressSaved: boolean };
 
+export type LaneTagSave =
+  | { tags: string[]; validateOnly: true }
+  | { host: AppId; tags?: string[]; exchangeEnabled?: boolean };
+
 export interface PublicApiOptions extends AccountHooks {
   store: PeopleStore;
   otp: OtpProvider;
@@ -113,6 +117,7 @@ export interface PublicApiOptions extends AccountHooks {
   onResume?: (ctx: MemberHookContext) => Promise<void> | void;
   /** Own current home, and an atomic correction. Neither changes messaging consent or membership. */
   home?: (ctx: MemberHookContext) => Promise<HomeInput | null>;
+  laneTags?: (app: AppId, personId: string, adult: boolean, save?: LaneTagSave) => Promise<string[] | null>;
   onHome?: (ctx: MemberHookContext, input: HomeInput) => Promise<HomeInput | "runtime_change_unsupported" | null>;
   /** Canonical cross-brand domain enable/disable handler that provisions and pauses backing runtimes. */
   onManageDomains?: (ctx: {
@@ -188,8 +193,15 @@ export function parseCookies(header: string | null): Map<string, string> {
   return out;
 }
 
+export function checkSimulationMemberUuid(env: Env, allocate?: AccountHooks["simulationMemberUuid"]): void {
+  if (allocate && !(devShortcutsAllowed(env) && env.NODE_ENV === "test" && env.SIMULATION_MODE === "1")) {
+    throw new Error("simulationMemberUuid is only available in the local test simulation");
+  }
+}
+
 export function createPublicApi(o: PublicApiOptions): PublicApi {
   const env = o.env ?? process.env;
+  checkSimulationMemberUuid(env, o.simulationMemberUuid);
   const dev = devShortcutsAllowed(env);
   devOtpCodeFromEnv(env);
   const bypassTurnstile = devTurnstileBypassFromEnv(env);
@@ -260,12 +272,13 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
   const accounts = new Accounts(o.store, {
     hashKey, now, apps: id => apps[id],
     hooks: {
+      simulationMemberUuid: o.simulationMemberUuid,
       findInvitation: o.findInvitation, commitReferredJoin: o.commitReferredJoin,
       commitBrowserSignup: o.commitBrowserSignup, commitExistingBrowserBirth: o.commitExistingBrowserBirth,
       onJoin: o.onJoin, onProvisionExtraMembership: o.onProvisionExtraMembership,
       onPausePrimaryMembership: o.onPausePrimaryMembership,
       onJoinAttribution: o.onJoinAttribution, memberExists: o.memberExists,
-      onStop: o.onStop, onForget: o.onForget, onEraseAccount: o.onEraseAccount,
+      onStop: o.onStop, onForget: o.onForget, onEraseAccount: o.onEraseAccount, onPersonErased: o.onPersonErased,
       onExport: o.onExport, onAgeLowered: o.onAgeLowered, profileAges: o.profileAges,
       hasActiveSafetyHold: o.hasActiveSafetyHold,
     },
@@ -721,8 +734,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const savedWorkModes = isAdult ? await o.store.getWorkModes(person.id) : undefined;
           const prefsHost = memberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
           const savedPrefs = prefsHost?.profile?.lanesPreferences as { exchangeEnabled?: unknown; publicTags?: unknown } | undefined;
-          const filteredTags = filterVisiblePublicTags(savedPrefs?.publicTags, isAdult);
-          const hasSavedExtended = Boolean(savedWorkModes || savedPrefs);
+          const filteredTags = filterVisiblePublicTags(o.laneTags ? await o.laneTags(appId, person.id, isAdult) : savedPrefs?.publicTags, isAdult);
+          const hasSavedExtended = Boolean(savedWorkModes || savedPrefs || filteredTags.length);
           if (!includeDetails && !hasSavedExtended) {
             return json(200, { ok: true, hasAccount: true, held: false, enabledDomains, availableDomains });
           }
@@ -842,6 +855,10 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
             }
           }
           const hasDomainChanges = enable.length > 0 || disable.length > 0;
+          if (hasDomainChanges && parsedTags?.length && o.laneTags) {
+            const valid = await o.laneTags(appId, person.id, isAdult, { tags: parsedTags, validateOnly: true });
+            if (!valid) return json(400, { ok: false, error: "tag_limit" });
+          }
           const result = hasDomainChanges
             ? (o.onManageDomains
               ? await o.onManageDomains({
@@ -916,6 +933,41 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
                 }
               }
             }
+            const latestMemberships = await o.store.memberships(person.id);
+            const hostMembership =
+              latestMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null)
+              ?? latestMemberships.find(m => m.app === "ntwrk" && m.state !== "removed" && m.state !== "invited")
+              ?? latestMemberships.find(m => m.app === "friends" && m.state !== "removed" && m.state !== "invited")
+              ?? latestMemberships.find(m => m.state !== "removed" && m.state !== "invited");
+            const prevPrefs = (hostMembership?.profile?.lanesPreferences ?? {}) as { exchangeEnabled?: unknown; publicTags?: unknown };
+            const nextExchangeEnabled = lockedIsAdult
+              ? (rawExchangeEnabled !== undefined ? rawExchangeEnabled : prevPrefs.exchangeEnabled === true)
+              : false;
+            let nextTags = parsedTags !== undefined
+              ? parsedTags
+              : filterVisiblePublicTags(prevPrefs.publicTags, lockedIsAdult);
+            if (hostMembership && o.laneTags && (rawExchangeEnabled !== undefined || parsedTags !== undefined)) {
+              const saved = await o.laneTags(appId, person.id, lockedIsAdult, {
+                host: hostMembership.app,
+                ...(parsedTags !== undefined ? { tags: parsedTags } : {}),
+                ...(lockedIsAdult && rawExchangeEnabled !== undefined ? { exchangeEnabled: rawExchangeEnabled } : {}),
+              });
+              if (!saved) return { blockedResponse: json(400, {
+                ok: false, error: "tag_limit", enabledDomains: lockedDomains.enabledDomains, availableDomains: lockedDomains.availableDomains,
+              }) };
+              nextTags = filterVisiblePublicTags(saved, lockedIsAdult);
+            } else if (hostMembership && (rawExchangeEnabled !== undefined || parsedTags !== undefined)) {
+              await o.store.putMembership({
+                ...hostMembership,
+                profile: {
+                  ...hostMembership.profile,
+                  lanesPreferences: {
+                    ...(lockedIsAdult ? { exchangeEnabled: nextExchangeEnabled } : {}),
+                    publicTags: nextTags,
+                  },
+                },
+              });
+            }
             let nextWorkModes: MemberWorkModes | undefined;
             if (lockedIsAdult) {
               const saved = parsedWorkModes
@@ -928,31 +980,6 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
                 gigsOffering: saved?.gigsOffering ?? DEFAULT_MEMBER_WORK_MODES.gigsOffering,
                 cofounderOpen: saved?.cofounderOpen ?? DEFAULT_MEMBER_WORK_MODES.cofounderOpen,
               };
-            }
-            const latestMemberships = await o.store.memberships(person.id);
-            const hostMembership =
-              latestMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null)
-              ?? latestMemberships.find(m => m.app === "ntwrk" && m.state !== "removed" && m.state !== "invited")
-              ?? latestMemberships.find(m => m.app === "friends" && m.state !== "removed" && m.state !== "invited")
-              ?? latestMemberships.find(m => m.state !== "removed" && m.state !== "invited");
-            const prevPrefs = (hostMembership?.profile?.lanesPreferences ?? {}) as { exchangeEnabled?: unknown; publicTags?: unknown };
-            const nextExchangeEnabled = lockedIsAdult
-              ? (rawExchangeEnabled !== undefined ? rawExchangeEnabled : prevPrefs.exchangeEnabled === true)
-              : false;
-            const nextTags = parsedTags !== undefined
-              ? parsedTags
-              : filterVisiblePublicTags(prevPrefs.publicTags, lockedIsAdult);
-            if (hostMembership && (rawExchangeEnabled !== undefined || parsedTags !== undefined)) {
-              await o.store.putMembership({
-                ...hostMembership,
-                profile: {
-                  ...hostMembership.profile,
-                  lanesPreferences: {
-                    ...(lockedIsAdult ? { exchangeEnabled: nextExchangeEnabled } : {}),
-                    publicTags: nextTags,
-                  },
-                },
-              });
             }
             return { lockedIsAdult, nextWorkModes, nextExchangeEnabled, nextTags };
           });

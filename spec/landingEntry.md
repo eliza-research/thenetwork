@@ -2,6 +2,8 @@
 
 The landing page of each public site sends the person to their own agent with one signup prompt, or to Messages with one join message. This spec owns what the page shows, what each control does, and what the status line says. The page script owns the clipboard, the device test, the timer and the links. The agent skill and the shared text line own the signup after the person leaves the page. Brand data comes from [brand identity](./brandIdentity.md), and the page set from [site pages](./sitePages.md).
 
+Landing telemetry records the site visit and an accepted Messages press once. Send the prompt or agent action after the clipboard returns. Distinguish a successful copy from selection for manual copy. Do not send the prompt, a phone number or a verified account event. Attribute the event to the app that serves the page. A telemetry failure must leave the action usable.
+
 ## Story: Take the signup prompt to my agent
 
 > As a person on a landing page, I want one short prompt that I can copy into my own agent, so that my agent can sign me up for this app.
@@ -100,12 +102,12 @@ pure def lawDeviceIsAlwaysDetected(phoneUserAgent: bool, macUserAgent: bool, tou
 
 ### Copy puts the prompt on the clipboard, or selects it when the clipboard refuses
 
-When the clipboard accepts the prompt, the button says "Copied". When the clipboard refuses, the page selects the prompt text and the button says "Selected: press copy". Only the Copy button and the script start change the button label.
+When the clipboard accepts the prompt, the button says "Copied". When the clipboard refuses, the page selects the prompt text and the button says "Selected: press copy". Only the Copy button and the script start change the button label. A prompt copy clears the previous status. A prompt or agent result clears the previous Messages clipboard result and cancels any pending fallback.
 
 ```quint
 pure def canPressCopy(s: Landing): bool = s.mounted and s.copy != CopyHidden
 
-pure def pressCopy(s: Landing, copied: bool): Landing = { ...s, copy: if (copied) CopyCopied else CopySelected }
+pure def pressCopy(s: Landing, copied: bool): Landing = { ...s, copy: if (copied) CopyCopied else CopySelected, status: StatusEmpty, messages: MessagesIdle, messageCopied: false }
 
 pure def copyLabel(copyState: CopyState): str =
   if (copyState == CopyCopied) "Copied" else if (copyState == CopySelected) "Selected: press copy" else "Copy"
@@ -209,7 +211,7 @@ pure def lawCopyOnlyTileNeedsScript(agent: AgentId, device: DeviceKind): bool =
 
 ### A tile copies the prompt, opens its link, and the status line says what to do next
 
-A press on a shown tile follows its link, if it has one. With the page script the tile also copies the prompt. When the copy works, the status line shows the agent's message: the agent is opening, or paste the prompt into the agent, or send the prompt to the installed app. When the copy fails, the status line says "Copy the prompt, then paste it into your agent." Without the page script the status line stays empty. The state keeps the agent of the last press with the page script, copy-only tiles included, and an agent message always names that agent.
+A press on a shown tile follows its link, if it has one. With the page script the tile also copies the prompt. The result cancels any pending Messages fallback. When the copy works, the status line shows the agent's message: the agent is opening, or paste the prompt into the agent, or send the prompt to the installed app. When the copy fails, the status line says "Copy the prompt, then paste it into your agent." Without the page script the status line stays empty. The state keeps the agent of the last press with the page script, copy-only tiles included, and an agent message always names that agent.
 
 ```quint
 pure def toastFor(agent: AgentId): StatusLine =
@@ -236,7 +238,8 @@ pure def canChooseAgent(s: Landing, agent: AgentId): bool = tileShown(agent, s.m
 pure def chooseAgent(s: Landing, agent: AgentId, copied: bool): Landing =
   val opens = tileKindFor(agent) != CopyOnly
   { ...s,
-    agentFollowed: s.agentFollowed or opens,
+    agentFollowed: s.agentFollowed or opens, messageCopied: false,
+    messages: if (s.mounted) MessagesIdle else s.messages,
     lastAgent: if (opens) agent else s.lastAgent,
     statusAgent: if (s.mounted) agent else s.statusAgent,
     status: if (not(s.mounted)) s.status else if (copied) toastFor(agent) else CopyByHand }
@@ -271,7 +274,7 @@ pure def joinKeyword(app: AppKey): str = brandFor(app).keyword
 
 ### The device decides whether the entry opens Messages or shows the number
 
-Without the page script the browser follows the link and nothing else occurs. With the page script, a press on the entry first starts to copy the join message. On a phone or a Mac the page waits for Messages to open. On another desktop the page does not follow the link. It shows the number and the message at once: "Message copied. Text it to <number> if iMessage did not open." when the copy works, or "Text “<message>” to <number>." when it fails. The page puts the shared line number in place of `{number}` and the join message in place of `{message}`. While the page waits for Messages, it ignores a new press on the entry. Without the page script, each press follows the link again.
+Without the page script the browser follows the link and nothing else occurs. With the page script, a press on the entry clears the old status and starts to copy the join message. On a phone or a Mac the page waits for Messages to open. On another desktop the page does not follow the link. It shows the number and the message at once: "Message copied. Text it to <number> if iMessage did not open." when the copy works, or "Text “<message>” to <number>." when it fails. The page puts the shared line number in place of `{number}` and the join message in place of `{message}`. While the page waits for Messages, it ignores a new press on the entry. Without the page script, each press follows the link again.
 
 ```quint
 pure def messagesOpensHere(device: DeviceKind): bool = device == Phone or device == MacDesktop
@@ -286,11 +289,17 @@ pure def messagesFallbackTemplate(copied: bool): str =
 
 pure def canChooseMessages(s: Landing): bool = s.messages != MessagesWaiting
 
-pure def chooseMessages(s: Landing, copied: bool): Landing =
+pure def chooseMessages(s: Landing): Landing =
   if (not(s.mounted)) { ...s, messages: MessagesLinkFollowed }
   else if (not(messagesOpensHere(s.device)))
-    { ...s, messages: MessagesFallback, messageCopied: copied, status: messagesFallbackStatus(copied) }
-  else { ...s, messages: MessagesWaiting, messageCopied: copied }
+    { ...s, messages: MessagesFallback, messageCopied: false, status: TextTheNumber }
+  else { ...s, messages: MessagesWaiting, messageCopied: false, status: StatusEmpty }
+
+pure def alwaysWaitClearsPreviousStatus(s: Landing): bool =
+  s.messages == MessagesWaiting implies s.status == StatusEmpty
+
+pure def alwaysCopiedStatusHasEvidence(s: Landing): bool =
+  s.status == MessageCopied implies (s.messages == MessagesFallback and s.messageCopied)
 
 pure def alwaysWaitOnlyWhereMessagesOpens(s: Landing): bool =
   (s.messages == MessagesWaiting or s.messages == MessagesOpened) implies (s.mounted and messagesOpensHere(s.device))
@@ -299,9 +308,28 @@ pure def alwaysLinkFollowedOnlyWithoutScript(s: Landing): bool =
 pure def alwaysFallbackNeedsScript(s: Landing): bool = s.messages == MessagesFallback implies s.mounted
 ```
 
+### A clipboard confirmation belongs to the current press
+
+The wait starts on the press. The page listens for a page exit before the browser follows the link. It can show the join text while the clipboard request is pending. Only a successful write for that press can change the fallback to "Message copied". Ignore a late result after another press, an agent action, a prompt copy or a page exit.
+
+```quint
+pure def canConfirmMessageCopy(s: Landing, currentPress: bool): bool =
+  currentPress and not(s.messageCopied) and (s.messages == MessagesWaiting or
+    (s.messages == MessagesFallback and s.status == TextTheNumber))
+
+pure def confirmMessageCopy(s: Landing, currentPress: bool): Landing =
+  { ...s, messageCopied: true,
+    status: if (s.messages == MessagesFallback) MessageCopied else s.status }
+
+pure def stepOnlyClipboardConfirmationRecordsSuccess(before: Landing, via: str, after: Landing): bool =
+  (not(before.messageCopied) and after.messageCopied) implies via == "confirmMessageCopy"
+
+pure def sometimesClipboardBeforeTimeout(s: Landing): bool = s.messages == MessagesWaiting and s.messageCopied
+```
+
 ### When Messages does not open in 1.5 seconds, the status line shows the number and the message
 
-If the page goes hidden within 1500 ms, Messages opened and the status line does not change. Otherwise the status line shows the same fallback as on another desktop. The page always settles a press that waits.
+When the page goes hidden within 1500 ms, the wait ends immediately. Otherwise the status line shows the same fallback as on another desktop. A completed prompt or agent action ends the wait without a fallback. The page always settles a press that waits.
 
 ```quint
 pure val messagesWaitMs = 1500

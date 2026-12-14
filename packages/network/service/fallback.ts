@@ -21,6 +21,8 @@ import {
   type MemberId,
 } from "@thenetwork/core";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { externalFallbackBudgetAllowed } from "../../core/src/generated/externalFallback.ts";
+import { presenceWindowContains, presenceWindowCovers, type PresenceWindow } from "../../core/src/generated/travelPresence.ts";
 import { devShortcutsAllowed, isProduction, platformEnv } from "../../platform/src/env.ts";
 import {
   CompositeExternalRecProvider,
@@ -141,7 +143,8 @@ export interface ExternalFallbackFetchInput {
     readonly lowNoise?: boolean;
     readonly daytimeOnly?: boolean;
   };
-  readonly requestedWindow?: { readonly from: number; readonly to: number };
+  readonly requestedWindow?: PresenceWindow;
+  readonly availability?: readonly PresenceWindow[];
   readonly maxBudgetCents?: number;
   readonly replay?: boolean;
   readonly replayReceivedAt?: number;
@@ -445,7 +448,10 @@ function isMissingRelation(err: unknown): boolean {
   return code === "42P01";
 }
 
+type PageConstraints = Pick<ExternalFallbackFetchInput, "requestedWindow" | "availability" | "redLines" | "maxBudgetCents" | "excludedEmployers">;
+
 interface MemberFallbackSession {
+  readonly constraints: PageConstraints;
   readonly appId: AppId;
   readonly city: City;
   readonly domain: ExternalRecDomain;
@@ -551,7 +557,7 @@ export class ExternalFallbackOrchestrator {
     memberId: MemberId,
     maxAgeMs = FALLBACK_SMS_SESSION_TTL_MS,
   ): Promise<boolean> {
-    if (this.hasActiveSession(appId, memberId, maxAgeMs)) return true;
+    if (!tx) return this.hasActiveSession(appId, memberId, maxAgeMs);
     const loaded = await this.loadSession(tx, appId, memberId, maxAgeMs);
     return Boolean(loaded && loaded.lastShown.length > 0);
   }
@@ -563,7 +569,7 @@ export class ExternalFallbackOrchestrator {
     maxAgeMs = FALLBACK_SMS_SESSION_TTL_MS,
   ): Promise<MemberFallbackSession | undefined> {
     const key = this.sessionKey(appId, memberId);
-    const mem = this.sessions.get(key);
+    const mem = tx ? undefined : this.sessions.get(key);
     const now = this.clock.now();
     if (mem) {
       const age = now - mem.updatedAt;
@@ -571,8 +577,10 @@ export class ExternalFallbackOrchestrator {
       this.sessions.delete(key);
     }
     if (!tx) return undefined;
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`external-page:${key}`}, 0))`;
     try {
       const [row] = await tx<{
+        constraints_json: PageConstraints;
         city: City;
         domain: ExternalRecDomain;
         kind: ExternalRecKind;
@@ -584,14 +592,14 @@ export class ExternalFallbackOrchestrator {
         updated_at: Date | string;
         expires_at: Date | string;
       }[]>`
-        select city, domain, kind, candidate_tags, category, shown_ids, last_shown, session_offset, updated_at, expires_at
+        select city, domain, kind, candidate_tags, category, shown_ids, last_shown, session_offset, updated_at, expires_at, constraints_json
         from network.external_fallback_sessions
         where app_id = ${appId} and member_id = ${memberId}
           and expires_at > ${new Date(now)}
-        limit 1`;
+        limit 1 for update`;
       if (!row) return undefined;
       const updatedAt = row.updated_at instanceof Date ? row.updated_at.getTime() : Date.parse(String(row.updated_at));
-      if (!Number.isFinite(updatedAt) || now - updatedAt > maxAgeMs) return undefined;
+      if (!Number.isFinite(updatedAt) || now < updatedAt || now - updatedAt > maxAgeMs) return undefined;
       const rawLast = typeof row.last_shown === "string"
         ? JSON.parse(row.last_shown) as ExternalRecommendation[]
         : Array.isArray(row.last_shown)
@@ -599,6 +607,7 @@ export class ExternalFallbackOrchestrator {
           : [];
       if (rawLast.length === 0) return undefined;
       const hydrated: MemberFallbackSession = {
+        constraints: row.constraints_json,
         appId,
         city: row.city,
         domain: row.domain,
@@ -610,7 +619,6 @@ export class ExternalFallbackOrchestrator {
         offset: Number(row.session_offset ?? 0),
         updatedAt,
       };
-      this.sessions.set(key, hydrated);
       return hydrated;
     } catch (err) {
       if (isMissingRelation(err)) return undefined;
@@ -619,20 +627,22 @@ export class ExternalFallbackOrchestrator {
   }
 
   private async saveSession(tx: SQL | null, memberId: MemberId, session: MemberFallbackSession): Promise<void> {
-    this.sessions.set(this.sessionKey(session.appId, memberId), session);
-    if (!tx) return;
+    if (!tx) {
+      this.sessions.set(this.sessionKey(session.appId, memberId), session);
+      return;
+    }
     try {
       const updatedAt = new Date(session.updatedAt);
       const expiresAt = new Date(session.updatedAt + FALLBACK_SMS_SESSION_TTL_MS);
-      await tx`
+      const changed = await tx`
         insert into network.external_fallback_sessions (
           app_id, member_id, city, domain, kind, candidate_tags, category,
-          shown_ids, last_shown, session_offset, updated_at, expires_at
+          shown_ids, last_shown, session_offset, updated_at, expires_at, constraints_json
         ) values (
           ${session.appId}, ${memberId}, ${session.city}, ${session.domain}, ${session.kind},
           ${tx.array([...session.candidateTags], "TEXT")}, ${session.category ?? null},
-          ${tx.array([...session.shownIds], "TEXT")}, ${JSON.stringify(session.lastShown)}::jsonb,
-          ${session.offset}, ${updatedAt}, ${expiresAt}
+          ${tx.array([...session.shownIds], "TEXT")}, ${JSON.stringify(session.lastShown)}::text::jsonb,
+          ${session.offset}, ${updatedAt}, ${expiresAt}, ${JSON.stringify(session.constraints)}::text::jsonb
         )
         on conflict (app_id, member_id) do update set
           city = excluded.city,
@@ -640,11 +650,15 @@ export class ExternalFallbackOrchestrator {
           kind = excluded.kind,
           candidate_tags = excluded.candidate_tags,
           category = excluded.category,
+          constraints_json = excluded.constraints_json,
           shown_ids = excluded.shown_ids,
           last_shown = excluded.last_shown,
           session_offset = excluded.session_offset,
           updated_at = excluded.updated_at,
-          expires_at = excluded.expires_at`;
+          expires_at = excluded.expires_at
+        where network.external_fallback_sessions.updated_at <= excluded.updated_at
+        returning member_id`;
+      if (!changed.length) throw new Error("The recommendation page changed during lookup");
     } catch (err) {
       if (!isMissingRelation(err)) throw err;
     }
@@ -693,25 +707,16 @@ export class ExternalFallbackOrchestrator {
     return externalFallbackTriggered(input.inNetworkCount, minInNetwork, input.hoursWaited, waitHours);
   }
 
-  async checkBudget(tx: SQL | null, appId: AppId, memberId: MemberId, now = this.clock.now()): Promise<number> {
-    if (!tx) return Number.POSITIVE_INFINITY;
-    try {
-      const dayAgo = new Date(now - DAY);
-      const weekAgo = new Date(now - 7 * DAY);
-      const [row] = await tx<{ daily: number; weekly: number }[]>`
-        select
-          count(*) filter (where created_at >= ${dayAgo})::int as daily,
-          count(*) filter (where created_at >= ${weekAgo})::int as weekly
-        from network.external_rec_feedback
-        where app_id = ${appId} and member_id = ${memberId} and action = 'shown'`;
-      return Math.min(
-        externalDailyMemberCap - Number(row?.daily ?? 0),
-        externalWeeklyMemberCap - Number(row?.weekly ?? 0),
-      );
-    } catch (err) {
-      if (isMissingRelation(err)) return Number.POSITIVE_INFINITY;
-      throw err;
-    }
+  private async pageAllowance(tx: SQL, appId: AppId, memberId: MemberId, requested: number, now: number): Promise<number> {
+    const [row] = await tx<{ daily: number; weekly: number }[]>`
+      select count(*) filter (where created_at >= ${new Date(now - DAY)})::int as daily,
+             count(*)::int as weekly
+      from network.external_rec_feedback
+      where app_id = ${appId} and member_id = ${memberId} and action = 'shown'
+        and created_at >= ${new Date(now - 7 * DAY)}`;
+    let allowed = 0;
+    while (row && allowed < requested && externalFallbackBudgetAllowed(row.daily + allowed, row.weekly + allowed, false)) allowed++;
+    return allowed;
   }
 
   async fetchRecommendations(tx: SQL | null, input: ExternalFallbackFetchInput): Promise<ExternalFallbackResult> {
@@ -736,12 +741,7 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: "age_disallowed", recs: [], publicLinks: [] };
     }
 
-    const remaining = input.replay ? Number.POSITIVE_INFINITY : await this.checkBudget(tx, input.appId, input.memberId, now);
-    if (remaining <= 0) {
-      return { triggered: false, blockedReason: "budget_exceeded", recs: [], publicLinks: [] };
-    }
-
-    const limit = Math.max(1, Math.min(5, input.limit ?? 3, remaining));
+    const requested = Math.max(1, Math.min(5, input.limit ?? 3));
     const offset = Math.max(0, input.offset ?? 0);
 
     const res = await this.provider.query({
@@ -752,7 +752,7 @@ export class ExternalFallbackOrchestrator {
       memberAge: input.memberAge,
       candidateTags: input.candidateTags,
       ...(input.category ? { category: input.category } : {}),
-      limit: Math.min(12, limit + offset + 3),
+      limit: Math.min(12, requested + offset + 3),
       ...(input.memberName ? { memberName: input.memberName } : {}),
       ...(input.memberPhone ? { memberPhone: input.memberPhone } : {}),
       ...(input.memberEmail ? { memberEmail: input.memberEmail } : {}),
@@ -769,23 +769,28 @@ export class ExternalFallbackOrchestrator {
     }
 
     const session = await this.loadSession(tx, input.appId, input.memberId);
+    const limit = tx && !input.replay ? await this.pageAllowance(tx, input.appId, input.memberId, requested, now) : requested;
+    if (!limit) return { triggered: false, blockedReason: "budget_exceeded", recs: [], publicLinks: [] };
     const excludeShownBeforeMs = input.replay
       ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
       : undefined;
     const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
-    const baseFiltered = res.items.filter(item => {
+    const filtered = res.items.filter(item => {
       if (hidden.has(item.id)) return false;
       if (!input.replay && session && offset > 0 && session.shownIds.has(item.id)) return false;
-      if (input.maxBudgetCents !== undefined && item.priceCents !== undefined && item.priceCents !== null && item.priceCents > input.maxBudgetCents) return false;
+      if (item.kind !== "ExtJobOrGig" && item.kind !== "ExtClassifiedExchange" && (input.requestedWindow || input.availability)) {
+        const { startsAt, endsAt } = item;
+        if (startsAt === undefined) return false;
+        const fits = (window: PresenceWindow) => endsAt === undefined
+          ? presenceWindowContains(window, startsAt)
+          : presenceWindowCovers(window, { from: startsAt, to: endsAt });
+        if (input.requestedWindow && !fits(input.requestedWindow)) return false;
+        if (input.availability && !input.availability.some(fits)) return false;
+      }
       if (isMinor && (item.audienceCeiling !== "AudienceAllAges" || !item.vettedAllAges)) return false;
       return externalRecAllowedForAge(item.kind, item.audienceCeiling, item.vettedAllAges, input.memberAge)
         && externalRecAllowedInApp(input.appId, item.kind);
     });
-    const inWindow = input.requestedWindow
-      ? baseFiltered.filter(item => item.startsAt === undefined || (item.startsAt >= input.requestedWindow!.from && item.startsAt <= input.requestedWindow!.to))
-      : baseFiltered;
-    const filtered = inWindow.length > 0 ? inWindow : baseFiltered;
-
     const page = filtered.slice(0, limit);
     if (page.length === 0) {
       return { triggered: true, recs: [], publicLinks: [] };
@@ -810,7 +815,9 @@ export class ExternalFallbackOrchestrator {
 
       const shownIds = new Set(session?.shownIds ?? []);
       for (const rec of page) shownIds.add(rec.id);
+      const { requestedWindow, availability, redLines, maxBudgetCents, excludedEmployers } = input;
       await this.saveSession(tx, input.memberId, {
+        constraints: { requestedWindow, availability, redLines, maxBudgetCents, excludedEmployers },
         appId: input.appId,
         city: input.city,
         domain,
@@ -1132,6 +1139,7 @@ export class ExternalFallbackOrchestrator {
       domain: session.domain,
       kind: session.kind,
       candidateTags: session.candidateTags,
+      ...session.constraints,
       ...(session.category ? { category: session.category } : {}),
       inNetworkCount: 0,
       hoursWaited: externalDefaultWaitHours,

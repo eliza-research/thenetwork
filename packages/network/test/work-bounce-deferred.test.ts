@@ -30,7 +30,7 @@ function makeStoredBounceState(
 
 test("a deferred work-intro bounce check is suppressed once the outcome check-in window opens", async () => {
   const results: Record<string, { bounces: number; deferred: number; stage: string }> = {};
-  for (const mode of ["expired", "boundary", "open"] as const) {
+  for (const mode of ["expired", "boundary", "answered", "open"] as const) {
     const addresses: Record<string, string> = { p1: "mira@example.com", p2: "noah@example.com" };
     const sim = new Mini(
       [
@@ -77,6 +77,7 @@ test("a deferred work-intro bounce check is suppressed once the outcome check-in
       sim.clock.set(outcomeDueAt);
       await sim.net.tick(sim.clock.now());
     } else {
+      if (mode === "answered") opp.workIntro!.respondedAt = sim.clock.now();
       sim.restart();
       sim.members.find(m => m.id === "p1")!.prefs.quietHours = [23, 7];
       sim.clock.set(sentAt + 76 * HOUR);
@@ -94,6 +95,7 @@ test("a deferred work-intro bounce check is suppressed once the outcome check-in
   expect(results).toEqual({
     expired: { bounces: 0, deferred: 0, stage: "done" },
     boundary: { bounces: 0, deferred: 0, stage: "done" },
+    answered: { bounces: 0, deferred: 0, stage: "scheduled" },
     open: { bounces: 1, deferred: 0, stage: "scheduled" },
   });
 });
@@ -152,6 +154,15 @@ test("lineQueue admit refuses a queued work-bounce row once the outcome window o
     expect(await admit(row(kind), fakeTx)).toEqual({ ok: true });
   }
 
+  for (const change of [
+    { workIntro: { channel: "RelayShare", emailSentAt: sentAt, followupDueAt: dueAt } },
+    { workIntro: { channel: "WarmEmail", emailSentAt: sentAt, followupDueAt: dueAt, respondedAt: sentAt + 74 * HOUR } },
+    { feedbackFrom: ["peon:p2"] },
+  ]) {
+    state = makeStoredBounceState(sentAt, dueAt, change);
+    expect(await admit(row("proactive"), fakeTx)).toEqual({ ok: false, reason: "work_bounce_changed" });
+  }
+
   state = makeStoredBounceState(sentAt, dueAt, { stage: "done", feedbackSent: true });
   expect(await admit(row("proactive"), fakeTx)).toEqual({ ok: false, reason: "work_bounce_changed" });
 
@@ -184,6 +195,8 @@ test("storedWorkBounceCurrent enforces stage, roster, declined state, key, and o
   expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, {}, ["peon:p1"]), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
   expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", workBounceKey("opp-wb-1", "peon:p2"), dueAt - HOUR)).toBe(false);
 
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", key, sentAt + 72 * HOUR - 1)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", key, sentAt + 72 * HOUR)).toBe(true);
   const noFollowup = makeStoredBounceState(sentAt, dueAt, { workIntro: { channel: "WarmEmail", emailSentAt: sentAt } });
   expect(storedWorkBounceCurrent(noFollowup, "peon:p1", "opp-wb-1", key, sentAt + 7 * DAY - 1)).toBe(true);
   expect(storedWorkBounceCurrent(noFollowup, "peon:p1", "opp-wb-1", key, sentAt + 7 * DAY)).toBe(false);

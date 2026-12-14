@@ -923,9 +923,13 @@ export function parseDeviceAction(raw: unknown): ParsedDeviceActionRequest {
     throw new HttpValidationError(400, "INVALID_DEVICE_ACTION", `Unsupported device action kind: ${kind}`);
   }
 
+  const leaseHolder = optString(b.leaseHolder, "leaseHolder", 120);
+  if (leaseHolder?.startsWith("action:")) {
+    throw new HttpValidationError(400, "INVALID_LEASE_HOLDER", "Reserved device action lease");
+  }
   return {
     action,
-    leaseHolder: optString(b.leaseHolder, "leaseHolder", 120),
+    leaseHolder,
     lockdown: optBool(b.lockdown, "lockdown"),
     targetStopped: optBool(b.targetStopped, "targetStopped"),
     dryRun: optBool(b.dryRun, "dryRun"),
@@ -1058,6 +1062,7 @@ function optTripleFtc(value: unknown, field: string): TripleFtcCheckInput | unde
 }
 
 export interface ParsedSubmitProof {
+  expectedHumanId?: string | null;
   taskId: string;
   proofKind: ProofKind;
   evidenceUrl?: string | null;
@@ -1084,6 +1089,7 @@ export function parseSubmitProof(raw: unknown): ParsedSubmitProof {
       : validatePublicHttpsUrl(b.evidenceUrl, "evidenceUrl");
   return {
     taskId: reqString(b.taskId, "taskId", 128),
+    expectedHumanId: optNullableString(b.expectedHumanId, "expectedHumanId", 128),
     proofKind: reqEnum(b.proofKind, "proofKind", PROOF_KINDS),
     evidenceUrl,
     checkinMediaHashes: optStringArray(b.checkinMediaHashes, "checkinMediaHashes", 32),
@@ -1210,6 +1216,10 @@ export interface ParsedCreateBdDeal {
 
 export function parseCreateBdDeal(raw: unknown): ParsedCreateBdDeal {
   const b = asRecord(raw);
+  if ((b.stage !== undefined && b.stage !== "prospect") || b.phoneCallbackVerified || b.contractHash ||
+      b.contractText || b.contractAcceptedAt || b.qrBatchId) {
+    throw new HttpValidationError(400, "BD_VERIFICATION_REQUIRED", "Create a prospect before verifying the deal.");
+  }
   const desireLane =
     b.desireLane === undefined
       ? undefined
@@ -2243,6 +2253,10 @@ export function parseCreateAntiFraud(raw: unknown): ParsedCreateAntiFraud {
   };
 }
 
+export function parseW9Review(raw: unknown): boolean {
+  return reqBool(asRecord(raw).verified, "verified");
+}
+
 export interface ParsedUpdateAntiFraud {
   clusterId?: string | null;
   vestingTier?: number;
@@ -3093,7 +3107,16 @@ export function parseBdStage(raw: unknown): ParsedBdStage {
   };
 }
 
+export function parseBdAcceptance(raw: unknown) {
+  const b = asRecord(raw);
+  if (b.accepted !== true) {
+    throw new HttpValidationError(400, "BD_CONSENT_REQUIRED", "Confirm the reviewed agreement.");
+  }
+  return { contractHash: reqString(b.contractHash, "contractHash", 64), pin: reqString(b.pin, "pin", 6) };
+}
+
 export interface ParsedBdCallback {
+  contractHash?: string;
   pin?: string;
   businessPhone?: string;
 }
@@ -3101,6 +3124,7 @@ export interface ParsedBdCallback {
 export function parseBdCallback(raw: unknown): ParsedBdCallback {
   const b = asRecord(raw);
   return {
+    contractHash: optString(b.contractHash, "contractHash", 64),
     pin: optString(b.pin, "pin", 32),
     businessPhone: optString(b.businessPhone, "businessPhone", 64),
   };

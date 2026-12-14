@@ -215,6 +215,8 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       ],
       demandOffers: [
         {
+          appId: "ntwrk" as const,
+          kSize: 32,
           merchantId,
           merchantName: `Local Venue ${merchantId}`,
           memberId: `dex_adult_${opts.seed}_${day}`,

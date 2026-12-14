@@ -258,6 +258,7 @@ export function LivePreviewStage({
   const payloadRef = useRef({
     file: target.source.file,
     name: target.name,
+    story: story?.name,
     args,
     props: propNames,
     children: allChildren,
@@ -269,6 +270,7 @@ export function LivePreviewStage({
     payloadRef.current = {
       file: target.source.file,
       name: target.name,
+      story: story?.name,
       args,
       props: propNames,
       children: allChildren,
@@ -278,7 +280,7 @@ export function LivePreviewStage({
     if (readyRef.current && previewOrigin) {
       iframeRef.current?.contentWindow?.postMessage({ type: "studio:preview", ...payloadRef.current }, previewOrigin);
     }
-  }, [target.source.file, target.name, args, propNames, allChildren, inspect, theme, previewOrigin]);
+  }, [target.source.file, target.name, story?.name, args, propNames, allChildren, inspect, theme, previewOrigin]);
 
   const selectComponent = useEffectEvent((name: string) => onSelectComponent?.(name));
   const sendAction = useEffectEvent((prop: string, actionArgs: unknown[]) => onAction?.(prop, actionArgs));

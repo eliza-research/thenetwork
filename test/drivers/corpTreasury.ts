@@ -11,6 +11,8 @@ type ObservedTreasury = Omit<TreasuryState, "peakHumanVoteBps" | "peakEntityVote
 };
 
 interface EngineSlot {
+  clock: { now(): number; set(ms: number): void };
+  closedAtMs?: number;
   engine: any;
   ageAuthority: any;
 }
@@ -42,7 +44,7 @@ async function slotFor(key: string): Promise<EngineSlot> {
     const { SimClock, AgeAuthority, TreasuryEngine } = await loadRuntime();
     const clock = new SimClock(START_MS);
     const ageAuthority = new AgeAuthority({ clock });
-    slot = { engine: new TreasuryEngine({ clock, ageAuthority }), ageAuthority };
+    slot = { clock, engine: new TreasuryEngine({ clock, ageAuthority }), ageAuthority };
     slots.set(key, slot);
   }
   return slot;
@@ -171,11 +173,15 @@ export const driver: Driver<ObservedTreasury> = {
 
       case "closeOffering": {
         const res = engine.closeOffering();
+        if (res.ok) slot.closedAtMs = res.closedAtMs;
         return res.ok ? "accepted" : "refused";
       }
 
       case "completeRule152Cooldown": {
-        const res = engine.completeCooldown(event.elapsedDays);
+        if (slot.closedAtMs !== undefined) {
+          slot.clock.set(Math.max(slot.clock.now(), slot.closedAtMs + event.elapsedDays * 86_400_000));
+        }
+        const res = engine.completeCooldown();
         return res.ok ? "accepted" : "refused";
       }
 

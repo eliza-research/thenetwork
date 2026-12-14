@@ -58,6 +58,7 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   for (const event of [
     { title: "Rooftop Jazz (21 & over)", tags: ["music"] },
     { title: "Founders Mixer — 21 & up", tags: ["networking"] },
+    { title: "Over twenty-one mixer", tags: ["networking"] },
     { title: "Late Lounge (21 and upwards)", tags: ["nightlife"] },
     { title: "Gallery Late Night (21 years and older)", tags: ["art"] },
     { title: "Supper Club", tags: ["food", "Ages 21-35"] },

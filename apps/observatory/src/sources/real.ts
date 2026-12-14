@@ -4,23 +4,23 @@ import { consoleBookingReceiptCurrent, consoleDeliveryEvidenceAllowed, consoleDe
 import { confirmationWindowHours } from "../../../../packages/core/src/generated/meetingSettlement.ts";
 import {
   ALL_SEED_VENUES, BufferedTrajectoryWriter, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
-  MemoryHotCache, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
+  MemoryHotCache, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
   trajectoryBlobStoreFromEnv, validAge,
   type AgeSide, type AnalyticsFilter, type City, type Clock, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
   type OutreachTelemetryRecord, type SliceQuery, type SliceResult, type TrajectoryQuery, type VenuePriceTier, type VenueRecord, type VenueStatus,
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
 import {
-  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
-  type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
+  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, trajectorySummaries, validateReadOnlyAnalyticsSql,
+  type MemberActivity, type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
 import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
-import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "../../../../packages/core/src/generated/friendIntroAge.ts";
+import { groupAgeAllowed, teenAgeCheckClear, teenReady, teenRosterSizeAllowed } from "../../../../packages/core/src/generated/friendIntroAge.ts";
 import { teenFriendApp, teenFriendCategory, teenGenerator } from "../../../../packages/core/src/generated/matchLane.ts";
 import { JUDGE_VERDICTS } from "@thenetwork/engine/src/reviewJudge.ts";
 import { safetyHoldKillTripped } from "@thenetwork/core/src/generated/automatedReview.ts";
 import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
-import { copy, OUTREACH, teenMeetingEndOf } from "@thenetwork/network";
+import { copy, OUTREACH, pendingAgeNotice, teenMeetingEndOf } from "@thenetwork/network";
 import { CONNECTION } from "@thenetwork/network";
 import { facetOf, intentOf, loadSnapshot, presenceOf } from "@thenetwork/network/service/snapshot";
 import { confirmedProactiveDeliveryStatuses } from "../../../../packages/core/src/generated/consolePanels.ts";
@@ -110,6 +110,8 @@ interface TeenSwitchRow { at: number; on: boolean }
 interface TeenAgeRow {
   birthKey?: number; birthExact?: boolean; ageConflict?: boolean; teenBarred?: boolean;
   minorSignal?: boolean; minorReported?: boolean; olderReported?: boolean;
+  ageCheckFailed: boolean; ageCheckPassed: boolean;
+  check?: { from: number; until?: number; passed: boolean; failed: boolean };
 }
 interface TeenEvent { at: number; kind: "signal" | "cleared" | "reported" | "older" | "conflict" | "unknown" | "resolved" }
 interface TeenEvidence {
@@ -147,8 +149,11 @@ function teenReadyAt(e: TeenEvidence, id: string, t: number, atT: boolean): { re
   const signal = h.signal || (!atT && m.minorSignal === true);
   const reported = h.reported || (!atT && m.minorReported === true);
   const older = h.older || (!atT && m.olderReported === true);
-  const ready = teenReady(m.birthExact === true, conflict, signal, reported, older, m.teenBarred === true);
-  const adultClear = !conflict && !signal && !reported;
+  const check = m.check && m.check.from <= t && (m.check.until === undefined || t <= m.check.until) ? m.check : undefined;
+  const ageFailed = atT ? check?.failed === true : m.ageCheckFailed;
+  const agePassed = atT ? check?.passed === true : m.ageCheckPassed;
+  const ready = teenReady(m.birthExact === true, conflict, signal, reported, older, m.teenBarred === true, ageFailed, agePassed);
+  const adultClear = !conflict && !signal && !reported && !ageFailed;
   return { ready, adultClear };
 }
 
@@ -291,7 +296,7 @@ export class RealSource implements DataSource {
   private readonly clock: Clock;
   private readonly hotCache: MemoryHotCache;
   private trajectoryWriter?: BufferedTrajectoryWriter;
-  private trajectoryManifest?: PgTrajectoryManifestStore | MemoryTrajectoryManifestStore;
+  private trajectoryManifest?: PgTrajectoryManifestStore;
   private trajectoryKeyRing?: PgTrajectoryKeyRing;
 
   private async cached<T>(key: string, compute: () => Promise<T>, ttlMs = 5_000): Promise<T> {
@@ -383,7 +388,7 @@ export class RealSource implements DataSource {
     try {
       blobStore = trajectoryBlobStoreFromEnv(process.env);
     } catch {
-      blobStore = new MemoryTrajectoryBlobStore();
+      return;
     }
     const manifest = new PgTrajectoryManifestStore(sql);
     const masterKey = process.env.TRAJECTORY_MASTER_KEY;
@@ -474,7 +479,12 @@ export class RealSource implements DataSource {
     const s = this.store;
     const app = this.app;
     const [members, msgAgg, partAgg, edges, opps, parts, runs, events, totals, reviews, ages, bookedMsgs, picksEv, dbVenues, venueEvs, memberDomainRows, intentDomains] = await Promise.all([
-      sql`select id, name, home_city, home_area, account_status, participation_state, opted_out, age, invited_by, community, occupation, joined_at from network.members where app_id = ${app}`,
+      sql`select m.id, m.name, m.home_city, m.home_area, m.account_status, m.participation_state, m.opted_out, m.age,
+            m.invited_by, m.community, m.occupation, m.joined_at
+            ${teenFriendApp(app) ? sql`, a.age_check_failed, a.age_check_passed` : sql``}
+          from network.members m
+          ${teenFriendApp(app) ? sql`left join platform.${sql(`matching_ages_${app}`)} a on a.app_id = m.app_id and a.member_id = m.id` : sql``}
+          where m.app_id = ${app} and not (m.account_status = 'removed' and m.name is null)`,
       sql`select member_id, count(*) filter (where direction = 'inbound')::int as msgs_in, count(*) filter (where direction = 'outbound')::int as msgs_out,
             count(*) filter (where direction = 'outbound' and proactive and status in ${sql(confirmedProactiveDeliveryStatuses)})::int as proactive
           from network.messages where app_id = ${app} and not system group by member_id`,
@@ -577,23 +587,23 @@ export class RealSource implements DataSource {
     }
     this.recordAges = new Map((members as any[]).map(r => [r.id as string, r.age as number | null]));
     const liveMembers = new Set<string>();
+    const agePasses = new Set<string>();
     this.firstNames = new Map();
     for (const r of members as any[]) {
       liveMembers.add(r.id as string);
+      if (teenAgeCheckClear(r.age_check_failed === true, r.age_check_passed === true)) agePasses.add(r.id);
       if (typeof r.name === "string") this.firstNames.set(r.id, r.name.trim().split(/\s+/)[0]!);
       const mm = msgBy.get(r.id) as any, pp = partBy.get(r.id) as any;
       const state: MemberStatus = r.opted_out ? "opted_out" : r.account_status === "invited" ? "not_joined" : r.participation_state;
-      const declined = r.account_status === "removed" && r.name === null;
-      const age = declined ? { minor: true } : ageView(r.age, ages.latest.get(r.id));
+      const age = ageView(r.age, ages.latest.get(r.id));
       const opt = ages.optIns.get(r.id);
       const domSet = domainsByMember.get(r.id);
       if (appDomain) { if (domSet) domSet.add(appDomain); }
       const domains: DomainId[] = domSet?.size ? DOMAIN_IDS.filter(d => domSet.has(d)) : [appDomain ?? "friendship"];
       const m: ObsMember = {
-        id: r.id, name: declined ? "Declined member" : displayName(r.name, this.reveal), city: r.home_city as City, area: r.home_area ?? undefined, state,
-        ...(declined ? { declined: true } : {}),
-        joined: r.account_status !== "invited" && !declined, joinedAt: ms(r.joined_at), ...age, age: r.age ?? undefined,
-        invitedBy: r.invited_by ?? undefined, community: r.community ?? (declined ? "declined" : undefined), occupation: r.occupation ?? undefined,
+        id: r.id, name: displayName(r.name, this.reveal), city: r.home_city as City, area: r.home_area ?? undefined, state,
+        joined: r.account_status !== "invited", joinedAt: ms(r.joined_at), ...age, age: r.age ?? undefined,
+        invitedBy: r.invited_by ?? undefined, community: r.community ?? undefined, occupation: r.occupation ?? undefined,
         ...(this.netState?.trust.get(r.id) ? { trust: this.netState.trust.get(r.id) } : {}),
         ...(opt?.calendar ? { calendar: true } : {}), ...(opt?.weekly ? { weekly: true } : {}),
         domains, sourceApp: app,
@@ -687,6 +697,8 @@ export class RealSource implements DataSource {
       const citySpec = isCity(r.city) ? getCity(r.city) : undefined;
       const domain = inferDomain({ app, category: r.category ?? undefined, generator: r.generator ?? r.source, workIntroChannel });
       const o: ObsOpportunity = {
+        ...(r.state === "IN_REVIEW" && ps.some(p => s.members.get(p.member_id)?.minor) &&
+          ps.some(p => !agePasses.has(p.member_id)) ? { teenChecksPending: true } : {}),
         id: r.id, kind: r.kind, source: r.source, generator: r.generator ?? r.source, category: r.category ?? undefined, city: r.city, domain, sourceApp: app,
         objective: scrubText(r.objective, this.reveal), score: r.score ?? 0, components: r.components ?? undefined,
         explanations: Object.fromEntries(Object.entries(r.explanations ?? {}).map(([k, v]) => [k, scrubText(String(v), this.reveal)])),
@@ -780,7 +792,7 @@ export class RealSource implements DataSource {
     return info;
   }
 
-  private async minorContacts(sql: SQL, rows: { member_id: string; ts: Date | string; opportunity_id: string | null; type?: string | null; body?: string | null }[]): Promise<{ n: number; teenProblem?: string }> {
+  private async minorContacts(sql: SQL, rows: { member_id: string; ts: Date | string; opportunity_id: string | null; type?: string | null; body?: string | null; proactive: boolean }[]): Promise<{ n: number; teenProblem?: string }> {
     const counted: { t: number; memberId: string; body: string; type: string | null; o?: ObsOpportunity; scopeNotice?: true }[] = [];
     for (const r of rows) {
       const t = ms(r.ts) ?? 0;
@@ -789,7 +801,11 @@ export class RealSource implements DataSource {
       const who = new Set([r.member_id, ...(o && o.source !== "shadow" ? o.participants : [])]);
       const row = { t, memberId: r.member_id, body: r.body ?? "", type: r.type ?? null, ...(o && o.source !== "shadow" ? { o } : {}) };
       if ((r.opportunity_id || r.type === "probe") && [...who].some(minor)) { counted.push(row); continue; }
-      if (minor(r.member_id) && (CONNECT_TYPES.has(r.type ?? "") || offersConnection(r.body ?? ""))) counted.push(CONNECT_TYPES.has(r.type ?? "") ? row : { ...row, scopeNotice: true });
+      if (!minor(r.member_id)) continue;
+      if (CONNECT_TYPES.has(row.type ?? "")) counted.push(row);
+      else if (offersConnection(row.body) && (r.proactive || !pendingAgeNotice(this.app, this.firstNames.get(row.memberId), row.type, row.body))) {
+        counted.push({ ...row, scopeNotice: true });
+      }
     }
     const teenItem = (o?: ObsOpportunity): o is ObsOpportunity => !!o && o.category !== undefined && teenFriendCategory(this.app, o.category) && teenGenerator(this.app, o.generator);
     if (!counted.some(c => teenItem(c.o) || c.scopeNotice)) return { n: counted.length };
@@ -812,10 +828,15 @@ export class RealSource implements DataSource {
   private async teenEvidence(sql: SQL): Promise<TeenEvidence> {
     const app = this.app;
     let events: { at: Date | string; payload: unknown }[], snap: WorldSnapshot;
+    let checks: { member_id: string; valid_from: Date; valid_to: Date | null; passed: boolean; failed: boolean }[];
     try {
-      [events, snap] = await Promise.all([
+      [events, snap, checks] = await Promise.all([
         sql<{ at: Date | string; payload: unknown }[]>`select at, payload from network.events where app_id = ${app} and type = 'teen_intros_switch' order by at, id`,
         this.snapshot(),
+        sql<typeof checks>`select member_id, valid_from, valid_to,
+            'verify:age:pass' = any(tags) as passed, 'verify:age:fail' = any(tags) as failed
+          from network.facets where app_id = ${app} and id = member_id || ':verify:age'
+            and source = 'staff' and provenance = 'vouched' and status = 'confirmed' and valid_from is not null`,
       ]);
     } catch (e) {
       return { app, readable: false, problem: (e as Error).message, switches: [], members: new Map(), history: new Map() };
@@ -828,9 +849,13 @@ export class RealSource implements DataSource {
       members.set(m.id, {
         ...(m.birthKey !== undefined ? { birthKey: m.birthKey } : {}), birthExact: m.birthExact === true,
         ageConflict: m.ageConflict === true || f?.ageConflict === true || f?.ageUnknown === true,
-        teenBarred: m.teenBarred === true,
+        teenBarred: m.teenBarred === true, ageCheckFailed: m.ageCheckFailed === true, ageCheckPassed: m.ageCheckPassed === true,
         minorSignal: f?.minorSignal === true, minorReported: f?.minorReported === true, olderReported: f?.olderReported === true,
       });
+    }
+    for (const row of checks) {
+      const member = members.get(row.member_id);
+      if (member) member.check = { from: row.valid_from.getTime(), until: row.valid_to?.getTime(), passed: row.passed, failed: row.failed };
     }
     return { app, readable: true, switches, members, history: this.ages.teenHistory };
   }
@@ -846,7 +871,7 @@ export class RealSource implements DataSource {
       sql`select type, payload->>'reason' as reason, count(*)::int as n from network.events where app_id = ${app} and at >= ${since} and type in ('send_refused', 'guard_blocked') group by 1, 2`,
       sql`select type, actor_id, at, payload->>'from' as inviter, payload->>'newMemberId' as invitee, payload->>'rule' as rule from network.events
           where app_id = ${app} and type in ('invite', 'growth_ask', 'invariant_violation') order by at desc, id desc limit 50000`,
-      sql<{ member_id: string; ts: Date | string; opportunity_id: string | null; type: string | null; body: string | null }[]>`select member_id, ts, opportunity_id, type, body from network.messages
+      sql<{ member_id: string; ts: Date | string; opportunity_id: string | null; type: string | null; body: string | null; proactive: boolean }[]>`select member_id, ts, opportunity_id, type, body, proactive from network.messages
           where app_id = ${app} and direction = 'outbound' and not system and status !~ '^(refused|suppressed|blocked|parked|held)' order by ts desc limit 50000`,
       sql<{ at: Date | string | null }[]>`select max(at) as at from network.matching_runs where app_id = ${app}`,
       sql`select count(*)::int as n from network.review_items where app_id = ${app} and decision = 'expired' and decided_at >= ${since}`.catch(() => [{ n: 0 }]),
@@ -935,10 +960,11 @@ export class RealSource implements DataSource {
   private feedSeen = new Set<string>();
   private loadFeed(events: any[]) {
     const nm = (id?: string | null) => (id ? this.store.member(id)?.name.split(" ")[0] ?? id : "someone");
+    const previous = this.feedSeen;
+    this.feedSeen = new Set(events.map(e => String(e.id)));
     for (const e of [...events].reverse()) {
       const key = String(e.id);
-      if (this.feedSeen.has(key)) continue;
-      this.feedSeen.add(key);
+      if (previous.has(key)) continue;
       const p = e.payload ?? {};
       const ids: string[] = p.participants ?? (e.actor_id ? [e.actor_id] : []);
       const map: Record<string, [FeedKind, string, ObsFeedItem["severity"]?]> = {
@@ -973,14 +999,23 @@ export class RealSource implements DataSource {
     const rv = this.reveal || !!opts.reveal;
     const [prof, facets, intents, presence, messages] = await Promise.all([
       sql`select name, bio, occupation, home_area from network.members where app_id = ${this.app} and id = ${id}`,
-      sql`select * from network.facets where app_id = ${this.app} and member_id = ${id} order by kind, id`,
+      sql`select f.*, case when f.id = ${`${id}:verify:age`} then md5(f.app_id || ':' || f.id || ':' || f.xmin::text) end as age_revision
+        from network.facets f where f.app_id = ${this.app} and f.member_id = ${id} order by kind, id`,
       sql`select * from network.intents where app_id = ${this.app} and member_id = ${id} order by created_at`,
       sql`select * from network.presence where app_id = ${this.app} and member_id = ${id}`,
       this.messages(id, rv, "member", opts.historyBefore?.messages),
     ]);
     const evidence = await this.deliveryEvidence(messages.rows);
     const p = (prof as any[])[0] ?? {};
+    const check = facets.find(row => row.age_revision);
+    const now = this.clock.now();
+    const active = check?.status === "confirmed" && check.source === "staff" && check.provenance === "vouched" &&
+      check.valid_from && ms(check.valid_from)! <= now && (!check.valid_to || ms(check.valid_to)! >= now);
     return {
+      ...(teenFriendApp(this.app) && m.joined ? { ageCheck: {
+        version: check?.age_revision ?? "pending",
+        result: active && check.tags.includes("verify:age:fail") ? "fail" : active && check.tags.includes("verify:age:pass") ? "pass" : "pending",
+      } } as const : {}),
       member: rv && p.name ? { ...m, name: p.name } : m,
       profile: { bio: p.bio ? scrubText(p.bio, rv) : undefined, occupation: p.occupation ?? undefined, neighborhood: p.home_area ?? undefined },
       facets: memberFacets(this.app, (facets as any[]).map(facetOf), rv).map(f => scrubFacet(f, rv)),
@@ -1137,7 +1172,8 @@ export class RealSource implements DataSource {
     }
     const trust = this.netState?.trust ?? new Map(cases.map(c => [c.memberId, c.level]));
     const fromService = this.service ? await this.service.reports() : undefined;
-    const reports = fromService && !("error" in fromService) ? fromService.filter(r => this.store.members.has(r.subjectId)) : reportsFromCases(cases, opps);
+    if (fromService && "error" in fromService) throw new Error("Safety reports unavailable");
+    const reports = fromService ? fromService.filter(r => this.store.members.has(r.subjectId)) : reportsFromCases(cases, opps);
     return safetyInfo({
       now, cases, members, opps, canAct: !!this.service, canBan: !!this.service, reports,
       watch: [...trust].filter(([, l]) => l === "watch").map(([id]) => id), hold: [...trust].filter(([, l]) => l === "hold").map(([id]) => id),
@@ -1437,19 +1473,25 @@ export class RealSource implements DataSource {
     );
   }
 
-  private async analyticsBundle() {
-    return this.cached(`${this.app}:analytics-bundle`, async () => {
+  private async analyticsBundle(filter: AnalyticsFilter = {}) {
+    const { fromMs, toMs, campaignId } = filter;
+    return this.cached(JSON.stringify([this.app, "analytics-bundle", fromMs, toMs, campaignId]), async () => {
       const sql = this.sql;
       const extraFunnel: FunnelEvent[] = [];
       const extraOutreach: OutreachTelemetryRecord[] = [];
+      const memberActivity = new Map<string, MemberActivity>();
       if (sql) {
-        const [siteRows, outreachRows] = await Promise.all([
+        const [siteRows, outreachRows, activity] = await Promise.all([
           sql<{
             id: string; occurred_at: Date | string; city_bucket: string | null; event_type: string;
             visit_bucket_hash: string | null; utm_source: string | null; utm_campaign: string | null;
             desire_lane: string | null; qr_code: string | null;
           }[]>`select id, occurred_at, city_bucket, event_type, visit_bucket_hash, utm_source, utm_campaign, desire_lane, qr_code
-            from analytics.site_events where app_id = ${this.app} order by occurred_at desc limit 20000`.catch(() => []),
+            from analytics.site_events where app_id = ${this.app}
+              and (${campaignId ?? null}::text is null or utm_campaign = ${campaignId ?? null})
+              and (${fromMs === undefined ? null : new Date(fromMs)}::timestamptz is null or occurred_at >= ${fromMs === undefined ? null : new Date(fromMs)})
+              and (${toMs === undefined ? null : new Date(toMs)}::timestamptz is null or occurred_at <= ${toMs === undefined ? null : new Date(toMs)})
+            order by occurred_at desc limit 20001`,
           sql<{
             day: Date | string; city: string; channel: string; campaign_id: string | null;
             persona_id: string | null; template_id: string | null; desire_lane: string | null;
@@ -1457,8 +1499,41 @@ export class RealSource implements DataSource {
             replied: number; converted: number; stopped: number; bounced: number; rate_limited_429: number;
           }[]>`select day, city, channel, campaign_id, persona_id, template_id, desire_lane,
               local_dow, local_hour, sent, delivered, clicked, replied, converted, stopped, bounced, rate_limited_429
-            from analytics.outreach_hourly where app_id in (${this.app}, 'all') order by day desc, local_hour desc limit 20000`.catch(() => []),
+            from analytics.outreach_hourly where app_id in (${this.app}, 'all')
+              and (${campaignId ?? null}::text is null or campaign_id = ${campaignId ?? null})
+              and (${fromMs === undefined ? null : new Date(fromMs)}::date is null or day >= ${fromMs === undefined ? null : new Date(fromMs)}::date)
+              and (${toMs === undefined ? null : new Date(toMs)}::date is null or day <= ${toMs === undefined ? null : new Date(toMs)}::date)
+            order by day desc, local_hour desc limit 20001`,
+          sql<{ member_id: string; days: number[] | null; first_proposal: Date | null; day30_reply: Date | null }[]>`
+            select m.member_id,
+              array_agg(distinct floor(extract(epoch from m.ts - p.joined_at) / 86400)::int)
+                filter (where m.direction = 'inbound') as days,
+              min(m.ts) filter (where m.direction = 'inbound'
+                and floor(extract(epoch from m.ts - p.joined_at) / 86400) = 30) as day30_reply,
+              min(m.ts) filter (where m.direction = 'outbound') as first_proposal
+            from network.messages m
+            join network.members p on p.app_id = m.app_id and p.id = m.member_id
+            where m.app_id = ${this.app} and not m.system and m.ts >= p.joined_at and m.ts <= ${new Date(this.store.clock.now)}
+              and (m.direction = 'inbound' or (m.direction = 'outbound' and m.proactive and m.type in ('probe', 'plan_probe')
+                and exists (
+                  select 1 from network.participations pt
+                  join network.review_items rv on rv.app_id=pt.app_id and rv.opportunity_id=pt.opportunity_id
+                  left join network.${sql(`outbound_evidence_${this.app}`)} e on e.app_id=m.app_id and e.member_id=m.member_id and e.message_id=m.id
+                  where pt.app_id=m.app_id and pt.opportunity_id=m.opportunity_id and pt.member_id=m.member_id and pt.role='participant'
+                    and rv.decision='approve' and rv.approver in ('judge','staff') and rv.decided_at <= m.ts and rv.invalidated is null
+                    and (e.reason='accepted_by_provider' or e.status in ('delivered','read')
+                      or (e.message_id is null and m.status in ${sql(confirmedProactiveDeliveryStatuses)}))
+                )))
+            group by m.member_id`,
         ]);
+        if (siteRows.length > 20_000 || outreachRows.length > 20_000) {
+          throw new Error("Too many analytics rows. Select a shorter date range or a campaign.");
+        }
+        for (const row of activity) {
+          memberActivity.set(row.member_id, {
+            days: new Set(row.days ?? []), firstProposalAt: ms(row.first_proposal), day30ReplyAt: ms(row.day30_reply),
+          });
+        }
         for (const r of siteRows) {
           if (r.event_type === "join_underage_declined") continue;
           const stage = r.event_type === "cta_copy_prompt" || r.event_type === "cta_open_sms" || r.event_type === "cta_open_join" || r.event_type === "oauth_start"
@@ -1504,6 +1579,7 @@ export class RealSource implements DataSource {
       }
       const state = this.state();
       return buildAnalyticsEngineFromState(state, this.app, {
+        memberActivity,
         funnelEvents: extraFunnel,
         outreach: extraOutreach,
         nowMs: state.clock.now,
@@ -1512,34 +1588,34 @@ export class RealSource implements DataSource {
   }
 
   async analyticsFunnel(filter: AnalyticsFilter): Promise<FunnelResult> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     return bundle.engine.computeFunnel({ ...filter, appId: this.app });
   }
 
   async analyticsCohorts(filter: AnalyticsFilter): Promise<CohortMatrix> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     return bundle.engine.computeCohortMatrix({ ...filter, appId: this.app });
   }
 
   async analyticsTimeSeries(granularity: "hour" | "day" | "week", filter: AnalyticsFilter): Promise<ObservatoryTimeSeriesResponse> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     return computeTimeSeries(bundle.engine, this.state(), granularity, { ...filter, appId: this.app });
   }
 
   async analyticsHeatmap(filter: AnalyticsFilter): Promise<OutreachHeatmap> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     return bundle.engine.computeOutreachHeatmap({ ...filter, appId: this.app });
   }
 
   async analyticsAnomalies(filter: AnalyticsFilter = {}): Promise<ObservatoryAnomaliesResponse> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(filter);
     const state = this.state();
     const ts = computeTimeSeries(bundle.engine, state, "day", { ...filter, appId: this.app });
     return computeAnomalies(ts, bundle.safety, bundle.intentDemand, state.clock.now);
   }
 
   async analyticsSlice(query: SliceQuery): Promise<SliceResult> {
-    const bundle = await this.analyticsBundle();
+    const bundle = await this.analyticsBundle(query.filter);
     return bundle.engine.slice({ ...query, filter: { ...query.filter, appId: this.app } });
   }
 
@@ -1610,9 +1686,8 @@ export class RealSource implements DataSource {
 
   async trajectories(query: TrajectoryQuery, opts: { allowPayload?: boolean } = {}): Promise<ObservatoryTrajectoriesResponse> {
     const scoped: TrajectoryQuery = { ...query, appId: this.app, limit: Math.min(200, Math.max(1, query.limit ?? 50)) };
-    const traces = this.trajectoryManifest
-      ? await this.trajectoryManifest.query(scoped).catch(() => [])
-      : [];
+    if (!this.trajectoryManifest) throw new Error("Trajectory storage unavailable");
+    const traces = await this.trajectoryManifest.query({ ...scoped, includeSegments: true });
     const hotTail = this.trajectoryWriter
       ? redactHotTailForRole(
         this.trajectoryWriter.tailHot({
@@ -1627,39 +1702,21 @@ export class RealSource implements DataSource {
       )
       : [];
     const driver = traces[0]?.storageDriver ?? "memory";
-    return { traces, hotTail, driver };
+    return { traces: trajectorySummaries(traces), hotTail, driver };
   }
 
-  async trajectoryDetail(traceId: string, opts: { decrypt?: boolean; allowPayload?: boolean } = {}): Promise<ObservatoryTraceDetailResponse> {
-    const manifest = this.trajectoryManifest
-      ? await this.trajectoryManifest.getByTraceId(this.app, traceId).catch(() => undefined)
-      : undefined;
-    const allowPayload = Boolean(opts.allowPayload);
-    const decrypt = Boolean(opts.decrypt && allowPayload);
-    let spans = this.trajectoryWriter
-      ? await this.trajectoryWriter.readTrace(this.app, traceId, {
-        decrypt,
-        ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
-      }).catch(() => (decrypt
-        ? this.trajectoryWriter!.readTrace(this.app, traceId, {
-          decrypt: false,
-          ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
-        }).catch(() => [])
-        : []))
-      : [];
-    if (spans.length === 0 && this.trajectoryWriter) {
-      const tail = this.trajectoryWriter.tailHot({ app: this.app, traceId, limit: 200 });
-      spans = tail.map(s => {
-        const { payload, personId: _p, isMinor, ...rest } = s;
-        const canShow = allowPayload && !isMinor && payload !== undefined;
-        return { ...rest, ...(canShow ? { payload } : {}), payloadState: canShow ? "plain" as const : "redacted" as const };
-      });
-    }
-    return {
-      traceId,
-      manifest: manifest ?? null,
-      spans: redactTraceDetailForRole(spans, allowPayload),
-    };
+  async trajectoryDetail(traceId: string, opts: { decrypt?: boolean; allowPayload?: boolean; memberId?: string } = {}): Promise<ObservatoryTraceDetailResponse> {
+    if (!this.trajectoryManifest || !this.trajectoryWriter) throw new Error("Trajectory storage unavailable");
+    const segments = await this.trajectoryManifest.query({ appId: this.app, traceId, includeSegments: true });
+    const [manifest] = trajectorySummaries(segments);
+    if (!manifest) return { traceId, manifest: null, spans: [] };
+    const member = opts.memberId ? this.store.member(opts.memberId) : undefined;
+    const decrypt = Boolean(opts.decrypt && opts.allowPayload && member && !member.minor && !member.ageUnknown &&
+      canBeMatched(member.age) && manifest.entityType === "member" && manifest.entityId === member.id);
+    const spans = await this.trajectoryWriter.readTrace(this.app, traceId, { decrypt, segments });
+    if (!spans.length && manifest.spanCount > 0) throw new Error("Trajectory data unavailable");
+    const sameMember = decrypt && spans.every(span => span.entityType === "member" && span.entityId === opts.memberId);
+    return { traceId, manifest, spans: redactTraceDetailForRole(spans, sameMember) };
   }
 
   private async shadowRun(city?: City): Promise<ControlResult> {
@@ -1674,7 +1731,7 @@ export class RealSource implements DataSource {
       const cities: City[] = city ? [city] : present.length ? present : [...CITY_IDS];
       let total = 0;
       for (const c of cities) {
-        const { proposals, summary } = await runEngineSummarized(snap, { seed: 1, city: c, shadow: true });
+        const { proposals, summary } = await runEngineSummarized(snap, { app: this.app, seed: 1, city: c, shadow: true });
         this.shadowRuns.push(summary);
         this.store.addRun(summary);
         for (const p of proposals) {

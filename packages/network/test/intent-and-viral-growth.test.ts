@@ -310,6 +310,21 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
     expect(minor).toMatchObject({ kind: "refused", reason: "adults_only" });
   });
 
+  test("a candidate search never substitutes remote work, pay or skill levels for missing terms", () => {
+    for (const text of [
+      "Looking for a software engineer job",
+      "Looking for a senior onsite software engineer job paying $165k",
+      "Looking for a remote senior software engineer job",
+      "Looking for a remote senior software engineer job paying $80 per hour",
+      "Looking for a senior software engineer job, not remote, paying $165k",
+    ]) {
+      expect.soft(peonSearchCommand(text), text).toEqual({ kind: "draft" });
+    }
+    expect(peonSearchCommand("Looking for a remote senior support engineer job paying $95k")).toMatchObject({
+      kind: "draft", terms: { role: "customer_support", level: 4, floorCents: 9500000 },
+    });
+  });
+
   test("peonSearchCommand accepts natural-language candidate job search into explicit draft", () => {
     const cmd = peonSearchCommand("I'm looking for a remote senior software engineer job paying $165k with python and sql");
     expect(cmd).toMatchObject({
@@ -322,7 +337,7 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
       },
     });
     if (cmd?.kind === "draft" && cmd.terms) {
-      expect(cmd.terms.skills.map(s => s.id)).toEqual(expect.arrayContaining(["python", "sql"]));
+      expect(cmd.terms.skills).toEqual([{ id: "python" }, { id: "sql" }]);
     }
   });
 });
@@ -371,6 +386,25 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
     expect(JSON.stringify(w.net.exportState())).not.toContain(token);
   });
 
+  test("a +1 question about a booked pair offers a membership link without changing the roster", async () => {
+    const ids = ["a", "b"];
+    const w = new Mini(ids.map(id => ({ id, name: id === "a" ? "Rae Kim" : "Pat Hill", age: 30, interests: ["climbing"] })), {
+      plans: false, growth: true, memberInviteTurnAllowed: () => true, issueMemberInvite: () => ({ status: "review" }),
+    });
+    await w.onboard(...ids);
+    const id = w.propose(ids);
+    await w.answerProbes(ids);
+    const booking = () => w.net.exportState().opps.find(o => o.id === id);
+    expect(booking()?.stage).toBe("scheduled");
+    const mark = w.mark();
+    await w.say("a", "Bring my friend Maya");
+    const reply = w.to("a", mark).map(m => m.body).join(" ");
+    expect(reply).toMatch(/membership/i);
+    expect(reply).toMatch(/doesn't reserve a seat/i);
+    expect(reply).not.toMatch(/\+1 invite link/i);
+    expect(booking()?.participants).toEqual(ids);
+  });
+
   test("adult-only +1 Bring a Friend works for adults, blocks minors, and passes LeakGuard", async () => {
     expect(parseBringAFriendCommand("Can I bring a +1?")).toEqual({});
     expect(parseBringAFriendCommand("Can I bring my friend?")).toEqual({});
@@ -387,8 +421,8 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
     for (const copyText of [
       buildBringAFriendInviteCopy({ adultAllowed: false }),
       buildBringAFriendInviteCopy({ adultAllowed: true, canInvite: false }),
-      buildBringAFriendInviteCopy({ adultAllowed: true, canInvite: true, planLabel: "Saturday Coffee" }),
-      buildBringAFriendInviteCopy({ adultAllowed: true, canInvite: true, planLabel: "Saturday Coffee", friendName: "Maya" }),
+      buildBringAFriendInviteCopy({ adultAllowed: true, canInvite: true }),
+      buildBringAFriendInviteCopy({ adultAllowed: true, canInvite: true, friendName: "Maya" }),
     ]) {
       expect(guard.check(copyText)).toEqual([]);
     }
@@ -422,6 +456,7 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
     const adultMark = w.mark();
     await w.say("adult", "Can I bring a +1?");
     expect(w.to("adult", adultMark).some(m => /Reply with your friend's first name/i.test(m.body))).toBe(true);
+    expect(w.to("adult", adultMark).at(-1)?.body).toMatch(/membership.*doesn't reserve a seat/i);
     await w.say("adult", "Maya");
     await w.say("adult", "2 years, well");
     await w.say("adult", "CONFIRM INVITE");

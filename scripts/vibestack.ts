@@ -331,10 +331,21 @@ async function main([command, ...args]: string[]) {
       const { withFormalCache } = await import("../tools/vibestack/vibestack/formal.ts");
       return await withFormalCache(formalCache, () => checkConformance(project, module, false));
     }
-    if (studio && existsSync(join(root, "prototype"))) {
-      cpSync(join(root, "prototype"), join(project, "prototype"), { recursive: true });
+    if (studio) {
+      const { generator } = await import("../tools/vibestack/vibestack/stories/emit.ts");
+      for (const path of [
+        "prototype", "packages/ui/src", "packages/ui/package.json", "packages/ui/tsconfig.json", "tools/vibestack/tsconfig.base.json",
+        "packages/core/src/generated", "packages/core/src/tags", "packages/core/src/types.ts",
+      ]) {
+        cpSync(join(root, path), join(project, path), { recursive: true });
+      }
+      const ui = join(project, "packages/ui");
+      copyFileSync(join(root, "packages/design-system/brands/network/tokens.json"), join(project, "tokens.json"));
+      symlinkSync(join(root, "packages/ui/node_modules"), join(ui, "node_modules"), "junction");
+      const { diagnostics } = generator({ root: ui })();
+      if (diagnostics.length) throw new Error(diagnostics.join("\n"));
+      console.log(`Studio is editing a copy at ${join(project, "spec")}. The repository’s spec/ remains authoritative.`);
     }
-    if (studio) console.log(`Studio is editing a copy at ${join(project, "spec")}. The repository’s spec/ remains authoritative.`);
     let previous = files;
     const watcher = command === "watch" ? watch(join(root, "spec"), { recursive: true }, () => {
       try {

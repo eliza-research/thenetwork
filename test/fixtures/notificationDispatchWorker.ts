@@ -30,7 +30,7 @@ type Flow = {
   result?: { kind: "dispatch"; sent: SendPlan[]; cancelled: string[] } | { kind: "revalidate"; needed: boolean };
 };
 
-await withConformanceDatabase("notification_dispatch_conformance", async sql => {
+await withConformanceDatabase("notify_dispatch_conformance", async sql => {
   const base = new PgNotifyStore(sql);
   const accounts = new Accounts(new PgPeopleStore(sql), { hashKey: "conformance-notify", now: () => START, apps: id => APPS[id] });
   const flows = new Map<string, Flow>();

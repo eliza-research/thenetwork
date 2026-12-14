@@ -244,11 +244,11 @@ export function annoyance(ledger: readonly AttentionLedgerEntry[], memberId: Mem
     if (e.memberId !== memberId || !e.countsAgainstCap || e.at > now || seen.has(e.messageId)) continue;
     seen.add(e.messageId);
     const dl = e.at + A.unansweredHours * HOUR;
-    const replied = e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= now && e.repliedAt <= dl;
+    const replied = e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= now;
     if (replied && (e.replyKind === "less" || e.replyKind === "stop")) ev.push({ t: e.repliedAt!, f: A.less });
     else if (replied && e.replyKind === "more") ev.push({ t: e.repliedAt!, f: A.positive });
     else if (replied && e.replyKind === "pick" && e.repliedAt! - e.at <= A.fastPickHours * HOUR) ev.push({ t: e.repliedAt!, f: A.positive, learnedPositive: true });
-    if (!replied && dl <= now) ev.push({ t: dl, f: A.unanswered });
+    if (dl <= now && (!replied || e.repliedAt! > dl)) ev.push({ t: dl, f: A.unanswered });
   }
   ev.sort((a, b) => a.t - b.t);
   let r = 1, last = ev[0]?.t ?? now;
@@ -461,6 +461,20 @@ export function maxItemsFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_A
   return Math.max(0, Math.min(st, pref, isMinor(m.age) ? cfg.minors.maxItems : 3));
 }
 
+function distinctItems<T extends { it: AttentionItem }>(ranked: T[], duplicate: (entry: T) => void): T[] {
+  const ids = new Set<string>(), keys = new Set<string>();
+  return ranked.filter(entry => {
+    const { id, key } = entry.it;
+    if (ids.has(id) || keys.has(key)) {
+      duplicate(entry);
+      return false;
+    }
+    ids.add(id);
+    keys.add(key);
+    return true;
+  });
+}
+
 /**
  * Pick what goes in one message. Hard gates first (paused, only-when-asked / two unanswered,
  * the Blooio conversation streak, quiet hours, cap, break-in limit), then packing:
@@ -500,16 +514,18 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   // At cap only non-invite asks remain; they do not use the cap, so they are priced as the first slot.
   const price = shadowPrice(m, atCap ? 0 : used, cap.limit, r, cfg);
   const next = nextDigestSlot(m, now, cfg);
-  const eligible: { it: AttentionItem; v: number }[] = [];
-  const seenItemIds = new Set<string>();
+  const ranked: { it: AttentionItem; v: number }[] = [];
   for (const it of inp.items) {
-    if (seenItemIds.has(it.id)) { res.skipped.push({ itemId: it.id, reason: "duplicate_item" }); continue; }
-    seenItemIds.add(it.id);
     const why = atCap && isInitialInvite(it, cfg) ? "cap" : itemGate(m, it, now, cfg, P);
     if (why) { res.skipped.push({ itemId: it.id, reason: why }); continue; }
-    eligible.push({ it, v: itemValue(it, m.prefs, cfg, next) });
+    if (it.involvesMember && cfg.maxMemberItems <= 0) {
+      res.skipped.push({ itemId: it.id, reason: "not_packed" });
+      continue;
+    }
+    ranked.push({ it, v: itemValue(it, m.prefs, cfg, next) });
   }
-  eligible.sort((a, b) => (b.v - a.v) || (a.it.urgency.expiresAt - b.it.urgency.expiresAt) || (a.it.id < b.it.id ? -1 : 1));
+  ranked.sort((a, b) => (b.v - a.v) || (a.it.urgency.expiresAt - b.it.urgency.expiresAt) || (a.it.id < b.it.id ? -1 : a.it.id > b.it.id ? 1 : 0));
+  const eligible = distinctItems(ranked, ({ it }) => res.skipped.push({ itemId: it.id, reason: "duplicate_item" }));
   const maxItems = maxItemsFor(m, cfg);
   const marginal = (x: { it: AttentionItem; v: number }) => x.v - price * cfg.effortCost[x.it.effort] * (1 - x.it.enjoy);
 
@@ -533,6 +549,7 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     return { xs, cost, value: xs.reduce((s, x) => s + x.v, 0), utility: messageUtility(xs.map(x => x.v), cost, price) };
   };
 
+  const qualityBar = cfg.qualityBar[m.state];
   const options: ReturnType<typeof evaluate>[] = [];
   if (inp.mode === "break_in") {
     const bar = cfg.breakIn.valueRatio * (inp.medianDigestValue ?? cfg.breakIn.defaultMedianValue);
@@ -544,18 +561,29 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     const romanceAlone = lane !== undefined && !(m.prefs.romanceInDigest);
     const rom = eligible.filter(x => x.it.category === lane);
     const rest = romanceAlone ? eligible.filter(x => x.it.category !== lane) : eligible;
-    if (rest.length) options.push(evaluate(pack(rest, maxItems)));
+    if (rest.length && maxItems > 0) {
+      const greedy = pack(rest, maxItems);
+      options.push(evaluate(greedy));
+      let seed: typeof rest[number] | undefined;
+      for (const candidate of rest) {
+        if (candidate.it.enjoy < qualityBar) continue;
+        if (!seed || marginal(candidate) > marginal(seed)) seed = candidate;
+      }
+      if (seed && !greedy.includes(seed)) {
+        const alternate = pack([seed, ...rest.filter(x => x !== seed)], maxItems);
+        options.push(evaluate(rest.filter(x => alternate.includes(x))));
+      }
+    }
     if (romanceAlone && rom.length) options.push(evaluate([rom[0]!]));
   }
   if (!options.length || options.every(o => !o.xs.length)) return { ...no(atCap && !eligible.length ? "cap" : eligible.length ? "no_urgent_item" : "nothing_eligible"), price };
   options.sort((a, b) => (b.utility - a.utility) || (b.xs.length - a.xs.length));
-  const best = options[0]!;
+  const best = options.find(option => option.xs.some(x => x.it.enjoy >= qualityBar)) ?? options[0]!;
   const out = {
     ...res, price, items: best.xs.map(x => x.it), values: best.xs.map(x => x.v), value: best.value, cost: best.cost, utility: best.utility,
   };
   for (const x of eligible) if (!best.xs.includes(x)) out.skipped.push({ itemId: x.it.id, reason: "not_packed" });
-  const bar = cfg.qualityBar[m.state];
-  if (Math.max(...best.xs.map(x => x.it.enjoy)) < bar) return { ...out, items: [], values: [], reason: "below_quality_bar" };
+  if (Math.max(...best.xs.map(x => x.it.enjoy)) < qualityBar) return { ...out, items: [], values: [], reason: "below_quality_bar" };
   if (!(best.utility > 0)) return { ...out, items: [], values: [], reason: "below_send_value" };
   return { ...out, send: true, reason: "ok", kind: inp.mode === "break_in" ? "break_in" : "digest", countsAgainstCap: countsAgainstCap(best.xs.map(x => x.it), cfg) };
 }
@@ -643,7 +671,7 @@ export function holdExpiry(p: Pick<EngineProposal, "window" | "anchor" | "partic
 /** Static value used for queue ordering and eviction (no urgency term). */
 const holdValue = (it: AttentionItem, prefs: Pick<CadencePrefs, "categoryWeight">, cfg: AttentionConfig) => itemValue(it, prefs, cfg);
 
-export interface HoldResult { queue: HeldItem[]; added: boolean; evicted: HeldItem[]; reason?: "duplicate" | "hold_full" | "expired" | "dismissed" }
+export interface HoldResult { queue: HeldItem[]; added: boolean; evicted: HeldItem[]; reason?: "duplicate" | "hold_full" | "expired" | "dismissed" | "review_rejected" }
 
 /**
  * Add an item to a member's hold queue (capacity 10, evict lowest V). The same key (the same
@@ -653,17 +681,20 @@ export interface HoldResult { queue: HeldItem[]; added: boolean; evicted: HeldIt
 export function addToHold(queue: readonly HeldItem[], item: AttentionItem, prefs: Pick<CadencePrefs, "categoryWeight">, now: number,
   o: { reason?: HoldReason; dismissed?: ReadonlyMap<string, number>; cfg?: AttentionConfig } = {}): HoldResult {
   const cfg = o.cfg ?? DEFAULT_ATTENTION;
-  const q = [...queue];
-  if (item.urgency.expiresAt <= now) return { queue: q, added: false, evicted: [], reason: "expired" };
-  if ((o.dismissed?.get(item.key) ?? -Infinity) > now) return { queue: q, added: false, evicted: [], reason: "dismissed" };
+  const { kept: q, dropped } = validHolds(queue, now, prefs, cfg);
+  const evicted = dropped.map(row => row.item);
+  if (item.urgency.expiresAt <= now) return { queue: q, added: false, evicted, reason: "expired" };
+  if (item.reviewState === "rejected") return { queue: q, added: false, evicted, reason: "review_rejected" };
+  if ((o.dismissed?.get(item.key) ?? -Infinity) > now) return { queue: q, added: false, evicted, reason: "dismissed" };
   const held: HeldItem = { ...item, heldReason: o.reason ?? "digest_wait", heldAt: now, revalidateAt: now + cfg.hold.revalidateHours * HOUR };
-  const evicted: HeldItem[] = [];
+  if (q.some(x => x.id === item.id && x.key !== item.key)) return { queue: q, added: false, evicted, reason: "duplicate" };
   const same = q.findIndex(x => x.key === item.key);
   if (same >= 0) {
     const old = q[same]!;
     // A partner probe (the first member already said yes) always supersedes a cold one.
     const promote = item.stage === "partner" && old.stage !== "partner";
-    if (!promote && holdValue(item, prefs, cfg) < holdValue(old, prefs, cfg) + cfg.hold.replaceMargin) return { queue: q, added: false, evicted: [], reason: "duplicate" };
+    const demote = old.stage === "partner" && item.stage !== "partner";
+    if (demote || !promote && holdValue(item, prefs, cfg) < holdValue(old, prefs, cfg) + cfg.hold.replaceMargin) return { queue: q, added: false, evicted, reason: "duplicate" };
     evicted.push(old);
     q.splice(same, 1);
   }
@@ -690,7 +721,14 @@ export function addToHold(queue: readonly HeldItem[], item: AttentionItem, prefs
  */
 export function revalidateHold(queue: readonly HeldItem[], now: number, eligible?: EligibilityCheck, extra?: (it: HeldItem) => string | null, cfg: AttentionConfig = DEFAULT_ATTENTION):
   { kept: HeldItem[]; dropped: { item: HeldItem; reason: string }[] } {
-  const kept: HeldItem[] = [], dropped: { item: HeldItem; reason: string }[] = [];
+  const { kept, dropped } = validHolds(queue, now, { categoryWeight: {} }, cfg, eligible, extra);
+  return { kept: kept.map(it => ({ ...it, revalidateAt: now + cfg.hold.revalidateHours * HOUR })), dropped };
+}
+
+function validHolds(queue: readonly HeldItem[], now: number, prefs: Pick<CadencePrefs, "categoryWeight">, cfg: AttentionConfig,
+  eligible?: EligibilityCheck, extra?: (it: HeldItem) => string | null) {
+  const ranked: { it: HeldItem; index: number; value: number }[] = [];
+  const dropped: { item: HeldItem; reason: string }[] = [];
   for (const it of queue) {
     let reason: string | null = null;
     if (it.urgency.expiresAt <= now) reason = "expired";
@@ -709,8 +747,12 @@ export function revalidateHold(queue: readonly HeldItem[], now: number, eligible
     }
     if (!reason && extra) reason = extra(it);
     if (reason) dropped.push({ item: it, reason });
-    else kept.push({ ...it, revalidateAt: now + cfg.hold.revalidateHours * HOUR });
+    else ranked.push({ it, index: ranked.length, value: holdValue(it, prefs, cfg) });
   }
+  ranked.sort((a, b) => Number(b.it.stage === "partner") - Number(a.it.stage === "partner")
+    || b.value - a.value || a.it.heldAt - b.it.heldAt || a.index - b.index);
+  const kept = distinctItems(ranked, ({ it }) => dropped.push({ item: it, reason: "duplicate" }))
+    .sort((a, b) => a.index - b.index).map(row => row.it);
   return { kept, dropped };
 }
 

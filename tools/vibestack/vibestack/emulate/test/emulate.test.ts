@@ -945,6 +945,7 @@ describe("emulate/cli", () => {
           files: ["emulators/stripe.ts"],
           status: "unverified",
           contractHash: "",
+          verifiedEndpoints: ["GET /v1/obsolete"],
         },
       ],
     });

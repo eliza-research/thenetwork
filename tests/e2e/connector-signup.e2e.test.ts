@@ -10,6 +10,7 @@ import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import type { DomainId } from "../../packages/core/src/types.ts";
+import { memberInvitationLink } from "../../packages/network/src/invitation.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { newMemberInvitation, storeMemberInvitation } from "../../packages/platform/src/invite-links.ts";
@@ -297,20 +298,24 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
     expect(await status("ntwrk", token)).toMatchObject({ app: "ntwrk", status: expect.stringMatching(/^(active|onboarding)$/) });
   }, T);
 
-  test("ntwrk: a member's invitation link typed at Finish signup joins; an unknown link is refused with nothing stored", async () => {
+  test.each(["ntwrk", "peon"] as const)("%s: a member's invitation link typed at Finish signup joins and unknown or cross-app links fail", async (app) => {
     const inviterPhone = newPhone();
-    expect((await st.staff("/apps/ntwrk/invite", { phone: inviterPhone })).status).toBe(200);
-    expect((await webJoin(st, "ntwrk", inviterPhone, { age: 34, firstName: "Ari", homeCity: "nyc" })).res.status).toBe(200);
-    const inviter = await memberIdOf(inviterPhone, "ntwrk");
+    if (app === "ntwrk") expect((await st.staff("/apps/ntwrk/invite", { phone: inviterPhone })).status).toBe(200);
+    expect((await webJoin(st, app, inviterPhone, { age: 34, firstName: "Ari", homeCity: "nyc" })).res.status).toBe(200);
+    const inviter = await memberIdOf(inviterPhone, app);
     expect(inviter).toEqual(expect.any(String));
-    const issued = newMemberInvitation(DEV_PLATFORM_HASH_KEY, "ntwrk");
-    await storeMemberInvitation(sql, "ntwrk", { tokenHash: issued.tokenHash, inviterMemberId: inviter! }, "friend", st.clock.now());
-    const unknown = newMemberInvitation(DEV_PLATFORM_HASH_KEY, "ntwrk");
+    const issued = newMemberInvitation(DEV_PLATFORM_HASH_KEY, app);
+    await storeMemberInvitation(sql, app, { tokenHash: issued.tokenHash, inviterMemberId: inviter! }, "friend", st.clock.now());
+    const unknown = newMemberInvitation(DEV_PLATFORM_HASH_KEY, app);
 
     const phone = newPhone(), b = new Browser();
-    const c = await authorize("ntwrk", b);
-    expect((await confirmPhone("ntwrk", b, c.rid, phone)).html).toContain('action="/oauth/authorize/signup"');
-    const refused = await finishSignup("ntwrk", b, c.rid, { ...adult, firstName: "Maya", invitation: `https://ntwrk.party/SKILL.md#invite=${unknown.token}` });
+    const c = await authorize(app, b);
+    expect((await confirmPhone(app, b, c.rid, phone)).html).toContain('action="/oauth/authorize/signup"');
+    const wrongApp = app === "ntwrk" ? "peon" : "ntwrk";
+    const mismatched = await finishSignup(app, b, c.rid, { ...adult, invitation: memberInvitationLink({ id: wrongApp, domain: DOMAINS[wrongApp] }, issued.token) });
+    expect(mismatched.res.status).toBe(400);
+    expect(mismatched.html).toContain("Enter a valid invitation for this app.");
+    const refused = await finishSignup(app, b, c.rid, { ...adult, firstName: "Maya", invitation: memberInvitationLink({ id: app, domain: DOMAINS[app] }, unknown.token) });
     expect(refused.res.status).toBe(400);
     expect(refused.html).toContain("Enter a current invitation for this app.");
     expect(await personOf(phone)).toBeUndefined();
@@ -318,14 +323,14 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
     expect(await sql`select step from oauth.auth_requests where id = ${c.rid}`).toEqual([{ step: "consent" }]);
     expect(await sql`select redeemed_at from platform.member_invitations where token_hash = ${issued.tokenHash}`).toEqual([{ redeemed_at: null }]);
 
-    const joined = await finishSignup("ntwrk", b, c.rid, { ...adult, firstName: "Maya", invitation: `https://ntwrk.party/SKILL.md#invite=${issued.token}` });
+    const joined = await finishSignup(app, b, c.rid, { ...adult, firstName: "Maya", invitation: memberInvitationLink({ id: app, domain: DOMAINS[app] }, issued.token) });
     expect(joined.res.status, joined.html.slice(0, 300)).toBe(200);
-    expect(await memberships(phone)).toEqual(["ntwrk"]);
-    const invitee = await memberIdOf(phone, "ntwrk");
+    expect(await memberships(phone)).toEqual([app]);
+    const invitee = await memberIdOf(phone, app);
     expect(await sql`select redeemed_member_id from platform.member_invitations where token_hash = ${issued.tokenHash}`).toEqual([{ redeemed_member_id: invitee }]);
-    expect(await sql`select invited_by from network.members where app_id = 'ntwrk' and id = ${invitee!}`).toEqual([{ invited_by: inviter }]);
-    const token = await allow("ntwrk", b, c, joined.html);
-    expect(await status("ntwrk", token)).toMatchObject({ app: "ntwrk", status: expect.stringMatching(/^(active|onboarding)$/) });
+    expect(await sql`select invited_by from network.members where app_id = ${app} and id = ${invitee!}`).toEqual([{ invited_by: inviter }]);
+    const token = await allow(app, b, c, joined.html);
+    expect(await status(app, token)).toMatchObject({ app, status: expect.stringMatching(/^(active|onboarding)$/) });
   }, T);
 
   test("a Finish signup posted with an outdated text message terms version is refused with nothing stored", async () => {

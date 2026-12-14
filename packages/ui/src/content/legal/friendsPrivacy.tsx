@@ -1,6 +1,6 @@
 // spec/brandIdentity.md, "An app site never names The Network or another app"
 import type { LegalText } from "./types.ts";
-import { SupportEmail } from "./parts.tsx";
+import { AgePrivacy, SupportEmail, teenIntroductionApproval } from "./parts.tsx";
 
 /** The privacy policy of friends.help. */
 export const friendsPrivacy: LegalText = {
@@ -14,7 +14,7 @@ export const friendsPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong>, to check that it is yours and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check teen readiness, update your age on your birthday, and apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Profiles, review packets and other members never see your birth date.</li>
+            <AgePrivacy />
             <li><strong>Your short profile</strong>: first name, area (neighbourhood or ZIP code), interests and one line about you.</li>
             <li><strong>What you tell the friends.help agent</strong> by text.</li>
             <li><strong>Plans and availability</strong>: the kinds of plans you like, the times you are usually free, and plans you accepted or skipped.</li>
@@ -63,7 +63,7 @@ export const friendsPrivacy: LegalText = {
     },
     {
       heading: "Age",
-      body: <p>You must be 13 or older to join. Members aged 13 to 17 can use the agent for their own ideas, questions, public events and plans. They are never matched on dates or for work. On friends.help, members aged 13 to 17 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. We ask for your birth date or your age at signup to apply these rules. If you tell us different ages, we use the lowest one. We do not knowingly collect data from children under 13; if we learn of any, we delete it.</p>,
+      body: <p>You must be 13 or older to join. Members aged 13 to 17 can use the agent for their own ideas, questions, public events and plans. They are never matched on dates or for work. On friends.help, members aged 13 to 17 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart. {teenIntroductionApproval} We ask for your birth date or your age at signup to apply these rules. If you tell us different ages, we use the lowest one. We do not knowingly collect data from children under 13; if we learn of any, we delete it.</p>,
     },
     {
       heading: "Security and changes",

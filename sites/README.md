@@ -9,8 +9,8 @@ Do not set `DEPLOY_TARGET=production` with staging origins. Canonical app names,
 Pages project identities and official plugin snapshots stay unchanged. A staging build does not deploy anything.
 
 Four public sites share one backend, one admin panel and one database (PRD 40, AGENTS.md
-"Platform decisions"). Each site is its own brand (founder direction, 2026-10-10): no app site names The Network or another
-app, and the ntwrk.party landing page names no app. The no-keyword text entry asks a person what they want (friends, dating, work).
+"Platform decisions"). Each site is its own brand (founder direction, 2026-10-10): no app site names a sibling
+app, and the ntwrk.party landing page names no app. Unified signup and lanes can name The Network. The no-keyword text entry asks a person what they want (friends, dating, work).
 Local dev for the sites and the backend together: [docs/runbook-platform.md](../docs/runbook-platform.md).
 
 The specs own what the sites show and do. Read them before you change a page:
@@ -25,16 +25,20 @@ brands: the tokens are in `packages/design-system` and the React components are 
 | `ntwrk` | ntwrk.party | 5101 | Invite-only. Join through the agent skill with an invitation, or by text. No `/join` page. |
 | `slop` | slop.date | 5102 | Open. 13+ join; matching and photos 18+ only. Join through the agent skill or by text. No `/join` page. |
 | `peon` | peon.biz | 5103 | Open. 13+ join; matching 18+ only. The only site with a browser join page (`/join`). |
-| `friends` | friends.help | 5104 | Open. 13+ join; matching and group plans 18+ only. Join through the agent skill or by text. No `/join` page. |
+| `friends` | friends.help | 5104 | Open. Join at 13. Teen friendships and group plans follow the age and review rules. Join through the agent skill or by text. No `/join` page. |
 
 Ages on the pages equal the platform registry (`packages/platform/src/apps.ts` `minJoinAge`,
-`minMatchAge`); a test checks it. Members aged 13 to 17 are never matched or introduced.
+`minMatchAge`); a test checks it. Members aged 13 to 17 can receive friendship introductions only on friends.help
+or in the ntwrk Friend lane. Each introduction must pass the [age rule](../spec/friendIntroAge.md)
+and [review](../spec/automatedReview.md).
 
 ## Layout
 
 - The pages: `apps/site` prerenders each page of each site from the shared components in `packages/ui`
   with the brand record of the site. Each site has the landing page (`index.html`), `privacy.html`,
-  `terms.html` and `404.html`. Only peon.biz also has `join.html`. There is no guidelines, support or
+  `terms.html` and `404.html`. Only peon.biz also has `join.html`.
+  The [one-step pages](../spec/oneStepPage.md) include phone and lanes on every site, home help on
+  ntwrk.party and the four private photo pages on slop.date. There is no guidelines, support or
   safety page. No site has its own HTML, CSS or logo file: the favicon is the brand mark (`BrandMark`)
   in the brand tokens of `packages/design-system`.
   The SMS terms are a section of the terms page (`terms.html#sms`). The footer of each page links Privacy, then Terms.
@@ -97,11 +101,12 @@ cookies so they bind to `127.0.0.1`. When the API is down, those paths answer
 
 ## API the pages call
 
-Only the peon.biz join page calls the API, same origin only: `GET /api/app`, `GET /api/me`,
+The peon.biz join page calls the same-origin API with `GET /api/app`, `GET /api/me`,
 `GET /api/auth/mode`, `POST /api/auth/cloud/start`, `POST /api/auth/otp/start {phone, turnstileToken?}`,
 `POST /api/auth/otp/verify` and `POST /api/join`. The landing pages call no API.
-No page has a control for the member endpoints (`POST /api/auth/logout`, `GET /api/me/export`,
-`POST /api/me/stop`, `POST /api/me/delete {scope}` and the others). Every POST from the typed client
+The one-step pages use their own same-origin API calls. For example, the lanes editor reads
+`GET /api/me/domains?details=1` and saves with `POST /api/me/domains`.
+The sites have no member dashboard. Every POST from the typed client
 (`call` in `packages/ui/src/api/client.ts`) sends `content-type: application/json` and a JSON body
 (`{}` when it has no fields); the API refuses any other POST with 415. `sites/test/contract.test.ts`
 runs the client, with the join calls and the member endpoints, against `createPublicApi`.

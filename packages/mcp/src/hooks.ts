@@ -71,6 +71,8 @@ export interface ListingDraftInput {
   tags?: string[];
 }
 
+export type ProfileSubmissionResult = "accepted" | "not_member" | "listing_refused" | "tags_refused" | "retry";
+
 export interface SubmitProfileExtras {
   tags?: string[];
   removeTags?: string[];
@@ -173,13 +175,13 @@ export interface PlatformHooks {
   personForKey(phoneKey: string): Promise<string | null>;
   grantOwner(phoneKey: string): Promise<{ personId: string | null; held: boolean }>;
   grantIsBanned(phoneKey: string, personId: string | null): Promise<boolean>;
-  signupAgeAllowed(phoneKey: string, app: McpAppId, at: number): Promise<boolean>;
+  signupAgeEligibility(phoneKey: string, app: McpAppId, at: number): Promise<{ allowed: boolean; minorOnly: boolean }>;
   status(personId: string, app: McpAppId, phoneKey: string): Promise<PublicStatus>;
   minorMember(personId: string, phoneKey: string): Promise<boolean>;
   minorNotice?(personId: string, app: McpAppId, phoneKey: string): Promise<MinorNotice | undefined>;
   readProfile(personId: string, app: McpAppId, phoneKey: string): Promise<SavedProfileFields | undefined>;
   leakContext?(personId: string, app: McpAppId, phoneKey: string): Promise<LeakContext | undefined>;
-  submitProfile?(personId: string, app: McpAppId, phoneKey: string, text: string, extras?: SubmitProfileExtras): Promise<"accepted" | "not_member" | "stopped" | { status: "accepted"; nextQuestion?: string }>;
+  submitProfile?(personId: string, app: McpAppId, phoneKey: string, text: string, extras?: SubmitProfileExtras): Promise<ProfileSubmissionResult | "stopped" | { status: "accepted"; nextQuestion?: string }>;
   setAvailability?(personId: string, app: McpAppId, phoneKey: string, input: SetAvailabilityInput): Promise<{ ok: boolean; summary?: string; error?: string }>;
   setRedLines?(personId: string, app: McpAppId, phoneKey: string, input: SetRedLinesInput): Promise<{ ok: boolean; redLines?: string[]; error?: string }>;
   memberDomains?(personId: string, app: McpAppId, phoneKey: string): Promise<MemberDomainsView | undefined>;
@@ -219,7 +221,8 @@ export interface PlatformParts {
   cookieName?(id: McpAppId): string;
   sessionMaxAge?: number;
   secureCookie?: boolean;
-  submitProfile?: (personId: string, app: McpAppId, e164: string, text: string, extras?: SubmitProfileExtras) => Promise<"accepted" | "not_member" | { status: "accepted"; nextQuestion?: string }>;
+  publicTags?: (personId: string, app: AppInfo["id"], adult: boolean) => Promise<string[]>;
+  submitProfile?: (personId: string, app: McpAppId, e164: string, text: string, extras?: SubmitProfileExtras) => Promise<ProfileSubmissionResult | { status: "accepted"; nextQuestion?: string }>;
   setAvailability?: (personId: string, app: McpAppId, phoneKey: string, input: SetAvailabilityInput) => Promise<{ ok: boolean; summary?: string; error?: string }>;
   setRedLines?: (personId: string, app: McpAppId, phoneKey: string, input: SetRedLinesInput) => Promise<{ ok: boolean; redLines?: string[]; error?: string }>;
   memberDomains?: (personId: string, app: McpAppId, e164: string) => Promise<MemberDomainsView | undefined>;
@@ -285,11 +288,14 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     async grantIsBanned(key, personId) {
       return p.store.isBanned(key, personId ?? (await p.accounts.byPhoneHash(key))?.person.id ?? null);
     },
-    async signupAgeAllowed(key, id, at) {
+    async signupAgeEligibility(key, id, at) {
       const app = p.app(id);
       const owner = await p.accounts.byPhoneHash(key);
       const age = effectiveAgeAt(await p.store.ageStanding(owner?.person.id ?? null, key), at);
-      return !!app && (age === undefined || canJoinApp(age, app));
+      return {
+        allowed: !!app && (age === undefined || canJoinApp(age, app)),
+        minorOnly: age !== undefined && !canBeMatched(age),
+      };
     },
     ...(p.submitProfile ? {
       profileSubmissionFingerprint: (app: McpAppId, grantId: string, text: string) => p.accounts.profileSubmissionFingerprint(app, grantId, text),
@@ -427,13 +433,13 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       const own = await p.accounts.activeMembership(app, { e164, personId });
       if (!own || await p.memberHeld?.(app.id, own.membership.memberId)) return;
       const { firstName, profile } = own.membership;
-      const isAdult = canBeMatched(await p.accounts.lowestAge(e164, own.person));
+      const isAdult = canBeMatched(await p.accounts.lowestAge(e164, own.person)) && !await p.store.minorSignalOpen(personId);
       const allMemberships = await p.store.memberships(personId);
       const prefsHost = typeof profile.lanesPreferences === "object" && profile.lanesPreferences !== null
         ? own.membership
         : allMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
       const lanesPrefs = prefsHost?.profile?.lanesPreferences as { exchangeEnabled?: unknown; publicTags?: unknown } | undefined;
-      const rawTags: unknown[] = [
+      const rawTags: unknown[] = p.publicTags ? await p.publicTags(personId, app.id, isAdult) : [
         ...(Array.isArray(profile.tags) ? profile.tags : []),
         ...(Array.isArray(lanesPrefs?.publicTags) ? lanesPrefs.publicTags : []),
       ];

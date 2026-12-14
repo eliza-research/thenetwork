@@ -8,7 +8,9 @@ The account service acts on the canonical person for the caller's verified phone
 
 ### A leave records app consent before cleanup
 
-Record an opt-out for the chosen app even if the verified phone has no membership to remove. Check the exact phone owner under the identity lock before writing consent. A signed leave uses the message time and the routed membership. The phone binding and the app membership must have existed by that time. The consent write and selection of the membership for cleanup share one transaction. After an admitted leave, run the app's forget hook and remove only that exact membership. A phone move after consent carries the recorded opt-out with the person. Leave does not erase the person or change other apps. Removing the membership also revokes each base-profile grant from or to that app. Leaving an app, a ban, account erasure and an UNSHARE reply end a grant (see "UNSHARE revokes every live grant to or from this app" in [base profile sharing](baseProfileShare.md)). Changed (audit CRI11): the website share and revoke routes were deleted with the website account portal, so this rule now names the revocation paths that stay.
+A leave or an app START can change consent only if the phone is free of holds, the owner is unchanged under the lock and the signed request is at least as recent as the binding. When the phone has no owner, compare two empty owners and use zero for the binding time. An older request cannot opt a new owner into texts. An incoming STOP has its own protective rule under [carrier consent](carrierConsent.md).
+
+Record an opt-out for the chosen app even if the verified phone has no membership to remove. Check the exact phone owner under the identity lock before writing consent. A signed leave uses the message time and the routed membership. The phone binding and the app membership must have existed by that time. The consent write and selection of the membership for cleanup share one transaction. After an admitted leave, run the app's forget hook and remove only that exact membership. A phone move after consent carries the recorded opt-out with the person. Leave does not erase the person or change consent on other apps. Remove the app’s age pass with the membership. If a linked member leaves with an unresolved confirmed age failure, keep only the person and app keys as an [age restriction](friendIntroAge.md). Do not copy check details into that record. Clear that restriction only on a confirmed age pass for the same person on the same app or full account erasure. A new membership starts without an age pass. Removing the membership also revokes each base-profile grant from or to that app. Leaving an app, a ban, account erasure and an UNSHARE reply end a grant (see "UNSHARE revokes every live grant to or from this app" in [base profile sharing](baseProfileShare.md)). Changed (audit CRI11): the website share and revoke routes were deleted with the website account portal, so this rule now names the revocation paths that stay.
 
 ```quint
 type PrivacyOperation = LeaveApp | DeleteAccount | ExportApp
@@ -31,7 +33,7 @@ pure def beginPrivacyRequest(privacy: PrivacyRequest, operation: PrivacyOperatio
 pure def hasScopedMembership(hasPerson: bool, hasMembership: bool, removed: bool): bool =
   hasPerson and hasMembership and not(removed)
 
-pure def appLeaveBindingCurrent(verifiedOwner: str, currentOwner: str, held: bool, verifiedAt: int, requestedAt: int): bool =
+pure def phoneConsentBindingCurrent(verifiedOwner: str, currentOwner: str, held: bool, verifiedAt: int, requestedAt: int): bool =
   verifiedPrivacyOwnerMatches(verifiedOwner, currentOwner, held) and verifiedAt <= requestedAt
 
 pure def appLeaveMemberCurrent(expectedMember: str, currentMember: str, joinedAt: int, requestedAt: int): bool =
@@ -43,8 +45,8 @@ pure def recordLeaveConsent(privacy: PrivacyRequest, recorded: bool, membershipB
   { ...privacy, optedOut: recorded, membershipBound: recorded and membershipBound,
     phase: if (not(recorded)) RefusedPrivacyRequest else if (membershipBound) AwaitingAppForget else CompletePrivacyRequest }
 
-pure def lawLeaveNeverPredatesPhoneBinding(owner: str, verifiedAt: int, requestedAt: int): bool =
-  requestedAt < verifiedAt implies not(appLeaveBindingCurrent(owner, owner, false, verifiedAt, requestedAt))
+pure def lawConsentCannotPredatePhoneBinding(owner: str, verifiedAt: int, requestedAt: int): bool =
+  requestedAt < verifiedAt implies not(phoneConsentBindingCurrent(owner, owner, false, verifiedAt, requestedAt))
 
 pure def canRecordAppForget(privacy: PrivacyRequest): bool =
   privacy.phase == AwaitingAppForget and privacy.operation == LeaveApp and privacy.optedOut and privacy.membershipBound

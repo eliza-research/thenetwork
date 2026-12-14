@@ -1474,8 +1474,8 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
   test("Webhooks Sink twin via webhookPoster, ops heartbeat, HTTPS backup heartbeat, and attribution sink", async () => {
     const poster = webhookPoster(fleet.webhooksSink.alertWebhookUrl);
-    expect(await poster({ text: "alert", source: "the-network-backend", env: "dev", alerts: [] })).toBe(true);
-    expect(await poster({ text: "slack only alert" })).toBe(true);
+    expect(await poster({ text: "alert", source: "the-network-backend", env: "dev", alerts: [] }, "fixture-alert")).toBe(true);
+    expect(await poster({ text: "slack only alert" }, "fixture-slack")).toBe(true);
     expect(fleet.webhooksSink.alerts.map((a) => a.format)).toEqual(["json", "slack"]);
 
     expect((await fetch(fleet.webhooksSink.opsHeartbeatUrl)).status).toBe(204);

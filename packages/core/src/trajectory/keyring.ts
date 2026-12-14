@@ -19,6 +19,14 @@ export function trajectoryTombstoneHash(personId: string): string {
   return createHash("sha256").update(normalizePersonId(personId), "utf8").digest("hex");
 }
 
+export async function tombstoneTrajectoryKeys(sql: SQL, personIds: readonly string[], at: Date): Promise<void> {
+  const hashes = personIds.map(trajectoryTombstoneHash);
+  await sql`with erased(hash) as (select unnest(${hashes}::text[]))
+    insert into analytics.trajectory_dek_tombstones (person_id_hash, shredded_at)
+    select hash, ${at} from erased
+    on conflict (person_id_hash) do nothing`;
+}
+
 export function deriveMasterKek(masterKey: string): Buffer {
   if (Buffer.byteLength(masterKey, "utf8") < MIN_MASTER_KEY_BYTES) {
     throw new Error(`trajectory master key must be at least ${MIN_MASTER_KEY_BYTES} bytes`);
@@ -185,16 +193,12 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     if (!normalized) return false;
     const hash = trajectoryTombstoneHash(normalized);
     if (this.shredded.has(hash)) return true;
-    try {
-      const rows = await this.sql<{ hit: number }[]>`
-        select 1 as hit from analytics.trajectory_dek_tombstones
-        where person_id_hash = ${hash} limit 1`;
-      if (rows.length > 0) {
-        this.shredded.add(hash);
-        return true;
-      }
-    } catch (err) {
-      if ((err as { code?: string })?.code !== "42P01") throw err;
+    const rows = await this.sql<{ hit: number }[]>`
+      select 1 as hit from analytics.trajectory_dek_tombstones
+      where person_id_hash = ${hash} limit 1`;
+    if (rows.length > 0) {
+      this.shredded.add(hash);
+      return true;
     }
     return false;
   }
@@ -271,15 +275,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     if (!normalized) return;
     const hash = trajectoryTombstoneHash(normalized);
     this.shredded.add(hash);
-    const shreddedAt = new Date(this.clock.now());
-    try {
-      await this.sql`
-        insert into analytics.trajectory_dek_tombstones (person_id_hash, shredded_at)
-        values (${hash}, ${shreddedAt})
-        on conflict (person_id_hash) do nothing`;
-    } catch (err) {
-      if ((err as { code?: string })?.code !== "42P01") throw err;
-    }
+    await tombstoneTrajectoryKeys(this.sql, [normalized], new Date(this.clock.now()));
     await this.sql`delete from analytics.trajectory_deks where person_id = ${normalized}::uuid`;
   }
 }

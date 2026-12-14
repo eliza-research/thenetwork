@@ -1,7 +1,7 @@
 import {
   judgeVerdictOf, simulatedJudgeAnswers, simulatedJudgeVerdict, uncalledVerdict, type JudgeCall, type JudgeVerdict, type VerdictWord,
 } from "../../core/src/generated/automatedReview.ts";
-import { canBeMatched, fenceUntrusted, foldedVariants, LLMError, matchFolded, plainVariants, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
+import { canBeMatched, cityTimezone, fenceUntrusted, foldedVariants, LLMError, matchFolded, plainVariants, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
 import { sha256, stableStringify } from "./hash.ts";
 import { NEVER_ASKS, SEAT_RELAY_OPTION } from "./packs/peon/copy.ts";
 
@@ -216,6 +216,7 @@ function hasFriendsPlanRosterPreview(packet: ReviewPacket): boolean {
 
 const SCOPED_REVIEW_TEXT = {
   "peon-hire-relay": PEON_HIRE_RELAY_RUBRIC_TEXT,
+  "peon-work": "For work introductions, read each probe from its recipient’s perspective. The probe ref identifies the reader. A manager can receive a description of the candidate’s skills. A candidate can receive a description of the team or role. Check any claim about the reader against the reader’s role, and claims about the other person against that person’s role. Flag a reversed role, an unsupported claim, or any unsafe wording.",
   "friends-plan-roster": FRIENDS_PLAN_ROSTER_RUBRIC_TEXT,
 };
 
@@ -246,11 +247,19 @@ export function reviewJudgePromptSetSha256(): string {
   return sha256(stableStringify(systemHashes));
 }
 
+function localSchedule(packet: ReviewPacket) {
+  const timeZone = cityTimezone(packet.networkId.split(":")[1]);
+  if (!packet.plan || !timeZone) return undefined;
+  const clock = new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "full", timeStyle: "short" });
+  const window = ({ start, end }: { start: number; end: number }) => ({ start: clock.format(start), end: clock.format(end) });
+  return { timeZone, ...window(packet.plan), options: packet.plan.options?.map(window) };
+}
+
 function reviewJudgeMessages(packet: ReviewPacket, scope?: keyof typeof SCOPED_REVIEW_TEXT): ChatMessage[] {
   const system = packet.rubric === "minor"
     ? strictMinorReviewSystemText()
     : reviewJudgeSystemPrompt(packet.rubric, scope ? SCOPED_REVIEW_TEXT[scope] : undefined);
-  const data = stableStringify({ ...packet, basePacketHash: undefined, packetHash: undefined });
+  const data = stableStringify({ ...packet, localSchedule: localSchedule(packet), basePacketHash: undefined, packetHash: undefined });
   return [
     { role: "system", content: system },
     { role: "user", content: fenceUntrusted(data, "review_packet") },
@@ -455,7 +464,10 @@ export function modelReviewJudge(llm: LLM, model: string, provider?: string): Re
     model,
     ...(provider ? { provider } : {}),
     async judge(packet, o) {
-      const scope = hasPeonHireRelayReveal(packet) ? "peon-hire-relay" : hasFriendsPlanRosterPreview(packet) ? "friends-plan-roster" : undefined;
+      const scope = hasPeonHireRelayReveal(packet) ? "peon-hire-relay"
+        : hasFriendsPlanRosterPreview(packet) ? "friends-plan-roster"
+        : packet.rubric === "adult" && packet.app === "peon" && packet.category === "work" && !packet.ageFacts.rosterHasMinor ? "peon-work"
+        : undefined;
       const text = await llm.chat(reviewJudgeMessages(packet, scope), {
         temperature: 0,
         maxTokens: REVIEW_JUDGE_MAX_TOKENS,

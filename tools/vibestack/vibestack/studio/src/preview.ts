@@ -526,13 +526,14 @@ function PreviewApp() {
   const [spec, setSpec] = useState(() => ({
     file: "",
     name: "",
+    story: "",
     args: {},
     props: [],
     children: [],
     inspect: params.get("inspect") === "1",
     theme: params.get("theme") || "system",
   }));
-  const [loaded, setLoaded] = useState({ key: "", Comp: null, metaArgs: {}, error: null });
+  const [loaded, setLoaded] = useState({ key: "", Comp: null, meta: {}, error: null });
   const [hoverBox, setHoverBox] = useState(null);
 
   useEffect(() => {
@@ -550,6 +551,7 @@ function PreviewApp() {
       setSpec((prev) => ({
         file: typeof data.file === "string" ? data.file : prev.file,
         name: typeof data.name === "string" ? data.name : prev.name,
+        story: typeof data.story === "string" ? data.story : "",
         args: data.args && typeof data.args === "object" ? data.args : prev.args,
         props: Array.isArray(data.props) ? data.props : prev.props,
         children: Array.isArray(data.children) ? data.children : prev.children,
@@ -571,23 +573,21 @@ function PreviewApp() {
     const unsafe = !clean || clean.includes("\\0") || clean.includes("\\\\") || clean.includes("://") || clean.startsWith("@")
       || segs.some((s) => !s || s === "." || s === ".." || s.startsWith("@"));
     if (unsafe) {
-      setLoaded({ key, Comp: null, metaArgs: {}, error: "Refused unsafe component path: " + spec.file });
+      setLoaded({ key, Comp: null, meta: {}, error: "Refused unsafe component path: " + spec.file });
       return;
     }
     Promise.all([
       import(/* @vite-ignore */ "/" + clean),
       fetch("/@studio-preview/meta?file=" + encodeURIComponent(clean))
         .then((r) => (r.ok ? r.json() : { metaFile: null }))
-        .then((info) => (info && info.metaFile ? import(/* @vite-ignore */ "/" + info.metaFile).catch(() => null) : null))
-        .catch(() => null),
+        .then((info) => (info && info.metaFile ? import(/* @vite-ignore */ "/" + info.metaFile) : null)),
     ]).then(([mod, metaMod]) => {
       if (cancelled) return;
       const Comp = mod[spec.name] || mod.default || null;
-      const metaArgs = metaMod && metaMod.meta && metaMod.meta.args && typeof metaMod.meta.args === "object" ? metaMod.meta.args : {};
-      setLoaded({ key, Comp, metaArgs, error: Comp ? null : "Export " + spec.name + " not found in " + spec.file });
+      setLoaded({ key, Comp, meta: metaMod?.meta ?? {}, error: Comp ? null : "Export " + spec.name + " not found in " + spec.file });
     }).catch((err) => {
       if (cancelled) return;
-      setLoaded({ key, Comp: null, metaArgs: {}, error: err instanceof Error ? err.message : String(err) });
+      setLoaded({ key, Comp: null, meta: {}, error: err instanceof Error ? err.message : String(err) });
     });
     return () => { cancelled = true; };
   }, [spec.file, spec.name]);
@@ -633,14 +633,16 @@ function PreviewApp() {
     };
   }, [spec.inspect, spec.children, spec.name]);
 
-  const Comp = loaded.Comp;
-  const bound = useMemo(
-    () => ({ ...loaded.metaArgs, ...bindArgs(spec.args, spec.props, postToParent) }),
-    [loaded.metaArgs, spec.args, spec.props, postToParent],
-  );
+  const Comp = loaded.key === spec.file + "#" + spec.name ? loaded.Comp : null;
+  const bound = useMemo(() => {
+    const { args, examples, states } = loaded.meta;
+    const state = states && Object.hasOwn(states, spec.story) ? states[spec.story] : undefined;
+    const example = examples && Object.hasOwn(examples, spec.story) ? examples[spec.story] : undefined;
+    return { ...(state ?? { ...args, ...example }), ...bindArgs(spec.args, spec.props, postToParent) };
+  }, [loaded.meta, spec.story, spec.args, spec.props, postToParent]);
   const resetKey = useMemo(
-    () => loaded.key + JSON.stringify(spec.args),
-    [loaded.key, spec.args],
+    () => loaded.key + JSON.stringify([spec.story, spec.args]),
+    [loaded.key, spec.story, spec.args],
   );
   return React.createElement(
     "div",
@@ -663,11 +665,14 @@ function PreviewApp() {
   );
 }
 
-mountRoot(document.getElementById("root")).render(React.createElement(PreviewApp));
+const host = document.getElementById("root");
+const root = host.studioRoot ??= mountRoot(host);
+root.render(React.createElement(PreviewApp));
 `;
 }
 
 function previewPlugin(root: string, dirs: string[], useTailwind: boolean, allowedOrigins: Set<string>): PreviewPlugin {
+  const storybookTest = dirs.some((dir) => resolvePackageFromDir(dir, "storybook/test") !== undefined);
   const themeFile = path.join(root, "__studio_preview_theme.css");
   const entryId = `\0${VIRTUAL_ENTRY}`;
   let lastThemeCss = readProjectTokensCached(root)?.themeCssText;
@@ -783,7 +788,7 @@ function previewPlugin(root: string, dirs: string[], useTailwind: boolean, allow
     resolveId(id) {
       if (id === VIRTUAL_ENTRY || id === entryId) return entryId;
       if (id === VIRTUAL_THEME || id === themeFile) return themeFile;
-      if (id === "storybook/test" || id === VIRTUAL_SB_TEST) return VIRTUAL_SB_TEST;
+      if ((id === "storybook/test" && !storybookTest) || id === VIRTUAL_SB_TEST) return VIRTUAL_SB_TEST;
       return undefined;
     },
     load(id) {

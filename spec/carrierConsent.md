@@ -90,6 +90,19 @@ pure def lawStopWinsATie(at: int): bool =
   not(appOptInBeatsStop(at, at))
 ```
 
+### A shared-line START resumes the app in the STOP confirmation
+
+The latest global STOP records the app its confirmation names. On the shared line, route START to that app before considering pending questions, open items or recent activity. Check this target again when recording the opt-in. Never substitute another app if the named app is unavailable. An explicit app or a dedicated line selects its own app. Without a named STOP, use normal routing. The event still has to be newer than STOP. Apply the [phone binding rule](accountPrivacy.md#a-leave-records-app-consent-before-cleanup) under the same lock. If START predates verification of the current phone, hold it without recording an opt-in, changing membership or sending a confirmation.
+
+```quint
+pure def startFollowsStop(sharedLine: bool, globalStop: bool, appNamed: bool): bool =
+  sharedLine and globalStop and appNamed
+
+pure def lawStartHonorsConfirmedApp(globalStop: bool, appNamed: bool): bool =
+  (startFollowsStop(true, globalStop, appNamed) iff (globalStop and appNamed)) and
+  not(startFollowsStop(false, globalStop, appNamed))
+```
+
 ### An app with no opt-in has no permission to send
 
 An app's current event must be an opt-in. When a global STOP is present, the newer app opt-in rule also applies. An absent event or app opt-out cannot supply permission.

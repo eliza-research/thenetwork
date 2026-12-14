@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import type { EngineProposal } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { reengagementDeliveryPrefix } from "../../core/src/generated/outreachPolicy.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -9,6 +10,7 @@ import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
+import { inlineEngine } from "../src/tick-engine.ts";
 import { Mini, START } from "./mini.ts";
 
 // spec/outreachPolicy.md, "Re-engagement requires current evidence of silence"
@@ -35,6 +37,35 @@ test("a deferred re-engagement is discarded after a member answers, including ac
   world.clock.set(sendAt);
   await world.net.tick(sendAt);
   expect(world.sent.filter(item => item.meta.reengagement).map(item => item.to)).toEqual(["silent"]);
+});
+
+test("only a top-quartile offer can trigger a new question after thirty days of silence", async () => {
+  const ids = ["first", "second", "third", "fourth"];
+  const world = new Mini([...ids, "peer"].map(id => ({ id, name: id, age: 30 })),
+    { matchingEnabled: true, growth: false, plans: false });
+  await world.onboard(...ids, "peer");
+  const saved = world.net.exportState();
+  for (const member of saved.members) {
+    if (member.id === "peer") continue;
+    Object.assign(member, { onlyWhenAsked: true, outbound: 2, unsolStreak: 2, lastInbound: START,
+      lastAskAt: START, openAskAt: undefined, awaiting: undefined, replies: [] });
+  }
+  world.net.importState(saved);
+  const now = Date.UTC(2026, 10, 7, 21);
+  world.clock.set(now);
+  await world.net.tick(now, async request => ({
+    ...await inlineEngine(request),
+    proposals: ids.map((id, index): EngineProposal => ({
+      id, kind: "intro", category: "hobby", participants: [id, "peer"], alternates: [],
+      roles: { [id]: "peer", peer: "peer" }, createdAt: now, expiresAt: now + DAY,
+      objective: "a climbing session", city: "nyc", safetyClass: "low", threshold: 0.5,
+      channels: [], judged: false, selectorRank: index + 1, selectionProbability: 1,
+      score: 1 - index / 10, exploration: false, explanations: {}, generator: "shared_interest",
+      components: { fit: 1, mutualBenefit: 1, warmPath: 0, novelty: 0, timingFit: 0, activationCost: 0,
+        interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 1 },
+    })),
+  }), { matching: true });
+  expect(world.sent.filter(item => item.meta.reengagement).map(item => item.to)).toEqual(["first"]);
 });
 
 test.skipIf(!pgAvailable)("the persisted queue keeps re-engagement current after a profile submission and discards it after a signed reply", async () => {

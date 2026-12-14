@@ -654,12 +654,19 @@ export async function verifySignedProbe({ slots, text, picked, followUp, legacyC
       first, sentAt: { [first]: now - HOUR, [second]: now }, offered: { [first]: offered, [second]: offered },
       picks: { [first]: offered.map(slot => slot.start) },
     };
-    await runtime().unitOfWork(net => net.importState({
-      ...net.exportState(), opps: [opportunity], members: fixture.net.exportState().members.map(member =>
-        member.id === second ? {
-          ...member, awaiting: { kind: "probe", oppId: id, at: now, ...(legacyClarification ? { clarified: true } : {}) },
-        } : member),
-    }));
+    const deliveryId = `${id}:second`;
+    await runtime().unitOfWork(net => {
+      net.importState({
+        ...net.exportState(), opps: [opportunity], members: fixture.net.exportState().members.map(member =>
+          member.id === second ? {
+            ...member, awaiting: { kind: "probe", oppId: id, at: now,
+              ...(legacyClarification ? { clarified: true } : { probeReceiptId: deliveryId }) },
+          } : member),
+      });
+      runtime().unit.sends.push({ id: deliveryId, memberId: second, to: recipients[1]!.e164,
+        body: "Which times work? " + offered.map(option => `${option.key}) ${option.label}`).join(", "),
+        kind: "proactive", type: "probe", oppId: id, proactive: true, system: false, ts: now });
+    });
     const postSigned = async (messageId: string, text: string, replay = false, from = recipients[1]!.e164) => {
       if (!replay) clock.advance(MINUTE);
       const input: TurnRequest = { app: app.id, channel: "blooio", from, to: null, text,

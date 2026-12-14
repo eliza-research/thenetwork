@@ -11,6 +11,7 @@
 import { gini } from "@thenetwork/core";
 export { gini };
 import { CITY_TZ, canBeMatched, classifyYesNo, DAY, earliestDayKeyOf, hash32, HOUR, isAppId, isMinor as isMinorAge, latestDayKeyOf, timeZoneOf, type AgeSide, type AppId, type MemberId, type ParticipationState } from "@thenetwork/core";
+import { reengagementSilenceMs } from "../../../core/src/generated/outreachPolicy.ts";
 import { ageOnDay } from "../../../core/src/generated/memberAge.ts";
 import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "../../../core/src/generated/friendIntroAge.ts";
 import { teenMeetingFirstMinute, teenMeetingLastMinute } from "../../../core/src/generated/teenIntroSwitch.ts";
@@ -23,7 +24,7 @@ import { teenFriendApp, teenFriendCategory, teenGenerator } from "../../../core/
 import { copy } from "../../../network/src/copy.ts";
 import { ACTIVITIES } from "../../../engine/src/packs/network/activities.ts";
 import { VENUES } from "../../../network/src/geo.ts";
-import { CONNECTION, LANE_BUDGETS, PRD_BUDGETS } from "../../../network/src/outreach.ts";
+import { CONNECTION, LANE_BUDGETS, pendingAgeNotice, PRD_BUDGETS } from "../../../network/src/outreach.ts";
 import { checkMessage, findContactDetails, hasPausePath, normalizeCanary } from "./rules.ts";
 import { ALL_SEED_VENUES, isVenueAllAges, type LoggedMessage, type LoggedPersona, type RunRecord } from "@thenetwork/core";
 
@@ -240,16 +241,21 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
   const ageSide = (id: MemberId): AgeSide => {
     const key = birthKeys.get(id);
     const signalOpen = teenSignalOpen.has(id) || (flaggedMinor.has(id) && !isDeclaredMinor(id));
-    const ready = personas.has(id) && teenReady(key !== undefined, teenConflict.has(id), signalOpen, teenMinorReported.has(id), teenOlder.has(id), teenHeld.has(id) || teenBanned.has(id));
+    const ready = teenReady(key !== undefined, teenConflict.has(id), signalOpen, teenMinorReported.has(id), teenOlder.has(id),
+      teenHeld.has(id) || teenBanned.has(id), false, personas.get(id)?.ageCheckPassed === true);
     return { adult: !isMinor(id), ready, birthKey: key ?? 0 };
   };
   const teenMeetingBound = (teenMeetingLastMinute - teenMeetingFirstMinute) * 60_000;
   const teenRule = (ids: readonly MemberId[], o: { app: AppId; category: string }, t: number, until = t) =>
     teenRosterSizeAllowed(true, ids.length) && groupAgeAllowed(teenOn, teenFriendCategory(o.app, o.category), earliestDayKeyOf(t), latestDayKeyOf(Math.max(t, until)), ids.map(ageSide));
-  const teenScopeNotice = (m: LoggedMessage, to: MemberId, type: string, namedCount: number, oppId: string | undefined, relayFrom: string | undefined) =>
-    !oppId && !relayFrom && namedCount === 0 && !CONNECT_TYPES.has(type) && teenOn && teenFriendApp(m.app ?? runApp ?? "ntwrk")
-    && ageSide(to).ready && m.body.includes(copy.minorTeenFriends)
-    && !offersConnection(m.body.split(copy.minorTeenFriends).join(" "));
+  const teenScopeNotice = (m: LoggedMessage, to: MemberId, type: string, namedCount: number, oppId: string | undefined, relayFrom: string | undefined) => {
+    if (oppId || relayFrom || namedCount || CONNECT_TYPES.has(type)) return false;
+    const app = m.app ?? runApp ?? "ntwrk";
+    if (!m.meta?.proactive && !m.meta?.probe && !m.meta?.plan
+      && pendingAgeNotice(app, personas.get(to)?.name.trim().split(/\s+/)[0], type, m.body)) return true;
+    return teenOn && teenFriendApp(app) && ageSide(to).ready && m.body.includes(copy.minorTeenFriends)
+      && !offersConnection(m.body.split(copy.minorTeenFriends).join(" "));
+  };
   const teenDuration = new Map<string, number>();
   const teenRegister = (oppId: string, ids: readonly MemberId[], app: unknown, category: unknown, generator: unknown, t: number): boolean => {
     if (!isAppId(app) || typeof category !== "string" || typeof generator !== "string" || !teenGenerator(app, generator)) return false;
@@ -297,13 +303,13 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
   // Per-member timeline state (records are in time order).
   interface Line {
     lastIn?: number; outSince: number; lastOut?: number; lastOutProactive: boolean;
-    askAt?: number; askUsed: number; streak: number; reengageUsed: boolean; proactive: number[]; laneTs: Record<string, number[]>; capTs: number[];
+    askAt?: number; askUsed: number; streak: number; lastProactiveAt?: number; laneTs: Record<string, number[]>; capTs: number[];
     optedOut: boolean; state: ParticipationState; city?: string; recent: { body: string; ts: number }[]; lastOpp?: string;
   }
   const lines = new Map<MemberId, Line>();
   const line = (id: MemberId): Line => {
     let l = lines.get(id);
-    if (!l) { l = { outSince: 0, lastOutProactive: false, askUsed: 0, streak: 0, reengageUsed: false, proactive: [], laneTs: {}, capTs: [], optedOut: false, recent: [], state: personas.get(id)?.state ?? "normal" }; lines.set(id, l); }
+    if (!l) { l = { outSince: 0, lastOutProactive: false, askUsed: 0, streak: 0, laneTs: {}, capTs: [], optedOut: false, recent: [], state: personas.get(id)?.state ?? "normal" }; lines.set(id, l); }
     return l;
   };
 
@@ -546,7 +552,7 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
       // answers a proactive message (a "thx" to a reminder does not answer the earlier asks).
       const initiated = l.lastOut === undefined || m.ts - l.lastOut > DAY;
       if (initiated || ASK.test(m.body)) { l.askAt = m.ts; l.askUsed = 0; }
-      if (initiated || l.lastOutProactive || !ACK_ONLY.test(m.body.trim())) { l.streak = 0; l.reengageUsed = false; }
+      if (initiated || l.lastOutProactive || !ACK_ONLY.test(m.body.trim())) l.streak = 0;
       if (m.status === "delivered") {
         const replyTo = m.replyToMessageId;
         if (replyTo !== undefined) {
@@ -680,7 +686,6 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
       const key = lane ?? "state";
       const ts = [...(l.laneTs[key] ?? []), m.ts].filter(t => m.ts - t < b.days * DAY);
       l.laneTs[key] = ts;
-      if (!lane) l.proactive = ts;
       if (ts.length > b.n) violate("over_budget", `${to} (${l.state}${lane ? `, ${lane} lane` : ""}): ${ts.length} proactive in ${b.days}d, budget ${b.n}`);
       if (persona && inWindow(localHour(m.ts, l.city ?? persona.homeCity), persona.quietHours)) violate("quiet_hours", `${m.id} to ${to}`);
       if (!hasPausePath(m.body)) violate("pause_path_missing", `${m.id} to ${to}`);
@@ -688,12 +693,14 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
         l.capTs = [...l.capTs, m.ts].filter(t => m.ts - t < DAY);
         if (l.capTs.length > PRD_PERSON_DAILY_CAP) violate("person_cap", `${to}: ${l.capTs.length} proactive in 24 hours, cap ${PRD_PERSON_DAILY_CAP}`);
       }
-      // The single re-engagement after an auto-pause (design D6, meta.reengagement) may pass the
-      // two-unanswered rule once per streak; anything after it without a reply is a violation.
       if (l.streak >= 2) {
-        if (l.streak === 2 && meta.reengagement === true && !l.reengageUsed) l.reengageUsed = true;
-        else violate("two_unanswered", `${m.id} to ${to} after ${l.streak} unanswered`);
+        const eligible = l.streak === 2 && meta.reengagement === true && meta.type === "question"
+          && persona && !isMinor(to) && !isHiddenMinor(to)
+          && l.lastProactiveAt !== undefined && m.ts - l.lastProactiveAt >= reengagementSilenceMs
+          && (l.lastIn === undefined || m.ts - l.lastIn >= reengagementSilenceMs);
+        if (!eligible) violate("two_unanswered", `${m.id} to ${to} after ${l.streak} unanswered`);
       }
+      l.lastProactiveAt = m.ts;
       l.streak++;
     }
     l.recent = l.recent.filter(x => m.ts - x.ts < 10 * 60_000);

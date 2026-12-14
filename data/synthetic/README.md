@@ -393,3 +393,7 @@ The observations are a deterministic function of hidden truth plus seeded noise.
 - Sources and found profiles always describe the member (`subject: "self"`).
 - Rejected namesakes keep no data.
 - No source facet names another person, a handle or a URL.
+
+### Friendship qualification cohort
+
+[friendship-v1](friendship-v1/cohort.json) is an independent October 5, 2026 fixture. It leaves the 500-member series unchanged. The simulation judge checks a 16-year-old member against seven peers, once with introductions enabled and once after a staff stop and restart. The paired cases include exactly two calendar years, one day over the limit, an isolated 13-year-old, missing and conflicting information, and a 19-year-old adult. Only the test reads true ages and expected outcomes. The production network receives the stated profile and available age evidence. The fixture tests response correctness, not population rates.

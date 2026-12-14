@@ -23,7 +23,7 @@ const CAST: Record<MemberId, [name: string, age: number, born?: number]> = {
 
 function setBirth(w: Mini, id: MemberId) {
   const born = CAST[id]![2];
-  if (born !== undefined) Object.assign(w.members.find(m => m.id === id)!, { birthKey: born, birthExact: true, ageConflict: false, teenBarred: false });
+  if (born !== undefined) Object.assign(w.members.find(m => m.id === id)!, { birthKey: born, birthExact: true, ageCheckPassed: true, ageConflict: false, teenBarred: false });
 }
 
 function world(ids: MemberId[], opts: NetworkOptions = {}, spec = climber) {
@@ -269,6 +269,7 @@ test("a teen pair's relay blocks text when the classifier cannot run, passes tex
   await w.onboard("t16", "t17");
   inject(w, { id: "teen-relay", participants: ["t16", "t17"], stage: "scheduled", teen: true, meetingAt: w.clock.now() + 2 * DAY });
   expect(w.net.teenItemCurrent("teen-relay")).toBe(true);
+  expect(w.net.teenItemListed("teen-relay", false)).toBe(true);
   const clean = { hook: async () => ({ flags: [], block: [] }) };
   const down = { hook: async (): Promise<never> => { throw new Error("classifier_down"); } };
   const unread = w.mark();
@@ -284,6 +285,7 @@ test("a teen pair's relay blocks text when the classifier cannot run, passes tex
   expect(w.to("t17", from).filter(s => /\d{3}[-. ]?\d{4}/.test(s.body))).toEqual([]);
   expect(w.net.stopTeenIntros("safety-s")).toEqual({ ok: true });
   const off = w.mark();
+  expect(w.net.teenItemListed("teen-relay", false)).toBe(false);
   const later = await w.net.relayRequest({ itemId: "teen-text-2", from: "t16", kind: "text", text: "see you at the climbing gym on saturday", matchId: "teen-relay" }, clean);
   expect(later).toMatchObject({ decision: "refused", reason: "That match is closed, so I can't pass anything on to them." });
   expect(w.to("t17", off).filter(s => s.meta.type === "relay")).toEqual([]);
@@ -381,6 +383,30 @@ test("an ntwrk teen pair in the Friend lane reaches review, and the ntwrk engine
   expect([...item!.proposal.participants].sort()).toEqual(["t16", "t17"]);
   expect(item!.proposal.category).toBe("social");
   expect(item!.proposal.alternates).not.toContain("a19");
+});
+
+test.each(["retry", "counter"])("an ntwrk teen time %s stays with the reviewed Friend introduction", async kind => {
+  const w = world(["t16", "t17"], { app: "ntwrk", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false }, friendSeeker);
+  await w.onboard("t16", "t17");
+  await w.say("t16", "Can you help me make a few new friends in the city?");
+  await w.net.tick(w.clock.now());
+  const first = w.to("t16").find(s => s.meta.timeOptions?.length)!;
+  expect(first).toBeDefined();
+  const mark = w.mark();
+  if (kind === "counter") {
+    await w.say("t16", `${first.meta.timeOptions![0]!.label} works for me`);
+    expect(await w.runUntil(() => w.probed("t17"))).toBe(true);
+    await w.say("t17", "Yes, I'm interested. Neither of those works. How about Sunday 2pm?");
+    expect(w.log("counter_proposal_relayed")).toHaveLength(1);
+  } else {
+    await w.say("t16", "Yes, but none of those times work for me");
+  }
+  const next = w.to("t16", mark).filter(s => s.meta.type === "scheduling");
+  expect(next).toHaveLength(1);
+  expect(next[0]!.meta.proposalId).toBe(itemOf(first));
+  expect(next[0]!.meta.timeOptions?.length).toBeGreaterThan(0);
+  expect(w.probed("t16")).toBe(true);
+  expect(w.probed("t17")).toBe(false);
 });
 
 test("an ntwrk teen and a 19-year-old are never paired, and a stop on ntwrk refuses the teen pair", async () => {
@@ -544,6 +570,36 @@ test("a booked teen pair that asks to move the meeting to a day on which one of 
   expect(kept.w.net.teenItemCurrent("teen-move")).toBe(true);
 });
 
+test.each(["ntwrk", "friends"] as const)("only a current age pass admits an otherwise ready partner on %s", async app => {
+  for (const outcome of ["missing", "pending", "fail", "pass", "linked failure", "untrusted pass"] as const) {
+    const w = world(["t16", "t17"], { app }, app === "ntwrk" ? friendSeeker : climber);
+    Object.assign(w.members.find(m => m.id === "t17")!, { teenReady: true, ageCheckPassed: outcome === "pass" || outcome === "linked failure", ageCheckFailed: outcome === "linked failure" });
+    if (outcome !== "missing") {
+      w.facets.push({ id: "t17:verify:age", memberId: "t17", kind: "fact", value: "Age",
+        tags: [`verify:age:${outcome === "linked failure" || outcome === "untrusted pass" ? "pass" : outcome}`], scope: "agent_private", provenance: "vouched", confidence: 1 });
+    }
+    await w.onboard("t16", "t17");
+    await w.say("t16", app === "ntwrk" ? "Can you help me make a few new friends in the city?" : "Can you find me a regular climbing partner?");
+    const offered = teenItems(w, "t16").some(i => i.proposal.participants.includes("t17"));
+    expect(offered, outcome).toBe(outcome === "pass");
+  }
+});
+
+test("an age failure after proposal survives a restart and prevents contact", async () => {
+  const w = world(["t16", "t17"], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+  await w.onboard("t16", "t17");
+  await w.say("t16", "Can you find me a regular climbing partner?");
+  const [pending] = teenItems(w, "t16");
+  expect(pending).toBeDefined();
+  const from = w.mark();
+  Object.assign(w.members.find(m => m.id === "t17")!, { ageCheckFailed: true });
+  w.restart();
+  await w.run(DAY);
+  expect(w.sent.slice(from).filter(s => itemOf(s) === pending!.oppId)).toEqual([]);
+  expect(teenItems(w, "t16")).toEqual([]);
+  expect(w.net.exportState().opps.find(o => o.id === pending!.oppId)?.stage).toBe("closed");
+});
+
 test("an ntwrk teen whose other app holds them, or who is in a teen avoid pair read from another app, is never proposed on ntwrk", async () => {
   const held = world(["t16", "t17"], { app: "ntwrk" }, friendSeeker);
   Object.assign(held.members.find(m => m.id === "t17")!, { teenHeld: true });
@@ -590,6 +646,20 @@ async function approvedTable(w: Mini, plan: plans.Plan): Promise<{ oppId: string
 }
 
 const tableMeetings = (w: Mini, oppId: string) => w.meetings.filter(m => m.proposalId === oppId).map(m => [...m.participants].sort());
+
+test("a separate host never enters teen table review, even with a current staff age pass", async () => {
+  const invited = ["t16", "t17", "v17"], hostId = "t18";
+  const w = world([...invited, hostId], { plans: false, pack: friendsPack });
+  await w.onboard(...invited, hostId);
+  const plan = tablePlan("teen_table_host", invited, { quorum: 3, max: 3, hostId });
+  for (const ageCheckPassed of [true, false]) {
+    Object.assign(w.members.find(m => m.id === hostId)!, { ageCheckPassed });
+    expect(w.net["submitPlan"](plan, w.clock.now())).toBeUndefined();
+    expect(w.net.exportState().opps.some(o => o.plan?.id === plan.id && o.stage === "review")).toBe(false);
+  }
+  const control = tablePlan("teen_table_guest", invited, { quorum: 3, max: 3 });
+  expect(w.net["submitPlan"](control, w.clock.now())?.stage).toBe("review");
+});
 
 test("a teen table books with its minors seated, and a later yes from an invited teen joins the booked table", async () => {
   const ids = ["t16", "t17", "t18", "z17"];

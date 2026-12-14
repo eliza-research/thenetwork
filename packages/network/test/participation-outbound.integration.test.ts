@@ -12,7 +12,10 @@ import { localBookingStart, rescheduleUpdateKey } from "../src/rescheduling.ts";
 import { Mini, type Spec } from "./mini.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 
-test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the current member and opportunity", async () => {
+test.skipIf(!pgAvailable).each([
+  { title: "queued invitations and meeting messages recheck the current member and opportunity", replace: false },
+  { title: "stopping a replacement releases the person who had already agreed", replace: true },
+])("$title", async ({ replace }) => {
   // spec/outboundAdmission.md, "A queued match invitation still needs the member's current settings"
   // spec/outboundAdmission.md, "A cancelled booking can notify a participant who received the booked plan"
   // spec/meetingSettlement.md, "The day-of check-in uses one near-meeting message"
@@ -21,7 +24,7 @@ test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the c
   const clock = new SimClock(Date.UTC(2026, 10, 16, 16));
   const secret = "synthetic-named-cancellation-fixture";
   const app = APPS.friends;
-  const phones = ["+12125550381", "+12125550382"];
+  const phones = ["+12125550381", "+12125550382", ...(replace ? ["+12125550383"] : [])];
   const calls: SendRequest[] = [];
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550380", clock, log: () => {}, provider: {
     kind: "sim", send: async request => {
@@ -46,7 +49,7 @@ test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the c
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const members: Spec[] = [];
     for (const [index, e164] of phones.entries()) {
-      const name = index === 0 ? "Ari" : "Blair";
+      const name = ["Ari", "Blair", "Cleo"][index]!;
       const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       for (const check of ["age", "liveness"] as const) {
@@ -54,11 +57,12 @@ test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the c
       }
       members.push({ id: joined.membership.memberId, name, age: 30, area: "Greenpoint", interests: ["hiking", "climbing"], skills: ["belaying"] });
     }
-    const [first, second] = members.map(m => m.id);
+    const ids = members.map(m => m.id);
+    const [first, second, alternate] = ids;
     const w = new Mini(members, { app: app.id, inlineJudge: holdEveryItem.inline, plans: false, growth: false });
-    w.verify(first!, second!);
-    await w.onboard(first!, second!);
-    const oppId = w.propose([first!, second!], { category: "hobby" });
+    w.verify(...ids);
+    await w.onboard(...ids);
+    const oppId = w.propose([first!, second!], { category: "hobby", alternates: ids.slice(2) });
     expect(await w.runUntil(() => w.net.reviewQueue().some(o => o.oppId === oppId), 2 * DAY)).toBe(true);
     expect(w.net.review(oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
     expect(await w.runUntil(() => w.probed(first!), DAY)).toBe(true);
@@ -87,6 +91,11 @@ test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the c
 
     // Take a real terminal consent transition, then deliver its stored notice through the adapter.
     await w.say(second!, "no");
+    if (alternate) {
+      expect(await w.runUntil(() => w.probed(first!), DAY)).toBe(true);
+      expect(w.net.stopApproved(oppId, "sim_staff", 0)).toEqual({ ok: true });
+      expect(w.sent.filter(s => s.meta.type === "cancellation").map(s => s.to)).toEqual([first]);
+    }
     const release = w.sent.find(s => s.meta.type === "cancellation" && s.meta.proposalId === oppId);
     expect(release?.to).toBe(first);
     const releaseId = `opportunity-release:${oppId}:${first}`;
@@ -98,6 +107,7 @@ test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the c
     expect(await adapter.queue.statusOf(releaseId)).toBe("sent");
     await rt.deliver();
     expect(calls.slice(before).map(call => call.idempotencyKey)).toEqual(["tn:logistics-paused", `tn:${releaseId}`]);
+    if (alternate) return;
 
     // A current day-before reminder sends. A pending copy for the other participant expires at the end of its window.
     const pair = new Mini(members, { app: app.id, inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });

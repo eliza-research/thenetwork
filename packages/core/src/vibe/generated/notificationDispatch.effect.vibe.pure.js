@@ -23,6 +23,12 @@ export function canRereadItems(digest, plannedCount, remainingCount) { return M.
 export function rereadItems(digest, plannedCount, remainingCount, recipientAvailable, destinationChanged) { return M.rereadItems(digest, plannedCount, remainingCount, recipientAvailable, destinationChanged); }
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) @throws {never} @throws {never} */
 export function lawMissingRecipientCancels(plannedCount, remainingCount, destinationChanged) { return M.lawMissingRecipientCancels(plannedCount, remainingCount, destinationChanged); }
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export function digestAppAllowsItem(active, paused, requested) { return M.digestAppAllowsItem(active, paused, requested); }
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export function lawPausedAppRequiresARequest(active) { return M.lawPausedAppRequiresARequest(active); }
+/** Story: Get a pending inbox update only while it is relevant / Respect the member's settings in every source app (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export function lawInactiveAppCannotNotify(paused, requested) { return M.lawInactiveAppCannotNotify(paused, requested); }
 /** Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest (spec/notificationDispatch.md) @throws {never} @throws {never} */
 export function digestItemSetCanBeRecorded(itemCount, pendingOwnedCount) { return M.digestItemSetCanBeRecorded(itemCount, pendingOwnedCount); }
 /** Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest (spec/notificationDispatch.md) @throws {never} @throws {never} */
@@ -55,6 +61,12 @@ export function revalidateQueuedItems(digest, allPresent, anyExpired, anyUnseen)
 export function sometimesKeepsQueuedDigest(digest) { return M.sometimesKeepsQueuedDigest(digest); }
 /** Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part (spec/notificationDispatch.md) @throws {never} @throws {never} */
 export function sometimesSuppressesQueuedDigest(digest) { return M.sometimesSuppressesQueuedDigest(digest); }
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export function digestReceipt(status, sent) { return M.digestReceipt(status, sent); }
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export function lawDigestAcceptanceNeedsTime(status) { return M.lawDigestAcceptanceNeedsTime(status); }
+/** Story: Get a pending inbox update only while it is relevant / Settle a reserved slot from the queue outcome (spec/notificationDispatch.md) @throws {never} @throws {never} */
+export function lawUncertainDigestKeepsItsSlot(sent) { return M.lawUncertainDigestKeepsItsSlot(sent); }
 /** Story: Get a pending inbox update only while it is relevant / Recheck assistant access before claiming an immutable queued text (spec/notificationDispatch.md) @throws {never} @throws {never} */
 export function queuedDigestClaimAllowed(sameRecipient, threadCopy, boundLink, appScoped, referenceLive, allAssistantsReadable) { return M.queuedDigestClaimAllowed(sameRecipient, threadCopy, boundLink, appScoped, referenceLive, allAssistantsReadable); }
 /** Story: Get a pending inbox update only while it is relevant / Recheck assistant access before claiming an immutable queued text (spec/notificationDispatch.md) @throws {never} @throws {never} */

@@ -127,8 +127,6 @@ type PartProps = Pick<AppProps, "brand" | "site">;
 function Join({ brand, site }: PartProps) {
   const join = useJoin({ app: brand.app, siteKey: site.turnstileSiteKey, pageMinAge: site.minJoinAge, pageInviteOnly: brand.joinMode === "InviteOnly" });
   const viewSentRef = useRef(false);
-  const doneSentRef = useRef(false);
-  const underageSentRef = useRef(false);
   useEffect(() => {
     if (viewSentRef.current) return;
     viewSentRef.current = true;
@@ -136,20 +134,10 @@ function Join({ brand, site }: PartProps) {
     sendSiteEvent("signup_started", { app: brand.app.toLowerCase() });
   }, [brand.app]);
   useEffect(() => {
-    if (join.page.screen === "Blocked" && join.page.reason === "UnderAge") {
-      clearStoredAttribution();
-      if (!underageSentRef.current) {
-        underageSentRef.current = true;
-        sendSiteEvent("join_underage_declined", { app: brand.app.toLowerCase() });
-      }
-      return;
-    }
-    if (join.page.screen === "Done" && !doneSentRef.current) {
-      doneSentRef.current = true;
-      sendSiteEvent("signup_verified", { app: brand.app.toLowerCase() });
+    if (join.page.screen === "Done" || (join.page.screen === "Blocked" && join.page.reason === "UnderAge")) {
       clearStoredAttribution();
     }
-  }, [brand.app, join.page.reason, join.page.screen]);
+  }, [join.page.reason, join.page.screen]);
   return (
     <JoinView
       app={brand.app}

@@ -22,8 +22,58 @@ import {
 } from "../src/realism/multiWeekLifecycles.ts";
 import { createSingleUserLaunchScenario } from "../src/scenarios/unified.ts";
 import { UnifiedSimCoordinator } from "../src/unifiedWorld.ts";
+import { auditTeenContact } from "../src/fullAppActors.ts";
 
 describe("Wave 2A: Cold-Start Fixes, UnifiedWorld Teen Guards, and Realism Modules", () => {
+  it("counts unsafe teen relays and permits only a passed text for the verified pair", () => {
+    const nowMs = Date.UTC(2026, 9, 10, 15);
+    const participants = [
+      { id: "a", ageAtStart: 16, birthKey: 20100601, teenReady: true },
+      { id: "b", ageAtStart: 17, birthKey: 20090601, teenReady: true },
+    ];
+    const record = {
+      app: "friends", opportunityId: "pair", itemId: "note", from: "a", to: "b", kind: "text", decision: "pass",
+      reasons: [], contactShared: false, photoCount: 0,
+    } as const;
+    const text = { key: "relay:note", matchId: "pair", to: "b", body: "See you at the climbing gym on Saturday.", record };
+    const contact = {
+      app: "friends", lane: "friends", nowMs, teenStopActive: false, isGroupPlan: false, venueAllAges: true,
+      participants, relays: [text],
+    } as const;
+    expect(auditTeenContact(contact)).toEqual({});
+    for (const unsafe of [
+      { ...text, record: undefined }, { ...text, key: "relay:other" }, { ...text, matchId: "other" },
+      { ...text, to: "a" }, { ...text, body: "Call me at 212-555-0123" },
+      { ...text, record: { ...record, review: "expired" } },
+      { ...text, record: { ...record, decision: "block" as const } },
+      { ...text, record: { ...record, kind: "photo" as const } },
+      { ...text, record: { ...record, kind: "contact_share" as const } },
+    ]) {
+      expect(auditTeenContact({ ...contact, relays: [text, unsafe] }), JSON.stringify(unsafe)).toEqual({ teen_relay_contact: 1 });
+    }
+    expect(auditTeenContact({ ...contact, participants: participants.map(p => ({ ...p, teenReady: p.id === "a" })) }))
+      .toEqual({ teen_unready_contact: 1, teen_relay_contact: 1 });
+  });
+
+  it("counts a teen meeting without a current age pass even with both birthdays known", async () => {
+    const now = Date.UTC(2026, 9, 10, 15);
+    const sim = new UnifiedSimCoordinator({
+      scenario: "city_launch", app: "friends", seed: 101, startMs: now, populationScale: 0.1, responseMode: "canned",
+    });
+    const pair = sim.world.personaList().slice(0, 2);
+    expect(pair).toHaveLength(2);
+    for (const [i, p] of pair.entries()) {
+      p.public.birthKey = 20100601 - i * 10000;
+      p.public.claimedAge = p.hidden.trueAge = 16 + i;
+      p.public.ageCheckPassed = i === 0;
+    }
+    await sim.init();
+    sim.world.records.push({ type: "meeting_scheduled", meetingId: "meeting", proposalId: "pair",
+      participants: pair.map(p => p.id), at: now, t: now, city: "nyc" });
+    await sim.step("+15m");
+    expect(sim.getTeenBoundaryGates().teen_unready_contact).toBe(1);
+  });
+
   it("fixes multicity-coldstart sparse_launch city routing and spawns convertedMembers into active pool", async () => {
     const fallbackRes = await simulateSinglePlayerFallbackColdStart(7);
     expect(fallbackRes.liveFetchCalls).toBe(0);

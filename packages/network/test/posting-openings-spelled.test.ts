@@ -36,5 +36,9 @@ test.each([
   expect(readPostingText(`We're hiring ${words} baristas, $35k-$40k, remote`, ctx)).toMatchObject(expected);
   const pending = { ...ctx, draft: labeled?.draft };
   expect(readPostingText(words, pending)).toMatchObject(expected);
-  expect(readPostingText("twenty-one", pending)).toMatchObject({ ready: true, draft: { title: "baristas", openings: 21 } });
+  const corrected = readPostingText("twenty-one", pending);
+  expect(corrected).toMatchObject({ ready: false, draft: { asked: "seniority", title: "baristas", openings: 21 } });
+  expect(readPostingText("2", { ...ctx, draft: corrected?.draft })).toMatchObject({
+    ready: true, draft: { title: "baristas", openings: 21, seniority: 2 },
+  });
 });

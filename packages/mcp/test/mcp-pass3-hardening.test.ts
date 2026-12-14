@@ -646,14 +646,14 @@ describe("Pass 3 P0: Loopback CLI/IDE local_agent surface & notify routing", () 
 });
 
 describe("Pass 3 P1: 5-city skills, plugin manifests, and peon-biz version alignment", () => {
-  test("skills, manifests, and MCP README list all 5 launch cities and peon-biz is v1.5.1", () => {
+  test("skills, manifests, and MCP README list all 5 launch cities and peon-biz is v1.5.2", () => {
     for (const skill of ["ntwrk-party", "slop-date", "friends-help"]) {
       const md = readFileSync(join(REPO, "sites", "skills", skill, "SKILL.md"), "utf8");
       expect(md, skill).not.toContain("Confirm the Bay Area (`sf`) or New York City (`nyc`)");
       for (const city of LAUNCH_CITIES) expect(md, `${skill} ${city}`).toContain(`\`${city}\``);
     }
     const peonSkill = readFileSync(join(REPO, "sites", "skills", "peon-biz", "SKILL.md"), "utf8");
-    expect(peonSkill).toContain('version: "1.5.1"');
+    expect(peonSkill).toContain('version: "1.5.2"');
     expect(peonSkill).toContain("list_looking_for");
     expect(peonSkill).toContain("pause_looking_for");
     expect(peonSkill).toContain("resume_looking_for");

@@ -8,8 +8,7 @@ const START_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
 interface EngineSlot {
   engine: any;
   ageAuthority: any;
-  activeOfferId?: string;
-  activeMemberId?: string;
+  activeOffer?: { offerId: string; memberId: string };
 }
 
 let runtimePromise: Promise<{ SimClock: any; Rng: any; AgeAuthority: any; DemandExchangeEngine: any }> | undefined;
@@ -81,27 +80,25 @@ export const driver: Driver = {
           ageAuthority.restore(snap);
           return "refused";
         }
-        slot.activeOfferId = res.offer.offerId;
-        slot.activeMemberId = res.offer.memberId;
+        slot.activeOffer = { offerId: res.offer.offerId, memberId: res.offer.memberId };
         return "accepted";
       }
 
       case "routeHoldoutOrganicOnly": {
-        if (!slot.activeOfferId) return "refused";
-        const res = engine.routeHoldoutOrganicOnly(key, slot.activeOfferId);
+        if (!slot.activeOffer) return "refused";
+        const res = engine.routeHoldoutOrganicOnly(key, slot.activeOffer.offerId);
         if (!res.ok) return "refused";
-        slot.activeOfferId = undefined;
+        slot.activeOffer = undefined;
         return "accepted";
       }
 
       case "deliverOffer": {
-        if (!slot.activeOfferId) return "refused";
+        if (!slot.activeOffer) return "refused";
         const snap = ageAuthority.snapshot();
         const res = engine.deliverOffer({
-          offerId: slot.activeOfferId,
+          offerId: slot.activeOffer.offerId,
           merchantId: key,
-          // Stage 2 is bound to the recipient recorded on the offer at Stage 1.
-          memberId: slot.activeMemberId,
+          memberId: slot.activeOffer.memberId,
           memberAge: event.memberAge,
           bidCents: event.bidCents,
           conciergeText: "Helpful adult venue recommendation.",
@@ -114,9 +111,9 @@ export const driver: Driver = {
       }
 
       case "recordOutcome": {
-        if (!slot.activeOfferId) return "refused";
+        if (!slot.activeOffer) return "refused";
         const res = engine.recordOutcome({
-          offerId: slot.activeOfferId,
+          offerId: slot.activeOffer.offerId,
           merchantId: key,
           satisfied: event.satisfied,
           disputed: event.disputed,
@@ -124,7 +121,7 @@ export const driver: Driver = {
           actualPct: event.actualPct,
         });
         if (!res.ok) return "refused";
-        slot.activeOfferId = undefined;
+        slot.activeOffer = undefined;
         return "accepted";
       }
     }

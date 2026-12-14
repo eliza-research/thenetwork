@@ -37,7 +37,7 @@ const LANE_ORDER_BY_APP: Readonly<Record<AppKey, readonly DomainId[]>> = {
   Ntwrk: ["friendship", "dating", "business"],
 };
 
-export const MINOR_LANE_NOTE = "Under 18: friendship introductions only (ages 13–18, within 2 years of your birthday).";
+export const MINOR_LANE_NOTE = "Under 18: friendship introductions only (ages 13–18, within 2 years of your birthday). Everyone must pass an age check on the app making the introduction.";
 
 /** Returns the generic display label for the primary lane of an app, or undefined for The Network hub. */
 export function primaryLaneLabel(app: AppKey): string | undefined {

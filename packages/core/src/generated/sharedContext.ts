@@ -26,7 +26,7 @@ export const initial: SharedContext = { phase: "CheckingAccount" };
 export const contextFacetLimit: number = 50;
 /** Story: Let my agent read the safe context for my current account / Check the public labels and each confirmed shareable fact (spec/sharedContext.md) */
 export const contextFacetSizeLimit: number = 300;
-/** Story: Let my agent read the safe context for my current account / Active items list only the member's live matches with a safe summary (spec/sharedContext.md) */
+/** Story: Let my agent read the safe context for my current account / Active items list only the member's current matches, invitations and bookings with a safe summary (spec/sharedContext.md) */
 export const contextActiveItemLimit: number = 20;
 
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -150,26 +150,26 @@ export function lawIneligibleAgeIsSinglePlayer(present: boolean): boolean {
   return contextSinglePlayer(present, false);
 }
 
-/** Story: Let my agent read the safe context for my current account / Active items list only the member's live matches with a safe summary (spec/sharedContext.md) @throws {never} */
+/** Story: Let my agent read the safe context for my current account / Active items list only the member's current matches, invitations and bookings with a safe summary (spec/sharedContext.md) @throws {never} */
 //@ pure
 export function contextMatchItemShown(liveMatch: boolean, ageEligible: boolean, summarySafe: boolean): boolean {
   return liveMatch && ageEligible && summarySafe;
 }
 
-/** Story: Let my agent read the safe context for my current account / Active items list only the member's live matches with a safe summary (spec/sharedContext.md) @throws {never} */
+/** Story: Let my agent read the safe context for my current account / Active items list only the member's current matches, invitations and bookings with a safe summary (spec/sharedContext.md) @throws {never} */
 //@ pure
 export function contextActiveItemCount(shownMatches: number): number {
   return shownMatches < 0 ? 0 : (shownMatches > contextActiveItemLimit ? contextActiveItemLimit : shownMatches);
 }
 
-/** Story: Let my agent read the safe context for my current account / Active items list only the member's live matches with a safe summary (spec/sharedContext.md) @throws {never} */
+/** Story: Let my agent read the safe context for my current account / Active items list only the member's current matches, invitations and bookings with a safe summary (spec/sharedContext.md) @throws {never} */
 //@ pure
 export function lawActiveItemsAtMostTwenty(shownMatches: number): boolean {
   //@ ensures \result === true
   return contextActiveItemCount(shownMatches) >= 0 && contextActiveItemCount(shownMatches) <= contextActiveItemLimit;
 }
 
-/** Story: Let my agent read the safe context for my current account / Active items list only the member's live matches with a safe summary (spec/sharedContext.md) @throws {never} */
+/** Story: Let my agent read the safe context for my current account / Active items list only the member's current matches, invitations and bookings with a safe summary (spec/sharedContext.md) @throws {never} */
 //@ pure
 export function lawIneligibleAgeGetsNoActiveItem(liveMatch: boolean, summarySafe: boolean): boolean {
   //@ ensures \result === true

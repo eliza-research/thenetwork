@@ -11,6 +11,7 @@ import {peonPack,PEON_ENGINE_CONFIG,runEngine,type EngineInput} from "@thenetwor
 import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {appWiring} from "../service/packs.ts";
 import {loadSnapshot} from "../service/snapshot.ts";
+import {verifyEmployer} from "../service/postings.ts";
 
 const db=`network_peon_seats_${randomUUID().replaceAll("-","")}`;
 const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`,max:1});
@@ -67,6 +68,15 @@ beforeAll(async()=>{
 afterAll(async()=>{await sql?.close();await admin.unsafe(`drop database if exists ${db} with (force)`);await admin.close();});
 
 test("each open posting is a seat with capacity = openings; full and closed seats get no new match; minors never",async()=>{
+  const claimed=await loadSnapshot(sql,now,{app:"peon"});
+  const input=appWiring("peon").hooks!.engineInput!({...claimed,interactions:[]});
+  const proposals=(await runEngine(input,{...PEON_ENGINE_CONFIG,cities:["nyc"],seed:1},{pack:peonPack})).proposals;
+  expect(proposals.some(p=>p.participants.includes("job:p1"))).toBe(false);
+  await sql.begin(async tx=>{
+    await tx`select set_config('app.app_id','peon',true)`;
+    await verifyEmployer(tx,"peon","hm1","Acme",now-DAY);
+    await verifyEmployer(tx,"peon","hm2","Kidco",now-DAY);
+  });
   const snap=await loadSnapshot(sql,now,{app:"peon"});
   const ids=snap.members.map(m=>m.id);
   expect(ids).toContain("job:p1");expect(ids).toContain("job:p2");

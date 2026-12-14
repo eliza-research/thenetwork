@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import { Window } from "happy-dom";
 import { describe, expect, test } from "vitest";
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
+import { signInView } from "../../../packages/core/src/generated/staffSignIn.ts";
 import type { ConfigInfo, RevealGrant, SafetyInfo } from "../src/types.ts";
 import { installDom } from "./dom.ts";
 
@@ -25,6 +26,108 @@ async function waitFor(predicate: () => boolean, label = "condition") {
 }
 
 describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068, SD-246, SD-466, SD-070)", () => {
+  test("a current 401 retires delayed staff identity and snapshot reads before a same-token retry", async () => {
+    const hold = (path: string) => ({ path, started: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() });
+    let gate = hold("");
+    let revoked = false;
+    let sso = false;
+    let role = "safety";
+    let socket = Promise.withResolvers<(code: number) => void>();
+    const api = await serveHttp({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(req, server) {
+        const url = new URL(req.url);
+        const denied = revoked;
+        if (url.pathname === gate.path) {
+          gate.started.resolve();
+          await gate.release.promise;
+        }
+        if (denied) return Response.json({ error: "unauthorized" }, { status: 401 });
+        if (url.pathname === "/api/me") return Response.json({ id: "staff", roles: [role], apps: ["slop"], via: sso ? "sso" : "token", secondFactor: sso });
+        if (url.pathname === "/api/mode") return Response.json({ mode: "real" });
+        if (url.pathname === "/ws") return server.upgrade(req, { data: undefined }) ? undefined : new Response(null, { status: 400 });
+        if (url.pathname === "/api/ws-ticket") return sso ? Response.json({ ticket: "local" }) : Response.json({}, { status: 403 });
+        if (url.pathname === "/api/state") return Response.json({
+          env: { mode: "real", app: "slop", capabilities: { staffActions: true } },
+          clock: { now: NOW, start: NOW, day: 1, playing: false, speed: 0, waitingForPlayer: false },
+          version: 1, members: [{ id: "synthetic" }], opportunities: [], edges: [], feed: [], engineRuns: [],
+        });
+        return Response.json([]);
+      },
+      websocket: { open(ws) { socket.resolve(code => ws.close(code)); }, message() {} },
+    });
+    const window = new Window({ url: api.url.href });
+    const restore = installDom(window, { window, document: window.document, location: window.location, history: window.history,
+      localStorage: window.localStorage, sessionStorage: window.sessionStorage });
+    const nativeFetch = globalThis.fetch;
+    globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      nativeFetch(typeof input === "string" ? new URL(input, api.url) : input, init)) as typeof fetch;
+    const isolatedPath = "../web/store.ts?denied-snapshot";
+    const { store } = await import(/* @vite-ignore */ isolatedPath) as typeof import("../web/store.ts");
+    const view = () => signInView(store.signIn.phase);
+    try {
+      for (const path of ["/api/me", "/api/state"]) {
+        const token = "fixture-staff";
+        revoked = false;
+        gate = hold("");
+        store.setToken(token);
+        await waitFor(() => !store.loading && store.members.has("synthetic"), "verified console");
+        expect(view()).toBe("ShowConsole");
+        gate = hold(path);
+        const pending = store.load();
+        await gate.started.promise;
+        revoked = true;
+        expect((await store.fetch("/api/config")).status).toBe(401);
+        expect(view()).toBe("ShowTokenForm");
+        gate.release.resolve();
+        await pending;
+        expect.soft(store.me, path).toBeUndefined();
+        expect.soft(store.members.size, path).toBe(0);
+        gate = hold("/api/me");
+        store.setToken(token);
+        expect.soft(view(), path).not.toBe("ShowConsole");
+        gate.release.resolve();
+        await waitFor(() => !store.loading && store.authNeeded, "rejected retry");
+        expect(view()).toBe("ShowTokenForm");
+      }
+      sso = true;
+      for (const code of [401, 4401, 4403]) {
+        gate = hold("");
+        revoked = false;
+        socket = Promise.withResolvers<(code: number) => void>();
+        store.setToken("");
+        const close = await socket.promise;
+        await waitFor(() => !store.loading && store.connected && store.members.has("synthetic"), "SSO console");
+        expect(view()).toBe("ShowConsole");
+        gate = hold("/api/me");
+        if (code === 401) {
+          revoked = true;
+          expect((await store.fetch("/api/config")).status).toBe(401);
+        } else {
+          if (code === 4403) role = "analyst";
+          close(code);
+          await waitFor(() => !store.connected, "socket closed");
+        }
+        expect.soft(view(), String(code)).toBe(code === 4403 ? "ShowLoading" : "ShowAccessLink");
+        expect.soft(store.me, String(code)).toBeUndefined();
+        expect.soft(store.members.size, String(code)).toBe(0);
+        gate.release.resolve();
+        await waitFor(() => !store.loading, "identity recheck");
+        if (code === 4403) {
+          expect(view()).toBe("ShowConsole");
+          expect(store.me?.roles).toEqual(["analyst"]);
+          await waitFor(() => store.connected, "reconnected with remaining role");
+        }
+      }
+    } finally {
+      gate.release.resolve();
+      store.disconnect();
+      globalThis.fetch = nativeFetch;
+      restore();
+      await api.stop(true);
+    }
+  });
+
   test("SYNC-REVEAL / SD-247 & SD-470: unreveal keeps badge on 403/500, drops on 200/404, ignores stale GET, and late 401 from replaced token does not set authNeeded", async () => {
     let deleteStatus = 500;
     let getRevealCalls = 0;
@@ -131,7 +234,6 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
 
       // 5. SD-470: late 401 from an older token epoch does not set authNeeded
       store.me = { id: "staff-1", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["slop", "peon"] };
-      store.authNeeded = false;
       const stale401 = store.fetch("/api/slow-old-token");
       await oldTokenReqStarted.promise;
       store.setToken("fresh-token-123");
@@ -182,18 +284,18 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
         overdue: false,
         events: [],
       }],
-      reports: [{
-        id: `${app}-rep-1`,
+      reports: [1, 2].map(i => ({
+        id: `${app}-rep-${i}`,
         subjectId: `${app}-m1`,
-        reporterId: `${app}-m2`,
-        kind: "minor",
-        status: "open",
+        reporterId: `${app}-m${i + 1}`,
+        kind: "minor" as const,
+        status: "open" as const,
         urgent: true,
         at: NOW - 5_000,
         dueAt: NOW + 60_000,
         overdue: false,
         priorReports: 0,
-      }],
+      })),
       minors: { members: [], unknownAge: [], inOpportunities: [] },
     });
 
@@ -306,6 +408,10 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
       await act(async () => { holdBtn!.click(); });
       await waitFor(() => store.ui.toast?.text === "Person held on this app", "hold toast");
       expect(safetyActions.at(-1)?.body.action).toBe("hold");
+      expect(rootEl.querySelector('input[aria-label="Decision note"]')).toBeNull();
+      expect([...rootEl.querySelectorAll("button")].some(b => b.textContent?.trim() === "Hold")).toBe(false);
+      const second = [...rootEl.querySelectorAll("button")].filter(b => /minor/i.test(b.textContent ?? "") && b.textContent?.includes("Slop Alice"))[1]!;
+      await act(async () => { second.click(); });
 
       // SD-070: Clear minor with reach="all" -> "Minor signal cleared on every app"
       nextReach = "all";
@@ -316,6 +422,7 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
       await act(async () => { clearBtn!.click(); });
       await waitFor(() => store.ui.toast?.text === "Minor signal cleared on every app", "clear_minor toast");
       expect(safetyActions.at(-1)?.body.action).toBe("clear_minor");
+      expect(safetyActions[0]?.body.reportId).not.toEqual(safetyActions[1]?.body.reportId);
 
       // SD-068: Switch app to peon while peon's /api/safety is still in flight -> slop rows clear immediately
       holdSafetyForPeon = Promise.withResolvers<void>();

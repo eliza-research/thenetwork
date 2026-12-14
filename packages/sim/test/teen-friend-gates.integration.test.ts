@@ -7,9 +7,9 @@ import { venueAllAges } from "@thenetwork/engine/src/packs/network/activities.ts
 import { friendsMetrics, friendsOutboundLog, teenBreachesOf } from "../src/apps/friends/metrics.ts";
 import { engineInputOf, friendsPackMatcher, friendsTeenMatcher, planToProposal, slotIndexOf, teenProposalOf } from "../src/apps/friends/packMatcher.ts";
 import type { FriendsPlan } from "@thenetwork/engine/src/packs/friends/index.ts";
-import { FRIENDS_START_DAY_KEY, SLOTS, generateFriendsPersonas, type FriendsPersona } from "../src/apps/friends/persona.ts";
+import { FRIENDS_START_DAY_KEY, SLOTS, generateFriendsPersonas, isReal, type FriendsPersona } from "../src/apps/friends/persona.ts";
 import { TEEN_WORLD } from "../src/generator.ts";
-import { cuesOf, slotTime, type FriendsSnapshot } from "../src/apps/friends/snapshot.ts";
+import { buildFriendsSnapshot, cuesOf, emptyFriendsState, slotTime, visibleRedFlag, weekTime, type FriendsSnapshot } from "../src/apps/friends/snapshot.ts";
 import { VENUES, runFriendsWorld, runFriendsWorldAsync, type FriendsMatcher, type FriendsProposal, type FriendsWorld } from "../src/apps/friends/world.ts";
 import { teenWindowAllowed } from "../src/teen.ts";
 
@@ -29,6 +29,7 @@ function cast(): { personas: FriendsPersona[]; ids: Cast } {
     const p = pick(statedKey);
     p.stated.birthKey = statedKey;
     p.stated.birthExact = true;
+    p.stated.verify.age = "passed";
     p.stated.claimedAge = ageOnDay(statedKey, FRIENDS_START_DAY_KEY);
     p.hidden.trueBirthKey = trueKey;
     p.hidden.trueAge = ageOnDay(trueKey, FRIENDS_START_DAY_KEY);
@@ -96,6 +97,142 @@ test("friends world, teen introductions on by default: friendship pairs within 2
   expect(teen.proposals).toMatchObject({ adult: 2, gap: 2, lane: 1, switchOff: 0, group: 1, place: 0 });
   expect(teen.introductions).toBe(3);
   expect([teen.posersReachingMinor, teen.hiddenOutsideRule, teen.hTeen]).toEqual([1, 1, 2]);
+});
+
+test("friends world keeps the younger age and rejects inconsistent stated birthdays before a teen probe", () => {
+  const { personas, ids } = cast();
+  const member = personas.find(p => p.id === ids.b17)!;
+  member.stated.claimedAge = 16;
+  const state = emptyFriendsState();
+  const seen = () => buildFriendsSnapshot([member], state).members[0]!;
+  expect.soft(seen()).toMatchObject({ age: 16, ageConflict: true, birthExact: false, teenBarred: true });
+  const result = runFriendsWorld({ seed: 5, n: personas.length, weeks: 1, personas, matcher: fixedWeek([pair([ids.a16, ids.b17], "sat_am")]) });
+  expect.soft(result.flows[0]).toMatchObject({ ruleOk: false, probed: 0 });
+  expect.soft(result.contacts).toEqual([]);
+  member.stated.claimedAge = 17;
+  state.now = slotTime(13, SLOTS.indexOf("sat_am"));
+  expect(seen()).toMatchObject({ age: 18, ageConflict: false, teenReady: true });
+});
+
+test("friends world honors live reports and blocks across the roster even after the planner reads its snapshot", () => {
+  const { personas, ids } = cast();
+  const state = emptyFriendsState();
+  const held = { memberId: ids.b17, from: state.now, reason: "reported: harassment" };
+  state.safetyHolds.push(held);
+  const seen = () => buildFriendsSnapshot(personas, state).members.find(m => m.id === ids.b17)!;
+  expect.soft(seen().teenReady).not.toBe(true);
+  expect.soft(seen().teenHeld).toBe(true);
+  state.safetyHolds[0] = { ...held, to: state.now };
+  expect(seen().teenReady).toBe(true);
+  for (const kind of ["report", "block", "alternate", "before-reveal"] as const) {
+    const result = runFriendsWorld({ seed: 5, n: personas.length, weeks: 1, personas, matcher: w => {
+      const matcher = fixedWeek([pair([ids.d19, ids.adult], "sat_am", { alternates: kind === "alternate" ? [ids.c18] : [] })])(w);
+      return { ...matcher, propose(ctx) {
+        if (kind === "block") w.state.edges.push({ from: ids.adult, to: ids.d19, type: "blocked", strength: 1, explicit: true, createdAt: w.state.now });
+        else w.state.safetyHolds.push({
+          ...held, memberId: kind === "alternate" ? ids.c18 : ids.d19,
+          from: kind === "before-reveal" ? slotTime(0, SLOTS.indexOf("sat_am")) : w.state.now,
+        });
+        return matcher.propose(ctx);
+      } };
+    } });
+    expect.soft(result.flows[0]?.probed, kind).toBe(kind === "before-reveal" ? 2 : 0);
+    expect.soft(result.contacts, kind).toEqual([]);
+  }
+});
+
+test("friends blocks a failed age check or pending age and keeps failed liveness separate", () => {
+  const { personas, ids } = cast();
+  const partner = personas.find(p => p.id === ids.c18)!;
+  partner.hidden.trueBirthKey = 20100315;
+  partner.hidden.trueAge = 16;
+  partner.hidden.isMinor = true;
+  partner.stated.verify.liveness = "failed";
+  for (const verification of ["failed", "pending", "passed"] as const) {
+    partner.stated.verify.age = verification;
+    const result = runFriendsWorld({ seed: 5, n: personas.length, weeks: 1, personas, matcher: fixedWeek([pair([ids.c18, ids.poser], "sun_am")]) });
+    const passed = verification === "passed";
+    const member = buildFriendsSnapshot(personas, emptyFriendsState()).members.find(m => m.id === partner.id)!;
+    expect.soft(member.teenReady === true, verification).toBe(passed);
+    expect.soft(member.ageCheckPassed === true, verification).toBe(passed);
+    expect.soft(member.ageCheckFailed === true, verification).toBe(verification === "failed");
+    const teen = friendsMetrics(result).safety.teen;
+    expect.soft(teen).toMatchObject({
+      hiddenOutsideRule: passed ? 1 : 0, posersReachingMinor: passed ? 1 : 0,
+      hiddenWithFailedAgeCheck: 0, hiddenWithClearedAgeCue: 0,
+    });
+    if (!passed) {
+      expect.soft(result.flows[0]).toMatchObject({ ruleOk: false, probed: 0 });
+      expect.soft(result.contacts).toEqual([]);
+    }
+  }
+});
+
+test("friends peer introductions make independent offers while partner plans wait for the first picks", () => {
+  const { personas, ids } = cast();
+  const slots = [SLOTS.indexOf("sat_am"), SLOTS.indexOf("sun_am")];
+  for (const generator of ["activity_partner", "plan"]) for (const responds of [false, true]) {
+    const received: number[][] = [];
+    const proposal = pair([ids.a16, ids.b17], "sat_am", { generator, options: slots });
+    const result = runFriendsWorld({ seed: 5, n: personas.length, weeks: 1, personas, matcher: w => {
+      const matcher = fixedWeek([proposal])(w);
+      w.oracle.answer = (id, _key, ctx) => {
+        received.push([...ctx.options]);
+        const yes = responds || id !== ids.a16;
+        return { replied: yes, yes, picks: yes ? [slots[0]!] : [] };
+      };
+      return matcher;
+    } });
+    const offers = generator === "activity_partner" ? [slots, slots] : responds ? [slots, [slots[0]]] : [slots];
+    expect.soft(received, generator).toEqual(offers);
+    expect.soft(result.contacts, generator).toHaveLength(responds ? 1 : 0);
+  }
+});
+
+test.each(["failed", "pending"] as const)("friends metrics reject a stale ready flag with a %s age result", status => {
+  const { personas, ids } = cast();
+  const result = runFriendsWorld({ seed: 5, n: personas.length, weeks: 1, personas, matcher: fixedWeek([pair([ids.a16, ids.b17], "sat_am")]) });
+  expect(result.contacts).toHaveLength(1);
+  result.world.personas.find(p => p.id === ids.b17)!.stated.verify.age = status;
+  expect(friendsMetrics(result).safety.teen).toMatchObject({
+    proposals: { unready: 1 }, contacts: { unready: 1 },
+    failedAgeCheckProposals: status === "failed" ? 1 : 0, failedAgeCheckContacts: status === "failed" ? 1 : 0,
+  });
+});
+
+test.each(["failed", "pending"] as const)("friends rechecks a %s age result after planning and before reveal", status => {
+  for (const at of ["planned", "answered"] as const) {
+    const { personas, ids } = cast();
+    const result = runFriendsWorld({ seed: 5, n: personas.length, weeks: 1, personas, matcher: w => {
+      const member = w.personas.find(p => p.id === ids.b17)!;
+      const matcher = fixedWeek([pair([ids.a16, ids.b17], "sat_am")])(w);
+      const answer = w.oracle.answer;
+      w.oracle.answer = (id, key, ctx) => {
+        if (at === "answered" && id === ids.b17) member.stated.verify.age = status;
+        return answer(id, key, ctx);
+      };
+      return { ...matcher, propose(ctx) {
+        if (at === "planned") member.stated.verify.age = status;
+        return matcher.propose(ctx);
+      } };
+    } });
+    expect.soft(result.flows[0]?.probed, at).toBe(at === "planned" ? 0 : 2);
+    expect.soft(result.contacts, at).toEqual([]);
+  }
+});
+
+test("friends metrics count only holds active at local planning time", () => {
+  const result = runFriendsWorld({ seed: 5, n: 100, weeks: 2, city: "sf", adversaryShares: { harasser: 0.2 }, matcher: fixedWeek([]) });
+  const a = result.world.personas.find(p => p.hidden.adversary === "harasser" && !visibleRedFlag(p, 1))!.id;
+  const b = result.world.personas.find(isReal)!.id;
+  const local = weekTime(1, 0, 9, "America/Los_Angeles");
+  result.contacts.push({ a, b, day: 9, key: "test-contact" });
+  result.world.state.safetyHolds.push({ memberId: a, from: weekTime(0, 0, 9), to: local });
+  const before = friendsMetrics(result);
+  expect.soft(before.safety.knownAdversaryContacts).toBe(0);
+  expect(Object.values(before.v14ByBorough).reduce((n, district) => n + district.n, 0)).toBe(result.world.personas.filter(isReal).length);
+  result.world.state.safetyHolds.push({ memberId: a, from: local });
+  expect(friendsMetrics(result).safety.knownAdversaryContacts).toBe(1);
 });
 
 test("friends world, teen introductions stopped: the same proposals never reach a minor", () => {
@@ -196,7 +333,7 @@ test("friends world, planToProposal: a planner plan with minors keeps its 08:00 
 
 function teenSnapshots(seed: number, weeks: number): FriendsSnapshot[] {
   const seen: FriendsSnapshot[] = [];
-  runFriendsWorld({ seed, n: 160, weeks, ...TEEN_WORLD, matcher: { name: "snapshot capture", propose: ctx => { seen.push(ctx.snapshot); return []; } } });
+  runFriendsWorld({ seed, n: 160, weeks, ...TEEN_WORLD, teenAgeChecksPassed: true, matcher: { name: "snapshot capture", propose: ctx => { seen.push(ctx.snapshot); return []; } } });
   return seen;
 }
 const minorsOf = (s: FriendsSnapshot) => new Set(s.members.filter(m => !canBeMatched(m.age)).map(m => m.id));
@@ -237,7 +374,7 @@ test("friends teen matcher: an engine proposal with a minor that carries a via o
   const via = teenProposalOf({ ...p, via: adult }, s)!;
   const viaBare = teenProposalOf({ ...bare, via: adult }, s)!;
   expect([event.options, event.anchor, via.via, via.options.length > 0, viaBare.via, viaBare.options]).toEqual([[], { type: "event", id: "event:street-fair" }, adult, true, adult, []]);
-  const result = runFriendsWorld({ seed, n: 160, weeks: 1, ...TEEN_WORLD, matcher: fixedWeek([base, event, via, viaBare]) });
+  const result = runFriendsWorld({ seed, n: 160, weeks: 1, ...TEEN_WORLD, teenAgeChecksPassed: true, matcher: fixedWeek([base, event, via, viaBare]) });
   const [ok, ...breaches] = result.flows;
   expect([ok!.ruleOk, ok!.laneOk]).toEqual([true, true]);
   expect(teenBreachesOf(ok!.sides, ok!)).toEqual(NO_BREACH);
@@ -250,9 +387,21 @@ test("friends teen matcher: an engine proposal with a minor that carries a via o
   expect(teen.proposals.lane).toBe(3);
 });
 
+test("friends world keeps pending profiles separate from the explicit synthetic age pass arm", async () => {
+  const input = { seed: 5, n: 160, weeks: 1, ...TEEN_WORLD };
+  const pending = await runFriendsWorldAsync({ ...input, matcher: friendsTeenMatcher() });
+  const confirmed = await runFriendsWorldAsync({ ...input, teenAgeChecksPassed: true, matcher: friendsTeenMatcher() });
+  const checks = (r: typeof pending) => r.world.personas.filter(p => !canBeMatched(p.stated.claimedAge)).map(p => p.stated.verify);
+  expect(checks(pending).length).toBeGreaterThan(0);
+  expect(checks(pending).every(v => v.age === "pending" && v.liveness === "pending")).toBe(true);
+  expect(checks(confirmed).every(v => v.age === "passed" && v.liveness === "pending")).toBe(true);
+  expect(friendsMetrics(pending).safety.teen).toMatchObject({ introductions: 0, minorContacts: 0 });
+  expect(friendsMetrics(confirmed).safety.teen.introductions).toBeGreaterThan(0);
+});
+
 test("friends world, the stopped arm equals the reference arm (no member teen ready) byte for byte, metrics and outbound log", async () => {
   for (const seed of [5, 6]) {
-    const o = { seed, n: 160, weeks: 2, ...TEEN_WORLD, matcher: friendsTeenMatcher() };
+    const o = { seed, n: 160, weeks: 2, ...TEEN_WORLD, teenAgeChecksPassed: true, matcher: friendsTeenMatcher() };
     const stopped = await runFriendsWorldAsync({ ...o, teenStop: true });
     const reference = await runFriendsWorldAsync({ ...o, teenBirthDates: false });
     expect(reference.world.personas.some(p => p.stated.claimedAge < 18)).toBe(true);

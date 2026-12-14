@@ -203,6 +203,9 @@ export function OutreachOperatorTools() {
 
   const [dogfoodRole, setDogfoodRole] = useState<"venue_scout" | "event_host" | "flyer_captain" | "video_shooter">("venue_scout");
   const [dogfoodExchangeKind, setDogfoodExchangeKind] = useState<"cohost_dinner" | "venue_scouting" | "table_setup">("cohost_dinner");
+  const [neighborhood, setNeighborhood] = useState("");
+  const [peonOwner, setPeonOwner] = useState("");
+  const [exchangeMember, setExchangeMember] = useState("");
   const [dogfoodEventTitle, setDogfoodEventTitle] = useState("Neighborhood Launch Mixer");
   const [dogfoodSummary, setDogfoodSummary] = useState<string | null>(null);
 
@@ -380,15 +383,16 @@ export function OutreachOperatorTools() {
 
   async function runDogfoodPeon() {
     setBusy("dogfood-peon");
+    setDogfoodSummary(null);
     try {
       const res = await marketingStore.api.postDogfoodPeonRole({
         city,
         role: dogfoodRole,
-        ownerId: "mkt_ops_dogfood",
+        ownerId: peonOwner.trim() || undefined,
+        neighborhood: neighborhood.trim(),
       });
-      const rec = asRecord(res.result) ?? res;
-      const w2Flag = rec.requiresW2Agency ? " · W-2 agency required" : "";
-      const summary = `Peon ${humanize(dogfoodRole)}: ${asStr(rec.status, res.ok ? "posted" : "blocked")}${w2Flag}`;
+      const w2Flag = asRecord(res.plan)?.requiresW2Agency ? " · W-2 agency required" : "";
+      const summary = res.ok ? `Posted Peon ${humanize(dogfoodRole)} in ${neighborhood.trim()}${w2Flag}` : "Peon role not posted. Check the Network service connection.";
       setDogfoodSummary(summary);
       marketingStore.pushToast(res.ok === false ? "info" : "ok", summary);
     } catch (err) {
@@ -400,16 +404,17 @@ export function OutreachOperatorTools() {
 
   async function runDogfoodExchange() {
     setBusy("dogfood-exchange");
+    setDogfoodSummary(null);
     try {
       const res = await marketingStore.api.postDogfoodExchangeTask({
         city,
         kind: dogfoodExchangeKind,
-        memberId: "mkt_ops_member",
+        memberId: exchangeMember.trim() || undefined,
+        neighborhood: neighborhood.trim(),
       });
-      const rec = asRecord(res.result) ?? res;
-      const summary = `Exchange ${humanize(dogfoodExchangeKind)}: ${asStr(rec.status, res.ok ? "posted" : "blocked")}`;
+      const summary = res.ok ? `Posted Exchange ${humanize(dogfoodExchangeKind)} in ${neighborhood.trim()}` : "Exchange task not posted. Check the Network service connection.";
       setDogfoodSummary(summary);
-      marketingStore.pushToast("ok", summary);
+      marketingStore.pushToast(res.ok ? "ok" : "info", summary);
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Exchange dogfood failed");
     } finally {
@@ -581,6 +586,16 @@ export function OutreachOperatorTools() {
       <div className="grid min-w-0 gap-3 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/40 p-2.5">
           <h3 className="text-xs font-semibold text-foreground">Self-Dogfooding (Peon, Exchange & Launch Event)</h3>
+          <Label htmlFor="ops-neighborhood">Task neighborhood in {city.toUpperCase()}</Label>
+          <Input id="ops-neighborhood" aria-label="Task neighborhood" required value={neighborhood} onChange={e => setNeighborhood(e.target.value)}
+            className="h-8 w-full min-w-0 text-xs" />
+          <p className="text-xs text-muted-foreground">Leave an ID blank to use the configured account for that app.</p>
+          <div className="grid min-w-0 grid-cols-2 gap-1.5">
+            <Input aria-label="Peon owner ID" placeholder="Peon owner ID" value={peonOwner} onChange={e => setPeonOwner(e.target.value)}
+              className="h-8 w-full min-w-0 text-xs" />
+            <Input aria-label="Exchange member ID" placeholder="Exchange member ID" value={exchangeMember} onChange={e => setExchangeMember(e.target.value)}
+              className="h-8 w-full min-w-0 text-xs" />
+          </div>
           <div className="grid min-w-0 grid-cols-2 gap-1.5">
             <Select
               aria-label="Dogfood Peon role"
@@ -611,11 +626,11 @@ export function OutreachOperatorTools() {
             placeholder="Launch event title"
           />
           <div className="flex flex-wrap gap-1.5">
-            <Button variant="outline" size="sm" loading={busy === "dogfood-peon"} onClick={() => void runDogfoodPeon()}>Post Peon Role</Button>
-            <Button variant="outline" size="sm" loading={busy === "dogfood-exchange"} onClick={() => void runDogfoodExchange()}>Post Exchange</Button>
+            <Button variant="outline" size="sm" disabled={!neighborhood.trim() || !!busy} loading={busy === "dogfood-peon"} onClick={() => void runDogfoodPeon()}>Post Peon Role</Button>
+            <Button variant="outline" size="sm" disabled={!neighborhood.trim() || !!busy} loading={busy === "dogfood-exchange"} onClick={() => void runDogfoodExchange()}>Post Exchange</Button>
             <Button variant="outline" size="sm" loading={busy === "dogfood-event"} onClick={() => void runDogfoodEvent()}>Post Event</Button>
           </div>
-          {dogfoodSummary ? <p className="text-xs text-muted-foreground">{dogfoodSummary}</p> : null}
+          {dogfoodSummary ? <p role="status" className="text-xs text-muted-foreground">{dogfoodSummary}</p> : null}
         </div>
 
         <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/40 p-2.5">

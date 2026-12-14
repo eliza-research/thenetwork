@@ -1,4 +1,4 @@
-import { appMayText } from "../../core/src/generated/carrierConsent.ts";
+import { appMayText, startFollowsStop } from "../../core/src/generated/carrierConsent.ts";
 import { appLeaveNamesDomain, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
 import { type AppId, type AppInfo, APPS } from "./apps.ts";
 
@@ -24,6 +24,11 @@ export interface ConsentEvent {
 
 /** The last event for the app and the last global event (the two rows the ledger reads). */
 export interface ConsentLast { app?: ConsentEvent; global?: ConsentEvent }
+
+export function startApp(routed: AppId, sharedLine: boolean, { global }: ConsentLast): AppId {
+  const named = global?.namedApp;
+  return startFollowsStop(sharedLine, global?.state === "opted_out", !!named) && named ? named : routed;
+}
 
 /** The consent state for one app from the two last events. No event = not opted in. */
 export function resolveConsent(last: ConsentLast): ConsentState | undefined {

@@ -68,6 +68,10 @@ pure def lawMeetingAreaNeedsStrictOverlap(presence: PresenceWindow, requested: P
 
 ### A signed travel statement saves only the member's own dates in that app
 
+For ISO dates, the second date is the first day away. “Until” also excludes the second date in a range with a written month. With a written month, a dash, “to”, “through” or “thru” includes the last day. For example, “May 10–14” ends at local midnight on May 15. In “May 10 until 14” the person leaves on May 14.
+
+One named month can cover both days. A year at one end can anchor both dates, including a trip across New Year. Without a year, use the current or upcoming trip in the destination city. If the month or date range cannot be determined, ask for exact dates.
+
 The signed conversation identifies the app and checks that the phone still belongs to the active member there. Without that binding, the command produces no write or reply. The shell accepts exact calendar dates in the destination city and treats the end date as the first day outside the trip. A missing, invalid, or ended window asks for dates. An overlapping stay in a different city needs a correction. Repeating the same stay leaves one record. The travel entry and its completed signed confirmation commit together under the [signed inbox rule](signedInbox.md). A runtime failure after the save preserves that confirmation for an authorized retry. This command changes no consent, account status, home location, or matching markets.
 
 ```quint

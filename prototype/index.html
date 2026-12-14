@@ -26,16 +26,16 @@
     @media (min-width: 64rem) {
       .landing-wrap { padding-left: 4rem; padding-right: 4rem; }
     }
-    .landing-header { padding: 1.25rem 0; }
-    @media (min-width: 30rem) { .landing-header { padding: 2rem 0; } }
+    .landing-header { padding-block: 1.25rem; }
+    @media (min-width: 30rem) { .landing-header { padding-block: 2rem; } }
     .landing-main {
       flex: 1;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 2.5rem 0;
+      padding-block: 2.5rem;
     }
-    @media (min-width: 30rem) { .landing-main { padding: 5.5rem 0; } }
+    @media (min-width: 30rem) { .landing-main { padding-block: 5.5rem; } }
     .landing-headline {
       margin: 0;
       max-width: 56rem;
@@ -80,7 +80,7 @@
       padding: 0 0.5rem 0.375rem;
       font-family: var(--font-mono);
       font-size: 0.875rem;
-      word-break: break-all;
+      overflow-wrap: anywhere;
       user-select: all;
     }
     @media (min-width: 30rem) { .prompt-code { padding: 0.5rem 0; } }
@@ -223,19 +223,48 @@
         updateRef: "T-7F3K9Q",
       };
 
-      let msgTimer = null;
+      let messageWait;
+      let clipboardRequest = 0;
+      let messageCopied = false;
+
+      function resetLanding() {
+        messageWait?.abort();
+        messageWait = null;
+        clipboardRequest++;
+        messageCopied = false;
+        state.copyState = state.scriptMode === "mounted" ? "CopyReady" : "CopyHidden";
+        state.messagesState = "MessagesIdle";
+        state.status = "StatusEmpty";
+        state.statusAgent = null;
+      }
 
       function applyHash() {
         const h = P.parseHashParams();
-        if (h.brand && P.BRANDS[h.brand]) state.brand = P.setBrand(h.brand);
-        if (h.view && ["landing", "privacy", "terms", "notfound", "handoff"].includes(h.view)) {
-          state.page = h.view;
-        }
-        if (h.device === "Phone" || h.device === "MacDesktop" || h.device === "OtherDesktop") {
-          state.device = h.device;
-        } else if (h.device === "Desktop") {
-          state.device = "MacDesktop";
-        }
+        resetLanding();
+        state.brand = P.setBrand(h.brand || "network");
+        const page = h.view || "landing";
+        state.page = ["landing", "privacy", "terms"].includes(page) ||
+          (page === "handoff" && state.brand.id === "network") ? page : "notfound";
+        if (["Phone", "MacDesktop", "OtherDesktop"].includes(h.device)) state.device = h.device;
+        else if (h.device === "Desktop") state.device = "MacDesktop";
+      }
+
+      function navigate(page, brand, sms = false) {
+        const hash = "#view=" + page + "&brand=" + brand.id + (sms ? "&section=sms" : "");
+        if (location.hash !== hash) location.hash = hash;
+        else showPage();
+      }
+
+      function showPage() {
+        applyHash();
+        render();
+        dock.refresh();
+        const target = state.page === "terms" && P.parseHashParams().section === "sms" ? "sms" : "main";
+        const section = document.getElementById(target);
+        section.tabIndex = -1;
+        section.focus({ preventScroll: true });
+        if (target === "sms") section.scrollIntoView();
+        else window.scrollTo(0, 0);
       }
 
       function promptText() {
@@ -268,83 +297,84 @@
         }
       }
 
-      function handleCopy() {
-        if (state.scriptMode !== "mounted") return;
-        if (state.clipboardMode === "refuse") {
-          state.copyState = "CopySelected";
-          state.status = "CopyByHand";
-        } else {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(promptText()).catch(() => {});
-          }
-          state.copyState = "CopyCopied";
+      async function writeClipboard(text) {
+        if (state.clipboardMode === "refuse") return false;
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      function updateStatus() {
+        document.querySelector("[data-proto-id=status-line]").textContent = statusText();
+      }
+
+      async function copyPrompt(agent) {
+        const request = ++clipboardRequest;
+        const copied = await writeClipboard(promptText());
+        if (request !== clipboardRequest) return;
+        messageWait?.abort();
+        messageWait = null;
+        state.messagesState = "MessagesIdle";
+        messageCopied = false;
+        if (!copied) {
+          const selection = window.getSelection();
+          selection.selectAllChildren(document.querySelector("[data-proto-id=prompt-text]"));
+        }
+        if (!agent) {
+          state.copyState = copied ? "CopyCopied" : "CopySelected";
+          document.querySelector("[data-copy-prompt]").textContent = copyLabel();
           state.status = "StatusEmpty";
-        }
-        render();
-      }
-
-      function handleAgent(agent) {
-        // spec/landingEntry.md alwaysStatusNeedsScript & stepCopyLabelChangesOnlyByCopy:
-        // Never runs in noscript mode, and NEVER mutates state.copyState!
-        if (state.scriptMode !== "mounted") return;
-        if (state.clipboardMode === "refuse") {
-          state.status = "CopyByHand";
-          state.statusAgent = null;
         } else {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(promptText()).catch(() => {});
-          }
           state.statusAgent = agent.name;
-          if (agent.kind === "OpensWithPrompt") state.status = "AgentOpening";
-          else if (agent.kind === "CopyOnly" || agent.kind === "OpensForPaste") state.status = "PasteInAgent";
-          else state.status = "SendToAgentApp";
+          if (!copied) state.status = "CopyByHand";
+          else if (agent.kind === "OpensWithPrompt") state.status = "AgentOpening";
+          else if (agent.kind === "OpensInstalledApp") state.status = "SendToAgentApp";
+          else state.status = "PasteInAgent";
         }
-        render();
+        updateStatus();
       }
 
-      function messagesOpensHere(device) {
-        // spec/landingEntry.md: Phone or MacDesktop waits 1500ms; OtherDesktop shows fallback immediately
-        return device === "Phone" || device === "MacDesktop";
+      function showFallback() {
+        state.messagesState = "MessagesFallback";
+        state.status = messageCopied ? "MessageCopied" : "TextTheNumber";
+        updateStatus();
       }
 
-      function handleMessages(e) {
-        // spec/landingEntry.md: without script, follow the sms: link directly (no preventDefault, no status)
-        if (state.scriptMode !== "mounted") return;
-        if (state.messagesState === "MessagesWaiting") {
-          e.preventDefault();
-          return;
-        }
-        if (state.clipboardMode === "allow" && navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(joinMessage()).catch(() => {});
-        }
-        if (!messagesOpensHere(state.device)) {
-          e.preventDefault();
-          state.messagesState = "MessagesFallback";
-          state.status = state.clipboardMode === "allow" ? "MessageCopied" : "TextTheNumber";
-          render();
-          return;
-        }
-        // Phone or MacDesktop: wait 1500ms per landingEntry.md before falling back
-        state.messagesState = "MessagesWaiting";
-        state.status = "StatusEmpty";
-        render();
-        clearTimeout(msgTimer);
-        const onVisChange = () => {
-          if (document.hidden && state.messagesState === "MessagesWaiting") {
-            clearTimeout(msgTimer);
-            document.removeEventListener("visibilitychange", onVisChange);
+      function handleMessages(event) {
+        if (state.messagesState === "MessagesWaiting") return event.preventDefault();
+        const request = ++clipboardRequest;
+        messageCopied = false;
+        if (state.device === "OtherDesktop") {
+          event.preventDefault();
+          showFallback();
+        } else {
+          state.messagesState = "MessagesWaiting";
+          state.status = "StatusEmpty";
+          updateStatus();
+          const wait = new AbortController();
+          messageWait = wait;
+          const leave = () => {
+            wait.abort();
             state.messagesState = "MessagesOpened";
-            render();
-          }
-        };
-        document.addEventListener("visibilitychange", onVisChange);
-        msgTimer = setTimeout(() => {
-          document.removeEventListener("visibilitychange", onVisChange);
-          if (state.messagesState !== "MessagesWaiting") return;
-          state.messagesState = "MessagesFallback";
-          state.status = state.clipboardMode === "allow" ? "MessageCopied" : "TextTheNumber";
-          render();
-        }, 1500);
+          };
+          window.addEventListener("pagehide", leave, { signal: wait.signal });
+          document.addEventListener("visibilitychange", () => {
+            if (document.hidden) leave();
+          }, { signal: wait.signal });
+          const timer = setTimeout(() => {
+            wait.abort();
+            showFallback();
+          }, 1500);
+          wait.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+        }
+        void writeClipboard(joinMessage()).then((copied) => {
+          if (!copied || request !== clipboardRequest || state.messagesState === "MessagesOpened") return;
+          messageCopied = true;
+          if (state.messagesState === "MessagesFallback") showFallback();
+        });
       }
 
       function renderFooter() {
@@ -441,14 +471,15 @@
           <p>${P.escapeHtml(scopeLine)}</p>
           <h2>What we collect</h2>
           <ul>
-            <li>Your phone number, first name, birthday, home city, and conversation preferences.</li>
-            <li>Verified birth dates are kept privately in our age authority to check teen readiness, update your age on your birthday, and apply age rules; profiles, review packets, and other members never see your birth date.</li>
+            <li>Your phone number, first name, age, home city, and conversation preferences.</li>
+            <li>If you are aged 13 to 18 at signup, we keep the verified birth date privately in our age authority to check friendship eligibility and update your age. For older members we keep the age in years. Your birth date stays out of profiles and review packets. Other members cannot see it.</li>
+            ${b.id === "network" || b.id === "friends" ? `<li>For a friendship introduction with a minor, everyone involved must pass an age check on this app.</li>` : ""}
             <li>No standalone website account portal exists. Controls happen in conversation, OAuth consent, or one-step links sent directly to you.</li>
             <li>Private standing and internal matching notes are never disclosed to other members.</li>
             <li>An automated review judge (gpt-6-luna, with a stricter rubric whenever a minor is included) checks every proposed introduction before anyone is contacted. Staff do not read approved introductions and review only held exceptions.</li>
           </ul>
           <h2>Data export &amp; deletion</h2>
-          <p>Email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a> to request an export or full deletion of your records. Text <span class="mono">STOP</span> at any time to halt messages.</p>
+          <p>Email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a> to request an export or account deletion. We keep a one-way record of the number to prevent further contact. Text <span class="mono">STOP</span> at any time to halt messages.</p>
         </article>`;
         return renderPageShell(inner, "privacy-page");
       }
@@ -456,11 +487,10 @@
       function renderTerms() {
         const b = state.brand;
         // spec/sitePages.md: peon.biz names join page + text; other 3 sites name agent skill + text
-        const optInCopy = b.id === "peon"
-          ? `You opt in by completing the browser join page on ${b.domain}/join or by texting “join ${b.keyword}” to ${b.phoneDisplay}.`
-          : `You opt in by connecting through the ${b.domain} agent skill or by texting “join ${b.keyword}” to ${b.phoneDisplay}.`;
+        const start = b.id === "peon" ? "On the peon.biz join page" : "When you sign up with your agent";
+        const firstText = b.id === "network" ? "You can also start with no app keyword." : `You can also send “${b.keyword}” or “${b.domain}”.`;
         const teenRuleCopy = b.id === "friends" || b.id === "network"
-          ? "Members aged 13 to 17 receive friendship introductions only, with people aged 13 to 18 born at most 2 years apart, after an automated review judge (gpt-6-luna) approves each one. Staff review only held exceptions."
+          ? "Members aged 13 to 17 receive friendship introductions only, with people aged 13 to 18 born at most 2 years apart. Everyone involved must pass an age check on this app. Each introduction needs approval from the strict automated review or, if it is held, from a staff member."
           : "Every proposed introduction is checked by an automated review judge (gpt-6-luna) before anyone is contacted, and staff review only held exceptions.";
         const inner = `<article class="prose" data-proto-id="terms-doc">
           <h1>Terms of Service</h1>
@@ -470,11 +500,11 @@
             <h2 style="margin-top:0">SMS &amp; Text Messaging Terms (#sms)</h2>
             <ul>
               <li><strong>Program:</strong> ${P.escapeHtml(b.name)} recurring text updates, introductions, and plans.</li>
-              <li><strong>Opt-in:</strong> ${P.escapeHtml(optInCopy)}</li>
+              <li><strong>Opt-in:</strong> ${P.escapeHtml(start)}, verify your number with a code on the site and agree to recurring texts. To start signup by text, send <span class="mono">${P.escapeHtml(joinMessage())}</span> to ${b.phoneDisplay}. ${P.escapeHtml(firstText)} Follow the prompts. We record your opt-in when you complete signup.</li>
               <li><strong>Frequency:</strong> Message frequency varies based on your activity and open introductions.</li>
               <li><strong>Stop all:</strong> Reply <span class="mono">STOP</span> to stop messages across the shared line.</li>
               <li><strong>Leave one app:</strong> Text <span class="mono">leave ${P.escapeHtml(b.domain)}</span> to leave only ${P.escapeHtml(b.domain)}.</li>
-              <li><strong>Resume:</strong> Text <span class="mono">START</span> to resume messages.</li>
+              <li><strong>Resume:</strong> Reply <span class="mono">START</span> to resume only the app named in the STOP confirmation. Other apps stay stopped. If you text while stopped, you may get a reminder about how to resume.</li>
               <li><strong>Help:</strong> Text <span class="mono">HELP</span> or email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a>.</li>
               <li><strong>Costs:</strong> Message and data rates may apply.</li>
               <li><strong>No marketing share:</strong> Phone numbers and opt-in consent are never shared with third parties for marketing.</li>
@@ -513,9 +543,6 @@
                 <span>${P.escapeHtml(item.label)}</span>
               </a>`;
             }).join("")}
-            <a class="btn btn-outline handoff-btn" href="sms:${P.escapeHtml(state.brand.smsNumber)}" rel="noreferrer" data-proto-id="handoff-reply-by-text">
-              <span>Reply by text</span>
-            </a>
           </div>
         </div>`;
         return renderPageShell(inner, "handoff-page");
@@ -531,23 +558,20 @@
         else if (state.page === "notfound") root.innerHTML = renderNotFound();
         else root.innerHTML = renderHandoff();
 
-        root.querySelectorAll("[data-nav-page]").forEach((el) => {
-          el.addEventListener("click", (e) => {
-            e.preventDefault();
-            state.page = el.getAttribute("data-nav-page");
-            state.statusAgent = null;
-            render();
-            dock.refresh();
-          });
+        root.querySelector(".skip-link")?.addEventListener("click", (event) => {
+          event.preventDefault();
+          const main = document.getElementById("main");
+          main.tabIndex = -1;
+          main.focus();
         });
 
         // spec/landingEntry.md: in noscript mode, do not bind interactive handlers (real <a> links follow directly)
         if (state.scriptMode === "mounted" && state.page === "landing") {
-          root.querySelector("[data-copy-prompt]")?.addEventListener("click", handleCopy);
+          root.querySelector("[data-copy-prompt]")?.addEventListener("click", () => copyPrompt());
           root.querySelectorAll("[data-agent-id]").forEach((el) => {
             el.addEventListener("click", () => {
               const agent = P.AGENTS.find((a) => a.id === el.getAttribute("data-agent-id"));
-              if (agent) handleAgent(agent);
+              if (agent) void copyPrompt(agent);
             });
           });
           root.querySelector("[data-messages-btn]")?.addEventListener("click", handleMessages);
@@ -559,13 +583,7 @@
         pageId: "sites",
         initialTheme: "light",
         onBrandChange(b) {
-          state.brand = b;
-          if (state.page === "handoff" && b.id !== "network") state.page = "landing";
-          state.copyState = state.scriptMode === "mounted" ? "CopyReady" : "CopyHidden";
-          state.messagesState = "MessagesIdle";
-          state.status = "StatusEmpty";
-          state.statusAgent = null;
-          render();
+          navigate(state.page === "handoff" && b.id !== "network" ? "landing" : state.page, b);
         },
         renderExtra() {
           const pages = [
@@ -599,26 +617,22 @@
         bindExtra(panel, refresh) {
           panel.querySelectorAll("[data-page]").forEach((btn) => {
             btn.addEventListener("click", () => {
-              state.page = btn.getAttribute("data-page");
-              render();
-              refresh();
+              const page = btn.getAttribute("data-page");
+              navigate(page, state.brand, page === "terms");
             });
           });
           panel.querySelectorAll("[data-device]").forEach((btn) => {
             btn.addEventListener("click", () => {
               state.device = btn.getAttribute("data-device");
+              resetLanding();
               render();
               refresh();
             });
           });
           panel.querySelectorAll("[data-script]").forEach((btn) => {
             btn.addEventListener("click", () => {
-              clearTimeout(msgTimer);
               state.scriptMode = btn.getAttribute("data-script");
-              state.status = "StatusEmpty";
-              state.statusAgent = null;
-              state.messagesState = "MessagesIdle";
-              state.copyState = state.scriptMode === "mounted" ? "CopyReady" : "CopyHidden";
+              resetLanding();
               render();
               refresh();
             });
@@ -626,6 +640,7 @@
           panel.querySelectorAll("[data-clip]").forEach((btn) => {
             btn.addEventListener("click", () => {
               state.clipboardMode = btn.getAttribute("data-clip");
+              resetLanding();
               render();
               refresh();
             });
@@ -633,13 +648,9 @@
         },
       });
 
-      window.addEventListener("hashchange", () => {
-        applyHash();
-        render();
-        dock.refresh();
-      });
-
-      render();
+      window.addEventListener("hashchange", showPage);
+      if (location.hash) showPage();
+      else render();
     })();
   </script>
 </body>

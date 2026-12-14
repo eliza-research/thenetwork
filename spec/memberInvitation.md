@@ -1,6 +1,6 @@
 # Member invitation
 
-The default is a forwarding link. [Expected invitation delivery](expectedMemberInvitation.md) covers the optional confirmed service send. The shell stores the pending draft. A cancellation or an opt-out deletes the draft, so a later confirmation finds no draft to confirm.
+The default is a forwarding link. When someone asks to bring a friend, explain that a membership invitation reserves no guest seat and leaves existing bookings unchanged. [Expected invitation delivery](expectedMemberInvitation.md) covers the optional confirmed service send. The shell stores the pending draft. A cancellation or an opt-out deletes the draft, so a later confirmation finds no draft to confirm.
 
 ## Story: Forward an invitation for someone I know
 

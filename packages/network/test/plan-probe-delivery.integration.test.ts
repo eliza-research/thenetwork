@@ -13,7 +13,14 @@ import { NetworkService } from "../service/service.ts";
 import { interruptionFeedbackKey, interruptionSampleBucket } from "../src/interruption-feedback.ts";
 import { Mini } from "./mini.ts";
 
-test.skipIf(!pgAvailable)("approved probes use current settings and a sampled decline contributes private feedback", async () => {
+test.skipIf(!pgAvailable).each([
+  { name: "approved probes use current settings and a sampled decline contributes private feedback" },
+  { name: "a yes at the reply deadline cannot reach quorum", reply: "Yes", booked: false, timely: false },
+  { name: "a no at the reply deadline is not a refusal", reply: "No", booked: false, timely: false },
+  { name: "a yes at the reply deadline cannot join after booking", reply: "Yes", booked: true, timely: false },
+  { name: "a timely signed yes processed at the reply deadline can book", reply: "Yes", booked: false, timely: true },
+  { name: "a timely signed no processed at the reply deadline records a refusal", reply: "No", booked: false, timely: true },
+] as const)("$name", async scenario => {
   // spec/planDispatch.md, "A usable message must be sent before the daily record changes"
   // spec/outboundAdmission.md, "A queued match invitation still needs the member's current settings"
   const url = await migratedDb("plan_probe_delivery");
@@ -27,6 +34,7 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     { name: "Blair", e164: "+12125550392" },
     { name: "Charlie", e164: "+12125550393" },
   ];
+  if ("reply" in scenario) recipients.push({ name: "Drew", e164: "+12125550394" });
   const calls: SendRequest[] = [];
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550390", clock, log: () => {}, provider: {
     kind: "sim", send: async request => {
@@ -40,8 +48,8 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     devMatching: [networkId], network: { plans: false, growth: false, maxNewPerDay: 0 }, tokens: "reviewer@friends:plan-reviewer",
   });
   const observatory = new RealSource({ app: app.id, url });
-  const turn = async (messageId: string, text: string, receivedAt = clock.now(), shared = false) => {
-    const input: TurnRequest = { ...(shared ? {} : { app: app.id }), channel: "blooio", from: recipients[0]!.e164, messageId, text,
+  const turn = async (messageId: string, text: string, receivedAt = clock.now(), shared = false, index = 0) => {
+    const input: TurnRequest = { ...(shared ? {} : { app: app.id }), channel: "blooio", from: recipients[index]!.e164, messageId, text,
       transport: "imessage", receivedAt, to: null };
     const body = JSON.stringify(input);
     const signed = await svcSign(secret, { id: messageId, path: TURN_PATH, method: "POST", body, nowS: Math.floor(clock.now() / 1000) });
@@ -53,7 +61,10 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const members = [];
     for (const { name, e164 } of recipients) {
-      const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
+      const joined = await service.accounts.join(app, { e164, personId: null }, {
+        firstName: name, age: 30, consent: { sms: true, wording: app.consent.text },
+        ...("reply" in scenario ? { homeCity: "nyc", neighborhood: "Inwood", interests: ["hiking"] } : {}),
+      });
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       for (const check of ["age", "liveness"] as const) {
         expect(await service.verify(staff, rt, joined.membership.memberId, check, "pass", "fixture verification")).toEqual({ ok: true });
@@ -69,14 +80,17 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     const plan: plans.Plan = {
       id: "reviewed_group_probe", city: "nyc", activityId: "day_hike", venueId: "inwood-hill",
       place: { name: "Inwood Hill Park", area: "Inwood" }, window: { start: now + 5 * DAY, end: now + 5 * DAY + 2 * HOUR },
-      invited, alternates: [], partner: false, size: { min: 3, target: 3, max: 3 }, quorum: 3, probeDeadline: now + 3 * DAY,
+      invited, alternates: [], partner: false, size: { min: 3, target: invited.length, max: invited.length }, quorum: 3, probeDeadline: now + 3 * DAY,
       score: 0.6, u: {}, familiar: {}, createdAt: now, category: "social",
     };
     const sampledIndex = Array.from({ length: 400 }, (_, index) => index + 1)
       .find(index => interruptionSampleBucket(app.id, invited[0]!, `${app.id}.nw-1-${index}`) === 0)!;
     expect(sampledIndex).toBeDefined();
     await rt.unitOfWork(net => {
-      net.importState({ ...net.exportState(), members: fixture.net.exportState().members, oppSeq: sampledIndex - 1 });
+      const stated = { windows: [plan.window], at: now - 1, until: now + 7 * DAY };
+      const members = fixture.net.exportState().members;
+      net.importState({ ...net.exportState(), oppSeq: sampledIndex - 1,
+        members: "reply" in scenario ? members.map(member => ({ ...member, stated })) : members });
       (net as unknown as { submitPlan(plan: plans.Plan, at: number): void }).submitPlan(plan, now);
     });
     const probes = () => sql<{ id: string; member_id: string; opportunity_id: string | null }[]>`select id,member_id,opportunity_id
@@ -100,7 +114,7 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     expect(approval.status).toBe(200);
     expect(await approval.json()).toEqual({ ok: true });
     const staged = await probes();
-    expect(staged).toHaveLength(3);
+    expect(staged).toHaveLength(invited.length);
     for (const probe of staged) {
       expect(probe.opportunity_id).toBe(oppId);
       expect(await adapter.queue.statusOf(probe.id)).toBe("retry_scheduled");
@@ -109,6 +123,35 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     const beforeDelivery = clock.now();
     const sentProbeKeys = staged.map(probe => `tn:${probe.id}`);
     expect(calls.filter(call => sentProbeKeys.includes(call.idempotencyKey))).toEqual([]);
+    if ("reply" in scenario && scenario.reply !== undefined) {
+      await adapter.queue.setLineSafety(undefined);
+      clock.advance(HOUR);
+      await rt.deliver();
+      await rt.deliver();
+      for (const probe of staged) expect(await adapter.queue.statusOf(probe.id)).toBe("sent");
+      const current = async () => (await rt.pg.load())!.opps.find(opp => opp.id === oppId)!;
+      const { booked, timely, reply } = scenario;
+      const yes = reply === "Yes";
+      for (const index of booked ? [0, 1, 3] : [0, 1]) {
+        expect((await turn(`accept-${index}`, "Yes", clock.now(), false, index)).status).toBe(200);
+      }
+      const before = await current();
+      const member = invited[2]!;
+      expect(before.stage).toBe(booked ? "scheduled" : "probing");
+      expect(before.planRun?.answers[member]).toBe("pending");
+      expect(before.sentAt?.[member]).toBe(beforeDelivery);
+      clock.set(beforeDelivery + 48 * HOUR);
+      const receivedAt = clock.now() - (timely ? 1 : 0);
+      expect((await turn("boundary-answer", reply, receivedAt, false, 2)).status).toBe(200);
+      const after = await current();
+      expect(after.stage).toBe(booked || (timely && yes) ? "scheduled" : "probing");
+      expect(after.planRun?.answers[member]).toBe(timely && yes ? "yes" : "no");
+      expect(new Map(after.status).get(member)).toBe(timely ? yes ? "yes" : "no" : "unavailable");
+      expect(after.noAnswer ?? []).toEqual(timely ? [] : [member]);
+      expect(after.probeDeclinedAt?.[member]).toBe(timely && !yes ? receivedAt : undefined);
+      if (booked) expect(after.bookedTold).not.toContain(member);
+      return;
+    }
     expect((await turn("decline-before-plan-delivery", "No", beforeDelivery)).status).toBe(200);
     expect(await initialAnswer()).toBe("pending");
 

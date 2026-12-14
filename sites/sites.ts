@@ -396,6 +396,7 @@ export function fill(text: string, env: Record<string, string | undefined> = pro
 /** The public Turnstile site key of this build, or "" for none. */
 function turnstileKey(env: Record<string, string | undefined>): string {
   const key = (env.TURNSTILE_SITE_KEY ?? "").trim();
+  if (!key && env.DEPLOY_TARGET === "production") throw new Error("Missing TURNSTILE_SITE_KEY for production");
   if (key && !/^[0-9A-Za-z_-]{1,64}$/.test(key)) throw new Error("TURNSTILE_SITE_KEY has unexpected characters");
   return key;
 }
@@ -459,8 +460,8 @@ export async function buildSite(s: Site, outdir: string, env: Record<string, str
   rmSync(outdir, { recursive: true, force: true });
   const logs: string[] = [];
   try {
-    const app = await siteApp();
-    cpSync(app.clientDir, outdir, { recursive: true, filter: (from) => relative(app.clientDir, from) !== "index.html" });
+    const siteKey = turnstileKey(env);
+    const app = await siteApp(outdir);
     const icon = app.favicon(s.key);
     const favicon = `/favicon-${sha256(icon).slice(0, 8)}.svg`;
     write(join(outdir, favicon.slice(1)), icon);
@@ -478,7 +479,7 @@ export async function buildSite(s: Site, outdir: string, env: Record<string, str
       textLine: cfg.TEXT_LINE,
       minJoinAge: APPS[s.app].minJoinAge,
       consentText: APPS[s.app].consent.text,
-      turnstileSiteKey: turnstileKey(env),
+      turnstileSiteKey: siteKey,
       turnstileScriptUrl: turnstileScriptUrl(env),
     };
     for (const page of pages(s)) write(join(outdir, PAGE_FILES[page]), app.page(s.key, page, input));
@@ -509,7 +510,6 @@ export async function buildSite(s: Site, outdir: string, env: Record<string, str
         for (const m of DRAFT_MARKERS) if (m.test(after)) problems.push(`${f} says ${m} (draft legal text cannot ship to production)`);
       }
     }
-    if (env.DEPLOY_TARGET === "production" && !env.TURNSTILE_SITE_KEY) logs.push(`warning: ${s.domain}: no TURNSTILE_SITE_KEY; the phone step shows no check and a production API that requires Turnstile refuses codes`);
     if (problems.length) return { ok: false, logs: [...logs, ...problems.map((p) => `${relative(here, outdir)}: ${p}`)] };
   } catch (e) {
     return { ok: false, logs: [...logs, (e as Error).message] };

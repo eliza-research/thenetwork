@@ -86,12 +86,21 @@ pure def lawAssistantProfileKeepsUnanswered(count: int): bool =
 
 ### Re-engagement requires current evidence of silence
 
-An adult who is in only-when-asked mode can receive one re-engagement after at least thirty days since their last inbound or outgoing ask. Require a held top-quartile opportunity from the last seven days. Check again when the send window opens. At dispatch, use the saved send and member state to check that the same pause and recent evidence still exist, that the last ask is the staged send, and that no new inbound has reset the silence. Ordinary consent and send checks still apply.
+An adult who is in only-when-asked mode can receive one re-engagement after at least thirty days since their last inbound or outgoing ask. Require a held top-quartile opportunity from the last seven days. Rank the engine run by descending score. Round the size of the top quarter up and include all ties at its last score. Check again when the send window opens. At dispatch, use the saved send and member state to check that the same pause and recent evidence still exist, that the last ask is the staged send, and that no new inbound has reset the silence. Ordinary consent and send checks still apply.
 
 ```quint
 pure val reengagementSilenceMs: int = 30 * 86400000
 pure val reengagementHighValueMs: int = 7 * 86400000
 pure val reengagementDeliveryPrefix: str = "reengagement:"
+
+pure def reengagementCutoffIndex(count: int): int =
+  if (count <= 0) -1 else (count - 1) / 4
+
+pure def lawReengagementTopQuarter(count: int): bool = {
+  val index = reengagementCutoffIndex(count)
+  if (count <= 0) index == -1
+  else index >= 0 and index * 4 < count and (index + 1) * 4 >= count
+}
 
 pure def reengagementEvidenceCurrent(onlyWhenAsked: bool, heldHighAt: int, now: int): bool =
   onlyWhenAsked and heldHighAt > 0 and heldHighAt <= now and now - heldHighAt <= reengagementHighValueMs

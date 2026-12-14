@@ -40,6 +40,22 @@ export function matchSlopOnboardingQuestion(body: string): string | undefined {
   return undefined;
 }
 
+export async function expandMemberLane(lane: FullAppLane, call: (path: string, json?: object) => Promise<Response>): Promise<number> {
+  const domain = { friends: "friendship", dating: "dating", work: "business", exchange: null }[lane];
+  const enabled = async (response: Response): Promise<boolean | undefined> => {
+    if (!response.ok) return;
+    const state = await response.json().catch(() => null) as Record<string, unknown> | null;
+    if (state?.ok !== true) return;
+    if (domain === null) return typeof state.exchangeEnabled === "boolean" ? state.exchangeEnabled : undefined;
+    return Array.isArray(state.enabledDomains) ? state.enabledDomains.includes(domain) : undefined;
+  };
+  const read = async () => enabled(await call("/api/me/domains?details=1"));
+  if (await read() !== false) return 0;
+  const request = domain === null ? { exchangeEnabled: true } : { enable: [domain] };
+  if (!await enabled(await call("/api/me/domains", request))) return 0;
+  return await read() ? 1 : 0;
+}
+
 export type OutboundIntentKind =
   | "slop_onboarding"
   | "onboarding_welcome"
@@ -439,7 +455,7 @@ export class FullAppActorDriver {
    * Polls all new Mock Blooio outbound messages, sends signed delivery receipts,
    * audits for canary leaks, and executes realistic multi-turn actor replies.
    */
-  async pollAndRespond(opts: { maxReplies?: number } = {}): Promise<DriverPollSummary> {
+  async pollAndRespond(opts: { maxReplies?: number; confirmedDeliveries?: ReadonlyMap<string, string> } = {}): Promise<DriverPollSummary> {
     const maxReplies = opts.maxReplies ?? 120;
     const allOutbound = [...this.mockState.blooioMessages.values()]
       .filter((m) => m.direction === "outbound" && !this.processedOutboundIds.has(m.id))
@@ -466,15 +482,18 @@ export class FullAppActorDriver {
       }
     }
 
-    for (let i = 0; i < allOutbound.length; i += 4) {
-      const batch = allOutbound.slice(i, i + 4);
+    const pending = opts.confirmedDeliveries
+      ? allOutbound.filter(msg => opts.confirmedDeliveries?.get(msg.id) !== msg.chatId)
+      : allOutbound;
+    receiptsConfirmed = allOutbound.length - pending.length;
+    for (let i = 0; i < pending.length; i += 4) {
+      const batch = pending.slice(i, i + 4);
       const statuses = await Promise.all(
         batch.map((m) => this.sendReceiptFn(m.id, m.chatId, "delivered")),
       );
-      const okCount = statuses.filter((st) => st === 200).length;
-      receiptsConfirmed += okCount;
-      this.totalReceiptsConfirmed += okCount;
+      receiptsConfirmed += statuses.filter((st) => st === 200).length;
     }
+    this.totalReceiptsConfirmed += receiptsConfirmed;
 
     // 2. Plan deterministic multi-turn actor actions in sorted outbound order, then execute
     //    distinct phones concurrently (preserving strict per-phone message ordering).

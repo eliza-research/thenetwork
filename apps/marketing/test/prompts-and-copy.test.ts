@@ -836,10 +836,10 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(matchSocialObjection("Is this real wood?")).not.toBe("are_you_ai");
     const realPersonReply = renderSocialPlaybookReply("chadwick", "x", "Is it a real person?");
     expect(realPersonReply.objection).toBe("are_you_ai");
-    expect(realPersonReply.reply.startsWith("Yes — I am Chadwick, an AI agent")).toBe(true);
+    expect(realPersonReply.reply).toMatch(/^I am Chadwick, an AI agent representing Slop\b/);
     const realLeatherReply = renderSocialPlaybookReply("chadwick", "x", "Is it real leather?");
     expect(realLeatherReply.objection).not.toBe("are_you_ai");
-    expect(realLeatherReply.reply.startsWith("Yes — I am Chadwick, an AI agent")).toBe(false);
+    expect(realLeatherReply.reply).not.toMatch(/^I am Chadwick, an AI agent representing Slop\b/);
     expect(matchSocialObjection("Is it a bottle?")).not.toBe("are_you_ai");
     expect(matchSocialObjection("Is it reality?")).not.toBe("are_you_ai");
     expect(matchSocialObjection("Is it about AI?")).not.toBe("are_you_ai");

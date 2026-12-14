@@ -182,7 +182,7 @@ function sha256Hex(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
 
-function deterministicUuid(tag: string): string {
+export function deterministicUuid(tag: string): string {
   const h = sha256Hex(tag);
   const variantByte = ((Number.parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, "0");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variantByte}${h.slice(18, 20)}-${h.slice(20, 32)}`;

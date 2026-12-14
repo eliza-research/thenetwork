@@ -89,11 +89,8 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
       await expect(args.onSubmitLanes).toHaveBeenCalled();
     },
     "Minor (13-17)": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-      const work = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="business"]')!;
-      const dating = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="dating"]')!;
       const friends = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]')!;
-      await expect(work.disabled).toBe(true);
-      await expect(dating.disabled).toBe(true);
+      await expect(canvasElement.querySelectorAll("[data-lane-checkbox]")).toHaveLength(1);
       await expect(friends.disabled).toBe(false);
       await expect(friends.checked).toBe(true);
       await expect(within(canvasElement).getByText(MINOR_LANE_NOTE)).toBeTruthy();

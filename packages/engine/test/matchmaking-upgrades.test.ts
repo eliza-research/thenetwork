@@ -92,6 +92,30 @@ function emptyInput(over: Partial<EngineInput> = {}): EngineInput {
 
 describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
   describe("Local Exchange P0/P1 fixes", () => {
+    it("distinguishes a public pickup for a home office from requests to enter a home", async () => {
+      const office = "Looking for a desk for my home office.";
+      const pickup = "Wooden standing desk, pickup near park entrance.";
+      const offers = async (summary: string, request: string) => {
+        const desk = { subCategory: "items_free", mode: "free", priceCents: 0, tags: ["desk", "furniture", "office"] } as const;
+        const input = emptyInput({
+          members: [baseMember("giver"), baseMember("seeker")],
+          presence: ["giver", "seeker"].map(memberId => ({ memberId, city: "nyc", type: "home", areas: ["brooklyn"] })),
+          exchangeItems: [
+            makeExchangeItem({ ...desk, tags: [...desk.tags], id: "offera", memberId: "giver", side: "offering", title: "Free wooden standing desk", summary }),
+            makeExchangeItem({ ...desk, tags: [...desk.tags], id: "seekb", memberId: "seeker", side: "seeking", title: "Seeking wooden standing desk", summary: request }),
+          ],
+        });
+        const run = await runEngine(input, { seed: 7, cities: ["nyc"] }, { pack: networkPack });
+        return run.proposals.filter(p => p.lane === "Exchange");
+      };
+      expect(await offers(pickup, office)).toHaveLength(1);
+      expect(await offers(pickup, office + " Please bring it inside.")).toHaveLength(0);
+      expect(await offers("No public pickup.", office)).toHaveLength(0);
+      expect(await offers(pickup, office + " Please bring it inside my apartment.")).toHaveLength(0);
+      expect(await offers(pickup + " First come inside my home.", office)).toHaveLength(0);
+      expect(await offers("Pick up this desk at my apartment.", office)).toHaveLength(0);
+    });
+
     it("blocks unrelated items in same subCategory (standing desk never matches road bike)", () => {
       const desk = makeExchangeItem({
         id: "desk",

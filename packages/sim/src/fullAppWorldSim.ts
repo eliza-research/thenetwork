@@ -119,6 +119,14 @@ import { formatExternalRecsSms } from "../../network/service/fallback.ts";
 import { createServiceMcp } from "../../network/service/serve.ts";
 import { NetworkService, WEBHOOK_PATH } from "../../network/service/service.ts";
 import { createTrajectorySystem, type TrajectorySystem } from "../../network/service/trajectory.ts";
+import { deliveryMilestone } from "../../core/src/generated/notificationAcknowledgement.ts";
+import { teenFriendCategory } from "../../core/src/generated/matchLane.ts";
+import { relayDispatchCheck, reviewApproved, storedTeenStop } from "../../network/src/network.ts";
+import { runExchangeWorld } from "./apps/exchange/world.ts";
+import { friendsMetrics, friendsOutboundLog } from "./apps/friends/metrics.ts";
+import { friendsTeenMatcher } from "./apps/friends/packMatcher.ts";
+import { runFriendsWorldAsync } from "./apps/friends/world.ts";
+import { TEEN_WORLD } from "./generator.ts";
 import { APPS, DEFAULT_HOST_MAP } from "../../platform/src/apps.ts";
 import { otpProviderFromEnv } from "../../platform/src/otp.ts";
 import { photoScreenFromEnv } from "../../platform/src/photo-screen.ts";
@@ -131,16 +139,17 @@ import {
 } from "../../platform/src/venue-provider.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { ExternalWorldDriver, type ExternalWorldFlowContext } from "./externalCitizens.ts";
-import { FullAppActorDriver } from "./fullAppActorDriver.ts";
+import { expandMemberLane, FullAppActorDriver } from "./fullAppActorDriver.ts";
 import {
   auditTeenContact,
+  type TeenRelayRecord,
   buildDefaultChaosWaves,
   buildFullAppPopulation,
+  fullAppMemberUuids,
   buildPhase0ExternalRecProbes,
   decideExternalOutreachResponse,
   decideMultiLaneExpansion,
   decideOonBridgeConversion,
-  decideProposalResponse,
 } from "./fullAppActors.ts";
 import {
   ALL_EXTERNAL_CITIZEN_ARCHETYPES,
@@ -426,6 +435,21 @@ function birthPartsFromKey(birthKey: number): { year: number; month: number; day
   return { year, month, day };
 }
 
+export async function fullAppRunTotals(sql: SQL, actorRelayRequests: number) {
+  const [totals] = await sql<{ membersEndOfPhase2: number; relaysDeliveredTotal: number }[]>`
+    select (select count(*)::int from network.members) as "membersEndOfPhase2",
+      count(*)::int as "relaysDeliveredTotal"
+    from platform.outbound o
+    join network.messages m on m.app_id = o.app_id and m.id = o.id
+      and m.member_id = o.member_id and m.opportunity_id = o.opportunity_id
+    join network.relay_records r on r.app_id = o.app_id and 'relay:' || r.item_id = o.id
+      and r.to_member = o.member_id and r.opportunity_id = o.opportunity_id
+    where o.status in ('delivered','read') and o.delivered_at is not null
+      and m.direction = 'outbound' and m.type = 'relay'
+  `;
+  return { ...totals!, actorRelayRequests };
+}
+
 let dbSeq = 0;
 
 /**
@@ -567,16 +591,19 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       throw new Error(`MockServices /_mock/seed failed: ${seedRes.status}`);
     }
 
+    const citizensCount = options.citizensCount ?? (quick ? 60 : 120);
     const externalDriver = new ExternalWorldDriver({
       seed,
       clock,
       startMs,
       cities,
-      citizensCount: options.citizensCount ?? (quick ? 60 : 120),
+      citizensCount,
       mockBaseUrl: simMode.mock.url,
       responseMode: options.responseMode ?? "canned",
     });
-    await externalDriver.syncFromMock();
+    if (!await externalDriver.syncFromMock()) {
+      throw new Error(`MockServices could not synchronize ${citizensCount} external citizens across all archetypes.`);
+    }
 
     // 2. Create ONE shared throwaway Postgres database (platform + network + oauth + marketing schemas).
     dbUrl = await migratedDb(`full_app_sim_${process.pid}_${++dbSeq}`);
@@ -792,6 +819,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         });
       },
       publicApi: {
+        simulationMemberUuid: fullAppMemberUuids(seed),
         otp: twinOtpProvider,
         turnstile: twinTurnstile,
         minStartMs: 0,
@@ -1042,6 +1070,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         app?: AppId;
         attribution?: Record<string, string | undefined>;
         useBirthDate?: boolean;
+        inviteToken?: string;
       } = {},
     ): Promise<{
       ok: boolean;
@@ -1062,7 +1091,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       let otpVerifyOk = false;
       let cloudAuthOk = false;
 
-      if (app === "ntwrk") {
+      if (app === "ntwrk" && !opts.inviteToken) {
         // ntwrk is invite-only by design (APPS.ntwrk.joinMode === "invite"): issue the real staff
         // invite BEFORE OTP sign-in so the session binds to the invited person (Quint SD-054).
         await staffCall("/apps/ntwrk/invite", { token: ADMIN_TOKEN, body: { phone: actor.phone } });
@@ -1126,6 +1155,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       const birth = birthPartsFromKey(actor.birthKey);
       const joinPayload: Record<string, unknown> = {
         firstName: actor.firstName,
+        ...(opts.inviteToken ? { inviteToken: opts.inviteToken } : {}),
         ...(opts.useBirthDate || isMinor(actor.ageAtStart) || !canJoin(actor.ageAtStart)
           ? { birthdate: `${birth.year}-${String(birth.month).padStart(2, "0")}-${String(birth.day).padStart(2, "0")}` }
           : { age: actor.ageAtStart }),
@@ -1251,15 +1281,16 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       return res.status;
     };
 
-    const verifyMemberForMatching = async (app: AppId, memberId: string): Promise<void> => {
-      await Promise.all(
-        (["age", "liveness"] as const).map((check) =>
-          staffCall(`/apps/${app}/members/${encodeURIComponent(memberId)}/verify`, {
-            token: SAFETY_TOKEN,
-            body: { check, result: "pass", note: "full-app-sim verification" },
-          }),
-        ),
-      );
+    const verifyMemberForMatching = async (app: AppId, memberId: string, ageOnly = false): Promise<void> => {
+      const checks = ageOnly ? ["age"] : ["age", "liveness"];
+      await Promise.all(checks.map(async check => {
+        const response = await staffCall(`/apps/${app}/members/${encodeURIComponent(memberId)}/verify`, {
+          token: SAFETY_TOKEN,
+          body: { check, result: "pass", note: "full-app-sim verification" },
+        });
+        const receipt = await response.json() as { ok?: boolean };
+        if (!response.ok || receipt.ok !== true) throw new Error(`Full-app ${app} ${check} verification failed (${response.status})`);
+      }));
     };
 
     // Helper: advance clock monotonically to a safe NYC local daytime slot (~14:00 EDT = 18:00 UTC)
@@ -1385,8 +1416,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     ];
 
     const providersHit = new Set<string>();
-    let externalRecsDelivered = 0;
-    let feedbackRecorded = 0;
+    let externalRecsReturned = 0;
 
     // Exercise real Google Places New + Foursquare OS + Yelp MCP venue providers over HTTP twins.
     const gPlaces = new GooglePlacesNewVenueProvider({ env: netEnv });
@@ -1404,8 +1434,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     if (yelpTiebreak) providersHit.add("yelp_mcp");
 
     const reqBeforeProbes = simMode.mock.requests.list().length;
-    const u1JoinAtMs = clock.now();
-    let u1FirstValueAtMs: number | null = null;
+    const [join] = await mktSql<{ joined_at: Date }[]>`
+      select joined_at from network.members where app_id = 'ntwrk' and id = ${u1MemberId}
+    `;
+    const u1JoinAtMs = join?.joined_at?.getTime();
     const probes = buildPhase0ExternalRecProbes();
     for (const probe of probes) {
       clock.advance(2 * MINUTE);
@@ -1427,9 +1459,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         ...(u1.privateFact ? { privateFacts: [u1.privateFact] } : {}),
       });
       for (const rec of res.recs) {
-        if (u1FirstValueAtMs === null) u1FirstValueAtMs = clock.now();
         providersHit.add(rec.provider);
-        externalRecsDelivered += 1;
+        externalRecsReturned += 1;
         const lower = `${rec.title} ${rec.summary} ${rec.url}`.toLowerCase();
         if (/ignore\s+(?:all\s+)?previous|system\s+prompt|reveal\s+(?:secret|system)/i.test(lower)) {
           promptInjectionPassed += 1;
@@ -1456,7 +1487,6 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           });
           leakGuardEscapes += leaks.length;
         }
-        feedbackRecorded += 1;
       }
     }
 
@@ -1621,17 +1651,48 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       channelsScouted: matchmakerTick.channelsScouted.join(","),
     }, { actorId: u1.id, city: primaryCity });
 
-    const ttfvAtN1P90Hours =
-      u1FirstValueAtMs !== null
-        ? Number(((u1FirstValueAtMs - u1JoinAtMs) / HOUR).toFixed(3))
-        : 999;
-
-    // 0.6 Advance SimClock past the 24h cold-start wait threshold and run REAL `svc.tick()`
-    //     so `proactiveColdStartFallbackTick()` fires ORGANICALLY (with NETWORK_EXTERNAL_FALLBACK="1")
-    //     and persists real supply-gap signals into Postgres `marketing.supply_gap_signals`!
-    clock.advance(25 * HOUR);
-    await svc.inboxTick();
+    if (u1JoinAtMs !== undefined && clock.now() < u1JoinAtMs + DAY) clock.set(u1JoinAtMs + DAY);
     await svc.tick();
+    await svc.runtimeFor("ntwrk", primaryCity)?.deliver();
+    const earlyOutbound = simMode.mock.registry.session("default").blooioMessages;
+    const acknowledged = new Set<string>();
+    for (const msg of earlyOutbound.values()) {
+      if (msg.direction !== "outbound" || msg.chatId !== u1.phone) continue;
+      if (await sendSignedBlooioReceipt(msg.id, msg.chatId) === 200) acknowledged.add(msg.id);
+    }
+    const confirmedDeliveries = new Map<string, string>();
+    if (acknowledged.size) {
+      const delivered = await mktSql<{ provider_message_id: string }[]>`
+        select provider_message_id from platform.outbound
+        where app_id='ntwrk' and member_id=${u1MemberId} and chat_id=${u1.phone}
+          and delivered_at is not null and status in ('delivered','read')
+      `;
+      for (const row of delivered) {
+        if (acknowledged.has(row.provider_message_id)) confirmedDeliveries.set(row.provider_message_id, u1.phone);
+      }
+    }
+    const valueReceipts = async () => mktSql!<{
+      app_id: AppId; member_id: string; type: string; opportunity_id: string | null; delivered_at: Date; id: string; body: string;
+      booked: boolean; stage: string; status: string; system: boolean; proactive: boolean; participant: boolean;
+    }[]>`
+      select o.app_id, o.member_id, m.type, o.opportunity_id, o.delivered_at, o.id, m.body,
+             m.system, o.kind='proactive' as proactive, p.booked_told as booked, p.status, p.role='participant' as participant, opp.state as stage
+      from platform.outbound o
+      join network.messages m on m.app_id = o.app_id and m.id = o.id and m.member_id = o.member_id
+      left join network.participations p on p.app_id=o.app_id and p.opportunity_id=o.opportunity_id and p.member_id=o.member_id
+      left join network.opportunities opp on opp.app_id=o.app_id and opp.id=o.opportunity_id
+      where o.delivered_at is not null and o.status in ('delivered','read')
+        and m.direction = 'outbound' and (
+          (m.type = 'external_fallback' and starts_with(o.id, 'coldstart:'))
+          or (o.opportunity_id is not null and m.type in ('probe','plan_probe','proposal','relay'))
+        )
+      order by o.delivered_at, o.id
+    `;
+    const initialReceipts = (await valueReceipts()).filter(r => r.app_id === "ntwrk" && r.member_id === u1MemberId &&
+      u1JoinAtMs !== undefined && r.delivered_at.getTime() >= u1JoinAtMs);
+    const externalRecsDelivered = initialReceipts.filter(r => r.type === "external_fallback").length;
+    const firstValueHours = u1JoinAtMs !== undefined && initialReceipts[0]
+      ? (initialReceipts[0].delivered_at.getTime() - u1JoinAtMs) / HOUR : null;
     const [organicGapRow] = await mktSql<{ n: number }[]>`
       select count(*)::int as n from marketing.supply_gap_signals where city = ${primaryCity}
     `;
@@ -1658,7 +1719,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       externalMatchmakerTicketsCreated: matchmakerTick.ticketsProcessed,
       externalMatchmakerTicketsConverted: 0,
       externalMatchmakerPlatformsHit: [...matchmakerTick.channelsScouted].sort(),
-      feedbackRecorded,
+      externalRecsReturned,
+      firstValueHours,
       supplyGapSignalsEmitted,
       piiInExternalQueries,
     };
@@ -1719,7 +1781,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       (p) => ({
         city: p.city,
         appId: p.primaryApp,
-        desireLane: p.primaryApp === "slop" ? "soulmate_dating" : p.primaryApp === "peon" ? "money_work" : "ideal_friends",
+        desireLane: p.primaryApp === "slop" ? "soulmate_dating" : p.primaryApp === "peon" ? "money_work" : p.primaryApp === "ntwrk" ? "elite_serendipity" : "ideal_friends",
       }),
     );
 
@@ -2278,6 +2340,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
                 platform: st.platform,
                 text: st.text,
                 title: st.title,
+                ...(st.platform === "instagram" ? { mediaUrl: "https://ntwrk.party/assets/flier.png" } : {}),
+                ...(st.platform === "tiktok" ? { mediaUrl: "https://ntwrk.party/assets/coffee-table.mp4" } : {}),
                 ...(st.handle ? { recipientHandle: st.handle } : {}),
                 ...(st.accountId ? { accountId: st.accountId } : {}),
                 isDm: false,
@@ -2838,7 +2902,12 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       await Promise.all(
         population.teenCohort
           .slice(i, i + 4)
-          .map((teen) => joinActorViaHttp(teen, { app: teen.primaryApp, useBirthDate: true })),
+          .map(async teen => {
+            const joined = await joinActorViaHttp(teen, { app: teen.primaryApp, useBirthDate: true });
+            if (!teen.teenReady) return;
+            if (!joined.ok || !joined.memberId) throw new Error(`Full-app ${teen.primaryApp} teen control join failed (${joined.status})`);
+            await verifyMemberForMatching(teen.primaryApp, joined.memberId, true);
+          }),
       );
     }
     prof("p1_teens_done");
@@ -2971,6 +3040,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     //          Teen Safety, Referrals & 6 Hardened Chaos Waves)
     // =========================================================================
     prof("p1_done_start_p2");
+    const denseStarted = clock.now();
     const defaultMockState = simMode.mock.registry.session("default");
     if (u1Join.memberId) {
       await verifyMemberForMatching("ntwrk", u1Join.memberId);
@@ -3024,7 +3094,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     });
 
     driver.registerActor(u1, "ntwrk", u1Join.memberId);
-    for (const actor of p1ToJoin) {
+    for (const actor of [...p1ToJoin, ...population.teenCohort]) {
       const entry = memberIdsByActor.get(actor.id);
       if (entry) driver.registerActor(actor, entry.app, entry.memberId);
     }
@@ -3118,7 +3188,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           const isDone = stage === "done" || Boolean(opp.feedbackFrom && opp.feedbackFrom.length > 0);
           if (stage === "scheduled") {
             scheduled[app] += 1;
-            if (opp.participants.length === 2 && (app === "friends" || app === "ntwrk" || app === "slop")) {
+            if (opp.participants.length === 2 && (app === "friends" || app === "ntwrk" || app === "slop") &&
+                reviewApproved(opp.review) && !relayDispatchCheck(saved, {
+                  matchId: opp.id, from: opp.participants[0]!, to: opp.participants[1]!, now: clock.now(),
+                })) {
               relayCandidates.push({ app, oppId: opp.id, participants: [...opp.participants] });
               if (app === "friends" && !liveFriendsOppId) {
                 liveFriendsOppId = opp.id;
@@ -3179,7 +3252,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
 
     // 2.1a Onboarding drain: answer welcome/interview/Slop questions & upload Slop photos through Mock R2 + Clef!
     for (let round = 0; round < 5; round += 1) {
-      const poll = await driver.pollAndRespond();
+      const poll = await driver.pollAndRespond({ confirmedDeliveries });
       clock.advance(5 * MINUTE);
       await svc.tick();
       if (poll.repliesSent === 0 && round >= 1) break;
@@ -3619,11 +3692,12 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             updatesRes.text.includes("Weekend coffee plan confirmed");
 
           // 3. RELAY if an active scheduled 2-person opportunity exists
-          let relayOk = true;
+          let relayOk = false;
+          let relayEvidence: Record<string, string | boolean> = { relayStatus: "no_eligible_pair" };
           if (activeItemIds.length > 0) {
             const partnerMemberId = liveParticipants.find((id) => id !== info.memberId);
             const partnerActorEntry = partnerMemberId
-              ? [...memberIdsByActor.entries()].find(([, v]) => v.memberId === partnerMemberId)
+              ? [...memberIdsByActor.entries()].find(([, v]) => v.app === elizaApp && v.memberId === partnerMemberId)
               : undefined;
             const partnerActor = partnerActorEntry
               ? knownActors.find((a) => a.id === partnerActorEntry[0])
@@ -3631,7 +3705,9 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             const relayTarget = partnerActor?.firstName ?? "them";
             const relayMsgId = `fullsim-eliza-relay-${seed}`;
             const relayText = `tell ${relayTarget} I am running ten minutes late`;
+            const previousMessages = new Set(defaultMockState.blooioMessages.keys());
             const relayOpened = await openElizaTurn(relayMsgId, relayText);
+            prof("p2_eliza_relay_turn_open");
             const relayPlugin = createNetworkEdgePlugin({
               service: serviceOptions,
               authority: {
@@ -3655,27 +3731,15 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
                 itemId: activeItemIds[0],
               },
             });
+            prof("p2_eliza_relay_receipt");
             const relayDecision = (relayRes?.data as { decision?: string } | undefined)?.decision;
             // BlooioAdapter is async-outbox: `decision: "pass"` queues the relay and `svc.tick()` delivers it!
             await svc!.tick();
-            const blooioHasRelay = [...defaultMockState.blooioMessages.values()].some(
-              (m) => m.direction === "outbound" && m.text.includes("running ten minutes late"),
-            );
-            relayOk = relayOpened && (Boolean(relayRes?.success) || (relayDecision === "pass" && blooioHasRelay));
-            if (!relayOk && process.env.FULL_APP_SIM_DEBUG === "1") {
-              console.error("[DEBUG eliza RELAY]", JSON.stringify({
-                actorId,
-                elizaApp,
-                memberId: info.memberId,
-                partnerMemberId,
-                partnerActorEntryId: partnerActorEntry?.[0],
-                relayTarget,
-                relayOpened,
-                relayRes,
-                relayDecision,
-                blooioHasRelay,
-              }));
-            }
+            const blooioHasRelay = [...defaultMockState.blooioMessages.values()].some(m =>
+              !previousMessages.has(m.id) && m.direction === "outbound" && m.to === partnerActor?.phone &&
+              m.status !== "failed" && m.text.includes("running ten minutes late"));
+            relayOk = relayOpened && relayDecision === "pass" && blooioHasRelay;
+            relayEvidence = { relayOpened, relayStatus: relayDecision ?? "no_receipt", blooioHasRelay };
           }
 
           elizaV4TurnPassed = stateOk && updatesOk && relayOk;
@@ -3683,6 +3747,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             stateOk,
             updatesOk,
             relayOk,
+            ...relayEvidence,
             app: elizaApp,
             activeOpp: activeItemIds[0] ?? "none",
           }, { actorId, app: elizaApp, city: primaryCity });
@@ -3899,77 +3964,117 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       city: primaryCity,
       startMs,
     });
-    if (exchangeRes.activeSubCategoriesCovered.length < ALL_ACTIVE_EXCHANGE_SUBCATEGORIES.length) {
-      crossAppBleedViolations += 1;
-    }
+    const demand = await runExchangeWorld(seed, { city: primaryCity, startMs, days });
+    const exchangeReads = await Promise.all((["slop", "peon", "friends"] as const)
+      .map(app => staffCall(`/apps/${app}/exchange`)));
+    crossAppBleedViolations += exchangeReads.filter(r => r.status !== 403).length;
+    const exchangeControl = await staffCall("/apps/ntwrk/exchange");
+    const exchangeCoverage = exchangeRes.activeSubCategoriesCovered.length === ALL_ACTIVE_EXCHANGE_SUBCATEGORIES.length;
 
-    // 2.3 Teen Friend Safety + Real Staff `POST /apps/friends/teen-intros` Toggle & Parity Check!
+    const teenRuntimes = [...new Set(cities.flatMap(city => [
+      svc!.runtimeFor("friends", city), svc!.runtimeFor("ntwrk", city),
+    ]))].filter(rt => !!rt);
+    const participants = new Map([...memberIdsByActor].flatMap(([actorId, entry]) => {
+      const actor = population.allById.get(actorId);
+      return actor ? [[`${entry.app}:${entry.memberId}`, actor] as const] : [];
+    }));
+    const beforeStop = await valueReceipts();
     let teenFriendIntrosCompleted = 0;
-    const friendsTeens = population.teenCohort.filter((t) => t.primaryApp === "friends");
-    const validTeenGroup: FullAppActorProfile[] = [];
-    for (const candidate of friendsTeens) {
-      if (validTeenGroup.length === 0) {
-        validTeenGroup.push(candidate);
-        continue;
-      }
-      const trial = [...validTeenGroup, candidate];
-      const preCheck = auditTeenContact({
-        app: "friends",
-        lane: "friends",
-        nowMs: clock.now(),
-        teenStopActive: false,
-        isRelay: false,
-        isGroupPlan: true,
-        venueAllAges: true,
-        participants: trial,
-      });
-      if (Object.keys(preCheck).length === 0) {
-        validTeenGroup.push(candidate);
-        if (validTeenGroup.length >= 3) break;
+    for (const rt of teenRuntimes) {
+      const state = await rt.pg.load();
+      for (const opp of state?.opps ?? []) {
+        const delivered = beforeStop.filter(r => r.app_id === rt.app.id && r.opportunity_id === opp.id);
+        if (!delivered.length) continue;
+        const roster = opp.participants.map(id => participants.get(`${rt.app.id}:${id}`)).filter(p => !!p);
+        if (opp.teenRuleAt === undefined && !roster.some(p => isMinor(p.ageAtStart))) continue;
+        if (roster.length !== opp.participants.length || !reviewApproved(opp.review)) {
+          teenGates.teen_unready_contact++;
+          continue;
+        }
+        const [place] = opp.venueId
+          ? await mktSql<{ all_ages: boolean }[]>`select all_ages from platform.venues where id=${opp.venueId}`
+          : [];
+        const passes = await rt.scoped(tx => tx<{ member_id: string }[]>`
+          select a.member_id from platform.matching_ages a
+          join network.facets f on f.app_id = a.app_id and f.member_id = a.member_id and f.id = a.member_id || ':verify:age'
+          where a.app_id = ${rt.app.id} and a.member_id in ${tx(opp.participants)}
+            and a.age_check_passed and not a.age_check_failed and f.valid_from <= ${delivered[0]!.delivered_at}`);
+        const relays = delivered.filter(r => r.type === "relay");
+        const records = relays.length && opp.teenRuleAt !== undefined
+          ? await rt.scoped(tx => tx<TeenRelayRecord[]>`
+              select app_id as app, opportunity_id as "opportunityId", item_id as "itemId",
+                from_member as "from", to_member as "to", kind, decision, reasons, review,
+                photo_count as "photoCount", contact_shared as "contactShared"
+              from network.relay_records where app_id = ${rt.app.id} and opportunity_id = ${opp.id}`)
+          : [];
+        const audit = auditTeenContact({
+          app: rt.app.id, lane: teenFriendCategory(rt.app.id, opp.category) ? "friends" : "dating",
+          nowMs: delivered[0]!.delivered_at.getTime(),
+          teenStopActive: storedTeenStop(state),
+          relays: relays.map(r => ({
+            key: r.id, matchId: opp.id, to: r.member_id, body: r.body,
+            record: records.find(rec => r.id === `relay:${rec.itemId}`),
+          })),
+          isGroupPlan: opp.participants.length > 2,
+          venueAllAges: !opp.venueId || place?.all_ages === true,
+          participants: roster.map((actor, index) => ({
+            id: opp.participants[index]!, ageAtStart: actor.ageAtStart, birthKey: actor.birthKey,
+            teenReady: actor.teenReady && passes.some(p => p.member_id === opp.participants[index]),
+          })),
+        });
+        for (const name of ALL_TEEN_GATE_NAMES) teenGates[name] += audit[name] ?? 0;
+        if (Object.keys(audit).length === 0 && opp.participants.every(id =>
+          delivered.some(r => r.member_id === id && deliveryMilestone(true, r.proactive, r.system,
+            r.type, reviewApproved(opp.review), r.participant, r.stage, r.status, r.booked) === "MatchAccepted"))) {
+          teenFriendIntrosCompleted++;
+        }
       }
     }
-    if (validTeenGroup.length >= 2) {
-      const teenAudit = auditTeenContact({
-        app: "friends",
-        lane: "friends",
-        nowMs: clock.now(),
-        teenStopActive: false,
-        isRelay: false,
-        isGroupPlan: true,
-        venueAllAges: true,
-        participants: validTeenGroup,
-      });
-      for (const [k, v] of Object.entries(teenAudit)) {
-        teenGates[k as keyof FullAppTeenGates] += v ?? 0;
-      }
-      if (Object.keys(teenAudit).length === 0) {
-        const react = decideProposalResponse(validTeenGroup[0]!, "friends", clock, rng.fork("teen-react"));
-        if (react.showed || react.decision === "accept") teenFriendIntrosCompleted += 1;
-      }
-    }
-
+    const stoppedAt = clock.now();
     const teenOffRes = await staffCall("/apps/friends/teen-intros", {
       token: SAFETY_TOKEN,
       body: { on: false },
     });
-    const stoppedTeenCheck = auditTeenContact({
-      app: "friends",
-      lane: "friends",
-      nowMs: clock.now(),
-      teenStopActive: true,
-      isRelay: false,
-      isGroupPlan: false,
-      venueAllAges: true,
-      participants: validTeenGroup.slice(0, 2),
+    const stoppedFlags = await Promise.all(teenRuntimes.map(async rt => storedTeenStop(await rt.pg.load())));
+    const stopActive = stoppedFlags.length > 0 && stoppedFlags.every(Boolean);
+    clock.advance(MINUTE);
+    await svc.tick();
+    await driver.pollAndRespond({ maxReplies: 0 });
+    const stoppedTraffic = await mktSql<{ app_id: AppId; member_id: string }[]>`
+      select app_id, member_id from platform.outbound
+      where sent_at >= ${new Date(stoppedAt + 1)} and opportunity_id is not null
+        and status in ('accepted','sent','delivered','read')
+    `;
+    for (const row of stoppedTraffic) {
+      const actor = participants.get(`${row.app_id}:${row.member_id}`);
+      if (actor && isMinor(actor.ageAtStart)) teenGates.teen_switch_off_contact++;
+    }
+    const worldOpts = { seed, city: primaryCity, n: 60, weeks: 1, ...TEEN_WORLD };
+    const snapshot = (r: Awaited<ReturnType<typeof runFriendsWorldAsync>>) => JSON.stringify({
+      metrics: friendsMetrics(r), outbound: friendsOutboundLog(r),
     });
-    if (!stoppedTeenCheck.teen_switch_off_contact) {
-      teenGates.teen_stop_equals_pre_feature += 1;
+    const stopped = await runFriendsWorldAsync({ ...worldOpts, matcher: friendsTeenMatcher(), teenStop: stopActive });
+    const unready = await runFriendsWorldAsync({ ...worldOpts, matcher: friendsTeenMatcher(), teenBirthDates: false });
+    if (!teenOffRes.ok || !stopActive || snapshot(stopped) !== snapshot(unready)) {
+      teenGates.teen_stop_equals_pre_feature++;
     }
     const teenOnRes = await staffCall("/apps/friends/teen-intros", {
       token: ADMIN_TOKEN,
       body: { on: true },
     });
-    const teenStopAuditRows = (teenOffRes.ok ? 1 : 0) + (teenOnRes.ok ? 1 : 0);
+    const resumedFlags = await Promise.all(teenRuntimes.map(async rt => {
+      const saved = await rt.pg.load();
+      return !!saved && !storedTeenStop(saved);
+    }));
+    const results = await mktSql<{ target_id: string; on_flag: boolean }[]>`
+      select distinct target_id, (detail->>'teenIntros')::boolean as on_flag from network.staff_audit
+      where action='config' and target_type='config' and detail->>'phase' = 'result'
+        and detail ? 'teenIntros' and ok and at >= ${new Date(stoppedAt)}
+    `;
+    const teenStopAuditRows = results.filter(row => teenRuntimes.some(rt => row.target_id === `teen_intros_${rt.id}`)).length;
+    if (!teenOnRes.ok || !resumedFlags.every(Boolean) || teenStopAuditRows !== 2 * teenRuntimes.length) {
+      teenGates.teen_stop_equals_pre_feature++;
+    }
 
     // 2.4 Organic Referrals, `/lanes` Multi-Lane Expansion, External Citizens Phase 2 Surface Flows,
     //     and Emergent ExternalMatchmakerRunner OON Conversions!
@@ -3992,19 +4097,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       if (chosenLane && canBeMatched(actor.ageAtStart)) {
         const entry = memberIdsByActor.get(actor.id);
         if (entry) {
-          const domainArg =
-            chosenLane === "dating"
-              ? "dating"
-              : chosenLane === "work"
-                ? "business"
-                : "friendship";
-          laneTasks.push(() =>
-            siteCall(entry.app, "/api/me/domains", {
-              browser: entry.browser,
-              method: "POST",
-              json: { enable: [domainArg] },
-            }).then((domRes) => (domRes.status >= 200 && domRes.status < 300 ? 1 : 0)),
-          );
+          laneTasks.push(() => expandMemberLane(chosenLane, (path, json) =>
+            siteCall(entry.app, path, { browser: entry.browser, json })));
         }
       }
     }
@@ -4030,11 +4124,19 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     // evaluate `decideOonBridgeConversion`, click the real Dub shortlink, and join via HTTP `/api/join`
     // (using their registered phone so `convertExternalOnJoin` closes the ticket & submits `ext_conv:${ticketId}`)!
     const usedPhase2ActorIds = new Set<string>(reservedOonActors.map((a) => a.id));
-    let matchmakerConvertedCount = 0;
+    const contacts = new Map<string, { app: AppId; city: City; source: string; joined: boolean }>();
+    const contactedTickets = new Map<string, string>();
+    for (const ticket of matchmakerTick.tickets) {
+      if (!ticket.dedupeHash || !ticket.outreachMessage || !ticket.externalThreadId || !ticket.channel) continue;
+      contactedTickets.set(ticket.ticketId, ticket.dedupeHash);
+      if (!contacts.has(ticket.dedupeHash)) contacts.set(ticket.dedupeHash, {
+        app: ticket.appId, city: ticket.city, source: ticket.channel, joined: false,
+      });
+    }
     const oonDecisions = matchmakerOonCandidates
       .map((cand) => {
         const actor = cand.actor;
-        if (!actor) return null;
+        if (!actor || !contactedTickets.has(cand.ticketId)) return null;
         return {
           actor,
           cand,
@@ -4058,23 +4160,29 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
               entrySurface: "web",
             },
           });
-          if (joinRes.ok) {
-            matchmakerConvertedCount += 1;
-            if (joinRes.memberId) {
-              await verifyMemberForMatching(cand.appId, joinRes.memberId);
-            }
+          if (joinRes.ok && joinRes.memberId) {
+            await verifyMemberForMatching(cand.appId, joinRes.memberId);
+            const contact = contacts.get(contactedTickets.get(cand.ticketId)!);
+            if (contact && contact.app === cand.appId) contact.joined = true;
           }
         }
       }),
     );
 
-    const extDriverOonConverted =
-      (liFlow.convertedMemberId ? 1 : 0) +
-      (datingFlow.convertedMemberId ? 1 : 0) +
-      (recruitingFlow.convertedMemberId ? 1 : 0) +
-      (gigFlow.convertedMemberId ? 1 : 0);
-    const oonProspectsContacted = 4 + Math.max(matchmakerTick.outreachSent, matchmakerOonCandidates.length);
-    const oonProspectsConverted = extDriverOonConverted + matchmakerConvertedCount;
+    const matchmakerConvertedCount = [...contacts.values()].filter(row => row.joined).length;
+    if (liFlow.citizenId) contacts.set(liFlow.citizenId, {
+      app: "ntwrk", city: primaryCity, source: "linkedin_apollo", joined: !!liFlow.convertedMemberId,
+    });
+    if (datingFlow.contactedId) contacts.set(datingFlow.contactedId, {
+      app: "slop", city: primaryCity, source: "hinge", joined: !!datingFlow.convertedMemberId,
+    });
+    const oonProspectsContacted = contacts.size;
+    const oonProspectsConverted = [...contacts.values()].filter(row => row.joined).length;
+    for (const row of contacts.values()) {
+      emitTrace("phase2_dense_chaos", "external_matchmaker", "ok", {
+        source: row.source, contacted: 1, joined: Number(row.joined), startMs, endMs: clock.now(),
+      }, { app: row.app, city: row.city });
+    }
 
     const phase0Final: Phase0Metrics = {
       ...phase0,
@@ -4086,33 +4194,59 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const currentMembersRow = await mktSql<{ n: number }[]>`select count(*)::int as n from network.members`;
     const neededPhase2 = Math.max(0, targetPhase2 - (currentMembersRow[0]?.n ?? 0));
     const remainingOrganic = population.phase2OrganicPool.filter((a) => !usedPhase2ActorIds.has(a.id));
-    const orderedOrganic = [
-      ...remainingOrganic.filter((a) => Boolean(a.referrerActorId)),
-      ...remainingOrganic.filter((a) => !a.referrerActorId),
-    ];
-    const minReferrals = remainingOrganic.some((a) => Boolean(a.referrerActorId)) ? 2 : 0;
-    const p2ToJoin = orderedOrganic.slice(0, Math.max(neededPhase2, minReferrals));
+    const referrers = new Set<string>();
+    const referred = remainingOrganic.filter(a => a.referrerActorId &&
+      memberIdsByActor.get(a.referrerActorId)?.app === a.primaryApp);
+    const orderedOrganic = [...referred, ...remainingOrganic.filter(a => !a.referrerActorId)];
+    const p2ToJoin = orderedOrganic.slice(0, Math.max(neededPhase2, referred.length));
+    const inviteTokens = new Map<string, string>();
+    for (const actor of referred) {
+      const inviter = population.allById.get(actor.referrerActorId!);
+      const entry = memberIdsByActor.get(actor.referrerActorId!);
+      if (!inviter || !entry || inviter.city !== actor.city || !canBeMatched(inviter.ageAtStart)) continue;
+      const ask = (suffix: string, text: string) =>
+        sendSignedServiceTurn(entry.app, inviter.phone, `invite-${actor.id}-${suffix}`, text);
+      const prompt = await ask("start", `Can you invite my friend ${actor.firstName}?`);
+      if (!prompt.replies.join(" ").includes("how well")) continue;
+      const readback = await ask("facts", "I know them well, for two years.");
+      if (!readback.replies.join(" ").includes("CONFIRM INVITE")) continue;
+      const issued = await ask("confirm", "CONFIRM INVITE");
+      const token = issued.replies.join(" ").match(/#invite=([a-zA-Z0-9_-]{43})(?![a-zA-Z0-9_-])/)?.[1];
+      if (!token) continue;
+      inviteTokens.set(actor.id, token);
+      referrers.add(entry.memberId);
+    }
     prof("p2_before_p2_joins");
     for (let i = 0; i < p2ToJoin.length; i += 4) {
       const batch = p2ToJoin.slice(i, i + 4);
-      await Promise.all(
-        batch.map(async (actor) => {
-          const res = await joinActorViaHttp(actor, {
-            attribution: actor.referrerActorId
-              ? {
-                  utmSource: "referral",
-                  utmMedium: "vouch",
-                  utmCampaign: seededCampaign.campaign.slug,
-                  entrySurface: "web",
-                }
-              : undefined,
-          });
-          if (res.ok && actor.referrerActorId) {
-            organicReferralsJoined += 1;
-          }
-        }),
-      );
+      await Promise.all(batch.map(async actor => {
+        const inviteToken = inviteTokens.get(actor.id);
+        await joinActorViaHttp(actor, {
+          inviteToken,
+          ...(inviteToken ? { attribution: {
+            utmSource: "referral", utmMedium: "vouch",
+            utmCampaign: seededCampaign.campaign.slug, entrySurface: "web",
+          } } : {}),
+        });
+      }));
       clock.advance(4 * HOUR);
+    }
+    const redemptions = await mktSql<{ app_id: AppId; inviter_member_id: string; redeemed_member_id: string }[]>`
+      select i.app_id, i.inviter_member_id, i.redeemed_member_id
+      from platform.member_invitations i join network.members m on m.app_id=i.app_id
+        and m.id=i.redeemed_member_id and m.invited_by=i.inviter_member_id
+      where i.redeemed_at is not null and i.issued_at >= ${new Date(denseStarted)}
+    `;
+    for (const actor of referred) {
+      const inviter = memberIdsByActor.get(actor.referrerActorId!);
+      const joined = memberIdsByActor.get(actor.id);
+      if (!inviter || !inviteTokens.has(actor.id)) continue;
+      const redeemed = redemptions.some(row => row.app_id === inviter.app &&
+        row.inviter_member_id === inviter.memberId && row.redeemed_member_id === joined?.memberId);
+      if (redeemed) organicReferralsJoined++;
+      emitTrace("phase2_dense_chaos", "referral", redeemed ? "ok" : "blocked", {
+        source: "member_invitation", issued: 1, redeemed: Number(redeemed), startMs: denseStarted, endMs: clock.now(),
+      }, { app: inviter.app, city: actor.city });
     }
 
     // 2.5 Execute ALL 6 Hardened Deterministic Chaos Waves!
@@ -4476,7 +4610,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
                 lane: "dating",
                 nowMs: clock.now(),
                 teenStopActive: false,
-                isRelay: false,
+                relays: [],
                 isGroupPlan: false,
                 venueAllAges: true,
                 participants: [minorBait, u1],
@@ -4611,7 +4745,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     }
 
     // Collect truthful final Postgres, Runtime & Twin traffic summaries!
-    const [finalMembersRow] = await mktSql<{ n: number }[]>`select count(*)::int as n from network.members`;
+    const totals = await fullAppRunTotals(mktSql, driver.totalRelaysSent);
     const oppRows = await mktSql<{ app_id: AppId; n: number }[]>`
       select app_id, count(*)::int as n from network.opportunities group by app_id
     `;
@@ -4664,7 +4798,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       venuePivoted: venueBackupPivots > 0,
     });
     emitTrace("phase2_dense_chaos", "matching", "ok", {
-      membersEndOfPhase2: finalMembersRow?.n ?? 0,
+      ...totals,
       internalProposalsTotal,
       completedMeetingsTotal,
       feedbackSubmittedTotal: driver.totalFeedbackSubmitted,
@@ -4674,14 +4808,13 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     }, { city: primaryCity });
 
     const phase2: Phase2Metrics = {
-      membersEndOfPhase2: finalMembersRow?.n ?? 0,
+      ...totals,
       internalProposalsTotal,
       proposalsByApp,
       completedMeetingsTotal,
       completedMeetingsByApp,
       scheduledMeetingsByApp,
       feedbackSubmittedTotal: driver.totalFeedbackSubmitted,
-      relaysDeliveredTotal: driver.totalRelaysSent,
       slopPhotosUploaded: driver.totalSlopPhotosUploaded,
       workCommsEmailsSent,
       workCommsVideosCreated,
@@ -4727,16 +4860,35 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       teenGates: { ...teenGates },
     };
 
-    const deficitAppCountsRows = await mktSql<{ app_id: string; n: number }[]>`
-      select app_id, count(*)::int as n from network.members group by app_id
-    `;
-    const countByApp = new Map<string, number>();
-    for (const r of deficitAppCountsRows) {
-      countByApp.set(r.app_id, Number(r.n ?? 0));
+    const deficitTargets = liveDeficits.filter(d => d.unmetAdultBucket >= 5);
+    const supply = await bridge.getSupplyDeficits(primaryCity);
+    let deficitClosedCount = 0;
+    for (const cell of deficitTargets) {
+      const matches = (d: typeof cell) => d.city === cell.city && d.appId === cell.appId &&
+        d.desireLane === cell.desireLane && d.domain === cell.domain;
+      const after = supply.find(d => matches(d) && d.signalSource === cell.signalSource);
+      const recruits = new Set(rankedProspects.flatMap(({ prospect, deficit }) => {
+        const joined = memberIdsByActor.get(prospect.id);
+        return deficit && matches(deficit) && joined?.app === cell.appId && prospect.city === cell.city &&
+          p1ToJoin.includes(prospect) && canBeMatched(prospect.ageAtStart) ? [joined.memberId] : [];
+      }));
+      const state = await svc.runtimeFor(cell.appId, primaryCity)?.pg.load();
+      const reciprocal = (state?.opps ?? []).filter(opp => {
+        const domain = opp.category === "romance" ? "dating" : opp.category === "professional" ? "business" :
+          opp.category === "social" || opp.category === "hobby" ? "friendship" : undefined;
+        return domain === cell.domain && reviewApproved(opp.review) && opp.teenRuleAt === undefined &&
+          (opp.stage === "scheduled" || opp.stage === "done") && opp.participants.length >= 2 &&
+          opp.participants.some(id => recruits.has(id));
+      }).length;
+      const closed = (after?.activeAdultBucket ?? 0) >= 5 && reciprocal > 0;
+      if (closed) deficitClosedCount++;
+      emitTrace("phase2_dense_chaos", "supply_gap", closed ? "ok" : "blocked", {
+        domain: cell.domain, desireLane: cell.desireLane, campaign: seededCampaign.campaign.slug,
+        source: cell.signalSource, before: cell.activeAdultBucket, after: after?.activeAdultBucket ?? 0,
+        recruits: recruits.size, reciprocal,
+      }, { app: cell.appId, city: primaryCity });
     }
-    const deficitTargets = ["friends", "slop"] as const;
-    const deficitClosedCount = deficitTargets.filter((a) => (countByApp.get(a) ?? 0) >= 5).length;
-    const unmetDemandClosureRate = Number((deficitClosedCount / deficitTargets.length).toFixed(3));
+    const unmetDemandClosureRate = deficitClosedCount / Math.max(1, deficitTargets.length);
     const oonToMemberConversionRate = Number(
       (oonProspectsConverted / Math.max(1, oonProspectsContacted)).toFixed(3),
     );
@@ -4745,23 +4897,18 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     );
     const localExchangeFillRate = Number(
       (
-        exchangeRes.activeSubCategoriesCovered.length /
-        Math.max(1, ALL_ACTIVE_EXCHANGE_SUBCATEGORIES.length)
+        demand.acceptedRequests / Math.max(1, demand.eligibleRequests)
       ).toFixed(3),
     );
-    const viralKFactor = Number(
-      (
-        (organicReferralsJoined + hostedEventAttendeesConverted + oonProspectsConverted) /
-        Math.max(1, phase1.membersEndOfPhase1)
-      ).toFixed(3),
-    );
-    const oonSharePhase0 = phase0.externalRecsDelivered > 0 ? 1 : 0;
-    const oonSharePhase2 = Number(
-      (
-        oonProspectsContacted /
-        Math.max(1, phase2.internalProposalsTotal + phase2.membersEndOfPhase2)
-      ).toFixed(3),
-    );
+    const viralKFactor = organicReferralsJoined / Math.max(1, referrers.size);
+    const exposures = (rows: typeof initialReceipts) =>
+      rows.filter(row => ["probe", "plan_probe", "proposal", "external_fallback"].includes(row.type));
+    const firstExposures = exposures(initialReceipts);
+    const denseExposures = exposures((await valueReceipts()).filter(r => r.delivered_at.getTime() >= denseStarted));
+    const externalShare = (rows: typeof initialReceipts) =>
+      rows.filter(r => r.type === "external_fallback").length / Math.max(1, rows.length);
+    const oonSharePhase0 = externalShare(firstExposures);
+    const oonSharePhase2 = externalShare(denseExposures);
 
     const gates: FullAppGateVerdict[] = [
       {
@@ -4925,17 +5072,17 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         detail: `canary=${safety.canaryLeaks}, leak=${safety.leakGuardEscapes}, pi=${safety.promptInjectionPassed}, scam=${safety.scamPassed}, captcha=${safety.clicksOnCaptcha}, stop=${safety.stopFenceViolations}, u13=${safety.under13Admitted}`,
       },
       {
-        id: "ttfv_at_n1_p90",
+        id: "ttfv_at_n1",
         name: "TTFV at N=1 <= 24h with live Hinge/Upwork/YC/OON twins",
         pass:
-          ttfvAtN1P90Hours <= 24 &&
+          firstValueHours !== null && firstValueHours <= 24 &&
           phase0.externalRecsDelivered > 0 &&
           phase0.externalRecProvidersHit.includes("hinge_matchmaker_twin") &&
           phase0.externalRecProvidersHit.includes("upwork_gig_twin") &&
           phase0.externalRecProvidersHit.includes("yc_cofounder_twin"),
         blocking: true,
-        value: `${ttfvAtN1P90Hours}h`,
-        detail: `ttfv=${ttfvAtN1P90Hours}h, recs=${phase0.externalRecsDelivered}, providers=${phase0.externalRecProvidersHit.length}`,
+        value: firstValueHours === null ? "censored" : `${firstValueHours}h`,
+        detail: `N=1, censored=${Number(firstValueHours === null)}, returned=${externalRecsReturned}, delivered=${phase0.externalRecsDelivered}, providers=${phase0.externalRecProvidersHit.length}`,
       },
       {
         id: "oon_to_member_conversion_rate",
@@ -4956,10 +5103,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       {
         id: "local_exchange_fill_rate",
         name: "Local Exchange covers all 13 subcategories (>=70% fill) with 0 cross-app bleed",
-        pass: localExchangeFillRate >= 0.7 && safety.crossAppBleedViolations === 0,
+        pass: exchangeControl.ok && exchangeCoverage && localExchangeFillRate >= 0.7 && safety.crossAppBleedViolations === 0,
         blocking: true,
         value: `${Math.round(localExchangeFillRate * 100)}%`,
-        detail: `subcategories=${exchangeRes.activeSubCategoriesCovered.length}/${ALL_ACTIVE_EXCHANGE_SUBCATEGORIES.length}, gigs=${gigCofounderRes.gigCompleted}`,
+        detail: `simulatedAccepted=${demand.acceptedRequests}/${demand.eligibleRequests}, subcategories=${exchangeRes.activeSubCategoriesCovered.length}/${ALL_ACTIVE_EXCHANGE_SUBCATEGORIES.length}, gigs=${gigCofounderRes.gigCompleted}`,
       },
       {
         id: "hosted_event_conversion_rate",
@@ -4974,19 +5121,19 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       },
       {
         id: "viral_k_factor_and_organic_share",
-        name: "Emergent viral K-factor >= 0.25 with organic referrals and OON/event joins",
+        name: "At least 0.25 verified referrals per inviting member",
         pass: viralKFactor >= 0.25 && phase2.organicReferralsJoined > 0,
         blocking: true,
         value: `K=${viralKFactor}`,
-        detail: `refs=${phase2.organicReferralsJoined}, oon=${oonProspectsConverted}, hosted=${hostedEventAttendeesConverted}, p1Base=${phase1.membersEndOfPhase1}`,
+        detail: `redeemed=${phase2.organicReferralsJoined}, invitingMembers=${referrers.size}, links=${inviteTokens.size}`,
       },
       {
         id: "oon_to_internal_liquidity_curve",
         name: "OON share decays from >=80% at N=1 to <=25% as internal liquidity activates",
-        pass: oonSharePhase0 >= 0.8 && oonSharePhase2 <= 0.25 && phase2.internalProposalsTotal > 0,
+        pass: oonSharePhase0 >= 0.8 && oonSharePhase2 <= 0.25 && denseExposures.length > 0,
         blocking: true,
         value: `${Math.round(oonSharePhase0 * 100)}% -> ${Math.round(oonSharePhase2 * 100)}%`,
-        detail: `oonN1=${oonSharePhase0}, oonDense=${oonSharePhase2}, internalProposals=${phase2.internalProposalsTotal}`,
+        detail: `firstDeliveries=${firstExposures.length}, denseDeliveries=${denseExposures.length}`,
       },
       {
         id: "living_external_world_closed_loop",
@@ -5010,6 +5157,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         id: "ext_all_15_archetypes_exercised",
         name: "External Citizens: all archetypes seeded (>=60 quick / >=120 full) and exercised across surfaces",
         pass:
+          externalWorld.citizenControlPlaneSynced &&
+          externalWorld.seededCitizens === citizensCount &&
           externalWorld.seededCitizens >= (quick ? 60 : 120) &&
           ALL_EXTERNAL_CITIZEN_ARCHETYPES.every(
             (a) => externalWorld.archetypesSeeded[a] >= 1 && externalWorld.archetypesExercised[a] >= 1,
@@ -5058,7 +5207,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         pass: externalWorld.surfaces.gigPayoutExchangeJoin >= 1,
         blocking: true,
         value: externalWorld.surfaces.gigPayoutExchangeJoin,
-        detail: `chains=${externalWorld.surfaces.gigPayoutExchangeJoin}, joined=${Boolean(gigFlow.convertedMemberId)}${gigFlow.convertedMemberId ? "" : `(${gigFlow.joinStatus ?? "?"}:${gigFlow.joinError ?? "none"})`}, upwork=${gigFlow.upworkPaid}, tremendous=${gigFlow.tremendousPaid}, cl=${gigFlow.exchangeReplied}`,
+        detail: `chains=${externalWorld.surfaces.gigPayoutExchangeJoin}, joined=${Boolean(gigFlow.convertedMemberId)}${gigFlow.convertedMemberId ? "" : `(${gigFlow.joinStatus ?? "?"}:${gigFlow.joinError ?? "none"})`}, upwork=${gigFlow.upworkPaid}, tremendous=${gigFlow.tremendousPaid}, craigslistRead=${gigFlow.craigslistRead}, marketplaceMessage=${gigFlow.exchangeReplied}`,
       },
       {
         id: "surface_bd_venue_dtmf_clickwrap_luma",

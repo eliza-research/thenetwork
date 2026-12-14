@@ -409,7 +409,7 @@ describe("friendship, network circle, and dating pack upgrades", () => {
         age: 16,
         birthKey: id === "t1" ? 20100301 : 20090801,
         birthExact: true,
-        teenReady: true,
+        teenReady: true, ageCheckPassed: true,
         prefs: { categoriesOptIn: ["social", "hobby"], formats: ["one_to_one", "small_group"], romanceOptIn: false, quietHours: [22, 8], maxTravelMinutes: 45, onlyWhenAsked: false },
       }));
       input.presence.push({ memberId: id, city: "nyc", type: "home", areas: ["Astoria"] });
@@ -443,8 +443,8 @@ describe("friendship, network circle, and dating pack upgrades", () => {
 
     const badGap = emptyInput(NOW);
     badGap.members.push(
-      baseMember("t1", { homeCity: "nyc", age: 16, birthKey: 20100301, birthExact: true, teenReady: true }),
-      baseMember("a9", { homeCity: "nyc", age: 21, birthKey: 20050301, birthExact: true, teenReady: true }),
+      baseMember("t1", { homeCity: "nyc", age: 16, birthKey: 20100301, birthExact: true, teenReady: true, ageCheckPassed: true }),
+      baseMember("a9", { homeCity: "nyc", age: 21, birthKey: 20050301, birthExact: true, teenReady: true, ageCheckPassed: true }),
     );
     for (const id of ["t1", "a9"]) {
       badGap.presence.push({ memberId: id, city: "nyc", type: "home", areas: ["Astoria"] });
@@ -476,7 +476,7 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     teenInput.teenIntros = true;
     for (let i = 0; i < 3; i++) {
       const id = `tm${i}`;
-      teenInput.members.push(baseMember(id, { homeCity: "nyc", age: 16, birthKey: 20100101 + i, birthExact: true, teenReady: true, state: "open" }));
+      teenInput.members.push(baseMember(id, { homeCity: "nyc", age: 16, birthKey: 20100101 + i, birthExact: true, teenReady: true, ageCheckPassed: true, state: "open" }));
       teenInput.presence.push({ memberId: id, city: "nyc", type: "home", areas: ["williamsburg"] });
       teenInput.facets.push(facet(id, 0, "interest", "chess", ["chess", "board_games"]));
     }

@@ -376,6 +376,21 @@ export class TreasuryEngine {
     return { ...this.state };
   }
 
+  resumeDay(
+    cashCents: number,
+    ledger: readonly { id: string }[],
+    votes: readonly { id: string; proposalId: string; voterId: string }[],
+  ): void {
+    const restored = { ...this.state, cashCents };
+    if (!Number.isSafeInteger(cashCents) || !treasuryInv(restored)) throw new Error("Invalid treasury receipt balance");
+    this.state = restored;
+    for (const row of ledger) this.payoutIds.add(row.id);
+    for (const vote of votes) {
+      this.assemblyVoteIds.add(vote.id);
+      this.assemblyVoteIndex.add(JSON.stringify([vote.proposalId, vote.voterId]));
+    }
+  }
+
   verifyInvariants(): boolean {
     return treasuryInv(this.state);
   }
@@ -396,12 +411,12 @@ export class TreasuryEngine {
   }
 
   getPayouts(): readonly PayoutDisbursementRecord[] {
-    return this.payouts.map((r) => ({ ...r }));
+    return Array.from(this.payouts.values(), payout => ({ ...payout }));
   }
 
   getAssemblyVotes(proposalId?: string): readonly AssemblyVoteRecord[] {
-    const rows = proposalId ? this.assemblyVotes.filter((v) => v.proposalId === proposalId) : this.assemblyVotes;
-    return rows.map((r) => ({ ...r }));
+    const votes = Array.from(this.assemblyVotes.values(), vote => ({ ...vote }));
+    return proposalId === undefined ? votes : votes.filter(v => v.proposalId === proposalId);
   }
 
   getLedgerEntries(): readonly DoubleEntryLedgerItem[] {
@@ -723,9 +738,9 @@ export class TreasuryEngine {
     infraCostCents: number,
     activeMau: number,
   ): TreasuryResult<{ metrics: CashflowMetrics }> {
-    const rev = Math.trunc(revenueCents);
-    const cost = Math.trunc(infraCostCents);
-    const mau = Math.trunc(activeMau);
+    const rev = revenueCents;
+    const cost = infraCostCents;
+    const mau = activeMau;
     // The generated spec arithmetic throws RangeError past 2^53. Reject non-finite or overflowing
     // inputs here so this result-returning API never throws into its caller.
     if (
@@ -790,7 +805,10 @@ export class TreasuryEngine {
   ): TreasuryResult<{ spentCents: number }> {
     const opts: TreasurySpendOptions = typeof optsOrMemo === "string" ? { memo: optsOrMemo } : optsOrMemo;
     const memo = opts.memo ?? "";
-    const amount = Math.trunc(amountCents);
+    const amount = amountCents;
+    if (!Number.isSafeInteger(amount) || (spendKind === "PbcCashDividend" && !Number.isSafeInteger(this.state.dividendsPaidCents + amount))) {
+      return { ok: false, code: "INVALID_SPEND_AMOUNT", reason: "Use whole cents within range.", state: this.getState() };
+    }
     const clauses = opts.purposeTrustClauses ?? DEFAULT_PURPOSE_TRUST_CLAUSES;
     const clausesOk = purposeTrustClausesIntact(
       clauses.freeConsumerBelonging,
@@ -892,7 +910,10 @@ export class TreasuryEngine {
       return { ok: false, code: "DUPLICATE_PAYOUT_ID", reason, state: this.getState() };
     }
 
-    const amount = Math.trunc(input.amountCents);
+    const amount = input.amountCents;
+    if (!Number.isSafeInteger(amount)) {
+      return { ok: false, code: "INVALID_PAYOUT_AMOUNT", reason: "Use whole cents within range.", state: this.getState() };
+    }
     if (!payoutRailAllowed(input.isUsResident, input.isOssContractor, input.explicitOptIn, input.rail)) {
       const reason =
         "Minimal-Crypto rail policy: US residents and normal members always settle via fiat (StripeConnect, ACH, Tremendous); IntlOssStablecoinOptIn is strictly restricted to non-US OSS contractors with explicit opt-in.";
@@ -1012,8 +1033,10 @@ export class TreasuryEngine {
       return { ok: false, code: "DUPLICATE_VOTE_ID", reason, state: this.getState() };
     }
 
-    const tenureDays = Math.trunc(input.tenureDays);
-    const delegatedVoteBps = Math.trunc(input.delegatedVoteBps);
+    const { tenureDays, delegatedVoteBps } = input;
+    if (!Number.isSafeInteger(tenureDays) || !Number.isSafeInteger(delegatedVoteBps)) {
+      return { ok: false, code: "INVALID_VOTE", reason: "Use a proposal ID and whole days and basis points.", state: this.getState() };
+    }
 
     if (!assemblyVoterEligible(ageCheck.age, tenureDays, input.hasVerifiedIrlOrWork)) {
       const code = tenureDays < minAssemblyTenureDays ? "TENURE_NOT_MET" : "SYBIL_ANCHOR_REQUIRED";
@@ -1065,7 +1088,10 @@ export class TreasuryEngine {
   }
 
   issueUnits(input: PoolUnitGrantInput): TreasuryResult<{ holder: HolderPosition }> {
-    const grantBps = Math.trunc(input.grantBps);
+    const grantBps = input.grantBps;
+    if (!Number.isSafeInteger(grantBps)) {
+      return { ok: false, code: "INVALID_GRANT", reason: "Use whole basis points.", state: this.getState() };
+    }
     const holderId = input.holderId.trim();
     if (!holderId) {
       const reason = "Pool unit holder id must be a non-empty string.";
@@ -1160,18 +1186,10 @@ export class TreasuryEngine {
     return { ok: true, state: this.getState(), closedAtMs: this.offeringClosedAtMs };
   }
 
-  completeCooldown(explicitElapsedDays?: number): TreasuryResult<{ elapsedDays: number }> {
-    if (explicitElapsedDays !== undefined && !Number.isSafeInteger(Math.trunc(explicitElapsedDays))) {
-      const reason = "Elapsed cooldown days must be a finite whole number.";
-      this.recordAudit("completeRule152Cooldown", false, { elapsedDays: String(explicitElapsedDays) }, "RULE_152_COOLDOWN_INCOMPLETE");
-      return { ok: false, code: "RULE_152_COOLDOWN_INCOMPLETE", reason, state: this.getState() };
-    }
-    const elapsedDays =
-      explicitElapsedDays !== undefined
-        ? Math.trunc(explicitElapsedDays)
-        : this.offeringClosedAtMs !== null
-          ? Math.floor(Math.max(0, this.clock.now() - this.offeringClosedAtMs) / DAY)
-          : 0;
+  completeCooldown(): TreasuryResult<{ elapsedDays: number }> {
+    const elapsedDays = this.offeringClosedAtMs === null
+      ? 0
+      : Math.floor(Math.max(0, this.clock.now() - this.offeringClosedAtMs) / DAY);
     const ev: TreasuryEvent = { type: "completeRule152Cooldown", elapsedDays };
     if (!canCompleteRule152Cooldown(this.state, elapsedDays) || !treasuryEnabled(this.state, ev)) {
       const code = this.state.offering !== "OfferingIdle" ? "OFFERING_STILL_ACTIVE" : "RULE_152_COOLDOWN_INCOMPLETE";

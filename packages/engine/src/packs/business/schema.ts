@@ -56,6 +56,7 @@ export const T = {
   openings: "peon:openings:",      // job/gig: open headcount / slots
   posting: "peon:posting:",        // service: a manager/poster facet belonging to one posting (intent id); seats.ts
   postingUpdatedAt: "peon:posting_updated_at:", // service: private revision time of a posting (epoch ms)
+  officialRoleCity: "peon:official_role_city:",
   postingClosedReason: "peon:posting_closed_reason:", // service: private close reason of a posting (closed | filled)
   seatCap: "peon:seat_cap:",       // job/gig seat: openings left this run (seats.ts); caps the slate
   urgency: "peon:urgency:",        // job: 1-3
@@ -101,6 +102,7 @@ export const BT = {
   openings: "business:openings:",
   posting: "business:posting:",
   postingUpdatedAt: "business:posting_updated_at:",
+  officialRoleCity: "business:official_role_city:",
   postingClosedReason: "business:posting_closed_reason:",
   seatCap: "business:seat_cap:",
   urgency: "business:urgency:",

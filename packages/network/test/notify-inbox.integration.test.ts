@@ -1,8 +1,9 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 
 // spec/outboundAdmission.md, "Replies, quiet hours and unanswered messages limit when a send can go out"
@@ -192,6 +193,81 @@ test.skipIf(!pgAvailable)("a 17-year-old reads no slop update, and the same memb
     expect((await service.updatesFor(personId, "slop", "claude", undefined, () => true)).map(u => u.summary)).toEqual(["A standalone update."]);
   } finally {
     await service.close();
+    await dropDb(url);
+  }
+}, 120_000);
+
+test.skipIf(!pgAvailable)("a shared digest respects each source app at planning and provider claim and releases an unsent slot", async () => {
+  const url = await migratedDb("network_notify_origin");
+  const sql = new SQL(url);
+  const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
+  const phone = "+12125550391";
+  const texts: string[] = [];
+  const carrier = new BlooioAdapter({
+    app: "ntwrk", from: "+12125550392", clock, log: () => {}, provider: {
+      kind: "sim",
+      async send(request) {
+        if (request.idempotencyKey.startsWith("tn:ntf_")) texts.push(request.text);
+        return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
+      },
+    },
+  });
+  const service = new NetworkService({
+    url, clock, photoStorage: null, log: () => {}, env: { PLATFORM_ENV: "dev" },
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
+    adapter: (_, rt) => rt.app.id === "ntwrk" ? carrier : new BlooioAdapter({
+      app: "peon", from: "+12125550393", clock, log: () => {},
+      provider: { kind: "sim", async send(request) { return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" }; } },
+    }),
+  });
+  try {
+    await service.start();
+    const invite = await service.accounts.invite(APPS.ntwrk, phone);
+    if (!invite) throw new Error("The invitation was missing");
+    for (const app of [APPS.ntwrk, APPS.peon]) {
+      const result = await service.accounts.join(app, { e164: phone, personId: invite.personId }, {
+        firstName: "Ari", age: 31, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
+      });
+      if (!result.ok) throw new Error(result.error);
+    }
+    const personId = invite.personId;
+    const notify = service.notify!;
+    const setPeon = (status: "paused" | "normal") => sql`update network.members set participation_state=${status}
+      where person_id=${personId}::uuid and app_id='peon'`;
+    const add = (id: string, urgency: "urgent" | "requested") => notify.add({
+      personId, app: "peon", eventType: "information", subjectId: id, urgency, summary: `Your ${id} update is ready.`,
+    }, clock.now() - 6 * MINUTE);
+    await carrier.engaged(phone);
+    const { item: proactive } = await add("hiring", "urgent");
+    const { item: requested } = await add("requested", "requested");
+    await setPeon("paused");
+    const planned = await notify.plan(clock.now());
+    expect.soft(planned.sends.map(plan => plan.itemIds)).toEqual([[requested.id]]);
+    await setPeon("normal");
+    const waiting = vi.spyOn(carrier, "deliver").mockResolvedValue([]);
+    await service.notifyTick();
+    waiting.mockRestore();
+    const [staged] = await sql`select id, status from platform.outbound where left(id, 4)='ntf_' and app_id='ntwrk'`;
+    expect(staged?.id).toBeTruthy();
+    await setPeon("paused");
+    await carrier.queue.drain();
+    await service.notifyTick();
+    const [result] = await sql`select status from platform.outbound where id=${staged.id}`;
+    expect.soft(result.status).toBe("suppressed_ineligible");
+    expect.soft(texts).toEqual([]);
+    expect.soft((await notify.store.getDelivery(staged.id))?.countsTowardCap).toBe(false);
+    expect.soft((await notify.store.unseen(personId, clock.now())).map(item => item.id)).toContain(proactive.id);
+    expect.soft((await notify.store.pendingDeliveries(personId)).map(item => item.deliveryId)).not.toContain(staged.id);
+    await setPeon("normal");
+    await carrier.engaged(phone);
+    await add("new", "urgent");
+    await service.notifyTick();
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("new update");
+    expect(texts[0]).not.toContain("hiring update");
+  } finally {
+    await service.close();
+    await sql.close();
     await dropDb(url);
   }
 }, 120_000);

@@ -38,7 +38,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-test.skipIf(!pgAvailable)("a restore that fails in pg_restore leaves no scratch database, and the same name works on the next try", async () => {
+test.skipIf(!pgAvailable)('spec/databaseRestore.md, "Story: Check a backup by restoring it into a new database" removes a failed restore and compares the retry with the backup', async () => {
   const r = await backup({ url: `postgres://${USER}@localhost:${DEV_PG_PORT}/${SRC}`, outDir: dir, roles: false });
   const good = await readFile(join(dir, "db.dump"));
   await writeFile(join(dir, "db.dump"), "PGDMP this is not a dump");

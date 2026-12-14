@@ -58,6 +58,10 @@ message ID still resolve there. Omit a closed opportunity or a missing
 opportunity from an explicitly bound text. Ordinary updates with no
 opportunity remain visible. An item summary has at most 500 characters.
 
+For an adult with current eligibility, report a first invitation only after the provider accepts a proactive invitation or plan probe. A generated proposal, a system message, a reply and a dry run cannot qualify. Use a single replay key per app and recipient. Signup and later milestones use the same app-scoped pseudonym. Exclude the internal member ID and message text from both the payload and replay key.
+
+Both invitation and acceptance records require a current approval and a member on the approved roster. A booking counts as an acceptance only after that member agrees and the provider accepts the booking message. A staff hold, a closed opportunity and an unconfirmed queue entry do not count.
+
 ```quint
 pure val networkTextSummaryLimit: int = 500
 
@@ -67,6 +71,29 @@ pure def networkTextCanProduceInboxItem(system: bool, messageType: str): bool =
     or messageType == "checkin" or messageType == "relay"
     or messageType == "reminder" or messageType == "feedback_request" or messageType == "cancellation"
     or messageType == "scheduling")
+
+pure def acceptedInvitationMilestone(accepted: bool, proactive: bool, system: bool, messageType: str): bool =
+  accepted and proactive and not(system) and (messageType == "probe" or messageType == "plan_probe")
+
+pure def lawInvitationMilestoneRequiresReceipt(proactive: bool, system: bool, messageType: str): bool =
+  not(acceptedInvitationMilestone(false, proactive, system, messageType))
+
+type DeliveryMilestone = NoDeliveryMilestone | InvitationReceived | MatchAccepted
+
+pure def deliveryMilestone(accepted: bool, proactive: bool, system: bool, messageType: str,
+    approved: bool, participant: bool, stage: str, status: str, booked: bool): DeliveryMilestone =
+  if (not(approved and participant and accepted) or system) NoDeliveryMilestone
+  else if (acceptedInvitationMilestone(accepted, proactive, system, messageType)
+    and (stage == "PROPOSED" or stage == "SCHEDULED" or stage == "COMPLETED")) InvitationReceived
+  else if (messageType == "proposal" and booked and (stage == "SCHEDULED" or stage == "COMPLETED")
+    and (status == "confirmed" or status == "accepted" or status == "attended" or status == "no_show")) MatchAccepted
+  else NoDeliveryMilestone
+
+pure def lawPendingReviewHasNoMilestone(proactive: bool, messageType: str, stage: str, status: str): bool =
+  deliveryMilestone(true, proactive, false, messageType, false, true, stage, status, true) == NoDeliveryMilestone
+
+pure def lawDryRunHasNoMilestone(proactive: bool, messageType: str, stage: str, status: str): bool =
+  deliveryMilestone(false, proactive, false, messageType, true, true, stage, status, true) == NoDeliveryMilestone
 
 type NetworkTextProjection = SkipRecordedText | ProjectOpportunityText | ProjectUnboundText
 
@@ -153,10 +180,18 @@ pure def sometimesLeavesInboxUnchanged(flow: AcknowledgementFlow): bool = flow.p
 
 ### Count a delivery action only when the store closes a pending delivery
 
+Before crediting an action, refresh the queue receipt for the affected delivery. A queued or definitively unsent text has no response window. An action earlier than the provider's send time cannot close the delivery. Use the incoming reply's recorded time, capped at the current clock, even if the service processes it later. When actions or other uses arrive out of order, keep the latest use time on that surface.
+
 For token use, the shell looks for a delivery among the token's stored items. For a reply in the thread, it checks the member's pending deliveries. The store closes an acted delivery and counts it on the surface that acted in one mutation. The expiry sweep closes still-pending deliveries sent strictly before the cutoff and counts them on their recorded targets in the same mutation. A failed count write leaves the delivery pending. A repeated action or sweep cannot count a closed delivery again.
 
 ```quint
 pure def pendingDeliveryMayClose(pending: bool): bool = pending
+
+pure def pendingDeliveryMayAct(pending: bool, sentAt: int, actionAt: int): bool =
+  pendingDeliveryMayClose(pending) and sentAt <= actionAt
+
+pure def lawNoActionBeforeSend(pending: bool, sentAt: int, actionAt: int): bool =
+  actionAt < sentAt implies not(pendingDeliveryMayAct(pending, sentAt, actionAt))
 
 pure def pendingDeliveryMayExpire(pending: bool, sentAt: int, cutoff: int): bool =
   pendingDeliveryMayClose(pending) and sentAt < cutoff

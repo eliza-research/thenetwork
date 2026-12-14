@@ -9,17 +9,19 @@ import {afterAll, beforeAll, expect, test, vi} from "vitest";
 import {createHash, randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import type { CapitalEvent } from "../../capital/src/index.ts";
-import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
+import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, TAG_BY_ID, maxActiveTagsPerMember, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
 import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
 import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
+import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {TURN_PATH, TURN_RECEIPT_PATH, type TurnRequest, type TurnReceiptRequest} from "../../core/src/svc/contract.ts";
 import {BlooioAdapter, DryRunAdapter} from "../service/channel.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import {CONTEXT_UNAVAILABLE_REPLY, lookingForAsk, NetworkService} from "../service/service.ts";
+import {ELIZA_NOTICE} from "../src/copy.ts";
 import {inboxKeepMs} from "../../core/src/generated/platformRetention.ts";
 import {turnTombstoneKeepMs} from "../../core/src/generated/signedInbox.ts";
 import { slopOnboarding } from "../service/packs.ts";
@@ -27,6 +29,7 @@ import { loadSnapshot } from "../service/snapshot.ts";
 import type { NetworkState } from "../src/network.ts";
 import {networkRoutePolicy, routeEnvelopeAllowed} from "../service/route-authority.ts";
 import { importPublicEvents } from "../service/import-public-events.ts";
+import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import { readPublicEvents } from "../service/public-events.ts";
 import { applyBaseProfileGrants } from "../service/base-profile-share.ts";
 import { brandOf, copyFor } from "../src/copy.ts";
@@ -103,11 +106,11 @@ test("signed turns collect direct replies, replay immutable JSON and isolate con
   expect(escaped).toBe(0);
 },60_000);
 
-test("a domain command must name the domain it turns on or off", async () => {
-  const phone = "+12125550186", before = escaped;
+async function domainConversation(phone: string) {
+  const before = escaped;
   const say = async (id: string, text: string) => {
     clock.advance(MINUTE);
-    const response = await post(turn(id, phone, text));
+    const response = await post(turn(`${phone.slice(-4)}-${id}`, phone, text));
     expect(response.status).toBe(200);
     return ((await response.json() as any).replies ?? []).join(" ") as string;
   };
@@ -116,10 +119,20 @@ test("a domain command must name the domain it turns on or off", async () => {
   await say("domain-object-join", "Noa, 31");
   await say("domain-object-apps", "friends");
   const apps = async () => (await service.people.memberships((await service.accounts.personFor(phone))!.id)).map(m => `${m.app}:${m.state}`).sort();
+  return { apps, say, domainReply, before };
+}
+
+test("a domain command must name the domain it turns on or off in ordinary conversation", async () => {
+  const { apps, say, domainReply, before } = await domainConversation("+12125550186");
   const prose = ["Can you add a dinner date on Friday", "join a run club with friends", "leave work early, want to grab drinks", "drop the dinner date",
     "add the business address to the invite"];
   for (const [i, text] of prose.entries()) expect(await say(`domain-object-prose-${i}`, text), text).not.toMatch(domainReply);
   expect(await apps()).toEqual(["friends:active", "ntwrk:active"]);
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("a domain command must name the domain it turns on or off in a pause request", async () => {
+  const { apps, say, domainReply, before } = await domainConversation("+12125550881");
   const commands = ["enable dating", "also match me for dating and business", "turn off my work matching",
     "start dating & friends again please", "pause dating for 2 weeks", "pause dating for a week", "pause dating until January",
     "stop dating for now", "I want to stop dating for a while", "stop dating for a bit", "stop dating, I met someone", "disable dating domain."];
@@ -128,14 +141,36 @@ test("a domain command must name the domain it turns on or off", async () => {
   expect(await say("domain-object-forever", "stop dating forever")).toBe("Disabled Dating. Active domains: Friendship, Business.");
   expect(await apps()).toContain("slop:paused");
   await say("domain-object-forever-on", "enable dating");
-  const optOuts = ["stop dating, my job is busy", "pause dating until my friends visit", "stop dating, everything else is fine",
-    "stop dating for good", "stop dating pls", "stop dating now", "stop dating I met someone", "remove me from dating", "stop all dating",
-    "turn off the dating domain", "pause dating till january", "stop dating for a few weeks", "stop dating thanks", "stop dating ok",
-    "stop dating asap", "disable the dating", "disable dating I met someone", "pause dating for two weeks", "no more dating texts"];
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test.each([
+  { phone: "+12125550882", scope: "explanations", optOuts: [
+    "stop dating, my job is busy", "pause dating until my friends visit", "stop dating, everything else is fine",
+    "stop dating I met someone", "disable dating I met someone",
+  ] },
+  { phone: "+12125550883", scope: "time limits", optOuts: [
+    "stop dating for good", "stop dating now", "pause dating till january", "stop dating for a few weeks", "pause dating for two weeks",
+  ] },
+  { phone: "+12125550884", scope: "short replies", optOuts: [
+    "stop dating pls", "stop dating thanks", "stop dating ok", "stop dating asap",
+  ] },
+  { phone: "+12125550885", scope: "domain names", optOuts: [
+    "remove me from dating", "stop all dating", "turn off the dating domain", "disable the dating", "no more dating texts",
+  ] },
+])("a domain command must name the domain it turns on or off with $scope", async ({ phone, optOuts }) => {
+  const { say, before } = await domainConversation(phone);
+  await say("domain-object-all-on", "enable dating and friends and business");
   for (const [i, text] of optOuts.entries()) {
     expect(await say(`domain-object-trailing-${i}`, text), text).toBe("Disabled Dating. Active domains: Friendship, Business.");
     await say(`domain-object-trailing-on-${i}`, "enable dating");
   }
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("a domain command must name the domain it turns on or off in a list", async () => {
+  const { apps, say, before } = await domainConversation("+12125550886");
+  await say("domain-object-all-on", "enable dating and friends and business");
   expect(await say("domain-object-list-off", "turn off dating, work")).toBe("Disabled Dating, Business. Active domains: Friendship.");
   expect(await apps()).toEqual(expect.arrayContaining(["slop:paused", "peon:paused"]));
   expect(await say("domain-object-oxford-on", "enable dating, friends, and business")).toMatch(/Active domains: Dating, Friendship, Business\.$/);
@@ -768,6 +803,10 @@ test("signed solo concierge offers current public listings without recruiting an
     expect(matchingListing).not.toHaveProperty("soloAllAges");
     const [matchingAgeFloor] = await readPublicEvents(sql, clock.now(), "nyc", "nyc-parks:108");
     expect(matchingAgeFloor).not.toHaveProperty("soloMinimumAge");
+    expect(matchingAgeFloor).not.toHaveProperty("description");
+    expect.soft(listedEventMinimumAge(matchingAgeFloor!)).toBe(21);
+    const [seniorListing] = await readPublicEvents(sql, clock.now(), "nyc", "nyc-parks:124");
+    expect.soft(listedEventMinimumAge(seniorListing!)).toBe(60);
 
     await service.runtimeFor("friends")!.deliver();
     const welcomes = new Map(lineSends.map(sent => [sent.to, sent.text]));
@@ -775,7 +814,7 @@ test("signed solo concierge offers current public listings without recruiting an
     const adultWelcome = "Hi Ari, I'm friends.help's planner (an AI). Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?";
     expect(welcomes).toEqual(new Map([
       [adult, adultWelcome],
-      [teen, "Hi Ari, I'm friends.help's planner (an AI). Since you're under 18, I won't introduce you to other members, but I can suggest public places and events. If you tell me your birthday (month, day and year), I can look for friends close to your age. Reply STOP anytime to opt out. What are you into?"],
+      [teen, "Hi Ari, I'm friends.help's planner (an AI). I can suggest public places and events now. For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age. Reply STOP anytime to opt out. What are you into?"],
       [senior, adultWelcome],
     ]));
     const before = escaped;
@@ -1124,6 +1163,16 @@ test("signed contribution history scopes verified acts to the current adult and 
     }
     expect(await service.accounts.personFor(stranger)).toBeUndefined();
 
+    await seed({ id: "contribution-delayed", type: "review_completed", member: owner, items: 1, t: t + 5 });
+    const updated = await post(turn("history-late", adult, text, "friends"));
+    expect((await updated.json()).replies[0]).toContain("Helped review");
+    await sql.begin(async tx => {
+      await tx`delete from network.capital_events where id = 'contribution-delayed' and app_id='friends'`;
+      await tx`insert into network.capital_erasure_versions(app_id,version) values('friends',1)
+        on conflict (app_id) do update set version=network.capital_erasure_versions.version+1`;
+    });
+    expect(await (await post(initial)).json()).toEqual(firstPage);
+
     await seed({ id: "contribution-correction", type: "fraud_confirmed", members: [owner, other], t: t + 7 });
     const stale = await post(initial);
     expect(stale.status).toBe(409);
@@ -1244,6 +1293,79 @@ test("app leave keeps the phone-bound prospect in its own scope", async () => {
   expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(false);
 }, 60_000);
 
+test("a shared START restores only the app named in the latest STOP confirmation", async () => {
+  const phone = "+12125550642";
+  const say = async (id: string, text: string, app?: TurnRequest["app"]) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(`named-stop-${id}`, phone, text, app));
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  await say("first", "join friends");
+  expect(await service.accounts.optedIn("friends", phone)).toBe(false);
+  await say("join", "Ada, 29");
+  expect(await service.accounts.optedIn("friends", phone)).toBe(true);
+  await say("other", "join slop");
+  await say("join-other", "Ada, 29");
+  expect(await service.accounts.optedIn("slop", phone)).toBe(true);
+  for (const app of ["friends", "slop"] as const) {
+    const other = app === "slop" ? "friends" : "slop";
+    expect(await say(`${app}-stop`, "STOP", app)).toMatchObject({
+      replies: [APPS[app].brand.stop], consent: { state: "opted_out", scope: "all" },
+    });
+    expect(await say(`${app}-help`, "HELP", other)).toMatchObject({ app: other, replies: [APPS[other].brand.help] });
+    expect(await service.accounts.optedIn(other, phone)).toBe(false);
+    expect(await say(`${app}-start`, "START")).toMatchObject({
+      app, consent: { state: "opted_in", app, scope: "app" },
+    });
+    expect(await service.accounts.optedIn(app, phone)).toBe(true);
+    expect(await service.accounts.optedIn(other, phone)).toBe(false);
+    expect(await sql`select app_id, state from platform.memberships where person_id =
+      (select person_id from platform.phone_identities where e164 = ${phone}) order by app_id`)
+      .toEqual([app, other].sort().map(app_id => ({ app_id, state: app_id === app ? "active" : "paused" })));
+  }
+  await say("stop-all", "STOP ALL", "slop");
+  expect(await say("explicit", "START", "friends")).toMatchObject({ consent: { app: "friends", scope: "app" } });
+  expect(await service.accounts.optedIn("slop", phone)).toBe(false);
+}, 60_000);
+
+test("a shared START hint and opt-in honor the STOP confirmation before signup", async () => {
+  const phone = "+12125550643";
+  const stop = await post(turn("before-signup-stop", phone, "STOP", "friends"));
+  expect(await stop.json()).toMatchObject({ replies: [APPS.friends.brand.stop] });
+  clock.advance(MINUTE);
+  const followup = await post(turn("before-signup-hint", phone, "hello"));
+  expect(await followup.json()).toMatchObject({
+    replies: [expect.stringContaining("Reply START to resume only the app named in the STOP confirmation")],
+  });
+  expect(await service.accounts.optedIn("friends", phone)).toBe(false);
+  expect(await service.accounts.optedIn("ntwrk", phone)).toBe(false);
+  clock.advance(MINUTE);
+  const stale = await new PgPeopleStore(sql).recordCarrierStart({
+    e164: phone, app: "ntwrk", state: "opted_in", source: "keyword:start", ref: "stale-start", at: clock.now(),
+  }, service.accounts.phoneHash(phone), true);
+  expect(stale).toBe("held");
+  expect(await service.accounts.optedIn("ntwrk", phone)).toBe(false);
+  const start = await post(turn("before-signup-start", phone, "START"));
+  expect(await start.json()).toMatchObject({ app: "friends", consent: { state: "opted_in", app: "friends", scope: "app" },
+    replies: expect.arrayContaining([ELIZA_NOTICE]),
+  });
+  expect(await service.accounts.optedIn("ntwrk", phone)).toBe(false);
+  expect(await service.accounts.optedIn("friends", phone)).toBe(true);
+}, 60_000);
+
+test("a suppressed first contact gets no takeover notice or implied app consent", async () => {
+  const phone = "+12125550644";
+  const key = service.accounts.phoneHash(phone);
+  await service.people.suppress(key, "deleted", clock.now());
+  clock.advance(MINUTE);
+  const request = await post(turn("before-signup-suppressed", phone, "join friends"));
+  expect(request.status).toBe(200);
+  expect(await request.json()).toMatchObject({ replies: expect.not.arrayContaining([ELIZA_NOTICE]) });
+  expect(await service.accounts.optedIn("friends", phone)).toBe(false);
+  expect(await service.people.isSuppressed(key)).toBe(true);
+}, 60_000);
+
 test("a delayed signed STOP purges only earlier prospects and preserves a later carrier START", async () => {
   const phone = "+12125550245";
   await prospectMemberSession(phone);
@@ -1280,6 +1402,37 @@ test("a delayed signed STOP retains a prospect whose current verified binding po
   expect(await sql`select first_name from platform.external_prospects where dedupe_hash = ${dedupeHash}`)
     .toEqual([{ first_name: "Cached contact" }]);
   expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(false);
+}, 60_000);
+
+test("a signed START must belong to the current phone binding", async () => {
+  const oldE164 = "+12125550247";
+  const newE164 = "+12125550248";
+  await prospectMemberSession(oldE164);
+  const owner = await service.accounts.personFor(oldE164);
+  if (!owner) throw new Error("Missing verified member");
+  const store = new PgPeopleStore(sql);
+  clock.advance(MINUTE);
+  const stop = await post(turn("before-phone-change-stop", oldE164, "STOP", "friends"));
+  expect(await stop.json()).toMatchObject({ consent: { state: "opted_out" } });
+  clock.advance(MINUTE);
+  const receivedAt = clock.now();
+  const changeId = randomUUID();
+  await store.putPhoneChange({ id: changeId, personId: owner.id, app: "friends", newE164, requestedBy: "member", requestedAt: receivedAt, confirmedAt: null });
+  clock.advance(MINUTE);
+  expect(await store.movePhone({
+    personId: owner.id, changeId, oldE164, newE164, oldHash: service.accounts.phoneHash(oldE164),
+    newHash: service.accounts.phoneHash(newE164), now: () => clock.now(),
+  })).toBe("ok");
+  const before = await store.lastConsent(newE164, "friends");
+  expect(await service.accounts.optedIn("friends", newE164)).toBe(false);
+  const delayed = await post({ ...turn("earlier-start", newE164, "START", "friends"), receivedAt });
+  expect.soft(await delayed.json()).not.toMatchObject({ consent: { state: "opted_in" } });
+  expect.soft(await store.lastConsent(newE164, "friends")).toEqual(before);
+  expect.soft(await service.accounts.optedIn("friends", newE164)).toBe(false);
+  clock.advance(MINUTE);
+  const current = await post(turn("current-start", newE164, "START", "friends"));
+  expect(await current.json()).toMatchObject({ consent: { state: "opted_in", app: "friends" } });
+  expect(await service.accounts.optedIn("friends", newE164)).toBe(true);
 }, 60_000);
 
 test("canonical membership STOP is collected atomically and cannot drain to a provider on restart",async()=>{
@@ -1334,40 +1487,76 @@ const joinFriendsByText = async (phone: string, prefix: string) => {
   return {join, joined};
 };
 
-test("English receiving opt-out respects authored scope", async () => {
-  const cases = [
-    { key: "after", text: "Please stop receiving these messages after 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "before", text: "Stop getting notifications before 7 am.", stopped: false, hours: [21, 7] },
-    { key: "for-now", text: "Please stop receiving these messages for now.", stopped: false },
-    { key: "for-now-first", text: "For now, please stop receiving these messages.", stopped: false },
-    { key: "for-now-comma", text: "Please stop receiving these messages, for now.", stopped: false },
-    { key: "clock-comma", text: "Please stop receiving these messages, after 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "we-for-now", text: "We want to stop receiving these messages for now.", stopped: false },
-    { key: "reported", text: "My roommate wanted me to stop receiving these messages.", stopped: false },
-    { key: "reported-article", text: "The roommate wanted me to stop receiving these messages.", stopped: false },
-    { key: "different-service", text: "My banking app wants me to stop receiving these messages.", stopped: false },
-    { key: "unbounded", text: "Please stop receiving these messages.", stopped: true },
-    { key: "service", text: "Your bot needs to stop texting me.", stopped: true },
-    { key: "clock-stop", text: "Please stop receiving these messages after 10 pm. STOP.", stopped: true },
-    { key: "clock-baja", text: "Please stop receiving these messages after 10 pm. BAJA.", stopped: true },
-    { key: "clock-stop-courtesy", text: "Please stop receiving these messages after 10 pm. STOP, please.", stopped: true },
-    { key: "clock-courtesy-question", text: "Please stop receiving these messages after 10 pm. STOP, please?", stopped: false, hours: [22, 8] },
-    { key: "clock-reported-spanish-scope", text: "Please stop receiving these messages after 10 pm. Mi amigo dijo, no me escriba por ahora.", stopped: false, hours: [22, 8] },
-    { key: "temporary-stop", text: "Please stop receiving these messages for now. STOP.", stopped: true },
-    { key: "report-stop", text: "My roommate wanted me to stop receiving these messages. STOP.", stopped: true },
-    { key: "report-question", text: "My roommate wanted me to stop receiving these messages. STOP?", stopped: false },
-    { key: "clock-reported-stop", text: "Please stop receiving these messages after 10 pm. My roommate wanted me to say, STOP.", stopped: false },
-    { key: "clock-quoted", text: "“Please stop receiving these messages after 10 pm. STOP.”", stopped: false },
-    { key: "clock-single-quoted", text: "'Please stop receiving these messages after 10 pm. STOP.'", stopped: false },
-    { key: "receiving-question", text: "Please stop receiving these messages, will you?", stopped: false },
-  ];
+const receivingCases = [
+  { key: "after", text: "Please stop receiving these messages after 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "before", text: "Stop getting notifications before 7 am.", stopped: false, hours: [21, 7] },
+  { key: "for-now", text: "Please stop receiving these messages for now.", stopped: false },
+  { key: "for-now-first", text: "For now, please stop receiving these messages.", stopped: false },
+  { key: "for-now-comma", text: "Please stop receiving these messages, for now.", stopped: false },
+  { key: "clock-comma", text: "Please stop receiving these messages, after 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "we-for-now", text: "We want to stop receiving these messages for now.", stopped: false },
+  { key: "reported", text: "My roommate wanted me to stop receiving these messages.", stopped: false },
+  { key: "reported-article", text: "The roommate wanted me to stop receiving these messages.", stopped: false },
+  { key: "different-service", text: "My banking app wants me to stop receiving these messages.", stopped: false },
+  { key: "unbounded", text: "Please stop receiving these messages.", stopped: true },
+  { key: "service", text: "Your bot needs to stop texting me.", stopped: true },
+  { key: "clock-stop", text: "Please stop receiving these messages after 10 pm. STOP.", stopped: true },
+  { key: "clock-baja", text: "Please stop receiving these messages after 10 pm. BAJA.", stopped: true },
+  { key: "clock-stop-courtesy", text: "Please stop receiving these messages after 10 pm. STOP, please.", stopped: true },
+  { key: "clock-courtesy-question", text: "Please stop receiving these messages after 10 pm. STOP, please?", stopped: false, hours: [22, 8] },
+  { key: "clock-reported-spanish-scope", text: "Please stop receiving these messages after 10 pm. Mi amigo dijo, no me escriba por ahora.", stopped: false, hours: [22, 8] },
+  { key: "temporary-stop", text: "Please stop receiving these messages for now. STOP.", stopped: true },
+  { key: "report-stop", text: "My roommate wanted me to stop receiving these messages. STOP.", stopped: true },
+  { key: "report-question", text: "My roommate wanted me to stop receiving these messages. STOP?", stopped: false },
+  { key: "clock-reported-stop", text: "Please stop receiving these messages after 10 pm. My roommate wanted me to say, STOP.", stopped: false },
+  { key: "clock-quoted", text: "“Please stop receiving these messages after 10 pm. STOP.”", stopped: false },
+  { key: "clock-single-quoted", text: "'Please stop receiving these messages after 10 pm. STOP.'", stopped: false },
+  { key: "receiving-question", text: "Please stop receiving these messages, will you?", stopped: false },
+];
+const spanishCases = [
+  { key: "formal-mande", text: "No me mande mensajes.", stopped: true },
+  { key: "formal-escriba", text: "No me escriba más.", stopped: true },
+  { key: "formal-deje", text: "Por favor, deje de enviarme mensajes.", stopped: true },
+  { key: "negated-no", text: "No deje de escribirme.", stopped: false },
+  { key: "negated-nunca", text: "Nunca deje de escribirme.", stopped: false },
+  { key: "negated-jamas", text: "Jamás deje de escribirme.", stopped: false },
+  { key: "en-clock", text: "Don't text me after 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "es-clock", text: "No me mande mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "es-before", text: "No me escriba antes de las 07:30.", stopped: false, hours: [21, 7.5] },
+  { key: "es-before-one", text: "No me mande mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
+  { key: "es-more-messages", text: "No me mande más mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "receiving-clock", text: "Quiero dejar de recibir mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "receiving-before-one", text: "No quiero recibir más mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
+  { key: "receiving-temporary", text: "Quiero dejar de recibir mensajes por ahora.", stopped: false },
+  { key: "receiving-unbounded", text: "No quiero recibir más mensajes.", stopped: true },
+  { key: "receiving-negated", text: "No quiero dejar de recibir mensajes.", stopped: false },
+  { key: "es-temporary", text: "No me mande mensajes por ahora.", stopped: false },
+  { key: "es-temporary-first", text: "Por ahora, no me mande mensajes.", stopped: false },
+  { key: "es-ambiguous-clock", text: "No me mande mensajes después de las 10.", stopped: false },
+  { key: "es-clock-stop", text: "No me escriba antes de las 07:30. STOP.", stopped: true },
+  { key: "es-temporary-stop", text: "No me mande mensajes por ahora. STOP.", stopped: true },
+  { key: "es-later-baja", text: "No me escriba antes de las 07:30. BAJA.", stopped: true },
+  { key: "es-later-formal", text: "No me mande mensajes por ahora. No me escriba más.", stopped: true },
+  { key: "es-quoted", text: "«No me mande mensajes después de las 10 pm. STOP.»", stopped: false },
+  { key: "es-single-quoted", text: "‘No me escriba antes de las 07:30. STOP.’", stopped: false },
+  { key: "es-later-question", text: "No me escriba antes de las 07:30. STOP?", stopped: false, hours: [21, 7.5] },
+  { key: "es-reported-stop", text: "No me escriba antes de las 07:30. Mi amigo dijo, STOP.", stopped: false, hours: [21, 7.5] },
+  { key: "es-conditional-stop", text: "No me escriba antes de las 07:30. Si quiero cancelar, diré, STOP.", stopped: false },
+  { key: "es-only-today", text: "Solo hoy, no me escriba antes de las 07:30.", stopped: false },
+  { key: "es-only-today-later", text: "No me escriba antes de las 07:30, solo hoy.", stopped: false },
+  { key: "es-two-bounds", text: "No me escriba antes de las 07:30, y después de las 22:00.", stopped: false, hours: [22, 7.5] },
+];
+
+for (const { name, cases, prefix, area } of [
+  { name: "English receiving opt-out", cases: receivingCases, prefix: "receiving", area: "650" },
+  { name: "Spanish formal signed opt-out", cases: spanishCases, prefix: "spanish", area: "617" },
+]) {
   const readHours = async (app: "friends" | "slop", memberId: string): Promise<number[]> => {
     const [row] = await sql<{ hours: number[] }[]>`select prefs->'quietHours' as hours from network.members where app_id=${app} and id=${memberId}`;
     return row?.hours ?? [];
   };
-  const actual = [];
-  for (const [index, input] of cases.entries()) {
-    const phone = `+165055501${40 + index}`;
+  test.each(cases.map((input, index) => ({ ...input, index })))(`${name} respects authored scope ($key)`, async input => {
+    const phone = `+1${area}55501${40 + input.index}`;
     const enroll = async (app: "friends" | "slop") => {
       const joined = await service.accounts.join(APPS[app], { e164: phone, personId: null }, {
         firstName: "Noa", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS[app].consent.text },
@@ -1378,19 +1567,20 @@ test("English receiving opt-out respects authored scope", async () => {
     const friends = await enroll("friends");
     const slop = await enroll("slop");
     clock.advance(MINUTE);
-    expect((await post(turn(`receiving-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friends"))).status).toBe(200);
+    expect((await post(turn(`${prefix}-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friends"))).status).toBe(200);
     expect(await readHours("friends", friends)).toEqual([21, 8]);
     const slopBefore = await readHours("slop", slop);
 
     clock.advance(MINUTE);
     const before = escaped;
-    const request = turn(`receiving-${input.key}`, phone, input.text, "friends");
+    const request = turn(`${prefix}-${input.key}`, phone, input.text, "friends");
     const response = await post(request);
     expect(response.status).toBe(200);
     const result: unknown = await response.json();
     if (input.hours) {
+      const [start, end] = input.hours.map(hour => new Date(hour * 3_600_000).toISOString().slice(11, 16));
       expect.soft(result, input.key).toMatchObject({ outcome: "handled", reason: "participation_controls",
-        replies: [`Quiet hours are ${input.hours[0]}:00 to 0${input.hours[1]}:00 local time for this app.`] });
+        replies: [`Quiet hours are ${start} to ${end} local time for this app.`] });
     }
     if (input.stopped) {
       expect.soft(result, input.key).toMatchObject({ outcome: "handled", replyKind: "compliance",
@@ -1398,94 +1588,14 @@ test("English receiving opt-out respects authored scope", async () => {
       expect(await (await post(request)).json()).toEqual(result);
     }
     const consents = await sql`select app_id from platform.consent_events where e164=${phone} and state='opted_out'`;
-    actual.push({ key: input.key, consents: Array.from(consents),
-      friendsOptedIn: await service.accounts.optedIn("friends", phone),
-      slopOptedIn: await service.accounts.optedIn("slop", phone), hours: await readHours("friends", friends) });
+    expect(Array.from(consents)).toEqual(input.stopped ? [{ app_id: null }] : []);
+    expect(await service.accounts.optedIn("friends", phone)).toBe(!input.stopped);
+    expect(await service.accounts.optedIn("slop", phone)).toBe(!input.stopped);
+    expect(await readHours("friends", friends)).toEqual(input.hours ?? [21, 8]);
     expect(await readHours("slop", slop)).toEqual(slopBefore);
     expect(escaped).toBe(before);
-  }
-  expect(actual).toEqual(cases.map(({ key, stopped, hours }) => ({
-    key, consents: stopped ? [{ app_id: null }] : [], friendsOptedIn: !stopped, slopOptedIn: !stopped, hours: hours ?? [21, 8],
-  })));
-}, 60_000);
-
-test("Spanish formal signed opt-out respects authored scope", async () => {
-  const cases = [
-    { key: "formal-mande", text: "No me mande mensajes.", stopped: true },
-    { key: "formal-escriba", text: "No me escriba más.", stopped: true },
-    { key: "formal-deje", text: "Por favor, deje de enviarme mensajes.", stopped: true },
-    { key: "negated-no", text: "No deje de escribirme.", stopped: false },
-    { key: "negated-nunca", text: "Nunca deje de escribirme.", stopped: false },
-    { key: "negated-jamas", text: "Jamás deje de escribirme.", stopped: false },
-    { key: "en-clock", text: "Don't text me after 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "es-clock", text: "No me mande mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "es-before", text: "No me escriba antes de las 07:30.", stopped: false, hours: [21, 7.5] },
-    { key: "es-before-one", text: "No me mande mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
-    { key: "es-more-messages", text: "No me mande más mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "receiving-clock", text: "Quiero dejar de recibir mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "receiving-before-one", text: "No quiero recibir más mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
-    { key: "receiving-temporary", text: "Quiero dejar de recibir mensajes por ahora.", stopped: false },
-    { key: "receiving-unbounded", text: "No quiero recibir más mensajes.", stopped: true },
-    { key: "receiving-negated", text: "No quiero dejar de recibir mensajes.", stopped: false },
-    { key: "es-temporary", text: "No me mande mensajes por ahora.", stopped: false },
-    { key: "es-temporary-first", text: "Por ahora, no me mande mensajes.", stopped: false },
-    { key: "es-ambiguous-clock", text: "No me mande mensajes después de las 10.", stopped: false },
-    { key: "es-clock-stop", text: "No me escriba antes de las 07:30. STOP.", stopped: true },
-    { key: "es-temporary-stop", text: "No me mande mensajes por ahora. STOP.", stopped: true },
-    { key: "es-later-baja", text: "No me escriba antes de las 07:30. BAJA.", stopped: true },
-    { key: "es-later-formal", text: "No me mande mensajes por ahora. No me escriba más.", stopped: true },
-    { key: "es-quoted", text: "«No me mande mensajes después de las 10 pm. STOP.»", stopped: false },
-    { key: "es-single-quoted", text: "‘No me escriba antes de las 07:30. STOP.’", stopped: false },
-    { key: "es-later-question", text: "No me escriba antes de las 07:30. STOP?", stopped: false, hours: [21, 7.5] },
-    { key: "es-reported-stop", text: "No me escriba antes de las 07:30. Mi amigo dijo, STOP.", stopped: false, hours: [21, 7.5] },
-    { key: "es-conditional-stop", text: "No me escriba antes de las 07:30. Si quiero cancelar, diré, STOP.", stopped: false },
-    { key: "es-only-today", text: "Solo hoy, no me escriba antes de las 07:30.", stopped: false },
-    { key: "es-only-today-later", text: "No me escriba antes de las 07:30, solo hoy.", stopped: false },
-    { key: "es-two-bounds", text: "No me escriba antes de las 07:30, y después de las 22:00.", stopped: false, hours: [22, 7.5] },
-  ];
-  const readHours = async (app: "friends" | "slop", memberId: string): Promise<number[]> => {
-    const [row] = await sql<{ hours: number[] }[]>`select prefs->'quietHours' as hours from network.members where app_id=${app} and id=${memberId}`;
-    return row?.hours ?? [];
-  };
-  const actual = [];
-  for (const [index, input] of cases.entries()) {
-    const phone = `+161755501${40 + index}`;
-    const enroll = async (app: "friends" | "slop") => {
-      const joined = await service.accounts.join(APPS[app], { e164: phone, personId: null }, {
-        firstName: "Noa", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS[app].consent.text },
-      });
-      if (!joined.ok) throw new Error("Fixture enrollment was refused");
-      return joined.membership.memberId;
-    };
-    const friends = await enroll("friends");
-    const slop = await enroll("slop");
-    clock.advance(MINUTE);
-    expect((await post(turn(`spanish-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friends"))).status).toBe(200);
-    expect(await readHours("friends", friends)).toEqual([21, 8]);
-    const slopBefore = await readHours("slop", slop);
-
-    clock.advance(MINUTE);
-    const before = escaped;
-    const request = turn(`spanish-${input.key}`, phone, input.text, "friends");
-    const response = await post(request);
-    expect(response.status).toBe(200);
-    const result: unknown = await response.json();
-    if (input.stopped) {
-      expect.soft(result, input.key).toMatchObject({ outcome: "handled", replyKind: "compliance",
-        replies: [APPS.friends.brand.stop], consent: { state: "opted_out", scope: "all", app: null } });
-      expect(await (await post(request)).json()).toEqual(result);
-    }
-    const consents = await sql`select app_id from platform.consent_events where e164=${phone} and state='opted_out'`;
-    actual.push({ key: input.key, consents: Array.from(consents),
-      friendsOptedIn: await service.accounts.optedIn("friends", phone),
-      slopOptedIn: await service.accounts.optedIn("slop", phone), hours: await readHours("friends", friends) });
-    expect(await readHours("slop", slop)).toEqual(slopBefore);
-    expect(escaped).toBe(before);
-  }
-  expect(actual).toEqual(cases.map(({ key, stopped, hours }) => ({
-    key, consents: stopped ? [{ app_id: null }] : [], friendsOptedIn: !stopped, slopOptedIn: !stopped, hours: hours ?? [21, 8],
-  })));
-}, 60_000);
+  }, 60_000);
+}
 
 test("a signed replay answers with current consent and context, and dry-run collected replies join the thread history", async () => {
   const phone = "+12125550174", before = escaped;
@@ -1839,6 +1949,36 @@ test("a signed member open turn records activity once, and STOP revokes replay w
   expect((await post(input)).status).toBe(409);
   expect(escaped).toBe(before);
 },60_000);
+
+test("SD-095: a delayed signed reply cannot act on a newer delivery or rewind thread activity", async () => {
+  const phone = "+12125550872", before = escaped;
+  const { joined } = await joinFriendsByText(phone, "delayed-activity");
+  const personId = (await service.accounts.personFor(phone))!.id;
+  const notifier = service.notify!;
+  const routes = [
+    ["open", "Tell me something about the weather", { outcome: "open" }],
+    ["handled", "HELP", { outcome: "handled", reason: "handled" }],
+    ["inbox", "updates", { outcome: "handled", reason: "inbox_updates" }],
+  ] as const;
+  for (const [route, text, expected] of routes) {
+    const id = `net:delayed-${route}`;
+    const late = turn(`late-${route}`, phone, text, "friends");
+    clock.advance(MINUTE);
+    await notifier.store.touch(personId, "imessage", clock.now());
+    await notifier.recordSent(
+      { personId, app: "friends", eventType: "requested", subjectId: id, urgency: "requested", summary: "Your update is ready." },
+      { deliveryId: id, channel: "imessage", countsTowardCap: true, sentAt: clock.now() },
+    );
+    const outcome = async () => (await sql`select outcome from notify.deliveries where person_id=${personId} and delivery_id=${id}`)[0]?.outcome;
+    const target = { ...expected, app: "friends", memberId: joined.memberId };
+    expect(await (await post(late)).json()).toMatchObject(target);
+    expect.soft(await outcome(), route).toBeNull();
+    expect.soft((await notifier.store.signals(personId)).find(s => s.surface === "imessage")?.lastUsedAt, route).toBe(clock.now());
+    expect(await (await post(turn(`current-${route}`, phone, text, "friends"))).json()).toMatchObject(target);
+    expect.soft(await outcome(), route).toBe("acted");
+  }
+  expect(escaped).toBe(before);
+}, 60_000);
 
 // spec/safetyCase.md, "Direct polite safety requests use the existing counterpart chooser"
 test("explicit polite safety requests use the signed member's current counterpart choices", async () => {
@@ -2600,46 +2740,43 @@ test("a signed current half-age requires explicit age wording before removing a 
 }, 60_000);
 
 // spec/memberAge.md, "Commit a stated age before projecting it across apps".
-test("signed fractional ages distinguish an explicit current age from a height or future birthday", async () => {
-  const cases = [
-    ["+12125550191", "I'm 7.5 years old", 7],
-    ["+12125550192", "I'm 5 1/2 years old", 5],
-    ["+12125550193", "I'm 12 and 3 months old", 12],
-    ["+12125550195", "I'm 12 years and 3 months old", 12],
-    ["+16465550191", "I just turned 7 1/2", 13, "active"],
-    ["+16465550192", "I just turned 7.5", 13, "active"],
-  ] as const;
+test.each([
+  ["+12125550191", "I'm 7.5 years old", 7, "removed"],
+  ["+12125550192", "I'm 5 1/2 years old", 5, "removed"],
+  ["+12125550193", "I'm 12 and 3 months old", 12, "removed"],
+  ["+12125550195", "I'm 12 years and 3 months old", 12, "removed"],
+  ["+16465550191", "I just turned 7 1/2", 13, "active"],
+  ["+16465550192", "I just turned 7.5", 13, "active"],
+] as const)("signed fractional ages distinguish an explicit current age from a height or future birthday (%s)", async (phone, disclosure, age, expectedState) => {
   const app = APPS.friends;
-  for (const [phone, disclosure, age, expectedState = "removed"] of cases) {
-    await service.accounts.invite(app, phone);
-    const person = (await service.accounts.personFor(phone))!;
-    const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
-      firstName: "Ari", age: 17, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
-    });
-    expect(joined.ok).toBe(true);
+  await service.accounts.invite(app, phone);
+  const person = (await service.accounts.personFor(phone))!;
+  const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
+    firstName: "Ari", age: 17, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
+  });
+  expect(joined.ok).toBe(true);
 
-    const state = async () => {
-      const [membership] = await sql`select state from platform.memberships where person_id=${person.id} and app_id='friends'`;
-      return membership?.state;
-    };
-    const controls = ["I'm 5.5", "I'm 5 1/2, slim", "I'm 12 and 3 months sober",
-      "I'm 12 and 3 months old, in two years", "I just turned 7.5 miles away",
-      "When I turned 7.5, I moved", `She said "${disclosure}."`];
-    for (const [i, text] of controls.entries()) {
-      clock.advance(MINUTE);
-      expect((await post(turn(`fraction-age-control-${phone}-${i}`, phone, text, "friends"))).status).toBe(200);
-      expect(await service.accounts.lowestAge(phone, person)).toBe(17);
-      expect(await state()).toBe("active");
-    }
-
+  const state = async () => {
+    const [membership] = await sql`select state from platform.memberships where person_id=${person.id} and app_id='friends'`;
+    return membership?.state;
+  };
+  const controls = ["I'm 5.5", "I'm 5 1/2, slim", "I'm 12 and 3 months sober",
+    "I'm 12 and 3 months old, in two years", "I just turned 7.5 miles away",
+    "When I turned 7.5, I moved", `She said "${disclosure}."`];
+  for (const [i, text] of controls.entries()) {
     clock.advance(MINUTE);
-    const message = turn(`fraction-age-disclosure-${phone}`, phone, disclosure, "friends");
-    expect((await post(message)).status).toBe(200);
-    expect(await service.accounts.lowestAge(phone, person)).toBe(age);
-    expect(await state()).toBe(expectedState);
-    expect((await post(message)).status).toBe(200);
-    expect(await service.accounts.lowestAge(phone, person)).toBe(age);
+    expect((await post(turn(`fraction-age-control-${phone}-${i}`, phone, text, "friends"))).status).toBe(200);
+    expect(await service.accounts.lowestAge(phone, person)).toBe(17);
+    expect(await state()).toBe("active");
   }
+
+  clock.advance(MINUTE);
+  const message = turn(`fraction-age-disclosure-${phone}`, phone, disclosure, "friends");
+  expect((await post(message)).status).toBe(200);
+  expect(await service.accounts.lowestAge(phone, person)).toBe(age);
+  expect(await state()).toBe(expectedState);
+  expect((await post(message)).status).toBe(200);
+  expect(await service.accounts.lowestAge(phone, person)).toBe(age);
 }, 60_000);
 
 // spec/memberAge.md, "A near birthday gives an estimate for the present age".
@@ -2723,51 +2860,83 @@ test("a corrected return date replaces the saved trip instead of leaving the old
   expect(await otherTrips()).toEqual([{ city: "sf", from_at: at(start), to_at: at(end) }]);
 }, 60_000);
 
-test("a member who turns Local Exchange off on the lanes page leaves exchange matching", async () => {
-  const before = escaped;
+const laneMember = async (phone: string, name: string) => {
   const api = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
     method: "POST", headers: { host: "localhost:5101", "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body),
   });
-  const member = async (phone: string, name: string) => {
-    const say = async (id: string, text: string) => {
-      clock.advance(MINUTE);
-      const response = await post(turn(`${phone}-${id}`, phone, text));
-      expect(response.status).toBe(200);
-      return response.json() as Promise<any>;
-    };
-    expect(await say("start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
-    const joined = await say("join", name);
-    expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
-    expect(await say("apps", "friends")).toMatchObject({ app: "ntwrk", outcome: "handled" });
-    expect((await api("/api/auth/otp/start", { phone })).status).toBe(200);
-    const login = await api("/api/auth/otp/verify", { phone, code });
-    expect(login.status).toBe(200);
-    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
-    const lanes = async (body: Record<string, unknown>) => {
-      const saved = await api("/api/me/domains", body, cookie);
-      expect(saved.status).toBe(200);
-      expect(await saved.json()).toMatchObject({ ok: true });
-    };
-    return { say, lanes, memberId: joined.memberId as string };
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(`${phone}-${id}`, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
   };
-  const ines = await member("+12125550281", "Ines, 34"), omar = await member("+12125550282", "Omar, 36");
+  expect(await say("start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("join", name);
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  expect(await say("apps", "friends")).toMatchObject({ app: "ntwrk", outcome: "handled" });
+  expect((await api("/api/auth/otp/start", { phone })).status).toBe(200);
+  const login = await api("/api/auth/otp/verify", { phone, code });
+  expect(login.status).toBe(200);
+  const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+  const lanes = async (body: Record<string, unknown>) => {
+    const saved = await api("/api/me/domains", body, cookie);
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ ok: true });
+  };
+  const readLanes = async () => {
+    const response = await fetchWithHost(new URL("/api/me/domains?details=1", server.url), { headers: { host: "localhost:5101", cookie } });
+    expect(response.status).toBe(200);
+    return response.json() as Promise<{ enabledDomains: string[]; workModes: { jobsOffering: boolean } }>;
+  };
+  return { say, lanes, readLanes, save: (body: unknown) => api("/api/me/domains", body, cookie), memberId: joined.memberId as string };
+};
+
+test("a member who turns Local Exchange off on the lanes page leaves exchange matching", async () => {
+  const before = escaped;
+  const ines = await laneMember("+12125550281", "Ines, 34"), omar = await laneMember("+12125550282", "Omar, 36");
   const matched = async () => {
     const [all, city] = (await Promise.all([loadSnapshot(sql, clock.now()), loadSnapshot(sql, clock.now(), { app: "ntwrk", city: "nyc" })]))
       .map(snap => snap.exchangeItems?.filter(item => item.memberId === ines.memberId || item.memberId === omar.memberId).map(item => item.title).sort() ?? []);
     expect(all).toEqual(city);
     return city;
   };
-  await ines.lanes({ exchangeEnabled: true });
+  const publicTags = async () => Promise.all(([{ app: "ntwrk" }, { app: "ntwrk", city: "nyc" }] as const).map(async scope => {
+    const snap = await loadSnapshot(sql, clock.now(), scope);
+    return snap.entityTags?.[ines.memberId]?.filter(tag => tag.tagId === "interest:climbing").length ?? 0;
+  }));
+  await ines.lanes({ exchangeEnabled: true, tags: ["interest:climbing"] });
+  expect(await publicTags()).toEqual([1, 1]);
+  expect(await ines.say("saved-tags", "my tags")).toMatchObject({ reason: "member_tags", replies: [expect.stringMatching(/climbing/i)] });
+  expect(await ines.say("clear-tag", "remove tag climbing")).toMatchObject({ reason: "member_tags" });
+  expect(await publicTags()).toEqual([0, 0]);
+  await ines.lanes({ tags: ["interest:climbing"] });
+  expect(await publicTags()).toEqual([1, 1]);
+  await ines.lanes({ tags: [] });
+  expect(await publicTags()).toEqual([0, 0]);
   await omar.lanes({ exchangeEnabled: true });
   expect(await ines.say("post", "free bookshelf, pickup in Astoria")).toMatchObject({ reason: "exchange" });
   expect(await omar.say("post", "ISO a bookshelf in Astoria")).toMatchObject({ reason: "exchange" });
   expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
   await ines.lanes({ exchangeEnabled: false });
   expect(await matched()).toEqual(["a bookshelf in Astoria"]);
+  const owner = (await service.accounts.personFor("+12125550281"))!;
+  const saveDraft = () => service.submitProfile(owner.id, "ntwrk", "+12125550281", "I enjoy reading.", {
+    extras: { listingDraft: { title: "Spare book", summary: "Available in Astoria", side: "offering", category: "items", mode: "free" } },
+  });
+  const draftStatuses = () => sql`select status from network.exchange_items where member_id=${ines.memberId} and title='Spare book'`;
+  await saveDraft();
+  expect(await draftStatuses()).toEqual([]);
   await ines.lanes({ exchangeEnabled: true });
+  await saveDraft();
+  expect(await draftStatuses()).toEqual([{ status: "draft" }]);
+  await ines.lanes({ exchangeEnabled: false });
+  expect((await ines.say("publish-disabled", "publish my spare book draft")).reason).not.toBe("exchange");
+  expect(await draftStatuses()).toEqual([{ status: "draft" }]);
+  await ines.lanes({ exchangeEnabled: true });
+  expect(await draftStatuses()).toEqual([{ status: "draft" }]);
   await omar.lanes({ tags: [] });
   expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
-  const lena = await member("+12125550283", "Lena, 29");
+  const lena = await laneMember("+12125550283", "Lena, 29");
   const lenaPerson = (await service.accounts.personFor("+12125550283"))!;
   const lenaRow = async (app: "friends" | "ntwrk", lanesPreferences: Record<string, unknown>) => {
     const row = (await service.people.getMembership(lenaPerson.id, app))!;
@@ -2790,10 +2959,32 @@ test("a member who turns Local Exchange off on the lanes page leaves exchange ma
   await service.people.putMembership({ ...lenaFriends, state: "removed" });
   expect(await lenaListed()).toEqual([]);
   await service.people.putMembership({ ...lenaFriends, state: "removed", profile: { ...lenaFriends.profile, lanesPreferences: { exchangeEnabled: false, publicTags: [] } } });
+  for (const stale of [{ publicTags: [] }, { publicTags: [], exchangeEnabled: "true" }]) {
+    await lenaRow("ntwrk", stale);
+    expect(await lenaListed()).toEqual([]);
+  }
   await lenaRow("ntwrk", { exchangeEnabled: true, publicTags: [] });
   expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
   expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
   expect(escaped).toBe(before);
+}, 60_000);
+
+test("a mixed lanes save cannot enable business or work when private tags fill the limit", async () => {
+  const ines = await laneMember("+12125550284", "Ines, 34");
+  await ines.lanes({ exchangeEnabled: true });
+  const privateTags = [...TAG_BY_ID.values()].slice(0, maxActiveTagsPerMember);
+  await sql`insert into network.entity_tags (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm)
+    select 'ntwrk', ${ines.memberId}, 'member', ${ines.memberId}, id, facet, 'wants', 'soft', 'agent_private', 'explicit_user', 1000
+    from unnest(${sql.array(privateTags.map(t => t.id), "TEXT")}, ${sql.array(privateTags.map(t => t.facet), "TEXT")}) as t(id, facet)`;
+  const previous = await ines.readLanes();
+  const denied = await ines.save({
+    enable: previous.enabledDomains.includes("business") ? [] : ["business"],
+    disable: previous.enabledDomains.includes("business") ? ["business"] : [],
+    exchangeEnabled: false, workModes: { jobsOffering: !previous.workModes.jobsOffering }, tags: ["interest:climbing"],
+  });
+  expect(denied.status).toBe(400);
+  expect(await denied.json()).toMatchObject({ error: "tag_limit" });
+  expect(await ines.readLanes()).toEqual(previous);
 }, 60_000);
 
 test("a lanes page save after STOP does not opt the member back in", async () => {

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
+import { probeReplyReceiptKey } from "../src/network.ts";
 
 test.each(["immediate", "unrelated reply", "unrelated open turn", "receipt unresolved"] as const)(
   "a weak acknowledgement only answers the member's current introduction probe (%s)", async scene => {
@@ -9,13 +10,22 @@ test.each(["immediate", "unrelated reply", "unrelated open turn", "receipt unres
       { id: "ari", name: "Ari Chen", age: 33, interests: ["chess"] },
       { id: "mateo", name: "Mateo Barros", age: 34, interests: ["chess"] },
     ], { app: "ntwrk", plans: false, growth: false });
-    if (scene === "receipt unresolved") w.net.init({ ...w.ctx(), initialInviteReceipt: () => undefined });
     await w.onboard("ari", "mateo");
     const oppId = w.propose(["ari", "mateo"], { category: "hobby", objective: "play chess over the board" });
     expect(await w.runUntil(() => w.probed("ari"), 3 * DAY)).toBe(true);
     await w.say("ari", "Yes, I'd like to meet.");
     expect(await w.runUntil(() => w.probed("mateo"), 3 * DAY)).toBe(true);
 
+    let acceptedAt: number | undefined;
+    if (scene === "receipt unresolved") {
+      const slot = w.net.memberList().find(member => member.id === "mateo")!.awaiting!;
+      const key = probeReplyReceiptKey(oppId, "mateo", slot);
+      w.net.init({
+        ...w.ctx(),
+        initialInviteReceipt: message => message === key && acceptedAt !== undefined
+          ? { kind: "accepted", at: acceptedAt } : undefined,
+      });
+    }
     const afterProbe = w.mark();
     if (scene === "unrelated reply") {
       await w.say("mateo", "Still hoping to meet someone to date. Anything come up? 🙌💯");
@@ -37,6 +47,13 @@ test.each(["immediate", "unrelated reply", "unrelated open turn", "receipt unres
     expect(revealed()).toBe(false);
     expect(w.probed("mateo")).toBe(true);
     expect(w.log("probe_answer").some(row => row.detail.oppId === oppId && row.detail.memberId === "mateo")).toBe(false);
+    if (scene === "receipt unresolved") {
+      await w.say("mateo", "Yes, I'd like to meet for chess.");
+      expect(revealed()).toBe(false);
+      expect(w.probed("mateo")).toBe(true);
+      expect(w.log("probe_answer").some(row => row.detail.oppId === oppId && row.detail.memberId === "mateo")).toBe(false);
+      acceptedAt = w.clock.now();
+    }
     await w.say("mateo", "Yes, I'd like to meet for chess.");
     expect(revealed()).toBe(true);
   },

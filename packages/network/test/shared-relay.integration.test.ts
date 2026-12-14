@@ -825,3 +825,31 @@ test("blocking a finished match removes it from live context and relay in both d
   expect(await linaAfterRes.json()).toEqual(closedNotice);
   expect(classifications).toBe(callsBeforeLina);
 }, 60_000);
+
+test("a legacy review that expired before dispatch cannot release a prepared relay", async () => {
+  const sender = "+12125550236";
+  const pair = [
+    await joinFriends(sender, "Leah", "expired-review"),
+    await joinFriends("+12125550237", "Ivan", "expired-review"),
+  ];
+  const matchId = "legacy-expired-queued";
+  await fixturePair(false, "friends", pair, matchId);
+  const request = await open("legacy-expired-notice", "tell Ivan I am running ten minutes late", sender);
+  const dispatch = gateDispatch();
+  const before = posts;
+  const sending = post(RELAY_PATH, request);
+  try {
+    const first = await Promise.race([dispatch.atGate.then(() => "gate"), sending.then(response => response.clone().text())]);
+    expect(first).toBe("gate");
+    const updated = await sql`update network.relay_records set review='expired',reasons=array['review:closed']
+      where opportunity_id=${matchId} and app_id='friends' and decision='pass' returning item_id`;
+    expect(updated).toHaveLength(1);
+    dispatch.resume();
+    expect(await (await sending).json()).toMatchObject({ delivered: false });
+    expect(posts - before).toBe(0);
+  } finally {
+    dispatch.resume();
+    await Promise.allSettled([sending]);
+    await fixturePair(true, "friends", pair, matchId);
+  }
+}, 60_000);

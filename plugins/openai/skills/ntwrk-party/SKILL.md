@@ -7,7 +7,7 @@ metadata:
   app: ntwrk
   site: https://ntwrk.party
   operator: Eliza Research Corporation
-  version: "1.5.1"
+  version: "1.5.2"
 ---
 
 # The Network
@@ -26,8 +26,10 @@ A draft is not saved until the site confirms it. A saved profile is not a match.
 
 The Network helps people find the connections they ask for: friends or work.
 Anyone 13 or older may join. Matching is for adults 18 or older, except friendship
-introductions between people aged 13 to 18 born at most 2 years apart, after an
-automatic check approves each one. People aged 13–17 also get their own help: answers,
+introductions between people aged 13 to 18 born at most 2 years apart.
+For these introductions, everyone needs a current age check that passed on this app.
+Each introduction needs approval before contact. An automatic check can approve it
+or hold it for staff review. People aged 13–17 also get their own help: answers,
 public events and plans for themselves. They are never matched for work.
 It asks before any introduction. A saved general profile does not enroll the person
 in another app or start matching.
@@ -55,7 +57,12 @@ in another app or start matching.
    birthday or an age through a tool; the person types their birthday on the app's
    signup page. Explain and stop below 13. Tell people aged 13–17 that The Network
    introduces people under 18 only for friendship, to people aged 13 to 18 born at most
-   2 years apart, after an automatic check approves each one. They also get their own
+   2 years apart. Everyone involved must pass an age check on this app.
+   A birthday alone or a pending, failed or expired check cannot qualify.
+   Never ask for proof of age or identity documents in chat or through a tool.
+   Do not accept or send those documents. Each introduction needs approval
+   before contact. An automatic check can approve it or hold it for staff review.
+   They also get their own
    help, with answers, public events and plans for themselves. They are never matched
    for work. Never promise them an introduction.
    Draft their confirmed first name and home region.

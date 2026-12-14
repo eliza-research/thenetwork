@@ -57,7 +57,7 @@
       gap: 0.3rem;
       transition: opacity var(--duration-fast) var(--ease-standard);
     }
-    .filter-slot[data-dimmed="true"] { opacity: 0.35; }
+    .filter-slot[data-dimmed="true"] :is(.select, .segment, label) { color: var(--muted-foreground); }
     .filterbar .select,
     .simbar .select { height: 1.875rem; font-size: 0.75rem; width: auto; padding: 0 0.5rem; }
 
@@ -199,6 +199,33 @@
       padding: 0.75rem 0.875rem;
     }
 
+    .drawer.size-collapsed .drawer-tabs {
+      padding-inline-end: 7rem;
+      scroll-padding-inline-end: 7rem;
+    }
+    .drawer-tabs > .chip-row { flex: none; }
+    @media (max-width: 48rem), (max-height: 38rem) {
+      .console-shell { overflow-y: auto; padding-bottom: 3.5rem; scroll-padding-bottom: 3.5rem; }
+      .workspace-split { flex: none; flex-direction: column; }
+      .inspector-pane { width: 100%; max-height: 18rem; }
+      .stage-pane { display: flex; flex: none; flex-direction: column; }
+      .stage-svg { height: auto; }
+      .stage-float-tl {
+        position: static;
+        width: auto;
+        order: -1;
+        margin: 0.75rem;
+      }
+      .drawer-tabs, .drawer.size-collapsed .drawer-tabs {
+        flex: none;
+        flex-direction: column;
+        padding-inline-end: 0.75rem;
+        scroll-padding-inline-end: 0;
+      }
+      .drawer-tabs > .chip-row { align-self: flex-start; max-width: calc(100% - 6rem); }
+      .tab-row { overflow-x: auto; width: 100%; }
+      .drawer-body { padding-bottom: 3.5rem; }
+    }
     .kanban {
       display: grid;
       grid-template-columns: repeat(6, minmax(10.5rem, 1fr));
@@ -335,7 +362,8 @@
 
       const ROLE_PROFILES = {
         full: { label: "admin · safety · analyst", roles: new Set(["admin", "safety", "analyst", "reviewer", "cross_app_safety"]), appsHeld: 4 },
-        safety_only: { label: "safety", roles: new Set(["safety", "reviewer"]), appsHeld: 4 },
+        reviewer_only: { label: "reviewer", roles: new Set(["reviewer"]), appsHeld: 4 },
+        safety_only: { label: "safety", roles: new Set(["safety"]), appsHeld: 4 },
         analyst_only: { label: "analyst", roles: new Set(["analyst"]), appsHeld: 4 },
         cross_app_only: { label: "cross_app_safety", roles: new Set(["cross_app_safety"]), appsHeld: 0 },
         no_role: { label: "no role", roles: new Set(), appsHeld: 0 },
@@ -364,11 +392,11 @@
           connections: [{ name: "Maya Lin", outcome: "Checking availability" }],
         },
         {
-          id: "m4", name: "Devon Park", age: 16, minor: true, state: "Active", city: "nyc", area: "Brownstone Brooklyn", x: 355, y: 290,
+          id: "m4", ageApp: "friends.help", name: "Devon Park", age: 16, minor: true, state: "Active", city: "nyc", area: "Brownstone Brooklyn", x: 355, y: 290,
           lanes: ["Friendship"], wants: "Teen board-game meetup at Brooklyn Central Library", standing: "Minor",
           pii: { phone: "(718) 555-0190", email: "protected" }, calendar: false,
           business: null,
-          connections: [{ name: "Leo Vance", outcome: "Teen friendship group (review)" }],
+          connections: [{ name: "Leo Vance", outcome: "Teen friendship group" }],
         },
         {
           id: "m5", name: "Samira Ortiz", age: 34, minor: false, state: "Watch", city: "sf", area: "Mission & Hayes", x: 150, y: 260,
@@ -378,20 +406,20 @@
           connections: [{ name: "Jordan Reed", outcome: "Met · Enjoyed" }],
         },
         {
-          id: "m6", name: "Leo Vance", age: 17, minor: true, state: "Hold", city: "nyc", area: "Brownstone Brooklyn", x: 415, y: 310,
+          id: "m6", ageApp: "friends.help", name: "Leo Vance", age: 17, minor: true, state: "Hold", city: "nyc", area: "Brownstone Brooklyn", x: 415, y: 310,
           lanes: ["Friendship"], wants: "Weekend chess & indie comics group", standing: "Minor · Review hold",
           pii: { phone: "(718) 555-0177", email: "protected" }, calendar: false,
           business: null,
-          connections: [{ name: "Devon Park", outcome: "Teen friendship group (review)" }],
+          connections: [{ name: "Devon Park", outcome: "Teen friendship group" }],
         },
       ];
 
       const AREAS = [
-        { id: "a1", city: "nyc", name: "Downtown & Villages", borough: "Manhattan", x: 165, y: 228, active: 142, openOpps: 9 },
-        { id: "a2", city: "nyc", name: "Midtown & Flatiron", borough: "Manhattan", x: 260, y: 120, active: 118, openOpps: 7 },
-        { id: "a3", city: "nyc", name: "North Brooklyn", borough: "Brooklyn", x: 390, y: 185, active: 164, openOpps: 11 },
-        { id: "a4", city: "nyc", name: "Brownstone Brooklyn", borough: "Brooklyn", x: 380, y: 300, active: 96, openOpps: 6 },
-        { id: "a5", city: "sf", name: "Mission & Hayes", borough: "San Francisco", x: 160, y: 255, active: 88, openOpps: 5 },
+        { id: "a1", labelY: 164, city: "nyc", name: "Downtown & Villages", borough: "Manhattan", x: 165, y: 228, active: 142, openOpps: 9 },
+        { id: "a2", labelY: 74, city: "nyc", name: "Midtown & Flatiron", borough: "Manhattan", x: 260, y: 120, active: 118, openOpps: 7 },
+        { id: "a3", labelY: 144, city: "nyc", name: "North Brooklyn", borough: "Brooklyn", x: 390, y: 185, active: 164, openOpps: 11 },
+        { id: "a4", labelY: 246, city: "nyc", name: "Brownstone Brooklyn", borough: "Brooklyn", x: 380, y: 300, active: 96, openOpps: 6 },
+        { id: "a5", labelY: 302, city: "sf", name: "Mission & Hayes", borough: "San Francisco", x: 160, y: 255, active: 88, openOpps: 5 },
       ];
 
       const OPPS = [
@@ -451,6 +479,7 @@
       };
 
       const state = {
+        members: structuredClone(MEMBERS),
         signInView: "ShowConsole",
         tokenInput: "",
         roleProfile: "full",
@@ -458,6 +487,7 @@
         personTargetId: "m1",
         lookupOpen: false,
         lookupApp: "ntwrk",
+        ageChoice: null,
         lookupQuery: "",
         lookupErr: "",
 
@@ -518,16 +548,17 @@
         drawerSize: "compact", // collapsed | compact | tall | full
         activeTab: "Review", // Review | Feed | Pipeline | Requests | Runs | Safety | Metrics | Lab | Config | Game
         reviewSeg: "Pending", // Pending | Judged | Decided
-        selectedReviewIdx: 0,
+        selectedReviewId: null,
         reviewActionOpp: null, // { id, mode: "edit" | "reroll" | "reject" | "stop" }
         reviewEditTitle: "",
-        reviewEditVenue: "",
         reviewRejectCode: "weak_reason",
         reviewRejectNote: "",
         reviewStopReason: "",
         feedSeg: "All",
         reqSeg: "Open",
         runsCompare: false,
+        runPicks: [],
+        selectedRun: "run-14",
         metricsSub: "Overview", // Overview | Cohorts | Heatmap | Trajectories | Explorer
         explorerDim: "lane",
         explorerSql: "SELECT lane, count(*) AS opps, round(avg(deadline_min), 1) AS avg_due_m FROM opportunities GROUP BY lane;",
@@ -548,8 +579,8 @@
           { id: "rep-20", kind: "older_than_stated", memberId: "m6", memberName: "Leo Vance", urgent: true, due: "14m", detail: "Peer flagged possible age mismatch during teen tabletop chat.", status: "Open", expanded: true, note: "" },
         ],
         safetyCases: [
-          { id: "case-71", kind: "minor_signal", member: "Leo Vance", status: "open", openedAt: "13:55", summary: "Auto-held teen items pending minor-doubt verification" },
-          { id: "case-68", kind: "relay_flag", member: "Samira Ortiz", status: "closed", openedAt: "Yesterday", summary: "Cleared false-positive phone number pattern" },
+          { id: "case-71", memberId: "m6", kind: "minor_signal", member: "Leo Vance", status: "open", openedAt: "13:55", summary: "Auto-held teen items pending minor-doubt verification" },
+          { id: "case-68", memberId: "m5", kind: "relay_flag", member: "Samira Ortiz", status: "closed", openedAt: "Yesterday", summary: "Cleared false-positive phone number pattern" },
         ],
 
         // Config / CityOps / Gatherings / AuditLog
@@ -569,9 +600,10 @@
           { id: "v3", city: "nyc", name: "St. Jardim · West Village", kind: "Wine bar", allAges: false, hours: "17:00–23:00" },
           { id: "v4", city: "sf", name: "Sightglass · SoMa", kind: "Cafe", allAges: true, hours: "08:00–17:00" },
         ],
+        heldEvent: null,
         externalEvents: [
-          { id: "ev1", city: "nyc", title: "Brooklyn Indie Board Game Afternoon", venue: "Brooklyn Central Library", allAges: true, status: "Approved" },
-          { id: "ev2", city: "sf", title: "AI Systems Builders Coffee", venue: "Sightglass · SoMa", allAges: true, status: "Pending" },
+          { id: "ev1", city: "nyc", title: "Brooklyn Indie Board Game Afternoon", venue: "Brooklyn Central Library", description: "Public game tables for adults. The host checks each RSVP.", status: "Published" },
+          { id: "ev2", city: "sf", title: "AI Systems Builders Coffee", venue: "Sightglass · SoMa", description: "Adults meet at the coffee bar. The host approves outside guests.", status: "Pending" },
         ],
         gatherings: [
           { id: "g-dec", month: "2026-12", title: "NYC Winter Founders & Friends Salon", venue: "Devoción · Williamsburg", cap: 60, status: "GatheringDraft", rev: 1 },
@@ -588,8 +620,31 @@
         opps: OPPS.map((o) => ({ ...o })),
       };
 
+      const initial = structuredClone(state);
+      const worlds = {};
+      const updateTimer = P.simulationTimer(stepSimMinutes);
+      let matchingTimeout;
+      let previewTimeout;
+      const grants = new Map();
+
+      function resetSession({ mode = state.mode, roleProfile = state.roleProfile, signInView = state.signInView }) {
+        clearTimeout(matchingTimeout);
+        clearTimeout(previewTimeout);
+        for (const timer of grants.values()) clearTimeout(timer);
+        grants.clear();
+        const keys = ["members", "opps", "reports", "safetyCases", "staffOpenedLog", "auditLog", "heldStatus",
+          "teenIntrosOn", "matchingOn", "cities", "externalEvents", "gatherings", "simDay", "simClock", "simScenario",
+          "score", "strikes", "sparksLeft", "memberEvents", "budgetUsed"];
+        for (const rep of state.reports) {
+          rep.note = "";
+          rep.expanded = rep.id === "rep-20";
+        }
+        worlds[state.mode] = Object.fromEntries(keys.map((key) => [key, state[key]]));
+        Object.assign(state, structuredClone(initial), worlds[mode], { mode, roleProfile, signInView, activeTab: state.activeTab });
+      }
+
       function roleInfo() {
-        return ROLE_PROFILES[state.roleProfile] || ROLE_PROFILES.full;
+        return ROLE_PROFILES[state.roleProfile] || ROLE_PROFILES.no_role;
       }
       function can(role) {
         return roleInfo().roles.has(role);
@@ -598,13 +653,58 @@
         return can("admin");
       }
       function canReviewAct() {
-        return isAdmin() || can("reviewer") || can("safety");
+        return isAdmin() || can("reviewer");
       }
-      function canApproveOpp(o) {
-        return Boolean(o && o.status === "HeldForStaff" && canReviewAct() && (!o.hasMinor || state.teenIntrosOn));
+      function canSeePeople() {
+        return canReviewAct() || can("safety");
+      }
+      function canPlay() {
+        return state.mode === "Game" && isAdmin();
+      }
+      function approvalBlock(o) {
+        if (!canReviewAct() || o?.status !== "HeldForStaff" || o.deadlineMin <= 0) return "This review is unavailable.";
+        if (!state.matchingOn || !state.cities.find((c) => c.id === o.city)?.matching) return "Matching is paused.";
+        if (o.hasMinor && !state.teenIntrosOn) return "Teen introductions are stopped.";
+        if (o.hasMinor && o.members.some(id => state.members.find(m => m.id === id)?.ageCheck !== "pass")) {
+          return "Every participant needs a current staff age check on this app.";
+        }
+        if (o.members.some((id) => state.members.find((m) => m.id === id)?.state === "Hold"
+          || state.reports.some((r) => r.memberId === id && (r.status === "Banned" || (o.hasMinor && r.status === "Open"))))) {
+          return "Resolve the member hold or open report first.";
+        }
+        return "";
+      }
+      function canStop(o) {
+        return canSeePeople() && o?.status === "ReviewApproved" && o.stage === "Checking";
+      }
+      function closeTeenItems(reason, memberId) {
+        for (const o of state.opps) {
+          if (!o.hasMinor || o.stage === "Closed" || o.stage === "Met") continue;
+          if (memberId && !o.members.includes(memberId)) continue;
+          o.status = "ReviewStopped";
+          o.stage = "Closed";
+          o.verdict = reason;
+          if (state.reviewActionOpp?.id === o.id) state.reviewActionOpp = null;
+        }
+      }
+      function replacementFor(o) {
+        return canReviewAct() && !o.hasMinor && state.members.find((m) => !m.minor && m.state === "Active" && m.city === o.city &&
+          m.lanes.includes(o.lane) && !o.members.includes(m.id));
       }
       function canOpenCrossApp() {
-        return isAdmin() || can("cross_app_safety");
+        return state.mode === "Real" && can("cross_app_safety");
+      }
+      function canLift(c) {
+        return can("safety") && c?.status === "open" && state.members.find((m) => m.id === c.memberId)?.state === "Hold"
+          && !state.reports.some((r) => r.memberId === c.memberId && r.status === "Banned");
+      }
+      function reportActions(rep) {
+        if (!can("safety") || rep.status !== "Open") return [];
+        const actions = state.mode === "Real" ? [
+          ["Held", "Hold"], ["Phone banned", "Ban phone"], ["Person banned", "Ban person"], ["Dismissed", "Dismiss"],
+        ] : [];
+        if (rep.kind === "minor") actions.push(["Minor doubt cleared", "Clear minor signal"]);
+        return actions;
       }
       function cityOpsTabs() {
         const tabs = [];
@@ -625,8 +725,8 @@
       }
 
       function filteredMembers() {
-        const q = state.searchQuery.trim().toLowerCase();
-        return MEMBERS.filter((m) => {
+        const q = canSeePeople() && state.searchQuery.trim().length >= 2 ? state.searchQuery.trim().toLowerCase() : "";
+        return state.members.filter((m) => {
           if (state.city !== "all" && m.city !== state.city) return false;
           if (!m.lanes.some((l) => state.domains[l])) return false;
           if (state.memberFilter === "Active" && m.state !== "Active") return false;
@@ -646,47 +746,69 @@
       }
 
       function filteredOpps() {
-        const q = state.searchQuery.trim().toLowerCase();
+        const q = canSeePeople() && state.searchQuery.trim().length >= 2 ? state.searchQuery.trim().toLowerCase() : "";
         const visibleMemberIds = new Set(filteredMembers().map((m) => m.id));
         return state.opps.filter((o) => {
           if (state.city !== "all" && o.city !== state.city) return false;
           if (!state.domains[o.lane]) return false;
           if (state.originFilter !== "All" && o.origin !== state.originFilter) return false;
-          if (state.stateFilter !== "All" && stateGroupOfStage(o.stage) !== state.stateFilter) return false;
+          if (state.activeTab === "Pipeline" && state.stateFilter !== "All" && stateGroupOfStage(o.stage) !== state.stateFilter) return false;
           if (state.memberFilter !== "All" && !o.members.some((id) => visibleMemberIds.has(id))) return false;
-          if (q && !o.title.toLowerCase().includes(q) && !o.id.toLowerCase().includes(q) && !o.venue.toLowerCase().includes(q)) return false;
+          if (q && !o.title.toLowerCase().includes(q) && (q.length < 3 || !o.id.toLowerCase().includes(q)) && !o.venue.toLowerCase().includes(q)) return false;
           return true;
         });
       }
 
       function reviewBucketList() {
-        return filteredOpps().filter((o) => {
+        const items = filteredOpps().filter((o) => {
           if (state.reviewSeg === "Pending") return o.status === "HeldForStaff";
           if (state.reviewSeg === "Judged") return o.status === "ReviewApproved";
-          return o.status === "ReviewStopped" || o.status === "ReviewRejected";
+          return o.stage === "Closed";
         });
+        return state.reviewSeg === "Pending" ? items.sort((a, b) => a.deadlineMin - b.deadlineMin) : items;
+      }
+
+      function setSubject(kind, id) {
+        state.showTakeover = false;
+        state.takeoverMessages = structuredClone(initial.takeoverMessages);
+        state.piiReason = state.photoReason = state.memberSayText = "";
+        state.reviewActionOpp = null;
+        state.ageChoice = null;
+        state.selectedReviewId = kind === "Opportunity" ? id : null;
+        state.subject = { kind, id };
       }
 
       function focusSubject(kind, id) {
         state.history.push(state.subject);
         if (state.history.length > 20) state.history.shift();
-        state.subject = { kind, id };
+        setSubject(kind, id);
         render();
       }
 
       function goBack() {
         if (state.history.length > 0) {
-          state.subject = state.history.pop();
+          const { kind, id } = state.history.pop();
+          setSubject(kind, id);
           render();
         }
       }
 
       function togglePick(memberId) {
-        if (state.mode !== "Game") return;
-        const m = MEMBERS.find((x) => x.id === memberId);
+        if (!canPlay()) return;
+        const m = state.members.find((x) => x.id === memberId);
         if (!m) return;
+        if (m.state === "Hold") {
+          state.pickWarning = "Members on hold cannot join a proposal.";
+          render();
+          return;
+        }
         if (m.minor) {
           state.pickWarning = `${m.name} is under 18 and cannot be picked for manual proposals.`;
+          render();
+          return;
+        }
+        if (!m.lanes.includes("Friendship") || state.picks.some((id) => state.members.find((x) => x.id === id).city !== m.city)) {
+          state.pickWarning = "Choose adults in the same city who use the friendship lane.";
           render();
           return;
         }
@@ -756,8 +878,12 @@
       function renderStage() {
         const visMembers = filteredMembers();
         const visAreas = AREAS.filter((a) => state.city === "all" || a.city === state.city);
+        if (!canSeePeople()) return `<div class="stage-pane stack-md">
+          <strong>Members by area</strong>
+          ${visAreas.map((a) => `<div>${P.escapeHtml(a.name)} · ${visMembers.filter((m) => m.area === a.name).length}</div>`).join("")}
+        </div>`;
         const mapSvg = state.stage === "Map"
-          ? `<svg class="stage-svg" viewBox="0 0 560 390" preserveAspectRatio="xMidYMid slice" data-proto-id="obs-map-stage">
+          ? `<svg class="stage-svg" viewBox="0 0 560 390" preserveAspectRatio="xMidYMid meet" data-proto-id="obs-map-stage">
               <rect width="560" height="390" fill="var(--muted)"/>
               <path d="M55 0 L105 390 L60 390 L15 0 Z" fill="var(--border)" opacity="0.55"/>
               <path d="M305 0 L345 140 L295 270 L250 390 L215 390 L265 255 L312 135 L270 0 Z" fill="var(--border)" opacity="0.55"/>
@@ -766,8 +892,8 @@
               <line x1="355" y1="290" x2="415" y2="310" stroke="var(--ok)" stroke-width="2" stroke-dasharray="5 4" opacity="0.8"/>
               ${visAreas.map((a) => `<g style="cursor:pointer" data-focus-area="${a.id}">
                 <circle cx="${a.x}" cy="${a.y}" r="36" fill="var(--card)" fill-opacity="0.72" stroke="var(--border)" stroke-width="1.5"/>
-                <text x="${a.x}" y="${a.y - 4}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--foreground)">${P.escapeHtml(a.name)}</text>
-                <text x="${a.x}" y="${a.y + 10}" text-anchor="middle" font-size="9" fill="var(--muted-foreground)">${a.active} active · ${a.openOpps} open</text>
+                <text x="${a.x}" y="${a.labelY}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--foreground)">${P.escapeHtml(a.name)}</text>
+                <text x="${a.x}" y="${a.labelY + 14}" text-anchor="middle" font-size="9" fill="var(--muted-foreground)">${a.active} active · ${a.openOpps} open</text>
               </g>`).join("")}
               ${visMembers.map((m) => {
                 const picked = state.picks.includes(m.id);
@@ -798,10 +924,10 @@
 
         const legend = `<div class="stage-float-tl" data-proto-id="stage-legend">
           <div class="row-between">
-            <strong>Legend (${visMembers.length}/${MEMBERS.length})</strong>
-            <label style="display:inline-flex;align-items:center;gap:0.3rem;font-size:0.75rem;cursor:pointer">
+            <strong>Legend (${visMembers.length}/${state.members.length})</strong>
+            ${canPlay() ? `<label style="display:inline-flex;align-items:center;gap:0.3rem;font-size:0.75rem;cursor:pointer">
               <input type="checkbox" ${state.truthLens ? "checked" : ""} data-toggle-truth /> Truth lens
-            </label>
+            </label>` : ""}
           </div>
           <div class="chip-row" style="font-size:0.75rem">
             ${P.statusMarkHtml("primary", "Adult")}
@@ -809,13 +935,13 @@
             ${P.statusMarkHtml("warn", "Watch")}
             ${P.statusMarkHtml("destructive", "Hold")}
           </div>
-          ${state.mode === "Game" ? '<div class="muted" style="font-size:0.7rem">Click to inspect · Shift+click to pick (2–6 adults)</div>' : ""}
+          ${canPlay() ? '<div class="muted" style="font-size:0.7rem">Click to inspect · Shift+click to pick (2–6 adults)</div>' : ""}
         </div>`;
 
         const takeover = state.showTakeover
           ? `<div class="stage-float-tr" data-proto-id="takeover-chat">
               <div class="row-between">
-                <strong>Play as Maya Lin</strong>
+                <strong>Play as ${P.escapeHtml(state.members.find((m) => m.id === state.subject.id).name)}</strong>
                 <button type="button" class="btn btn-ghost btn-sm" data-close-takeover>Close</button>
               </div>
               <div style="display:flex;flex-direction:column;gap:0.35rem;max-height:9rem;overflow-y:auto">
@@ -835,7 +961,7 @@
                 <div class="chip-row">
                   <strong>Picked (${state.picks.length}/6):</strong>
                   ${state.picks.map((id) => {
-                    const m = MEMBERS.find((x) => x.id === id);
+                    const m = state.members.find((x) => x.id === id);
                     return `<span class="mini-chip">${P.escapeHtml(m.name)} <button type="button" style="border:0;background:none;cursor:pointer" data-unpick="${id}">×</button></span>`;
                   }).join("")}
                 </div>
@@ -856,7 +982,7 @@
       function renderInspector() {
         const s = state.subject;
         if (s.kind === "Member") {
-          const m = MEMBERS.find((x) => x.id === s.id) || MEMBERS[0];
+          const m = state.members.find((x) => x.id === s.id) || state.members[0];
           const revealed = state.piiRevealedFor[m.id];
           const photoOpen = state.photoGalleryFor[m.id];
           const memberOpps = state.opps.filter((o) => o.members.includes(m.id));
@@ -874,9 +1000,29 @@
 
             <div class="chip-row">
               ${state.mode === "Game" ? `<button type="button" class="btn btn-outline btn-sm" data-pick-from-panel="${m.id}">Pick for intro</button>` : ""}
-              ${state.mode === "Game" ? '<button type="button" class="btn btn-outline btn-sm" data-open-takeover>Play as</button>' : ""}
+              ${canPlay() ? '<button type="button" class="btn btn-outline btn-sm" data-open-takeover>Play as</button>' : ""}
               ${state.mode === "Real" && canOpenCrossApp() ? `<button type="button" class="btn btn-outline btn-sm" data-open-person="${m.id}">Cross-app view</button>` : ""}
             </div>
+
+            ${state.mode === "Real" && (isAdmin() || can("safety")) ? `
+              <div class="card card-compact stack-sm" data-age-check tabindex="-1" role="group" aria-label="Staff age check">
+                <strong>Staff age check · ${m.ageApp || "ntwrk"}</strong>
+                <span>${m.ageCheck === "pass" ? "Passed" : m.ageCheck === "fail" ? "Failed" : "No current pass"}</span>
+                <p class="muted">Everyone in a teen introduction needs a current pass on this app. Other safety checks still apply.</p>
+                ${state.ageChoice ? `
+                  <p>Record a ${state.ageChoice === "pass" ? "pass" : "failure"} for <strong>${P.escapeHtml(m.name)}</strong> on ${m.ageApp || "ntwrk"}?</p>
+                  <div class="chip-row">
+                    <button type="button" class="btn btn-primary btn-sm" data-confirm-age="${m.id}">Confirm result</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-age-choice="cancel">Cancel</button>
+                  </div>
+                ` : `
+                  <div class="chip-row">
+                    ${m.ageCheck !== "pass" ? '<button type="button" class="btn btn-outline btn-sm" data-age-choice="pass">Record pass</button>' : ""}
+                    ${m.ageCheck !== "fail" ? '<button type="button" class="btn btn-outline btn-sm" data-age-choice="fail">Record failure</button>' : ""}
+                  </div>
+                `}
+              </div>
+            ` : ""}
 
             ${state.mode === "Game" ? `
               <div class="card card-compact stack-sm" data-proto-id="world-menu">
@@ -901,7 +1047,7 @@
                    <div><button type="button" class="btn btn-ghost btn-sm" data-end-pii="${m.id}">End reveal</button></div>`
                 : `<input class="input" placeholder="Audit reason (≥5 chars)" value="${P.escapeHtml(state.piiReason)}" data-pii-reason />
                    <div class="chip-row">
-                     <select class="select" style="width:auto" data-pii-dur>
+                     <select class="select" style="width:auto" aria-label="Reveal duration" data-pii-dur>
                        ${[5, 10, 15].map((d) => `<option value="${d}"${state.piiDuration === d ? " selected" : ""}>${d} min</option>`).join("")}
                      </select>
                      <button type="button" class="btn btn-primary btn-sm" data-do-pii="${m.id}" ${state.piiReason.trim().length < 5 ? "disabled" : ""} data-proto-id="pii-reveal-btn">Reveal PII</button>
@@ -962,27 +1108,27 @@
                 <h2 style="margin:0;font-size:1.0625rem;font-weight:600">${P.escapeHtml(o.title)}</h2>
                 <div class="muted" style="font-size:0.75rem">${o.id} · ${o.lane} · ${o.origin} · rev ${o.revision}</div>
               </div>
-              ${P.statusMarkHtml(o.status === "HeldForStaff" ? "warn" : o.status === "ReviewStopped" || o.status === "ReviewRejected" ? "destructive" : "ok", o.status)}
+              ${P.statusMarkHtml(o.status === "HeldForStaff" ? "warn" : o.stage === "Closed" ? "destructive" : "ok", o.status)}
             </div>
             <div class="alert ${o.hasMinor ? "alert-info" : "alert-warn"}">${P.escapeHtml(o.verdict)}</div>
             <div class="card card-compact stack-sm">
               <div><strong>Plan / Venue:</strong> ${P.escapeHtml(o.venue)}</div>
-              <div><strong>Deadline:</strong> ${countdownHtml(o.deadlineMin)}</div>
+              ${o.stage === "Closed" ? "" : `<div><strong>Deadline:</strong> ${countdownHtml(o.deadlineMin)}</div>`}
               <div><strong>People:</strong> ${o.members.map((id) => {
-                const m = MEMBERS.find((x) => x.id === id);
+                const m = state.members.find((x) => x.id === id);
                 return m ? `<button type="button" class="btn btn-ghost btn-sm" data-click-member="${id}">${P.escapeHtml(m.name)}${m.minor ? ` (${m.age})` : ""}</button>` : "";
               }).join(" ")}</div>
             </div>
             ${o.status === "HeldForStaff" ? `<div class="chip-row">
-              <button type="button" class="btn btn-primary btn-sm" data-approve-opp="${o.id}" ${!canApproveOpp(o) ? `disabled title="${o.hasMinor && !state.teenIntrosOn ? "Teen introductions are stopped." : "Reviewer, safety, or admin role required."}"` : ""}>Approve rev ${o.revision}</button>
-              <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:reject" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Reject</button>
+              <button type="button" class="btn btn-primary btn-sm" data-approve-opp="${o.id}" ${approvalBlock(o) ? `disabled title="${approvalBlock(o)}"` : ""}>Approve rev ${o.revision}</button>
+              <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:reject" ${!canReviewAct() ? 'disabled title="Reviewer or admin role required."' : ""}>Reject</button>
             </div>` : ""}
           </div>`;
         }
 
         if (s.kind === "Neighborhood") {
           const a = AREAS.find((x) => x.id === s.id) || AREAS[0];
-          const locals = MEMBERS.filter((m) => m.area === a.name);
+          const locals = state.members.filter((m) => m.area === a.name);
           return `<div class="inspector-pane" data-proto-id="inspector-area">
             <h2 style="margin:0;font-size:1.0625rem;font-weight:600">${P.escapeHtml(a.name)}</h2>
             <div class="muted" style="font-size:0.75rem">${P.escapeHtml(a.borough)} · ${a.active} active · ${a.openOpps} open opportunities</div>
@@ -1006,7 +1152,7 @@
           </div>
           <div class="section-head">Needs attention</div>
           <div class="stack-sm">
-            ${opps.filter((o) => o.deadlineMin > 0 && o.deadlineMin < 150).map((o) => `
+            ${opps.filter((o) => canSeePeople() && o.stage !== "Closed" && o.deadlineMin > 0 && o.deadlineMin < 150).map((o) => `
               <button type="button" class="opp-card" data-focus-opp="${o.id}" data-proto-id="attention-${o.id}">
                 <div class="row-between">
                   <strong>${P.escapeHtml(o.title)}</strong>
@@ -1082,7 +1228,7 @@
             <div class="row-between">
               <div class="chip-row">
                 <span class="section-head" style="margin:0">Slice Explorer</span>
-                <select class="select" style="width:auto;height:1.875rem" data-explorer-dim>
+                <select class="select" style="width:auto;height:1.875rem" aria-label="Explorer dimension" data-explorer-dim>
                   ${[["lane", "Group by lane"], ["origin", "Group by origin"], ["stage", "Group by stage"]].map(([v, l]) => `<option value="${v}"${state.explorerDim === v ? " selected" : ""}>${l}</option>`).join("")}
                 </select>
               </div>
@@ -1100,7 +1246,7 @@
           // Overview: TruthSection (Sim ONLY) vs BiasSection & CostSection + Cost daily table (Real ONLY), plus Scorecard & Growth
           const modeSpecific = state.mode === "Game"
             ? `<div class="alert alert-info" data-proto-id="metrics-truth-sim"><strong>Truth Section (Simulated mode only):</strong> Oracle match utility 0.84 · Hidden compatibility precision 91% · Bias &amp; Cost sections hidden in Sim mode per consolePanels.md.</div>`
-            : `<div class="grid-2" data-proto-id="metrics-bias-cost-real">
+            : !can("analyst") ? "" : `<div class="grid-2" data-proto-id="metrics-bias-cost-real">
                 <div class="card card-compact stack-sm">
                   <strong>Bias Monitor (Real · Analyst)</strong>
                   <div>${P.statusMarkHtml("warn", "Subgroup parity 0.78x (< 0.80x alert)")}</div>
@@ -1146,10 +1292,52 @@
         }
 
         return `<div class="stack-md" data-proto-id="drawer-metrics">
-          <div class="segments" role="radiogroup" aria-label="Metrics subview">
+          <div class="segments" role="group" aria-label="Metrics subview">
             ${["Overview", "Cohorts", "Heatmap", "Trajectories", "Explorer"].map((m) => `<button type="button" class="segment${state.metricsSub === m ? " active" : ""}" data-metrics-sub="${m}" data-proto-id="metrics-tab-${m.toLowerCase()}">${m}</button>`).join("")}
           </div>
           ${viewHtml}
+        </div>`;
+      }
+
+      function cityOperations() {
+        if (state.mode !== "Real") return "";
+        const allowedCityOps = cityOpsTabs();
+        if (!allowedCityOps.length) return "";
+        const activeCityOps = allowedCityOps.includes(state.cityOpsSub) ? state.cityOpsSub : allowedCityOps[0];
+        return `<div class="review-card" data-proto-id="city-ops-console">
+        <div class="row-between">
+          <strong>CityOpsConsole</strong>
+          <div class="segments">
+            ${allowedCityOps.map((c) => `<button type="button" class="segment${activeCityOps === c ? " active" : ""}" data-cityops-sub="${c}">${c}</button>`).join("")}
+          </div>
+        </div>
+        ${activeCityOps === "Cities" ? `
+          <table class="data-table"><thead><tr><th>City</th><th>Status</th><th>Venues</th><th>Active</th><th>Matching</th></tr></thead><tbody>
+            ${state.cities.map((c) => `<tr>
+              <td><strong>${P.escapeHtml(c.name)}</strong></td>
+              <td>${P.statusMarkHtml("ok", c.status)}</td>
+              <td class="tabular">${c.venues}</td>
+              <td class="tabular">${c.active}</td>
+              <td><button type="button" class="btn btn-outline btn-sm" data-toggle-city-match="${c.id}">${c.matching ? "On" : "Paused"}</button></td>
+            </tr>`).join("")}
+          </tbody></table>
+        ` : activeCityOps === "Venues" ? `
+          <table class="data-table"><thead><tr><th>Venue</th><th>City</th><th>Type</th><th>All-ages</th><th>Hours</th></tr></thead><tbody>
+            ${state.venues.map((v) => `<tr><td><strong>${P.escapeHtml(v.name)}</strong></td><td class="mono">${v.city}</td><td>${v.kind}</td><td>${P.statusMarkHtml(v.allAges ? "ok" : "warn", v.allAges ? "Yes" : "21+")}</td><td class="mono">${v.hours}</td></tr>`).join("")}
+          </tbody></table>
+        ` : `
+          <table class="data-table"><thead><tr><th>External event</th><th>City</th><th>Venue</th><th>Status</th><th>Action</th></tr></thead><tbody>
+            ${state.externalEvents.filter(ev => state.city === "all" || ev.city === state.city).map((ev) => {
+              const held = state.heldEvent === ev.id;
+              const open = ev.status === "Pending" || ev.status === "Approved";
+              return `<tr><td><strong>${P.escapeHtml(ev.title)}</strong><div>${P.escapeHtml(ev.description)}</div></td>
+                <td class="mono">${ev.city}</td><td>${P.escapeHtml(ev.venue)}</td>
+                <td>${P.statusMarkHtml(open ? "warn" : ev.status === "Cancelled" ? "bad" : "ok", held ? "Held for review" : ev.status)}</td>
+                <td>${open ? `<button type="button" class="btn btn-outline btn-sm" data-review-event="${ev.id}">${held ? "Approve held draft" : ev.status === "Approved" ? "Publish" : "Approve"}</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-reject-event="${ev.id}">Reject</button>` : ""}</td></tr>`;
+            }).join("")}
+          </tbody></table>
+        `}
         </div>`;
       }
 
@@ -1158,42 +1346,43 @@
 
         if (t === "Review") {
           const list = reviewBucketList();
-          if (state.selectedReviewIdx >= list.length) state.selectedReviewIdx = Math.max(0, list.length - 1);
+          if (!list.some((o) => o.id === state.selectedReviewId)) state.selectedReviewId = list[0]?.id ?? null;
+          if (state.reviewActionOpp?.id !== state.selectedReviewId) state.reviewActionOpp = null;
           return `<div class="stack-md" data-proto-id="drawer-review">
             <div class="row-between">
-              <div class="segments" role="radiogroup">
+              <div class="segments" role="group" aria-label="Review status">
                 ${["Pending", "Judged", "Decided"].map((seg) => `<button type="button" class="segment${state.reviewSeg === seg ? " active" : ""}" data-review-seg="${seg}">${seg}</button>`).join("")}
               </div>
               <span class="muted">Keys: j/k select · a approve · e edit · x re-roll · r reject · s stop · Enter inspect</span>
             </div>
             ${list.length === 0 ? '<p class="muted">No items in this bucket matching current filters.</p>' : list.map((o, idx) => {
-              const selected = idx === state.selectedReviewIdx;
+              const selected = o.id === state.selectedReviewId;
               const act = state.reviewActionOpp && state.reviewActionOpp.id === o.id ? state.reviewActionOpp.mode : null;
               const swappable = o.members.filter((id, i) => !(o.origin === "Request" && i === 0));
               return `<div class="review-card${selected ? " selected" : ""}" data-review-idx="${idx}" data-proto-id="review-card-${o.id}">
                 <div class="row-between">
                   <div><strong>${P.escapeHtml(o.title)}</strong> <span class="muted mono">${o.id} · rev ${o.revision} · ${o.lane}</span></div>
-                  <div class="chip-row">${o.hasMinor ? P.statusMarkHtml("info", "MinorRubric") : ""}${countdownHtml(o.deadlineMin)}</div>
+                  <div class="chip-row">${o.hasMinor ? P.statusMarkHtml("info", "MinorRubric") : ""}${o.stage === "Closed" ? "" : countdownHtml(o.deadlineMin)}</div>
                 </div>
                 <div class="alert ${o.hasMinor ? "alert-info" : "alert-warn"}">${P.escapeHtml(o.verdict)}</div>
                 <div class="chip-row">
                   ${o.status === "HeldForStaff" ? `
-                    <button type="button" class="btn btn-primary btn-sm" data-approve-opp="${o.id}" data-proto-id="review-approve-${o.id}" ${!canApproveOpp(o) ? `disabled title="${o.hasMinor && !state.teenIntrosOn ? "Teen introductions are stopped." : "Reviewer, safety, or admin role required."}"` : ""}>Approve (rev ${o.revision})</button>
-                    <button type="button" class="btn btn-outline btn-sm" data-open-review-act="${o.id}:edit" data-proto-id="review-edit-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Edit</button>
-                    <button type="button" class="btn btn-outline btn-sm" data-open-review-act="${o.id}:reroll" data-proto-id="review-reroll-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Re-roll</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-approve-opp="${o.id}" data-proto-id="review-approve-${o.id}" ${approvalBlock(o) ? `disabled title="${approvalBlock(o)}"` : ""}>${act === "edit" ? "Approve with edits" : "Approve"} (rev ${o.revision})</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-open-review-act="${o.id}:edit" data-proto-id="review-edit-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer or admin role required."' : ""}>Edit</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-open-review-act="${o.id}:reroll" data-proto-id="review-reroll-${o.id}" ${!replacementFor(o) ? 'disabled title="No eligible replacement."' : ""}>Re-roll</button>
                     <button type="button" class="btn btn-outline btn-sm" data-focus-opp="${o.id}">Inspect</button>
-                    <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:reject" data-proto-id="review-reject-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Reject</button>
-                  ` : o.status === "ReviewApproved" ? `
-                    <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:stop" data-proto-id="review-stop-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Stop before reveal</button>
+                    <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:reject" data-proto-id="review-reject-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer or admin role required."' : ""}>Reject</button>
+                  ` : canStop(o) ? `
+                    <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:stop" data-proto-id="review-stop-${o.id}">Stop before reveal</button>
                   ` : P.statusMarkHtml("destructive", o.status)}
                 </div>
 
                 ${act === "edit" ? `<div class="card card-compact stack-sm" data-proto-id="review-edit-form">
-                  <div class="section-head">Edit draft (bumps revision)</div>
-                  <input class="input" value="${P.escapeHtml(state.reviewEditTitle)}" placeholder="Title / framing" data-review-edit-title />
-                  <input class="input" value="${P.escapeHtml(state.reviewEditVenue)}" placeholder="Venue / plan" data-review-edit-venue />
+                  <label class="stack-sm">Plan
+                    <input class="input" value="${P.escapeHtml(state.reviewEditTitle)}" required pattern=".*\\S.*" data-review-edit-title />
+                  </label>
+                  <div class="muted">${P.escapeHtml(o.venue)}</div>
                   <div class="chip-row">
-                    <button type="button" class="btn btn-primary btn-sm" data-save-review-edit="${o.id}">Save edit</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-cancel-review-act>Cancel</button>
                   </div>
                 </div>` : ""}
@@ -1202,7 +1391,7 @@
                   <div class="section-head">Re-roll: swap a participant (requester locked)</div>
                   <div class="chip-row">
                     ${swappable.map((mid) => {
-                      const m = MEMBERS.find((x) => x.id === mid);
+                      const m = state.members.find((x) => x.id === mid);
                       return `<button type="button" class="btn btn-outline btn-sm" data-do-reroll="${o.id}:${mid}">Swap ${P.escapeHtml(m ? m.name : mid)}</button>`;
                     }).join("")}
                     <button type="button" class="btn btn-ghost btn-sm" data-cancel-review-act>Cancel</button>
@@ -1216,7 +1405,7 @@
                   </div>
                   <input class="input" placeholder="Optional note (required for Other)" value="${P.escapeHtml(state.reviewRejectNote)}" data-reject-note />
                   <div class="chip-row">
-                    <button type="button" class="btn btn-destructive btn-sm" data-confirm-reject="${o.id}">Confirm reject</button>
+                    <button type="button" class="btn btn-destructive btn-sm" data-confirm-reject="${o.id}" ${state.reviewRejectCode === "other" && !state.reviewRejectNote.trim() ? "disabled" : ""}>Confirm reject</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-cancel-review-act>Cancel</button>
                   </div>
                 </div>` : ""}
@@ -1235,13 +1424,15 @@
         }
 
         if (t === "Feed") {
-          const segs = state.mode === "Game" ? ["All", "People", "Safety", "System", "Mine"] : ["All", "People", "Safety", "System"];
+          const segs = ["All", "System"];
+          if (can("safety")) segs.push("People", "Safety");
+          if (canPlay()) segs.push("Mine");
           const rows = [
             { ts: "14:18", kind: "Safety", tone: "info", msg: "MinorRubric held opp-402 for all-ages venue window verification" },
             { ts: "14:12", kind: "People", tone: "ok", msg: "Maya Lin confirmed availability for Saturday 11:00" },
             { ts: "14:04", kind: "System", tone: "neutral", msg: "Venue probe cache refreshed (5 launch cities)" },
             { ts: "13:51", kind: "Mine", tone: "primary", msg: "Player proposed intro Maya × Jordan (+35 pts)" },
-          ].filter((r) => state.feedSeg === "All" || r.kind === state.feedSeg);
+          ].filter((r) => segs.includes(r.kind) && (state.feedSeg === "All" || r.kind === state.feedSeg));
           return `<div class="stack-sm" data-proto-id="drawer-feed">
             <div class="segments">${segs.map((s) => `<button type="button" class="segment${state.feedSeg === s ? " active" : ""}" data-feed-seg="${s}">${s}</button>`).join("")}</div>
             <table class="data-table"><thead><tr><th>Time</th><th>Kind</th><th>Event</th></tr></thead><tbody>
@@ -1258,7 +1449,7 @@
               const items = opps.filter((o) => o.stage === c);
               return `<div class="kanban-col">
                 <div class="row-between" style="font-weight:600"><span>${c}</span><span class="muted tabular">${items.length}</span></div>
-                ${items.map((o) => `<button type="button" class="opp-card" data-focus-opp="${o.id}">
+                ${canSeePeople() && items.map((o) => `<button type="button" class="opp-card" data-focus-opp="${o.id}">
                   <div style="font-weight:500">${P.escapeHtml(o.title)}</div>
                   <div class="muted" style="font-size:0.7rem;margin-top:0.2rem">${o.lane} · ${o.origin}</div>
                 </button>`).join("") || '<span class="muted" style="font-size:0.75rem">—</span>'}
@@ -1268,42 +1459,63 @@
         }
 
         if (t === "Requests") {
+          const visible = filteredMembers();
+          const requests = [
+            { memberId: "m3", lane: "Business", segment: "Open", text: "Intro to senior distributed-systems engineer in NYC", status: "Probing" },
+            { memberId: "m1", lane: "Friendship", segment: "Fulfilled", text: "Small creative founders brunch in West Village", status: "Booked" },
+            { memberId: "m4", lane: "Friendship", segment: "Open", text: "Saturday teen tabletop games at library", status: "Open (MinorRubric)" },
+          ].filter((r) => (state.reqSeg === "All" || r.segment === state.reqSeg) && state.domains[r.lane]
+            && visible.some((m) => m.id === r.memberId));
           return `<div class="stack-sm" data-proto-id="drawer-requests">
             <div class="segments">${["Open", "Fulfilled", "None", "Answered", "All"].map((s) => `<button type="button" class="segment${state.reqSeg === s ? " active" : ""}" data-req-seg="${s}">${s}</button>`).join("")}</div>
             <table class="data-table"><thead><tr><th>Member</th><th>Lane</th><th>Request</th><th>Status</th></tr></thead><tbody>
-              <tr><td>Priya Nair</td><td>Business</td><td>Intro to senior distributed-systems engineer in NYC</td><td>${P.statusMarkHtml("primary", "Probing")}</td></tr>
-              <tr><td>Maya Lin</td><td>Friendship</td><td>Small creative founders brunch in West Village</td><td>${P.statusMarkHtml("ok", "Booked")}</td></tr>
-              <tr><td>Devon Park (16)</td><td>Friendship</td><td>Saturday teen tabletop games at library</td><td>${P.statusMarkHtml("info", "Open (MinorRubric)")}</td></tr>
+              ${requests.map((r) => `<tr><td>${canSeePeople() ? P.escapeHtml(visible.find((m) => m.id === r.memberId).name) : "Hidden"}</td><td>${r.lane}</td>
+                <td>${canSeePeople() ? P.escapeHtml(r.text) : "Hidden"}</td><td>${P.statusMarkHtml(r.segment === "Open" ? "primary" : "ok", r.status)}</td></tr>`).join("")}
             </tbody></table>
+            ${requests.length ? "" : '<p class="muted">No requests match these filters.</p>'}
           </div>`;
         }
 
         if (t === "Runs") {
+          const runs = [
+            { id: "run-14", proposals: 18, gini: 0.24, zero: 6, pass: 94, p95: 310 },
+            { id: "run-13", proposals: 15, gini: 0.29, zero: 11, pass: 91, p95: 304 },
+            { id: "run-12", proposals: 12, gini: 0.26, zero: 10, pass: 92, p95: 308 },
+          ];
+          const selected = runs.find((r) => r.id === state.selectedRun);
+          const [first, second] = state.runPicks.map((id) => runs.find((r) => r.id === id));
           return `<div style="display:flex;gap:1rem;flex-wrap:wrap" data-proto-id="drawer-runs">
             <div style="width:14rem" class="stack-sm">
               <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer"><input type="checkbox" ${state.runsCompare ? "checked" : ""} data-toggle-compare /> Compare two runs</label>
-              <div class="opp-card"><strong>run-14</strong> · today 13:00<div class="muted">18 proposals · Gini 0.24</div></div>
-              <div class="opp-card"><strong>run-13</strong> · yesterday 18:00<div class="muted">15 proposals · Gini 0.29</div></div>
+              ${runs.map((run) => `<button type="button" class="opp-card" data-run-pick="${run.id}"
+                aria-pressed="${state.runsCompare ? state.runPicks.includes(run.id) : run === selected}">
+                <strong>${run.id}</strong> ${state.runsCompare && state.runPicks.includes(run.id) ? "✓" : ""}
+                <div class="muted">${run.proposals} proposals · Gini ${run.gini}</div>
+              </button>`).join("")}
             </div>
-            <div style="flex:1;min-width:18rem">
+            <div style="flex:1;min-width:14rem">
               ${state.runsCompare
-                ? `<div class="alert alert-info"><strong>Diff run-13 → run-14:</strong> Proposals +3 (+20%) · Exposure Gini 0.29 → 0.24 (−0.05 fairer) · Zero-exposure members 11 → 6</div>`
+                ? !second ? `<p>Select two runs (${state.runPicks.length}/2).</p>`
+                  : `<div class="alert alert-info" data-run-diff><strong>Diff ${first.id} → ${second.id}</strong>
+                    Proposals ${second.proposals - first.proposals} · Exposure Gini ${(second.gini - first.gini).toFixed(2)} · Zero exposure ${second.zero - first.zero}</div>`
                 : `<div class="kpi-grid">
-                    <div class="kpi-card"><div class="kpi-val">0.24</div><div class="kpi-label">Exposure Gini</div></div>
-                    <div class="kpi-card"><div class="kpi-val">6</div><div class="kpi-label">Zero-exposure</div></div>
-                    <div class="kpi-card"><div class="kpi-val">94%</div><div class="kpi-label">Judge pass rate</div></div>
-                    <div class="kpi-card"><div class="kpi-val">310ms</div><div class="kpi-label">Bounded search p95</div></div>
+                    <div class="kpi-card"><div class="kpi-val">${selected.gini}</div><div class="kpi-label">Exposure Gini</div></div>
+                    <div class="kpi-card"><div class="kpi-val">${selected.zero}</div><div class="kpi-label">Zero-exposure</div></div>
+                    <div class="kpi-card"><div class="kpi-val">${selected.pass}%</div><div class="kpi-label">Judge pass rate</div></div>
+                    <div class="kpi-card"><div class="kpi-val">${selected.p95}ms</div><div class="kpi-label">Bounded search p95</div></div>
                   </div>`}
             </div>
           </div>`;
         }
 
         if (t === "Safety") {
+          if (!can("safety")) return can("reviewer") && !can("analyst") ? cityOperations() : '<div class="alert alert-info">Safety access required.</div>';
           const canStopTeen = isAdmin() || can("safety");
           const canResumeTeen = isAdmin(); // spec/teenIntroSwitch.md:11 — admin ONLY to resume!
           const cases = state.safetyCases.filter((c) => state.safetyCasesSeg === "all" || c.status === "open");
 
           return `<div class="stack-md" data-proto-id="drawer-safety">
+            ${!can("analyst") ? cityOperations() : ""}
             <div class="kpi-grid">
               <div class="kpi-card"><div class="kpi-val">0</div><div class="kpi-label">Invariant violations</div></div>
               <div class="kpi-card"><div class="kpi-val">0</div><div class="kpi-label">Canary leaks</div></div>
@@ -1347,13 +1559,11 @@
                 </div>
                 ${rep.expanded ? `<div class="stack-sm">
                   <div class="muted">${P.escapeHtml(rep.detail)} (due ${P.escapeHtml(rep.due)})</div>
-                  <div class="chip-row">
-                    <button type="button" class="btn btn-outline btn-sm" data-report-act="${rep.id}:Held">Hold</button>
-                    <button type="button" class="btn btn-destructive btn-sm" data-report-act="${rep.id}:Phone banned">Ban phone</button>
-                    <button type="button" class="btn btn-destructive btn-sm" data-report-act="${rep.id}:Person banned">Ban person</button>
-                    <button type="button" class="btn btn-ghost btn-sm" data-report-act="${rep.id}:Dismissed">Dismiss</button>
-                    <button type="button" class="btn btn-outline btn-sm" data-report-act="${rep.id}:Minor doubt cleared">Clear minor</button>
-                  </div>
+                  ${reportActions(rep).length ? `<div class="chip-row">
+                    <input class="input" data-report-note="${rep.id}" aria-label="Decision note" placeholder="Reason (≥5 chars)" value="${P.escapeHtml(rep.note)}" />
+                    ${reportActions(rep).map(([action, label]) => `<button type="button" class="btn ${action.endsWith("banned") ? "btn-destructive" : "btn-outline"} btn-sm"
+                      data-report-act="${rep.id}:${action}" ${rep.note.trim().length < 5 ? "disabled" : ""}>${label}</button>`).join("")}
+                  </div>` : ""}
                 </div>` : ""}
               </div>`).join("")}
             </div>
@@ -1366,12 +1576,14 @@
                   <button type="button" class="segment${state.safetyCasesSeg === "all" ? " active" : ""}" data-cases-seg="all">All</button>
                 </div>
               </div>
-              <table class="data-table"><thead><tr><th>Case</th><th>Kind</th><th>Member</th><th>Status</th><th>Summary</th></tr></thead><tbody>
-                ${cases.map((c) => `<tr><td class="mono">${c.id}</td><td class="mono">${c.kind}</td><td>${P.escapeHtml(c.member)}</td><td>${P.statusMarkHtml(c.status === "open" ? "warn" : "ok", c.status)}</td><td>${P.escapeHtml(c.summary)}</td></tr>`).join("")}
+              <table class="data-table"><thead><tr><th>Case</th><th>Kind</th><th>Member</th><th>Status</th><th>Summary</th><th>Decision</th></tr></thead><tbody>
+                ${cases.map((c) => `<tr><td class="mono">${c.id}</td><td class="mono">${c.kind}</td><td>${P.escapeHtml(c.member)}</td><td>${P.statusMarkHtml(c.status === "open" ? "warn" : "ok", c.status)}</td><td>${P.escapeHtml(c.summary)}</td>
+                  <td>${c.status === "open" ? `<button type="button" class="btn btn-outline btn-sm" data-close-case="${c.id}">Close case</button>
+                  ${canLift(c) ? `<button type="button" class="btn btn-outline btn-sm" data-lift-case="${c.id}">Lift hold</button>` : ""}` : ""}</td></tr>`).join("")}
               </tbody></table>
             </div>
 
-            <div class="review-card" data-proto-id="held-photo-review">
+            ${state.mode === "Real" ? `<div class="review-card" data-proto-id="held-photo-review">
               <div class="row-between">
                 <strong>Held queue</strong>
                 <div class="segments">
@@ -1384,21 +1596,22 @@
                   <span>slop.date photo relay item <span class="mono">#ph-882</span></span>
                   ${P.statusMarkHtml(state.heldStatus === "Pending" ? "warn" : "ok", state.heldStatus)}
                 </div>
-                <div class="muted">Release requires ≥5-char reason + explicit image load + review confirmation (consoleWorkspace.md).</div>
+                ${state.heldStatus === "Pending" ? `<div class="muted">Release requires ≥5-char reason + explicit image load + review confirmation (consoleWorkspace.md).</div>
                 ${state.heldPhotoLoaded ? `<div class="stat-tile row-between" data-proto-id="held-photo-preview-card">
                   <span><strong>Held photo preview</strong> · #ph-882 (EXIF stripped · adult verified · preview TTL 5m)</span>
                   ${P.statusMarkHtml("ok", "Preview active")}
                 </div>` : ""}
                 <div class="chip-row">
-                  <button type="button" class="btn btn-outline btn-sm" data-load-held-photo>${state.heldPhotoLoaded ? "Photo loaded ✓" : "Load photo for review"}</button>
+                  <button type="button" class="btn btn-outline btn-sm" data-load-held-photo ${state.heldReason.trim().length < 5 ? "disabled" : ""}>${state.heldPhotoLoaded ? "Photo loaded ✓" : "Load photo for review"}</button>
                   <label style="display:inline-flex;align-items:center;gap:0.3rem"><input type="checkbox" ${state.heldPhotoConfirmed ? "checked" : ""} ${!state.heldPhotoLoaded ? "disabled" : ""} data-confirm-held-photo /> Reviewed safely</label>
                   <input class="input" style="width:14rem" placeholder="Reason (≥5 chars)" value="${P.escapeHtml(state.heldReason)}" data-held-reason />
                   <button type="button" class="btn btn-primary btn-sm" data-release-held ${!(state.heldPhotoLoaded && state.heldPhotoConfirmed && state.heldReason.trim().length >= 5) ? "disabled" : ""} data-proto-id="held-release-btn">Release</button>
-                </div>
+                  <button type="button" class="btn btn-destructive btn-sm" data-reject-held ${state.heldReason.trim().length < 5 ? "disabled" : ""}>Reject</button>
+                </div>` : ""}
               ` : `
                 <div class="alert alert-ok" data-proto-id="leak-review-empty">Leak review queue clear (0 flagged outbound messages).</div>
               `}
-            </div>
+            </div>` : ""}
           </div>`;
         }
 
@@ -1429,11 +1642,10 @@
         }
 
         if (t === "Config") {
-          const activeCityLabel = state.city === "all" ? "All cities" : state.city.toUpperCase();
           return `<div class="stack-md" data-proto-id="drawer-config">
-            <div class="review-card" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap" data-proto-id="matching-switch">
+            ${isAdmin() ? `<div class="review-card" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap" data-proto-id="matching-switch">
               <div>
-                <strong>Proactive matching · ${P.escapeHtml(activeCityLabel)}</strong>
+                <strong>Proactive matching · ntwrk</strong>
                 <div class="muted">Two-press confirmation required (consoleWorkspace.md). Currently ${state.matchingOn ? "ON" : "PAUSED"}.</div>
               </div>
               <div class="chip-row">
@@ -1442,7 +1654,7 @@
                      <button type="button" class="btn btn-ghost btn-sm" data-cancel-matching>Cancel</button>`
                   : `<button type="button" class="btn btn-outline btn-sm" data-ask-matching ${!isAdmin() ? "disabled" : ""} data-proto-id="matching-toggle-btn">${state.matchingOn ? "Pause matching" : "Resume matching"}</button>`}
               </div>
-            </div>
+            </div>` : "Only admins can change matching."}
 
             <div class="review-card" data-proto-id="settings-in-force">
               <strong>Settings in force</strong>
@@ -1461,40 +1673,9 @@
               </div>
             </div>
 
-            ${(() => {
-              const allowedCityOps = cityOpsTabs();
-              if (!allowedCityOps.length) return "";
-              const activeCityOps = allowedCityOps.includes(state.cityOpsSub) ? state.cityOpsSub : allowedCityOps[0];
-              return `<div class="review-card" data-proto-id="city-ops-console">
-              <div class="row-between">
-                <strong>CityOpsConsole</strong>
-                <div class="segments">
-                  ${allowedCityOps.map((c) => `<button type="button" class="segment${activeCityOps === c ? " active" : ""}" data-cityops-sub="${c}">${c}</button>`).join("")}
-                </div>
-              </div>
-              ${activeCityOps === "Cities" ? `
-                <table class="data-table"><thead><tr><th>City</th><th>Status</th><th>Venues</th><th>Active</th><th>Matching</th></tr></thead><tbody>
-                  ${state.cities.map((c) => `<tr>
-                    <td><strong>${P.escapeHtml(c.name)}</strong></td>
-                    <td>${P.statusMarkHtml("ok", c.status)}</td>
-                    <td class="tabular">${c.venues}</td>
-                    <td class="tabular">${c.active}</td>
-                    <td><button type="button" class="btn btn-outline btn-sm" data-toggle-city-match="${c.id}">${c.matching ? "On" : "Paused"}</button></td>
-                  </tr>`).join("")}
-                </tbody></table>
-              ` : activeCityOps === "Venues" ? `
-                <table class="data-table"><thead><tr><th>Venue</th><th>City</th><th>Type</th><th>All-ages</th><th>Hours</th></tr></thead><tbody>
-                  ${state.venues.map((v) => `<tr><td><strong>${P.escapeHtml(v.name)}</strong></td><td class="mono">${v.city}</td><td>${v.kind}</td><td>${P.statusMarkHtml(v.allAges ? "ok" : "warn", v.allAges ? "Yes" : "21+")}</td><td class="mono">${v.hours}</td></tr>`).join("")}
-                </tbody></table>
-              ` : `
-                <table class="data-table"><thead><tr><th>External event</th><th>City</th><th>Venue</th><th>Status</th></tr></thead><tbody>
-                  ${state.externalEvents.map((ev) => `<tr><td><strong>${P.escapeHtml(ev.title)}</strong></td><td class="mono">${ev.city}</td><td>${P.escapeHtml(ev.venue)}</td><td>${P.statusMarkHtml(ev.status === "Approved" ? "ok" : "warn", ev.status)}</td></tr>`).join("")}
-                </tbody></table>
-              `}
-            </div>`;
-            })()}
+            ${cityOperations()}
 
-            <div class="review-card" data-proto-id="monthly-gathering-panel">
+            ${isAdmin() && state.mode === "Real" ? `<div class="review-card" data-proto-id="monthly-gathering-panel">
               <strong>Monthly Gatherings · ntwrk NYC (admin · Real)</strong>
               ${state.gatherings.map((g) => `<div class="row-between">
                 <span>${P.escapeHtml(g.month)} · <strong>${P.escapeHtml(g.title)}</strong> (${P.escapeHtml(g.venue)}, cap ${g.cap}, rev ${g.rev})</span>
@@ -1509,14 +1690,14 @@
                 <input class="input tabular" style="width:5.5rem" type="number" min="3" max="150" value="${state.gatheringDraftForm.cap}" data-gath-cap />
                 <button type="button" class="btn btn-outline btn-sm" data-create-gathering ${!isAdmin() ? "disabled" : ""}>Create draft</button>
               </div>
-            </div>
+            </div>` : ""}
 
-            <div class="review-card" data-proto-id="audit-log-panel">
+            ${isAdmin() ? `<div class="review-card" data-proto-id="audit-log-panel">
               <strong>AuditLog (${state.auditLog.length})</strong>
               <table class="data-table"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead><tbody>
                 ${state.auditLog.slice(0, 8).map((row) => `<tr><td class="mono muted">${P.escapeHtml(row.ts)}</td><td class="mono">${P.escapeHtml(row.actor)}</td><td class="mono">${P.escapeHtml(row.action)}</td><td class="mono">${P.escapeHtml(row.target)}</td><td>${P.escapeHtml(row.reason)}</td></tr>`).join("")}
               </tbody></table>
-            </div>
+            </div>` : ""}
           </div>`;
         }
 
@@ -1579,10 +1760,10 @@
                 <tr><td><strong>friends.help</strong></td><td>OpenJoin (13+ teen OK)</td><td class="tabular">198</td><td class="tabular">1</td><td>${P.statusMarkHtml("info", "MinorRubric active")}</td></tr>
               </tbody>
             </table>
-            <div><button type="button" class="btn btn-primary btn-sm" data-open-person="m1">Open cross-app person lookup (Maya Lin)</button></div>
+            ${canOpenCrossApp() ? '<div><button type="button" class="btn btn-primary btn-sm" data-toggle-lookup>Look up a person</button></div>' : ""}
           </div>`;
         }
-        const m = MEMBERS.find((x) => x.id === state.personTargetId) || MEMBERS[0];
+        const m = state.members.find((x) => x.id === state.personTargetId) || state.members[0];
         return `<div class="overlay-page" data-proto-id="obs-person-view">
           <div class="row-between">
             <h1 style="margin:0;font-size:1.25rem">Cross-App Person View · ${P.escapeHtml(m.name)}</h1>
@@ -1594,6 +1775,8 @@
       }
 
       function render() {
+        const focused = document.activeElement;
+        updateTimer(state.playing && canPlay() && state.signInView === "ShowConsole" && state.consoleView === "WorkspaceView" && !state.helpOpen, state.speed);
         P.setBrand("network");
         const root = document.getElementById("app");
         if (state.signInView !== "ShowConsole") {
@@ -1608,10 +1791,10 @@
           }
           root.querySelector("[data-signin-enter]")?.addEventListener("click", () => {
             if (state.signInView === "ShowTokenForm" && state.tokenInput.trim().length === 0) return;
-            state.signInView = "ShowConsole"; render(); dock.refresh();
+            resetSession({ signInView: "ShowConsole" }); render(); dock.refresh();
           });
           root.querySelector("[data-signin-again]")?.addEventListener("click", () => {
-            state.signInView = "ShowAccessLink"; render(); dock.refresh();
+            resetSession({ signInView: "ShowAccessLink" }); render(); dock.refresh();
           });
           return;
         }
@@ -1634,12 +1817,16 @@
           { id: "Metrics", label: "Metrics" },
           { id: "Lab", label: "Lab" },
           { id: "Config", label: "Config" },
-        ];
-        if (state.mode === "Game") tabs.push({ id: "Game", label: "Game" });
-        if (state.activeTab === "Game" && state.mode === "Real") state.activeTab = "Feed";
+        ].filter(({ id }) => {
+          if (id === "Review") return canSeePeople();
+          if (id === "Config" || id === "Lab") return can("analyst");
+          return true;
+        });
+        if (canPlay()) tabs.push({ id: "Game", label: "Game" });
+        if (!tabs.some(({ id }) => id === state.activeTab)) state.activeTab = "Feed";
 
         const activeFilterSet = state.drawerSize === "collapsed" ? null : ACTIVE_FILTERS_BY_TAB[state.activeTab];
-        const dim = (name) => (activeFilterSet && !activeFilterSet.has(name) ? ' data-dimmed="true"' : "");
+        const dim = (name) => (activeFilterSet && !activeFilterSet.has(name) ? ` data-dimmed="true" title="Does not apply to ${state.activeTab}"` : "");
 
         root.innerHTML = `<div class="console-shell" data-proto-id="obs-console">
           <header class="topbar" data-proto-id="obs-topbar">
@@ -1648,36 +1835,37 @@
                 ${P.brandMarkSvg("GraphMark", 24)}
                 <span>Observatory</span>
               </a>
-              <div class="segments" role="radiogroup" aria-label="Mode" data-proto-id="obs-mode-switch">
+              ${isAdmin() ? `<div class="segments" role="group" aria-label="Mode" data-proto-id="obs-mode-switch">
                 <button type="button" class="segment${state.mode === "Game" ? " active" : ""}" data-set-mode="Game">Game</button>
                 <button type="button" class="segment${state.mode === "Real" ? " active" : ""}" data-set-mode="Real">Real</button>
-              </div>
+              </div>` : ""}
               ${P.statusMarkHtml(state.mode === "Game" ? "primary" : "ok", state.mode === "Game" ? "SIM · seed 1" : "PROD · live")}
               <span class="mono muted">Day ${state.simDay} · ${state.simClock}</span>
             </div>
             <div class="topbar-group">
-              <div class="segments" role="radiogroup" aria-label="Stage" data-proto-id="obs-stage-switch">
+              ${state.consoleView === "WorkspaceView" && canSeePeople() ? `<div class="segments" role="group" aria-label="Stage" data-proto-id="obs-stage-switch">
                 <button type="button" class="segment${state.stage === "Map" ? " active" : ""}" data-set-stage="Map">Map</button>
                 <button type="button" class="segment${state.stage === "Graph" ? " active" : ""}" data-set-stage="Graph">Graph</button>
               </div>
-              <input class="input" style="width:15rem;height:1.875rem;font-size:0.75rem" placeholder="Search (/) · Shift+Enter: safety convo" title="Press Enter to filter or Shift+Enter for logged safety conversation search (safety role required)" value="${P.escapeHtml(state.searchQuery)}" data-obs-search data-proto-id="obs-search" />
+              <input class="input" style="width:15rem;height:1.875rem;font-size:0.75rem" aria-label="Search members" placeholder="Search (/) · Shift+Enter: safety convo" title="Press Enter to filter or Shift+Enter for logged safety conversation search (safety role required)" value="${P.escapeHtml(state.searchQuery)}" data-obs-search data-proto-id="obs-search" />` : ""}
+              ${roleInfo().appsHeld > 1 && state.consoleView === "WorkspaceView" ? '<button type="button" class="btn btn-outline btn-sm" data-set-cview="AllAppsView">All apps</button>' : ""}
               ${canOpenCrossApp() ? '<button type="button" class="btn btn-outline btn-sm" data-toggle-lookup data-proto-id="obs-crossapp-btn">Cross-app</button>' : ""}
               <span class="muted" style="font-size:0.75rem" data-proto-id="obs-role-label">${P.escapeHtml(roleInfo().label)}</span>
               <button type="button" class="btn btn-ghost btn-sm" data-toggle-help aria-label="Help &amp; shortcuts" data-proto-id="obs-help-btn">?</button>
             </div>
           </header>
 
-          ${state.mode === "Game" && state.consoleView === "WorkspaceView" ? `<div class="simbar" role="toolbar" aria-label="Simulation controls" data-proto-id="obs-simbar">
+          ${canPlay() && state.consoleView === "WorkspaceView" ? `<div class="simbar" role="toolbar" aria-label="Simulation controls" data-proto-id="obs-simbar">
             <div class="topbar-group">
               <button type="button" class="btn btn-primary btn-sm" data-toggle-play>${state.playing ? "Pause" : "Play"}</button>
               <button type="button" class="btn btn-outline btn-sm" data-step-sim="15">+15m</button>
               <button type="button" class="btn btn-outline btn-sm" data-step-sim="60">+1h</button>
               <button type="button" class="btn btn-outline btn-sm" data-step-sim="1440">+1d</button>
-              <div class="segments" role="radiogroup" aria-label="Simulation speed">${["1x", "10x", "60x", "360x", "1000x", "Turbo"].map((sp) => `<button type="button" class="segment${state.speed === sp ? " active" : ""}" data-speed="${sp}">${sp}</button>`).join("")}</div>
+              <div class="segments" role="group" aria-label="Simulation speed">${["1x", "10x", "60x", "360x", "1000x", "Turbo"].map((sp) => `<button type="button" class="segment${state.speed === sp ? " active" : ""}" data-speed="${sp}">${sp}</button>`).join("")}</div>
               <select class="select" data-sim-scenario aria-label="Scenario">
                 ${SIM_SCENARIOS.map((sc) => `<option value="${sc.id}"${state.simScenario === sc.id ? " selected" : ""}>${P.escapeHtml(sc.label)}</option>`).join("")}
               </select>
-              <div class="segments" role="radiogroup" aria-label="Response mode">${[["canned", "Canned"], ["hybrid", "Hybrid"], ["llm", "LLM"]].map(([val, lbl]) => `<button type="button" class="segment${state.responseMode === val ? " active" : ""}" data-response-mode="${val}">${lbl}</button>`).join("")}</div>
+              <div class="segments" role="group" aria-label="Response mode">${[["canned", "Canned"], ["hybrid", "Hybrid"], ["llm", "LLM"]].map(([val, lbl]) => `<button type="button" class="segment${state.responseMode === val ? " active" : ""}" data-response-mode="${val}">${lbl}</button>`).join("")}</div>
             </div>
             <div class="topbar-group">
               <span class="mono">$${state.budgetUsed.toFixed(2)}/$5.00</span>
@@ -1734,7 +1922,7 @@
           ${state.consoleView === "WorkspaceView" ? `<section class="drawer size-${state.drawerSize}" data-proto-id="obs-drawer">
             <div class="drawer-tabs">
               <div class="tab-row" role="tablist">
-                ${tabs.map((t) => `<button type="button" role="tab" class="drawer-tab${state.activeTab === t.id && state.drawerSize !== "collapsed" ? " active" : ""}" data-tab="${t.id}" data-proto-id="tab-${t.id.toLowerCase()}">${P.escapeHtml(t.label)}</button>`).join("")}
+                ${tabs.map((t) => `<button type="button" role="tab" aria-selected="${state.activeTab === t.id && state.drawerSize !== "collapsed"}" class="drawer-tab${state.activeTab === t.id && state.drawerSize !== "collapsed" ? " active" : ""}" data-tab="${t.id}" data-proto-id="tab-${t.id.toLowerCase()}">${P.escapeHtml(t.label)}</button>`).join("")}
               </div>
               <div class="chip-row">
                 ${["collapsed", "compact", "tall", "full"].map((sz) => `<button type="button" class="btn btn-ghost btn-sm" data-drawer-size="${sz}">${sz}</button>`).join("")}
@@ -1774,9 +1962,21 @@
         </div>`;
 
         bindEvents(root);
+        P.bindConsoleControls(focused);
       }
 
       function stepSimMinutes(add) {
+        if (!canPlay()) return;
+        for (const o of state.opps) {
+          if (o.status !== "HeldForStaff") continue;
+          o.deadlineMin = Math.max(0, o.deadlineMin - add);
+          if (o.deadlineMin > 0) continue;
+          o.status = "ReviewExpired";
+          o.stage = "Closed";
+          o.verdict = "Review deadline passed. No invitation was sent.";
+          if (state.reviewActionOpp?.id === o.id) state.reviewActionOpp = null;
+          addAudit("review.expire", o.id, o.verdict);
+        }
         const [h, m] = state.simClock.split(":").map(Number);
         const tot = h * 60 + m + add;
         state.simDay += Math.floor(tot / 1440);
@@ -1784,15 +1984,15 @@
         state.simClock = `${String(Math.floor(rem / 60)).padStart(2, "0")}:${String(rem % 60).padStart(2, "0")}`;
         if (state.responseMode === "hybrid") state.budgetUsed = Math.min(5, state.budgetUsed + 0.02);
         else if (state.responseMode === "llm") state.budgetUsed = Math.min(5, state.budgetUsed + 0.06);
+        render();
       }
 
       function bindEvents(root) {
         root.querySelectorAll("[data-set-mode]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            state.mode = btn.getAttribute("data-set-mode");
-            state.subject = { kind: "Overview", id: null };
-            state.history = [];
-            state.picks = [];
+            const mode = btn.getAttribute("data-set-mode");
+            if (!isAdmin() || mode === state.mode) return;
+            resetSession({ mode });
             render(); dock.refresh();
           });
         });
@@ -1817,8 +2017,13 @@
         root.querySelector("[data-lookup-submit]")?.addEventListener("click", () => {
           if (!canOpenCrossApp()) return;
           const q = state.lookupQuery.trim().toLowerCase();
-          const found = MEMBERS.find((m) => m.id.toLowerCase() === q || m.name.toLowerCase().includes(q));
+          if (q.length < 2) { state.lookupErr = "Enter at least two characters."; render(); return; }
+          const lane = { friends: "Friendship", peon: "Business", slop: "Dating" }[state.lookupApp];
+          const matches = state.members.filter((m) => (!lane || m.lanes.includes(lane)) && (m.id === q || m.name.toLowerCase().includes(q)));
+          if (matches.length > 1) { state.lookupErr = "More than one person matches. Enter the member ID."; render(); return; }
+          const [found] = matches;
           if (!found) { state.lookupErr = "No member found for that id or name."; render(); return; }
+          addAudit("cross_app.lookup", found.id, state.lookupApp);
           state.personTargetId = found.id;
           state.lookupOpen = false;
           state.consoleView = "PersonView";
@@ -1827,7 +2032,8 @@
         root.querySelectorAll("[data-open-person]").forEach((btn) => {
           btn.addEventListener("click", () => {
             if (!canOpenCrossApp()) return;
-            state.personTargetId = btn.getAttribute("data-open-person") || "m1";
+            state.personTargetId = btn.getAttribute("data-open-person");
+            addAudit("cross_app.lookup", state.personTargetId, "ntwrk");
             state.consoleView = "PersonView";
             render();
           });
@@ -1846,13 +2052,17 @@
           searchEl.addEventListener("keydown", (e) => {
             if (e.key === "Enter" && e.shiftKey) {
               e.preventDefault();
-              const q = state.searchQuery.trim() || "*";
+              const q = state.searchQuery.trim();
+              if (q.length < 2) {
+                state.convoSearchLog = { allowed: false, message: "Enter at least two characters." };
+                render();
+                return;
+              }
               if (can("safety") || isAdmin()) {
-                addAudit("safety.convo_search", q, "Logged Shift+Enter conversation search");
-                state.convoSearchLog = {
-                  allowed: true,
-                  message: `Safety conversation search logged (Shift+Enter) for "${q}" · 2 audited matches · Audit entry recorded.`,
-                };
+                addAudit("safety.convo_search", state.mode, "Logged Shift+Enter conversation search");
+                const messages = state.takeoverMessages.filter((m) => m.from === "in").map((m) => m.text);
+                const count = messages.filter((text) => text.toLowerCase().includes(q.toLowerCase())).length;
+                state.convoSearchLog = { allowed: true, message: `Logged search for "${q}" · ${count} matching messages.` };
               } else {
                 state.convoSearchLog = {
                   allowed: false,
@@ -1861,6 +2071,8 @@
               }
               render();
             } else if (e.key === "Enter") {
+              e.preventDefault();
+              state.convoSearchLog = state.searchQuery.trim().length === 1 ? { allowed: false, message: "Enter at least two characters." } : null;
               render();
             }
           });
@@ -1882,12 +2094,13 @@
 
         root.querySelector("[data-toggle-play]")?.addEventListener("click", () => { state.playing = !state.playing; render(); });
         root.querySelectorAll("[data-step-sim]").forEach((btn) => {
-          btn.addEventListener("click", () => { stepSimMinutes(Number(btn.getAttribute("data-step-sim"))); render(); });
+          btn.addEventListener("click", () => { stepSimMinutes(Number(btn.getAttribute("data-step-sim"))); });
         });
         root.querySelectorAll("[data-speed]").forEach((btn) => {
           btn.addEventListener("click", () => { state.speed = btn.getAttribute("data-speed"); render(); });
         });
         root.querySelector("[data-sim-scenario]")?.addEventListener("change", (e) => {
+          state.playing = false;
           state.simScenario = e.target.value;
           render();
         });
@@ -1899,6 +2112,29 @@
           render();
         });
         root.querySelector("[data-toggle-truth]")?.addEventListener("change", (e) => { state.truthLens = e.target.checked; render(); });
+        const showAgeResult = () => {
+          render();
+          const check = root.querySelector("[data-age-check]");
+          check?.focus({ preventScroll: true });
+          check?.scrollIntoView({ block: "center" });
+        };
+        root.querySelectorAll("[data-age-choice]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const choice = btn.dataset.ageChoice;
+            state.ageChoice = choice === "pass" || choice === "fail" ? choice : null;
+            showAgeResult();
+          });
+        });
+        root.querySelector("[data-confirm-age]")?.addEventListener("click", e => {
+          if (state.mode !== "Real" || !(isAdmin() || can("safety")) || !state.ageChoice) return;
+          const member = state.members.find(m => m.id === e.currentTarget.dataset.confirmAge);
+          if (!member || state.subject.kind !== "Member" || state.subject.id !== member.id) return;
+          member.ageCheck = state.ageChoice;
+          if (member.ageCheck === "fail") closeTeenItems("Closed after an age check.", member.id);
+          addAudit("step_verify_member", member.id, `Staff age check · ${member.ageApp || "ntwrk"} · ${state.ageChoice}`);
+          state.ageChoice = null;
+          showAgeResult();
+        });
         root.querySelectorAll("[data-click-member]").forEach((el) => {
           el.addEventListener("click", (e) => {
             const id = el.getAttribute("data-click-member");
@@ -1913,7 +2149,7 @@
           el.addEventListener("click", () => focusSubject("Opportunity", el.getAttribute("data-focus-opp")));
         });
         root.querySelector("[data-go-back]")?.addEventListener("click", goBack);
-        root.querySelector("[data-clear-subject]")?.addEventListener("click", () => { state.subject = { kind: "Overview", id: null }; state.history = []; render(); });
+        root.querySelector("[data-clear-subject]")?.addEventListener("click", () => { setSubject("Overview", null); state.history = []; render(); });
         root.querySelectorAll("[data-pick-from-panel]").forEach((btn) => {
           btn.addEventListener("click", () => togglePick(btn.getAttribute("data-pick-from-panel")));
         });
@@ -1924,16 +2160,20 @@
         root.querySelector("[data-propose-why]")?.addEventListener("input", (e) => { state.proposeWhy = e.target.value; });
         root.querySelector("[data-peek-oracle]")?.addEventListener("click", () => { state.score -= 25; state.proposeOracle = "Oracle: 88% mutual enthusiasm · zero safety flags."; render(); });
         root.querySelector("[data-submit-proposal]")?.addEventListener("click", () => {
-          if (state.picks.length >= 2 && state.sparksLeft > 0) {
+          if (canPlay() && state.picks.length >= 2 && state.sparksLeft > 0) {
             state.sparksLeft -= 1;
             state.score += 45;
             state.opps.unshift({
-              id: `opp-${410 + state.opps.length}`, city: state.city === "all" ? "nyc" : state.city,
-              title: state.picks.map((id) => MEMBERS.find((x) => x.id === id).name.split(" ")[0]).join(" × ") + " · Player proposal",
-              stage: "Checking", lane: "Friendship", origin: "Player", status: "ReviewApproved",
-              verdict: "Player proposal dispatched via anonymous probe", members: [...state.picks],
+              id: `opp-${410 + state.opps.length}`, city: state.members.find((m) => m.id === state.picks[0]).city,
+              title: state.picks.map((id) => state.members.find((x) => x.id === id).name.split(" ")[0]).join(" × ") + " · Player proposal",
+              stage: "Review", lane: "Friendship", origin: "Player", status: "HeldForStaff",
+              verdict: `Simulated review required. ${state.proposeWhy.trim()}`, members: [...state.picks],
               venue: "Abraco · East Village", deadlineMin: 95, revision: 1, hasMinor: false,
             });
+            state.activeTab = "Review";
+            state.reviewSeg = "Pending";
+            state.selectedReviewId = state.opps[0].id;
+            if (state.drawerSize === "collapsed") state.drawerSize = "compact";
             state.picks = []; state.proposeOracle = ""; render();
           }
         });
@@ -1981,13 +2221,22 @@
           const id = e.target.getAttribute("data-do-pii");
           const reason = state.piiReason.trim();
           state.piiRevealedFor[id] = { reason, minutes: state.piiDuration };
+          clearTimeout(grants.get(id));
+          grants.set(id, setTimeout(() => {
+            delete state.piiRevealedFor[id];
+            grants.delete(id);
+            render();
+          }, state.piiDuration * 60000));
           if (!state.staffOpenedLog[id]) state.staffOpenedLog[id] = [];
           state.staffOpenedLog[id].unshift({ staff: `staff:${state.roleProfile}`, reason, at: state.simClock });
           addAudit("pii.reveal", id, reason);
           state.piiReason = ""; render();
         });
         root.querySelector("[data-end-pii]")?.addEventListener("click", (e) => {
-          delete state.piiRevealedFor[e.target.getAttribute("data-end-pii")]; render();
+          const id = e.target.getAttribute("data-end-pii");
+          clearTimeout(grants.get(id));
+          grants.delete(id);
+          delete state.piiRevealedFor[id]; render();
         });
         const photoReasonEl = root.querySelector("[data-photo-reason]");
         if (photoReasonEl) {
@@ -2017,10 +2266,19 @@
         root.querySelectorAll("[data-drawer-size]").forEach((btn) => {
           btn.addEventListener("click", () => { state.drawerSize = btn.getAttribute("data-drawer-size"); render(); });
         });
-        root.querySelectorAll("[data-review-seg]").forEach((btn) => { btn.addEventListener("click", () => { state.reviewSeg = btn.getAttribute("data-review-seg"); state.selectedReviewIdx = 0; state.reviewActionOpp = null; render(); }); });
+        root.querySelectorAll("[data-review-seg]").forEach((btn) => { btn.addEventListener("click", () => { state.reviewSeg = btn.getAttribute("data-review-seg"); state.selectedReviewId = null; state.reviewActionOpp = null; render(); }); });
         root.querySelectorAll("[data-feed-seg]").forEach((btn) => { btn.addEventListener("click", () => { state.feedSeg = btn.getAttribute("data-feed-seg"); render(); }); });
         root.querySelectorAll("[data-req-seg]").forEach((btn) => { btn.addEventListener("click", () => { state.reqSeg = btn.getAttribute("data-req-seg"); render(); }); });
-        root.querySelector("[data-toggle-compare]")?.addEventListener("change", (e) => { state.runsCompare = e.target.checked; render(); });
+        root.querySelector("[data-toggle-compare]")?.addEventListener("change", (e) => { state.runsCompare = e.target.checked; state.runPicks = []; render(); });
+        root.querySelectorAll("[data-run-pick]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-run-pick");
+            if (!state.runsCompare) state.selectedRun = id;
+            else if (state.runPicks.includes(id)) state.runPicks = state.runPicks.filter((pick) => pick !== id);
+            else state.runPicks = [...state.runPicks.slice(-1), id];
+            render();
+          });
+        });
         root.querySelectorAll("[data-metrics-sub]").forEach((btn) => { btn.addEventListener("click", () => { state.metricsSub = btn.getAttribute("data-metrics-sub"); render(); }); });
         root.querySelector("[data-explorer-dim]")?.addEventListener("change", (e) => { state.explorerDim = e.target.value; render(); });
         root.querySelector("[data-sql-query]")?.addEventListener("input", (e) => { state.explorerSql = e.target.value; });
@@ -2051,8 +2309,18 @@
         root.querySelectorAll("[data-approve-opp]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const o = state.opps.find((x) => x.id === btn.getAttribute("data-approve-opp"));
-            if (!canApproveOpp(o)) return;
+            if (approvalBlock(o)) return;
+            const draft = btn.closest("[data-review-idx]")?.querySelector("[data-review-edit-title]");
+            if (draft) {
+              if (!draft.reportValidity()) return;
+              const title = draft.value.trim();
+              if (title !== o.title) {
+                o.title = title;
+                addAudit("review.edit", o.id, `Edited plan at revision ${o.revision}`);
+              }
+            }
             o.status = "ReviewApproved"; o.stage = "Checking";
+            o.verdict = `Approved by staff at revision ${o.revision}.`;
             state.reviewActionOpp = null;
             addAudit("review.approve", o.id, `Approved rev ${o.revision}`);
             render();
@@ -2060,21 +2328,21 @@
         });
         root.querySelectorAll("[data-open-review-act]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            if (!canReviewAct()) return;
             const [id, mode] = btn.getAttribute("data-open-review-act").split(":");
             const o = state.opps.find((x) => x.id === id);
             if (!o) return;
-            if (mode === "stop" ? o.status !== "ReviewApproved" : o.status !== "HeldForStaff") return;
+            if (mode === "stop" ? !canStop(o) : !canReviewAct() || o.status !== "HeldForStaff" || o.deadlineMin <= 0) return;
+            if (state.reviewActionOpp?.id === id && state.reviewActionOpp.mode === mode) {
+              state.reviewActionOpp = null;
+              render();
+              return;
+            }
             state.activeTab = "Review";
             state.reviewSeg = mode === "stop" ? "Judged" : "Pending";
             if (state.drawerSize === "collapsed") state.drawerSize = "compact";
-            const bucketIdx = reviewBucketList().findIndex((x) => x.id === id);
-            if (bucketIdx >= 0) state.selectedReviewIdx = bucketIdx;
+            state.selectedReviewId = id;
             state.reviewActionOpp = { id, mode };
-            if (mode === "edit") {
-              state.reviewEditTitle = o.title;
-              state.reviewEditVenue = o.venue;
-            }
+            if (mode === "edit") state.reviewEditTitle = o.title;
             if (mode === "stop") state.reviewStopReason = "";
             if (mode === "reject") state.reviewRejectNote = "";
             render();
@@ -2082,28 +2350,16 @@
         });
         root.querySelector("[data-cancel-review-act]")?.addEventListener("click", () => { state.reviewActionOpp = null; render(); });
         root.querySelector("[data-review-edit-title]")?.addEventListener("input", (e) => { state.reviewEditTitle = e.target.value; });
-        root.querySelector("[data-review-edit-venue]")?.addEventListener("input", (e) => { state.reviewEditVenue = e.target.value; });
-        root.querySelector("[data-save-review-edit]")?.addEventListener("click", (e) => {
-          if (!canReviewAct()) return;
-          const o = state.opps.find((x) => x.id === e.target.getAttribute("data-save-review-edit"));
-          if (o) {
-            o.title = state.reviewEditTitle.trim() || o.title;
-            o.venue = state.reviewEditVenue.trim() || o.venue;
-            o.revision += 1;
-            addAudit("review.edit", o.id, `Edited draft -> rev ${o.revision}`);
-            state.reviewActionOpp = null;
-            render();
-          }
-        });
         root.querySelectorAll("[data-do-reroll]").forEach((btn) => {
           btn.addEventListener("click", () => {
             if (!canReviewAct()) return;
             const [oid, mid] = btn.getAttribute("data-do-reroll").split(":");
             const o = state.opps.find((x) => x.id === oid);
-            if (o) {
-              const replacement = MEMBERS.find((m) => !o.members.includes(m.id) && m.minor === o.hasMinor);
+            if (o?.status === "HeldForStaff" && !(o.origin === "Request" && o.members[0] === mid)) {
+              const replacement = replacementFor(o);
               if (replacement) {
                 o.members = o.members.map((x) => (x === mid ? replacement.id : x));
+                o.title = o.members.map((id) => state.members.find((m) => m.id === id).name).join(" × ");
                 o.revision += 1;
                 o.verdict = `Re-rolled ${mid} -> ${replacement.name} (rev ${o.revision})`;
                 addAudit("review.reroll", o.id, `Swapped ${mid} with ${replacement.id}`);
@@ -2116,11 +2372,13 @@
         root.querySelectorAll("[data-pick-reject-code]").forEach((btn) => {
           btn.addEventListener("click", () => { state.reviewRejectCode = btn.getAttribute("data-pick-reject-code"); render(); });
         });
-        root.querySelector("[data-reject-note]")?.addEventListener("input", (e) => { state.reviewRejectNote = e.target.value; });
+        root.querySelector("[data-reject-note]")?.addEventListener("input", (e) => { state.reviewRejectNote = e.target.value;
+          root.querySelector("[data-confirm-reject]").disabled = state.reviewRejectCode === "other" && !state.reviewRejectNote.trim();
+        });
         root.querySelector("[data-confirm-reject]")?.addEventListener("click", (e) => {
           if (!canReviewAct()) return;
           const o = state.opps.find((x) => x.id === e.target.getAttribute("data-confirm-reject"));
-          if (o) {
+          if (o?.status === "HeldForStaff" && (state.reviewRejectCode !== "other" || state.reviewRejectNote.trim())) {
             o.status = "ReviewRejected"; o.stage = "Closed";
             o.verdict = `Rejected [${state.reviewRejectCode}]${state.reviewRejectNote.trim() ? `: ${state.reviewRejectNote.trim()}` : ""}`;
             addAudit("review.reject", o.id, o.verdict);
@@ -2137,10 +2395,9 @@
           });
         }
         root.querySelector("[data-confirm-stop]")?.addEventListener("click", (e) => {
-          if (!canReviewAct()) return;
           if (state.reviewStopReason.trim().length < 5) return;
           const o = state.opps.find((x) => x.id === e.target.getAttribute("data-confirm-stop"));
-          if (o) {
+          if (canStop(o)) {
             o.status = "ReviewStopped"; o.stage = "Closed";
             o.verdict = `Stopped before reveal: ${state.reviewStopReason.trim()}`;
             addAudit("review.stop", o.id, state.reviewStopReason.trim());
@@ -2166,20 +2423,7 @@
           if (state.teenIntrosOn && !(isAdmin() || can("safety"))) return;
           if (!state.teenIntrosOn && !isAdmin()) return; // spec/teenIntroSwitch.md: admin ONLY to resume
           state.teenIntrosOn = !state.teenIntrosOn;
-          if (!state.teenIntrosOn) {
-            // spec/teenIntroSwitch.md (lawSwitchOffEndsTeenItems): sweep closes every open minor item
-            for (const o of state.opps) {
-              if (o.hasMinor && o.stage !== "Closed" && o.stage !== "Met") {
-                o.status = "ReviewStopped";
-                o.stage = "Closed";
-                o.verdict = "Auto-closed by teen sweep: teen introductions stopped by staff.";
-              }
-            }
-            if (state.reviewActionOpp) {
-              const target = state.opps.find((x) => x.id === state.reviewActionOpp.id);
-              if (target && target.hasMinor) state.reviewActionOpp = null;
-            }
-          }
+          if (!state.teenIntrosOn) closeTeenItems("Auto-closed by teen sweep: teen introductions stopped by staff.");
           addAudit(state.teenIntrosOn ? "teenStop.resume" : "teenStop.stop", "friends+ntwrk", state.teenReason.trim());
           state.teenConfirmOpen = false;
           state.teenReason = "";
@@ -2193,15 +2437,61 @@
             if (rep) { rep.expanded = !rep.expanded; render(); }
           });
         });
+        root.querySelectorAll("[data-report-note]").forEach((input) => {
+          input.addEventListener("input", () => {
+            const rep = state.reports.find((r) => r.id === input.getAttribute("data-report-note"));
+            rep.note = input.value;
+            input.parentElement.querySelectorAll("[data-report-act]").forEach((btn) => { btn.disabled = rep.note.trim().length < 5; });
+          });
+        });
         root.querySelectorAll("[data-report-act]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const [rid, act] = btn.getAttribute("data-report-act").split(":");
             const rep = state.reports.find((r) => r.id === rid);
-            if (rep) {
-              rep.status = act;
-              addAudit("report.action", rep.id, `${act} (${rep.memberName})`);
+            if (rep && rep.note.trim().length >= 5 && reportActions(rep).some(([key]) => key === act)) {
+              rep.status = act.endsWith("banned") ? "Banned" : act === "Minor doubt cleared" ? "Dismissed" : act;
+              if (rep.status === "Held" || rep.status === "Banned") {
+                const member = state.members.find((m) => m.id === rep.memberId);
+                member.state = "Hold";
+                state.picks = state.picks.filter((id) => id !== member.id);
+                if (rep.status === "Banned") {
+                  for (const r of state.reports) if (r.memberId === member.id && ["Open", "Held"].includes(r.status)) r.status = "Banned";
+                }
+                for (const o of state.opps) {
+                  if (o.members.includes(member.id) && !["Closed", "Met"].includes(o.stage)) {
+                    o.stage = "Closed";
+                    o.status = "ReviewStopped";
+                    o.verdict = "Closed after a safety decision.";
+                  }
+                }
+                if (!state.safetyCases.some((c) => c.memberId === member.id && c.status === "open")) {
+                  state.safetyCases.unshift({ id: `case-${rep.id}`, memberId: member.id, kind: rep.kind, member: member.name,
+                    status: "open", openedAt: state.simClock, summary: "Staff decision on a member report" });
+                }
+              }
+              addAudit("report.action", rep.id, `${act} · ${rep.note.trim()}`);
+              rep.note = "";
               render();
             }
+          });
+        });
+        root.querySelectorAll("[data-lift-case]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const c = state.safetyCases.find((item) => item.id === btn.getAttribute("data-lift-case"));
+            if (!canLift(c)) return;
+            state.members.find((m) => m.id === c.memberId).state = "Active";
+            c.summary = "Hold lifted. Age checks and open reports still apply.";
+            addAudit("case.lift", c.id, c.summary);
+            render();
+          });
+        });
+        root.querySelectorAll("[data-close-case]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const c = state.safetyCases.find((item) => item.id === btn.getAttribute("data-close-case"));
+            if (!can("safety") || c?.status !== "open") return;
+            c.status = "closed";
+            addAudit("case.close", c.id, "Case closed. Existing holds stay in effect.");
+            render();
           });
         });
         root.querySelectorAll("[data-cases-seg]").forEach((btn) => {
@@ -2210,34 +2500,77 @@
         root.querySelectorAll("[data-held-queue]").forEach((btn) => {
           btn.addEventListener("click", () => { state.heldQueueSeg = btn.getAttribute("data-held-queue"); render(); });
         });
-        root.querySelector("[data-load-held-photo]")?.addEventListener("click", () => { state.heldPhotoLoaded = true; render(); });
-        root.querySelector("[data-confirm-held-photo]")?.addEventListener("change", (e) => { state.heldPhotoConfirmed = e.target.checked; render(); });
-        const heldReasonEl = root.querySelector("[data-held-reason]");
-        if (heldReasonEl) {
-          heldReasonEl.addEventListener("input", (e) => {
-            state.heldReason = e.target.value;
-            const releaseBtn = root.querySelector("[data-release-held]");
-            if (releaseBtn) {
-              releaseBtn.disabled = !(state.heldPhotoLoaded && state.heldPhotoConfirmed && state.heldReason.trim().length >= 5);
-            }
-          });
-        }
-        root.querySelector("[data-release-held]")?.addEventListener("click", () => {
-          if (!(state.heldPhotoLoaded && state.heldPhotoConfirmed && state.heldReason.trim().length >= 5)) return;
-          state.heldStatus = "Released";
-          addAudit("relay.release", "ph-882", state.heldReason.trim());
+        root.querySelector("[data-load-held-photo]")?.addEventListener("click", () => {
+          if (state.heldReason.trim().length < 5) return;
+          clearTimeout(previewTimeout);
+          state.heldPhotoLoaded = true;
+          state.heldPhotoConfirmed = false;
+          addAudit("relay.preview", "ph-882", state.heldReason.trim());
+          previewTimeout = setTimeout(() => {
+            state.heldPhotoLoaded = state.heldPhotoConfirmed = false;
+            render();
+          }, 300000);
           render();
+        });
+        root.querySelector("[data-confirm-held-photo]")?.addEventListener("change", (e) => { state.heldPhotoConfirmed = e.target.checked; render(); });
+        root.querySelector("[data-held-reason]")?.addEventListener("input", (e) => {
+          state.heldReason = e.target.value;
+          clearTimeout(previewTimeout);
+          state.heldPhotoLoaded = state.heldPhotoConfirmed = false;
+          root.querySelector("[data-proto-id=held-photo-preview-card]")?.remove();
+          const review = root.querySelector("[data-confirm-held-photo]");
+          review.checked = false;
+          review.disabled = true;
+          root.querySelector("[data-release-held]").disabled = true;
+          const load = root.querySelector("[data-load-held-photo]");
+          load.textContent = "Load photo for review";
+          load.disabled = root.querySelector("[data-reject-held]").disabled = state.heldReason.trim().length < 5;
+        });
+        root.querySelectorAll("[data-release-held], [data-reject-held]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const release = btn.hasAttribute("data-release-held");
+            if (!can("safety") || state.mode !== "Real" || state.heldStatus !== "Pending" || state.heldReason.trim().length < 5) return;
+            if (release && !(state.heldPhotoLoaded && state.heldPhotoConfirmed)) return;
+            clearTimeout(previewTimeout);
+            state.heldPhotoLoaded = state.heldPhotoConfirmed = false;
+            state.heldStatus = release ? "Released" : "Rejected";
+            addAudit(release ? "relay.release" : "relay.reject", "ph-882", state.heldReason.trim());
+            state.heldReason = "";
+            render();
+          });
         });
 
         // Config: Proactive matching, CityOps, Gatherings
-        root.querySelector("[data-ask-matching]")?.addEventListener("click", () => { state.matchingConfirming = true; render(); });
-        root.querySelector("[data-cancel-matching]")?.addEventListener("click", () => { state.matchingConfirming = false; render(); });
-        root.querySelector("[data-confirm-matching]")?.addEventListener("click", () => {
-          state.matchingOn = !state.matchingOn;
-          state.matchingConfirming = false;
-          addAudit("matching.toggle", state.city, state.matchingOn ? "Resumed proactive matching" : "Paused proactive matching");
+        root.querySelector("[data-ask-matching]")?.addEventListener("click", () => {
+          if (!isAdmin()) return;
+          state.matchingConfirming = true;
+          clearTimeout(matchingTimeout);
+          matchingTimeout = setTimeout(() => { state.matchingConfirming = false; render(); }, 4000);
           render();
         });
+        root.querySelector("[data-cancel-matching]")?.addEventListener("click", () => { clearTimeout(matchingTimeout); state.matchingConfirming = false; render(); });
+        root.querySelector("[data-confirm-matching]")?.addEventListener("click", () => {
+          if (!isAdmin() || !state.matchingConfirming) return;
+          clearTimeout(matchingTimeout);
+          state.matchingOn = !state.matchingOn;
+          state.matchingConfirming = false;
+          addAudit("matching.toggle", "ntwrk", state.matchingOn ? "Resumed proactive matching" : "Paused proactive matching");
+          render();
+        });
+        root.querySelectorAll("[data-review-event], [data-reject-event]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (state.mode !== "Real" || !cityOpsTabs().includes("Events")) return;
+            const ev = state.externalEvents.find(e => e.id === (btn.dataset.reviewEvent ?? btn.dataset.rejectEvent));
+            if (!ev || !["Pending", "Approved"].includes(ev.status)) return;
+            if (btn.dataset.rejectEvent) ev.status = "Cancelled";
+            else if (ev.status === "Approved") ev.status = "Published";
+            else if (state.heldEvent === ev.id) ev.status = "Approved";
+            state.heldEvent = ev.status === "Pending" ? ev.id : null;
+            addAudit("Review external event", ev.id, state.heldEvent ? "Held" : ev.status);
+            render();
+          });
+        });
+
         root.querySelectorAll("[data-cityops-sub]").forEach((btn) => {
           btn.addEventListener("click", () => { state.cityOpsSub = btn.getAttribute("data-cityops-sub"); render(); });
         });
@@ -2254,7 +2587,7 @@
           if (!isAdmin()) return;
           const title = state.gatheringDraftForm.title.trim() || "NYC Monthly Gathering";
           state.gatherings.unshift({
-            id: `g-${Date.now()}`,
+            id: `g-${state.gatherings.length + 1}`,
             month: state.gatheringDraftForm.month || "2027-01",
             title,
             venue: state.gatheringDraftForm.venue,
@@ -2269,15 +2602,23 @@
         root.querySelectorAll("[data-approve-gathering]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const g = state.gatherings.find((x) => x.id === btn.getAttribute("data-approve-gathering"));
-            if (g) { g.status = "GatheringApproved"; addAudit("gathering.approve", g.id, `Approved rev ${g.rev}`); render(); }
+            if (isAdmin() && state.mode === "Real" && g?.status === "GatheringDraft") { g.status = "GatheringApproved"; addAudit("gathering.approve", g.id, `Approved rev ${g.rev}`); render(); }
           });
         });
       }
 
-      // Complete keyboard shortcut handler (/, Esc, g, ?, j, k, a, r, e, s, n, x, Enter)
+      document.getElementById("app").addEventListener("focusin", (e) => {
+        if (state.playing && e.target.matches("input, textarea, select")) {
+          state.playing = false;
+          updateTimer(false);
+          document.querySelector("[data-toggle-play]").textContent = "Play";
+        }
+      });
+
       window.addEventListener("keydown", (e) => {
-        const tag = document.activeElement ? document.activeElement.tagName : "";
-        const editing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+        if (e.defaultPrevented || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey ||
+          state.signInView !== "ShowConsole" || !document.getElementById("app").contains(e.target) && e.target !== document.body) return;
+        const editing = e.target.closest("input, textarea, select, [contenteditable], [role=combobox], [role=listbox], [role=dialog], [role=menu]");
 
         if (e.key === "Escape") {
           if (state.helpOpen) { state.helpOpen = false; render(); }
@@ -2285,10 +2626,10 @@
           else if (state.reviewActionOpp) { state.reviewActionOpp = null; render(); }
           else if (state.searchQuery) { state.searchQuery = ""; render(); }
           else if (state.picks.length) { state.picks = []; render(); }
-          else if (state.subject.kind !== "Overview") { state.subject = { kind: "Overview", id: null }; state.history = []; render(); }
+          else if (state.subject.kind !== "Overview") { setSubject("Overview", null); state.history = []; render(); }
           return;
         }
-        if (editing || state.signInView !== "ShowConsole") return;
+        if (editing || state.lookupOpen || state.helpOpen && e.key !== "?") return;
 
         if (e.key === "?") {
           state.helpOpen = !state.helpOpen; render();
@@ -2301,57 +2642,34 @@
           document.querySelector("[data-obs-search]")?.focus();
         } else if (e.key === "g") {
           state.stage = state.stage === "Map" ? "Graph" : "Map"; render();
-        } else if (e.key === "n" && state.mode === "Game") {
-          stepSimMinutes(15); render();
-        } else if (["j", "k", "a", "r", "e", "s", "x", "Enter"].includes(e.key)) {
+        } else if (e.key === "n" && canPlay()) {
+          stepSimMinutes(15);
+        } else if (state.activeTab === "Review" && state.drawerSize !== "collapsed" && canSeePeople()) {
           const list = reviewBucketList();
-          if (e.key === "j" && list.length > 0) {
-            state.activeTab = "Review";
-            if (state.drawerSize === "collapsed") state.drawerSize = "compact";
-            state.selectedReviewIdx = (state.selectedReviewIdx + 1) % list.length;
+          const index = list.findIndex((o) => o.id === state.selectedReviewId);
+          if (index < 0) return;
+          if (e.key === "j" || e.key === "k") {
+            state.reviewActionOpp = null;
+            state.selectedReviewId = list[(index + (e.key === "j" ? 1 : -1) + list.length) % list.length].id;
             render();
-          } else if (e.key === "k" && list.length > 0) {
-            state.activeTab = "Review";
-            if (state.drawerSize === "collapsed") state.drawerSize = "compact";
-            state.selectedReviewIdx = (state.selectedReviewIdx - 1 + list.length) % list.length;
-            render();
-          } else {
-            const sel = list[state.selectedReviewIdx];
-            if (!sel) return;
-            if (e.key === "Enter") { focusSubject("Opportunity", sel.id); }
-            else if (e.key === "a" && canApproveOpp(sel)) {
-              sel.status = "ReviewApproved"; sel.stage = "Checking";
-              state.reviewActionOpp = null;
-              addAudit("review.approve", sel.id, `Approved via shortcut rev ${sel.revision}`);
-              render();
-            } else if (e.key === "r" && canReviewAct() && sel.status === "HeldForStaff") {
-              state.activeTab = "Review";
-              state.reviewSeg = "Pending";
-              if (state.drawerSize === "collapsed") state.drawerSize = "compact";
-              state.reviewActionOpp = { id: sel.id, mode: "reject" };
-              state.reviewRejectNote = "";
-              render();
-            } else if (e.key === "e" && canReviewAct() && sel.status === "HeldForStaff") {
-              state.activeTab = "Review";
-              state.reviewSeg = "Pending";
-              if (state.drawerSize === "collapsed") state.drawerSize = "compact";
-              state.reviewActionOpp = { id: sel.id, mode: "edit" };
-              state.reviewEditTitle = sel.title; state.reviewEditVenue = sel.venue;
-              render();
-            } else if (e.key === "x" && canReviewAct() && sel.status === "HeldForStaff") {
-              state.activeTab = "Review";
-              state.reviewSeg = "Pending";
-              if (state.drawerSize === "collapsed") state.drawerSize = "compact";
-              state.reviewActionOpp = { id: sel.id, mode: "reroll" };
-              render();
-            } else if (e.key === "s" && canReviewAct() && sel.status === "ReviewApproved") {
-              state.activeTab = "Review";
-              state.reviewSeg = "Judged";
-              if (state.drawerSize === "collapsed") state.drawerSize = "compact";
-              state.reviewActionOpp = { id: sel.id, mode: "stop" }; state.reviewStopReason = "";
-              render();
-            }
+            document.querySelector(".review-card.selected")?.scrollIntoView({ block: "nearest" });
+            return;
           }
+          if (e.key === "Enter" && e.target.matches("button, a")) return;
+          const card = document.querySelector(".review-card.selected");
+          if (state.reviewActionOpp) {
+            if (state.reviewActionOpp.mode === "edit" && e.key === "a") card?.querySelector("[data-approve-opp]")?.click();
+            if (state.reviewActionOpp.mode === "reject" && /^[1-8]$/.test(e.key)) {
+              card?.querySelectorAll("[data-pick-reject-code]")[Number(e.key) - 1]?.click();
+            }
+            return;
+          }
+          const actions = {
+            a: "[data-approve-opp]", r: '[data-open-review-act$=":reject"]',
+            e: '[data-open-review-act$=":edit"]', s: '[data-open-review-act$=":stop"]',
+            x: '[data-open-review-act$=":reroll"]', Enter: "[data-focus-opp]",
+          };
+          if (Object.hasOwn(actions, e.key)) card?.querySelector(actions[e.key])?.click();
         }
       });
 
@@ -2363,6 +2681,7 @@
           const gates = ["ShowConsole", "ShowLoading", "ShowTokenForm", "ShowAccessLink", "ShowSecondFactorNeeded", "ShowNoRole", "ShowSiteRefused", "ShowRetry"];
           const roles = [
             ["full", "Admin+Safety+Analyst"],
+            ["reviewer_only", "Reviewer only"],
             ["safety_only", "Safety only"],
             ["analyst_only", "Analyst only"],
             ["cross_app_only", "Cross-app only"],
@@ -2383,17 +2702,12 @@
         },
         bindExtra(panel, refresh) {
           panel.querySelectorAll("[data-obs-gate]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.signInView = btn.getAttribute("data-obs-gate"); render(); refresh(); });
+            btn.addEventListener("click", () => { resetSession({ signInView: btn.getAttribute("data-obs-gate") }); render(); refresh(); });
           });
           panel.querySelectorAll("[data-obs-role]").forEach((btn) => {
             btn.addEventListener("click", () => {
-              state.roleProfile = btn.getAttribute("data-obs-role");
-              state.signInView = "ShowConsole";
-              state.lookupOpen = false;
-              state.reviewActionOpp = null;
-              if (state.roleProfile === "no_role") state.consoleView = "NoRoleView";
-              else if (state.roleProfile === "cross_app_only") state.consoleView = "AllAppsView";
-              else state.consoleView = "WorkspaceView";
+              const roleProfile = btn.getAttribute("data-obs-role");
+              resetSession({ roleProfile, signInView: "ShowConsole", mode: roleProfile === "full" ? state.mode : "Real" });
               render(); refresh();
             });
           });

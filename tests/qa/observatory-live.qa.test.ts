@@ -374,12 +374,13 @@ describe.skipIf(!isQaPlaywrightAvailable())("Observatory Offline Real-Browser QA
             await activePage.waitForTimeout(200);
           }
 
-          const resetPromise = activePage.waitForResponse(
-            (res) => res.url().includes("/api/mocks/control/reset") && res.request().method() === "POST",
-            { timeout: 15_000 },
-          );
-          await activePage.getByRole("button", { name: "Reset twins", exact: true }).click();
-          const resetCtrlRes = await resetPromise;
+          const [resetCtrlRes] = await Promise.all([
+            activePage.waitForResponse(
+              (res) => res.url().includes("/api/mocks/control/reset") && res.request().method() === "POST",
+              { timeout: 15_000 },
+            ),
+            activePage.getByRole("button", { name: "Reset twins", exact: true }).click(),
+          ]);
           expect(resetCtrlRes.status()).toBe(200);
           await activePage.waitForTimeout(300);
 
@@ -433,12 +434,13 @@ describe.skipIf(!isQaPlaywrightAvailable())("Observatory Offline Real-Browser QA
           const reviewJudgeCheckbox = activePage.getByLabel("Review judge", { exact: true });
           await reviewJudgeCheckbox.waitFor({ state: "visible", timeout: 10_000 });
           await reviewJudgeCheckbox.click();
-          const resetWorldPromise = activePage.waitForResponse(
-            (res) => res.url().includes("/api/control") && res.request().method() === "POST",
-            { timeout: 30_000 },
-          );
-          await activePage.getByRole("button", { name: "New world vs engine-v1", exact: true }).click();
-          const resetWorldRes = await resetWorldPromise;
+          const [resetWorldRes] = await Promise.all([
+            activePage.waitForResponse(
+              (res) => res.url().includes("/api/control") && res.request().method() === "POST",
+              { timeout: 30_000 },
+            ),
+            activePage.getByRole("button", { name: "New world vs engine-v1", exact: true }).click(),
+          ]);
           expect(resetWorldRes.status()).toBe(200);
           const sentBody = JSON.parse(resetWorldRes.request().postData?.() ?? "{}") as { type?: string; judge?: unknown };
           expect(sentBody.type).toBe("reset");

@@ -30,7 +30,8 @@ export interface AlertTx {
   load(): Promise<AlertState[]>
   save(states: AlertState[]): Promise<void>
   postsSince(since: number): Promise<number>
-  recordPost(at: number, alerts: number, accepted: boolean): Promise<void>
+  reservePost(at: number, notices: Notice[], episodes: AlertState[]): Promise<string>
+  recordPost(key: string, accepted: boolean | undefined, episodes: AlertState[]): Promise<void>
 }
 
 export interface Notice {
@@ -55,7 +56,7 @@ interface DispatchOptions {
   repeatMs: number
   maxPostsPerHour: number
   sourceReadable(key: string): boolean
-  post(notices: Notice[]): Promise<boolean>
+  post(notices: Notice[], key: string): Promise<boolean>
 }
 
 error AlertStoreFailure { message: string, cause: unknown }
@@ -99,7 +100,6 @@ function prepareAlerts(alerts: Alert[], stored: AlertState[], options: DispatchO
   return { episodes: [...states.values()], notices, firing, resolved }
 }
 
-/** Run inside the adapter's existing exclusive store transaction. */
 export function dispatchOperationsAlerts(alerts: Alert[], tx: AlertTx, options: DispatchOptions): Promise<DispatchResult> {
   return runPromise(effect {
     const { now, maxPostsPerHour } = options
@@ -112,23 +112,25 @@ export function dispatchOperationsAlerts(alerts: Alert[], tx: AlertTx, options: 
     })
     let batch: AlertDispatch = try apply(initial, { type: "prepareDispatch", noticeCount: notices.length, postsLastHour, hourlyLimit: maxPostsPerHour })
     if (batch.phase === "PostingNotices") {
-      const accepted = try promise(() => options.post(notices).catch(() => false))
-      try tryPromise({
-        try: () => tx.recordPost(now, notices.length, accepted), catch: cause => new AlertStoreFailure({ message: "Could not record the alert post", cause }),
+      const key = try tryPromise({
+        try: () => tx.reservePost(now, notices, episodes), catch: cause => new AlertStoreFailure({ message: "Could not reserve the alert post", cause }),
       })
+      const response = try promise(() => options.post(notices, key).catch(() => undefined))
+      batch = try apply(batch, { type: "recordDelivery", accepted: response === true })
       postsLastHour++
-      batch = try apply(batch, { type: "recordDelivery", accepted })
-    }
-
-    const ok = batchWasAccepted(batch)
-    if (ok) {
-      for (const state of firing) {
-        state.lastSentAt = now
-        state.lastSentLevel = state.level
-        state.lastSentCount = state.count
+      if (batchWasAccepted(batch)) {
+        for (const state of firing) {
+          state.lastSentAt = now
+          state.lastSentLevel = state.level
+          state.lastSentCount = state.count
+        }
+        for (const state of resolved) state.open = false
       }
-      for (const state of resolved) state.open = false
+      try tryPromise({
+        try: () => tx.recordPost(key, response, episodes), catch: cause => new AlertStoreFailure({ message: "Could not record the alert post", cause }),
+      })
     }
+    const ok = batchWasAccepted(batch)
     try tryPromise({
       try: () => tx.save(episodes), catch: cause => new AlertStoreFailure({ message: "Could not save alert episodes", cause }),
     })

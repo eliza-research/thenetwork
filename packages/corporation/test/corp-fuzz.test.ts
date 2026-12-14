@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -404,7 +405,7 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                 ? corp.treasury.startOffering(rng.pick(OFFERING_TRACKS))
                 : sub === 1
                   ? corp.treasury.closeOffering()
-                  : corp.treasury.completeCooldown(rng.bool(0.5) ? 31 : 12);
+                  : corp.treasury.completeCooldown();
             if (res.ok) totalValidMutations += 1;
             else totalAdversarialRejections += 1;
           }
@@ -928,65 +929,66 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
         const trState = corp.treasury.getState();
         const fwState = corp.modelFlywheel.getState();
 
-        expect(treasuryInv(trState)).toBe(true);
-        expect(flywheelInv(fwState)).toBe(true);
-        expect(corp.verifyAllInvariants()).toBe(true);
+        assert.equal(treasuryInv(trState), true);
+        assert.equal(flywheelInv(fwState), true);
+        assert.equal(corp.verifyAllInvariants(), true);
 
         // Explicit check on every generated inv(state) across entity collections
         for (const d of corp.sponsorship.listDeals()) {
-          expect(sponsorshipInv(d.state)).toBe(true);
-          expect(d.state.rankBoostBps).toBe(0);
-          expect(d.state.piiFieldsShared).toBe(0);
+          assert.equal(sponsorshipInv(d.state), true);
+          assert.equal(d.state.rankBoostBps, 0);
+          assert.equal(d.state.piiFieldsShared, 0);
         }
         for (const m of corp.demandExchange.listMerchants()) {
-          expect(demandExchangeInv(m.state)).toBe(true);
-          expect(m.state.minorDeliveries).toBe(0);
-          expect(m.state.holdoutDeliveries).toBe(0);
+          assert.equal(demandExchangeInv(m.state), true);
+          assert.equal(m.state.minorDeliveries, 0);
+          assert.equal(m.state.holdoutDeliveries, 0);
         }
         for (const o of corp.demandExchange.listOffers()) {
-          expect(demandExchangeInv(o.state)).toBe(true);
-          expect(o.state.minorDeliveries).toBe(0);
-          expect(o.state.holdoutDeliveries).toBe(0);
+          assert.equal(demandExchangeInv(o.state), true);
+          assert.equal(o.state.minorDeliveries, 0);
+          assert.equal(o.state.holdoutDeliveries, 0);
         }
         for (const b of corp.computePool.listBatches()) {
-          expect(computePoolInv(b.state)).toBe(true);
-          expect(b.state.tier).not.toBe("ConsumerOAuthPool");
-          expect(b.state.hasMinorData).toBe(false);
-          expect(b.state.hasMemberPii).toBe(false);
+          assert.equal(computePoolInv(b.state), true);
+          assert.notEqual(b.state.tier, "ConsumerOAuthPool");
+          assert.equal(b.state.hasMinorData, false);
+          assert.equal(b.state.hasMemberPii, false);
         }
         for (const p of corp.videoOutreach.listCalls()) {
-          expect(videoOutreachInv(p.state)).toBe(true);
-          expect(p.state.kind).not.toBe("OutreachInvestor506b");
+          assert.equal(videoOutreachInv(p.state), true);
+          assert.notEqual(p.state.kind, "OutreachInvestor506b");
         }
         for (const ev of corp.selfEvolution.listProposals()) {
-          expect(selfEvolutionInv(ev.state)).toBe(true);
+          assert.equal(selfEvolutionInv(ev.state), true);
           if (ev.state.phase === "EvoHumanMerged") {
-            expect(ev.state.humanSignedOff).toBe(true);
+            assert.equal(ev.state.humanSignedOff, true);
             if (ev.state.tier === "Tier2Protected") {
               expect(ev.state.humanApprovals).toBeGreaterThanOrEqual(2);
-              expect(ev.state.tsOfficerApproved).toBe(true);
+              assert.equal(ev.state.tsOfficerApproved, true);
             }
           }
         }
         for (const actor of actors) {
           const ms = corp.missions.getPromoterState(actor.personId);
-          expect(missionsInv(ms)).toBe(true);
-          expect(ms.tier1CashCents).toBe(0);
-          expect(ms.voipPayoutCents).toBe(0);
+          assert.equal(missionsInv(ms), true);
+          assert.equal(ms.tier1CashCents, 0);
+          assert.equal(ms.voipPayoutCents, 0);
         }
 
         // Required zero-violation counters & permanent Frontier minor-safety lock
-        expect(minorDeliveriesObserved).toBe(0);
-        expect(minorIngestionsObserved).toBe(0);
-        expect(fwState.minorRecordsIncluded).toBe(0);
-        expect(fwState.privateDmRecordsIncluded).toBe(0);
-        expect(tier2AutoMergesObserved).toBe(0);
-        expect(usNonFiatPayoutsObserved).toBe(0);
-        expect(
+        assert.equal(minorDeliveriesObserved, 0);
+        assert.equal(minorIngestionsObserved, 0);
+        assert.equal(fwState.minorRecordsIncluded, 0);
+        assert.equal(fwState.privateDmRecordsIncluded, 0);
+        assert.equal(tier2AutoMergesObserved, 0);
+        assert.equal(usNonFiatPayoutsObserved, 0);
+        assert.equal(
           corp.treasury.getPayouts().filter((p) => p.isUsResident && p.rail === "IntlOssStablecoinOptIn").length,
-        ).toBe(0);
-        expect(fwState.minorJudgeRoute).toBe("FrontierApiRoute");
-        expect(corp.modelFlywheel.routeInference("MinorSafetyReviewJudge")).toBe("FrontierApiRoute");
+          0,
+        );
+        assert.equal(fwState.minorJudgeRoute, "FrontierApiRoute");
+        assert.equal(corp.modelFlywheel.routeInference("MinorSafetyReviewJudge"), "FrontierApiRoute");
       }
 
       // Confirm shredded records remain permanently un-decryptable at end of seed.

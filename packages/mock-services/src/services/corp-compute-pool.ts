@@ -10,7 +10,7 @@
  * - GET  /mock/corp/compute-pool/ledger              Inspect payout ledger & contributor totals (supports limit/cursor pagination)
  */
 
-import { ADULT_AGE } from "@thenetwork/core";
+import { ADULT_AGE, canBeMatched, MAX_AGE } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
   emitCorpWebhook,
@@ -157,28 +157,22 @@ export async function handleCorpComputePoolRequest(
       };
     }
 
-    // 2. Non-PII / non-minor workload check (and adult contributor check).
-    // An omitted age defaults to adult; a present age must be a finite number
-    // at or above ADULT_AGE. A string or object age ("12") used to fall back
-    // to ADULT_AGE and wave a minor contributor through.
-    const ageUnproven =
-      body.contributorAge !== undefined &&
-      (typeof body.contributorAge !== "number" ||
-        !Number.isFinite(body.contributorAge) ||
-        body.contributorAge < ADULT_AGE);
-    if (
-      body.containsMinorData === true ||
-      body.minorCohort === true ||
-      ageUnproven
-    ) {
-      const reason = "Distributed compute pool strictly prohibits minor data workloads and minor contributors.";
-      st.rejectedAttempts.push({ code: "MINOR_WORKLOAD_PROHIBITED", reason, atMs: nowMs });
-      const errBody = { ok: false, code: "MINOR_WORKLOAD_PROHIBITED", error: reason };
+    const age = body.contributorAge;
+    const minorData = body.containsMinorData === true || body.minorCohort === true;
+    if (minorData || (age !== undefined && (!Number.isInteger(age) || !canBeMatched(age)))) {
+      const overLimit = typeof age === "string" && Number(age) > MAX_AGE;
+      const invalidAge = !minorData && (overLimit || (typeof age === "number" && age >= ADULT_AGE));
+      const code = invalidAge ? "INVALID_CONTRIBUTOR_AGE" : "MINOR_WORKLOAD_PROHIBITED";
+      const reason = invalidAge
+        ? `Distributed compute pool requires a whole contributor age from ${ADULT_AGE} through ${MAX_AGE}.`
+        : "Distributed compute pool strictly prohibits minor data workloads and minor contributors.";
+      st.rejectedAttempts.push({ code, reason, atMs: nowMs });
+      const errBody = { ok: false, code, error: reason };
       idem.save(403, errBody);
       return {
         service: "corp_compute_pool",
         response: jsonResponse(errBody, 403),
-        responseSummary: { code: "MINOR_WORKLOAD_PROHIBITED" },
+        responseSummary: { code },
       };
     }
 

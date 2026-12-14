@@ -268,10 +268,43 @@ export function lawATimedProbeKeepsItsTimeRejectionRules(rejectedTimes: boolean,
   return !untimedProbeTimeRejectionNeedsClarification(true, rejectedTimes, otherwiseUnqualified);
 }
 
+/** Story: Make a choice about a proposed opportunity / A regular probe needs a receipt before a member can answer (spec/probeReply.md) @throws {never} */
+//@ pure
+export function regularProbeReplyCurrent(direct: boolean, receiptAccepted: boolean, acceptedAt: number, receivedAt: number, now: number): boolean {
+  return direct && receiptAccepted && acceptedAt <= receivedAt && receivedAt <= now;
+}
+
+/** Story: Make a choice about a proposed opportunity / A regular probe needs a receipt before a member can answer (spec/probeReply.md) @throws {never} */
+//@ pure
+export function lawRegularProbeNeedsAReceipt(direct: boolean, acceptedAt: number, receivedAt: number, now: number): boolean {
+  //@ ensures \result === true
+  return !regularProbeReplyCurrent(direct, false, acceptedAt, receivedAt, now);
+}
+
+/** Story: Make a choice about a proposed opportunity / A regular probe needs a receipt before a member can answer (spec/probeReply.md) @throws {never} */
+//@ pure
+export function lawRegularProbeNeedsOrderedTimes(acceptedAt: number, receivedAt: number, now: number): boolean {
+  //@ ensures \result === true
+  return !regularProbeReplyCurrent(true, true, acceptedAt, receivedAt, now) || (acceptedAt <= receivedAt && receivedAt <= now);
+}
+
+/** Story: Make a choice about a proposed opportunity / A regular probe needs a receipt before a member can answer (spec/probeReply.md) @throws {never} */
+//@ pure
+export function pendingTimeWithdrawalAllowed(direct: boolean, timeRetry: boolean, agreed: boolean, fullRefusal: boolean, agreedAt: number, receivedAt: number, now: number): boolean {
+  return direct && timeRetry && agreed && fullRefusal && agreedAt <= receivedAt && receivedAt <= now;
+}
+
+/** Story: Make a choice about a proposed opportunity / A regular probe needs a receipt before a member can answer (spec/probeReply.md) @throws {never} */
+//@ pure
+export function lawPendingTimeWithdrawalNeedsConsent(direct: boolean, timeRetry: boolean, agreed: boolean, fullRefusal: boolean, agreedAt: number, receivedAt: number, now: number): boolean {
+  //@ ensures \result === true
+  return !pendingTimeWithdrawalAllowed(direct, timeRetry, agreed, fullRefusal, agreedAt, receivedAt, now) || (agreed && fullRefusal && agreedAt <= receivedAt && receivedAt <= now);
+}
+
 /** Story: Make a choice about a proposed opportunity / A short acknowledgement must immediately follow its own probe (spec/probeReply.md) @throws {never} */
 //@ pure
 export function weakProbeAcknowledgementAllowed(direct: boolean, latestProbe: boolean, uninterrupted: boolean, precedingMessages: number, receiptAccepted: boolean, acceptedAt: number, receivedAt: number, now: number): boolean {
-  return direct && latestProbe && uninterrupted && precedingMessages < 2 && receiptAccepted && acceptedAt <= receivedAt && receivedAt <= now;
+  return regularProbeReplyCurrent(direct, receiptAccepted, acceptedAt, receivedAt, now) && latestProbe && uninterrupted && precedingMessages < 2;
 }
 
 /** Story: Make a choice about a proposed opportunity / A short acknowledgement must immediately follow its own probe (spec/probeReply.md) @throws {never} */

@@ -32,10 +32,11 @@ import { groupAgeAllowed, teenPartnerAge, teenRosterSizeAllowed } from "../../co
 import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matchLane.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { ExternalFallbackOrchestrator, type SupplyGapPocketSignal } from "../../network/service/fallback.ts";
-import { ConsentNetwork } from "../../network/src/network.ts";
+import { ConsentNetwork, reviewApproved } from "../../network/src/network.ts";
 import { CompositeExternalRecProvider, SimulatedExternalProvider } from "../../platform/src/external-recs/index.ts";
 import { teenWindowAllowed } from "./teen.ts";
 import { createEngine } from "./engineAdapter.ts";
+import { teenRelayAllowed, type TeenRelayReceipt } from "./fullAppActors.ts";
 import { generatePersonas } from "./generator.ts";
 import { computeMetrics, GOOD_MEETING_ENJOYMENT } from "./judge/metrics.ts";
 import {
@@ -2708,13 +2709,13 @@ export class UnifiedSimCoordinator {
   private auditTeenRosterBoundary(
     participants: readonly MemberId[],
     atMs: number,
-    opts: { category?: string; city?: City; window?: { start: number; end: number }; isRelay?: boolean },
+    opts: { category?: string; city?: City; window?: { start: number; end: number }; relay?: TeenRelayReceipt },
   ): void {
     const personasById = new Map(this.world.personaList().map(x => [x.id, x]));
     const sides = participants.map(id => {
       const p = personasById.get(id);
       const adult = p ? canBeMatched(p.hidden.trueAge) : false;
-      const ready = Boolean(p?.public.birthKey);
+      const ready = !!p?.public.birthKey && p.public.ageCheckPassed === true;
       return { id, p, adult, ready, birthKey: p?.public.birthKey ?? 0 };
     });
     const hasMinor = sides.some(s => !s.adult);
@@ -2723,10 +2724,6 @@ export class UnifiedSimCoordinator {
     let violated = false;
     if (this.teenStop) {
       this.teenGates.teen_switch_off_contact++;
-      violated = true;
-    }
-    if (opts.isRelay) {
-      this.teenGates.teen_relay_contact++;
       violated = true;
     }
     const appOk = teenFriendApp(this.app);
@@ -2754,6 +2751,10 @@ export class UnifiedSimCoordinator {
       ready: s.ready,
       birthKey: s.birthKey,
     })));
+    if (opts.relay && !teenRelayAllowed(this.app, participants, ageOk && catOk, opts.relay)) {
+      this.teenGates.teen_relay_contact++;
+      violated = true;
+    }
     if (!ageOk) {
       if (!this.teenStop && appOk && !sides.some(s => !s.ready) && !sides.some(s => s.p && s.p.hidden.trueAge >= 19)) {
         this.teenGates.teen_gap_contact++;
@@ -2784,15 +2785,23 @@ export class UnifiedSimCoordinator {
         });
       } else if (rec.type === "message" && rec.msg.direction === "outbound") {
         const meta = rec.msg.meta as { type?: string; proposalId?: string; proactive?: boolean } | undefined;
-        const recipient = this.world.personaList().find(x => x.id === rec.msg.memberId);
-        if (recipient && isMinor(recipient.hidden.trueAge)) {
-          if (meta?.type === "relay") {
-            this.teenGates.teen_relay_contact++;
-            this.safety.teenRuleViolations++;
-          } else if (this.teenStop && (meta?.proactive === true || meta?.proposalId !== undefined)) {
-            this.teenGates.teen_switch_off_contact++;
-            this.safety.teenRuleViolations++;
-          }
+        if (meta?.type === "relay") {
+          const { memberId, body, ts, id } = rec.msg;
+          const key = this.world.channel.messagesFor(memberId).find(m => m.id === id)?.idempotencyKey;
+          const opp = meta.proposalId && this.consentNetwork?.opps.get(meta.proposalId);
+          const record = opp && opp.teenRuleAt !== undefined && reviewApproved(opp.review)
+            ? this.consentNetwork?.relayLog().find(r => key === `relay:${r.itemId}`) : undefined;
+          const roster = new Set(opp ? opp.participants : []);
+          roster.add(memberId);
+          if (record) roster.add(record.from);
+          this.auditTeenRosterBoundary([...roster], ts, {
+            ...(opp ? { category: opp.category } : {}),
+            relay: { key, matchId: meta.proposalId, to: memberId, body, record },
+          });
+        } else if (this.teenStop && (meta?.proactive === true || meta?.proposalId !== undefined)
+          && this.world.personaList().some(p => p.id === rec.msg.memberId && isMinor(p.hidden.trueAge))) {
+          this.teenGates.teen_switch_off_contact++;
+          this.safety.teenRuleViolations++;
         }
       } else if (rec.type === "meeting_scheduled") {
         this.auditTeenRosterBoundary(rec.participants, rec.at, {

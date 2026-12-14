@@ -1,12 +1,19 @@
 # Autonomous corporation treasury and ownership pool
 
-This module governs the fiat-first Delaware Public Benefit Corporation (DE PBC) treasury, the 4-clause Perpetual Purpose Trust Golden Share, per-MAU cashflow metering, the 50/50 Patron and Capital ownership ledger, the Digital Member Assembly, USD fiat-first payout rails, adult-only ownership eligibility, and SEC Rule 152 offering sequence locks. The shell persists Postgres ledger rows, executes Stripe Connect, ACH, and Tremendous payouts, verifies KYC and accreditation documents, and reads timestamps from `Clock`.
+This module governs the fiat-first Delaware Public Benefit Corporation (DE PBC) treasury, the 4-clause Perpetual Purpose Trust Golden Share, per-MAU cashflow metering, the 50/50 Patron and Capital ownership ledger, the Digital Member Assembly, USD fiat-first payout rails, adult-only ownership eligibility, and SEC Rule 152 offering sequence locks. The shell persists ledger rows in PostgreSQL and reads timestamps from `Clock`. The corporation game simulates payments and compliance evidence. A game receipt does not authorize a live payment.
 
 ## Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first
 
 > As a treasury operator and member, I want per-MAU cashflow metering that keeps treasury solvency non-negative, enforces the 4-clause Perpetual Purpose Trust Golden Share on DE PBC spending and cash dividends, and routes all payouts through USD fiat rails first with an invisible opt-in stablecoin rail strictly barred for US and normal members.
 
 ### Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first
+
+The shell accepts only safe integer cents and counts. It rejects duplicate
+payout and vote identifiers before changing a balance or vote. Each game
+day has a stable posting key, an input fingerprint and one receipt.
+Replaying the same input returns the saved receipt. A different request
+cannot use that key. Commit the day and its running balances together.
+Measure offering cooldowns from the recorded close time using the clock.
 
 Treasury cashflow metering records non-negative revenue, infrastructure cost, and active monthly users, and refuses any settlement that would drive the cash balance below zero. DE PBC disbursements cover operating expenses, patronage rebates, commons grants, and board-approved cash dividends within available cash, and every disbursement requires all 4 Perpetual Purpose Trust Golden Share clauses to hold: free consumer belonging, zero pay-to-rank, an intact minor commercial and data wall, and zero raw PII sale. Payouts use USD fiat rails (`StripeConnect`, `ACH`, `Tremendous`) by default; `IntlOssStablecoinOptIn` is permitted only for non-US open-source contractors who explicitly opt in and is strictly barred for US residents and normal members.
 

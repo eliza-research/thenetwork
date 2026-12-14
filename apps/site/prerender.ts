@@ -1,6 +1,6 @@
 // spec/sitePages.md, "Each site has a landing page, a privacy page, terms and a not-found page, and only peon.biz has a join page"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build, type InlineConfig, type Rolldown } from "vite";
 import type { AppKey } from "../../packages/core/src/generated/brandIdentity.ts";
@@ -20,7 +20,8 @@ export interface SiteApp {
 }
 
 let pending: Promise<SiteApp> | undefined;
-const runs: string[] = [];
+const runs = new Set<string>();
+let retired = Promise.resolve();
 
 function entryOf(result: Awaited<ReturnType<typeof build>>): string {
   const outputs = (Array.isArray(result) ? result : [result]) as Rolldown.RolldownOutput[];
@@ -55,10 +56,7 @@ async function asProduction<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-async function buildApp(): Promise<SiteApp> {
-  mkdirSync(join(appDir, ".build"), { recursive: true });
-  const run = mkdtempSync(join(appDir, ".build", "run-"));
-  runs.push(run);
+async function buildApp(run: string): Promise<SiteApp> {
   const clientDir = join(run, "client");
   const serverDir = join(run, "server");
   const shared: InlineConfig = { root: appDir, configFile: join(appDir, "vite.config.ts"), mode: "production", logLevel: "warn" };
@@ -78,23 +76,36 @@ async function buildApp(): Promise<SiteApp> {
   return { clientDir, page: (app, page, input) => assemble(template, render(app, page, input)), favicon };
 }
 
-/** The site app for this process: built on the first call, then shared by every site. */
-export function siteApp(): Promise<SiteApp> {
-  pending ??= buildApp().catch((error: unknown) => {
-    pending = undefined;
-    throw error;
-  });
-  return pending;
+function removeRun(run: string) {
+  rmSync(run, { recursive: true, force: true });
+  runs.delete(run);
 }
 
-/** Forgets the built app, so that the next `siteApp` builds again (the dev server calls it after a source change). */
+export async function siteApp(outdir: string): Promise<SiteApp> {
+  if (!pending) {
+    mkdirSync(join(appDir, ".build"), { recursive: true });
+    const run = mkdtempSync(join(appDir, ".build", "run-"));
+    runs.add(run);
+    const build = retired.then(() => buildApp(run)).catch((error: unknown) => {
+      removeRun(run);
+      if (pending === build) pending = undefined;
+      throw error;
+    });
+    pending = build;
+  }
+  const app = await pending;
+  cpSync(app.clientDir, outdir, { recursive: true, filter: from => relative(app.clientDir, from) !== "index.html" });
+  return app;
+}
+
 export function resetSiteApp(): void {
+  if (!pending) return;
+  retired = pending.then(app => removeRun(dirname(app.clientDir)), () => undefined);
   pending = undefined;
 }
 
-/** Removes every run folder of this process. */
 function removeRuns(): void {
-  for (const run of runs.splice(0)) rmSync(run, { recursive: true, force: true });
+  for (const run of runs) removeRun(run);
 }
 
 process.once("exit", removeRuns);

@@ -29,7 +29,7 @@ test("declined contractors and colleagues are not the manager's advertised emplo
     "not looking for contractors", "working with contractors", "managing independent contractors",
     "mentoring contractors", "who trains her contractor", "supervising interns and contractors",
   ]) {
-    const step = readPostingText("Hiring an editor, $90k-$120k, remote, " + clause, {
+    const step = readPostingText("Hiring an editor, level 2, $90k-$120k, remote, " + clause, {
       postings: [], newId: "editor", storedPosting: () => undefined,
     });
     expect(step?.ready, clause).toBe(true);

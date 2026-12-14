@@ -42,6 +42,7 @@ export interface Recipient {
 
 export interface RecipientDirectory {
   get(personId: string): Recipient | undefined | Promise<Recipient | undefined>;
+  allowedItems?(personId: string, items: InboxItem[], now: number): Promise<InboxItem[]>;
 }
 
 type AssistantUpdatesLookup = (personId: string, app: string) => Promise<readonly Surface[]>;
@@ -115,6 +116,8 @@ export const deliveryIdFor = (personId: string, itemIds: string[]) =>
   `ntf_${createHash("sha256").update(personId + "\n" + [...itemIds].sort().join(",")).digest("hex").slice(0, 20)}`;
 const digestBodyHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
+const pendingPageSize = 128;
+
 export class Notifier {
   readonly cfg: SchedulerConfig;
   private assistantUpdatesLookup?: AssistantUpdatesLookup;
@@ -151,11 +154,13 @@ export class Notifier {
 
   /** Decide what to send now. Writes nothing except task tokens for link deliveries. */
   async plan(now: number): Promise<{ sends: SendPlan[]; holds: Hold[] }> {
+    return this.planFor(now, await this.store.peopleWithPending(now));
+  }
+
+  private async planFor(now: number, people: readonly string[]) {
     const sends: SendPlan[] = [];
     const holds: Hold[] = [];
-    for (const personId of await this.store.peopleWithPending(now)) {
-      // One person's bad row or failing lookup holds only that person; everyone
-      // after them in the tick still gets planned.
+    for (const personId of people) {
       try { await this.planOne(personId, now, sends, holds); }
       catch { holds.push({ personId, reason: "error" }); }
     }
@@ -167,6 +172,10 @@ export class Notifier {
     if (!r) { holds.push({ personId, reason: "unknown_recipient" }); return; }
     let items = (await this.store.unseen(personId, now)).filter(i => i.notifiedAt === undefined);
     if (items.length === 0) return;
+    if (this.directory.allowedItems) {
+      items = await this.directory.allowedItems(personId, items, now);
+      if (items.length === 0) { holds.push({ personId, reason: "proactive_off" }); return; }
+    }
     if (!r.proactiveAllowed) {
       items = items.filter(i => inboxItemAllowedForRecipient(i.urgency === "requested", r.proactiveAllowed));
       if (items.length === 0) { holds.push({ personId, reason: "proactive_off" }); return; }
@@ -245,37 +254,47 @@ export class Notifier {
 
   /** Plan, re-check, record, and enqueue. */
   async dispatch(now: number, sink: OutboundSink): Promise<{ sent: SendPlan[]; cancelled: string[]; holds: Hold[] }> {
-    const { sends, holds } = await this.plan(now);
     const sent: SendPlan[] = [];
     const cancelled: string[] = [];
-    for (const planned of sends) {
-      let result;
-      try {
-        result = await dispatchInboxDigest(planned, now, {
-          readItems: ids => this.store.getItems(ids),
-          readRecipient: async personId => this.directory.get(personId),
-          linkCurrent: (plan, items) => this.linkCurrent(plan, items),
-          rebuild: (recipient, items) => this.build(recipient, items, now),
-          commit: async final => {
-            const record: DeliveryRecord = {
-              deliveryId: final.deliveryId, personId: final.personId, itemIds: final.itemIds,
-              target: final.delivery.mode === "thread" ? final.channel
-                : final.delivery.mode === "deeplink" ? final.delivery.assistant : final.delivery.assistants[primaryDigestAssistantIndex],
-              countsTowardCap: final.countsTowardCap, sentAt: now, assistantLink: final.assistantLink,
-            };
-            if ("commit" in sink) return sink.commit(final, record, this.cfg.weeklyCap);
-            if (!await this.store.recordDelivery(record, this.cfg.weeklyCap)) return false;
-            await sink.enqueue({
-              idempotencyKey: final.deliveryId, channel: final.channel, to: final.to, text: final.text,
-              kind: final.countsTowardCap ? "proactive" : "transactional",
-              timeZone: final.timeZone, briefId: final.deliveryId,
+    const holds: Hold[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const people = await this.store.peopleWithPending(now, after, pendingPageSize);
+      const page = await this.planFor(now, people);
+      holds.push(...page.holds);
+      for (const planned of page.sends) {
+        try {
+          const result = await dispatchInboxDigest(planned, now, {
+            readItems: async ids => {
+              const items = await this.store.getItems(ids);
+              return this.directory.allowedItems ? this.directory.allowedItems(planned.personId, items, now) : items;
+            },
+            readRecipient: async personId => this.directory.get(personId),
+            linkCurrent: (plan, items) => this.linkCurrent(plan, items),
+            rebuild: (recipient, items) => this.build(recipient, items, now),
+            commit: async final => {
+              const record: DeliveryRecord = {
+                deliveryId: final.deliveryId, personId: final.personId, itemIds: final.itemIds,
+                target: final.delivery.mode === "thread" ? final.channel
+                  : final.delivery.mode === "deeplink" ? final.delivery.assistant : final.delivery.assistants[primaryDigestAssistantIndex],
+                countsTowardCap: final.countsTowardCap, sentAt: now, assistantLink: final.assistantLink,
+              };
+              if ("commit" in sink) return sink.commit(final, record, this.cfg.weeklyCap);
+              if (!await this.store.recordDelivery(record, this.cfg.weeklyCap)) return false;
+              await sink.enqueue({
+                idempotencyKey: final.deliveryId, channel: final.channel, to: final.to, text: final.text,
+                kind: final.countsTowardCap ? "proactive" : "transactional",
+                timeZone: final.timeZone, briefId: final.deliveryId,
+              });
+              return true;
+            },
           });
-          return true;
-        },
-        });
-      } catch { holds.push({ personId: planned.personId, reason: "error" }); continue; }
-      if (result.kind === "queued") sent.push(result.plan);
-      else cancelled.push(result.deliveryId);
+          if (result.kind === "queued") sent.push(result.plan);
+          else cancelled.push(result.deliveryId);
+        } catch { holds.push({ personId: planned.personId, reason: "error" }); }
+      }
+      if (people.length < pendingPageSize) break;
+      after = people.at(-1);
     }
     return { sent, cancelled, holds };
   }
