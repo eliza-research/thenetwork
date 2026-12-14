@@ -388,7 +388,7 @@ export function gigWindowOk(wk: GigWorkerProfile, g: GigProfile, now: number): b
   if (g.windowStart !== undefined && g.windowEnd !== undefined) {
     if (!gigWindowValid(now, g.windowStart, g.windowEnd)) return false;
     if (wk.availStart !== undefined && wk.availEnd !== undefined) {
-      if (!(g.windowStart < wk.availEnd && wk.availStart < g.windowEnd)) return false;
+      if (!(wk.availStart < wk.availEnd && g.windowStart < wk.availEnd && wk.availStart < g.windowEnd)) return false;
     }
   }
   return true;
