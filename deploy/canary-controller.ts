@@ -19,6 +19,7 @@ import {
  */
 
 export const PROGRESSIVE_CANARY_STAGES = [1, 10, 50, 100] as const;
+Object.freeze(PROGRESSIVE_CANARY_STAGES);
 export const CANARY_ROLLBACK_SLA_MS = 2 * MINUTE; // < 120s
 export const CANARY_HYSTERESIS_WINDOWS = canaryHysteresisWindows;
 
