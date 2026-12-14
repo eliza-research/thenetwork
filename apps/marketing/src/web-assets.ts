@@ -47,7 +47,8 @@ function buildPrecompressed(
 }
 
 export function commandCenterSecurityHeaders(opts?: { nonce?: string }): Record<string, string> {
-  const noncePart = opts?.nonce ? ` 'nonce-${opts.nonce}'` : "";
+  const nonce = opts?.nonce && /^[A-Za-z0-9+/=_-]+$/.test(opts.nonce) ? opts.nonce : undefined;
+  const noncePart = nonce ? ` 'nonce-${nonce}'` : "";
   return {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
