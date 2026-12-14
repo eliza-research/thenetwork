@@ -42,7 +42,7 @@ const REASON: Record<SlopAskField, string> = { orientation: "slop_orientation", 
 
 /** The engine input for a slop snapshot (what the platform builds from Postgres for slop:<market>). */
 export function slopEngineInput(s: SlopSnapshot, exposureDebt: Record<MemberId, number> = {}): EngineInput {
-  const recentAsks: AskRecord[] = s.asks.map(a => ({ memberId: a.memberId, at: a.at, reason: REASON[a.field], ...(a.answeredAt !== undefined ? { answeredAt: a.answeredAt } : {}) }));
+  const recentAsks: AskRecord[] = s.asks.flatMap(a => Object.hasOwn(REASON, a.field) ? [{ memberId: a.memberId, at: a.at, reason: REASON[a.field], ...(a.answeredAt !== undefined ? { answeredAt: a.answeredAt } : {}) }] : []);
   return {
     now: s.now, members: s.members, facets: s.facets, intents: s.intents, presence: s.presence, edges: s.edges, recentProposals: s.recentProposals,
     interactions: s.interactions, feedback: s.feedback, safetyHolds: s.safetyHolds, recentAsks, exposureDebt,
