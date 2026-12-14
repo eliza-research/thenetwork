@@ -174,6 +174,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async expireDeliveries(before: number, at: number) {
+    if (!Number.isFinite(before) || !Number.isFinite(at)) return [];
     const out: DeliveryRecord[] = [];
     for (const d of this.deliveries.values()) {
       if (!pendingDeliveryMayExpire(d.outcome === undefined, d.sentAt, before)) continue;
