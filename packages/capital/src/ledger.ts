@@ -488,6 +488,6 @@ export const pairChosen = (origin: PlanOrigin | undefined, verification: readonl
 export const memberControlled = (e: LedgerEntry) =>
   e.category === "help" || e.category === "needs_answered" || (e.category === "attendance" && pairChosen(e.provenance.origin, e.provenance.verification));
 
-const planKey = (m: MemberId, p: string) => `${m}|${p}`;
+const planKey = (m: MemberId, p: string) => JSON.stringify([m, p]);
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 const round = (x: number) => Math.round(x * 1000) / 1000;
