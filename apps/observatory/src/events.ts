@@ -43,8 +43,9 @@ export const NETWORK_EVENT_KINDS: ReadonlySet<string> = new Set([
   "report_received", "minor_reported", "abuse_disclosed",
 ]);
 const STAFF_ACTOR: Record<string, EventRow["actor_type"]> = { review_decision: "reviewer", review_refused: "reviewer", review_stopped: "reviewer", review_judgment: "engine", matching_switch: "admin", safety_action: "admin" };
-/** Payload keys that could hold text a member wrote. */
-const NEVER = new Set(["text", "body", "message"]);
+/** Payload keys that could hold free text (a member's words, or a staff note/objective/explanation
+ * naming a member): never stored in an event payload, only codes, kinds and counts. */
+const NEVER = new Set(["text", "body", "message", "note", "objective", "explanation", "judgeExplanation"]);
 
 const scalar = (v: unknown): v is string | number | boolean | null => v === null || ["string", "number", "boolean"].includes(typeof v);
 
