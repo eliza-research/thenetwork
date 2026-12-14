@@ -33,6 +33,7 @@ function isSecretKey(key: string): boolean {
   const lower = key.toLowerCase();
   if (SECRET_HEADER_KEYS.has(lower)) return true;
   const squashed = lower.replace(/[-_]/g, "");
+  if (["auth", "session", "sessionid", "signature", "passwd", "pwd", "accesskey"].includes(squashed)) return true;
   return (
     squashed.includes("secret") ||
     squashed.includes("token") ||
