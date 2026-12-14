@@ -33,6 +33,7 @@ export function parseTokenGrants(spec: string | undefined, o: { explicitApp?: bo
     const i = part.indexOf(":"), j = part.lastIndexOf(":");
     const bad = () => new Error(`${variable}: bad entry "${part.slice(0, Math.max(i, 0))}:..." (use role@app:token or token:role@app; role one of ${STAFF_ROLES.join(", ")})`);
     if (i < 1 || j >= part.length - 1) throw bad();
+    if (isGrant(part.slice(0, i).trim()) && isGrant(part.slice(j + 1).trim())) throw bad();
     const left = part.slice(0, i).trim(), right = part.slice(j + 1).trim();
     if (o.explicitApp && ((isGrant(left) && !left.includes("@")) || (isGrant(right) && !right.includes("@") && !isGrant(left)))) {
       throw new Error(`${variable}: "${isGrant(left) ? left : right}" names no app; in production write role@app or role@*`);
