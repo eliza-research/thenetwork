@@ -339,17 +339,28 @@ export function parseLumaPublicCityHtml(
   const spec = getCity(city);
   const ldEvents = extractJsonLdEvents(html);
   const candidates: RawExternalCandidate[] = [];
+  const seenUrls = new Set<string>();
   for (const ev of ldEvents) {
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const rawUrl = typeof ev.url === "string" ? ev.url.trim() : "";
-    const canonical = rawUrl.startsWith("https://")
-      ? rawUrl
-      : rawUrl
-        ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}`
-        : "";
-    if (!title || !canonical) continue;
+    let canonical = "";
+    if (rawUrl && !/[\s\u0000-\u001f\u007f\\]/.test(rawUrl)) {
+      try {
+        const parsed = new URL(rawUrl.startsWith("//") ? `https:${rawUrl}` : rawUrl, "https://lu.ma/");
+        const path = parsed.pathname.replace(/\/+$/, "");
+        if ((parsed.protocol === "http:" || parsed.protocol === "https:")
+          && (parsed.hostname === "lu.ma" || parsed.hostname === "www.lu.ma")
+          && !parsed.username && !parsed.password && path) {
+          canonical = `https://lu.ma${path}`;
+        }
+      } catch {
+        canonical = "";
+      }
+    }
+    if (!title || !canonical || seenUrls.has(canonical)) continue;
     const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
     if (isPast) continue;
+    seenUrls.add(canonical);
     const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
     const category = typeof ev.category === "string" ? ev.category : undefined;
