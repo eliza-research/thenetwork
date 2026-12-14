@@ -21,7 +21,7 @@ export function trueBodyType(id: MemberId): BodyType {
 /** The hidden body-type preference (two liked types), or undefined for people without one. */
 export function bodyPref(id: MemberId, m: BodyTypeModel): BodyType[] | undefined {
   const r = new Rng(hash32("slop-body-pref", id));
-  if (r.next() >= m.prefShare) return undefined;
+  if (!(r.next() < Math.min(1, Math.max(0, m.prefShare)))) return undefined;
   return r.sample([...BODY_TYPES], 2).sort();
 }
 /** Whether a person with a preference states it to the agent. */
