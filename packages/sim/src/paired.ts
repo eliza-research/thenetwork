@@ -9,7 +9,15 @@ export interface Paired {
   mde: number;
 }
 
-const mean = (x: readonly number[]) => x.reduce((s, v) => s + v, 0) / Math.max(1, x.length);
+// Scale by the largest magnitude first: the plain sum of two finite 1e308
+// values overflows to Infinity, so their (finite) mean read as unmeasured.
+const mean = (x: readonly number[]) => {
+  if (!x.length) return 0;
+  let scale = 0;
+  for (const v of x) scale = Math.max(scale, Math.abs(v));
+  if (!Number.isFinite(scale) || scale === 0) return x.reduce((s, v) => s + v, 0) / x.length;
+  return (x.reduce((s, v) => s + v / scale, 0) / x.length) * scale;
+};
 const sdOf = (x: readonly number[]) => { const m = mean(x); return Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, x.length - 1)); };
 
 export function paired(a: readonly number[], b: readonly number[]): Paired {
