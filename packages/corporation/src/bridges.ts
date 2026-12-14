@@ -90,7 +90,7 @@ export function bridgeSupplyDemandToCorporation(
   const skippedEvolutionClusters: SkippedEvolutionCluster[] = [];
 
   for (const signal of supplyDemand) {
-    const count = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : 0);
+    const count = (v: number) => (Number.isFinite(v) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.trunc(v))) : 0);
     const unmatched = count(signal.unmatchedIntents);
     const belowThreshold = count(signal.belowThresholdIntents);
     const unmetGap = unmatched + belowThreshold;
