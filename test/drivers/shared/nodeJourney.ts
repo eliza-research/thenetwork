@@ -15,9 +15,11 @@ function startWorker(file: string) {
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
     diagnostics = (diagnostics + chunk).slice(-4000);
   });
+  let exited = false;
   const closed = new Promise<void>((resolve, reject) => {
-    child.on("error", reject);
+    child.on("error", (error) => { exited = true; reject(error); });
     child.on("close", (code, signal) => {
+      exited = true;
       if (code === 0) return resolve();
       const message = `${file} exited with ${signal ?? `code ${code}`}`;
       const detail = diagnostics.trim();
@@ -29,10 +31,11 @@ function startWorker(file: string) {
   child.stdin.on("error", () => {});
 
   return {
+    get exited() { return exited; },
     async exchange<T>(request: object): Promise<T> {
       child.stdin.write(JSON.stringify(request) + "\n");
       const reply = await Promise.race([replies.next(), closed.then(() => ({ done: true as const }))]);
-      if (reply.done) throw new Error(`${file} closed before it replied`);
+      if (reply.done) { exited = true; throw new Error(`${file} closed before it replied`); }
       const result: { value: T } | { error: string } = JSON.parse(reply.value);
       if ("error" in result) throw new Error(result.error);
       return result.value;
@@ -69,8 +72,15 @@ export function nodeJourney<Event extends { readonly type: string }, State, Outp
   return {
     async reset() {
       receiptsByKey.clear();
+      if (worker?.exited) worker = undefined;
       worker ??= startWorker(file);
-      await worker.exchange({ method: "reset" });
+      try {
+        await worker.exchange({ method: "reset" });
+      } catch (error) {
+        if (!worker.exited) throw error;
+        worker = startWorker(file);
+        await worker.exchange({ method: "reset" });
+      }
     },
     async dispatch(key: string, event: Event) {
       const reply = await worker!.exchange<DispatchReply>({ method: "dispatch", key, event });
@@ -87,7 +97,9 @@ export function nodeJourney<Event extends { readonly type: string }, State, Outp
       ? { observeReceipts: (key: string): readonly FiledReceipt[] => receiptsByKey.get(key) ?? [] }
       : {}),
     async [Symbol.asyncDispose]() {
-      await worker?.close();
+      const closing = worker;
+      worker = undefined;
+      await closing?.close();
     },
   };
 }
