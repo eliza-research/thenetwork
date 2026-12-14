@@ -333,6 +333,8 @@ export function appForHost(host: string | null | undefined, map: Record<string, 
   if (Object.hasOwn(map, key)) return map[key];
   // Host headers carry the port when non-default (and often :443 behind a proxy);
   // production map keys are bare hostnames. Exact keys above keep dev localhost:port distinct.
+  const port = /:(\d+)$/.exec(key)?.[1];
+  if (port !== undefined && Number(port) > 65535) return undefined;
   const bare = key.replace(/:\d+$/, "").replace(/\.$/, "");
   return bare !== key && Object.hasOwn(map, bare) ? map[bare] : undefined;
 }
