@@ -46,14 +46,19 @@ export function googleSearchCircle(region: unknown) {
   return point && { ...point, radius };
 }
 
+const decimalParam = (raw: string | null | undefined): number => {
+  const text = raw?.trim();
+  return text && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : Number.NaN;
+};
+
 export function yelpSearchParams(params: URLSearchParams) {
   const latitude = params.get("latitude")?.trim();
   const longitude = params.get("longitude")?.trim();
-  const center = latitude && longitude ? coordinates(Number(latitude), Number(longitude)) : undefined;
+  const center = latitude && longitude ? coordinates(decimalParam(latitude), decimalParam(longitude)) : undefined;
   if (!center && (latitude !== undefined || longitude !== undefined)) return null;
-  const radius = Number(params.get("radius"));
-  const limit = Number(params.get("limit"));
-  const offset = Number(params.get("offset"));
+  const radius = decimalParam(params.get("radius"));
+  const limit = decimalParam(params.get("limit"));
+  const offset = decimalParam(params.get("offset"));
   return {
     center,
     radius: radius > 0 && Number.isFinite(radius) ? Math.min(40_000, radius) : 10_000,
