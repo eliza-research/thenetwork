@@ -106,13 +106,17 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+const likeFamily = String.raw`(?:like (?:family|a (?:sister|brother) to me)|ride or die|thick as thieves|joined at the hip)`;
+const knowInsideOut = String.raw`know (?:him|her|them|each other|one another) (?:inside (?:and )?out|like the back of my hand)`;
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
+  [new RegExp(String.raw`\b(?:not|never|hardly|barely|(?:do|is|are)n['’]?t) (?:really )?(?:${likeFamily}|${knowInsideOut})\b`, "i"), "somewhat"],
   [negatedStrongDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}best\s+friends?\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [new RegExp(String.raw`(?:^|[.!;,\n])\s*(?:(?:(?:(?:he|she)(?:['’]?s| is)|(?:we|they)(?:['’]?re| are)) )?${likeFamily}|(?:i|we) ${knowInsideOut})[.!]*\s*$`, "i"), "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
