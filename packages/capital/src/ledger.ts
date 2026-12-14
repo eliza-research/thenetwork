@@ -276,8 +276,10 @@ export class CapitalLedger {
         // Only eligible adult members count as counterparts or confirmers (capital-9).
         const counterparts = uniq(ev.counterparts.filter(x => x !== ev.member && this.isEligible(x)));
         const confirmedBy = uniq((ev.confirmers ?? (ev.verifiedBy.includes("counterpart") ? counterparts : [])).filter(x => x !== ev.member && this.isEligible(x)));
-        // Verified only by counterparts, and none of them counts: nobody verified it.
-        if (!acceptsCapitalAttendanceProof(evidence, confirmedBy.length > 0)) break;
+        // Verified only by counterparts, and no eligible counterpart confirmed it: nobody verified
+        // it. A confirmer who was not a counterpart does not count as counterpart proof
+        // (spec/capitalLedger.md, "at least one eligible counterpart must be a confirmer").
+        if (!acceptsCapitalAttendanceProof(evidence, confirmedBy.some(x => counterparts.includes(x)))) break;
         const e = this.credit(ev.member, "attendance", c.credit.attendance, ev, counterparts, confirmedBy, "attended",
           out, { planId: ev.planId, origin: ev.origin, verification: [...ev.verifiedBy] });
         if (e) p.attendedEntry = e;
