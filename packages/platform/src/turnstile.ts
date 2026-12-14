@@ -12,12 +12,14 @@ const TURNSTILE_DEFAULT_VERIFY_URL = "https://challenges.cloudflare.com/turnstil
 
 export class CloudflareTurnstile implements TurnstileVerifier {
   private readonly verifyUrl: string;
+  private readonly timeoutMs: number;
   constructor(
     private readonly secret: string,
     private readonly fetchFn: typeof fetch = fetch,
-    private readonly timeoutMs = TURNSTILE_TIMEOUT_MS,
+    timeoutMs = TURNSTILE_TIMEOUT_MS,
     verifyUrl?: string,
   ) {
+    this.timeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : TURNSTILE_TIMEOUT_MS;
     this.verifyUrl = verifyUrl ?? resolveDevLoopbackUrl(process.env.TURNSTILE_VERIFY_URL, TURNSTILE_DEFAULT_VERIFY_URL, process.env);
   }
   async verify(token: string | undefined, ip: string, hostnames?: readonly string[], expectedAction?: string) {
