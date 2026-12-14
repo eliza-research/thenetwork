@@ -102,7 +102,14 @@ export const SERVICE_TICK_WARN = 5 * 60_000, SERVICE_TICK_BAD = 15 * 60_000;
 
 export function serviceFromEnv(env: Record<string, string | undefined> = process.env): ServiceConfig | undefined {
   const url = env.NETWORK_SERVICE_URL?.trim(), token = env.NETWORK_SERVICE_TOKEN?.trim();
-  return url && token ? { url, token } : undefined;
+  if (!url || !token) return undefined;
+  try {
+    const parsed = new URL(url);
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password || parsed.search || parsed.hash) return undefined;
+  } catch {
+    return undefined;
+  }
+  return { url, token };
 }
 
 export const STAFF_HEADER = "x-network-staff-id";
