@@ -3,6 +3,7 @@ import {
   computeProspectHmacHash,
   ExternalProspectCache,
   normalizeProspectPhone,
+  computeProspectPhoneHash,
 } from "@thenetwork/core";
 import { Accounts } from "../../platform/src/accounts.ts";
 import { APPS } from "../../platform/src/apps.ts";
@@ -149,7 +150,7 @@ describe("ExternalMatchmakerRunner canonical phone_hash, suppression fail-closed
     const candidate = makeCandidate();
     const adapter: ExternalPlatformAdapter = {
       channel: "hinge",
-      supportedApps: ["slop"],
+      supportedApps: ["love"],
       async scout() { return [candidate]; },
       async sendOutreach() { return { ok: true, channel: "hinge", externalThreadId: "thr_1" }; },
       async sendFollowup() { followupsSent++; return { ok: true, channel: "hinge", externalThreadId: "thr_1" }; },
@@ -174,7 +175,7 @@ describe("ExternalMatchmakerRunner canonical phone_hash, suppression fail-closed
     const resLegacy = await runnerLegacy.runTick({
       force: true,
       requests: [{
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         memberId: "mem_1",
         memberAge: 30,
@@ -228,7 +229,7 @@ describe("ExternalMatchmakerRunner canonical phone_hash, suppression fail-closed
     const resRace = await runnerRace.runTick({
       force: true,
       requests: [{
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         memberId: "mem_2",
         memberAge: 30,
@@ -262,7 +263,7 @@ describe("ExternalMatchmakerRunner canonical phone_hash, suppression fail-closed
     expect(resRace.blocked.some(b => b.reason === "suppressed_tombstone" && b.detail === "suppressed")).toBe(true);
     // Cache is also purged and suppressed so the prospect cannot linger in memory.
     const dedupeHash = await runnerRace.computeDedupeHash("hinge", candidate.externalHandle);
-    expect(runnerRace.prospectCache.getForApp("slop", dedupeHash)).toBeUndefined();
+    expect(runnerRace.prospectCache.getForApp("love", dedupeHash)).toBeUndefined();
     expect(runnerRace.prospectCache.isSuppressed(dedupeHash, canonicalHash, NOW)).toBe(true);
   });
 
@@ -272,7 +273,7 @@ describe("ExternalMatchmakerRunner canonical phone_hash, suppression fail-closed
     const candidate = makeCandidate({ externalHandle: "catfish_handle" });
     const adapter: ExternalPlatformAdapter = {
       channel: "hinge",
-      supportedApps: ["slop"],
+      supportedApps: ["love"],
       async scout() { return [candidate]; },
       async sendOutreach() { return { ok: true, channel: "hinge", externalThreadId: "thr_catfish" }; },
       async sendFollowup() { return { ok: true, channel: "hinge", externalThreadId: "thr_catfish" }; },
@@ -297,7 +298,7 @@ describe("ExternalMatchmakerRunner canonical phone_hash, suppression fail-closed
     const res = await runner.runTick({
       force: true,
       requests: [{
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         memberId: "mem_3",
         memberAge: 30,
@@ -324,10 +325,18 @@ describe("ExternalMatchmakerRunner canonical phone_hash, suppression fail-closed
     const expectedPhoneHash = await runner.computePhoneHash(e164);
     expect(res.warmInvitesSent).toBe(0);
     expect(res.tombstonesCreated).toBe(1);
-    expect(runner.prospectCache.getForApp("slop", dedupeHash)).toBeUndefined();
+    expect(runner.prospectCache.getForApp("love", dedupeHash)).toBeUndefined();
     expect(await runner.isSuppressed({ channel: "hinge", externalHandle: candidate.externalHandle, phoneE164: e164 })).toBe(true);
     expect(suppressedCalls).toEqual([
       { dedupeHash, phoneHash: expectedPhoneHash, reason: "red_flag" },
     ]);
+  });
+
+  test("international spellings normalize to one canonical form", async () => {
+    for (const spelling of ["+44 (20) 7946 0958", "+44-20-7946-0958", "0044 20 7946 0958", "00442079460958"]) {
+      expect(normalizeProspectPhone(spelling)).toBe("+442079460958");
+      expect(await computeProspectPhoneHash(HASH_KEY, spelling))
+        .toBe(await computeProspectPhoneHash(HASH_KEY, "+442079460958"));
+    }
   });
 });
