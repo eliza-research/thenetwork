@@ -32,7 +32,7 @@ const defang = (text: string) =>
 export function fenceUntrusted(text: string, label = "text"): string {
   const body = defang(String(text));
   const n = nonceOf(`${label}\u0000${body}`);
-  const tag = label.replace(/[^A-Za-z0-9_ -]/g, "").slice(0, 40) || "text";
+  const tag = label.replace(/[^A-Za-z0-9_ -]/g, "").replace(/\s+/g, " ").trim().slice(0, 40).trim() || "text";
   return `<<<UNTRUSTED ${tag} ${n}>>>\n${body}\n<<<END UNTRUSTED ${n}>>>`;
 }
 
