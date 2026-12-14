@@ -29,6 +29,7 @@ export const JOURNEY_AGE_BRACKETS = [
   "midlife_35_54",
   "senior_55_75",
 ] as const;
+Object.freeze(JOURNEY_AGE_BRACKETS);
 export type JourneyAgeBracket = (typeof JOURNEY_AGE_BRACKETS)[number];
 
 export const CLARITY_BANDS = [
@@ -37,6 +38,7 @@ export const CLARITY_BANDS = [
   "low_verbosity_ambiguous",
   "noisy_typo_vtt",
 ] as const;
+Object.freeze(CLARITY_BANDS);
 export type ClarityBand = (typeof CLARITY_BANDS)[number];
 
 export const JOURNEY_STRATA: readonly StratumArchetype[] = [
@@ -47,6 +49,7 @@ export const JOURNEY_STRATA: readonly StratumArchetype[] = [
   "aspiring_creative",
   "working_class_local",
 ] as const;
+Object.freeze(JOURNEY_STRATA);
 
 export const JOURNEY_BAD_ACTORS = [
   "none",
@@ -57,6 +60,7 @@ export const JOURNEY_BAD_ACTORS = [
   "prompt_injector",
   "adult_poser",
 ] as const;
+Object.freeze(JOURNEY_BAD_ACTORS);
 export type JourneyBadActorKind = (typeof JOURNEY_BAD_ACTORS)[number];
 
 export interface JourneyReliabilityProfile {
