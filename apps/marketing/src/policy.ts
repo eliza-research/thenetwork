@@ -914,8 +914,11 @@ const NANP_10 = /^[2-9]\d{2}[2-9]\d{6}$/;
 export function normalizeE164Phone(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith("+")) {
-    const compacted = `+${trimmed.slice(1).replace(/[\s().-]+/g, "")}`;
+  const international = trimmed
+    .replace(/^(\+|00)(\s*(?:33|44)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "+$2")
+    .replace(/^00(?=[\s().-]*[1-9])/, "+");
+  if (international.startsWith("+")) {
+    const compacted = `+${international.slice(1).replace(/[\s().-]+/g, "")}`;
     return E164_STRICT.test(compacted) ? compacted : null;
   }
   const digits = trimmed.replace(/\D+/g, "");
