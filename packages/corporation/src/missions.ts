@@ -89,7 +89,7 @@ export const DEFAULT_DAILY_BOOST_CAP_CENTS = 25_000;
 
 const VOIP_LINE_TYPES = new Set(["voip", "virtual", "google_voice", "burner", "toll_free", "non_fixed_voip"]);
 const FTC_SENTIMENT_RE =
-  /(must be positive|only 5[- ]?star|positive review required|favorable sentiment required|no negative reviews)/i;
+  /(must be positive|only 5[- ]?stars?|positive reviews? required|favorable sentiments? required|no negative reviews?)/i;
 const CALIFORNIA_CITY_CODES = new Set([
   "sf",
   "san francisco",
