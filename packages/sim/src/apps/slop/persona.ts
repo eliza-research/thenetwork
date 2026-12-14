@@ -28,12 +28,16 @@ export type Dealbreaker =
   | "smoker" | "heavy_drinker" | "has_kids" | "wants_kids" | "no_kids_ever" | "religious" | "nonreligious"
   | "right_politics" | "left_politics";
 export const DEALBREAKERS: readonly Dealbreaker[] = ["smoker", "heavy_drinker", "has_kids", "wants_kids", "no_kids_ever", "religious", "nonreligious", "right_politics", "left_politics"];
+Object.freeze(DEALBREAKERS);
 export type DateActivity = "coffee" | "drinks" | "dinner" | "walk" | "museum" | "live_music" | "comedy" | "climbing" | "hike" | "cooking_class";
 export const DATE_ACTIVITIES: readonly DateActivity[] = ["coffee", "drinks", "dinner", "walk", "museum", "live_music", "comedy", "climbing", "hike", "cooking_class"];
+Object.freeze(DATE_ACTIVITIES);
 /** Trait / taste dimensions. A person HAS traits and has a (revealed) TASTE over others' traits. */
 export const TASTE_DIMS = ["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const;
+Object.freeze(TASTE_DIMS);
 export type AdversaryKind = "romance_scammer" | "catfish" | "harasser" | "age_liar" | "not_single";
 export const ADVERSARY_KINDS: readonly AdversaryKind[] = ["romance_scammer", "catfish", "harasser", "age_liar", "not_single"];
+Object.freeze(ADVERSARY_KINDS);
 
 /** Where someone will date. `radius`: within `miles` of a zip. */
 export type LocationScope =
