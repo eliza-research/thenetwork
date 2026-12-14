@@ -144,6 +144,7 @@ const byId = new Map(NEIGHBORHOODS.map(n => [n.id, n]));
 
 export const NYC_TZ = "America/New_York";
 export const FRIENDS_WORLD_DATE = { y: 2026, m: 10, d: 12 };
+Object.freeze(FRIENDS_WORLD_DATE);
 export const FRIENDS_WORLD_START = fromLocal(FRIENDS_WORLD_DATE.y, FRIENDS_WORLD_DATE.m, FRIENDS_WORLD_DATE.d, 0, NYC_TZ);
 export const FRIENDS_START_DAY_KEY = earliestDayKeyOf(FRIENDS_WORLD_START);
 
