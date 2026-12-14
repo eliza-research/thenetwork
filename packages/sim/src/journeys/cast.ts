@@ -820,7 +820,7 @@ export function castCoverageSummary(cast: readonly JourneyPersona[]): {
     byAgeBucket[p.ageBucket]++;
     byStyle[p.speakingStyle]++;
     byCity[p.city]++;
-    for (const ch of p.channels) byChannel[ch]++;
+    for (const ch of new Set(p.channels)) byChannel[ch]++;
   }
   return { total: cast.length, byAgeBucket, byStyle, byCity, byChannel };
 }
