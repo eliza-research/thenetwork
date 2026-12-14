@@ -337,7 +337,7 @@ const DOMAIN_OF_TAG: Record<string, string> = {
 };
 
 export function domainOfTag(tag: string): string {
-  return DOMAIN_OF_TAG[tag] ?? tag;
+  return Object.hasOwn(DOMAIN_OF_TAG, tag) ? DOMAIN_OF_TAG[tag]! : tag;
 }
 
 export function buildWeeklyAvailabilityMask(routine: Routine, r: Rng): number[] {
