@@ -332,7 +332,7 @@ export function parseJoin(body: unknown): JoinInput | undefined {
  */
 // spec/siteEnrollment.md, "The approved profile reaches onboarding and its stated age counts"
 export function joinProfileText(input: Pick<JoinInput, "about" | "neighborhood" | "zip">): string | undefined {
-  if (!input.about) return undefined;
+  if (!input.about?.trim()) return undefined;
   return [input.about, input.neighborhood && `I live in ${input.neighborhood}.`, input.zip && `My zip is ${input.zip}.`].filter(Boolean).join("\n");
 }
 
