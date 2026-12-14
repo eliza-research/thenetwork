@@ -23,6 +23,7 @@ const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1
 
 export interface ReadBackFact { field: OnboardField; text: string }
 export const READBACK_FIELDS: readonly OnboardField[] = ["gender", "seeks", "ageRange", "distance", "location", "goal", "dealbreakers", "interests", "activities"];
+Object.freeze(READBACK_FIELDS);
 const MIN_CONF = 0.6;
 
 export function readBackFacts(p: SlopOnboarding): ReadBackFact[] {
@@ -117,6 +118,10 @@ export const SLOP_ONBOARD_QUESTIONS: Record<string, { field: OnboardField; text:
   slop_activities: { field: "activities", text: "What's your idea of a good first date: coffee, drinks, dinner, a walk, a show?" },
   slop_free: { field: "free", text: "Which evenings or weekend times are usually free for you?" },
 };
+for (const value of Object.values(SLOP_ONBOARD_QUESTIONS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(SLOP_ONBOARD_QUESTIONS);
 
 const TRANS_QUESTION_FOR_TRANS_MEMBER = "Are you open to dating other trans people, or only trans people? Or skip: if you skip, I only suggest people who are not trans.";
 function questionText(p: SlopOnboarding, reason: string): string {
