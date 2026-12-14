@@ -19,6 +19,7 @@ export type Fairness = "weak" | "strong";
 const VARS = ["state", "prev", "moved", "last", "lawsHold", "outcome", "emitted", "refined", "fairEnabled", "settled", WITNESS_INDEX];
 /** Every name the harness binds itself, which a spec parameter would hide (TAKEN in gen.ts). */
 export const HARNESS = [...VARS, "fairOn", "init", "settle", "step", "probe", "inv", "Out", "Nothing"];
+Object.freeze(HARNESS);
 
 export const positiveGuardEvaluation = (name: string) => `eval_${name}__0`;
 export const positiveGuardProbe = (name: string) => `eval_${name}__1`;
