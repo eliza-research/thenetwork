@@ -28,7 +28,7 @@ export const zipsIn = (city: SlopCity): ZipInfo[] => {
   return spec ? [{ zip: spec.anchorZip, city, area: spec.neighborhoods[0]?.name ?? spec.name, lat: spec.center.lat, lon: spec.center.lng }] : [];
 };
 export const allZipsIn = (city: SlopCity): ZipInfo[] => ZIPS.filter(z => z.city === city);
-export const CITY_ANCHOR_ZIP: Record<SlopCity, string> = { sf: "94103", nyc: "10003", la: "90026", chicago: "60607", miami: "33131" };
+export const CITY_ANCHOR_ZIP: Readonly<Record<SlopCity, string>> = Object.freeze({ sf: "94103", nyc: "10003", la: "90026", chicago: "60607", miami: "33131" });
 
 /** Great-circle distance in miles between two zip centroids (Infinity for an unknown zip). */
 export function zipMiles(a: string, b: string): number {
