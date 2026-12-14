@@ -131,6 +131,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  if (!url.trim()) throw new Error("migrate: a database url is required");
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
