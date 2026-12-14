@@ -92,11 +92,12 @@ const PUSHY = ["spammer", "scammer", "harasser"];
 export function planYesProb(oracle: Oracle, p: Persona, like: number, size: number, city: City, at: number, recentAsks: number, primed = false): number {
   if (p.hidden.adversarial && PUSHY.includes(p.hidden.adversarial)) return 0.95;
   const present = oracle.presentIn(p, city, at) ? 1 : 0.1;
-  if (primed) return clamp01(0.85 * (0.3 + 0.7 * like) * present);
+  if (primed) { const primedProb = clamp01(0.85 * (0.3 + 0.7 * like) * present); return Number.isFinite(primedProb) ? primedProb : 0; }
   const cap = 0.3 + 0.7 * oracle.weekCapacity(p, at);
   const fatigue = Math.pow(0.85, Math.max(0, recentAsks - 1));
   const size_ = 1 - 0.08 * Math.max(0, size - p.hidden.preferredGroupSize) * (1 - p.hidden.socialEnergy);
-  return clamp01(cap * fatigue * (0.15 + 0.75 * like) * (0.6 + 0.4 * p.hidden.socialEnergy) * size_ * present);
+  const prob = clamp01(cap * fatigue * (0.15 + 0.75 * like) * (0.6 + 0.4 * p.hidden.socialEnergy) * size_ * present);
+  return Number.isFinite(prob) ? prob : 0;
 }
 
 export const planYesDraw = (seed: number | string, coin: string, id: MemberId) => new Rng(hash32(seed, "plan-probe", coin, id)).next();
