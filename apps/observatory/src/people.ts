@@ -14,8 +14,11 @@ const ms = (d: Date | string | null | undefined) => (d ? new Date(d).getTime() :
 const json = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// A blank value (an empty line copied from .env.example) means "not set", so it
+// must not shadow the fallback URLs the way `??` let it; padding is not part of a URL.
 export const peopleUrl = (env: Record<string, string | undefined> = process.env) =>
-  env.OBSERVATORY_PLATFORM_DATABASE_URL ?? env.NETWORK_DATABASE_URL ?? env.DATABASE_URL;
+  [env.OBSERVATORY_PLATFORM_DATABASE_URL, env.NETWORK_DATABASE_URL, env.DATABASE_URL]
+    .map(value => value?.trim()).find(Boolean);
 
 export class PeopleView {
   private sql: SQL;
