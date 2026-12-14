@@ -74,6 +74,15 @@ export const DEFAULT_CAPITAL: CapitalConfig = {
     reach: { base: 8, perSessions: 3, step: 2, max: 16, afterAbuse: 4, abuseLockDays: 90 },
   },
 };
+for (const value of Object.values(DEFAULT_CAPITAL)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(DEFAULT_CAPITAL);
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object ? DeepPartial<T[K]> : T[K] };
 export type CapitalConfigInput = DeepPartial<CapitalConfig>;
