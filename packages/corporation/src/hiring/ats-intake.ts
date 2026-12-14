@@ -75,9 +75,9 @@ function inferWorkMode(tags: readonly string[], summary: string): "onsite" | "hy
 function inferSeniority(title: string): EmployerRoleWithBilling["seniority"] {
   const lower = title.toLowerCase();
   if (/\bprincipal\b/.test(lower)) return "principal";
-  if (/\bstaff\b/.test(lower)) return "staff";
+  if (/\bstaff\b|\blead\b(?!\s+generation\b)/.test(lower)) return "staff";
   if (/\bsenior\b|\bsr\.?\b/.test(lower)) return "senior";
-  if (/\bjunior\b|\bentry\b|\bnew grad\b/.test(lower)) return "junior";
+  if (/\bjunior\b|\bjr\.?\b|\bintern(?:ship)?s?\b|\bentry\b|\bnew grad\b/.test(lower)) return "junior";
   return "mid";
 }
 
