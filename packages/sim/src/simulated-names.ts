@@ -14,7 +14,9 @@ export function simulatedNameMatcher(personas: Iterable<{ id: MemberId; name: st
   };
   for (const { id, name } of personas) {
     const full = normalize(name);
-    const [first, surname] = full.split(" ");
+    const parts = full.split(" ");
+    const first = parts[0];
+    const surname = parts.length > 1 ? parts[parts.length - 1] : undefined;
     if (!first) continue;
     order.set(id, order.size);
     add(full, id);
