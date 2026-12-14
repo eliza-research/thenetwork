@@ -316,7 +316,7 @@ export function canonicalizeTagInput(
   const norm = normalizeTagPhrase(raw);
   const aliasHit = ALIAS_MAP.get(norm);
   if (aliasHit && (!hintFacet || TAG_BY_ID.get(aliasHit.tagId)?.facet === hintFacet)) {
-    return aliasHit;
+    return { ...aliasHit };
   }
   const legacy = canonicalizeLegacyTag(trimmed);
   if (legacy && (!hintFacet || TAG_BY_ID.get(legacy)?.facet === hintFacet)) {
