@@ -471,6 +471,9 @@ export class WebPwaEmailAdapter implements OutboundTransport {
   async send(req: AdapterSendRequest): Promise<AdapterSendResponse> {
     const id = `web_${req.message.idempotencyKey}`;
     const to = req.message.email ?? `${req.message.personId}@inbox.${req.senderPool.brand}.local`;
+    if (this.seenKeys.has(req.message.idempotencyKey)) {
+      return { ok: true, providerMessageId: id, costUsd: this.defaultUnitCostUsd };
+    }
     if (this.opts.emailBaseUrl) {
       const url = `${trimTrailingSlash(this.opts.emailBaseUrl)}/resend/emails`;
       const { status, body } = await postJson(
