@@ -161,7 +161,7 @@ export function nycVenues(activities: readonly { id: string; family: string; lab
   const out: Venue[] = [];
   for (const a of activities) {
     if (FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)) continue;
-    const dens = FAMILY_DENSITY[a.family] ?? 0.4;
+    const dens = Object.hasOwn(FAMILY_DENSITY, a.family) && Number.isFinite(FAMILY_DENSITY[a.family]) ? FAMILY_DENSITY[a.family]! : 0.4;
     for (const n of NEIGHBORHOODS) {
       // Hubs (weight >= 3) always have the common families; density otherwise.
       const p = Math.min(0.95, dens * (n.weight >= 3 ? 1.5 : 1));
