@@ -84,7 +84,8 @@ function assertSafeGitArg(value: string, label: string): string {
 }
 
 export function readLock(repoRoot = findRepoRoot()): ElizaLock {
-  const filePath = path.join(repoRoot, LOCK_FILE);
+  if (!repoRoot.trim()) throw new Error("readLock requires a repo root");
+  const filePath = path.join(repoRoot.trim(), LOCK_FILE);
   const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
   const remote = parsed.remote;
   const branch = parsed.branch;
