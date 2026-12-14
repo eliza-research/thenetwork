@@ -922,7 +922,7 @@ function growthFriendFromReply(body: string): Pick<MemberInviteRequest, "firstNa
   return undefined;
 }
 
-const NOT_A_NAME = /^(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|maybe|thanks|thank|thx|cool|nice|great|hi|hey|hello|lol|sorry|nobody|none|later|done|perfect|awesome|bummer|tomorrow|tonight|today|please|too|also|instead|along|with|at|on|for|and|but|if|when|next|this|that|there|here|home|over|out|in|up|down|back|again|now|soon|early|late)$/i;
+const NOT_A_NAME = /^(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|maybe|thanks|thank|thx|cool|nice|great|hi|hey|hello|lol|sorry|nobody|none|later|done|perfect|awesome|bummer|tomorrow|tonight|today|please|too|also|instead|along|with|at|on|for|and|but|if|when|next|this|that|there|here|home|over|out|in|up|down|back|again|now|soon|early|late|to|from|by|into|about|after|before|as|of|off|onto|upon|within|without|per|via|than|then|so|or|the|a|an|i|me|us|them|him|her|they|we|you|it|is|are|was|were|be|been|do|does|did|just|really|actually|all|any|some|more|most|other|another|same|only|very|once)$/i;
 /** How long a probe waits for the answer to an open ask before it goes out anyway. */
 /** A member's message that asks for something (their follow-ups are not unsolicited). */
 const MEMBER_ASK = /\?|\b(looking for|i'?d (really )?(like|love)|i want|i need|can you|could you|help me|find me|anything (come|came) up|still hoping)\b/i;
@@ -12233,7 +12233,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!this.guardCache || this.guardCache.snap !== snap) {
       const priv = snap.facets.filter(f => f.scope === "agent_private");
       // Ids and values: a private value edited in place must rebuild the guard (core-m2).
-      const key = priv.map(f => `${f.id}\u0000${f.value}`).join("\u0001");
+      const key = priv.map(f => `${f.id}^@${f.value}`).join("^A");
       const guard = this.guardCache?.key === key ? this.guardCache.guard : new LeakGuard({
         forbidden: priv.map(f => ({ text: f.value, owner: f.memberId })),
         canaries: priv.flatMap(f => [...f.value.matchAll(CANARY_RE)].map(x => x[1]!)),

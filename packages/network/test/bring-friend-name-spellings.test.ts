@@ -11,6 +11,9 @@ test("a named bring-a-friend request reads ordinary name spellings", () => {
 test("a bring-a-friend request without a name stays unnamed", () => {
   expect(parseBringAFriendCommand("bring my friend tomorrow")).toEqual({});
   expect(parseBringAFriendCommand("Can I bring my friend please?")).toEqual({});
+  expect(parseBringAFriendCommand("Can I bring my friend to dinner?")).toEqual({});
+  expect(parseBringAFriendCommand("bring my friend from work")).toEqual({});
+  expect(parseBringAFriendCommand("bring my friend by myself")).toEqual({});
   expect(parseBringAFriendCommand("Bring my friend Maya")).toEqual({ friendName: "Maya", relationship: "friend" });
   expect(parseBringAFriendCommand("Don't bring my friend mary")).toBeUndefined();
 });
