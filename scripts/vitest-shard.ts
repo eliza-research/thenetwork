@@ -30,13 +30,23 @@ const ISOLATION_PATTERN = /(?:@vitest-environment|happy-dom|\binstallDom\b|\bglo
 
 export type ShardKind = "node" | "browser" | "all";
 
+function normalizeRel(rel: string): string {
+  const parts: string[] = [];
+  for (const part of rel.replaceAll("\\", "/").split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return parts.join("/");
+}
+
 export function isBrowserTestFile(rel: string): boolean {
-  const normalized = rel.replaceAll("\\", "/").replace(/^\.\//, "");
+  const normalized = normalizeRel(rel);
   return BROWSER_PREFIXES.some((prefix) => normalized.startsWith(prefix));
 }
 
 export function fileWeight(rel: string, sizeBytes = 0): number {
-  const normalized = rel.replaceAll("\\", "/").replace(/^\.\//, "");
+  const normalized = normalizeRel(rel);
   const explicit = HEAVY_FILE_WEIGHTS[normalized];
   if (explicit !== undefined) return explicit;
   if (/\/browser-agent-[^/]+\.e2e\.test\.tsx?$/.test(normalized)) return 45;
