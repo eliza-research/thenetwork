@@ -92,6 +92,14 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   if (typeof remote !== "string") {
     throw new Error(`${filePath}: missing or invalid "remote"`);
   }
+  try {
+    const parsedRemote = new URL(remote.trim());
+    if (parsedRemote.username || parsedRemote.password) {
+      throw new Error(`${filePath}: "remote" must not carry userinfo`);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("userinfo")) throw error;
+  }
   if (typeof branch !== "string") {
     throw new Error(`${filePath}: missing or invalid "branch"`);
   }
