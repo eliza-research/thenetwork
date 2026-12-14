@@ -92,6 +92,7 @@ function refusedRole(role: string): RegExp {
 const REFUSED_CONTRACT = refusedRole("(?:independent )?contract(?:ors?)?");
 const REFUSED_INTERN = refusedRole("(?:(?:paid|unpaid|spring|summer|fall|winter) ){0,2}intern(?:ship)?s?");
 const REFUSED_NEW_GRAD = refusedRole(NEW_GRAD);
+const REFUSED_SENIORITY = /\b(?:(?:not|no|never)(?:\s+longer)?|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|level\s*[1-5])\b/gi;
 const ROLE_NAME = `(?:intern(?:ship)?s?|contractors?|${NEW_GRAD})`;
 const COLLEAGUE = String.raw`(?:(?!(?:and|or)\b)[\w-]+ ){0,3}${ROLE_NAME}\b`;
 const OTHER_ROLES = new RegExp(
@@ -302,7 +303,7 @@ export function parsePosting(body: string): PostingDraft {
   }
   const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
-  let roleText = t;
+  let roleText = t.replace(REFUSED_SENIORITY, m => " ".repeat(m.length));
   for (const [i, label] of labels.entries()) {
     const start = label.index + label[0].length;
     const section = t.slice(start, labels[i + 1]?.index).split(/[.;]/, 1)[0]!;
