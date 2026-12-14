@@ -129,7 +129,7 @@ export async function saveLanes(
     ...(tags ? { tags } : {}),
   };
   if (result.status === 200) {
-    const blocked = Array.isArray(result.data.blocked) ? result.data.blocked : [];
+    const blocked = Array.isArray(result.data.blocked) ? result.data.blocked.filter((name) => typeof name === "string" && name.trim() !== "") : [];
     return { answer: blocked.length > 0 ? "SavePartialBlocked" : "SaveOk", ...domains };
   }
   if (result.status === 403 && result.code === "review") return { answer: "SaveReview" };
