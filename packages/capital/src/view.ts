@@ -14,7 +14,7 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   const seenIds = new Set<string>();
   const unique = entries.filter(e => !seenIds.has(e.id) && (seenIds.add(e.id), true));
   const reversed = new Set(unique.filter(e => e.provenance.reverses).map(e => e.provenance.reverses!));
-  const kept = unique.filter(e => e.sign === 1 && !reversed.has(e.id));
+  const kept = unique.filter(e => e.sign === 1 && e.amount > 0 && !reversed.has(e.id));
   const parts: string[] = [];
 
   const vouches = kept.filter(e => e.category === "vouch").length;
