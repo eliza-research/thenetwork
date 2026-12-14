@@ -149,9 +149,13 @@ const FAILED = /^(failed|parked_error|undeliverable)/;
 const REFUSED = /^(refused|suppressed|blocked|parked|dropped|expired)/;
 const WAITING = new Set([...WAITING_STATUSES, "collected", "send_unknown"]);
 
+const opsCount = (value: number): number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+
 export function sendOutcomes(statuses: Record<string, number>): NetworkMetrics["sends24h"] {
   const out = { attempted: 0, failed: 0, refused: 0, dryRun: 0, smsFallback: 0 };
-  for (const [s, n] of Object.entries(statuses)) {
+  for (const [s, raw] of Object.entries(statuses)) {
+    const n = opsCount(raw);
     if (!countSendOutcome(WAITING.has(s))) continue;
     if (s === "dry_run") out.dryRun += n;
     else if (FAILED.test(s)) { out.failed += n; out.attempted += n; }
@@ -171,7 +175,7 @@ export async function collectNetwork(p: NetworkProbe, now: number): Promise<Netw
     const [h, s] = await Promise.all([p.health(), p.since(now - DAY, utcDayStart(now))]);
     // spec/models/runtime_ops.md, tickLateSeen: staff and inbound saves do not advance the matcher heartbeat.
     const last = h.lastTick.stored ?? -Infinity;
-    const ev = (type: string, action?: string) => s.events.filter(e => e.type === type && (action === undefined || e.action === action)).reduce((x, e) => x + e.n, 0);
+    const ev = (type: string, action?: string) => s.events.filter(e => e.type === type && (action === undefined || e.action === action)).reduce((x, e) => x + opsCount(e.n), 0);
     const sends24h = sendOutcomes(s.statuses);
     sends24h.smsFallback = reportedSmsTotal(s.sms.last24h !== undefined, s.sms.last24h ?? 0, sends24h.smsFallback);
     return {
