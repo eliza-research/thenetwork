@@ -214,12 +214,13 @@ export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchan
   } catch {
     return rawUrl;
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  const isHost = (domain: string) => host === domain || host.endsWith(`.${domain}`);
   const hood = normalizeNeighborhoodSlug(params.city, params.neighborhood);
   const maxDollars = normalizeBudgetDollars(params.maxBudgetCents);
   const terms = sanitizeSearchTerms(params.publicTags ?? []);
 
-  if (host.endsWith("streeteasy.com")) {
+  if (isHost("streeteasy.com")) {
     if (hood && !parsed.searchParams.has("area")) parsed.searchParams.set("area", hood.slug);
     if (maxDollars !== null && !parsed.searchParams.has("price")) parsed.searchParams.set("price", `-${maxDollars}`);
     if (terms && !parsed.searchParams.has("q")) parsed.searchParams.set("q", terms);
