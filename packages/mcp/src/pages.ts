@@ -190,9 +190,8 @@ export function signupCompletePage(
   options?: { lanesUrl?: string },
 ) {
   const { app, siteOrigin } = pageAppOf(at);
-  const text = typeof textOrOptions === "string"
-    ? textOrOptions
-    : textOrOptions?.text ?? DEFAULT_SIGNUP_COMPLETE_TEXT;
+  const rawText = typeof textOrOptions === "string" ? textOrOptions : textOrOptions?.text;
+  const text = rawText?.trim() ? rawText : DEFAULT_SIGNUP_COMPLETE_TEXT;
   const lanesHref = (typeof textOrOptions === "object" ? textOrOptions?.lanesUrl : undefined) ?? options?.lanesUrl ?? `${siteOrigin}/lanes`;
   return respond(
     app,
