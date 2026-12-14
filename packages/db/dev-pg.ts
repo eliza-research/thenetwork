@@ -52,7 +52,9 @@ function pgBin(name: string): string {
 
 async function sh(cmd: string[], quiet = false) {
   // LC_ALL: macOS postgres refuses to start ("postmaster became multithreaded") without a valid locale.
-  const p = spawnProcess(cmd, { stdout: quiet ? "ignore" : "inherit", stderr: quiet ? "ignore" : "inherit", env: { ...process.env, LC_ALL: "C" } });
+  const env = { ...process.env, LC_ALL: "C" };
+  for (const key of Object.keys(env)) if (key.startsWith("PG")) delete env[key];
+  const p = spawnProcess(cmd, { stdout: quiet ? "ignore" : "inherit", stderr: quiet ? "ignore" : "inherit", env });
   return p.exited;
 }
 
