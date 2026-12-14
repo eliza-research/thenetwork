@@ -97,7 +97,7 @@ export const MOCK_SERVICE_GROUPS: Readonly<Record<MockServiceGroupName, readonly
 };
 
 export function normalizeMockServiceTag(raw: string): string {
-  return raw.trim().toLowerCase().replaceAll("-", "_");
+  return raw.trim().toLowerCase().replace(/[\s.-]+/g, "_");
 }
 
 const OPS_SUBSERVICE_NAMES: readonly MockServiceName[] = [
