@@ -199,7 +199,7 @@ export function memberStructuredTags(
   if (!byMember) { byMember = new Map(); byLane.set(lane, byMember); }
   const cached = byMember.get(memberId);
   if (cached !== undefined) return cached;
-  const raw = w.input.entityTags?.[memberId];
+  const raw = w.input.entityTags && Object.hasOwn(w.input.entityTags, memberId) ? w.input.entityTags[memberId] : undefined;
   const projected = raw && raw.length > 0 ? projectTagsForLane(raw, lane, isMinor(w, memberId), ALLOW_USER_STATED_CULTURAL_PREF) : EMPTY_STRUCTURED_TAGS;
   byMember.set(memberId, projected);
   return projected;
