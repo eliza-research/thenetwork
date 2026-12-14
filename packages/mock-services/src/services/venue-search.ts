@@ -47,8 +47,8 @@ export function googleSearchCircle(region: unknown) {
 }
 
 export function yelpSearchParams(params: URLSearchParams) {
-  const latitude = params.get("latitude")?.trim();
-  const longitude = params.get("longitude")?.trim();
+  const latitude = params.get("latitude")?.trim() || undefined;
+  const longitude = params.get("longitude")?.trim() || undefined;
   const center = latitude && longitude ? coordinates(Number(latitude), Number(longitude)) : undefined;
   if (!center && (latitude !== undefined || longitude !== undefined)) return null;
   const radius = Number(params.get("radius"));
