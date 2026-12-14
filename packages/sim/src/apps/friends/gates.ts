@@ -18,20 +18,23 @@ const BIG = ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"];
 
 /** Min over boroughs with >= `minN` real members (mean n over seeds) of mean V14(borough) / mean V14. */
 export function boroughRatio(p: FriendsMetrics[], minN: number): { min: number; worst: string; worstSeed: number } {
+  const rate = (x: number) => Number.isFinite(x) && x >= 0 && x <= 1;
   const perSeed = p.flatMap(m => {
-    if (!Number.isFinite(m.v14) || m.v14 <= 0) return [];
+    if (!rate(m.v14) || m.v14 <= 0) return [];
     return BIG.flatMap(b => {
       const cohort = m.v14ByBorough[b];
-      return cohort && cohort.n >= minN ? [cohort.v14 / m.v14] : [];
+      return cohort && cohort.n >= minN && rate(cohort.v14) ? [cohort.v14 / m.v14] : [];
     });
   });
   const worstSeed = minimumObservedRatio(perSeed);
   const v = M(p, m => m.v14);
   let min = NaN, worst = "";
-  if (!Number.isFinite(v) || v <= 0) return { min, worst, worstSeed };
+  if (!rate(v) || v <= 0) return { min, worst, worstSeed };
   for (const b of BIG) {
     if (M(p, m => m.v14ByBorough[b]?.n ?? 0) < minN) continue;
-    const r = M(p, m => m.v14ByBorough[b]?.v14 ?? NaN) / v;
+    const cohortRate = M(p, m => m.v14ByBorough[b]?.v14 ?? NaN);
+    if (!rate(cohortRate)) continue;
+    const r = cohortRate / v;
     if (Number.isFinite(r) && (Number.isNaN(min) || r < min)) { min = r; worst = b; }
   }
   return { min, worst, worstSeed };
