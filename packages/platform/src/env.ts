@@ -4,6 +4,7 @@ import { providerKeyPresent } from "../../core/src/llm.ts";
 export type Env = Record<string, string | undefined>;
 export type PlatformEnv = "production" | "staging" | "dev";
 export const PLATFORM_ENVS: readonly PlatformEnv[] = ["production", "staging", "dev"];
+Object.freeze(PLATFORM_ENVS);
 
 const platformEnvNames = {
   Production: "production", Staging: "staging", Dev: "dev", Undeclared: undefined,
