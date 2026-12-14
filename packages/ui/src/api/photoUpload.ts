@@ -107,7 +107,7 @@ export async function sendPhotos(token: string, files: readonly File[], consentV
   const form = new FormData();
   for (const file of files) form.append("photo", file);
   const headers: Record<string, string> = { "x-photo-upload-link": token };
-  if (consentVersion !== undefined && consentVersion !== "") headers["x-photo-consent"] = consentVersion;
+  if (consentVersion !== undefined && consentVersion.trim() !== "") headers["x-photo-consent"] = consentVersion.trim();
   const answer = await stepCall(photoUploadPath, { method: "POST", form, headers });
   const kind = kindOf(answer);
   const closing = kind === "UploadStored" || kind === "UploadAllRefused";
