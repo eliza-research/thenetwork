@@ -121,7 +121,7 @@ export function assertSandboxNetworkBlocked(targetUrl: string): { ok: false; cod
   return {
     ok: false,
     code: "SANDBOX_NETWORK_BLOCKED",
-    reason: `Zero-privilege CI sandbox blocks all outbound network access (attempted target: ${targetUrl}).`,
+    reason: `Zero-privilege CI sandbox blocks all outbound network access (attempted target: ${targetUrl.replace(/^(\w[\w+.-]*:\/\/)[^/?#@]*@/, "$1").split(/[?#]/)[0]}).`,
   };
 }
 
