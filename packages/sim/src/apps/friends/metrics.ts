@@ -158,6 +158,7 @@ import { medianOrNull as median, safeDiv as div } from "../../stats.ts";
 
 /** V14 (experience design 3.3): mean over days t in [14, D] of the share of eligible members with a value event in (t-14, t]. */
 export function v14Of(ids: MemberId[], valueDays: Map<MemberId, number[]>, days: number): number {
+  ids = [...new Set(ids)];
   if (!ids.length) return NaN;
   let sum = 0, n = 0;
   for (let t = 14; t <= days; t++) {
