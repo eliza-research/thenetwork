@@ -4,7 +4,7 @@
 // Cloudflare serves as it is: _headers, _worker.js, _routes.json, the skill files and static/.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { build as buildWorker, formatMessages } from "esbuild";
 import { parse as parseYaml } from "yaml";
 import { mcpUrlFor, skillsConfig } from "./skills.config.ts";
@@ -355,8 +355,12 @@ export function pluginSignupProblems(dir = PLUGINS_DIR): string[] {
   return problems;
 }
 
-/** Files that may hold placeholders. Bundled JS and CSS never do (minified JS can contain "{{" legitimately). */
+/** Files that may hold placeholders. Bundled JS and CSS never do (minified JS can contain "{{" legitimately).
+ * Cloudflare's extensionless text files (_redirects, _headers) count too: a static _redirects is
+ * copied as it is, so without this its placeholders would ship literal and never fail the build. */
 const TEXT = /\.(html|md|txt|json|xml)$/;
+const TEXT_BASENAMES = new Set(["_redirects", "_headers"]);
+const isTextFile = (f: string): boolean => TEXT.test(f) || TEXT_BASENAMES.has(basename(f));
 
 const PRODUCTION_HUB_MCP = mcpUrlFor("ntwrk.party", {});
 
@@ -500,7 +504,7 @@ export async function buildSite(s: Site, outdir: string, env: Record<string, str
     for (const f of walk(outdir)) {
       const full = join(outdir, f);
       if (statSync(full).size === 0) problems.push(`${f} is empty`);
-      if (!TEXT.test(f)) continue;
+      if (!isTextFile(f)) continue;
       const before = readFileSync(full, "utf8");
       const after = fill(before, env, s.domain);
       if (after !== before) writeFileSync(full, after);
