@@ -279,8 +279,8 @@ export function isVerifiedWorkEmail(email: string | null | undefined, emailStatu
   const atIdx = trimmed.indexOf("@");
   if (atIdx <= 0 || atIdx === trimmed.length - 1) return false;
   const local = trimmed.slice(0, atIdx);
-  const domain = trimmed.slice(atIdx + 1);
-  if (!domain.includes(".") || domain.length < 4) return false;
+  const domain = trimmed.slice(atIdx + 1).replace(/\.+$/, "");
+  if (domain.includes("@") || !domain.includes(".") || domain.length < 4 || domain.split(".").some(label => !label)) return false;
   if (FREE_OR_CONSUMER_EMAIL_DOMAINS.has(domain)) return false;
   if (ROLE_EMAIL_PREFIXES.has(local)) return false;
   if (emailStatus && emailStatus.trim().toLowerCase() !== "verified") return false;
