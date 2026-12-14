@@ -470,6 +470,9 @@ export function required(): ElizaCheckout | undefined {
 
 export function pinProblems(options: PinCheckOptions = {}): string[] {
   const problems: string[] = [];
+  for (const key of Object.keys(options)) {
+    if (key !== "offline") throw new TypeError(`pinProblems unknown option: ${key}`);
+  }
   let lock: ElizaLock;
   try {
     lock = readLock();
