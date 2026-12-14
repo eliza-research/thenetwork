@@ -320,9 +320,10 @@ export function evaluate(m: Pick<OpsMetrics, "networks" | "cost"> & { uptimeMs?:
       out.push({ key: `bias_late:${id}`, level: "warn", count: n.biasReportAgoMs === null ? 0 : Math.floor(n.biasReportAgoMs / DAY), text: n.biasReportAgoMs === null ? `${id}: the weekly bias monitor has stored no report yet` : `${id}: the newest weekly bias monitor report is ${Math.floor(n.biasReportAgoMs / DAY)} days old (expected every 7 days; look for "[tick] after-tick work failed" in the log)` });
     }
     const p = n.precision7d;
-    if (p && p.decided >= PRECISION_MIN_DECIDED && p.clean / p.decided < PRECISION_TARGET) {
-      const pct = Math.round((100 * p.clean) / p.decided);
-      out.push({ key: `precision:${id}`, level: "warn", count: pct, text: `${id}: shadow precision ${pct}% over 7 days (${p.clean} of ${p.decided} person decisions approved without edits; the gate is ${Math.round(PRECISION_TARGET * 100)}%)` });
+    const clean = p && Number.isFinite(p.clean) && p.clean >= 0 && p.clean <= p.decided ? p.clean : 0;
+    if (p && Number.isFinite(p.decided) && p.decided >= PRECISION_MIN_DECIDED && clean / p.decided < PRECISION_TARGET) {
+      const pct = Math.round((100 * clean) / p.decided);
+      out.push({ key: `precision:${id}`, level: "warn", count: pct, text: `${id}: shadow precision ${pct}% over 7 days (${clean} of ${p.decided} person decisions approved without edits; the gate is ${Math.round(PRECISION_TARGET * 100)}%)` });
     }
     const j = n.judge24h;
     if (j && judgeDownRaises(j.cannotRun)) out.push({ key: `review_judge_down:${id}`, level: "bad", count: j.cannotRun, bump: true, text: `review judge ${id}: ${j.held} held, ${j.cannotRun} cannot run in 24 h` });
