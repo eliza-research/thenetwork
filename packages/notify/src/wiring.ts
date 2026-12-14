@@ -38,6 +38,7 @@ export const DEFAULT_CHANNEL_FALLBACK_ORDER: readonly Channel[] = [
   "telegram",
   "mcp",
 ];
+Object.freeze(DEFAULT_CHANNEL_FALLBACK_ORDER);
 
 export interface FallbackChannelOptions {
   unavailable?: Iterable<Channel>;
