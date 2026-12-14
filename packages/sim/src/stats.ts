@@ -17,7 +17,7 @@ export function medianOrNull(xs: readonly number[]): number | null {
 
 export function median(xs: readonly number[], empty = 0): number {
   const m = medianOrNull(xs);
-  return m === null ? empty : m;
+  return m === null ? (Number.isFinite(empty) ? empty : 0) : m;
 }
 
 export function topShare(values: readonly number[], frac = 0.1): number {
