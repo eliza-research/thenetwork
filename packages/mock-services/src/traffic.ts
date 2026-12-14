@@ -98,6 +98,8 @@ export class TrafficLog {
     const entry: MockTrafficEntry = {
       ...input,
       seq: this.nextSeq,
+      ...(input.rateLimit ? { rateLimit: { ...input.rateLimit } } : {}),
+      ...(input.webhookTriggered ? { webhookTriggered: [...input.webhookTriggered] } : {}),
       requestSummary: sanitizeValue(input.requestSummary) as Record<string, unknown>,
       responseSummary: sanitizeValue(input.responseSummary) as Record<string, unknown>,
     };
