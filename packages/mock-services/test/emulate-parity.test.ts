@@ -500,10 +500,11 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(otherTraffic.entries.length).toBeGreaterThan(0);
 
     // 5. GET /_mock/state/twilio includes verify records
-    const verifyRes = await fetch(`${mock.url}/twilio/verify/v2/Services/VA_STATE_1/Verifications`, {
+    const twilio = buildMockServicesEnv(mock.url);
+    const verifyRes = await fetch(`${twilio.TWILIO_VERIFY_BASE_URL}/v2/Services/${twilio.TWILIO_VERIFY_SERVICE_SID}/Verifications`, {
       method: "POST",
       headers: {
-        authorization: `Basic ${Buffer.from("AC123:tok123").toString("base64")}`,
+        authorization: `Basic ${btoa(`${twilio.TWILIO_ACCOUNT_SID}:${twilio.TWILIO_AUTH_TOKEN}`)}`,
         "content-type": "application/x-www-form-urlencoded",
       },
       body: new URLSearchParams({ To: "+12125550199", Channel: "sms" }).toString(),
