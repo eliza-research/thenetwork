@@ -7,7 +7,7 @@ const MAX_TOKEN_LENGTH = 512;
 
 export function signCalendarToken(payload: CalendarTokenPayload, secret: string): string {
   if (!secret) throw new Error("Calendar token signing secret is required");
-  if (!payload.app || !payload.oppId || !payload.memberId || !Number.isSafeInteger(payload.exp)
+  if (!payload.app?.trim() || !payload.oppId?.trim() || !payload.memberId?.trim() || !Number.isSafeInteger(payload.exp) || payload.exp <= 0
     || (payload.rev !== undefined && (!Number.isSafeInteger(payload.rev) || payload.rev < 0))) {
     throw new Error("Calendar token payload is incomplete");
   }
@@ -47,10 +47,10 @@ export function verifyCalendarToken(token: string, secret: string, now: number):
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
   const raw = parsed as Record<string, unknown>;
-  if (typeof raw.a !== "string" || !raw.a || typeof raw.o !== "string" || !raw.o || typeof raw.m !== "string" || !raw.m) {
+  if (typeof raw.a !== "string" || !raw.a.trim() || typeof raw.o !== "string" || !raw.o.trim() || typeof raw.m !== "string" || !raw.m.trim()) {
     return undefined;
   }
-  if (typeof raw.e !== "number" || !Number.isSafeInteger(raw.e)) return undefined;
+  if (typeof raw.e !== "number" || !Number.isSafeInteger(raw.e) || raw.e <= 0) return undefined;
   if (raw.r !== undefined && (typeof raw.r !== "number" || !Number.isSafeInteger(raw.r) || raw.r < 0)) {
     return undefined;
   }
