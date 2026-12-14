@@ -126,14 +126,14 @@ export function checkout(): ElizaCheckout {
   };
 }
 
-function runCommand(
+export function runCommand(
   command: string,
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
-  const env = { ...process.env, ...options.env };
+  const env = { ...(options.env ?? process.env) };
   for (const key of Object.keys(env)) {
-    if (key.startsWith("GIT_CONFIG_") || key === "GIT_SSH_COMMAND" || key === "GIT_ASKPASS" || key === "GIT_EXTERNAL_DIFF") delete env[key];
+    if (key.startsWith("GIT_CONFIG_") || key === "GIT_DIR" || key === "GIT_WORK_TREE" || key === "GIT_INDEX_FILE" || key === "GIT_OBJECT_DIRECTORY" || key === "GIT_ALTERNATE_OBJECT_DIRECTORIES" || key === "GIT_COMMON_DIR" || key === "GIT_SSH_COMMAND" || key === "GIT_ASKPASS" || key === "GIT_EXTERNAL_DIFF") delete env[key];
   }
   const result = spawnSync(command, args, {
     cwd: options.cwd,
