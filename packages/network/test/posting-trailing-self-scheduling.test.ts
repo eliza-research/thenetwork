@@ -16,6 +16,12 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("hyphenated trailing clause forms are not must-have skills", () => {
+  for (const tail of ["shift self-scheduling benefit", "self-scheduling benefit program", "employee self-scheduling benefit", "self-scheduling benefit", "self-scheduling program provided", "self-scheduling access benefit"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("workforce scheduling").must).toEqual([...onlySql, { skill: "workforce_scheduling", level: 2 }]);
   expect(post("shift planning").must).toEqual([...onlySql, { skill: "shift_planning", level: 2 }]);
