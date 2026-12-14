@@ -36,5 +36,11 @@ describe("mcp util security guards", () => {
     expect(isLoopbackHost("evil-localhost.example")).toBe(false);
     expect(isLoopbackHost(".localhost")).toBe(false);
     expect(isLoopbackHost("example.com")).toBe(false);
+    // The whole 127.0.0.0/8 block is loopback, not only 127.0.0.1.
+    expect(isLoopbackHost("127.0.0.2")).toBe(true);
+    expect(isLoopbackHost("127.255.0.9")).toBe(true);
+    expect(isLoopbackHost("127.256.0.1")).toBe(false);
+    expect(isLoopbackHost("127.0.0.1.2")).toBe(false);
+    expect(isLoopbackHost("128.0.0.1")).toBe(false);
   });
 });
