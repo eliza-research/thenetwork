@@ -213,8 +213,14 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
     return { val: next, nextIdx: idx + 1 };
   };
 
+  const seenFlags = new Set<string>();
   for (let i = 0; i < argv.length; i += 1) {
     const raw = argv[i]!;
+    const flagName = raw.split("=")[0]!;
+    if (flagName.startsWith("--") && flagName !== "--help") {
+      if (seenFlags.has(flagName)) throw new Error(`Duplicate option '${flagName}'. Use --help for usage.`);
+      seenFlags.add(flagName);
+    }
     if (raw === "--help" || raw === "-h") {
       return { help: true };
     }
