@@ -165,8 +165,20 @@ export function buildWeeklyAvailabilityMask(
       if (DAY_PATTERNS[p]!.re.test(raw)) for (const d of DAY_PATTERNS[p]!.days) days.add(d);
     }
     const hourRanges: (readonly [number, number])[] = [];
+    // A noon bound states its own side of midday: "before noon" ends at 12 and "after noon" starts
+    // at 12, so the noon window [11, 14] must not also fire for them. "not before/after noon" is a
+    // bound on some other window, not a morning or afternoon statement, so it states neither side.
+    let hourText = raw.replace(/\bnot\s+(?:before|after)\s+noon\b/gi, " ");
+    if (/\bbefore\s+noon\b/i.test(hourText)) {
+      hourRanges.push([7, 12]);
+      hourText = hourText.replace(/\bbefore\s+noon\b/gi, " ");
+    }
+    if (/\bafter\s+noon\b/i.test(hourText)) {
+      hourRanges.push([12, 18]);
+      hourText = hourText.replace(/\bafter\s+noon\b/gi, " ");
+    }
     for (let p = 0; p < HOUR_PATTERNS.length; p++) {
-      if (HOUR_PATTERNS[p]!.re.test(raw)) hourRanges.push(HOUR_PATTERNS[p]!.hours);
+      if (HOUR_PATTERNS[p]!.re.test(hourText)) hourRanges.push(HOUR_PATTERNS[p]!.hours);
     }
     if (!days.size && !hourRanges.length) continue;
     matchedAny = true;
