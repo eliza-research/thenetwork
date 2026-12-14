@@ -103,20 +103,13 @@ const STEP_15M = 15 * MINUTE;
 
 /** Next time (>= t) at local hour h in timezone `tz` (default NY) on a day accepted by `dayOk`. */
 export function nextAt(t: number, h: number, dayOk: (wd: string) => boolean = () => true, tz: string = NY): number {
+  if (!Number.isFinite(t) || !Number.isFinite(h)) return t + DAY;
+  const target = ((Math.round(h * 4) / 4) % 24 + 24) % 24;
   const start = Math.ceil(t / STEP_15M) * STEP_15M;
   const end = start + 24 * 4 * 9 * STEP_15M;
-  let x = start;
-  while (x < end) {
+  for (let x = start; x < end; x += STEP_15M) {
     const p = localDateParts(x, tz);
-    if (Math.abs(p.hour - h) < 0.01 && dayOk(p.weekday)) return x;
-    const deltaHours = ((h - p.hour) % 24 + 24) % 24;
-    if (deltaHours < 0.01) {
-      x += 23 * HOUR;
-    } else if (deltaHours > 2) {
-      x += Math.floor((deltaHours - 1) * 4) * STEP_15M;
-    } else {
-      x += STEP_15M;
-    }
+    if (Math.abs(p.hour - target) < 0.01 && dayOk(p.weekday)) return x;
   }
   return t + DAY;
 }
