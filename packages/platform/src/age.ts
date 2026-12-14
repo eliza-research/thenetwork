@@ -23,7 +23,7 @@ export function lowestAge(...ages: unknown[]): number | undefined {
 }
 
 /** True if a person of this age may join the app. Missing or invalid ages fail closed. */
-export const canJoinApp = (age: unknown, app: Pick<AppInfo, "minJoinAge">): boolean => validAge(age) && age >= app.minJoinAge;
+export const canJoinApp = (age: unknown, app: Pick<AppInfo, "minJoinAge">): boolean => validAge(age) && Number.isFinite(app.minJoinAge) && age >= Math.max(13, app.minJoinAge);
 
 /** True if a member of this age may be matched with others in the app. Never below the shared adult age. */
 export const canMatchInApp = (age: unknown, app: Pick<AppInfo, "minMatchAge">): boolean => typeof age === "number" && canBeMatched(age) && age >= app.minMatchAge;
