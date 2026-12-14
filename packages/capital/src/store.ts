@@ -67,6 +67,7 @@ export class JsonlCapitalStore implements CapitalStore {
 
   private append(rec: object) {
     mkdirSync(dirname(this.path), { recursive: true });
-    appendFileSync(this.path, `${JSON.stringify(rec)}\n`);
+    const needsNewline = existsSync(this.path) && readFileSync(this.path, "utf8").length > 0 && !readFileSync(this.path, "utf8").endsWith("\n");
+    appendFileSync(this.path, `${needsNewline ? "\n" : ""}${JSON.stringify(rec)}\n`);
   }
 }
