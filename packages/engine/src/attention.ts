@@ -1164,9 +1164,9 @@ export function standingFromFacets(facets: readonly (Pick<Facet, "inferred" | "o
     const partsByDay = new Map<number, Set<string>>();
     for (const t of f.tags) {
       const [rawPart, rawDay] = t.split(":");
-      const part = rawPart?.toLowerCase();
+      const part = rawPart?.trim().toLowerCase();
       // Day tags arrive as "Tue" or "tue" depending on the source (sim sources.ts emits lowercase).
-      const i = DAYS3.findIndex(d => d.toLowerCase() === (rawDay ?? "").slice(0, 3).toLowerCase());
+      const i = DAYS3.findIndex(d => d.toLowerCase() === (rawDay ?? "").trim().slice(0, 3).toLowerCase());
       if (!part || !PARTS[part] || i < 0) continue;
       partsByDay.set(i, (partsByDay.get(i) ?? new Set()).add(part));
     }
