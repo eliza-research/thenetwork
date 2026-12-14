@@ -203,10 +203,19 @@ export function segments(command: string, cwd: string): Segment[] {
       continue;
     }
     if (c === ">") {
-      if (/^\d+$/.test(word) || word === "&") word = "";
+      const fd = /^\d+$/.test(word) ? word : undefined;
+      if (fd !== undefined || word === "&") word = "";
       endWord();
       if (command[i + 1] === ">") i++;
-      if (command[i + 1] === "&") { for (i++; /[\d-]/.test(command[i + 1] ?? ""); i++); continue; }
+      if (command[i + 1] === "&") {
+        // `>&word` and `1>&word` write both streams to the file `word` (like `&>word`) unless the
+        // word is a descriptor number or `-`, which duplicate or close it; `2>&word` is ambiguous
+        // in bash and writes nothing. Only the file form is a write the guard must see.
+        const target = /^\s*([^\s;|&()<>]+)/.exec(command.slice(i + 2))?.[1];
+        if ((fd === undefined || fd === "1") && target !== undefined && !/^\d+$/.test(target) && target !== "-") { i++; redirect = true; continue; }
+        for (i++; /[\d-]/.test(command[i + 1] ?? ""); i++);
+        continue;
+      }
       redirect = true;
       continue;
     }
