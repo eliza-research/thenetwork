@@ -520,6 +520,13 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     expect(normalizeContactValue("phone", "0044 20 7946 0958")).toBe("+442079460958");
     expect(normalizeContactValue("phone", "+44 (0)20 7946 0958")).toBe("+442079460958");
     expect(normalizeContactValue("phone", "001 (212) 555-0199")).toBe("+12125550199");
+    // Punctuation/multiple separators around 00, the country code, or trunk (0),
+    // and fullwidth spellings, are the same contact (matching blooio toE164).
+    expect(normalizeContactValue("phone", "00-44 (0)20 7946 0958")).toBe("+442079460958");
+    expect(normalizeContactValue("phone", "+44-(0)20 7946 0958")).toBe("+442079460958");
+    expect(normalizeContactValue("phone", "00 (44) 20 7946 0958")).toBe("+442079460958");
+    expect(normalizeContactValue("phone", "00 (1) 212-555-0199")).toBe("+12125550199");
+    expect(normalizeContactValue("phone", "\uFF0B44 (0)20 7946 0958")).toBe("+442079460958");
     const hit = sync.check({ kind: "phone", value: "0044 (0)20 7946 0958", scope: "sms" });
     expect(hit.suppressed).toBe(true);
     expect(hit.failClosed).toBe(false);
