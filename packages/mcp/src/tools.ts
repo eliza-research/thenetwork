@@ -28,11 +28,11 @@ import { outputLeaks, passesOutputGate } from "./leaks.ts";
 export const TOOL_NAMES = Object.freeze(["app_info", "start_signup", "check_status", "get_context", "read_profile", "submit_profile", "set_availability", "set_red_lines", "manage_domains", "get_updates", "prepare_signup",
   "list_looking_for", "pause_looking_for", "resume_looking_for", "my_photos", "photo_request"] as const);
 export type ToolName = (typeof TOOL_NAMES)[number];
-export const CANONICAL_RED_LINES = [
+export const CANONICAL_RED_LINES = Object.freeze([
   "strict_sober", "non_drinker", "halal", "kosher", "gluten_free",
   "vegetarian", "vegan", "severe_allergen", "wheelchair", "smoke_free",
   "low_noise", "daytime_only",
-] as const;
+] as const);
 export type ContextInclude = "status" | "profile" | "looking_for" | "updates";
 const CONTEXT_INCLUDES: readonly ContextInclude[] = ["status", "profile", "looking_for", "updates"];
 export const connectorTool: Record<ToolName, ConnectorTool> = {
