@@ -149,6 +149,8 @@ export function assertPaymentBlindDto(dto: unknown): asserts dto is PaymentBlind
 const finiteCents = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : 0);
 
 export function sanitizeRoleForCandidateRanking(role: EmployerRoleWithBilling): PaymentBlindRoleDto {
+  const compMinCents = finiteCents(role.compMinCents);
+  const compMaxCents = Math.max(compMinCents, finiteCents(role.compMaxCents));
   const dto: PaymentBlindRoleDto = Object.freeze({
     roleId: role.roleId,
     employerId: role.employerId,
@@ -156,8 +158,8 @@ export function sanitizeRoleForCandidateRanking(role: EmployerRoleWithBilling): 
     title: role.title,
     city: role.city,
     workMode: role.workMode,
-    compMinCents: finiteCents(role.compMinCents),
-    compMaxCents: finiteCents(role.compMaxCents),
+    compMinCents,
+    compMaxCents,
     requiredSkills: Object.freeze([...role.requiredSkills]),
     niceSkills: Object.freeze([...role.niceSkills]),
     seniority: role.seniority,
