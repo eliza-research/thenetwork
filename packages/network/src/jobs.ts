@@ -300,7 +300,13 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   } else {
-    const area = AREAS.find(a => lower.includes(` ${a} `));
+    const area = AREAS.flatMap(a => {
+      const hits: { a: string; at: number }[] = [];
+      for (let at = lower.indexOf(` ${a} `); at >= 0; at = lower.indexOf(` ${a} `, at + 1)) {
+        if (!/\b(?:not|no|never)(?:\s+(?:in|at|near))?\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+      }
+      return hits;
+    }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
     if (area) {
       d.area = slug(area);
       const resolved = resolveCity(area);
