@@ -15,7 +15,7 @@ export interface CalendarPreloadRequest extends CalendarSchedulingOwner { purpos
 export type CalendarSchedulingObservation = NonNullable<ReturnType<CalendarFreeBusyAuthority>>;
 
 const uuid = (value: unknown): value is string => typeof value === "string"
-  && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const timestamp = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const object = (value: unknown, keys: readonly string[]): Record<string, unknown> | undefined => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
