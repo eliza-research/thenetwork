@@ -24,15 +24,15 @@ export function cityTzLabel(city?: string | null): string {
 export function timeZoneLabel(tz?: string): string {
   const raw = tz?.trim();
   if (!raw) return "local time";
-  const zone = raw.toLowerCase();
+  const zone = raw.toLowerCase().replace(/[\s-]+/g, "_");
   if (zone === "utc") return "UTC";
-  if (zone === "america/los_angeles" || zone === "america/vancouver") return "Pacific time";
-  if (zone === "america/chicago" || zone === "america/winnipeg") return "Central time";
-  if (zone === "america/denver" || zone === "america/edmonton") return "Mountain time";
-  if (zone === "america/phoenix") return "Arizona time";
-  if (zone === "america/anchorage") return "Alaska time";
-  if (zone === "pacific/honolulu") return "Hawaii time";
-  if (zone === "america/new_york" || zone === "america/detroit" || zone === "america/toronto") return "Eastern time";
+  if (zone === "america/los_angeles" || zone === "america/vancouver" || zone === "us/pacific") return "Pacific time";
+  if (zone === "america/chicago" || zone === "america/winnipeg" || zone === "us/central") return "Central time";
+  if (zone === "america/denver" || zone === "america/edmonton" || zone === "us/mountain") return "Mountain time";
+  if (zone === "america/phoenix" || zone === "us/arizona") return "Arizona time";
+  if (zone === "america/anchorage" || zone === "us/alaska") return "Alaska time";
+  if (zone === "pacific/honolulu" || zone === "us/hawaii") return "Hawaii time";
+  if (zone === "america/new_york" || zone === "america/detroit" || zone === "america/toronto" || zone === "us/eastern") return "Eastern time";
   return `${raw} time`;
 }
 
