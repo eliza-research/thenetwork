@@ -58,7 +58,7 @@ export const cityBucketGeo: GeoModel = {
       return false;
     }
     if (!market || uniqueIds.length < 2) return false;
-    const areasOf = (id: MemberId) => new Set((w.get(id)?.presence ?? []).filter(p => p.city === market).flatMap(p => p.areas));
+    const areasOf = (id: MemberId) => new Set((w.get(id)?.presence ?? []).filter(p => p.city === market).flatMap(p => p.areas).filter(a => a.trim()));
     const areaSets = uniqueIds.map(areasOf);
     return [...areaSets[0]!].some(a => areaSets.every(s => s.has(a)));
   },
