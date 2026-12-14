@@ -16,9 +16,16 @@ export const SLOP_MATCH_LANE: MatchLane = "Date";
 const prof = (w: World) => slopProfiles(w.input);
 
 export function ageRangeOf(p: SlopProfile, o: SlopPackOptions): [number, number] | undefined {
-  if (p.ageRange) return p.ageRange;
-  if (!o.asks) return [Math.max(18, p.age - o.unknownDefaults.ageSpread), p.age + o.unknownDefaults.ageSpread];
-  return o.silentFallback.enabled && p.silentAsks.includes("age_range") ? [Math.max(18, p.age - o.silentFallback.ageSpread), p.age + o.silentFallback.ageSpread] : undefined;
+  if (p.ageRange) {
+    const [lo, hi] = p.ageRange;
+    return Number.isFinite(lo) && Number.isFinite(hi) && lo >= 18 && hi >= lo ? [lo, hi] : undefined;
+  }
+  const spreadOf = (spread: number): [number, number] | undefined =>
+    Number.isFinite(p.age) && Number.isFinite(spread) && spread >= 0
+      ? [Math.max(18, p.age - spread), Math.max(18, p.age - spread) + Math.max(0, p.age + spread - Math.max(18, p.age - spread))]
+      : undefined;
+  if (!o.asks) return spreadOf(o.unknownDefaults.ageSpread);
+  return o.silentFallback.enabled && p.silentAsks.includes("age_range") ? spreadOf(o.silentFallback.ageSpread) : undefined;
 }
 
 export function missingFields(p: SlopProfile, o: SlopPackOptions): ("orientation" | "age_range" | "distance" | "zip" | "location")[] {
