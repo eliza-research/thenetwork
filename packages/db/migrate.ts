@@ -126,12 +126,16 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
-export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
-  const list = migrations();
-  const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+export function assertMigrationsUtf8(list: readonly Migration[]): void {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const invalid = list.find((m) => { try { decoder.decode(readFileSync(m.file)); return false; } catch { return true; } });
   if (invalid) throw new Error(`migration ${invalid.id} is not valid UTF-8 text`);
+}
+
+export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
+  const list = migrations();
+  const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  assertMigrationsUtf8(list);
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
