@@ -160,6 +160,11 @@ export const CURATED_STARTUP_ATS_BOARDS: readonly AtsBoardConfig[] = [
   { system: "greenhouse", slug: "cameo", companyName: "Cameo", cities: ["chicago", "la"] },
   { system: "ashby", slug: "replit", companyName: "Replit", cities: ["sf", "nyc", "miami"] },
 ];
+for (const board of CURATED_STARTUP_ATS_BOARDS) {
+  if (board.cities) Object.freeze(board.cities);
+  Object.freeze(board);
+}
+Object.freeze(CURATED_STARTUP_ATS_BOARDS);
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
   return devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
