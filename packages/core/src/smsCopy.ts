@@ -69,7 +69,7 @@ export interface StyleViolationOptions {
 export function styleViolations(text: string, opts: StyleViolationOptions = {}): string[] {
   const v: string[] = [];
   if (text.length > SMS_MAX_CHARS) v.push("too_long");
-  if ((text.match(/\?/g) ?? []).length > 1) v.push("more_than_one_question");
+  if ((text.match(/[?？]/g) ?? []).length > 1) v.push("more_than_one_question");
   const scrubbed = stripAllowedTokens(text, opts.contactAllow);
   if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
   if (/!{2,}|you won't believe|act now|last chance/i.test(text)) v.push("pushy");
