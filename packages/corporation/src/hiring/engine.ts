@@ -202,7 +202,7 @@ export type HiringResult<T> =
 export function computeFourFifthsImpact(
   samples: readonly GroupSelectionSample[],
 ): { readonly minImpactRatioBps: number; readonly groupRates: readonly Ll144GroupRate[] } {
-  const eligible = samples.filter((s) => s.assessedCount > 0 && s.selectedCount >= 0 && s.selectedCount <= s.assessedCount);
+  const eligible = samples.filter((s) => s.groupLabel?.trim() && Number.isInteger(s.assessedCount) && Number.isInteger(s.selectedCount) && s.assessedCount > 0 && s.selectedCount >= 0 && s.selectedCount <= s.assessedCount);
   if (eligible.length === 0) {
     return { minImpactRatioBps: 0, groupRates: [] };
   }
