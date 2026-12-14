@@ -45,6 +45,7 @@ const ORACLE_N = 30;
 const ORACLE_NODES = 60_000_000;
 const ORACLE_SHARE = 0.8;
 export const MATCHING_PINNED: Plan = { seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], exactN: [100, 200, 400], engineN: 200, ladder: LADDER_FULL, oracleN: ORACLE_N };
+Object.freeze(MATCHING_PINNED);
 const MATCHING_QUICK: Plan = { seeds: [1, 2, 3], exactN: [100, 200], engineN: 200, ladder: LADDER_QUICK, oracleN: ORACLE_N };
 
 export const MATCHING_PACKS = ["ntwrk", "slop", "peon", "friends"] as const;
