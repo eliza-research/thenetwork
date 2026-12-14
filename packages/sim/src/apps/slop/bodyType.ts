@@ -11,7 +11,7 @@ import { BODY_TYPES, type BodyType } from "@thenetwork/engine/src/packs/slop/app
 import { Rng, hash32 } from "@thenetwork/core";
 
 export interface BodyTypeModel { prefShare: number; weight: number; statedShare: number; raterAccuracy: number }
-export const BODY_TYPE_DEFAULTS: BodyTypeModel = { prefShare: 0.5, weight: 0.6, statedShare: 0.5, raterAccuracy: 0.8 };
+export const BODY_TYPE_DEFAULTS: Readonly<BodyTypeModel> = Object.freeze({ prefShare: 0.5, weight: 0.6, statedShare: 0.5, raterAccuracy: 0.8 });
 
 const MIX: [BodyType, number][] = [["slim", 0.2], ["athletic", 0.2], ["average", 0.3], ["curvy", 0.15], ["plus_size", 0.15]];
 
