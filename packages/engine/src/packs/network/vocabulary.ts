@@ -442,8 +442,11 @@ export function skillFirstPerson(tag: string): string {
     throws: "throw", shoots: "shoot", sings: "sing", edits: "edit", works: "work", produces: "produce",
     builds: "build", masters: "master", writes: "write", illustrates: "illustrate", directs: "direct",
     leads: "lead", publishes: "publish", backs: "back", funds: "fund", repairs: "repair",
-    organizes: "organize", paces: "pace",
+    organizes: "organize", paces: "pace", mixes: "mix", animates: "animate",
   };
-  if (verbs[verb!]) return `I ${verbs[verb!]} ${rest.join(" ")}`.trim();
+  if (verbs[verb!]) {
+    const tail = rest.map((word, i) => (rest[i - 1] === "and" && Object.hasOwn(verbs, word) ? verbs[word] : word));
+    return `I ${verbs[verb!]} ${tail.join(" ")}`.trim();
+  }
   return `I'm ${/^[aeiouAEIOU]|^ML/.test(l) ? "an" : "a"} ${l}`;
 }
