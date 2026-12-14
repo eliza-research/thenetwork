@@ -239,7 +239,10 @@ const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${
 const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
 const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
 
+const REFUSED_GIG_RATE = /\b(?:not|no|never|instead of|rather than)\s+(?:is\s+)?(?:\$\s*\d[\d,.]*k?(?:\s*(?:-|–|—|to)\s*\$?\s*\d[\d,.]*k?)?(?:\s*(?:\/\s*(?:hr|hour|day)|(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total))?|\d[\d,.]*\s+(?:dollars?|bucks?)(?:\s+(?:(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total))?)/gi;
+
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
+  text = text.replace(REFUSED_GIG_RATE, " ");
   const usd = /(?:\busd\s*\$?\s*\d|\dk?\s+usd\b)/i.test(text);
   if (usd) {
     text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
