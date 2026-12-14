@@ -482,8 +482,9 @@ export class CapitalLedger {
  * a meetup, capital-11). Engine-made matches, and checked-in crews, are not chosen by the pair.
  */
 export const pairChosen = (origin: PlanOrigin | undefined, verification: readonly Verification[] | undefined) => {
-  const o = origin?.trim().toLowerCase();
-  return o === "member" || (o === "organizer" && !!verification?.length && verification.every(v => v.trim().toLowerCase() === "counterpart"));
+  const norm = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+  const o = norm(origin);
+  return o === "member" || (o === "organizer" && !!verification?.length && verification.every(v => norm(v) === "counterpart"));
 };
 
 /** Credits whose occurrence the members themselves chose: help, needs answered, and pair-chosen plans. */

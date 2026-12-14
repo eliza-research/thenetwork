@@ -15,4 +15,11 @@ describe("pairChosen case variants", () => {
     expect(pairChosen("engine" as never, ["counterpart"])).toBe(false);
     expect(pairChosen(undefined, ["counterpart"])).toBe(false);
   });
+
+  test("a malformed origin or verification entry reads as not pair-chosen", () => {
+    expect(pairChosen("organizer", [null] as never)).toBe(false);
+    expect(pairChosen(42 as never, ["counterpart"])).toBe(false);
+    expect(pairChosen(["member"] as never, undefined)).toBe(false);
+    expect(pairChosen("organizer", [["counterpart"]] as never)).toBe(false);
+  });
 });
