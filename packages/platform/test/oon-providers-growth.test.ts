@@ -24,7 +24,7 @@ function makeCtx(
 ): ExternalRecFetchContext {
   return {
     clock: fixedClock,
-    env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999", ...env },
+    env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999", ...env },
     userAgent: "TheNetworkTest/1.0",
     timeoutMs: 5_000,
     maxResponseBytes: 256 * 1024,
@@ -359,7 +359,7 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     const composite = new CompositeExternalRecProvider({
       clock,
       providers: [new UpworkGigProvider()],
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999" },
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
     });

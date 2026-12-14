@@ -123,16 +123,6 @@
       ],
       "outputs": [".cache/typecheck/alchemy.tsbuildinfo"]
     },
-    "//#typecheck:marketing": {
-      "inputs": [
-        "apps/marketing/src/**/*.ts",
-        "apps/marketing/test/**/*.ts",
-        "apps/marketing/web/**/*.{ts,tsx}",
-        "apps/marketing/tsconfig.json",
-        "packages/**/*.ts"
-      ],
-      "outputs": [".cache/typecheck/marketing.tsbuildinfo"]
-    },
     "//#lint:ui": {
       "dependsOn": ["@thenetwork/design-system#build"],
       "inputs": [

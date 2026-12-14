@@ -102,8 +102,13 @@ export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseU
   }
   try {
     const parsed = new URL(raw);
+    // Appending the prefix to the raw string put it inside an existing query/fragment
+    // ("https://host?x=1/mock/corp/treasury"); rebuild from origin + path instead.
     if (parsed.pathname === "" || parsed.pathname === "/") {
-      return `${raw}${prefix}`;
+      return `${parsed.origin}${prefix}`;
+    }
+    if (parsed.pathname.replace(/\/+$/, "").endsWith(prefix)) {
+      return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
     }
   } catch {
     // Keep non-standard base URL as provided.
@@ -127,7 +132,11 @@ export function appendCorpQueryParams(path: string, reqOpts?: CorpRequestOptions
   }
   const qs = params.toString();
   if (!qs) return path;
-  return path.includes("?") ? `${path}&${qs}` : `${path}?${qs}`;
+  // Query params belong before any fragment, or the server never sees them.
+  const hash = path.indexOf("#");
+  const base = hash >= 0 ? path.slice(0, hash) : path;
+  const fragment = hash >= 0 ? path.slice(hash) : "";
+  return `${base}${base.includes("?") ? "&" : "?"}${qs}${fragment}`;
 }
 
 export async function corpRequest<T = Record<string, unknown>>(

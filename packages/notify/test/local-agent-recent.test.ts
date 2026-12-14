@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hasActiveLocalAgent, RECENT_MS, type SurfaceSignal } from "../src/surface.ts";
+import { hasActiveLocalAgent, RECENT_MS, score, type SurfaceSignal } from "../src/surface.ts";
 
 // spec/notificationDelivery.md, "Receive updates on a surface I use": a connected
 // assistant receives updates only when the member chose it or recent use is clear.
@@ -16,6 +16,14 @@ describe("hasActiveLocalAgent", () => {
 
   test("a grant that was never used is not active", () => {
     expect(hasActiveLocalAgent([sig()], now)).toBe(false);
+  });
+
+  test("a future last-used stamp is not recent use", () => {
+    const future = now + 365 * 24 * 60 * 60 * 1000;
+    expect(hasActiveLocalAgent([sig(future)], now)).toBe(false);
+    expect(score(sig(future), now)).toBe(score(sig(), now));
+    expect(hasActiveLocalAgent([sig(now)], now)).toBe(true);
+    expect(score(sig(now), now)).toBeGreaterThan(score(sig(), now));
   });
 
   test("recent use is active and stale use is not", () => {

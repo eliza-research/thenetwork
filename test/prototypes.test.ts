@@ -93,28 +93,16 @@ describe("Prototype design-system parity and Studio asset resolution", () => {
     expect(broken).toEqual([]);
   });
 
-  test("observatory and marketing prototypes stay synced with recent control-plane surfaces", () => {
+  test("observatory prototype stays synced with recent control-plane surfaces", () => {
     const obsHtml = readFileSync(join(PROTO_DIR, "observatory.html"), "utf8");
     expect(obsHtml).toContain("held-photo-preview-card");
     expect(obsHtml).toContain("obs-emulate-control-plane");
     expect(obsHtml).toContain("Fault Armory");
-
-    const mktHtml = readFileSync(join(PROTO_DIR, "marketing.html"), "utf8");
-    expect(mktHtml).toContain("cmd-core-pressure");
-    expect(mktHtml).toContain("cmd-attribution-webhook");
-    expect(mktHtml).toContain("field-luma-bridge");
-    expect(mktHtml).toContain("fleet-emulator-control");
-    expect(mktHtml).toContain("SimClock");
   });
 
-  test("escapes memberSayText and intake candidate fields and syncs legal copy in prototype/index.html", () => {
+  test("escapes memberSayText and syncs legal copy in prototype/index.html", () => {
     const obsHtml = readFileSync(join(PROTO_DIR, "observatory.html"), "utf8");
     expect(obsHtml).toContain("P.escapeHtml(state.memberSayText.trim())");
-
-    const mktHtml = readFileSync(join(PROTO_DIR, "marketing.html"), "utf8");
-    expect(mktHtml).toContain("${P.escapeHtml(c.platform)}");
-    expect(mktHtml).toContain('${P.escapeHtml(String(c.city || "").toUpperCase())}');
-    expect(mktHtml).toContain("${P.escapeHtml(c.targetApp)}");
 
     const indexHtml = readFileSync(join(PROTO_DIR, "index.html"), "utf8");
     expect(indexHtml).toContain("Effective November 22, 2026.");
