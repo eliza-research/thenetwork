@@ -92,6 +92,7 @@ export const EXCHANGE_TTL_MS: Readonly<Record<ExchangeSubCategory, number>> = {
   childcare_refused: 0,
   rideshare_refused: 0,
 };
+Object.freeze(EXCHANGE_TTL_MS);
 
 export function defaultExchangeTtlMs(subCategory: ExchangeSubCategory, mode: ExchangeMode): number {
   if (mode === "free" && subCategory === "items_general") return 72 * HOUR;
