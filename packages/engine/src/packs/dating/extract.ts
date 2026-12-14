@@ -600,7 +600,8 @@ function mergeDistance(previous: Distance | undefined, next: Distance): Distance
   return next;
 }
 
-const DISTANCE_RX = new RegExp("(?<![\\d.$])(\\d{1,3}(?:\\.\\d+)?|\\b(?:(?:one|a) hundred|" + NUM_WORD_RX
+const DISTANCE_RX = new RegExp("(?<![\\d.$])(\\d{1,3}(?:\\.\\d+)?|\\b(?:(?:one|a|two|three|four|five|six|seven|eight|nine)[- ]hundred(?:[- ](?:and[- ])?(?:|" + NUM_WORD_RX
+  + "|one|two|three|four|five|six|seven|eight|nine))?|" + NUM_WORD_RX
   + "|one|two|three|four|five|six|seven|eight|nine)\\b)\\s*(?:(?:-|to|or)\\s*(\\d{1,3}))?\\s*(?:ish\\s*)?"
   + "(mi\\b|mis\\b|miles?\\b|mile\\b|mls\\b|miels\\b|km\\b|kms\\b|kilomet(?:er|re)s?\\b|k\\b(?=\\s*(?:radius|max|away|tops)))");
 
@@ -618,7 +619,10 @@ function readDistance(t: string, asked: OnboardField | undefined): Cand<Distance
       if (!slopRadiusContextAllowed(asked === "distance", pos || short, negCtx, bareDigitRadius)) continue;
       if (negated(s.text, m.index, 2) && !/\b(?:no more than|not more than|not over|no further than|not further than)\s*$/.test(s.text.slice(0, m.index))) continue;
       const value = m[1]!;
-      let n = Math.max(/ hundred$/.test(value) ? 100 : readNumericPhrase(value), m[2] ? Number(m[2]) : 0);
+      const hundred = /^(one|a|two|three|four|five|six|seven|eight|nine)[- ]hundred(?:[- ](?:and[- ])?(.+))?$/.exec(value);
+      let n = Math.max(hundred
+        ? (hundred[1] === "a" ? 1 : NUM_WORDS[hundred[1]!]!) * 100 + (hundred[2] ? wordNum(hundred[2]) : 0)
+        : readNumericPhrase(value), m[2] ? Number(m[2]) : 0);
       if (/^k/.test(m[3]!)) n = Math.round(n * 0.621);
       if (!slopRadiusMilesInBounds(n)) continue;
       best = cand<Distance>(mergeDistance(best?.value, { mode: "radius", miles: Math.round(n) }), s, m, /^k/.test(m[3]!) ? 0.85 : 0.95);
