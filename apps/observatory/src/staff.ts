@@ -225,7 +225,7 @@ export class AccessVerifier {
   private fetchedAt = -Infinity;
   private loading?: Promise<void>;
   constructor(private c: AccessConfig) {
-    const host = c.team.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
+    const host = c.team.trim().toLowerCase().replace(/^https?:/, "").replace(/^\/+/, "").replace(/\/.*$/, "").replace(/\.+$/, "");
     if (!host || !c.aud.trim()) throw new Error("Cloudflare Access needs a team (OBSERVATORY_CF_ACCESS_TEAM) and an audience (OBSERVATORY_CF_ACCESS_AUD)");
     const domain = host.includes(".") ? host : `${host}.cloudflareaccess.com`;
     this.issuer = `https://${domain}`;
