@@ -227,7 +227,7 @@ function parseScopes(s: string | null | undefined, offered: readonly Scope[]): S
 
 /** RFC 7591 redirect URI rules: absolute, no fragment, no userinfo, https; http only for a loopback host. */
 export function redirectUriAllowed(raw: unknown): raw is string {
-  if (typeof raw !== "string" || raw.length > 512 || raw.includes("*")) return false;
+  if (typeof raw !== "string" || raw.length > 512 || raw.includes("*") || /[\\\u0000-\u001f\u007f]/.test(raw)) return false;
   let u: URL;
   try { u = new URL(raw); } catch { return false; }
   if (u.hash || raw.includes("#") || u.username || u.password) return false;
