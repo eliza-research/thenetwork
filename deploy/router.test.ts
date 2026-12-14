@@ -556,6 +556,12 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(openRedirect.status).toBe(400);
     const badMapped = await handle(new Request("https://slop.date/r/bad_open"), env, fetch, () => NOW, ctx);
     expect(badMapped.status).toBe(400);
+    const mappedQuery = await handle(new Request("https://slop.date/r/vip_nyc"), env, fetch, () => NOW, ctx);
+    expect(mappedQuery.status).toBe(302);
+    expect(mappedQuery.headers.get("location")).toBe("/join?utm_source=vip");
+    const requestedQuery = await handle(new Request("https://slop.date/r/abc?to=%2Fjoin%3Futm_source%3Dvip"), env, fetch, () => NOW, ctx);
+    expect(requestedQuery.status).toBe(302);
+    expect(requestedQuery.headers.get("location")).toBe("/join?utm_source=vip&qr=abc");
     const badSlug = await handle(new Request("https://slop.date/r/bad/nested"), env, fetch, () => NOW, ctx);
     expect(badSlug.status).toBe(404);
     const badMethod = await handle(new Request("https://slop.date/r/COAST-SOHO-001", { method: "POST" }), env, fetch, () => NOW, ctx);

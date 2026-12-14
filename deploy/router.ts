@@ -211,6 +211,9 @@ const ALLOWED_TELEMETRY_KEYS = new Set([
 
 const SHORTLINK_SLUG_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SAFE_RELATIVE_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,200}$/;
+const SAFE_RELATIVE_REDIRECT_RE = /^\/[A-Za-z0-9._~/-]{0,200}(?:\?[A-Za-z0-9._~%&=+;,:@\/$-]{0,200})?$/;
+const isSafeRelativeRedirectTarget = (value: string): boolean =>
+  SAFE_RELATIVE_REDIRECT_RE.test(value) && !value.startsWith("//") && !value.includes("..");
 const EMAIL_LIKE_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
 const DATE_RUN_RE = /^(?:19|20)\d{2}([-.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?:-\d)?$/;
@@ -331,7 +334,7 @@ async function dispatchTelemetry(
 function resolveSafeRedirectTarget(slug: string, url: URL, env: Env): string | null {
   const mapped = env.SHORTLINK_TARGETS?.[slug];
   if (mapped !== undefined) {
-    if (SAFE_RELATIVE_PATH_RE.test(mapped) && !mapped.startsWith("//") && !mapped.includes("..")) {
+    if (isSafeRelativeRedirectTarget(mapped)) {
       return mapped;
     }
     try {
@@ -346,7 +349,7 @@ function resolveSafeRedirectTarget(slug: string, url: URL, env: Env): string | n
   }
   const requestedTo = url.searchParams.get("to");
   if (requestedTo !== null) {
-    if (!SAFE_RELATIVE_PATH_RE.test(requestedTo) || requestedTo.startsWith("//") || requestedTo.includes("..")) {
+    if (!isSafeRelativeRedirectTarget(requestedTo)) {
       return null;
     }
     const sep = requestedTo.includes("?") ? "&" : "?";
