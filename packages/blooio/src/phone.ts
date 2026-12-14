@@ -32,7 +32,7 @@ export function toE164(raw: string): string | null {
 }
 
 export function isE164(s: string): boolean {
-  return E164.test(s);
+  return E164.test(s.trim());
 }
 
 /** Canonical key for any recipient address (phone, email, or chat:<id>). */
