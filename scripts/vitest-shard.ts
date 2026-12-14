@@ -50,7 +50,9 @@ export function fileWeight(rel: string, sizeBytes = 0): number {
 export function assignShards(entries: readonly { file: string; weight: number }[], total: number): string[][] {
   if (!Number.isInteger(total) || total < 1) throw new Error(`Invalid shard count: ${total}`);
   const buckets: { load: number; files: string[] }[] = Array.from({ length: total }, () => ({ load: 0, files: [] }));
-  const sorted = [...entries].sort((a, b) => b.weight - a.weight || a.file.localeCompare(b.file));
+  const byFile = new Map<string, number>();
+  for (const entry of entries) byFile.set(entry.file, Math.max(byFile.get(entry.file) ?? 0, entry.weight));
+  const sorted = [...byFile].map(([file, weight]) => ({ file, weight })).sort((a, b) => b.weight - a.weight || a.file.localeCompare(b.file));
   for (const entry of sorted) {
     let best = 0;
     for (let i = 1; i < buckets.length; i++) {
