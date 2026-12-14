@@ -153,7 +153,7 @@ export function codePage(at: PageApp, rid: string, last4: string, o: { reply?: C
   const { app, siteOrigin } = pageAppOf(at);
   const reply = o.reply ?? "ReplyCode";
   const shown = pageFor(reply);
-  const view = h(AuthCodeView, { app: appKeyOf(app), siteOrigin, rid, last4, fieldError: shown.fieldError as CodeFieldError });
+  const view = h(AuthCodeView, { app: appKeyOf(app), siteOrigin, rid, last4: last4.replace(/\D/g, "").slice(-4), fieldError: shown.fieldError as CodeFieldError });
   return respond(app, "Enter your code", view, { formTargets: o.redirectOrigin ? [o.redirectOrigin] : [], status: codeReplyStatus[reply] });
 }
 
