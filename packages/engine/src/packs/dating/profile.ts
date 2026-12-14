@@ -104,7 +104,6 @@ export function datingProfiles(input: EngineInput, canonical?: MemberIdResolver)
 }
 export const slopProfiles = datingProfiles;
 
-/** A numeric tag value, or undefined when blank/non-finite. */
 const tagNumber = (v: string | undefined): number | undefined => {
   if (v === undefined || v.trim() === "") return undefined;
   const n = Number(v);
