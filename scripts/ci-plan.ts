@@ -109,8 +109,9 @@ export function plan(
   if (trigger.event !== "push" && trigger.draft) return { ...fastOnly, reason: "a draft pull request runs the fast checks" };
   const after = trigger.event === "push" ? { sims: true, matching: true } : { sims: false, matching: false };
   const reaches = trigger.event === "push" ? "the commits since the last develop run that started reach" : "the change reaches";
-  const changed = changes(since);
-  if (!changed) return { ...everything, ...after, reason: `${since} is not available to compare: the whole suite` };
+  const listed = changes(since);
+  if (!listed) return { ...everything, ...after, reason: `${since} is not available to compare: the whole suite` };
+  const changed = [...new Set(listed)];
   const code = changed.filter((file) => !docs.test(file));
   if (!code.length) return { ...fastOnly, fast: false, reason: `${changed.length} changed documentation file(s): nothing to run` };
   const forced = changed.find((file) => wholeSuiteTriggers.some((glob) => matchesGlob(file, glob)));
