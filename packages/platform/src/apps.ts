@@ -317,15 +317,15 @@ export const siteHosts = (a: AppId, env?: Record<string, string | undefined>): s
 };
 
 /** Host header -> app in production and staging: the four domains, their www names and their Pages names. Never a localhost name. */
-export const DEFAULT_HOST_MAP: Record<string, AppId> = Object.fromEntries(
+export const DEFAULT_HOST_MAP: Readonly<Record<string, AppId>> = Object.freeze(Object.fromEntries(
   APP_IDS.flatMap(a => siteHosts(a).map(h => [h, a])),
-) as Record<string, AppId>;
+) as Record<string, AppId>);
 
 /** Dev only: the production names plus the local site ports (ntwrk 5101, slop 5102, peon 5103, friends 5104). */
-export const DEV_HOST_MAP: Record<string, AppId> = {
+export const DEV_HOST_MAP: Readonly<Record<string, AppId>> = Object.freeze({
   ...DEFAULT_HOST_MAP,
   ...Object.fromEntries(APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]])),
-};
+});
 
 export function appForHost(host: string | null | undefined, map: Record<string, AppId> = DEFAULT_HOST_MAP): AppId | undefined {
   if (!host) return undefined;
