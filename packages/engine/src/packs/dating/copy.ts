@@ -62,8 +62,9 @@ export function slopProbeMessage(probe: { text: string }, photos: readonly { id:
 
 /** Age band for a probe or a reveal ("late 20s"), never the exact age. */
 export function ageBand(age: number): string {
-  if (age < 20) return "18-19";
-  const d = Math.floor(age / 10) * 10, r = age % 10;
+  const years = Number.isFinite(age) ? Math.min(99, Math.floor(age)) : 18;
+  if (years < 20) return "18-19";
+  const d = Math.floor(years / 10) * 10, r = years % 10;
   return `${r <= 3 ? "early" : r <= 6 ? "mid" : "late"} ${d}s`;
 }
 
