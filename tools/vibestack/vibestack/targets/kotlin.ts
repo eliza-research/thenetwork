@@ -824,3 +824,4 @@ export const kotlinTarget: TargetBackend = {
     return /(?:^|\/)test\/.*\.kt$/.test(relPosixPath) || /Test\.kt$/.test(relPosixPath);
   },
 };
+Object.freeze(kotlinTarget);

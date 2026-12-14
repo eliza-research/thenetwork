@@ -877,3 +877,4 @@ export const pythonTarget: TargetBackend = {
   inputFingerprint: computePythonFingerprint,
   isTestFile: isPythonTestFile,
 };
+Object.freeze(pythonTarget);

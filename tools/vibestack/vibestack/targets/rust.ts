@@ -699,3 +699,4 @@ export const rustTarget: TargetBackend = {
   inputFingerprint: rustInputFingerprint,
   isTestFile: isRustTestFile,
 };
+Object.freeze(rustTarget);
