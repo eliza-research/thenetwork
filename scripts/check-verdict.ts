@@ -8,9 +8,10 @@ type Verdict = { ok: boolean; results: Result[] };
 const waitsForOwner = (r: Result) => !r.ok && r.stage === "review" && r.summary.endsWith("then run `pnpm accept`");
 
 function parse(line: string): Partial<Result & Verdict> | undefined {
-  if (!line.startsWith("{")) return undefined;
+  const text = line.replace(/^\uFEFF/, "").trimStart();
+  if (!text.startsWith("{")) return undefined;
   try {
-    return JSON.parse(line);
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
