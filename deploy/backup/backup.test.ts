@@ -11,7 +11,7 @@ import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
 import { backup, pgEnv, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
-import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, sameServer, type Manifest } from "./lib.ts";
+import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, run, sameServer, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
 import { fakeBucket } from "./test-fixture.ts";
 
@@ -97,6 +97,22 @@ describe("backup encryption and the bucket check", () => {
     expect(pgEnv("postgres://u:p@db.example.com/app")).toEqual({
       PGHOST: "db.example.com", PGPORT: "5432", PGDATABASE: "app", PGUSER: "u", PGPASSWORD: "p",
     });
+  });
+
+  test("run() does not inherit ambient PG* variables; explicit PG* still wins", async () => {
+    // pgEnv(url) is the one source of libpq settings: a stray PGHOSTADDR/PGSSLMODE in the
+    // operator's shell must not redirect pg_dump/pg_restore or weaken TLS behind the URL.
+    const saved = { PGHOSTADDR: process.env.PGHOSTADDR, PGSSLMODE: process.env.PGSSLMODE };
+    process.env.PGHOSTADDR = "10.0.0.9";
+    process.env.PGSSLMODE = "disable";
+    const show = "console.log(JSON.stringify({ hostaddr: process.env.PGHOSTADDR ?? null, sslmode: process.env.PGSSLMODE ?? null }))";
+    try {
+      expect(JSON.parse(await run([process.execPath, "-e", show]))).toEqual({ hostaddr: null, sslmode: null });
+      expect(JSON.parse(await run([process.execPath, "-e", show], { env: { PGHOSTADDR: "192.0.2.1", PGSSLMODE: "verify-full" } })))
+        .toEqual({ hostaddr: "192.0.2.1", sslmode: "verify-full" });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+    }
   });
 
   test("the key: at least 32 bytes; staging and production refuse to upload without one; dev may", () => {

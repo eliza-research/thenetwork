@@ -44,9 +44,15 @@ export function pgBin(name: "pg_dump" | "pg_dumpall" | "pg_restore" | "psql"): s
   return w;
 }
 
-/** Run a program; throw with its last stderr lines when it fails. Connection URLs go in the environment or as arguments, never in a log line. */
+/**
+ * Run a program; throw with its last stderr lines when it fails. Connection URLs go in the environment or as arguments, never in a log line.
+ * Ambient PG* variables are not inherited: pgEnv(url) is the one source of libpq settings, so a stray
+ * PGHOSTADDR/PGSERVICE/PGSSLMODE in the operator's shell cannot point pg_dump/pg_restore/psql at another
+ * server or weaken TLS behind the URL's back. A PG* value passed explicitly in `o.env` still wins.
+ */
 export async function run(cmd: string[], o: { env?: Record<string, string>; stdin?: Blob } = {}): Promise<string> {
-  const p = spawnProcess(cmd, { stdout: "pipe", stderr: "pipe", stdin: o.stdin ?? "ignore", env: { ...process.env, ...o.env } as Record<string, string> });
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("PG")));
+  const p = spawnProcess(cmd, { stdout: "pipe", stderr: "pipe", stdin: o.stdin ?? "ignore", env: { ...inherited, ...o.env } as Record<string, string> });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   if (code !== 0) throw new Error(`${cmd[0]!.split("/").pop()} exited ${code}: ${redactUrls(err).trim().split("\n").slice(-3).join(" | ")}`);
   return out;
