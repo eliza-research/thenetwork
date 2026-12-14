@@ -116,7 +116,7 @@ export interface Cap { limit: number; periodDays: number }
 export function capFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_ATTENTION): Cap {
   // Minors take the stricter of the minors cap and their state's cap (a Quiet minor keeps Quiet's
   // 1 per 30 days, engine-attention-plans-5).
-  const st = cfg.caps[m.state];
+  const st = cfg.caps[m.state] ?? { limit: 0, periodDays: 7 };
   // spec/participationBudgets.md, "A minor's solo offers have a smaller default cap"
   const base = isMinor(m.age) ? stricterInviteBudget(cfg.minors.cap, st) : st;
   if (m.state === "paused" || m.onlyWhenAsked || m.prefs.mode === "only_when_asked") return { limit: 0, periodDays: base.periodDays };
@@ -128,7 +128,7 @@ export function capFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_ATTENT
 /** Break-ins allowed per period (D4): Normal 1/7d, Open 2/7d, Quiet 0, minors 0, newcomers 1. Always within the cap. */
 export function breakInLimit(m: MemberAttention, cfg: AttentionConfig = DEFAULT_ATTENTION): Cap {
   const cap = capFor(m, cfg);
-  const st = cfg.breakIns[m.state];
+  const st = cfg.breakIns[m.state] ?? { limit: 0, periodDays: 7 };
   let limit = isMinor(m.age) ? cfg.minors.breakIns : st.limit;
   if (m.newcomer && !isMinor(m.age) && st.limit > 0) limit = cfg.newcomer.breakIns;
   return { limit: Math.min(limit, cap.limit), periodDays: st.periodDays };
