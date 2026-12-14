@@ -685,7 +685,8 @@ function contingency(groups: Groups, labels: Labels) {
 /** Adjusted Rand index of formed groups against planted circles, over the grouped members. */
 export function adjustedRandIndex(groups: Groups, labels: Labels): number {
   const { n, cells, groupSize, labelSize } = contingency(groups, labels);
-  if (n < 2) return 0;
+  if (n === 0) return 0;
+  if (n === 1) return 1;
   let index = 0; for (const v of cells.values()) index += choose2(v);
   let a = 0; for (const v of groupSize) a += choose2(v);
   let b = 0; for (const v of labelSize.values()) b += choose2(v);
