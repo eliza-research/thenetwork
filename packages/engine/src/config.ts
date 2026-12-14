@@ -442,7 +442,7 @@ export function withPostSelectionJudge(
       postSelection: {
         ...POST_SELECTION_JUDGE_DEFAULTS,
         ...(typeof base.judge?.postSelection === "object" ? base.judge.postSelection : {}),
-        ...overrides,
+        ...Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined)),
       },
     },
   };
