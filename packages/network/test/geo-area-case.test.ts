@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { meetingSpot, nearbyVenues, neighborhood } from "../src/geo.ts";
+import { knownTravelMinutes, meetingSpot, nearbyVenues, neighborhood } from "../src/geo.ts";
 
 describe("NYC area names that are not canonical case", () => {
   test("meetingSpot counts a lowercase area instead of dropping that participant", () => {
@@ -19,6 +19,17 @@ describe("NYC area names that are not canonical case", () => {
   test("nearbyVenues resolves a lowercase area to that neighborhood", () => {
     expect(nearbyVenues("williamsburg", [], 1)[0]?.name).toBe("Domino Park");
     expect(nearbyVenues(" Williamsburg ", [], 1)[0]?.name).toBe("Domino Park");
+  });
+
+  test("knownTravelMinutes resolves non-canonical names instead of reading them as unknown", () => {
+    // Matching ranks and caps on this: an unresolved far pair used to slip past the travel cap,
+    // and an unresolved near pair was dropped as infinitely far.
+    expect(knownTravelMinutes("Williamsburg", "St. George")).toBe(79);
+    expect(knownTravelMinutes("williamsburg", "st. george")).toBe(79);
+    expect(knownTravelMinutes("hell’s kitchen", "Astoria")).toBe(knownTravelMinutes("Hell's Kitchen", "Astoria"));
+    expect(knownTravelMinutes(" Williamsburg ", "astoria")).toBe(knownTravelMinutes("Williamsburg", "Astoria"));
+    expect(knownTravelMinutes("nowhere real", "Astoria")).toBeUndefined();
+    expect(knownTravelMinutes(undefined, "Astoria")).toBeUndefined();
   });
 
   test("neighborhood folds case, spacing and curly apostrophes; unknown stays Midtown", () => {

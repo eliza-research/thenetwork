@@ -180,7 +180,7 @@ import {
 } from "../../core/src/generated/qualityAndLeague.ts";
 import { APPS, type AppId, type AppInfo } from "../../platform/src/apps.ts";
 import { lowestAge } from "../../platform/src/age.ts";
-import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, neighborhood, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
+import { allNeighborhoods, findCityNeighborhood, knownTravelMinutes, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
 import { arrivalDigestPrefix, deferredNoShowPingKey, evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, parseArrivalText, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
@@ -4994,10 +4994,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private minutesBetween(a: string | undefined, b: string | undefined): number | undefined {
     if (!a || !b) return undefined;
     const city = this.networkCity();
-    if (city === "nyc") {
-      if (!NEIGHBORHOOD.has(a) || !NEIGHBORHOOD.has(b)) return undefined;
-      return travelMinutes(neighborhood(a), neighborhood(b));
-    }
+    if (city === "nyc") return knownTravelMinutes(a, b);
     return travelMinutesInCity(city, a, b);
   }
 

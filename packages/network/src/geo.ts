@@ -208,6 +208,12 @@ export function neighborhood(name: string | undefined): Neighborhood {
   return canonicalNeighborhood(name) || NEIGHBORHOOD.get("Midtown")!;
 }
 
+/** Travel minutes between two named NYC neighborhoods; undefined when either name is unknown (never a default). */
+export function knownTravelMinutes(a: string | undefined, b: string | undefined): number | undefined {
+  const from = canonicalNeighborhood(a), to = canonicalNeighborhood(b);
+  return from && to ? travelMinutes(from, to) : undefined;
+}
+
 /**
  * A public place that suits the activity and keeps everyone's trip short: minimizes the worst
  * travel time over participants (fairness), with a bonus for matching tags.
