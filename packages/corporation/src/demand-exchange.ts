@@ -1024,7 +1024,7 @@ export class DemandExchangeEngine {
     fixedCents?: number;
     antiBriberyTosAccepted: boolean;
   }): DemandExchangeActionResult<{ contract: CommercialSettlementContract }> {
-    const candidate = this.organicIndex.get(input.candidateId);
+    const candidate = this.organicIndex.get(input.candidateId.trim());
     if (!candidate) {
       return {
         ok: false,
@@ -1032,7 +1032,7 @@ export class DemandExchangeEngine {
         reason: `Candidate '${input.candidateId}' is not in the unpaid organic local index; paid inclusion is prohibited.`,
       };
     }
-    const merchant = this.merchants.get(input.merchantId);
+    const merchant = this.merchants.get(input.merchantId.trim());
     if (!merchant) {
       return {
         ok: false,
@@ -1076,7 +1076,7 @@ export class DemandExchangeEngine {
   }
 
   getSettlementContract(candidateId: string): CommercialSettlementContract | undefined {
-    const c = this.settlementContracts.get(candidateId);
+    const c = this.settlementContracts.get(candidateId.trim());
     return c ? { ...c } : undefined;
   }
 
@@ -1217,7 +1217,7 @@ export class DemandExchangeEngine {
   }
 
   getSelection(selectionId: string): RankedSelectionRecord | undefined {
-    const s = this.selections.get(selectionId);
+    const s = this.selections.get(selectionId.trim());
     if (!s) return undefined;
     return {
       ...s,
@@ -1253,7 +1253,7 @@ export class DemandExchangeEngine {
     disclosureLabel: string | null;
     settlement?: PassiveSettlementRecord;
   }> {
-    const selection = this.selections.get(input.selectionId);
+    const selection = this.selections.get(input.selectionId.trim());
     if (!selection) {
       return {
         ok: false,

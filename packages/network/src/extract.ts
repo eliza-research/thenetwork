@@ -340,8 +340,12 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const list = (k: string, vocab: Set<string>): string[] => {
     const v = r[k] ?? [];
     if (!isStrList(v)) throw new Error(`bad_list:${k}`);
-    for (const x of v) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
-    return [...new Set(v)];
+    // The model may respell a vocab id's case, padding, or separator ("Strict Sober",
+    // "low-noise", "Relocated City"); that is the same id, not a reason to discard the reply.
+    // An exact vocab id is always kept as-is.
+    const read = v.map(x => vocab.has(x) ? x : x.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+    for (const x of read) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
+    return [...new Set(read)];
   };
   // The model writes the same enum with case/space respellings (" Yes ", "NO"); read those
   // like the exact spelling, as area resolution already folds case.
@@ -365,7 +369,10 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     }
     if (cleaned) targetCity = cleaned;
   }
-  const age = r.selfAge;
+  const ageRaw = r.selfAge;
+  // The model may emit the age as a digit string ("34"); that is the same age, not a reason
+  // to discard the whole reply (a stated minor age in string form must not be lost).
+  const age = typeof ageRaw === "string" && /^\d{1,3}$/.test(ageRaw.trim()) ? Number(ageRaw.trim()) : ageRaw;
   if (age !== null && age !== undefined && (typeof age !== "number" || !Number.isInteger(age) || age < 1 || age > 120)) throw new Error("bad_age");
   const spendTier = r.spendTier;
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {

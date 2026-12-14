@@ -325,9 +325,12 @@ export function formatPreArrivalBrief(
 ): string {
   const w = cleanPhrase(when);
   const v = cleanPhrase(venue);
-  const who = opts.partner ? ` with ${cleanPhrase(opts.partner)}` : "";
-  const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
-  const landmark = opts.landmark ? ` Easy spot to meet: ${cleanPhrase(opts.landmark)}.` : "";
+  const partnerName = opts.partner ? cleanPhrase(opts.partner) : "";
+  const who = partnerName ? ` with ${partnerName}` : "";
+  const addressText = opts.address ? cleanPhrase(opts.address) : "";
+  const addr = addressText ? ` (${addressText})` : "";
+  const landmarkText = opts.landmark ? cleanPhrase(opts.landmark) : "";
+  const landmark = landmarkText ? ` Easy spot to meet: ${landmarkText}.` : "";
   const tab = opts.counterTab !== false ? " Everyone handles their own tab at the counter." : "";
   return clampSms(
     `Heads up for ${w}${who} at ${v}${addr}.${landmark}${tab} Text me here if you're running late, or anytime if anything feels off.`,
@@ -372,11 +375,14 @@ export function formatWeatherPivot(
   opts: { originalVenue?: string; indoorBackup?: string; address?: string; when?: string } = {}
 ): string {
   const act = cleanPhrase(activity);
-  const when = opts.when ? ` ${cleanPhrase(opts.when)}` : "";
-  if (opts.indoorBackup) {
-    const orig = opts.originalVenue ? ` for ${cleanPhrase(opts.originalVenue)}` : "";
-    const backup = cleanPhrase(opts.indoorBackup);
-    const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
+  const whenText = opts.when ? cleanPhrase(opts.when) : "";
+  const when = whenText ? ` ${whenText}` : "";
+  const backup = opts.indoorBackup ? cleanPhrase(opts.indoorBackup) : "";
+  if (backup) {
+    const origText = opts.originalVenue ? cleanPhrase(opts.originalVenue) : "";
+    const orig = origText ? ` for ${origText}` : "";
+    const address = opts.address ? cleanPhrase(opts.address) : "";
+    const addr = address ? ` (${address})` : "";
     return clampSms(
       `Weather looks rough${orig}, so we're moving ${act}${when} indoors to ${backup}${addr} at the same time. Still in?`,
       `Weather looks rough, so we're moving ${act} indoors to ${backup}. Still in?`
@@ -494,7 +500,11 @@ export function whenPhrase(t: number, cityOrTz?: CityId): string {
   const timeZone = cityOrTz
     ? (cityTimezone(cityOrTz) ?? (cityOrTz === "UTC" || cityOrTz.includes("/") ? cityOrTz : "America/New_York"))
     : "America/New_York";
-  return whenFormatter(timeZone).format(t).replace(":00", "");
+  try {
+    return whenFormatter(timeZone).format(t).replace(":00", "");
+  } catch {
+    return whenFormatter("America/New_York").format(t).replace(":00", "");
+  }
 }
 
 /**

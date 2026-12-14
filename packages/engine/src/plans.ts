@@ -565,11 +565,12 @@ export function planToProposal(plan: Plan, pcfg: PlansConfig = DEFAULT_PLANS): E
 export function planItem(plan: Plan, member: MemberId, o: { now: number; reviewState?: AttentionItem["reviewState"]; accept?: number; stage?: "first" | "partner"; pcfg?: PlansConfig; att?: AttentionConfig }): AttentionItem {
   const pcfg = o.pcfg ?? DEFAULT_PLANS, att = o.att ?? DEFAULT_ATTENTION;
   const a = activityById.get(plan.activityId)!;
-  const others = plan.invited.filter(x => x !== member);
+  const others = [...new Set(plan.invited)].filter(x => x !== member);
   return {
     id: `${plan.id}:${member}`, memberId: member, kind: "plan_probe", category: plan.category, sourceProposalId: plan.id, others,
     involvesMember: true, effort: member === plan.hostId ? "contribute" : a.durationMin <= 90 ? "meet_short" : "meet_long",
-    enjoy: Math.max(0, Math.min(1, pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score)), accept: o.accept ?? att.acceptancePrior,
+    enjoy: Math.max(0, Math.min(1, pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score)),
+    accept: o.accept !== undefined && Number.isFinite(o.accept) ? Math.max(0, Math.min(1, o.accept)) : att.acceptancePrior,
     urgency: { expiresAt: plan.probeDeadline, bestBy: plan.window.start },
     createdAt: o.now, reviewState: o.reviewState ?? "pending", key: `plan:${plan.id}`, stage: o.stage ?? "first",
   };
@@ -677,8 +678,11 @@ export interface PlanRunOpts { canMatch?: (id: MemberId) => boolean; seatAvailab
 
 export function startPlanRun(plan: Plan, opts: PlanRunOpts = {}): PlanRun {
   // Partner plans follow one-to-one rules: the second member is probed only after the first said yes.
-  const first = plan.partner ? plan.invited.slice(0, 1) : plan.invited;
-  const bench = [...(plan.partner ? plan.invited.slice(1) : []), ...plan.alternates].filter(id => opts.canMatch?.(id) ?? true);
+  const invited = [...new Set(plan.invited)];
+  const first = plan.partner ? invited.slice(0, 1) : invited;
+  const probed = new Set(first);
+  const bench = [...new Set([...(plan.partner ? invited.slice(1) : []), ...plan.alternates])]
+    .filter(id => !probed.has(id) && (opts.canMatch?.(id) ?? true));
   return { plan, answers: Object.fromEntries(first.map(id => [id, "pending" as PlanAnswer])), bench, stage: "probing" };
 }
 /** The next bench member who may be probed (minors and unknown ages are dropped, never probed). */
@@ -744,6 +748,7 @@ export function recordPlanAnswer(run: PlanRun, member: MemberId, yes: boolean, n
 
 /** At the probe deadline without quorum: close and fall back. */
 export function checkPlanDeadline(run: PlanRun, now: number): { run: PlanRun; action: PlanAction } {
+  if (!Number.isFinite(now)) return { run, action: { kind: "none" } };
   if (!planProbeExpired(planStage[run.stage], !(now < run.plan.probeDeadline))) return { run, action: { kind: "none" } };
   return { run: { ...run, stage: "closed" }, action: { kind: "fallback" } };
 }
@@ -769,7 +774,8 @@ export type Fallback =
  * only on both yeses. Never book the pair directly.
  */
 export function partnerPlanFor(p: Plan, pair: [MemberId, MemberId], now: number, pcfg: PlansConfig = DEFAULT_PLANS): Plan {
-  const ids: MemberId[] = [...pair];
+  const ids: MemberId[] = [...new Set(pair)];
+  if (ids.length !== 2) throw new RangeError("partnerPlanFor requires two distinct members");
   const plan: Plan = {
     ...p, id: `plan_${sha256(`${p.id}|smaller|${now}`).slice(0, 16)}`, invited: ids, alternates: [], partner: true,
     size: { min: 2, target: 2, max: 2 }, quorum: pcfg.quorum.partner,

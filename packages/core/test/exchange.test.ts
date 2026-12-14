@@ -208,6 +208,9 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     }
 
     expect(checkChildcareOrRideshareBoundary("Selling a wooden dining table for $150", "nyc")).toEqual({ blocked: false });
+    expect(checkChildcareOrRideshareBoundary("Looking for a b\u0430bysitter for my toddler", "nyc").blocked).toBe(true);
+    expect(checkChildcareOrRideshareBoundary("Need a paid r\u0456de to the airport", "nyc").blocked).toBe(true);
+    expect(checkChildcareOrRideshareBoundary("Looking for a b4bysitter for my toddler", "nyc").blocked).toBe(true);
   });
 });
 

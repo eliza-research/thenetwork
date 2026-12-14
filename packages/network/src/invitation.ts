@@ -42,7 +42,10 @@ const restOfRequest = /^(?:to (?:the network|join)\b)?(?:\s*(,\s*)?please)?$/i;
 
 /** A concrete first name coupled to a direct request, with no phone number or third-party profile. */
 export function directInviteVouch(body: string, purpose: "request" | "privacy" = "request"): Pick<MemberInviteRequest, "firstName" | "relationship"> | undefined {
-  const clauses = body.normalize("NFKC").split(/[.!?;\n]+/).map(clause => clause.trim()).filter(Boolean);
+  // "Mother in law" is the same relationship as the hyphenated "mother-in-law" in the table.
+  const clauses = body.normalize("NFKC")
+    .replace(/\b(sister|brother|mother|father|daughter|son) in law\b/gi, "$1-in-law")
+    .split(/[.!?;\n]+/).map(clause => clause.trim()).filter(Boolean);
   for (const trimmed of clauses) {
     const vouch = namedVouch.exec(trimmed);
     if (!vouch) continue;
@@ -152,7 +155,7 @@ export function inviteReviewReference(value: string | undefined): string | undef
 }
 
 export function inviteReviewCommand(text: string): string | undefined {
-  return /^check invite (mir_[0-9a-f]{32})[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
+  return /^(?:please\s+)?check invite (mir_[0-9a-f]{32})(?:\s*,\s*please|\s+please|\s+thanks?|\s+thank you)?[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
 }
 
 /** The one exact review token the contact scan may omit from the issuer's private reply. */

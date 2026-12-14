@@ -187,7 +187,11 @@ export function solveSpringRank(
   const reg = Number.isFinite(lambdaReg) ? Math.max(1e-3, lambdaReg) : 1.0;
   const outRaw = new Float64Array(n);
   const validEdges: { u: number; v: number; w: number }[] = [];
+  const seenEdges = new Set<string>();
   for (const e of directedEdges) {
+    const edgeKey = `${e.from}\u0000${e.to}\u0000${e.weight}`;
+    if (seenEdges.has(edgeKey)) continue;
+    seenEdges.add(edgeKey);
     if (!Number.isFinite(e.weight) || !(e.weight > 0) || e.from === e.to) continue;
     const u = idxOf.get(e.from), v = idxOf.get(e.to);
     if (u === undefined || v === undefined) continue;
@@ -328,7 +332,11 @@ export function solveEigenTrust(
 
   const outEdges: { to: number; w: number }[][] = Array.from({ length: n }, () => []);
   const rowSum = new Float64Array(n);
+  const seenTrustEdges = new Set<string>();
   for (const e of trustEdges) {
+    const edgeKey = `${e.from}\u0000${e.to}\u0000${e.weight}`;
+    if (seenTrustEdges.has(edgeKey)) continue;
+    seenTrustEdges.add(edgeKey);
     if (!Number.isFinite(e.weight) || !(e.weight > 0) || e.from === e.to) continue;
     const u = idxOf.get(e.from), v = idxOf.get(e.to);
     if (u === undefined || v === undefined) continue;

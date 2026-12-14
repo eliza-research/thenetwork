@@ -624,7 +624,7 @@ export class VideoOutreachEngine {
   }
 
   getCall(callId: string): ManagedVideoCall | undefined {
-    const c = this.calls.get(callId);
+    const c = this.calls.get(callId.trim());
     return c
       ? {
           ...c,
@@ -643,8 +643,14 @@ export class VideoOutreachEngine {
   }
 
   scheduleCall(input: ScheduleVideoCallInput): VideoOutreachResult<{ call: ManagedVideoCall }> {
+    const counterpartyName = input.counterpartyName.trim();
+    const counterpartyId = input.counterpartyId?.trim() || undefined;
+    const counterpartyContact = input.counterpartyContact?.trim() || undefined;
+    if (!counterpartyName) {
+      return { ok: false, code: "INVALID_COUNTERPARTY", reason: "counterpartyName must be non-empty." };
+    }
     const ageCheck = this.ageAuthority.assertAdultSubject(
-      { personId: input.counterpartyId, statedAge: input.recipientAge },
+      { personId: counterpartyId, statedAge: input.recipientAge },
       input.ageEvidence,
       "Disclosed AI video outreach",
     );
@@ -655,14 +661,14 @@ export class VideoOutreachEngine {
 
     const suppressed =
       input.onSuppressionList ||
-      this.isSuppressed(input.counterpartyName) ||
-      this.isSuppressed(input.counterpartyId) ||
-      this.isSuppressed(input.counterpartyContact);
+      this.isSuppressed(counterpartyName) ||
+      this.isSuppressed(counterpartyId) ||
+      this.isSuppressed(counterpartyContact);
     if (suppressed) {
       return {
         ok: false,
         code: "SUPPRESSION_LIST_BLOCKED",
-        reason: `Counterparty '${input.counterpartyName}' is on the suppression list.`,
+        reason: `Counterparty '${counterpartyName}' is on the suppression list.`,
       };
     }
 
@@ -715,22 +721,23 @@ export class VideoOutreachEngine {
     }
 
     // Re-scheduling an existing call id would erase its transcript, tool calls and metered cost.
-    if (input.callId !== undefined && this.calls.has(input.callId)) {
+    const explicitCallId = input.callId?.trim() || undefined;
+    if (explicitCallId !== undefined && this.calls.has(explicitCallId)) {
       return {
         ok: false,
         code: "DUPLICATE_CALL_ID",
-        reason: `Video call '${input.callId}' already exists.`,
+        reason: `Video call '${explicitCallId}' already exists.`,
       };
     }
 
     const nowMs = this.clock.now();
-    const callId = input.callId ?? this.nextFreeId("vid_call", (id) => this.calls.has(id));
+    const callId = explicitCallId ?? this.nextFreeId("vid_call", (id) => this.calls.has(id));
     const call: ManagedVideoCall = {
       callId,
       provider: input.provider ?? "simli",
-      counterpartyName: input.counterpartyName,
-      ...(input.counterpartyId ? { counterpartyId: input.counterpartyId } : {}),
-      ...(input.counterpartyContact ? { counterpartyContact: input.counterpartyContact } : {}),
+      counterpartyName,
+      ...(counterpartyId ? { counterpartyId } : {}),
+      ...(counterpartyContact ? { counterpartyContact } : {}),
       state: stepVideoOutreach(initialVideoCallSession, ev),
       transcript: [],
       toolCalls: [],
