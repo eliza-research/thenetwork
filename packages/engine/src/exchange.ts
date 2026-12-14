@@ -94,7 +94,8 @@ function exchangeIndexOf(w: World): ExchangeWorldIndex {
       const mi = w.get(memberId);
       if (!mi) continue;
       if (isMinor(w, memberId) || !exchangeAgeAllowed(mi.m.age)) continue;
-      if (raw.status !== "active" || raw.expiresAt <= w.now) continue;
+      if (raw.status !== "active" || !Number.isFinite(raw.expiresAt) || raw.expiresAt <= w.now) continue;
+      if (byId.has(raw.id)) continue;
       if (exchangeItemSafetyReason(raw) !== null) continue;
       const activeCount = activeCountByMember.get(memberId) ?? 0;
       const band = memberQualityBandOf(w, memberId);
