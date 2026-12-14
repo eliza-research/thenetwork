@@ -62,7 +62,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.helpId), "helpId") ?? need(str(e.recipient), "recipient") ?? need(bool(e.useful), "useful");
     case "organized":
       return need(str(e.organizer), "organizer") ?? need(str(e.planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
-        ?? need(ids(e.attendees), "attendees") ?? need(typeof e.label === "string", "label");
+        ?? need(ids(e.attendees), "attendees") ?? need(!(e.attendees as unknown[]).includes(e.organizer), "attendees must not include the organizer") ?? need(typeof e.label === "string", "label");
     case "need_answered":
       return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label");
     case "review_completed":
