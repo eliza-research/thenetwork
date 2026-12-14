@@ -29,7 +29,10 @@ const wholeSeconds = (value: string | null): number | undefined => {
 export async function stepCall(path: string, init: StepRequest): Promise<StepAnswer> {
   const headers: Record<string, string> = { ...init.headers, accept: "application/json" };
   let body: string | FormData | undefined;
-  if (init.form) body = init.form;
+  if (init.form) {
+    body = init.form;
+    for (const key of Object.keys(headers)) if (key.toLowerCase() === "content-type") delete headers[key];
+  }
   else if (init.method === "POST") {
     headers["content-type"] = "application/json";
     body = JSON.stringify(init.json ?? {});
