@@ -577,6 +577,7 @@ export class PgPhotoStore implements PhotoStore {
 
 export type PhotoRefusal = "photos_off" | "app_not_allowed" | "consent_required" | "adults_only" | "not_verified" | "banned" | "too_large" | "bad_type" | "bad_image" | "too_many" | "not_found" | "not_member" | "photo_set_changed";
 export const LIVE_MEMBERSHIP: readonly MembershipState[] = ["active", "paused", "onboarding"];
+Object.freeze(LIVE_MEMBERSHIP);
 const SWEEP_BATCH = 64;
 const HOLDER_PAGE = 512;
 export type PhotoResult<T> = { ok: true; value: T } | { ok: false; reason: PhotoRefusal };
