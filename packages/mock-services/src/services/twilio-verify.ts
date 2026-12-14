@@ -70,7 +70,8 @@ export function twilioPreflight(
   target: { account: string } | { service: string },
 ) {
   if (!accountSid || !/^AC[A-Za-z0-9_-]+$/.test(accountSid) || !authToken) return failure(401, 20003, "Authenticate");
-  if (authorization !== `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`) {
+  const presented = /^Basic[ \t]+(\S+)$/i.exec(authorization ?? "")?.[1];
+  if (presented !== Buffer.from(`${accountSid}:${authToken}`).toString("base64")) {
     return failure(401, 20003, "Authenticate");
   }
   if ("account" in target) {
