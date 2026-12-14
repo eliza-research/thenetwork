@@ -31,7 +31,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
   if (typeof ev !== "object" || ev === null) return "not an object";
   const e = ev as Record<string, unknown>;
   if (!str(e.id)) return "id must be a non-empty string";
-  if (!num(e.t)) return "t must be a finite number";
+  if (!num(e.t) || !Number.isInteger(e.t)) return "t must be a finite integer";
   const need = (ok: boolean, what: string) => (ok ? undefined : what);
   switch (e.type as CapitalEvent["type"]) {
     case "member_joined":
@@ -50,7 +50,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "abuse_confirmed":
       return need(str(e.member), "member") ?? need(ABUSE.has(e.kind as string), "kind");
     case "plan_accepted":
-      return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(KINDS.has(e.kind as string), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
+      return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(KINDS.has(e.kind as string), "kind") ?? need(num(e.startsAt) && Number.isInteger(e.startsAt), "startsAt must be a finite integer");
     case "plan_confirmed": case "plan_cancelled": case "plan_no_show": case "plan_ghosted": case "feedback_given":
       return need(str(e.member), "member") ?? need(str(e.planId), "planId");
     case "plan_attended":
