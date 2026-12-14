@@ -1053,7 +1053,7 @@ const SINGLES_EVENT_RE = /\b(?:singles?|speed[- ]?dat(?:ing|e)|dating\s+(?:mixer
 export function isSinglesEventCandidate(
   candidate: Pick<RawExternalCandidate, "title" | "summary" | "tags">,
 ): boolean {
-  const haystack = `${candidate.title} ${candidate.summary} ${(candidate.tags ?? []).join(" ")}`;
+  const haystack = `${candidate.title} ${candidate.summary} ${(candidate.tags ?? []).join(" ")}`.replace(/_/g, " ");
   return SINGLES_EVENT_RE.test(haystack);
 }
 
