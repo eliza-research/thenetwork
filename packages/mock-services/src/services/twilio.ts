@@ -12,7 +12,7 @@ const TWILIO_OPT_OUT_KEYWORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANC
 const TWILIO_OPT_IN_KEYWORDS = new Set(["START", "UNSTOP", "YES"]);
 
 export function classifyTwilioKeyword(body: string): "opt_out" | "opt_in" | null {
-  const keyword = body.trim().toUpperCase();
+  const keyword = body.normalize("NFKC").trim().toUpperCase().replace(/[.!,]+$/, "");
   if (TWILIO_OPT_OUT_KEYWORDS.has(keyword)) return "opt_out";
   if (TWILIO_OPT_IN_KEYWORDS.has(keyword)) return "opt_in";
   return null;
