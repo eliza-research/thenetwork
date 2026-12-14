@@ -661,7 +661,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       if (!validTz) {
         return { ok: false, message: "timezone must be a valid timezone identifier." };
       }
-      availability.timezone = tz;
+      availability.timezone = new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions().timeZone;
     }
     if (a.notes !== undefined) {
       const notes = typeof a.notes === "string" ? a.notes.trim() : "";
