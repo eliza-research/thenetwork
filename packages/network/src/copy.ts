@@ -515,9 +515,12 @@ const CITY_TZ_LABEL: Record<string, string> = {
 
 export function timezoneLabel(cityOrTz?: CityId | string): string {
   if (!cityOrTz) return "local time";
-  const direct = CITY_TZ_LABEL[cityOrTz];
+  const clean = cityOrTz.trim();
+  const direct = Object.hasOwn(CITY_TZ_LABEL, clean) ? CITY_TZ_LABEL[clean] : undefined;
   if (direct) return direct;
-  const tz = cityTimezone(cityOrTz);
+  const folded = Object.entries(CITY_TZ_LABEL).find(([key]) => key.toLowerCase() === clean.toLowerCase())?.[1];
+  if (folded) return folded;
+  const tz = cityTimezone(clean.toLowerCase() as CityId);
   if (tz && CITY_TZ_LABEL[tz]) return CITY_TZ_LABEL[tz]!;
   return "local time";
 }
