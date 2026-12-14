@@ -216,6 +216,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async touch(personId: string, surface: Surface, at: number) {
+    if (!Number.isFinite(at)) return;
     const s = this.sig(personId, surface);
     s.lastUsedAt = at;
     s.ignoredStreak = 0;
