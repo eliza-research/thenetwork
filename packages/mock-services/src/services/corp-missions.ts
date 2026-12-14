@@ -137,7 +137,8 @@ export async function handleCorpMissionsRequest(
 
     const campaignCity = strField(body, "city", "nyc");
     const payoutRail = strField(body, "payoutRail", "stripe_connect_usd").trim().toLowerCase();
-    if (payoutRail === "slop_cash" || payoutRail === "slopcashrail") {
+    const railSquashed = payoutRail.replace(/[^a-z0-9]/g, "");
+    if (railSquashed === "slopcash" || railSquashed === "slopcashrail") {
       const errBody = {
         ok: false,
         code: "SLOP_CASH_FORBIDDEN",
@@ -304,7 +305,8 @@ export async function handleCorpMissionsRequest(
 
     const campaignCity = strField(body, "city", "nyc");
     const payoutRail = strField(body, "payoutRail", "stripe_connect_usd").trim().toLowerCase();
-    if (payoutRail === "slop_cash" || payoutRail === "slopcashrail") {
+    const railSquashed = payoutRail.replace(/[^a-z0-9]/g, "");
+    if (railSquashed === "slopcash" || railSquashed === "slopcashrail") {
       const errBody = {
         ok: false,
         code: "SLOP_CASH_FORBIDDEN",
