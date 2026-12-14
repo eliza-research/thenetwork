@@ -90,7 +90,7 @@ export function spendTierCompatible(
 }
 
 export function venueCostFitsTier(tier: SpendComfortTier, costTier: number): boolean {
-  if (!(costTier >= 0)) return false;
+  if (!Number.isInteger(costTier) || costTier < 0 || costTier > 4) return false;
   return costTier <= spendTierRank(tier);
 }
 
