@@ -121,7 +121,7 @@ export const PLAN_AGAIN_THRESHOLD = 0.6;
  * `seed` must be the oracle's seed (the chemistry draw is the oracle's).
  */
 export function planEnjoyment(oracle: Oracle, seed: number | string, plan: { id: string; activity?: string; area?: string }, attendees: MemberId[]): Record<MemberId, number> {
-  const ps = attendees.map(id => oracle.persona(id)).filter((p): p is Persona => !!p);
+  const ps = [...new Set(attendees)].map(id => oracle.persona(id)).filter((p): p is Persona => !!p);
   const out: Record<MemberId, number> = {};
   const chem = (a: MemberId, b: MemberId) => new Rng(hash32(seed, "chem", ...[a, b].sort())).normal(0, PAIR_CHEMISTRY_SD);
   const allAdults = ps.every(p => canBeMatched(p.hidden.trueAge));
