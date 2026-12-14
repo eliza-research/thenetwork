@@ -89,8 +89,8 @@ export async function readSession(receipt?: string): Promise<SessionAnswer> {
   const result: SessionResult = canJoin ? "MayJoin" : membership ? "AlreadyIn" : "MayNotJoin";
   const blocked: BlockReason = result !== "MayNotJoin" || typeof reason !== "string" ? "NoBlock" : (serverReasons[reason] ?? "OtherReason");
   const prefill = receipt && app === "peon" && view && result === "MayJoin" ? recordField(answer.data, "joinPrefill") : undefined;
-  const joinPrefill = prefill && typeof prefill.firstName === "string" && typeof prefill.viaAgent === "boolean"
-    ? { firstName: prefill.firstName, viaAgent: prefill.viaAgent } : undefined;
+  const joinPrefill = prefill && typeof prefill.firstName === "string" && prefill.firstName.trim() !== "" && prefill.firstName.length <= 60 && !/[\u202A-\u202E\u2066-\u2069\u200B-\u200F\uFEFF]/.test(prefill.firstName) && typeof prefill.viaAgent === "boolean"
+    ? { firstName: prefill.firstName.trim(), viaAgent: prefill.viaAgent } : undefined;
   return { result, account, reason: blocked, ...(view ? { signupView: view } : {}), ...(app === "peon" ? { peon: true } : {}), ...(joinPrefill ? { joinPrefill } : {}) };
 }
 
