@@ -99,7 +99,8 @@ export const SITES: Site[] = [
 ];
 
 export function site(app: string): Site {
-  const s = SITES.find((x) => x.app === app || x.domain === app);
+  const normalized = app.trim().toLowerCase().replace(/\.+$/, "");
+  const s = SITES.find((x) => x.app === normalized || x.domain === normalized);
   if (!s) throw new Error(`unknown site: ${app}`);
   return s;
 }
