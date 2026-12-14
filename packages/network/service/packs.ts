@@ -193,7 +193,7 @@ const SLOT_TIME: Record<string, { day: string; hour: number }> = {
 
 /** The concrete time of a dating-week slot: its next start at least a day away. */
 export function slotStart(slot: string, now: number, city: City = "nyc"): number | undefined {
-  const s = SLOT_TIME[slot];
+  const s = Object.hasOwn(SLOT_TIME, slot) ? SLOT_TIME[slot] : undefined;
   return s ? nextAt(now + DAY, s.hour, wd => wd === s.day, tzForCity(city)) : undefined;
 }
 
