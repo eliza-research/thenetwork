@@ -116,6 +116,15 @@ export function checkout(): ElizaCheckout {
     rawRemote !== undefined && rawRemote.trim() !== ""
       ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
+  try {
+    const realRoot = realpathSync(root);
+    const realRepo = realpathSync(repo);
+    if (realRoot === realRepo || realRoot.startsWith(realRepo + path.sep)) {
+      throw new Error(`NETWORK_ELIZA_DIR must be outside the repo, got ${root}`);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
