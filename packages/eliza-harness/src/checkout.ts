@@ -224,7 +224,7 @@ function readDependencies(pkgJsonPath: string): Record<string, string> {
   const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
     dependencies?: Record<string, string>;
   };
-  return parsed.dependencies ?? {};
+  return Object.fromEntries(Object.entries(parsed.dependencies ?? {}).map(([name, version]) => [name, typeof version === "string" ? version.trim() : version]));
 }
 
 function assertRuntimeAlignment(at: ElizaCheckout): void {
