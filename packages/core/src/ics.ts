@@ -51,7 +51,10 @@ function sanitizeUid(value: string): string {
 
 function formatUtcIcs(ms: number): string {
   if (!Number.isFinite(ms)) throw new RangeError("ICS timestamp must be finite");
-  return new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const date = new Date(ms);
+  const year = date.getUTCFullYear();
+  if (year < 0 || year > 9999) throw new RangeError("ICS timestamp year must be between 0000 and 9999");
+  return date.toISOString().replace(/[-:]|\.\d{3}/g, "");
 }
 
 export function foldIcsLine(line: string): string {
