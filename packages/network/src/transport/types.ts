@@ -46,6 +46,8 @@ export function toSpecBrandFamily(brand: BrandAppId): BrandFamily {
       return "BrandPeon";
     case "friends":
       return "BrandFriends";
+    default:
+      throw new RangeError(`unknown brand: ${brand}`);
   }
 }
 
