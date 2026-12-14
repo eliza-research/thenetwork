@@ -185,13 +185,14 @@ export function resolveCommitSha(): string {
 }
 
 export function dnsStageSlug(stage: string, maxLen = 28): string {
+  const bound = Number.isFinite(maxLen) && maxLen > 0 ? Math.floor(maxLen) : 28;
   const cleaned = stage
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, maxLen)
+    .slice(0, bound)
     .replace(/-+$/g, "");
   return cleaned.length > 0 ? cleaned : "dev";
 }
