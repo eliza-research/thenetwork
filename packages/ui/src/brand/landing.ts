@@ -105,3 +105,7 @@ export const sitePageLinks: Partial<Record<SitePage, { href: string; label: stri
   NotFoundPage: { href: "/404", label: "Not found" },
   JoinPage: { href: "/join", label: "Join" },
 };
+for (const value of Object.values(sitePageLinks)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(sitePageLinks);
