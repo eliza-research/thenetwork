@@ -16,4 +16,9 @@ describe("timezoneOk across the date line", () => {
     expect(timezoneOk(candidate("UTC+1"), job("UTC+3"))).toBe(true);
     expect(timezoneOk(candidate("UTC+14"), job("UTC+10"))).toBe(false);
   });
+
+  test("a raw gap past a full day still measures the true circular distance", () => {
+    expect(timezoneOk(candidate("UTC+14"), job("UTC-12"), 1)).toBe(false);
+    expect(timezoneOk(candidate("UTC+14"), job("UTC-12"), 2)).toBe(true);
+  });
 });
