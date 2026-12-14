@@ -431,7 +431,7 @@ const DEG_TARGET: Record<Archetype, [number, number]> = {
     const [a, b] = k.split("|") as [string, string];
     const [from, to] = r.bool(0.5) ? [a, b] : [b, a];
     if (byId.get(to)!.hidden.adversarial || edges.some(e => e.type === "vouched_for" && e.from === from && e.to === to)) continue;
-    edges.push({ synthetic: true, from, to, type: "vouched_for", strength: r2(r.range(0.5, 0.9)), explicit: true, createdAt: Math.max(X.get(a)!.joinedAt, X.get(b)!.joinedAt) + r.int(1, 10) * DAY, relation: "vouch" });
+    edges.push({ synthetic: true, from, to, type: "vouched_for", strength: r2(r.range(0.5, 0.9)), explicit: true, createdAt: Math.min(NOW, Math.max(X.get(a)!.joinedAt, X.get(b)!.joinedAt) + r.int(1, 10) * DAY), relation: "vouch" });
   }
 }
 for (const [k, v] of [...knows.entries()].sort()) {
