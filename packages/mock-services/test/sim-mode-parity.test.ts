@@ -13,7 +13,6 @@ import { APPS } from "../../platform/src/apps.ts";
 import { TwilioVerifyProvider } from "../../platform/src/otp.ts";
 import { MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
 import { MeetupEventsProvider } from "../../platform/src/external-recs/events.ts";
-import { DeviceBridge } from "../../../apps/marketing/src/devices/bridge.ts";
 import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
 import { resolveBackupHeartbeatUrl } from "../../../deploy/backup/backup.ts";
 import {
@@ -58,8 +57,6 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     expect(env.TURNSTILE_SCRIPT_URL).toBe(`${sim.mock.url}/turnstile/v0/api.js`);
     expect(env.OBSERVATORY_TILE_URL).toBe(`${sim.mock.url}/tiles/{z}/{x}/{y}.png`);
     expect(env.TELEMETRY_SINK_URL).toBe(`${sim.mock.url}/telemetry-sink`);
-    expect(env.MARKETING_WDA_URL).toBe(`${sim.mock.url}/wda`);
-    expect(env.MARKETING_ADB_MOCK_URL).toBe(`${sim.mock.url}/wda/adb`);
 
     // Unmapped external host must throw TwinExternalLeakError in strict Simulation Mode
     await expect(fetch("https://unmapped-external-leak.example/secret")).rejects.toThrow(TwinExternalLeakError);
@@ -362,61 +359,6 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     expect(resolveBackupHeartbeatUrl(sim.env.BACKUP_HEARTBEAT_URL, sim.env)).toBe(sim.env.BACKUP_HEARTBEAT_URL);
     expect(resolveBackupHeartbeatUrl("http://127.0.0.1:4443/ping", { PLATFORM_ENV: "dev" })).toBeUndefined();
     expect(resolveBackupHeartbeatUrl("http://127.0.0.1:4443/ping", { PLATFORM_ENV: "production", SIMULATION_MODE: "1" })).toBeUndefined();
-  });
-
-  test("DeviceBridge routes Android ADB & iOS WDA cleanly to loopback HTTP twins without spawning OS binaries", async () => {
-    const bridge = new DeviceBridge({
-      env: { ...sim.env, MARKETING_LIVE_DEVICE: "1" },
-      clock,
-    });
-
-    const scan = await bridge.scanConnectedDevices();
-    expect(scan.androidCount).toBeGreaterThanOrEqual(1);
-    expect(scan.wdaReachable).toBe(true);
-    const androidDev = scan.devices.find((d) => d.platform === "android")!;
-    expect(androidDev.serialOrUdid).toBe("ANDROID-TWIN-0001");
-
-    const deviceNode = {
-      id: "dev_android_1",
-      platform: "android" as const,
-      serialOrUdid: androidDev.serialOrUdid,
-      label: "pixel-twin",
-      hostMachine: "sim-host",
-      assignedPersona: null,
-      simCarrier: "T-Mobile",
-      status: "leased" as const,
-      batteryPct: 82,
-      tempC: 32,
-      warmupDay: 7,
-      warmupStage: "light_organic" as const,
-      dailyActionsUsed: 0,
-      dailyActionCap: 10,
-      leaseHolder: "sim-runner",
-      leaseExpiresAt: new Date(clock.now() + 60_000).toISOString(),
-      lastSeenAt: new Date(clock.now()).toISOString(),
-    };
-
-    // Set Android twin battery inside Dafny-proved 35..80% safe band via control plane
-    const telUpdate = await fetch(`${sim.mock.url}/_mock/devices/telemetry`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ serial: androidDev.serialOrUdid, batteryPct: 72, tempC: 32 }),
-    });
-    expect(telUpdate.status).toBe(200);
-
-    const telemetry = await bridge.pollDeviceTelemetry(deviceNode);
-    expect(telemetry.reachable).toBe(true);
-    expect(telemetry.batteryPct).toBe(72);
-
-    const execRes = await bridge.executeDeviceAction({ ...deviceNode, batteryPct: 72 }, { kind: "tap", x: 120, y: 340 }, {
-      leaseHolder: "sim-runner",
-      dryRun: false,
-      lockdown: false,
-      targetStopped: false,
-    });
-    expect(execRes.ok, `execRes failed: ${execRes.reason}`).toBe(true);
-    expect(execRes.executed).toBe(true);
-    expect(execRes.reason).toMatch(/loopback ADB twin|emulated Android twin/i);
   });
 
   test("Work-Comms twin serves work-email, video meetings, Daily.co /v1/rooms, and openstreetmap fault paths", async () => {

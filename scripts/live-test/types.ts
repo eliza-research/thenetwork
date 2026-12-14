@@ -1,4 +1,4 @@
-export type SuiteName = "core" | "mcp" | "site" | "obs" | "deploy" | "ext" | "mkt";
+export type SuiteName = "core" | "mcp" | "site" | "obs" | "deploy" | "ext";
 
 export const SUITE_NAMES: readonly SuiteName[] = [
   "core",
@@ -7,7 +7,6 @@ export const SUITE_NAMES: readonly SuiteName[] = [
   "obs",
   "deploy",
   "ext",
-  "mkt",
 ] as const;
 
 export type CaseMode = "AUTO-LIVE" | "SEMI-AUTO" | "MANUAL";
@@ -41,15 +40,6 @@ export type ProbeKey =
   | "observatory_cost_acceptance"
   | "observatory_read_login_acceptance"
   | "day_of_coordination_probe"
-  | "marketing_live_probe"
-  | "marketing_discovery_acceptance"
-  | "marketing_objection_acceptance"
-  | "marketing_cache_acceptance"
-  | "marketing_personas_live"
-  | "marketing_budget_acceptance"
-  | "marketing_lockdown_acceptance"
-  | "marketing_playbook_intake_acceptance"
-  | "marketing_queue_pressure_acceptance"
   | "e2e_connector_probe"
   | "security_suite_probe"
   | "account_erasure_acceptance"
@@ -86,15 +76,6 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "observatory_cost_acceptance",
   "observatory_read_login_acceptance",
   "day_of_coordination_probe",
-  "marketing_live_probe",
-  "marketing_discovery_acceptance",
-  "marketing_objection_acceptance",
-  "marketing_cache_acceptance",
-  "marketing_personas_live",
-  "marketing_budget_acceptance",
-  "marketing_lockdown_acceptance",
-  "marketing_playbook_intake_acceptance",
-  "marketing_queue_pressure_acceptance",
   "e2e_connector_probe",
   "security_suite_probe",
   "account_erasure_acceptance",
@@ -132,7 +113,6 @@ export interface CaseDefinition {
   readonly optionalEnv: readonly string[];
   readonly requiresPostgres?: boolean;
   readonly requiresBaseUrl?: boolean;
-  readonly requiresMarketingUrl?: boolean;
   readonly requiresLiveSendLock?: boolean;
   readonly estimatedMaxUsd: number;
   readonly estimatedMaxRequests?: number;
@@ -151,7 +131,6 @@ export interface UserCredentialEntry {
     | "database"
     | "external_events"
     | "venues"
-    | "marketing"
     | "staging"
     | "safety";
   readonly requiredForPhases: readonly PhaseNumber[];
@@ -295,8 +274,6 @@ export interface PreflightReport {
     postgresReachable: boolean | "skipped";
     baseUrl?: string;
     baseUrlProductionBlocked: boolean;
-    marketingUrl?: string;
-    marketingUrlProductionBlocked: boolean;
   };
   safety: PreflightSafetyStatus;
   budget: {

@@ -162,7 +162,7 @@ export const CURATED_STARTUP_ATS_BOARDS: readonly AtsBoardConfig[] = [
 ];
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
-  return devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
+  return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
 }
 
 export function filterExcludedEmployers(
@@ -1155,7 +1155,7 @@ export class HnHiringProvider implements ExternalRecProvider {
 /**
  * Partner-API-backed local gigs & services provider for TaskRabbit and Thumbtack.
  * Supports configurable base URLs (`TASKRABBIT_API_BASE_URL`, `THUMBTACK_API_BASE_URL`,
- * or loopback `MARKETING_MOCK_BASE_URL`) for offline Digital Twin verification.
+ * or loopback `MOCK_SERVICES_URL`) for offline Digital Twin verification.
  */
 export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "taskrabbit_thumbtack";

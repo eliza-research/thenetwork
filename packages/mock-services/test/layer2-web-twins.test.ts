@@ -244,7 +244,7 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     // Live platform GooglePlacesNewVenueProvider & YelpMcpVenueProvider against twin
     const nowMs = fromLocal(2026, 11, 18, 15, "America/New_York");
     const clock = new SimClock(nowMs);
-    const mockEnv = { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: server.url };
+    const mockEnv = { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: server.url };
     const placesProvider = new GooglePlacesNewVenueProvider({ env: mockEnv, clock });
     const nearby = await placesProvider.searchVenues({ city: "nyc", lat: 40.73, lng: -73.99 }, nowMs);
     expect(nearby.length).toBeGreaterThan(0);

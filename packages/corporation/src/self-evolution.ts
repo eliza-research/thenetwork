@@ -297,8 +297,6 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower.includes("engine-judge") ||
     lower.includes("model-flywheel") ||
     lower.includes("corpmodelflywheel") ||
-    lower === "apps/marketing/src/bandit.ts" ||
-    lower === "apps/marketing/src/constants.ts" ||
     lower === "scripts/clef-fit.ts" ||
     /(?:^|\/)[^/]*(?:prompt|rubric|weights|bandit|priors|clef|thresholds?)[^/]*\.(?:json|yaml|yml|toml|txt|ts|md)$/i.test(
       lower,
