@@ -460,7 +460,9 @@ export function link(): boolean {
 
 export function required(): ElizaCheckout | undefined {
   try {
-    return prepared();
+    const at = prepared();
+    process.exitCode = undefined;
+    return at;
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
