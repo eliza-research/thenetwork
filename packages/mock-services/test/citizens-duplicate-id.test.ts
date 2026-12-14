@@ -67,7 +67,7 @@ describe("citizens control create duplicate citizenId", () => {
       assert.equal(before.res.status, 200);
       assert.equal(before.json.citizen.name, "First Two");
       assert.ok(before.json.citizen.state.repliesSent >= 1);
-      const timelineLength = before.json.citizen.timeline.length;
+      const timelineLength = before.json.citizen.state.timeline.length;
       const repliesSent = before.json.citizen.state.repliesSent;
 
       const duplicate = await postJson(server, "/__control/citizens", {
@@ -84,7 +84,7 @@ describe("citizens control create duplicate citizenId", () => {
       assert.equal(after.res.status, 200);
       assert.equal(after.json.citizen.name, "First Two");
       assert.equal(after.json.citizen.state.repliesSent, repliesSent);
-      assert.equal(after.json.citizen.timeline.length, timelineLength);
+      assert.equal(after.json.citizen.state.timeline.length, timelineLength);
     } finally {
       await server.stop(true);
     }
