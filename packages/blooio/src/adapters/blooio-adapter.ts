@@ -90,8 +90,9 @@ export class BlooioAdapter implements ChannelAdapter {
    */
   async receipt(req: SendRequest): Promise<SendReceipt> {
     const cached = this.#sentByKey.get(req.idempotencyKey);
-    const chatId = req.chatId ?? (req.to.startsWith("chat:") ? req.to.slice(5) : undefined) ?? cached?.chatId ?? req.to;
-    const messageId = req.providerMessageId ?? cached?.providerMessageId;
+    const clean = (v: string | undefined) => (v?.trim() ? v.trim() : undefined);
+    const chatId = clean(req.chatId) ?? (req.to.startsWith("chat:") ? clean(req.to.slice(5)) : undefined) ?? cached?.chatId ?? req.to;
+    const messageId = clean(req.providerMessageId) ?? cached?.providerMessageId;
     if (!messageId) {
       // Without a provider message id there is nothing to look up: querying by
       // idempotency key 404s even for admitted messages, and that must not be
