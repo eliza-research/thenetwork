@@ -466,6 +466,23 @@ for (const s of stores) {
       expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["dating", "friendship"]);
     });
 
+    test("ntwrk member with fallback friendship keeps friendship after joining slop", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const person = await c.api.accounts.createPerson(phone, "otp_sms", 26);
+      await store.putMembership({
+        app: "ntwrk", personId: person.id, memberId: `ntwrk_${person.id}`, state: "active", review: null,
+        firstName: "Noa", profile: {}, joinedAt: c.clock.t, leftAt: null,
+      });
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
+      const slopCookie = await login(c, "slop", phone);
+      const joined = await callApi(c, "slop", "POST", "/api/join", {
+        firstName: "Noa", age: 26, consent: consentOf("slop"), domains: ["dating"],
+      }, slopCookie);
+      expect(joined.status).toBe(200);
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["dating", "friendship"]);
+    });
+
     test("cross-brand GET and POST /api/me/domains enable lanes without re-joining while /api/me stays app-scoped", async () => {
       const c = makeCtx(store);
       const phone = newPhone();
