@@ -87,7 +87,7 @@ export class CapitalLedger {
 
   /** Entries for one member. Only the member themself, or an audited staff role, may read them. */
   entriesFor(viewer: Viewer, member: MemberId): readonly LedgerEntry[] {
-    if ("member" in viewer) {
+    if ("member" in viewer && !("staff" in viewer)) {
       if (viewer.member !== member) throw new Error("NC entries are private to the member");
     } else {
       if (!viewer.reason) throw new Error("staff reads need a reason");
