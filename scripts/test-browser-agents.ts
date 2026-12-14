@@ -81,7 +81,8 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
         const agent = await BrowserAgentRunner.launch({ browser });
         try {
           assert.equal((await agent.browser_navigate(url)).status, "ok");
-          assert.equal((await agent.browser_type({ label: searchLabel, exact: true }, query)).status, "ok");
+          const field = `form[role="search"] :is(input,textarea)[aria-label=${JSON.stringify(searchLabel)}]`;
+          assert.equal((await agent.browser_type({ selector: field }, query)).status, "ok");
           assert.equal((await agent.browser_click({ role: "button", name: "Search", exact: true })).status, "ok");
           const snapshot = await agent.browser_snapshot();
           assert.equal(snapshot.status, "ready");
