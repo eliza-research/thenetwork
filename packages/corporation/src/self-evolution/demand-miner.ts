@@ -207,8 +207,9 @@ export class DemandMiner {
       let totalMonthlyValueUsd = 0;
 
       for (const sig of group.signals) {
-        const ageCheck = this.ageAuthority.assertAdult(
-          { ...sig.memberAgeEvidence, personId: sig.memberAgeEvidence.personId ?? sig.memberId },
+        const ageCheck = this.ageAuthority.assertAdultSubject(
+          { personId: sig.memberId },
+          sig.memberAgeEvidence,
           "Quarterly demand signal mining",
         );
         if (!ageCheck.ok) {
