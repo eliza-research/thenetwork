@@ -139,6 +139,7 @@ export class DefaultPhoneCarrierChecker implements PhoneCarrierChecker {
   checkLine(phoneNumber?: string, hintedLineType?: string, explicitIsVoip?: boolean): PhoneCarrierLookupResult {
     const lineType = (hintedLineType ?? "mobile").trim().toLowerCase().replace(/[\s-]+/g, "_");
     const isVoip =
+      explicitIsVoip === false ? false :
       explicitIsVoip === true ||
       VOIP_LINE_TYPES.has(lineType) ||
       this.blockedCarriers.has(lineType) ||
