@@ -39,7 +39,10 @@ export async function appendJsonlRotated(file: string, entry: unknown, lockPath:
     await withLock(lockPath, () => {
       if (fs.statSync(file).size <= maxBytes) return;
       const lines = fs.readFileSync(file, "utf8").trimEnd().split("\n");
-      const kept = lines.slice(-keepLines).join("\n") + "\n";
+      // slice(-0) is the whole array, so keeping no lines (or a count that is not a positive
+      // number) must not go through slice: rotation would keep every line it meant to drop.
+      const keptLines = keepLines >= 1 ? lines.slice(-Math.floor(keepLines)) : [];
+      const kept = keptLines.length ? keptLines.join("\n") + "\n" : "";
       writeAtomically(file, kept);
     }, 60_000);
   } catch { /* best-effort rotation */ }
