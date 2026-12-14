@@ -62,7 +62,7 @@ export async function handleNtwrkWorkPortalRequest(
 
   // Brand firewall on Origin / Host / X-Sender-Domain headers: never allow slop.date into ntwrk.work
   const senderHeader = Object.entries(input.headers ?? {})
-    .filter(([name]) => ["x-sender-domain", "origin"].includes(name.toLowerCase()))
+    .filter(([name]) => ["x-sender-domain", "origin", "host"].includes(name.toLowerCase()))
     .map(([, value]) => value ?? "")
     .join(" ");
   const headerFirewall = assertEnterpriseSenderIsolation(NTWRK_WORK_SENDER_BRAND, senderHeader);
