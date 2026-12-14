@@ -26,7 +26,7 @@ export function queuePolicy<R extends { id: string }>(
 /** The part of packages/blooio OutboundQueue the sink uses (its pool and `enqueue`). */
 export interface QueueLike<T> {
   readonly sql: T;
-  enqueue(tx: T, items: Array<{ id: string; to: string; kind: "proactive" | "transactional"; text: string; timeZone: string; channel?: Channel }>): Promise<void>;
+  enqueue(tx: T, items: Array<{ id: string; to: string; kind: "proactive" | "transactional"; text: string; timeZone: string; channel?: Channel; memberId?: string }>): Promise<void>;
 }
 
 /** Ordered multi-channel fallback chain so iMessage/Blooio is never a single point of failure. */
@@ -79,7 +79,7 @@ export interface QueueSinkOptions<T> {
  */
 export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}) {
   return {
-    enqueue: (x: { idempotencyKey: string; channel: Channel; to: string; text: string; kind: "proactive" | "transactional"; timeZone: string; briefId: string }) => {
+    enqueue: (x: { idempotencyKey: string; channel: Channel; to: string; text: string; kind: "proactive" | "transactional"; timeZone: string; briefId: string; memberId?: string }) => {
       const unavailable = typeof opts.unavailableChannels === "function" ? opts.unavailableChannels() : opts.unavailableChannels;
       const available = typeof opts.availableChannels === "function" ? opts.availableChannels() : opts.availableChannels;
       const resolvedChannel = selectFallbackChannel(x.channel, {
@@ -96,6 +96,7 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
           text: x.text,
           timeZone: x.timeZone,
           channel: resolvedChannel,
+          memberId: x.memberId,
         },
       ]);
     },
