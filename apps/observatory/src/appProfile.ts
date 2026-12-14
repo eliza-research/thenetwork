@@ -121,7 +121,7 @@ export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon")
   const t = tagsOf(d.facets).filter(x => !x.startsWith("peon:proxy:"));
   const one = (p: string) => after(t, p)[0];
   const entity = one("peon:entity:");
-  const num = (p: string) => { const v = one(p); return v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined; };
+  const num = (p: string) => { const v = one(p); return v !== undefined && /^\d+$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : undefined; };
   const job = d.intents.find(i => i.details === "peon:job" || /^hire:/i.test(i.objective));
   const roles: BusinessProfile360["roles"] = entity === "job"
     ? [{
