@@ -364,6 +364,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
 
   let slotsHit = GIG_SLOTS.exec(roles);
+  let slotsPrefix = slotsHit ? roles.slice(0, slotsHit.index) : "";
   if (slotsHit && primary && slotsHit.index > primary.index + primary[0].length) {
     const waiters = GIG_WAITER.test(slotsHit[0]);
     const audience = (waiters && !GIG_WAITER.test(primary[0]))
@@ -371,9 +372,13 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (audience) {
       const rest = normalizeGigSlots(roles.slice(slotsHit.index + slotsHit[0].length));
       slotsHit = /\b(?<!\.|\d,|\$\s*)(\d+)\s+(?:slots?|spots?)\b/i.exec(rest);
+      slotsPrefix = slotsHit ? rest.slice(0, slotsHit.index) : "";
     }
   }
-  if (slotsHit) d.slots = Number(slotsHit[1]);
+  if (slotsHit) {
+    const ranged = /(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)\s*(?:[-–—]|to|or|and)\s*$/i.test(slotsPrefix);
+    d.slots = ranged ? 0 : Number(slotsHit[1]);
+  }
 
   const privateHome = gigPrivateHome(t);
   if (privateHome !== undefined) d.privateHome = privateHome;
