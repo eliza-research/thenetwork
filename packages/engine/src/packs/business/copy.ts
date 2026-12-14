@@ -24,7 +24,7 @@ const where = (j: JobProfile) => (j.mode === "remote" ? "remote" : `${j.mode ?? 
 
 /** The anonymous probe (AttentionPack.probeText). Candidate-first: the employer is never told who until the candidate opts in. */
 export function peonProbeText(activity: string): string {
-  return `A verified employer is hiring for ${activity}. Want me to put you forward? They see only a summary you approve, never your name, until they say yes too. ${NEVER_ASKS}`;
+  return `A verified employer is hiring for ${activity.trim().replace(/[.\s]+$/, "") || "a role"}. Want me to put you forward? They see only a summary you approve, never your name, until they say yes too. ${NEVER_ASKS}`;
 }
 
 export function gigRateAmount(lo: number, hi = lo): string {
