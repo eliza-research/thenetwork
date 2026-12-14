@@ -497,7 +497,7 @@ function inviteAnswer(body: string): "yes" | "no" | undefined {
  * (nothing to say about the others). Negatives are checked first ("not great" is not "great").
  */
 export function feedbackReading(text: string): { sentiment: SimFeedback["sentiment"]; again: boolean } | undefined {
-  const t = text.toLowerCase();
+  const t = text.toLowerCase().replace(/[\u2018\u2019\u02BC]/g, "'");
   if (/couldn'?t make it|didn'?t make it|had to bail|can'?t make it/.test(t)) return undefined;
   if (/never showed|didn'?t show|no[- ]show|not great|terrible|rude|creepy|bummer|didn'?t have much|awful|block/.test(t)) return { sentiment: "negative", again: false };
   if (/great|clicked|loved|amazing|nice|easy to talk|fun|again/.test(t)) return { sentiment: "positive", again: /again|clicked/.test(t) };
