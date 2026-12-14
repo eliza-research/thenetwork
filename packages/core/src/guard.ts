@@ -657,7 +657,7 @@ export class LeakGuard {
         if (ws.length >= 3 && contentCount(ws) >= 2) { add(this.whole, ws.join(" "), label, owner); any = true; }
         if (ws.length >= N) for (const g of grams(ws, N)) if (contentCount(g.split(" ")) >= 2) { add(this.ngrams, g, label, owner); any = true; }
       }
-      if (!any && !facts.includes(f) && !folded) this.dropped.push(label);
+      if (!any && !facts.includes(f)) this.dropped.push(label);
     }
     const fuzzyByKey = new Map<string, Entry & { fact: FuzzyFact }>();
     for (const f of facts) {
