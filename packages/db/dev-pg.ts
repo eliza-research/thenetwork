@@ -102,6 +102,9 @@ async function devPgUpUncached(): Promise<string> {
  * platform schemas and the ledger first.
  */
 export async function applySchema(url: string, opts: { reset?: boolean; lockTimeout?: string } = {}) {
+  for (const key of Object.keys(opts)) {
+    if (key !== "reset" && key !== "lockTimeout") throw new TypeError(`applySchema unknown option: ${key}`);
+  }
   await migrate(url, opts);
 }
 
