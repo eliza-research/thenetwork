@@ -16,11 +16,13 @@
 //   confirmation tie to the voucher; or one provider who confirmed the value of two or more of the
 //   same voucher's invitees (sybil vouching with one accomplice, capital-1).
 import { DAY } from "../../core/src/clock.ts";
-import { DEFAULT_CAPITAL, type CapitalConfig } from "./config.ts";
+import { capitalConfigProblems, DEFAULT_CAPITAL, type CapitalConfig } from "./config.ts";
 import type { GamingFlag, LedgerEntry, MemberId } from "./types.ts";
 import { memberControlled } from "./ledger.ts";
 
 export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: CapitalConfig = DEFAULT_CAPITAL): GamingFlag[] {
+  const problems = capitalConfigProblems(cfg);
+  if (problems.length) throw new Error(`capital config: ${problems.join("; ")}`);
   const d = cfg.detection;
   // Entry ids are unique and stable on replay: a duplicated entry is the same credit, not two.
   const seenIds = new Set<string>();
