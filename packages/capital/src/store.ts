@@ -44,6 +44,7 @@ export class JsonlCapitalStore implements CapitalStore {
     const lines = text.split("\n");
     lines.pop();
     lines.forEach((line, i) => {
+      if (!line.trim()) return;
       let rec: unknown;
       try { rec = JSON.parse(line); } catch (err) {
         throw new Error(`capital store ${this.path}: bad line ${i + 1}: ${(err as Error).message}`);
