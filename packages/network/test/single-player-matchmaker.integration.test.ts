@@ -802,6 +802,9 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       async sendOutreach() {
         return { ok: true, channel: "hinge", externalThreadId: "thread-intent-1", matched: true };
       },
+      async sendFollowup(externalThreadId) {
+        return { ok: externalThreadId === "thread-intent-1", channel: "hinge", externalThreadId };
+      },
     };
 
     const runWithReply = async (ticketId: string, replyText: string) => {
@@ -809,6 +812,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         clock,
         env: {
           PLATFORM_ENV: "dev",
+          SIMULATION_MODE: "1",
           PLATFORM_HASH_KEY: STRONG_KEY,
           NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1",
         },
@@ -849,6 +853,9 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     for (let i = 0; i < nonAcceptingCases.length; i += 1) {
       const [replyText, expectedIntent] = nonAcceptingCases[i]!;
       const res = await runWithReply(`tkt_non_accept_${i}`, replyText);
+      expect(res.simulatedReviews.map(review => [review.phase, review.decision.approver])).toEqual([
+        ["brief_review", "JudgeApprover"],
+      ]);
       expect(res.outreachSent).toBe(1);
       expect(res.qualifiedCount).toBe(0);
       expect(res.memberProbedCount).toBe(0);
