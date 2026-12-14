@@ -66,7 +66,7 @@ export async function openPhotoView(token: string): Promise<PhotoViewOpened> {
 const errorCodeOf = async (response: Response): Promise<string> => {
   try {
     const data: unknown = await response.json();
-    return typeof data === "object" && data !== null && "error" in data && typeof data.error === "string" ? data.error : "";
+    return typeof data === "object" && data !== null && "error" in data && typeof data.error === "string" ? data.error.trim() : "";
   } catch {
     return "";
   }
