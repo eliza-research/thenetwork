@@ -32,8 +32,10 @@ function loopbackOverrideAllowed(env: DevLoopbackEnv): boolean {
 }
 
 export function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.trim().toLowerCase();
-  return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "[::1]" || normalized === "::1";
+  const normalized = hostname.trim().toLowerCase().replace(/\.+$/, "");
+  if (normalized === "localhost" || normalized.endsWith(".localhost")) return true;
+  if (normalized === "[::1]" || normalized === "::1") return true;
+  return parseIpv4Octets(normalized)?.[0] === 127;
 }
 
 function parseIpv4Octets(host: string): [number, number, number, number] | null {
