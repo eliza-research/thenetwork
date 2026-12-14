@@ -29,15 +29,15 @@ describe("rentahuman bounty transitions", () => {
       body: JSON.stringify({ title: "Photo", city: "nyc" }),
     });
     const id = (await created.json()).bounty_id as string;
-    expect((await call("approve_bounty", id)).error?.code).toBe(-32001);
+    expect((await call("approve_proof", id)).error?.code).toBe(-32001);
     expect((await call("submit_proof", id)).error?.code).toBe(-32001);
     expect((await call("claim_bounty", id)).error).toBeUndefined();
     expect((await call("claim_bounty", id)).error?.code).toBe(-32001);
-    expect((await call("approve_bounty", id)).error?.code).toBe(-32001);
+    expect((await call("approve_proof", id)).error?.code).toBe(-32001);
     expect((await call("submit_proof", id)).error).toBeUndefined();
     expect((await call("submit_proof", id)).error?.code).toBe(-32001);
     expect((await call("claim_bounty", id)).error?.code).toBe(-32001);
-    expect((await call("approve_bounty", id)).error).toBeUndefined();
-    expect((await call("approve_bounty", id)).error?.code).toBe(-32001);
+    expect((await call("approve_proof", id)).error).toBeUndefined();
+    expect((await call("approve_proof", id)).error?.code).toBe(-32001);
   });
 });

@@ -694,6 +694,14 @@ describe("Digital Twin wire contracts", () => {
     });
     assert.equal(rahConflict.status, 409);
 
+    for (const name of ["claim_bounty", "submit_proof"]) {
+      const step = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: { bounty_id: rahCreate.result.bounty_id } } }),
+      })).json() as { result?: { status: string }; error?: unknown };
+      assert.equal(step.error, undefined, name);
+    }
     const rahApprove = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -702,7 +710,7 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(rahApprove.result.status, "approved");
 
     const rahHooks = receiver.received.filter((r) => r.path === "/hooks/rah");
-    assert.equal(rahHooks.length, 2);
+    assert.equal(rahHooks.length, 4);
     for (const h of rahHooks) {
       assert.equal(h.headers["x-rentahuman-signature"], signRentAHumanPayload("rah_sec_1", h.rawBody));
     }
@@ -713,7 +721,7 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(rahState.bounties.length, 1);
     assert.equal(rahState.mcp.bounties.length, 1);
     assert.equal(rahState.mcp.bounties[0]!.status, "approved");
-    assert.equal(rahState.mcp.dispatchedWebhooks.length, 2);
+    assert.equal(rahState.mcp.dispatchedWebhooks.length, 4);
 
     await fetch(`${mock.url}/_mock/webhooks/register`, {
       method: "POST",
