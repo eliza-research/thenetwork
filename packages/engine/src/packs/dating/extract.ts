@@ -510,6 +510,23 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       lo = Math.max(18, lo);
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
+    // Spelled and mixed ranges ("twenty-five to thirty-five", "25 to thirty-five") read as the
+    // same range as their digits, under the same guards as the digit loop above.
+    for (const m of all(new RegExp(`(?<![\\d.$:\\/a-z])(\\d{2}|${NUM_WORD_RX})\\s*(?:-|to|thru|through|til|till|~|–|and)\\s*(\\d{2}|${NUM_WORD_RX})(?:ish)?(?![\\d:\\/a-z])`), s.text)) {
+      if (!/[a-z]/.test(m[1]!) && !/[a-z]/.test(m[2]!)) continue;
+      if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
+      let lo = readNumericPhrase(m[1]!), hi = readNumericPhrase(m[2]!);
+      if (hi < lo) {
+        if (asked !== "ageRange") continue;
+        [lo, hi] = [hi, lo];
+      }
+      if (hi < 18 || hi > 99 || hi - lo > 60) continue;
+      if (!isBare && !RANGE_CTX.test(s.text) && !new RegExp(`^\\s*(?:(?:no,?|actually,?|nah,?|make it|change (?:it )?to|more like)\\s+)*(?:\\d{2}|${NUM_WORD_RX})\\s*(?:-|to)\\s*(?:\\d{2}|${NUM_WORD_RX})`).test(s.text) && !(asked === undefined && s.text.trim().split(/\s+/).length <= 4)) continue;
+      lo = Math.max(18, lo);
+      range = cand([lo, hi] as [number, number], s, m, 0.95);
+    }
     let skipDecadeUntil = -1;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
