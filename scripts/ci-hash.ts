@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 const IMPORT_SPECIFIER = /(?:^|[^\w$.])(?:import|export)\s*(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
@@ -236,14 +236,21 @@ const BROWSER_TEST_DIRS = [
 
 export function browserTestClosure(root = process.cwd()): Set<string> {
   const roots: string[] = [];
+  const seenDirs = new Set<string>();
   const walk = (relDir: string) => {
     const absDir = join(root, relDir);
     if (!existsSync(absDir)) return;
+    const realDir = realpathSync(absDir);
+    if (seenDirs.has(realDir)) return;
+    seenDirs.add(realDir);
     for (const entry of readdirSync(absDir, { withFileTypes: true })) {
       if (entry.name === "node_modules" || entry.name === "dist") continue;
       const rel = `${relDir}/${entry.name}`;
-      if (entry.isDirectory()) walk(rel);
-      else if (entry.isFile() && /\.test\.tsx?$/.test(entry.name)) roots.push(rel);
+      const linked = entry.isSymbolicLink() && existsSync(join(root, rel)) ? statSync(join(root, rel)) : undefined;
+      const isDir = entry.isDirectory() || linked?.isDirectory();
+      const isFile = entry.isFile() || linked?.isFile();
+      if (isDir) walk(rel);
+      else if (isFile && /\.test\.(?:tsx?|mts|cts)$/.test(entry.name)) roots.push(rel);
     }
   };
   for (const dir of BROWSER_TEST_DIRS) walk(dir);
