@@ -52,5 +52,6 @@ export function calendarReplyObservation(value: unknown, request: CalendarPreloa
 }
 
 export function calendarOwnerProof(owner: CalendarSchedulingOwner, requestSha256: string, now: number) {
+  if (!timestamp(now)) throw new RangeError(`calendar owner proof needs a real issue time, got ${now}`);
   return { ...owner, purpose: calendarSchedulingPurpose, requestSha256, issuedAt: now, expiresAt: now + calendarAuthorityLifetimeMs };
 }
