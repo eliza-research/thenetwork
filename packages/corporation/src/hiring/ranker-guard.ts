@@ -104,8 +104,9 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
     const found: string[] = [];
     for (const [k, v] of value.entries()) {
       const key = String(k);
+      const lookup = typeof k === "symbol" ? (k.description ?? "") : key;
       const path = prefix ? `${prefix}.${key}` : key;
-      if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(key.toLowerCase().replace(/[_-]/g, ""))) {
+      if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(lookup.toLowerCase().replace(/[_-]/g, ""))) {
         found.push(path);
       }
       found.push(...findForbiddenBillingKeys(v, path));
@@ -124,9 +125,10 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
   const found: string[] = [];
   for (const ownKey of Reflect.ownKeys(value as Record<string, unknown>)) {
     const k = String(ownKey);
+    const lookup = typeof ownKey === "symbol" ? (ownKey.description ?? "") : ownKey;
     const v = (value as Record<string | symbol, unknown>)[ownKey];
     const path = prefix ? `${prefix}.${k}` : k;
-    if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(k.toLowerCase().replace(/[_-]/g, ""))) {
+    if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(lookup.toLowerCase().replace(/[_-]/g, ""))) {
       found.push(path);
     }
     found.push(...findForbiddenBillingKeys(v, path));
