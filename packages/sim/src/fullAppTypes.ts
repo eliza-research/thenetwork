@@ -80,7 +80,7 @@ export type ExternalCitizenArchetype =
   | "venue_owner_event_host"
   | "dating_prospect_connector";
 
-export const ALL_EXTERNAL_CITIZEN_ARCHETYPES: readonly ExternalCitizenArchetype[] = [
+export const ALL_EXTERNAL_CITIZEN_ARCHETYPES: readonly ExternalCitizenArchetype[] = Object.freeze([
   "enthusiastic_responder",
   "skeptical_objector",
   "slow_ghoster",
@@ -97,7 +97,7 @@ export const ALL_EXTERNAL_CITIZEN_ARCHETYPES: readonly ExternalCitizenArchetype[
   "freelancer_gig_seeker",
   "venue_owner_event_host",
   "dating_prospect_connector",
-] as const;
+] as const);
 
 export type FullAppExternalReplyOutcome =
   | "warm"
