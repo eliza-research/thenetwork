@@ -82,8 +82,8 @@ export function venueStatusToDb(status: VenueStatus): string {
 }
 
 export function venueStatusFromDb(raw: unknown): VenueStatus {
-  const key = String(raw ?? "active");
-  return STATUS_FROM_DB[key] ?? "active";
+  const key = String(raw ?? "active").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return Object.hasOwn(STATUS_FROM_DB, key) ? STATUS_FROM_DB[key]! : "suspect_closed";
 }
 
 export function noiseLevelToDb(noise: NoiseLevel): string {
