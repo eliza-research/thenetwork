@@ -305,6 +305,9 @@ async function acquireLock(lockDir: string, ownerFile: string): Promise<void> {
       return;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (lstatSync(lockDir).isSymbolicLink()) {
+        throw new Error(`${lockDir} is a symlink, not a building lock directory`);
+      }
       let ageMs = 0;
       try {
         ageMs = Date.now() - statSync(lockDir).mtimeMs;
