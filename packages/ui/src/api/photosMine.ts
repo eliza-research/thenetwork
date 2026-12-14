@@ -115,7 +115,7 @@ const imageKinds = { timed_out: "ImageTimedOut", unavailable: "ImageUnavailable"
 const errorCode = async (response: Response): Promise<string> => {
   try {
     const json: unknown = await response.json();
-    return isRecord(json) && typeof json.error === "string" ? json.error : "";
+    return isRecord(json) && typeof json.error === "string" ? json.error.trim() : "";
   } catch {
     return "";
   }
