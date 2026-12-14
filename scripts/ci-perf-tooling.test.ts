@@ -17,15 +17,13 @@ describe("CI performance tooling", () => {
       "packages/network/test/line-routing.integration.test.ts",
       "packages/platform/test/db.test.ts",
       "tests/e2e/browser-agent-dating.e2e.test.ts",
-      "tests/qa/marketing-stories.qa.test.ts",
-      "apps/marketing/test/gmail-draft.integration.test.ts",
+      "tests/qa/matching-lanes-stories.qa.test.ts",
     ];
     const browser = sample.filter(isBrowserTestFile);
     const node = sample.filter((f) => !isBrowserTestFile(f));
     expect(browser).toEqual([
       "tests/e2e/browser-agent-dating.e2e.test.ts",
-      "tests/qa/marketing-stories.qa.test.ts",
-      "apps/marketing/test/gmail-draft.integration.test.ts",
+      "tests/qa/matching-lanes-stories.qa.test.ts",
     ]);
     expect(node.length + browser.length).toBe(sample.length);
 
@@ -36,16 +34,16 @@ describe("CI performance tooling", () => {
     expect(Math.max(...loads) - Math.min(...loads)).toBeLessThanOrEqual(70);
 
     const parsed = parseVitestListOutput(
-      "[integration] packages/core/test/foundation.test.ts\n[e2e] tests/e2e/home-help-page.e2e.test.ts\n[qa] tests/qa/marketing-stories.qa.test.ts\n",
+      "[integration] packages/core/test/foundation.test.ts\n[e2e] tests/e2e/home-help-page.e2e.test.ts\n[qa] tests/qa/matching-lanes-stories.qa.test.ts\n",
     );
     expect(parsed).toEqual([
       "packages/core/test/foundation.test.ts",
       "tests/e2e/home-help-page.e2e.test.ts",
-      "tests/qa/marketing-stories.qa.test.ts",
+      "tests/qa/matching-lanes-stories.qa.test.ts",
     ]);
     expect(parsed.filter(isBrowserTestFile)).toEqual([
       "tests/e2e/home-help-page.e2e.test.ts",
-      "tests/qa/marketing-stories.qa.test.ts",
+      "tests/qa/matching-lanes-stories.qa.test.ts",
     ]);
     expect(needsIsolation("apps/observatory/test/level-check-reset.test.tsx")).toBe(true);
     expect(needsIsolation("scripts/ci-perf-tooling.test.ts")).toBe(false);
