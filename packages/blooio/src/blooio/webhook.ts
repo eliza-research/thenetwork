@@ -45,14 +45,13 @@ export function verifyBlooioSignature(
   const parts = header.split(",").map((p) => p.trim());
   const timestamps = parts.filter((p) => p.startsWith("t=")).map((p) => p.slice(2));
   // Several v1= entries may appear during a future rotation; accept if any matches.
-  const sigs = parts.filter((p) => p.startsWith("v1=")).map((p) => p.slice(3));
+  const sigs = parts.filter((p) => p.startsWith("v1=")).map((p) => p.slice(3)).filter((s) => HEX_SHA256_RE.test(s));
   const t = timestamps[0];
   if (
     timestamps.length !== 1 ||
     t === undefined ||
     !CANONICAL_UNIX_SECONDS_RE.test(t) ||
-    sigs.length === 0 ||
-    !sigs.every((s) => HEX_SHA256_RE.test(s))
+    sigs.length === 0
   ) {
     return { ok: false, reason: "malformed" };
   }
