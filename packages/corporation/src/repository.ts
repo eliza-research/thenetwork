@@ -281,11 +281,12 @@ export class MemoryCorpRepository implements CorpRepository {
       "treasury_ledger.balance_after_cents must be >= 0",
     );
     if (this.treasuryLedger.has(row.id)) return;
-    if (row.idempotencyKey != null && this.treasuryIdempotency.has(row.idempotencyKey)) {
+    const idempotencyKey = row.idempotencyKey?.trim() ? row.idempotencyKey.trim() : null;
+    if (idempotencyKey !== null && this.treasuryIdempotency.has(idempotencyKey)) {
       return;
     }
-    if (row.idempotencyKey != null) {
-      this.treasuryIdempotency.add(row.idempotencyKey);
+    if (idempotencyKey !== null) {
+      this.treasuryIdempotency.add(idempotencyKey);
     }
     this.treasuryLedger.set(row.id, { ...row, metadata: { ...row.metadata } });
   }
