@@ -210,6 +210,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async insertToken(t: TaskToken) {
+    if (numIds(t.itemIds).length !== t.itemIds.length) throw new Error("task token item ids must be inb_<n>");
     const rows = await this.sql`
       insert into notify.task_tokens (token, person_id, item_ids, issued_at, expires_at)
       values (${t.token}, ${t.personId}, ${this.sql.array(numIds(t.itemIds), "int8")}, ${new Date(t.issuedAt)}, ${new Date(t.expiresAt)})
