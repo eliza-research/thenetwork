@@ -144,7 +144,8 @@ export async function handleCorpGpuGithubRequest(
         return { service: "corp_gpu_github", response: jsonResponse(errBody, 403) };
       }
 
-      if (body.containsMinorData === true || body.containsPii === true) {
+      const flagSet = (v: unknown) => v === true || v === 1 || (typeof v === "string" && /^(?:true|yes|1)$/i.test(v.trim()));
+      if (flagSet(body.containsMinorData) || flagSet(body.containsPii)) {
         const reason = "External GPU jobs strictly prohibit minor data and raw member PII.";
         st.rejectedAttempts.push({ code: "SENSITIVE_WORKLOAD_PROHIBITED", reason, atMs: nowMs });
         const errBody = { ok: false, code: "SENSITIVE_WORKLOAD_PROHIBITED", error: reason };
