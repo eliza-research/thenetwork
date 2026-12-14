@@ -167,6 +167,10 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
 }
 
 async function runCli(): Promise<void> {
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    console.log("usage: migrate.ts [--url <postgres-url>] [--reset]");
+    return;
+  }
   const { parseArgs } = await import("node:util");
   const { values: a } = parseArgs({ options: { url: { type: "string" }, reset: { type: "boolean", default: false } } });
   const parseHost = (u: string): string | null => {
