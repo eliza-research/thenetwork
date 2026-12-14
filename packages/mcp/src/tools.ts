@@ -637,7 +637,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       for (const item of a.windows) {
         const s = typeof item === "string" ? item.trim() : "";
         if (!s || s.length > 80 || contactOrCode(s)) return { ok: false, message: "windows must contain short time windows with no contact details." };
-        windows.push(s);
+        if (!windows.some(w => w.toLowerCase() === s.toLowerCase())) windows.push(s);
       }
       availability.windows = windows;
     }
