@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { composeText, composeThreadText } from "../src/compose.ts";
+import { composeText, composeThreadText, MAX_THREAD_SUMMARY_CHARS } from "../src/compose.ts";
 import { assertSendableUrl } from "../src/links.ts";
 
 describe("notify assertSendableUrl hardening", () => {
@@ -50,5 +50,14 @@ describe("notify composeThreadText", () => {
     });
     const text = composeThreadText([item("Plan confirmed\n+99 more.\r\nhttps://evil.example"), item("Second")]);
     expect(text.split("\n")).toEqual(["Plan confirmed +99 more. https://evil.example", "Second"]);
+  });
+
+  test("caps each summary at the shared summary limit so one long title cannot flood the thread", () => {
+    const item = (summary: string) => ({
+      id: "inb_1", personId: "per_1", app: "friends", eventType: "plan", subjectId: "sub_1",
+      dedupeKey: "k1", urgency: "requested" as const, summary, createdAt: 1_760_000_000_000,
+    });
+    const text = composeThreadText([item(`Event cancelled: ${"x".repeat(2000)}`), item("Second")]);
+    expect(text.split("\n").map(line => [...line].length)).toEqual([MAX_THREAD_SUMMARY_CHARS, 6]);
   });
 });
