@@ -1711,6 +1711,17 @@ describe("emulate/hardening", () => {
     const missingRequired = diffShapes(expectedMerged, extractShape([{ detail: "only-optional" }]));
     expect(missingRequired.ok).toBe(false);
     expect(missingRequired.issues.some((i) => i.kind === "missing-key" && i.path === "$[].id")).toBe(true);
+
+    // An empty actual array must not pass parity against a capture that had items:
+    // otherwise an emulator returning [] would be stamped verified in the manifest.
+    const emptyActual = diffShapes(expectedMerged, extractShape([]));
+    expect(emptyActual.ok).toBe(false);
+    expect(emptyActual.issues.some((i) => i.kind === "type-mismatch" && i.path === "$")).toBe(true);
+    const emptyNested = diffShapes(extractShape({ jobs: [{ id: 1 }] }), extractShape({ jobs: [] }));
+    expect(emptyNested.ok).toBe(false);
+    expect(emptyNested.issues.some((i) => i.path === "$.jobs")).toBe(true);
+    // A capture that itself was empty records no item shape, so items stay unchecked.
+    expect(diffShapes(extractShape([]), extractShape([{ id: 1 }])).ok).toBe(true);
   });
 
   it("rejects contract path traversal, strips block comments, reads pnpm-workspace.yaml, respects ignoreHosts/ignoreDirs, and hardens emulate CLI", async () => {
