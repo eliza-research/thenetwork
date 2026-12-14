@@ -113,7 +113,7 @@ export function rankExternalRecommendations(
   limit?: number,
   allowExpired = false,
 ): ExternalRecommendation[] {
-  const cap = limit !== undefined ? Math.max(0, Math.min(items.length, limit)) : items.length;
+  const cap = limit !== undefined ? (Number.isFinite(limit) ? Math.max(0, Math.min(items.length, Math.floor(limit))) : 0) : items.length;
   if (cap === 0 || items.length === 0) return [];
   return rankExternalRecs(items, toCanonicalRankContext(opts, cap, allowExpired), nowMs).map(r => r.rec);
 }
