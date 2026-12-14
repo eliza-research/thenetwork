@@ -85,6 +85,9 @@ export async function svcSign(
   assertSecret(secret);
   assertRequestId(req.id);
   const ts = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
+  if (!Number.isSafeInteger(ts) || ts < 0 || ts > 999_999_999_999) {
+    throw new Error("svcSign timestamp must be whole seconds since the epoch");
+  }
   const sig = await hmacHex(
     secret,
     await svcCanonical(req.method, req.path, ts, req.id, req.body),
