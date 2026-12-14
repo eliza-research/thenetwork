@@ -77,7 +77,12 @@ export function scrubSandboxEnv(
     GH_TOKEN: "",
     HTTP_PROXY: "http://127.0.0.1:0",
     HTTPS_PROXY: "http://127.0.0.1:0",
+    ALL_PROXY: "http://127.0.0.1:0",
     NO_PROXY: "",
+    http_proxy: "http://127.0.0.1:0",
+    https_proxy: "http://127.0.0.1:0",
+    all_proxy: "http://127.0.0.1:0",
+    no_proxy: "",
   };
   const strippedKeys: string[] = [];
 
