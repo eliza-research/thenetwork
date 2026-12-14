@@ -22,6 +22,12 @@ describe("no invite link: an unmet request does not wait for a friend's name", (
   });
 });
 
+test("inviteVouchEvidence reads calling someone a best friend as well-known depth", () => {
+  expect(inviteVouchEvidence("known her 5 years, I call her a best friend")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known him 2 years, I'd call us best friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known them 3 years, I call them our best friend")).toEqual({ durationMonths: 36, depth: "well" });
+});
+
 test("inviteVouchEvidence reads a fraction of a unit at its stated length", () => {
   expect(inviteVouchEvidence("half of a year, know her well")).toEqual({ durationMonths: 6, depth: "well" });
   expect(inviteVouchEvidence("half of a decade, know her well")).toEqual({ durationMonths: 60, depth: "well" });
