@@ -402,8 +402,9 @@ export class MemoryOAuthStore implements OAuthStore {
         && g.app === owner.app && g.phoneKey === owner.phoneKey && g.personId === owner.personId;
       if (!removalFormMayRevoke(ownedLive, true, at, owner.confirmationEndsAt)) return false;
     }
-    if (!g || g.revokedAt !== null) return false;
+    if (!g) return false;
     for (const t of this.tokens.values()) if (t.grantId === id && t.revokedAt === null) t.revokedAt = at;
+    if (g.revokedAt !== null) return false;
     g.revokedAt = at;
     this.profileSubmissions.delete(id);
     return true;

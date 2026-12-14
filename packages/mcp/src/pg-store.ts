@@ -272,6 +272,8 @@ export class PgOAuthStore implements OAuthStore {
           const ownedLive = selected.revoked_at === null && ms(selected.expires_at)! > at;
           if (!removalFormMayRevoke(ownedLive, true, at, owner.confirmationEndsAt)) return false;
         }
+        const [grant] = await tx`select revoked_at from oauth.grants where id = ${id} for update`;
+        if (!grant) return false;
         const rows = await tx`update oauth.grants set revoked_at = ${ts(at)} where id = ${id} and revoked_at is null returning id`;
         await tx`update oauth.tokens set revoked_at = ${ts(at)} where grant_id = ${id} and revoked_at is null`;
         await tx`delete from oauth.profile_submissions where grant_id=${id}`;
