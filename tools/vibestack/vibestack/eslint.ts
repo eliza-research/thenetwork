@@ -1059,7 +1059,9 @@ const BANNED_SCOPES = ["reduxjs", "angular", "xstate", "vue", "sveltejs", "preac
 export const STACK_IMPORT_PATTERNS = [
   { regex: `^(?:@(?:${BANNED_SCOPES.join("|")})/|(?:${BANNED_PACKAGES.join("|")})(?:[/-]|$))`, message: `Not part of the stack: ${STACK_REF}.` },
   { regex: "^@cloudflare/vite-plugin$", message: `Not part of the stack: deploy and run Workers locally with Alchemy (${STACK_REF}).` },
-]
+];
+for (const entry of STACK_IMPORT_PATTERNS) Object.freeze(entry);
+Object.freeze(STACK_IMPORT_PATTERNS);
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const citedReFor = (specDir: string) => {
