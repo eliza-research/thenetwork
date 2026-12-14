@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { startMockServices, type MockServices } from "../src/index.ts";
+import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-let mock: MockServices;
+let mock: MockServicesServer;
 
 beforeAll(async () => {
   mock = await startMockServices({ port: 0, seed: 42, startMs: Date.UTC(2026, 11, 6, 16, 0, 0) });
@@ -9,7 +9,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await mock.close();
+  await mock.stop(true);
 });
 
 async function adbAction(serial: string): Promise<Response> {
