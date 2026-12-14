@@ -807,7 +807,7 @@ export function resolveCitizen(
 export function extractDubSlugsFromText(text: string): string[] {
   if (!text) return [];
   const slugs = new Set<string>();
-  const re = /(?:\/go\/|go\.ntwrk\.party\/)([A-Za-z0-9_-]+)/g;
+  const re = /(?:\/go\/|(?<![A-Za-z0-9.-])go\.ntwrk\.party\.?\/)([A-Za-z0-9_-]+)/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     if (m[1]) slugs.add(m[1]);
