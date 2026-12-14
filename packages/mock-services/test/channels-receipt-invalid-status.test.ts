@@ -49,7 +49,7 @@ describe("corp channels receipt status validation", () => {
     const id = await sendSms();
     const { res, json } = await postReceipt(id, { status: "banana" });
     expect(res.status).toBe(400);
-    expect(json.code).toBe("invalid_status");
+    expect(json.code).toBe("INVALID_STATUS");
     expect(await getMessageStatus(id)).toBe("sent");
   });
 

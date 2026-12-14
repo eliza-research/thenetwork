@@ -251,7 +251,7 @@ export async function handleCorpChannelsRequest(
         ? rawStatus
         : null;
     if (status === null) {
-      const errBody = { ok: false, code: "invalid_status", error: `Unknown receipt status ${rawStatus}.` };
+      const errBody = { ok: false, code: "INVALID_STATUS", error: `Unknown receipt status ${rawStatus}.` };
       idem.save(400, errBody);
       return { service: "corp_channels", response: jsonResponse(errBody, 400) };
     }
