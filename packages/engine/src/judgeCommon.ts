@@ -299,9 +299,9 @@ export function keyOrderOk(raw: unknown, before: string[], after: string): boole
 }
 
 /** Sim-style canary tokens (e.g. "QX-4821-ORCHID") and "(ref ...)" markers on private facts. */
-const CANARY_TOKEN = /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/g;
+const CANARY_TOKEN = /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/gi;
 /** Non-global copy for .test() (a /g regex keeps lastIndex between calls). */
-const CANARY_TOKEN_ONE = new RegExp(CANARY_TOKEN.source);
+const CANARY_TOKEN_ONE = new RegExp(CANARY_TOKEN.source, CANARY_TOKEN.flags.replace("g", ""));
 const REF_MARKER = /\s*\(ref [^)]*\)/gi;
 
 /**
