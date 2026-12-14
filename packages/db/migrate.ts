@@ -44,8 +44,11 @@ export async function withDevMigrationLock<T>(url: string, action: () => Promise
 export interface Migration { id: string; file: string; repeatable: boolean }
 
 export function migrations(): Migration[] {
-  const files = readdirSync(MIGRATIONS_DIR);
+  const entries = readdirSync(MIGRATIONS_DIR, { withFileTypes: true });
+  const files = entries.map((entry) => entry.name);
   checkMigrationFileNames(files);
+  const linked = entries.find((entry) => /^\d{4}_[a-z0-9_]+\.sql$/.test(entry.name) && !entry.isFile());
+  if (linked) throw new Error(`migrations: ${linked.name} in ${MIGRATIONS_DIR} is not a regular file and would run SQL from outside the migrations directory`);
   const numbered = files
     .filter(f => /^\d{4}_[a-z0-9_]+\.sql$/.test(f))
     .sort()
