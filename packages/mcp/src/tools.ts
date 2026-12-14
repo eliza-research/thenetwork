@@ -647,8 +647,8 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       const qk = Object.keys(qh);
       if (qk.length !== 2 || !qk.includes("start") || !qk.includes("end")
         || typeof qh.start !== "string" || typeof qh.end !== "string"
-        || !QUIET_HOUR_RE.test(qh.start) || !QUIET_HOUR_RE.test(qh.end)) {
-        return { ok: false, message: "quietHours requires start and end in 24-hour HH:MM format." };
+        || !QUIET_HOUR_RE.test(qh.start) || !QUIET_HOUR_RE.test(qh.end) || qh.start === qh.end) {
+        return { ok: false, message: "quietHours requires start and end in 24-hour HH:MM format, with start different from end." };
       }
       availability.quietHours = { start: qh.start, end: qh.end };
     }
