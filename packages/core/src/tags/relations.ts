@@ -259,7 +259,7 @@ export function tagSubsumes(broaderTagId: string, candidateTagId: string): boole
 }
 
 export function hierarchyCreditPm(tagA: string, tagB: string): number {
-  if (tagA === tagB) return 1000;
+  if (tagA === tagB) return TAG_BY_ID.has(tagA) ? 1000 : 0;
   for (const anc of ancestorsOf(tagA)) {
     if (anc.tagId === tagB) return anc.decayPm;
   }
