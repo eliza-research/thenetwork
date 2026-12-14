@@ -125,13 +125,45 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
+function migrationHasSql(text: string): boolean {
+  const s = text.replace(/^\uFEFF/, "");
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    const n = s[i + 1] ?? "";
+    if (c === "-" && n === "-") { while (i < s.length && s[i] !== "\n") i++; continue; }
+    if (c === "/" && n === "*") {
+      let depth = 1;
+      i += 2;
+      while (i < s.length && depth > 0) {
+        if (s[i] === "/" && s[i + 1] === "*") { depth++; i += 2; }
+        else if (s[i] === "*" && s[i + 1] === "/") { depth--; i += 2; }
+        else i++;
+      }
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      const quote = c;
+      i++;
+      while (i < s.length) {
+        if (s[i] === quote && s[i + 1] === quote) { i += 2; continue; }
+        if (s[i] === quote) { i++; break; }
+        i++;
+      }
+      return true;
+    }
+    if (!/\s/.test(c)) return true;
+    i++;
+  }
+  return false;
+}
+
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   for (let i = 0; i < list.length; i++) {
-    const stripped = texts[i].replace(/^\uFEFF/, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/--.*$/gm, "").trim();
-    if (!stripped) throw new Error(`migration ${list[i].id} is empty`);
+    if (!migrationHasSql(texts[i])) throw new Error(`migration ${list[i].id} is empty`);
   }
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
