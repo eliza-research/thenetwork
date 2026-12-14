@@ -273,7 +273,7 @@ export class MemoryOAuthStore implements OAuthStore {
     return true;
   }
   async deleteSignupDrafts(phoneKey: string, app: McpAppId) {
-    for (const [id, d] of this.signupDrafts) if (d.phoneKey === phoneKey && d.app === app) this.signupDrafts.delete(id);
+    for (const [id, d] of this.signupDrafts) if (d.phoneKey === phoneKey && d.app === app) { this.signupDrafts.delete(id); this.preparedSignupDraftGrants.delete(id); }
   }
   async useSignupPrefill(ask: SignupPrefillAsk, now: () => number) {
     const at = now();
