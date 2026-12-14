@@ -1593,9 +1593,15 @@ export function parseRedditFeed(
     if (opts?.intentOnly && !intentSignal) continue;
 
     const fallbackUrl = `https://www.reddit.com/r/${encodeURIComponent(sub)}`;
-    const permalink = post.permalink
+    // A permalink is a path on reddit.com. Concatenating anything else lets the
+    // value rewrite the authority ("@evil.example/x" makes www.reddit.com the
+    // userinfo, ".evil.example/x" makes it a subdomain of the attacker's host),
+    // so only a leading-slash path is joined onto the origin.
+    const permalink = post.permalink?.startsWith("/")
       ? sanitizeHttpUrl(`https://www.reddit.com${post.permalink}`, fallbackUrl)
-      : sanitizeHttpUrl(post.url, fallbackUrl);
+      : post.permalink
+        ? fallbackUrl
+        : sanitizeHttpUrl(post.url, fallbackUrl);
 
     const redditContact = post.author && post.author !== "[deleted]" ? `u/${post.author}` : null;
     const intentBoost = intentSignal ? 14 : 0;
