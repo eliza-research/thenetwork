@@ -52,6 +52,7 @@ const readSignupForm = (req: Request) => readForm(req, { repeatableField: "domai
 
 /** Redirect hosts of OpenAI clients (ChatGPT, Codex). A client that returns there is on the OpenAI surface. */
 export const OPENAI_REDIRECT_HOSTS = ["chatgpt.com", "chat.openai.com", "platform.openai.com", "openai.com"];
+Object.freeze(OPENAI_REDIRECT_HOSTS);
 
 export interface McpHandlerOptions {
   platform: PlatformHooks;
@@ -243,6 +244,8 @@ export const ASSISTANT_REDIRECT_HOSTS: Record<Exclude<AssistantKind, "web" | "lo
   claude: ["claude.ai", "claude.com", "anthropic.com"],
   grok: ["grok.com", "x.ai"],
 };
+for (const hosts of Object.values(ASSISTANT_REDIRECT_HOSTS)) Object.freeze(hosts);
+Object.freeze(ASSISTANT_REDIRECT_HOSTS);
 
 /** Which assistant surface an OAuth client represents, from its redirect URIs (loopback CLI/IDE clients map to "local_agent"). */
 export function assistantOf(client: Pick<OAuthClient, "redirectUris" | "surface"> & { name?: string | null }): AssistantKind {
