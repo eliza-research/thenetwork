@@ -49,7 +49,7 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
   const text = await readCappedText(req, 16_384);
   if (text === "too_large") return undefined;
   try {
-    const v = JSON.parse(text);
+    const v = JSON.parse(text.replace(/^\uFEFF/, ""));
     return v && typeof v === "object" && !Array.isArray(v) ? v : undefined;
   } catch {
     return undefined;
