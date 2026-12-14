@@ -38,7 +38,23 @@ const MAX_SCALED_BUDGET_MICROS = 5_000_000_000;
 const DEFAULT_CITY_REQUEST_CEILING = 400;
 const MAX_SHARDS_PER_CITY = 64;
 
-export const CAPACITY_HOLD_REASONS: ReadonlySet<string> = new Set<JudgeReasonCode>([
+class ImmutableCapacityHoldReasons extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("CAPACITY_HOLD_REASONS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("CAPACITY_HOLD_REASONS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("CAPACITY_HOLD_REASONS is immutable");
+  }
+}
+
+export const CAPACITY_HOLD_REASONS: ReadonlySet<string> = new ImmutableCapacityHoldReasons([
   "budget_reached",
   "request_limit_reached",
   "deadline_too_close",
