@@ -350,13 +350,13 @@ const ID_COLLECTIONS = new Set(["members", "venues", "external-events", "gatheri
 const STATIC_SEGMENTS = new Set(["tickets", "prospects", "held"]);
 
 export function routeLabel(path: string): string {
-  if (path.startsWith("/api/")) return path.split("/").slice(0, 4).join("/");
   if (path.startsWith("/cal/")) return "/cal/:token.ics";
-  if (path.startsWith("/webhooks/")) return path.split("/").slice(0, 4).join("/");
   if (path.startsWith("/review/")) return "/review/:id";
   // Staff routes carry member/venue/gathering ids in the path; the access log
   // label keeps the static segments and masks the id segment after a collection.
-  const parts = path.split("/");
+  const parts = path.startsWith("/api/") || path.startsWith("/webhooks/")
+    ? path.split("/").slice(0, 4)
+    : path.split("/");
   const label = parts.map((part, i) => {
     const prev = parts[i - 1] ?? "";
     if (ID_COLLECTIONS.has(prev) && part && !STATIC_SEGMENTS.has(part)) return ":id";
