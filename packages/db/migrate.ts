@@ -26,6 +26,8 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Old and new schemas share the role catalog. Coordinate dev schema changes in one database. */
 export async function withDevMigrationLock<T>(url: string, action: () => Promise<T>): Promise<T> {
+  if (typeof url !== "string" || !url.trim()) throw new TypeError("withDevMigrationLock url must be a non-empty string");
+  if (typeof action !== "function") throw new TypeError("withDevMigrationLock action must be a function");
   const coordinator = new URL(url);
   if (!LOOPBACK.has(coordinator.hostname) || Number(coordinator.port) !== DEV_PG_PORT) return action();
   coordinator.pathname = "/postgres";
