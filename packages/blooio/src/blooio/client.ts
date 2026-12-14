@@ -153,7 +153,7 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
   return Math.max(0, at - clock.now());
 }
 
-const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);
+const TRANSPORTS = new Set(["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "sim", "pending", "unknown"]);
 export function toTransport(p: unknown): Transport | undefined {
   return typeof p === "string" && TRANSPORTS.has(p) ? (p as Transport) : undefined;
 }
