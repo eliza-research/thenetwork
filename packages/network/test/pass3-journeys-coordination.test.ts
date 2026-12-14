@@ -437,6 +437,37 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     expect(closedOpp.stage).toBe("closed");
   });
 
+  test("counter-proposal naming today's weekday for tonight relays today, not next week", async () => {
+    const w = new Mini([
+      { id: "ana", name: "Ana", age: 30, area: "Williamsburg", interests: ["coffee", "hiking"] },
+      { id: "ben", name: "Ben", age: 31, area: "Williamsburg", interests: ["coffee", "hiking"] },
+    ]);
+    await w.onboard("ana", "ben");
+    const oppId = w.propose(["ana", "ben"], { category: "social", objective: "coffee" });
+    expect(await w.runUntil(() => w.probed("ana") || w.probed("ben"))).toBe(true);
+
+    const first = w.probed("ana") ? "ana" : "ben";
+    const second = first === "ana" ? "ben" : "ana";
+    const firstSlot = w.to(first).at(-1)!.meta.timeOptions?.[0];
+    expect(firstSlot).toBeDefined();
+
+    await w.say(first, `${firstSlot!.label} works for me`);
+    expect(await w.runUntil(() => w.probed(second))).toBe(true);
+
+    // The partner answers early the next morning, naming that same weekday for 8pm tonight:
+    // 14 hours ahead, past the 12-hour partner lead. Rolling it to next week put the start
+    // beyond the 7-day horizon, so the counter-proposal was dropped and the opp closed.
+    await w.until(6);
+    const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "long" }).format(w.clock.now());
+    const tonight = w.clock.now() + 14 * HOUR;
+    await w.say(second, `Yes, I'm interested. Neither of those works. How about ${weekday} 8pm?`);
+    expect(w.log("counter_proposal_relayed").length).toBe(1);
+    const relayedOpp = w.net.exportState().opps.find(o => o.id === oppId)!;
+    expect(relayedOpp.counterProposed).toBe(true);
+    expect(relayedOpp.picks?.[second]).toEqual([tonight]);
+    expect(w.probed(first)).toBe(true);
+  });
+
   test("booked 3->2 drop queues an opt-in 1:1 pivot, and MeetupCoordinator supports scoped removeMember, venue_full pivot, and T-60m late ETA", async () => {
     const w = new Mini([
       { id: "ana", name: "Ana", age: 30, area: "Williamsburg", interests: ["climbing", "coffee"] },
