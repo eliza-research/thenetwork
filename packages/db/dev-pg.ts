@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL } from "../core/src/runtime/postgres.ts";
-import { DEV_PG_PORT, migrate, migrations } from "./migrate.ts";
+import { DEV_PG_PORT, migrate, migrations, RENUMBERED } from "./migrate.ts";
 
 export { DEV_PG_PORT };
 
@@ -29,6 +29,7 @@ let cachedMigrationFingerprint: string | undefined;
 function migrationFingerprint(): string {
   if (cachedMigrationFingerprint) return cachedMigrationFingerprint;
   const h = createHash("sha256");
+  h.update(JSON.stringify(RENUMBERED)).update("\0");
   for (const m of migrations()) {
     h.update(m.id).update("\0").update(readFileSync(m.file, "utf8")).update("\0");
   }
