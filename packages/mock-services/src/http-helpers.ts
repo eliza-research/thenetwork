@@ -42,7 +42,7 @@ export function stableJsonStringify(value: unknown): string {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => stableJsonStringify(item)).join(",")}]`;
+    return `[${value.map((item) => stableJsonStringify(item) ?? "null").join(",")}]`;
   }
   const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
