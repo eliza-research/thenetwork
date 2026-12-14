@@ -148,6 +148,7 @@ export function buildDefaultPhaseAThreatModel(
 }
 
 export function buildDefaultAlternatives(topic: string): readonly AlternativeDesign[] {
+  topic = topic.trim() || "demand";
   return [
     {
       name: `${topic}: minimal_pack_extension`,
