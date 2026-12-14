@@ -119,7 +119,7 @@ export function formatJourneyMarkdownReport(
   for (const o of summary.outcomes) {
     const cell = (v: string) => v.replace(/[|\r\n]+/g, "/");
     lines.push(
-      `| ${cell(o.id)} | ${cell(o.category)} | ${cell(o.channel)} | ${o.pass ? "PASS" : "FAIL"} | ${o.leakCount} | ${o.summary.replace(/\|/g, "/")} |`,
+      `| ${cell(o.id)} | ${cell(o.category)} | ${cell(o.channel)} | ${o.pass ? "PASS" : "FAIL"} | ${o.leakCount} | ${cell(o.summary)} |`,
     );
   }
 
