@@ -98,6 +98,7 @@ export const EMULATE_DEFAULT_PORTS = {
   marketing: 4949,
   observatory: 4747,
 } as const;
+Object.freeze(EMULATE_DEFAULT_PORTS);
 
 export const EMULATE_DEFAULT_TICK_MS = 2_000;
 export const EMULATE_DEFAULT_TIME_SCALE = 60;
