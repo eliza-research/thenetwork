@@ -138,6 +138,8 @@ const TRAVEL_CANCEL_RX = new RegExp(
   + `|my ${CITY_RX} trip (?:is|was|has been) ${CANCELLED_RX}`
   + `|i ${CANCELLED_RX} my trip to ${CITY_RX}`
   + `|i ${CANCELLED_RX} my ${CITY_RX} trip`
+  + `|i had to cancel my trip to ${CITY_RX}`
+  + `|i had to cancel my ${CITY_RX} trip`
   + `|(?:please )?cancel my trip to ${CITY_RX}`
   + `|(?:please )?cancel my ${CITY_RX} trip)$`,
   "i",
