@@ -48,6 +48,6 @@ export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; t
 }
 
 export function ratingQuintiles(overall: ReadonlyMap<string, number>): Map<string, string> {
-  const xs = [...overall.entries()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1));
+  const xs = [...overall.entries()].filter(([, v]) => Number.isFinite(v)).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1));
   return new Map(xs.map(([id], i) => [id, `q${biasRatingQuintile(i, xs.length)}`]));
 }
