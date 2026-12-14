@@ -10,6 +10,7 @@
 //  - peon: the roles a job seat hires for and the member's introductions (applications). Proxy tags
 //    (zip, graduation year, gaps: peon:proxy:*) are never shown.
 import { canBeMatched, type Facet } from "@thenetwork/core";
+import { scrubText } from "./scrub.ts";
 import type { AppProfile360, BusinessProfile360, DatingPrefs, DatingProfile360, MemberDetail } from "./types.ts";
 
 /** A score or rating of a person by its name (older rows and other raters). */
@@ -116,7 +117,7 @@ export function datingProfile(d: MemberDetail, revealed: boolean, app: "slop" | 
   };
 }
 
-export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon"): BusinessProfile360 {
+export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon", revealed = false): BusinessProfile360 {
   // Proxies (zip, graduation year, gaps) never: whatever their scope.
   const t = tagsOf(d.facets).filter(x => !x.startsWith("peon:proxy:"));
   const one = (p: string) => after(t, p)[0];
@@ -125,7 +126,7 @@ export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon")
   const job = d.intents.find(i => i.details === "peon:job" || /^hire:/i.test(i.objective));
   const roles: BusinessProfile360["roles"] = entity === "job"
     ? [{
-      ...(job ? { title: job.objective.replace(/^hire:\s*/i, "") } : {}), ...(one("peon:family:") ? { family: one("peon:family:") } : {}),
+      ...(job ? { title: scrubText(job.objective.replace(/^hire:\s*/i, ""), revealed) } : {}), ...(one("peon:family:") ? { family: one("peon:family:") } : {}),
       ...(num("peon:seniority:") !== undefined ? { seniority: num("peon:seniority:") } : {}), ...(one("peon:pay:") ? { pay: `$${one("peon:pay:")}k` } : {}),
       ...(one("peon:mode:") ? { mode: one("peon:mode:") } : {}), ...(one("peon:market:") ? { market: one("peon:market:") } : {}),
       ...(num("peon:openings:") !== undefined ? { openings: num("peon:openings:") } : {}), verified: t.includes("peon:verified"),
@@ -143,10 +144,10 @@ export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon")
 /** The member's domain panel(s). `revealed`: an active reveal for this member (safety or admin). */
 export function appProfile(app: string, d: MemberDetail, o: { revealed: boolean }): AppProfile360 {
   if (app === "slop") return datingProfile(d, o.revealed, "slop");
-  if (app === "peon") return businessProfile(d, "peon");
+  if (app === "peon") return businessProfile(d, "peon", o.revealed);
   if (app === "ntwrk") {
     const dating = hasDatingData(d) ? datingProfile(d, o.revealed, "ntwrk") : undefined;
-    const business = hasBusinessData(d) ? businessProfile(d, "ntwrk") : undefined;
+    const business = hasBusinessData(d) ? businessProfile(d, "ntwrk", o.revealed) : undefined;
     if (dating || business) return { app: "ntwrk", ...(dating ? { dating } : {}), ...(business ? { business } : {}) };
     return { app: "ntwrk", none: true };
   }
