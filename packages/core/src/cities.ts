@@ -1619,13 +1619,24 @@ export function resolveCity(text: string): CityId | undefined {
   }
   const uniqueHoodOwner = globalNeighborhoodOwner.get(q);
   if (uniqueHoodOwner) return uniqueHoodOwner;
+  // The first stated city wins, and a city the sender rules out ("not in
+  // San Francisco, in New York") is not stated: skip a mention a refusal
+  // directly precedes, including a refused list ("not in Austin or Denver").
+  let best: { id: CityId; at: number; len: number } | undefined;
   for (const idx of indexRegistry.values()) {
-    if (idx.normName && new RegExp(`\\b${idx.normName}\\b`).test(q)) return idx.spec.id;
-    for (let i = 0; i < idx.longNormAliases.length; i++) {
-      if (new RegExp(`\\b${idx.longNormAliases[i]!}\\b`).test(q)) return idx.spec.id;
+    for (const name of [idx.normName, ...idx.longNormAliases]) {
+      if (!name) continue;
+      for (const hit of q.matchAll(new RegExp(`\\b${name}\\b`, "g"))) {
+        const before = q.slice(0, hit.index);
+        if (/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near|from))?(?:\s+the)?\s*$/.test(before)) continue;
+        if (/\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(before)) continue;
+        if (!best || hit.index < best.at || (hit.index === best.at && name.length > best.len)) {
+          best = { id: idx.spec.id, at: hit.index, len: name.length };
+        }
+      }
     }
   }
-  return undefined;
+  return best?.id;
 }
 
 /** Resolve a neighborhood name or alias within a city using pre-indexed aliases; returns undefined if unknown. */
