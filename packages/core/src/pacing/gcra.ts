@@ -192,11 +192,7 @@ export class HierarchicalGcraLimiter {
   }
 
   snapshot(): GcraSnapshot {
-    const out: Record<string, number> = {};
-    for (const [key, tat] of this.tats.entries()) {
-      out[key] = tat;
-    }
-    return out;
+    return Object.fromEntries(this.tats);
   }
 
   restore(tats: GcraSnapshot): void {
