@@ -29,6 +29,20 @@ describe("LL144 impact ratio floor", () => {
     expect(rows.groupRates[1]?.impactRatioBps).toBe(0);
   });
 
+  test("non-integer counts are ineligible instead of throwing in BigInt", () => {
+    const rows = computeFourFifthsImpact([
+      group("max", 100, 100),
+      group("fractional-assessed", 10.5, 5),
+      group("fractional-selected", 10, 2.5),
+      group("unsafe", Number.MAX_SAFE_INTEGER + 1, 1),
+    ]);
+    expect(rows.groupRates.map((r) => r.groupLabel)).toEqual(["max"]);
+    expect(computeFourFifthsImpact([group("fractional", 10.5, 5)])).toEqual({
+      minImpactRatioBps: 0,
+      groupRates: [],
+    });
+  });
+
   test("no eligible groups yields no rows", () => {
     expect(computeFourFifthsImpact([])).toEqual({ minImpactRatioBps: 0, groupRates: [] });
     expect(computeFourFifthsImpact([group("none", 0, 0)])).toEqual({ minImpactRatioBps: 0, groupRates: [] });

@@ -202,23 +202,28 @@ export type HiringResult<T> =
 export function computeFourFifthsImpact(
   samples: readonly GroupSelectionSample[],
 ): { readonly minImpactRatioBps: number; readonly groupRates: readonly Ll144GroupRate[] } {
-  const eligible = samples.filter((s) => s.assessedCount > 0 && s.selectedCount >= 0 && s.selectedCount <= s.assessedCount);
+  const eligible = samples.filter(
+    (s) =>
+      Number.isSafeInteger(s.assessedCount) &&
+      Number.isSafeInteger(s.selectedCount) &&
+      s.assessedCount > 0 &&
+      s.selectedCount >= 0 &&
+      s.selectedCount <= s.assessedCount,
+  );
   if (eligible.length === 0) {
     return { minImpactRatioBps: 0, groupRates: [] };
   }
   const rawRates = eligible.map((s) => ({
     ...s,
-    rate: s.selectedCount / s.assessedCount,
     selectionRateBps: Math.round((s.selectedCount / s.assessedCount) * 10_000),
   }));
-  const maxRate = Math.max(...rawRates.map((r) => r.rate));
   const maxGroup = rawRates.reduce((a, b) =>
     BigInt(b.selectedCount) * BigInt(a.assessedCount) >
     BigInt(a.selectedCount) * BigInt(b.assessedCount)
       ? b
       : a,
   );
-  if (maxRate <= 0) {
+  if (maxGroup.selectedCount === 0) {
     return {
       minImpactRatioBps: 10_000,
       groupRates: rawRates.map((r) => ({
@@ -235,8 +240,6 @@ export function computeFourFifthsImpact(
     assessedCount: r.assessedCount,
     selectedCount: r.selectedCount,
     selectionRateBps: r.selectionRateBps,
-    // Floor the exact ratio (BigInt) so a true 79.99…% never rounds up to the
-    // four-fifths threshold.
     impactRatioBps: Number(
       (BigInt(r.selectedCount) * BigInt(maxGroup.assessedCount) * 10_000n) /
         (BigInt(r.assessedCount) * BigInt(maxGroup.selectedCount)),
