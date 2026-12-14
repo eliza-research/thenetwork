@@ -139,7 +139,16 @@ export function verifyCodeownersCoverage(
       const [pattern, ...owners] = line.split(/\s+/);
       if (!pattern || owners.length === 0) return false;
       const normalizedPat = pattern.replace(/^\/+/, "").toLowerCase();
-      return normalizedPat === normalizedReq;
+      if (normalizedPat === normalizedReq || normalizedPat === "*" || normalizedPat === "**") return true;
+      const directory = normalizedPat.endsWith("/**") ? normalizedPat.slice(0, -2) : normalizedPat.endsWith("/") ? normalizedPat : `${normalizedPat}/`;
+      if (!normalizedPat.includes("*") && normalizedReq.startsWith(directory)) return true;
+      if (normalizedPat.endsWith("/**") && normalizedReq.startsWith(directory)) return true;
+      const compile = (value: string) => new RegExp(`^${value.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*").replace(/\?/g, "[^/]")}$`);
+      if (compile(normalizedPat).test(normalizedReq)) return true;
+      const patCore = normalizedPat.replace(/\/$/, "");
+      if (pattern.startsWith("/") || patCore.includes("/")) return false;
+      const core = compile(patCore);
+      return normalizedReq.replace(/\/$/, "").split("/").some((segment) => core.test(segment));
     });
     if (!matched) {
       missing.push(required);
