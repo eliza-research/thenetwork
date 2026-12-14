@@ -51,7 +51,7 @@ export class SlidingWindowRateLimiter {
     config: RateLimitConfig,
     cost = 1,
   ): RateLimitResult {
-    const limit = Number.isFinite(config.limit) ? Math.max(1, Math.floor(config.limit)) : 1;
+    const limit = Number.isFinite(config.limit) ? Math.max(0, Math.floor(config.limit)) : 1;
     if (!Number.isFinite(nowMs)) {
       return {
         allowed: false, limit, remaining: 0, used: 0,
