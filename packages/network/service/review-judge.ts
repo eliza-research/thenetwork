@@ -294,8 +294,9 @@ export function scaledReviewJudgeLimits(limits: ReviewJudgeLimits, activeCities:
   cityBudgetMicros: number;
   shardCount: number;
 } {
-  const cities = Math.max(1, Math.min(MAX_CITY_BUDGET_SCALE, Math.floor(activeCities)));
-  const activeMau = Math.max(0, Math.floor(activeMauOverride ?? limits.activeMau ?? 0));
+  const cities = Number.isNaN(activeCities) ? 1 : Math.max(1, Math.min(MAX_CITY_BUDGET_SCALE, Math.floor(activeCities)));
+  const mau = activeMauOverride ?? limits.activeMau ?? 0;
+  const activeMau = Number.isNaN(mau) ? 0 : Math.max(0, Math.floor(mau));
   const baseCityRequests = limits.cityRequestLimit ?? limits.requestLimit;
   const elasticCityRequests = activeMau > 0
     ? cityDailyRequestCeiling(activeMau, baseCityRequests)
