@@ -11,7 +11,7 @@ import { intersect, subtract, union, type Interval } from "./interval.ts";
 import type { World } from "./world.ts";
 
 export const cityBucketGeo: GeoModel = {
-  markets: cfg => cfg.cities,
+  markets: cfg => [...cfg.cities],
 
   /** Where a member is during [start,end): city -> intervals. Temporary presence overrides home (ME-011). */
   location(w: World, id: MemberId, start: number, end: number): Map<City, Interval[]> {
