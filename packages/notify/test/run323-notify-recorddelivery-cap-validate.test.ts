@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { MemoryNotifyStore } from "../src/store.ts";
 
-describe("notify-recorddelivery-cap-validate", () => {
+describe("notify-recorddelivery-cap-validate", async () => {
   test("notify-recorddelivery-cap-validate", () => {
     const store = new MemoryNotifyStore();
     const { item } = await store.addItem({ personId: "p1", app: "ntwrk", eventType: "e", subjectId: "s", urgency: "normal", summary: "hi" } as never, 1000);
