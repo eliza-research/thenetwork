@@ -123,7 +123,8 @@ const CHAT: Record<RichnessTier, ChatParams> = {
 
 export function chatCoverage(p: Persona, tier: RichnessTier, r: Rng): ChatCoverage {
   const c = CHAT[tier];
-  const keep = <T>(xs: T[], prob: number, min = 0) => {
+  const keep = <T>(input: T[], prob: number, min = 0) => {
+    const xs = [...new Set(input)];
     const kept = xs.filter(() => r.bool(prob));
     return kept.length >= min || !xs.length ? kept : xs.slice(0, min);
   };
