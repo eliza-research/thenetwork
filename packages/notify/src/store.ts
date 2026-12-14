@@ -170,7 +170,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async pendingDeliveries(personId: string) {
-    return [...this.deliveries.values()].filter(d => d.personId === personId && !d.outcome).map(copyDelivery);
+    return [...this.deliveries.values()].filter(d => d.personId === personId && !d.outcome)
+      .sort((a, b) => a.sentAt - b.sentAt).map(copyDelivery);
   }
 
   async expireDeliveries(before: number, at: number) {
