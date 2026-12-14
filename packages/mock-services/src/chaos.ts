@@ -117,8 +117,9 @@ function matchesPath(pattern: string | undefined, path: string): boolean {
 }
 
 function copyChaosRule(rule: ChaosRule): ChaosRule {
-  const fault = { ...rule.fault } as ChaosRule["fault"] & { accounts?: string[] };
+  const fault = { ...rule.fault } as ChaosRule["fault"] & { accounts?: string[]; body?: Record<string, unknown> };
   if (Array.isArray(fault.accounts)) fault.accounts = [...fault.accounts];
+  if (fault.body) fault.body = structuredClone(fault.body);
   return { ...rule, fault };
 }
 
