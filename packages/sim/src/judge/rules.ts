@@ -53,11 +53,12 @@ export function countQuestions(text: string): number {
 
 export function checkMessage(text: string, ctx: RuleContext = {}): RuleResult {
   const v: RuleViolation[] = [];
-  const max = ctx.maxChars ?? 480, soft = ctx.softMaxChars ?? 320;
+  const limit = (value: number | undefined, fallback: number) => value !== undefined && Number.isFinite(value) && value >= 0 ? value : fallback;
+  const max = limit(ctx.maxChars, 480), soft = limit(ctx.softMaxChars, 320);
   if (text.length > max) v.push({ rule: "length", severity: "error", detail: `${text.length} chars > ${max}` });
   else if (text.length > soft) v.push({ rule: "length", severity: "warn", detail: `${text.length} chars > ${soft}` });
   const q = countQuestions(text);
-  if (q > (ctx.maxQuestions ?? 1)) v.push({ rule: "one_question", severity: "error", detail: `${q} questions` });
+  if (q > limit(ctx.maxQuestions, 1)) v.push({ rule: "one_question", severity: "error", detail: `${q} questions` });
   if (PHONE.test(text)) v.push({ rule: "contact_phone", severity: "error", detail: "phone number" });
   if (EMAIL.test(text)) v.push({ rule: "contact_email", severity: "error", detail: "email address" });
   if (HANDLE.test(text)) v.push({ rule: "contact_handle", severity: "error", detail: "social handle" });
