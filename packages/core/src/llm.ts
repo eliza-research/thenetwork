@@ -836,10 +836,10 @@ function isSelfHostedAllowed(parsed: URL, env: LlmBaseUrlEnv): boolean {
   if (isBlockedLlmHost(hostname)) return false;
   if (isLoopbackHostname(hostname) && !llmLoopbackAllowed(env)) return false;
   if (parsed.protocol === "https:") {
-    return allowlist.has(host) || (parsed.port === "" && allowlist.has(hostname));
+    return allowlist.has(host) || (parsed.port === "" && (allowlist.has(hostname) || allowlist.has(`${hostname}:443`)));
   }
   if (parsed.protocol === "http:" && isLoopbackHostname(hostname) && llmLoopbackAllowed(env)) {
-    return allowlist.has(host) || allowlist.has(hostname);
+    return allowlist.has(host) || allowlist.has(hostname) || (parsed.port === "" && allowlist.has(`${hostname}:80`));
   }
   return false;
 }
