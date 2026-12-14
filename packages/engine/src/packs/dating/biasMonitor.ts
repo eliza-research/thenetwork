@@ -26,6 +26,7 @@ export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; t
   const acc = new Map<string, { n: number; mm: number; proposals: number; dates: number; secondDates: number }>();
   const tot = { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
   for (const r of rows) {
+    if (![r.memberMonths, r.proposals, r.dates, r.secondDates].every(v => Number.isFinite(v) && v >= 0)) continue;
     const g = acc.get(r.group) ?? { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
     for (const t of [g, tot]) { t.n++; t.mm += r.memberMonths; t.proposals += r.proposals; t.dates += r.dates; t.secondDates += r.secondDates; }
     acc.set(r.group, g);
