@@ -44,9 +44,9 @@ async function postJson(
     const res = await fetchFn(url, {
       method: "POST",
       headers: {
+        ...Object.fromEntries(Object.entries(opts.headers ?? {}).filter(([k]) => !["content-type", "idempotency-key"].includes(k.toLowerCase()))),
         "content-type": "application/json",
         "idempotency-key": opts.idempotencyKey,
-        ...(opts.headers ?? {}),
       },
       body: JSON.stringify(payload),
       signal: controller.signal,
