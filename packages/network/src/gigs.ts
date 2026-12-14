@@ -401,8 +401,9 @@ export function parseGigPosting(body: string): GigPostingDraft {
     const wanted = [...roleText.matchAll(new RegExp(rx.source, "gi"))].some(hit => {
       const before = roleText.slice(0, hit.index);
       const after = roleText.slice(hit.index + hit[0].length);
-      return !/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*$/i.test(before)
-        && !/^\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b/i.test(after);
+      return !/\b(?:no need for|no|not|never|without|free of|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*$/i.test(before)
+        && !/^\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b/i.test(after)
+        && !/^-free\b/i.test(after);
     });
     if (wanted && !skills.includes(sk)) skills.push(sk);
   }
