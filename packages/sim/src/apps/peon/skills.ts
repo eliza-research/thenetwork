@@ -82,6 +82,15 @@ export const AREAS: Record<City, { id: string; jobWeight: number; neighbours: st
     { id: "miami_beach", jobWeight: 0.16, neighbours: ["brickell_downtown", "wynwood_midtown"] },
   ],
 };
+for (const value of Object.values(AREAS)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(AREAS);
 
 /** Zip codes per area (proxies only; never in a matchable or shareable facet). */
 export const ZIPS: Record<string, string[]> = {
@@ -98,3 +107,7 @@ export const ZIPS: Record<string, string[]> = {
   brickell_downtown: ["33130", "33131", "33132", "33136"], wynwood_midtown: ["33127", "33137", "33138"],
   coral_gables_grove: ["33133", "33134", "33135"], miami_beach: ["33139", "33140", "33141"],
 };
+for (const value of Object.values(ZIPS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(ZIPS);
