@@ -13,7 +13,8 @@ const LONG_DIGITS = /\d{6,}/g;
  * or one group per line: member text is multiline, and a line break separates groups like a space). */
 const US_SSN = /\b\d{3}(?:[-‐‑‒–—− \t\u00a0.\/]|[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*)\d{2}(?:[-‐‑‒–—− \t\u00a0.\/]|[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*)\d{4}\b/g;
 // Keep punctuation separate from horizontal spacing so a period followed by a space ends a group.
-const NUMBER_SEPARATOR = String.raw`(?:[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*|[ \t\u00a0]+|[.‐‑‒–—−\/-])`;
+const NUMBER_SEPARATOR = String.raw`(?:[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*|[ \t\u00a0]+|[.‐‑‒–—−-])`;
+const SLASH_CARD = /\b\d{4}(?:\/\d{4}){3}\b/g;
 const NUMBER_SEPARATORS = new RegExp(NUMBER_SEPARATOR, "g");
 /** ISO 13616 IBAN (15-34 alphanumeric chars and at least 10 digits). */
 const IBAN = new RegExp(String.raw`\b[A-Z]{2}\d{2}(?:${NUMBER_SEPARATOR}?[A-Z0-9]{2,4}){2,7}(?:${NUMBER_SEPARATOR}?[A-Z0-9]{1,4})?\b`, "gi");
@@ -30,6 +31,10 @@ function maskIban(match: string): string {
   return compact.replace(/\D/g, "").length >= 10 ? "[number]" : match;
 }
 
+function maskSlashCard(match: string): string {
+  return match.split("/").every(group => /^(?:19|20)\d{2}$/.test(group)) ? match : "[number]";
+}
+
 function maskGroupedDigits(match: string): string {
   return YEAR_OR_DATE_LIST.test(match) ? match : "[number]";
 }
@@ -39,6 +44,7 @@ function maskContactPatterns(text: string): string {
   let t = text
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
+    .replace(SLASH_CARD, maskSlashCard)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
   const years: string[] = [];
   t = t.replace(YEAR_LIST, match => {

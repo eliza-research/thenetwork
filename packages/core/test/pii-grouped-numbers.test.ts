@@ -46,6 +46,15 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("Dates 2026-12-08    2026-12-09")).toBe("Dates 2026-12-08    2026-12-09");
   });
 
+  it("masks slash-grouped SSNs and strict 4-digit-group slash cards, but not slash dates", () => {
+    expect(maskPii("ssn 123/45/6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("card 4111/1111/1111/1111")).toBe("card [number]");
+    expect(maskPii("Years 1996/2000/2004/2008")).toBe("Years 1996/2000/2004/2008");
+    expect(maskPii("on 12/25/2026")).toBe("on 12/25/2026");
+    expect(maskPii("free 12/20 12/21 12/22 12/23")).toBe("free 12/20 12/21 12/22 12/23");
+    expect(maskPii("12/25/2026-12/31/2026")).toBe("12/25/2026-12/31/2026");
+  });
+
   it("preserves ZIP codes, ISO dates, SSNs, phone labels, and long ungrouped runs", () => {
     expect(maskPii("zip 10001 on 2026-12-08")).toBe("zip 10001 on 2026-12-08");
     expect(maskPii("ssn 123-45-6789")).toBe("ssn [REDACTED_SSN]");
