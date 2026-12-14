@@ -98,7 +98,7 @@ export function parseBirthDate(birthDate: string): { year: number; month: number
 /** Compute exact whole calendar years on the Clock UTC day. Returns null if malformed or in the future. */
 export function ageFromBirthDate(birthDate: string, nowMs: number): number | null {
   const parsed = parseBirthDate(birthDate);
-  if (!parsed) return null;
+  if (!parsed || !Number.isFinite(nowMs)) return null;
   const today = utcDatePartsFromMs(nowMs);
   let age = today.year - parsed.year;
   if (today.month < parsed.month || (today.month === parsed.month && today.day < parsed.day)) {
