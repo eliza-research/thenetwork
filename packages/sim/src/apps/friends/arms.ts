@@ -20,4 +20,4 @@ export function friendsArms(packOverride: Record<string, unknown> = {}): Record<
   };
 }
 
-export const ARMS: Record<string, FriendsArm> = friendsArms();
+export const ARMS: Record<string, FriendsArm> = Object.freeze(friendsArms());
