@@ -320,7 +320,16 @@ const DIGIT_WORDS: Record<string, string> = { zero: "0", oh: "0", o: "0", one: "
 export function spelledPhone(text: string): boolean {
   const toks = text.toLowerCase().replace(/\b\d{1,2}:\d{2}\b/g, " time ").split(/[^a-z0-9]+/).filter(Boolean);
   let run = 0;
-  for (const t of toks) {
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i]!;
+    if (t === "double" || t === "triple") {
+      const next = toks[i + 1];
+      if (next !== undefined && (DIGIT_WORDS[next] !== undefined || /^\d$/.test(next))) {
+        run += t === "double" ? 2 : 3;
+        i++;
+        continue;
+      }
+    }
     const d = /^\d+$/.test(t) ? t : DIGIT_WORDS[t] !== undefined && t !== "o" && t !== "oh" ? DIGIT_WORDS[t]! : (t === "o" || t === "oh") && run > 0 ? "0" : null;
     if (d === null) { if (run >= 7) return true; run = 0; continue; }
     run += d.length;
