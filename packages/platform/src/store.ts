@@ -301,6 +301,7 @@ export class MemoryPeopleStore implements PeopleStore {
   async getPerson(id: string) { return this.people.get(id); }
   async createPerson(p: { id: string; e164: string; method: PhoneMethod; at: number; lowestAge: number | null; phoneHash?: string; joiningSession?: string | null }) {
     if (this.phones.has(p.e164)) throw new Error("phone already linked");
+    if (this.people.has(p.id) && this.people.get(p.id)?.deletedAt === null) throw new Error("person id in use");
     const back = p.phoneHash ? [...this.personHash].find(([id, h]) => h === p.phoneHash && this.people.get(id)?.deletedAt !== null)?.[0] : undefined;
     const floor = p.phoneHash ? this.ageFloors.get(p.phoneHash) : undefined;
     const readings = createdReadings(floor, p.lowestAge, p.at);
