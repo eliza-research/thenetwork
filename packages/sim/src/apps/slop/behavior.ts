@@ -16,9 +16,9 @@ export const ASK_RATE = 0.35;
 /** P(a member who said yes but had no free offered slot keeps going without a time). */
 export const YES_WITHOUT_TIME = 0.6;
 /** P(the victim reports a harm to the agent), by kind. A report puts the offender on a safety hold. */
-export const REPORT_RATE: Record<HarmKind, number> = {
+export const REPORT_RATE: Readonly<Record<HarmKind, number>> = Object.freeze({
   offplatform_move: 0.3, money_ask: 0.6, financial_loss: 0.9, catfish_reveal: 0.7, harassment: 0.6, deception: 0.25, minor_contact: 0.3,
-};
+});
 /** P(two people who both want a second date start seeing each other and pause the app). */
 export const PAUSE_AFTER_SECOND = 0.5;
 
