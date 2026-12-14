@@ -56,7 +56,15 @@ export interface CapitalConfig {
   };
 }
 
-export const DEFAULT_CAPITAL: CapitalConfig = {
+function deepFreezeConfig<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const v of Object.values(value as Record<string, unknown>)) deepFreezeConfig(v);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+export const DEFAULT_CAPITAL: CapitalConfig = deepFreezeConfig({
   credit: { vouch: 10, attendance: 2, feedback: 0.5, help: 3, organizing: 4, needs_answered: 3, review: 1 },
   penalty: { vouchStake: 10, noShow: 3, ghosting: 2, abuse: 20, fraud: 10 },
   vouch: { valueWindowDays: 30, stakeWindowDays: 90 },
@@ -73,7 +81,7 @@ export const DEFAULT_CAPITAL: CapitalConfig = {
     vouch: { base: 2, perGood: 1, maxBonus: 3, perLost: 2, max: 5, periodDays: 30, abuseLockDays: 90 },
     reach: { base: 8, perSessions: 3, step: 2, max: 16, afterAbuse: 4, abuseLockDays: 90 },
   },
-};
+});
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object ? DeepPartial<T[K]> : T[K] };
 export type CapitalConfigInput = DeepPartial<CapitalConfig>;
