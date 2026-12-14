@@ -28,7 +28,10 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
 
   const byLabel = new Map<string, { label: string; k: number }>();
   for (const e of kept.filter(e => e.category === "organizing")) {
-    const l = e.provenance.label?.trim() || "plan";
+    // Internal whitespace runs are the same label spelled with a wider gap:
+    // "climbing  night" and "climbing\tnight" organized the same thing, and
+    // the story should neither split the count nor print the double space.
+    const l = e.provenance.label?.trim().replace(/\s+/g, " ") || "plan";
     const key = l.toLowerCase();
     const cur = byLabel.get(key);
     if (cur) cur.k += 1; else byLabel.set(key, { label: l, k: 1 });
