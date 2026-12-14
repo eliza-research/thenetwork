@@ -22,75 +22,6 @@ describe.skipIf(!pgAvailable)("saved profile read hardening (Postgres)", () => {
     if (url) await dropDb(url);
   });
 
-  test("recognizes The Network multi-word brand in own, multi-app unclear, and other-person profile read requests", () => {
-    for (const ownNamed of [
-      "Show my The Network profile",
-      "What does my saved The Network profile say?",
-      "Show me the The Network profile you saved",
-      "Let me check my current The Network profile, please.",
-    ]) {
-      const parsed = profileReadRequest(ownNamed);
-      expect(parsed).toBeDefined();
-      expect(parsed?.decision.intent).toBe("NamedRead");
-      expect(parsed?.app).toBe("ntwrk");
-    }
-
-    const unclear = profileReadRequest("Show my Friends and The Network profiles");
-    expect(unclear?.decision.intent).toBe("UnclearRead");
-    expect(unclear?.app).toBeUndefined();
-
-    for (const otherNamed of [
-      "Show Maya's The Network profile",
-      "Show my friend's The Network profile",
-    ]) {
-      const parsed = profileReadRequest(otherNamed);
-      expect(parsed?.decision.intent).toBe("OtherProfile");
-      expect(parsed?.app).toBeUndefined();
-    }
-  });
-
-  test("preserves read classification when trailing courtesy words follow no-change clauses or use contractions while rejecting real edits", () => {
-    expect(profileReadRequest("Show my Friends profile, do not change anything, thanks.")).toMatchObject({
-      app: "friends",
-      decision: { phase: "AwaitingAuthority", intent: "NamedRead" },
-    });
-    expect(profileReadRequest("Show my saved profile; leave it unchanged please!")).toMatchObject({
-      decision: { phase: "AwaitingAuthority", intent: "OwnRead" },
-    });
-    expect(profileReadRequest("What does my Friends profile say? Don't change anything.")).toMatchObject({
-      app: "friends",
-      decision: { phase: "AwaitingAuthority", intent: "NamedRead" },
-    });
-    expect(profileReadRequest("Could you check my Slop profile? Keep it unchanged, thank you!")).toMatchObject({
-      app: "slop",
-      decision: { phase: "AwaitingAuthority", intent: "NamedRead" },
-    });
-
-    expect(profileReadRequest("Show my Friends profile and change my job, thanks.")).toBeUndefined();
-    expect(profileReadRequest("Show my profile and leave Friends, please.")).toBeUndefined();
-  });
-
-  test("routes plural s-apostrophe and two-word given-name possessives to OtherProfile refusal", () => {
-    for (const foreign of [
-      "Show Chris' Friends profile",
-      "Show James' saved profile",
-      "What does Mary Jane's Friends profile say?",
-      "Show the friend's profile you saved",
-      "Show the boss's Friends profile you saved",
-    ]) {
-      const parsed = profileReadRequest(foreign);
-      expect(parsed).toBeDefined();
-      expect(parsed?.decision.intent).toBe("OtherProfile");
-      const resolved = stepProfileRead(parsed!.decision, {
-        type: "resolveRead",
-        sameMember: true,
-        optedOut: false,
-        requestedAppMatches: true,
-      });
-      expect(resolved.phase).toBe("RefuseOtherProfile");
-    }
-  });
-
   test("normalizes padded fields, omits blank interests and non-finite ages, and resolves trimmed homeCity labels from PostgreSQL memberships", async () => {
     const store = new PgPeopleStore(sql);
     const personA = randomUUID();
@@ -156,5 +87,79 @@ describe.skipIf(!pgAvailable)("saved profile read hardening (Postgres)", () => {
       ].join("\n"),
     );
     expect(savedProfileText(APPS.slop, loadedB!, -5)).not.toContain("-5");
+  });
+});
+
+describe("saved profile read hardening (pure)", () => {
+  test("recognizes The Network multi-word brand in own, multi-app unclear, and other-person profile read requests", () => {
+    for (const ownNamed of [
+      "Show my The Network profile",
+      "What does my saved The Network profile say?",
+      "Show me the The Network profile you saved",
+      "Let me check my current The Network profile, please.",
+    ]) {
+      const parsed = profileReadRequest(ownNamed);
+      expect(parsed).toBeDefined();
+      expect(parsed?.decision.intent).toBe("NamedRead");
+      expect(parsed?.app).toBe("ntwrk");
+    }
+
+    const unclear = profileReadRequest("Show my Friends and The Network profiles");
+    expect(unclear?.decision.intent).toBe("UnclearRead");
+    expect(unclear?.app).toBeUndefined();
+
+    for (const otherNamed of [
+      "Show Maya's The Network profile",
+      "Show my friend's The Network profile",
+    ]) {
+      const parsed = profileReadRequest(otherNamed);
+      expect(parsed?.decision.intent).toBe("OtherProfile");
+      expect(parsed?.app).toBeUndefined();
+    }
+  });
+
+  test("preserves read classification when trailing courtesy words follow no-change clauses or use contractions while rejecting real edits", () => {
+    expect(profileReadRequest("Show my Friends profile, do not change anything, thanks.")).toMatchObject({
+      app: "friends",
+      decision: { phase: "AwaitingAuthority", intent: "NamedRead" },
+    });
+    expect(profileReadRequest("Show my saved profile; leave it unchanged please!")).toMatchObject({
+      decision: { phase: "AwaitingAuthority", intent: "OwnRead" },
+    });
+    expect(profileReadRequest("What does my Friends profile say? Don't change anything.")).toMatchObject({
+      app: "friends",
+      decision: { phase: "AwaitingAuthority", intent: "NamedRead" },
+    });
+    expect(profileReadRequest("Could you check my Slop profile? Keep it unchanged, thank you!")).toMatchObject({
+      app: "slop",
+      decision: { phase: "AwaitingAuthority", intent: "NamedRead" },
+    });
+
+    expect(profileReadRequest("Show my Friends profile and change my job, thanks.")).toBeUndefined();
+    expect(profileReadRequest("Show my profile and leave Friends, please.")).toBeUndefined();
+  });
+
+  test("routes plural s-apostrophe and multi-word given-name possessives to OtherProfile refusal", () => {
+    for (const foreign of [
+      "Show Chris' Friends profile",
+      "Show James' saved profile",
+      "What does Mary Jane's Friends profile say?",
+      "Show Mary Jane Watson's profile",
+      "What does Ana Maria Silva's Friends profile say?",
+      "Show Jean Luc Picard's The Network profile",
+      "Show the friend's profile you saved",
+      "Show the boss's Friends profile you saved",
+    ]) {
+      const parsed = profileReadRequest(foreign);
+      expect(parsed).toBeDefined();
+      expect(parsed?.decision.intent).toBe("OtherProfile");
+      const resolved = stepProfileRead(parsed!.decision, {
+        type: "resolveRead",
+        sameMember: true,
+        optedOut: false,
+        requestedAppMatches: true,
+      });
+      expect(resolved.phase).toBe("RefuseOtherProfile");
+    }
   });
 });
