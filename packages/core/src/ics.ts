@@ -41,7 +41,7 @@ export function escapeIcsText(value: string): string {
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
-    .replace(/\r\n|\r|\n/g, "\\n");
+    .replace(/\r\n|\r|\n|\u0085|\u2028|\u2029/g, "\\n");
 }
 
 function sanitizeUid(value: string): string {
