@@ -23,7 +23,7 @@ export interface LocalExchangeCategorySpec {
   readonly domain: "exchange";
 }
 
-export const SAFE_LOCAL_EXCHANGE_CATEGORIES: Readonly<Record<string, LocalExchangeCategorySpec>> = {
+export const SAFE_LOCAL_EXCHANGE_CATEGORIES: Readonly<Record<string, LocalExchangeCategorySpec>> = Object.freeze({
   housing: { code: "apa", exchangeCategory: "housing", kind: "ExtClassifiedExchange", domain: "exchange" },
   housing_apt: { code: "apa", exchangeCategory: "housing_apt", kind: "ExtClassifiedExchange", domain: "exchange" },
   housing_room_shared: { code: "roo", exchangeCategory: "housing_roommate_search", kind: "ExtClassifiedExchange", domain: "exchange" },
@@ -44,7 +44,8 @@ export const SAFE_LOCAL_EXCHANGE_CATEGORIES: Readonly<Record<string, LocalExchan
   rentals: { code: "spaces", exchangeCategory: "rentals", kind: "ExtClassifiedExchange", domain: "exchange" },
   spaces: { code: "spaces", exchangeCategory: "rentals", kind: "ExtClassifiedExchange", domain: "exchange" },
   coworking: { code: "spaces", exchangeCategory: "rentals", kind: "ExtClassifiedExchange", domain: "exchange" },
-};
+});
+for (const spec of Object.values(SAFE_LOCAL_EXCHANGE_CATEGORIES)) Object.freeze(spec);
 
 const BLOCKED_EXCHANGE_CATEGORIES = new Set([
   "cas",
