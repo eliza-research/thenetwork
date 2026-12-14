@@ -238,6 +238,7 @@ export function messageUtility(values: number[], cost: number, price: number): n
  */
 export function annoyance(ledger: readonly AttentionLedgerEntry[], memberId: MemberId, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const A = cfg.annoyance;
+  if (Number.isNaN(now)) return Number.isFinite(A.max) ? A.max : 1;
   const ev: { t: number; f: number; learnedPositive?: boolean }[] = [];
   const seen = new Set<string>();
   for (const e of ledger) {
