@@ -50,7 +50,8 @@ const planCodeOf = (code: string): HelpPlanCode => (shortCode.test(code) ? "Plan
  * @model spec/homeHelpPage.md
  */
 export function parseHomeHelpLink(fragment: string, kept = false): HomeHelpLinkRead {
-  const text = fragment.startsWith("#") ? fragment.slice(1) : fragment;
+  const trimmed = fragment.trim();
+  const text = trimmed.startsWith("#") ? trimmed.slice(1).trim() : trimmed;
   if (text === "") return { source: "LinkMissing", wellFormed: false, text: "" };
   const source: HelpLinkSource = kept ? "LinkFromKept" : "LinkFromAddress";
   const split = text.lastIndexOf("-");
