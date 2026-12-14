@@ -438,8 +438,17 @@ export function isVenueOpenAt(
       }
     }
   }
-  const remainingMinutes = bestRemaining < 0 ? 0 : bestRemaining;
-  return { open: bestRemaining >= bufferMin, remainingMinutes };
+  if (bestRemaining < 0) return { open: bestRemaining >= bufferMin, remainingMinutes: 0 };
+  let end = minuteOfDay + bestRemaining;
+  for (let day = 1; day <= 7 && end >= day * 1440; day++) {
+    const at = end - day * 1440;
+    const weekday = (resolvedParts.weekday + day) % 7;
+    const next = venue.hours.filter(slot => slot.weekday === weekday && slot.openMin <= at && slot.closeMin > at);
+    if (!next.length) break;
+    end = day * 1440 + Math.max(...next.map(slot => slot.closeMin));
+  }
+  const remainingMinutes = end - minuteOfDay;
+  return { open: remainingMinutes >= bufferMin, remainingMinutes };
 }
 
 /** Compute a 0..100 Bayesian Beta mean taste score for the venue across member archetypes. */
