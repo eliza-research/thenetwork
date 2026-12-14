@@ -41,15 +41,16 @@ export function cleanPhrase(text: string): string {
 }
 
 export function clampSms(text: string, fallback?: string, maxLen = SMS_MAX_CHARS): string {
+  const limit = Number.isFinite(maxLen) ? Math.max(0, Math.floor(maxLen)) : SMS_MAX_CHARS;
   const normalized = text.replace(/\s+/g, " ").trim();
-  if (normalized.length <= maxLen) return normalized;
+  if (normalized.length <= limit) return normalized;
   const candidate = fallback ? fallback.replace(/\s+/g, " ").trim() : normalized;
-  if (candidate.length <= maxLen) return candidate;
+  if (candidate.length <= limit) return candidate;
   const hasQuestion = candidate.endsWith("?");
   const suffix = hasQuestion ? "...?" : "...";
-  const cut = Math.max(0, maxLen - suffix.length);
+  const cut = Math.max(0, limit - suffix.length);
   const head = cutAtGrapheme(candidate, cut).replace(/[\s,.;:!?]+$/, "");
-  return `${head}${suffix}`;
+  return cutAtGrapheme(`${head}${suffix}`, limit);
 }
 
 function stripAllowedTokens(text: string, allow?: readonly string[]): string {
