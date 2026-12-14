@@ -13,9 +13,9 @@ import { canBeMatched, type Facet } from "@thenetwork/core";
 import type { AppProfile360, BusinessProfile360, DatingPrefs, DatingProfile360, MemberDetail } from "./types.ts";
 
 /** A score or rating of a person by its name (older rows and other raters). */
-const SCORE = /(^|[:_.])(desirability|attractiveness|attractive|attraction|hotness|looks|beauty|rating|ratings|elo|score|scores)([:_.=]|$)/i;
+const SCORE = /(^|[:_.\-/ ])(desirability|attractiveness|attractive|attraction|hotness|looks|beauty|rating|ratings|elo|score|scores)([:_.=\-/ ]|$)/i;
 /** The engine's photo rating tags (appearanceFacet in packages/engine/src/packs/slop/appearance.ts: appearance:face=..., appearance:overall=...). */
-const APPEARANCE = /^appearance:/i;
+const APPEARANCE = /^appearance[:\-_/]/i;
 /**
  * A machine rating of the person: an agent_private facet written by a rater (the service stores the
  * photo rating with source photo_rater and the id <member>:appearance), or any facet that carries the
