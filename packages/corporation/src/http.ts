@@ -97,9 +97,6 @@ export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseU
   if (!raw) {
     throw new Error(`Missing baseUrl for corp service '${service}'; set explicit baseUrl or CORP_*_BASE_URL env var.`);
   }
-  if (raw.endsWith(prefix)) {
-    return raw;
-  }
   try {
     const parsed = new URL(raw);
     // Appending the prefix to the raw string put it inside an existing query/fragment
