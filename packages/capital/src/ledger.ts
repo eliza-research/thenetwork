@@ -67,7 +67,7 @@ export class CapitalLedger {
    * appends every event it accepts before applying it. A restart keeps balances, levers and audit.
    */
   constructor(cfg: CapitalConfigInput = {}, opts: { store?: CapitalStore } = {}) {
-    this.cfg = resolveCapital(cfg);
+    this.cfg = deepFreeze(resolveCapital(cfg));
     if (opts.store) {
       const { events, reads } = opts.store.load();
       for (const e of events) this.record(e);
@@ -489,5 +489,9 @@ export const memberControlled = (e: LedgerEntry) =>
   e.category === "help" || e.category === "needs_answered" || (e.category === "attendance" && pairChosen(e.provenance.origin, e.provenance.verification));
 
 const planKey = (m: MemberId, p: string) => `${m}|${p}`;
+function deepFreeze<T>(v: T): T {
+  if (v && typeof v === "object") { for (const x of Object.values(v)) deepFreeze(x); Object.freeze(v); }
+  return v;
+}
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 const round = (x: number) => Math.round(x * 1000) / 1000;
