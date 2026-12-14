@@ -17,7 +17,7 @@ function normalizeCity(raw: string): SeedCity | "" {
   // (e.g. "Chicago, IL", "NYC, NY"), not only bare codes/names; an
   // unrecognized city silently disables the filter and returns every city.
   const code = /^(nyc|sf|la|chi|mia)(?:\s*,.*)?$/.exec(s)?.[1];
-  if (code === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
+  if (code === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan") || s.includes("queens") || s.includes("bronx") || s.includes("staten island")) return "nyc";
   if (code === "sf" || s.includes("san francisco") || s.includes("bay area")) return "sf";
   if (code === "la" || s.includes("los angeles")) return "la";
   if (code === "chi" || s.includes("chicago")) return "chicago";
