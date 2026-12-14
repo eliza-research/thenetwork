@@ -99,7 +99,7 @@ async function publicVenueName(tx: SQL, input: GatheringInput, now: number, city
       const untilEnd = (endsAt - startsAt + startsAt % MINUTE) / MINUTE;
       return plans.venueOpenForSlot(venue, slot, untilEnd, tz) ? venue.name : undefined;
     }
-    const dbVenues = await listActiveVenues(tx, city).catch(() => []);
+    const dbVenues = await listActiveVenues(tx, city, now).catch(() => []);
     const dbVenue = dbVenues.find(v => v.id === input.venue.id && v.public);
     if (!dbVenue || dbVenue.walkInGroupCapacity < input.capacity) return;
     const durationMin = Math.max(30, Math.round((endsAt - startsAt) / MINUTE));
