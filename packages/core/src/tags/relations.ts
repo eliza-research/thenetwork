@@ -226,20 +226,26 @@ function computeDescendants(start: string): ReadonlySet<string> {
 }
 
 for (const id of TAG_BY_ID.keys()) {
-  ANCESTORS_BY.set(id, computeAncestors(id));
+  ANCESTORS_BY.set(id, Object.freeze(computeAncestors(id).map((ancestor) => Object.freeze(ancestor))));
   DESCENDANTS_BY.set(id, computeDescendants(id));
 }
+for (const map of [COMPLEMENTS_BY, HARD_CONFLICTS_BY, SOFT_CONFLICTS_BY]) {
+  for (const edges of map.values()) {
+    for (const edge of edges) Object.freeze(edge);
+    Object.freeze(edges);
+  }
+}
 
-const EMPTY_ANCESTORS: readonly TagAncestor[] = [];
-const EMPTY_EDGES: readonly TagRelationEdge[] = [];
-const EMPTY_SET: ReadonlySet<string> = new Set();
+const EMPTY_ANCESTORS: readonly TagAncestor[] = Object.freeze([]);
+const EMPTY_EDGES: readonly TagRelationEdge[] = Object.freeze([]);
 
 export function ancestorsOf(tagId: string): readonly TagAncestor[] {
   return ANCESTORS_BY.get(tagId) ?? EMPTY_ANCESTORS;
 }
 
 export function descendantsOf(tagId: string): ReadonlySet<string> {
-  return DESCENDANTS_BY.get(tagId) ?? EMPTY_SET;
+  const descendants = DESCENDANTS_BY.get(tagId);
+  return descendants ? new Set(descendants) : new Set();
 }
 
 export function complementsOf(tagId: string): readonly TagRelationEdge[] {
