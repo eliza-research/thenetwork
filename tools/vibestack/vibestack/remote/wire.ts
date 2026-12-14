@@ -127,7 +127,16 @@ export interface Numbered<F> { readonly n: number; readonly frame: F }
 /** How often a linked client acknowledges; also its keepalive. */
 export const PING_MS = 15_000;
 /** A job no client confirmed within this long is dropped: nothing of the user's ran for it. */
-export const LEASE_MS = Number(process.env.VS_LEASE_MS ?? 240_000);
+export function leaseMs(raw: string | undefined): number {
+  const text = raw?.trim();
+  if (!text) return 240_000;
+  const ms = Number(text);
+  if (!Number.isInteger(ms) || ms < 1) {
+    throw new Error(`VS_LEASE_MS must be a whole number of milliseconds from 1 up, got "${text}"`);
+  }
+  return ms;
+}
+export const LEASE_MS = leaseMs(process.env.VS_LEASE_MS);
 
 export type Phase = "seeding" | "worktree" | "setup" | "provision" | "start" | "waiting";
 
