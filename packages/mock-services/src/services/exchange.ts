@@ -503,7 +503,9 @@ export async function handleExchangeRequest(
     const body = await parseJsonBody(req);
     const rawStatus = body.status;
     if (
-      !verb &&
+      verb !== "cancel" &&
+      verb !== "accept" &&
+      verb !== "complete" &&
       rawStatus !== undefined &&
       (typeof rawStatus !== "string" || !isValidActionStatus(rawStatus))
     ) {

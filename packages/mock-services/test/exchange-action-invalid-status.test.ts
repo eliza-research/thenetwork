@@ -71,6 +71,16 @@ describe("exchange action invalid status", () => {
     expect(await readActionStatus(inquiry.id)).toBe("sent");
   });
 
+  it("rejects an unknown status on the reply verb and leaves the action unchanged", async () => {
+    const inquiry = await createInquiry();
+
+    const result = await updateAction(inquiry.id, { status: "banana" }, "reply");
+
+    expect(result.status).toBe(400);
+    expect(result.data).toEqual({ error: "invalid_status", status: "banana" });
+    expect(await readActionStatus(inquiry.id)).toBe("sent");
+  });
+
   it("rejects a non-string status and leaves the action unchanged", async () => {
     const inquiry = await createInquiry();
 

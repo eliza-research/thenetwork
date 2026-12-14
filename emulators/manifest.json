@@ -614,7 +614,7 @@
         "packages/mock-services/src/web/exchange.ts"
       ],
       "status": "verified",
-      "contractHash": "83fc24ffa3603ec6d747e163b3ffb9e3bcf10819eaddc3c205a35d9dd7166bcf",
+      "contractHash": "43ece93fa751dc3b66bee0633f7e6085c3461b862ebd7576348e5f44de33a12b",
       "verifiedAt": "2026-12-06T10:31:14.908Z",
       "verifiedEndpoints": [
         "GET /web/exchange/craigslist"
