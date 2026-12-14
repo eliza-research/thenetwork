@@ -27,7 +27,7 @@ export function jsonResponse(
   status = 200,
   headers: Record<string, string> = {},
 ): Response {
-  return new Response(JSON.stringify(data), {
+  return new Response(status === 204 || status === 205 || status === 304 ? null : JSON.stringify(data), {
     status,
     headers: {
       ...CORS_HEADERS,
