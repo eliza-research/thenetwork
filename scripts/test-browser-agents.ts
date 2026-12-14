@@ -7,11 +7,14 @@
  *   pnpm run test:browser-agents -- --install   # install Chromium if missing
  */
 
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  BrowserAgentRunner,
+  loadPlaywrightModule,
   resolveChromiumExecutablePath,
   resolvePlaywrightModule,
 } from "../packages/mock-services/src/browser-agent.ts";
@@ -51,6 +54,51 @@ function installChromiumWithFallback(): number {
   return corepackRes.status ?? pnpmRes.status ?? 1;
 }
 
+type Exercise = (task: { url: string; query: string }) => Promise<string>;
+type LocalServer = { origin: string; close(): Promise<void> };
+
+// spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
+async function checkWebsites(playwrightModule: string, sites: string[]): Promise<void> {
+  const root = process.env.VIBESTACK_EMULATORS_DIR;
+  if (!root || !isAbsolute(root)) throw new Error("Set VIBESTACK_EMULATORS_DIR to the absolute path of a trusted vibestack-emulators checkout.");
+  const client: {
+    rehearseWebsiteTwins(options: { baseUrl: string; sites: string[]; exercise: Exercise }): Promise<string[]>;
+  } = await import(pathToFileURL(resolve(root, "qa/agent.mjs")).href);
+  const playwright = await loadPlaywrightModule(playwrightModule);
+  const browser = await playwright.chromium.launch({ headless: true });
+  let server: LocalServer | undefined;
+  try {
+    let baseUrl = process.env.VIBESTACK_TWINS_URL;
+    if (baseUrl === undefined) {
+      const service: { startTwins(options: { port: number }): Promise<LocalServer> } =
+        await import(pathToFileURL(resolve(root, "src/server.ts")).href);
+      server = await service.startTwins({ port: 0 });
+      baseUrl = server.origin;
+    }
+    const verified = await client.rehearseWebsiteTwins({
+      baseUrl, sites,
+      async exercise({ url, query }) {
+        const agent = await BrowserAgentRunner.launch({ browser });
+        try {
+          assert.equal((await agent.browser_navigate(url)).status, "ok");
+          assert.equal((await agent.browser_type({ label: "Search", exact: true }, query)).status, "ok");
+          assert.equal((await agent.browser_click({ role: "button", name: "Search", exact: true })).status, "ok");
+          const snapshot = await agent.browser_snapshot();
+          assert.equal(snapshot.status, "ready");
+          assert.equal(new URL(snapshot.url).origin, new URL(url).origin);
+          assert.equal(agent.getStats().externalRequestsBlocked, 0);
+          return snapshot.ariaTree.match(/results for “([^”]+)”/u)?.[1] ?? "";
+        } finally {
+          await agent.close();
+        }
+      },
+    });
+    process.stdout.write(JSON.stringify({ ok: true, verified }) + "\n");
+  } finally {
+    await Promise.all([browser.close(), server?.close()]);
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const autoInstall = args.includes("--install");
@@ -83,6 +131,11 @@ async function main(): Promise<void> {
         "or re-run with `-- --install`.",
     );
     process.exit(1);
+  }
+
+  if (args.includes("--websites")) {
+    if (allBrowser) throw new Error("Run --websites and --all-browser separately.");
+    return checkWebsites(playwrightModule, extraVitestArgs.filter((arg) => arg !== "--websites"));
   }
 
   const vitestBin = resolve(REPO_ROOT, "node_modules/vitest/vitest.mjs");

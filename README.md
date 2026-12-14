@@ -136,6 +136,29 @@ The simulator runs offline and calls no model. The integration and e2e suites
 use real Postgres and HTTP. [CONTRIBUTING.md](CONTRIBUTING.md#6-the-validation-layer)
 lists every check, and the [test policy](docs/tests-policy.md) gives the rules.
 
+### Shared browser-agent checks
+
+Use Node 26 and run `pnpm install` in a trusted
+[vibestack-emulators](https://github.com/SlopDotCash/vibestack-emulators)
+checkout on the test machine. In The Network checkout, run these commands.
+
+```bash
+export VIBESTACK_EMULATORS_DIR=/absolute/path/to/vibestack-emulators
+pnpm run test:browser-agents --install --websites craigslist gmail
+pnpm run test:browser-agents --websites
+```
+
+`--websites` selects the shared website suite. Omit the site IDs to run
+every site in the catalog. The runner starts a local server on a free port
+and closes it at the end. Set `VIBESTACK_TWINS_URL` to use an existing
+loopback server. Both checkouts and the browser must run on the same host.
+
+The shared API signs in to a new synthetic run and approves its demo
+challenge. The Network browser agent uses the Search field, submits the
+form and reads the result from the accessibility tree. The check verifies
+the saved query and resets the run. It needs no model or provider account.
+The regular `test:browser-agents` suite still uses the built-in HTTP twins.
+
 ## Deployment
 
 | Part | Where it runs |
@@ -274,6 +297,7 @@ from The Network root.
 | | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). |
 | | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. |
 | | `pnpm run mocks:dev` | Start the local loopback Digital Twins server (`packages/mock-services`). |
+| | `pnpm run test:browser-agents --websites` | Run the browser agent against all shared local websites. Append IDs such as `craigslist gmail` to select sites. |
 | | `pnpm run quint:check` | Exercise the action-based flows in `spec/models/`. |
 | | `pnpm run typecheck`, `pnpm run test:integration`, `pnpm run test:e2e`, `pnpm run test:qa`, `pnpm run test:browser-agents`, `pnpm run sim`, `pnpm run sim:full` | Check the application, QA and browser-agent suites, and simulation harnesses. |
 
