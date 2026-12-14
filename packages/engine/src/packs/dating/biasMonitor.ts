@@ -27,7 +27,8 @@ export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; t
   const tot = { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
   for (const r of rows) {
     const g = acc.get(r.group) ?? { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
-    for (const t of [g, tot]) { t.n++; t.mm += r.memberMonths; t.proposals += r.proposals; t.dates += r.dates; t.secondDates += r.secondDates; }
+    const clean = (v: number) => (Number.isFinite(v) ? Math.max(0, v) : 0);
+    for (const t of [g, tot]) { t.n++; t.mm += clean(r.memberMonths); t.proposals += clean(r.proposals); t.dates += clean(r.dates); t.secondDates += clean(r.secondDates); }
     acc.set(r.group, g);
   }
   const per = (t: typeof tot) => Object.fromEntries(OUTCOME_METRICS.map(m => [m, biasRateFor(!!t.mm, t[m] / t.mm)])) as Record<OutcomeMetric, number>;
