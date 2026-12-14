@@ -55,7 +55,7 @@ export const SLOP_DEFAULT_OPTIONS: SlopPackOptions = {
 
 export function datingOptions(over: DeepPartial<SlopPackOptions> = {}): SlopPackOptions {
   const merge = (b: any, o: any): any => {
-    if (o === undefined) return b;
+    if (o === undefined || o === null) return b;
     if (Array.isArray(b) || typeof b !== "object" || b === null) return o;
     const out: any = { ...b };
     for (const k of Object.keys(o)) out[k] = merge(b[k], o[k]);
