@@ -87,8 +87,9 @@ const FORBIDDEN_BILLING_KEYS = new Set([
   "sponsorBidCents",
 ]);
 
+const normalizeBillingKey = (k: string) => k.toLowerCase().replace(/[^a-z0-9]/g, "");
 const FORBIDDEN_BILLING_KEYS_NORMALIZED = new Set(
-  [...FORBIDDEN_BILLING_KEYS].map((k) => k.toLowerCase().replace(/[_-]/g, "")),
+  [...FORBIDDEN_BILLING_KEYS].map(normalizeBillingKey),
 );
 
 function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
@@ -105,7 +106,7 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
     for (const [k, v] of value.entries()) {
       const key = String(k);
       const path = prefix ? `${prefix}.${key}` : key;
-      if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(key.toLowerCase().replace(/[_-]/g, ""))) {
+      if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(normalizeBillingKey(key))) {
         found.push(path);
       }
       found.push(...findForbiddenBillingKeys(v, path));
@@ -124,7 +125,7 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
   const found: string[] = [];
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     const path = prefix ? `${prefix}.${k}` : k;
-    if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(k.toLowerCase().replace(/[_-]/g, ""))) {
+    if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(normalizeBillingKey(k))) {
       found.push(path);
     }
     found.push(...findForbiddenBillingKeys(v, path));
