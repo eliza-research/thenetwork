@@ -121,6 +121,7 @@ export function decodeAwsChunkedIfNeeded(req: Request, raw: Uint8Array): Uint8Ar
     if (!Number.isFinite(chunkLen) || chunkLen < 0) return raw;
     offset = crlf + 2;
     if (chunkLen === 0) break;
+    if (offset + chunkLen > raw.byteLength) return raw;
     out.push(raw.subarray(offset, offset + chunkLen));
     offset += chunkLen + 2;
   }
