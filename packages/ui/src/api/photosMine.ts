@@ -172,7 +172,9 @@ export async function takeBackShare(token: string, shareRef: string): Promise<Ta
  */
 export function holdingDayShown(addedOn: string): string {
   const [year, month, day] = addedOn.split("-").map(Number);
-  if (!year || !month || !day) return addedOn;
+  if (!year || !month || !day || month > 12 || day > 31) return addedOn;
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) return addedOn;
   const date = new Date(Date.UTC(year, month - 1, day));
   const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(date);
   const rest = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
