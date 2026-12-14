@@ -257,7 +257,7 @@ export function readOpeningCount(text: string): number {
   const quantity = (dozen ? text.replace(/(?:\s+and\s+a\s+half)?[-\s]*dozen$/i, "") || "1" : text).replace(/(\d)\s*[x×]$/i, "$1");
   const words = quantity.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
   const numeric = /^\d{1,3}(?:,\d{3})+$/.test(quantity) ? quantity.replaceAll(",", "") : quantity;
-  const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
+  const count = words.every(word => Object.hasOwn(WORDS, word) || word === "hundred")
     ? words.reduce((sum, word) => word === "hundred" ? sum * 100 : sum + WORDS[word]!, 0)
     : Number(numeric);
   const openings = dozen ? count * 12 + (extraHalf ? 6 : 0) : count;
