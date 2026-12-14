@@ -125,7 +125,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
       return { ...before, strikes: reduced, provisionalNoShow: false };
     }
     case "clean_attendance": {
-      const clean = before.completedSinceLastNoShow + 1;
+      const clean = (Number.isFinite(before.completedSinceLastNoShow) ? Math.max(0, before.completedSinceLastNoShow) : 0) + 1;
       return { ...before, strikes, completedSinceLastNoShow: clean,
         provisionalNoShow: clean < relCleanAttendancesPerDecay && !!before.provisionalNoShow };
     }
