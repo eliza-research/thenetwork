@@ -609,6 +609,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         ...(listingTags.list?.length ? { tags: listingTags.list } : {}),
       };
     }
+    if (tagsParsed.list?.some(t => removeParsed.list?.some(r => r.toLowerCase() === t.toLowerCase()))) return { ok: false, message: "A tag cannot be in both tags and remove_tags." };
     const profileExtras: SubmitProfileExtras | undefined = (tagsParsed.list?.length || removeParsed.list?.length || listingDraft)
       ? {
           ...(tagsParsed.list?.length ? { tags: tagsParsed.list } : {}),
