@@ -377,6 +377,13 @@ export interface NaturalRescheduleOptions {
   readonly openRef?: string;
 }
 
+export function bareRescheduleVote(raw: string): boolean | undefined {
+  const text = raw.trim();
+  if (SIMPLE_VOTE_YES.test(text)) return true;
+  if (SIMPLE_VOTE_NO.test(text)) return false;
+  return undefined;
+}
+
 /**
  * Natural-language reschedule parser layered cleanly over strict `parseRescheduleCommand`.
  * Deterministic (Clock-driven via `opts.nowMs`, never reads wall clock).
@@ -390,8 +397,8 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   if (strict && strict.kind !== "format") return strict;
 
   if (opts.openRef) {
-    if (SIMPLE_VOTE_YES.test(text)) return { kind: "vote", ref: opts.openRef, accepted: true };
-    if (SIMPLE_VOTE_NO.test(text)) return { kind: "vote", ref: opts.openRef, accepted: false };
+    const accepted = bareRescheduleVote(text);
+    if (accepted !== undefined) return { kind: "vote", ref: opts.openRef, accepted };
   }
 
   const hasCue = !!strict || NATURAL_RESCHEDULE_CUE.test(text)

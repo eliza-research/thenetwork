@@ -49,6 +49,7 @@ const minorScope = (notice: MinorNotice, singlePlayer: string): string => ({
   MinorSlopNotice: MINOR_SLOP,
   MinorPeonNotice: MINOR_PEON,
 } satisfies Record<MinorNotice, string>)[notice];
+const rescheduleUnavailable = "I couldn't apply that time change.";
 const REPORT_SAFETY_HINT = " If you're ever in danger, call 911 first.";
 
 /** Every member-facing text for one app. No text asks a member to reply "cancel" (a bare CANCEL is STOP). */
@@ -152,7 +153,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   rescheduleFormat: `Tell me which day and time you'd like to move it to (for example, “reschedule to Thursday 7pm”), or use RESCHEDULE YYYY-MM-DD HH:MM TO YYYY-MM-DD HH:MM with the old and proposed ${cancelDateLabel()} starts in 24-hour time.`,
   rescheduleFormatFor: (city?: CityId) =>
     `Tell me which day and time you'd like to move it to (for example, “reschedule to Thursday 7pm”), or use RESCHEDULE YYYY-MM-DD HH:MM TO YYYY-MM-DD HH:MM with the old and proposed ${tzLabel(city)} starts in 24-hour time.`,
-  rescheduleUnavailable: "I couldn't apply that time change.",
+  rescheduleUnavailable,
+  rescheduleExactReply: "Please use the RESCHEDULE YES or RESCHEDULE NO code from the time change you mean.",
   reschedulePending: "The time change needs everyone's acceptance.",
   videoChangePending: "I'm still checking the new time with the video service.",
   videoRoomUnconfirmed: "I couldn't confirm the video room. Please don't use the old link. You can ask for another time.",
@@ -160,19 +162,25 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   videoChangeUpdated: (proposed: string, zone: string, url: string) =>
     `Everyone agreed. Your video call is now ${proposed} (${zone}). Join here ${url}`,
   rescheduleDeclined: "Thanks. I closed that time change request.",
-  rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) =>
-    `Got it — I've asked the others about moving to ${proposed} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`,
-  rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string, multipleOpen = true) =>
-    multipleOpen
-      ? `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees. Just reply yes or no (or if you have more than one open change, Reply RESCHEDULE YES ${ref} / RESCHEDULE NO ${ref}).`
-      : `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees — just reply yes or no.`,
-  rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string, venue?: string) =>
-    venue
-      ? `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}) at ${venue}.`
-      : `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
-  arrivalRelayed: (summary?: string) => summary ? `Got it — I've updated them (${summary}).` : "Got it — I've passed that along.",
-  arrivalPreBriefNoted: (summary?: string) => summary
-    ? `Got it — noted (${summary}). I'll keep everyone posted as meetup time gets closer.`
+  rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) => proposed.trim()
+    ? `Got it — I've asked the others about moving to ${proposed.trim()} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`
+    : rescheduleUnavailable,
+  rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string, multipleOpen = true) => {
+    const from = original.trim(), to = proposed.trim(), reference = ref.trim();
+    if (!from || !to || (multipleOpen && !reference)) return rescheduleUnavailable;
+    const offer = `Could your meeting move from ${from} to ${to} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees`;
+    return multipleOpen
+      ? `${offer}. Reply RESCHEDULE YES ${reference} / RESCHEDULE NO ${reference}. If this is your only pending question, you can also reply yes or no.`
+      : `${offer} — just reply yes or no.`;
+  },
+  rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string, venue?: string) => {
+    if (!proposed.trim()) return "I couldn't confirm the new meeting time.";
+    const place = venue?.trim();
+    return `Everyone agreed. Your meeting is now ${proposed.trim()} (${resolveTzLabel(cityOrTzLabel)})${place ? ` at ${place}` : ", at the same place"}.`;
+  },
+  arrivalRelayed: (summary?: string) => summary?.trim() ? `Got it — I've updated them (${summary.trim()}).` : "Got it — I've passed that along.",
+  arrivalPreBriefNoted: (summary?: string) => summary?.trim()
+    ? `Got it — noted (${summary.trim()}). I'll keep everyone posted as meetup time gets closer.`
     : "Got it — noted. I'll keep everyone posted as meetup time gets closer.",
   venueSwapProposed: (venue: string, area?: string) =>
     `No problem — how about ${venue}${area ? ` in ${area}` : ""} instead? Still works for you?`,
