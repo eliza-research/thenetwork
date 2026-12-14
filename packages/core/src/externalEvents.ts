@@ -181,6 +181,7 @@ export function computeExternalApprovalCap(
   venueWalkInCapacity: number,
   targetRoomSize: number
 ): number {
+  if (![networkConfirmed, venueWalkInCapacity, targetRoomSize].every(Number.isSafeInteger)) return 0;
   return computeApprovedExternalCap(networkConfirmed, venueWalkInCapacity, targetRoomSize);
 }
 
