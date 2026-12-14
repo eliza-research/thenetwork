@@ -380,7 +380,7 @@ export class MemoryPeopleStore implements PeopleStore {
     const person = personId ? this.people.get(personId) : undefined;
     const hash = phoneHash ?? (personId ? this.personHash.get(personId) : undefined);
     const floor = hash ? this.ageFloors.get(hash) : undefined;
-    return { person: person && { ...person }, floor: floor && { ...floor }, signup: personId ? this.signupAges.get(personId) : undefined };
+    return { person: person && { ...person, birth: person.birth ? { ...person.birth, readings: { ...person.birth.readings } } : null }, floor: floor && { ...floor, readings: floor.readings ? { ...floor.readings } : null }, signup: personId && this.signupAges.get(personId) ? { ...this.signupAges.get(personId)! } : undefined };
   }
   async teenBarred(phoneHash: string) { return this.teenBars.has(phoneHash); }
   async barTeenPool(phoneHash: string, reason: TeenBarReason, at: number) { this.barTeenPoolNow(phoneHash, reason, at); }
