@@ -240,6 +240,7 @@ export class BlooioClient {
       body.to = req.to;
       if (req.from) body.from = req.from;
     }
+    if (/[\u0000-\u001f\u007f]/.test(req.idempotencyKey)) throw new ChannelSendError("idempotencyKey contains control characters", "invalid");
     let res: Response;
     try {
       res = await this.#fetch(url, {
