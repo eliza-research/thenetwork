@@ -39,7 +39,7 @@ import { GIG_COPY } from "../src/gigs.ts";
 import { gigRateAmount } from "@thenetwork/engine/src/packs/business/copy.ts";
 import { isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { stripBusinessTag } from "@thenetwork/engine/src/packs/business/schema.ts";
-import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
+import { canonicalNeighborhood, findCityNeighborhood, km, VENUES } from "../src/geo.ts";
 import { nextAt, tzForCity } from "../src/outreach.ts";
 import type { AppId } from "../../platform/src/apps.ts";
 
@@ -99,7 +99,7 @@ const zipsForCity = (city: City) => ZIPS.filter(z => z.market === city);
 
 /** The nearest zip in the pack's table to a neighborhood the member named (a coarse cell, never an address). */
 export function zipForArea(area: string | undefined, city: City = "nyc"): string | undefined {
-  const n = city === "nyc" ? (area ? NEIGHBORHOOD.get(area) : undefined) : findCityNeighborhood(area, city)?.neighborhood;
+  const n = city === "nyc" ? canonicalNeighborhood(area) : findCityNeighborhood(area, city)?.neighborhood;
   if (!n) return undefined;
   let best: { zip: string; d: number } | undefined;
   for (const z of zipsForCity(city)) { const d = km(n, { lat: z.lat, lng: z.lon }); if (!best || d < best.d) best = { zip: z.zip, d }; }
@@ -351,7 +351,7 @@ export function datingHooks(
         if (!zip) {
           const homeAreas = presence.find(p => p.memberId === m.id && p.type === "home")?.areas ?? [];
           const area = market === "nyc"
-            ? homeAreas.find(x => NEIGHBORHOOD.has(x))
+            ? homeAreas.find(x => !!canonicalNeighborhood(x))
             : homeAreas.find(x => !!findCityNeighborhood(x, market));
           zip = zipForArea(area, market);
           if (zip) facets.push({ id: `${m.id}:slop:area-zip`, memberId: m.id, kind: "fact", value: zip, tags: [`slop:zip:${zip}`], scope: "agent_private", provenance: "inferred", confidence: 0.6, validFrom: now, source: "chat", observedAt: now, inferred: true, confirmedByMember: false });
