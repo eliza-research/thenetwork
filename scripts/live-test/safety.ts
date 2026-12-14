@@ -43,7 +43,7 @@ export function parseAllowlist(raw: string | undefined): string[] {
 }
 
 export function normalizeRecipient(kind: RecipientKind, target: string): string {
-  const trimmed = target.trim();
+  const trimmed = target.normalize("NFKC").trim();
   if (!trimmed) return "";
   if (kind === "phone") {
     const hasPlus = trimmed.startsWith("+");
@@ -55,7 +55,7 @@ export function normalizeRecipient(kind: RecipientKind, target: string): string 
     return `+${digits}`;
   }
   if (kind === "email") {
-    return trimmed.toLowerCase();
+    return trimmed.toLowerCase().replace(/\.+$/, "");
   }
   return trimmed.replace(/^@+/, "").toLowerCase();
 }
