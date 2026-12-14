@@ -88,7 +88,7 @@ export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], n
     if (!isAssistant(explicit)) return deliver("explicit_thread");
     const sig = bySurface.get(explicit);
     if (!sig?.active) return deliver("explicit_not_connected");
-    return sig.ignoredStreak >= MAX_IGNORED_STREAK ? deliver("explicit_link_unused") : deliver("explicit", explicit);
+    return !Number.isFinite(sig.ignoredStreak) || sig.ignoredStreak >= MAX_IGNORED_STREAK ? deliver("explicit_link_unused") : deliver("explicit", explicit);
   }
 
   const channelSig = bySurface.get(prefs.channel);
