@@ -271,7 +271,7 @@ export function extractCareerTags(
     }
   }
   if (out.size > 0) return [...out];
-  const cleanFallback = fallbackTag.trim().toLowerCase();
+  const cleanFallback = fallbackTag.trim().toLowerCase().replace(/[^a-z0-9:_-]+/g, "_").replace(/^_+|_+$/g, "");
   return cleanFallback ? [cleanFallback] : [];
 }
 
