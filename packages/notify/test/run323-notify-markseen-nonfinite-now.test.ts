@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { MemoryNotifyStore } from "../src/store.ts";
 
-describe("notify-markseen-nonfinite-now", () => {
+describe("notify-markseen-nonfinite-now", async () => {
   test("notify-markseen-nonfinite-now", () => {
     const store = new MemoryNotifyStore();
     const input = { personId: "p1", app: "ntwrk", eventType: "e", subjectId: "s", urgency: "normal", summary: "hi" } as never;
