@@ -17,6 +17,13 @@ describe("listedEventMinimumAge hyphenated adult cues", () => {
     expect(listedEventMinimumAge({ title: "Singles-mixer social" })).toBe(18);
     expect(listedEventMinimumAge({ title: "Gallery night", description: "No-minors policy." })).toBe(18);
   });
+  it("reads plural hyphenated cues like the singular forms", () => {
+    expect(listedEventMinimumAge({ title: "Downtown cocktail-bars crawl" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Wine-bars night" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Beer-gardens party" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Dive-bars tour" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Singles-mixers social" })).toBe(18);
+  });
   it("keeps all-ages listings at 0", () => {
     expect(listedEventMinimumAge({ title: "All-ages book club" })).toBe(0);
     expect(listedEventMinimumAge({ title: "Family-friendly picnic" })).toBe(0);
