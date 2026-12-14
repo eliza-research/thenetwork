@@ -26,8 +26,10 @@ export const newToken = () => randomBytes(32).toString("base64url");
 export const tokenHash = (token: string, secret: string) => createHmac("sha256", secret).update(`session:${token}`).digest("hex");
 
 /** Opaque view marker for the verified app, phone and person. A marker never authenticates a session. */
-export const signupAccountView = (app: AppId, phoneKey: string, personId: string | null) =>
-  createHash("sha256").update(JSON.stringify(["signup-view/v2", app, phoneKey, personId])).digest("hex");
+export const signupAccountView = (app: AppId, phoneKey: string, personId: string | null) => {
+  if (!phoneKey.trim() || (personId !== null && !personId.trim())) throw new Error("signupAccountView: blank identifier");
+  return createHash("sha256").update(JSON.stringify(["signup-view/v2", app, phoneKey, personId])).digest("hex");
+};
 
 export class SessionService {
   constructor(private readonly store: PeopleStore, private readonly opts: { secret: string; phoneHash: (e164: string) => string; now?: () => number; ttlMs?: number; rotateMs?: number; maxMs?: number }) {}
