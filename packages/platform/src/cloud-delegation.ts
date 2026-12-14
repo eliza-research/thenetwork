@@ -38,7 +38,7 @@ export function productionCloudDelegation(o: { secret: string; now: () => number
       if(response.status===403 && value?.ok===false)return;
       if(!response.ok)throw new Error("Cloud delegation response unavailable");
       const identity=parseNetworkDelegation(value?.identity,networkTarget(app,o.realm??"canonical"),o.now());
-      if(!identity || typeof value.proof!=="string" || !value.proof.startsWith("ensd_") || value.proof.length>12000)return;
+      if(!identity || typeof value.proof!=="string" || !value.proof.startsWith("ensd_") || value.proof.length<=5 || /\s/.test(value.proof) || value.proof.length>12000)return;
       return {...identity,proof:value.proof};
     },
     async validate(app:NetworkLoginApp,stored:Record<string,unknown>):Promise<"valid"|"invalid"|"unavailable">{
