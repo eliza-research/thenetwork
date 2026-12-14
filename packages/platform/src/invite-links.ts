@@ -27,6 +27,7 @@ export async function storeMemberInvitation(
   tx: SQL, app: AppId, referral: ReferralJoin, relationship: string, now: number,
   expiresAt = now + memberInviteWindowMs, evidence?: Pick<HeldMemberInvitation, "durationMonths" | "depth">,
 ): Promise<void> {
+  if (!Number.isFinite(now) || !Number.isFinite(expiresAt) || expiresAt <= now) throw new InvitationUnavailable();
   await tx`insert into platform.member_invitations (app_id, token_hash, inviter_member_id, relationship, issued_at, expires_at, duration_months, depth)
     values (${app}, ${referral.tokenHash}, ${referral.inviterMemberId}, ${relationship}, ${new Date(now)}, ${new Date(expiresAt)},
       ${evidence?.durationMonths ?? null}, ${evidence?.depth ?? null})`;
