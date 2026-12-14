@@ -27,7 +27,7 @@ const WITHDRAW = new RegExp(`^WITHDRAW GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]
 const UUID = new RegExp(`^${ID}$`, "i");
 const REFERENCE_LETTERS = "abcdefghijklmnop";
 export function gatheringRsvpReference(id: string): string {
-  return id.replace(/-/g, "").replace(/[0-9a-f]/g, hex => REFERENCE_LETTERS[Number.parseInt(hex, 16)]!);
+  return id.toLowerCase().replace(/-/g, "").replace(/[0-9a-f]/g, hex => REFERENCE_LETTERS[Number.parseInt(hex, 16)]!);
 }
 
 function gatheringIdFromReference(reference: string): string {
