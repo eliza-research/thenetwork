@@ -209,7 +209,7 @@ export class BlooioClient {
 
   // ---------------- Read-only endpoints (safe for verification) ----------------
   async getMe(): Promise<BlooioMe> { return (await this.#get<{ data: BlooioMe }>("/me")).data; }
-  async listNumbers(): Promise<BlooioLine[]> { return (await this.#get<{ data: BlooioLine[] }>("/me/numbers")).data; }
+  async listNumbers(): Promise<BlooioLine[]> { const data = (await this.#get<{ data: unknown }>("/me/numbers")).data; if (!Array.isArray(data)) throw new BlooioApiError("Blooio GET /me/numbers returned non-array data", 200); return data as BlooioLine[]; }
   async listChannels(): Promise<Page<BlooioChannel>> { return this.#get("/channels?limit=200"); }
   async getChannelCapabilities(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/capabilities`); }
   async getChannelSettings(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/settings`); }
