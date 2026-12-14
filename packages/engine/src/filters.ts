@@ -487,7 +487,7 @@ function riskMatchers(cfg: EngineConfig): RegExp[] {
   if (!rs) {
     rs = [
       // Whole words / phrases only (plural allowed; "-" or "_" may stand for a space).
-      ...cfg.highRiskTerms.map(t => new RegExp(`\\b${escapeRe(normalizedVariants(t)[0] ?? "").replace(/ /g, "[\\s-]+")}(s|es)?\\b`)),
+      ...cfg.highRiskTerms.filter(t => (normalizedVariants(t)[0] ?? "").trim()).map(t => new RegExp(`\\b${escapeRe(normalizedVariants(t)[0] ?? "").replace(/ /g, "[\\s-]+")}(s|es)?\\b`)),
       ...(cfg.highRiskPatterns ?? []).map(p => new RegExp(p)),
       ...SAFETY_RES,
     ];
