@@ -66,9 +66,13 @@ export function validateSanctionedAtsBoard(
 }
 
 function inferWorkMode(tags: readonly string[], summary: string): "onsite" | "hybrid" | "remote" {
-  const text = `${tags.join(" ")} ${summary}`.toLowerCase();
-  if (text.includes("work_mode:remote") || /\bremote\b/.test(text)) return "remote";
-  if (text.includes("work_mode:hybrid") || /\bhybrid\b/.test(text)) return "hybrid";
+  const tagSet = new Set(tags.map((t) => t.toLowerCase()));
+  if (tagSet.has("work_mode:hybrid")) return "hybrid";
+  if (tagSet.has("work_mode:in_person") || tagSet.has("work_mode:in_person_only")) return "onsite";
+  if (tagSet.has("work_mode:remote") || tagSet.has("work_mode:remote_only")) return "remote";
+  const text = summary.toLowerCase();
+  if (/\bhybrid\b/.test(text)) return "hybrid";
+  if (/\bremote\b/.test(text)) return "remote";
   return "onsite";
 }
 
