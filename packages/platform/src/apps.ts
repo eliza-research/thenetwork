@@ -37,15 +37,15 @@ const ID_TO_MEMBER_DOMAIN: Record<DomainId, MemberDomain> = {
 };
 
 export function toMemberDomain(domain: DomainId): MemberDomain {
-  return ID_TO_MEMBER_DOMAIN[domain];
+  return Object.hasOwn(ID_TO_MEMBER_DOMAIN, domain) ? ID_TO_MEMBER_DOMAIN[domain] : undefined as never;
 }
 
 export function fromMemberDomain(domain: MemberDomain): DomainId {
-  return MEMBER_DOMAIN_TO_ID[domain];
+  return Object.hasOwn(MEMBER_DOMAIN_TO_ID, domain) ? MEMBER_DOMAIN_TO_ID[domain] : undefined as never;
 }
 
 export function toMemberDomainBrand(app: AppId): MemberDomainBrand {
-  return APP_TO_BRAND[app];
+  return Object.hasOwn(APP_TO_BRAND, app) ? APP_TO_BRAND[app] : undefined as never;
 }
 
 export function defaultDomainsForBrand(app: AppId, ageYears?: number | null): DomainId[] {
