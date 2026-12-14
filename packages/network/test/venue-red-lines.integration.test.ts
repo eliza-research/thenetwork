@@ -569,3 +569,19 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     }
   });
 });
+
+test("a member's own access request excludes a venue with steps", async () => {
+  const w = new Mini([{ id: "a", name: "Ana", age: 30, area: "Greenpoint", interests: ["coffee"] }]);
+  await w.say("a", "hi!");
+  const request = async (id: string, body: string) => {
+    await w.net.onInbound({ id, memberId: "a", body, ts: w.clock.now(), channel: "sms", source: "mcp" });
+  };
+  await request("context", "My sister needs elevator access. I have taken no steps toward a new job.");
+  expect(w.net.memberRedLines("a")).not.toContain("wheelchair");
+  await request("mine", "I need a venue with ramp access.");
+  expect(w.net.memberRedLines("a")).toContain("wheelchair");
+  const start = fromLocal(2026, 11, 18, 14, timeZoneOf("nyc"));
+  const venue = seedVenuesForCity("nyc")[0]!;
+  expect(w.net.venuePassesRedLines({ ...venue, wheelchairAccessible: true }, ["a"], start)).toBe(true);
+  expect(w.net.venuePassesRedLines({ ...venue, wheelchairAccessible: false }, ["a"], start)).toBe(false);
+});

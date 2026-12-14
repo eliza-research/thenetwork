@@ -1074,7 +1074,7 @@ const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["vegetarian", /\b(?:vegetarian|veggie\s+only|(?:don'?t|do\s+not|doesn'?t|never)\s+eat\s+meat|no\s+meat|meat[- ]?free)\b/i],
   ["vegan", /\b(?:strictly\s+vegan|vegan|plant[- ]?based|no\s+animal\s+products?)\b/i],
   ["severe_allergen", /\b(?:(?:severe|serious|deadly|life[- ]?threatening)\s+(?:food\s+)?allerg(?:y|ies|ic)|anaphylac\w*|epi[- ]?pen|(?:tree\s+)?(?:nut|peanut|shellfish|sesame|dairy|eggs?|fish|salmons?|tunas?|cods?|halibut|trouts?|catfish|anchov(?:y|ies)|sardines?|mackerel|herrings?|tilapia|snappers?|swordfish|bass|eels?|haddock|pollock|flounder|monkfish|carp|sturgeon|groupers?|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?)\s+allerg(?:y|ies)|allergic\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|salmons?|tunas?|cods?|halibut|trouts?|catfish|anchov(?:y|ies)|sardines?|mackerel|herrings?|tilapia|snappers?|swordfish|bass|eels?|haddock|pollock|flounder|monkfish|carp|sturgeon|groupers?|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?)|allerg(?:y|ies)\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|salmons?|tunas?|cods?|halibut|trouts?|catfish|anchov(?:y|ies)|sardines?|mackerel|herrings?|tilapia|snappers?|swordfish|bass|eels?|haddock|pollock|flounder|monkfish|carp|sturgeon|groupers?|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?))\b/i, true],
-  ["wheelchair", /\b(?:wheelchair(?:[- ]?accessible)?|ada\s+accessible|step[- ]?free|no\s+stairs|roll[- ]?in\s+access|mobility\s+aid|handicap\s+accessible|accessibility\s+required)\b/i],
+  ["wheelchair", /\b(?:wheelchair(?:[- ]?accessible)?|ada\s+accessible|step[- ]?free|no\s+stairs|(?<stepFree>no\s+steps|(?:ramp|elevator)\s+access)|roll[- ]?in\s+access|mobility\s+aid|handicap\s+accessible|accessibility\s+required)\b/i],
   ["smoke_free", /\b(?:smoke[- ]?free|non[- ]?smoker|no\s+smoking|no\s+smoke|avoid\s+smoke|allergic\s+to\s+smoke|no\s+smokers?|no\s+cigarettes?)\b/i, true],
   ["low_noise", /\b(?:low[- ]?noise|quiet\s+(?:only|places?|spots?|venues?)|somewhere\s+quiet|nothing\s+loud|no\s+loud(?:\s+(?:places?|bars?|venues?|music))?|hate\s+loud|can'?t\s+do\s+loud|sensory[- ]?friendly|noise[- ]?sensitive|hard\s+of\s+hearing|hearing\s+(?:aid|accessible)|overstimulated\s+by\s+noise)\b/i, true],
   ["daytime_only", /\b(?:daytime[- ]?only|only\s+daytime|no\s+after\s+dark|not\s+after\s+dark|before\s+dark|daylight\s+only|only\s+during\s+the\s+day|only\s+in\s+the\s+daytime|(?:don'?t|do\s+not|doesn'?t)\s+go\s+out\s+at\s+night|no\s+(?:late\s+)?nights?|mornings?\s+and\s+afternoons?\s+only)\b/i, true],
@@ -1113,6 +1113,14 @@ function severeAllergenStated(sentence: string): boolean {
   return false;
 }
 
+function stepFreeRequest(before: string, after: string): boolean {
+  const lead = before.trim().replace(/\s+/g, " ");
+  const tail = after.split(/[,;:]|\b(?:but|though|however)\b/, 1)[0]!.trim();
+  if (/\?/.test(tail) || ALLERGY_THIRD_PERSON.test(tail)) return false;
+  if (/^(?:(?:i|we) )?(?:need|require|use)(?: (?:a |an |the )?(?:place|venue|spot|restaurant|cafe) with)?$/.test(lead)) return true;
+  return /^(?:please)?$/.test(lead) && /^(?:please|required|needed|only|for me)?[.!]*$/.test(tail);
+}
+
 /** Extract canonical venue/dietary/accessibility red-line facet tags matching memberVenuePrefsOf(). */
 export function extractRedLineTags(body: string): string[] {
   const t = normText(body);
@@ -1130,6 +1138,7 @@ export function extractRedLineTags(body: string): string[] {
         const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
         if (thirdPersonClause(before)) continue;
         if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
+        if (m.groups?.stepFree && !stepFreeRequest(before, s.text.slice(m.index + m[0].length))) continue;
         if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
         tags.add(tag);
         break;
@@ -1407,6 +1416,8 @@ export function extractProfile(body: string, city?: CityId): Profile {
   // A negated like is not an interest ("not into running"): drop interests named only after a negation.
   const where = areaOf(body, city);
   const targetCity = where.area ? undefined : extractTargetCity(body);
+  const eveningRefusal = /(?:^|[.,!;])\s*(?:(?:i'm |i am )?not (?:usually )?free in the evenings|(?:my )?evenings (?:are not|aren't) (?:usually )?free)(?=\s*(?:$|[.,!;]))/.test(t);
+  const eveningOffer = /(?:^|[.,!;])\s*(?:(?:i'm |i am )?free in the evenings|(?:my )?evenings (?:are )?(?:usually )?free)(?=\s*(?:$|[.,!;]))/.test(t);
   const workForMe = new Set([...t.matchAll(/(?:^|[.,!;])\s*(weekends|groups|evenings) work(?: (?:best|well))?(?: for me)?(?=\s*(?:$|[.,!;]))/g)]
     .map(match => match[1]));
   return {
@@ -1415,8 +1426,8 @@ export function extractProfile(body: string, city?: CityId): Profile {
     ...(where.area ? { area: where.area } : {}), ...(where.unknown ? { areaUnknown: true } : {}),
     ...(targetCity ? { targetCity } : {}),
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
-    eveningsOpen: /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
-      : workForMe.has("evenings") || /evenings are (pretty )?open|free most evenings|evenings (are )?free/.test(t) ? true : undefined,
+    eveningsOpen: eveningRefusal || /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
+      : workForMe.has("evenings") || eveningOffer || /evenings are (pretty )?open|free most evenings/.test(t) ? true : undefined,
     groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true : undefined,
     weekends: workForMe.has("weekends") || /weekends are best|prefer weekends/.test(t) ? true : undefined,
   };
@@ -1435,7 +1446,13 @@ export interface VenueFeedbackExtracted {
 }
 
 const VENUE_CLOSED_RX = /\b(?:(?:it'?s|it is|it was|the place|the spot|the venue|they(?:'re| are| were)|bar|cafe|coffee shop|restaurant|bakery|brewery)\s+(?:is\s+|was\s+|were\s+)?(?:permanently\s+|temporarily\s+)?(?:closed|shut\s*down|boarded\s*up|out\s+of\s+business|locked\s*up|gone|shuttered)|(?:permanently|temporarily)\s+closed|shut\s*down|boarded\s*up|out\s+of\s+business|lights\s+were\s+off|closed\s+for\s+(?:a\s+private\s+event|renovations?))\b/;
-const venueDescription = String.raw`(?:^|[.!;,])\s*(?:it|(?:the |this |that )?(?:place|spot|venue|bar|cafe|coffee shop|brewery|patio|food hall|restaurant|park)) (?:was|is) (?:so|very|extremely|incredibly) `;
+const venueName = String.raw`(?:place|spot|venue|bar|cafe|coffee shop|brewery|patio|food hall|restaurant|park)`;
+const venueSubject = String.raw`(?:it|(?:the |this |that )?${venueName})`;
+const venueDescription = String.raw`(?:^|[.!;,])\s*${venueSubject} (?:was|is) (?:so|very|extremely|incredibly) `;
+const VENUE_CLOSED_DOWN = new RegExp(String.raw`(?:^|[.!;,])\s*(?:${venueSubject} (?:has )?|they (?:have )?)?closed down(?=\s*(?:$|[.!;,]))`);
+const VENUE_NO_RETURN = new RegExp(
+  String.raw`(?:^|[.!;,])\s*(?:but )?(?:(?:(?:i|we) )?(?:won'?t|will not|wouldn'?t|would not) go back|(?:i'm |i am |we're |we are )?(?:(?:not|never) going back|not interested(?: in going back)?))(?: there| to (?:the|this|that) ${venueName})?(?: again)?(?=\s*(?:$|[.!;,]))`,
+);
 const VENUE_ISSUE_RX: [RegExp, VenueIssue][] = [
   [new RegExp(String.raw`\b(?:too\s+loud|way\s+too\s+loud|couldn'?t\s+hear|could\s+not\s+hear|deafening|blasting\s+music|super\s+loud|really\s+loud|too\s+noisy|really\s+noisy|super\s+noisy)\b|${venueDescription}(?:loud|noisy)\b`), "too_loud"],
   [/\b(?:too\s+crowded|way\s+too\s+crowded|super\s+crowded|crowded|packed|shoulder\s+to\s+shoulder|no\s+space|crazy\s+wait|hour\s+wait|long\s+line)\b/, "too_crowded"],
@@ -1443,7 +1460,7 @@ const VENUE_ISSUE_RX: [RegExp, VenueIssue][] = [
   [/\b(?:bad\s+seating|nowhere\s+to\s+sit|no\s+(?:seating|chairs|seats)|no\s+tables|standing\s+room\s+only|couldn'?t\s+(?:get\s+a\s+table|find\s+a\s+seat)|uncomfortable\s+chairs)\b/, "bad_seating"],
   [/\b(?:wrong\s+vibe|weird\s+vibe|bad\s+vibe|off\s+vibe|(?:sketchy|creepy|strange)\s+(?:vibe|spot|place|area|bar|venue|cafe|restaurant)|dead\s+in\s+there|awkward\s+(?:spot|place|venue))\b/, "wrong_vibe"],
 ];
-const VENUE_REJECT_RX = /\b(?:not\s+interested(?:\s+in\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park))?|don'?t\s+like\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|skip\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|never\s+going\s+back|wouldn'?t\s+go\s+back|rather\s+go\s+somewhere\s+else|different\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+next\s+time)\b/;
+const VENUE_REJECT_RX = /\b(?:not\s+interested\s+in\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|don'?t\s+like\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|skip\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|rather\s+go\s+somewhere\s+else|different\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+next\s+time)\b/;
 const VENUE_LIKED_RX = /\b(?:(?:loved|liked|great|amazing|awesome|cool|nice|good|cozy|solid|lovely|charming|cute|fun|beautiful)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+(?:was|is)\s+(?:great|amazing|awesome|nice|cool|good|cozy|solid|lovely|charming|cute|fun|beautiful))\b/;
 const VENUE_DISLIKED_RX = /\b(?:(?:hated|terrible|awful|horrible|worst|dirty|gross)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+(?:was|is)\s+(?:terrible|awful|horrible|bad|rough|meh|dirty|gross|not\s+great|wasn'?t\s+great))\b/;
 const VENUE_MENTION_RX = /\b(?:went\s+to|checked\s+out|tried|met\s+at|loved|recommend)\s+([A-Z][A-Za-z0-9'&-]+(?:\s+[A-Z][A-Za-z0-9'&-]+){0,3})\b/;
@@ -1463,12 +1480,14 @@ export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
   const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
   // "Closed on Mondays" is a regular-hours schedule, not a closed venue: drop the
   // plural-weekday schedule before testing, so only a real closure counts.
-  const venueClosed = VENUE_CLOSED_RX.test(t.replace(/\bclosed\s+(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b/g, ""));
+  const report = t.replace(/\bclosed(?:\s+down)?\s+(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)\b/g, "");
+  const venueClosed = sentencesOf(report).some(({ text }) =>
+    !text.includes("?") && (VENUE_CLOSED_DOWN.test(text) || unnegatedMatch(VENUE_CLOSED_RX, text)));
   const venueIssues: VenueIssue[] = [];
   for (const [rx, issue] of VENUE_ISSUE_RX) {
     if (unnegatedMatch(rx, t)) venueIssues.push(issue);
   }
-  const notInterested = VENUE_REJECT_RX.test(t);
+  const notInterested = VENUE_REJECT_RX.test(t) || VENUE_NO_RETURN.test(t);
   const disliked = venueClosed || venueIssues.length > 0 || notInterested || unnegatedMatch(VENUE_DISLIKED_RX, t);
   const liked = !disliked && unnegatedMatch(VENUE_LIKED_RX, t);
   const mentionsPlace = /\b(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\b/.test(t);
