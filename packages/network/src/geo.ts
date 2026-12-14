@@ -88,6 +88,10 @@ export const CITY_CENTER: Record<Exclude<City, "nyc">, LatLng> = {
   chicago: { lat: 41.8819, lng: -87.6278 },
   miami: { lat: 25.7617, lng: -80.1918 },
 };
+for (const value of Object.values(CITY_CENTER)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(CITY_CENTER);
 
 const V = (id: string, name: string, neighborhood: string, kind: Venue["kind"], lat: number, lng: number, tags: string[],
   ages: { allAges: boolean; adultPlans: boolean }, bookingUrl?: string): Venue =>
