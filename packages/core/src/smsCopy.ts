@@ -15,10 +15,16 @@ function cutAtGrapheme(text: string, maxUnits: number): string {
 }
 
 export function cityTzLabel(city?: string | null): string {
-  const key = city?.trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ");
+  const raw = city?.trim().toLowerCase();
+  const key = raw?.replace(/[-_]+/g, " ").replace(/\s+/g, " ");
   if (!key || key === "nyc" || key === "new york" || key === "new york city") return "New York time";
   const spelled: Record<string, string> = { "san francisco": "sf", "los angeles": "la" };
-  return timeZoneLabel(cityTimezone(spelled[key] ?? key));
+  const tz =
+    cityTimezone(raw) ??
+    cityTimezone(spelled[key] ?? key) ??
+    cityTimezone(key.replace(/ /g, "-")) ??
+    cityTimezone(key.replace(/ /g, "_"));
+  return timeZoneLabel(tz);
 }
 
 export function timeZoneLabel(tz?: string): string {

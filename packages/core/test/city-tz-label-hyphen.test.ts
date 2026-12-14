@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { cityTzLabel } from "../src/smsCopy.ts";
+import { registerCityTimezone, unregisterCityTimezone } from "../src/time.ts";
 
 describe("cityTzLabel separator spellings", () => {
   test("hyphen, underscore and repeated-space city names resolve", () => {
@@ -13,5 +14,15 @@ describe("cityTzLabel separator spellings", () => {
     expect(cityTzLabel("Chicago")).toBe("Central time");
     expect(cityTzLabel("Miami")).toBe("Eastern time");
     expect(cityTzLabel("atlantis")).toBe("local time");
+  });
+  test("dynamically registered hyphenated ids resolve in every spelling", () => {
+    registerCityTimezone("las-vegas", "America/Los_Angeles");
+    try {
+      expect(cityTzLabel("las-vegas")).toBe("Pacific time");
+      expect(cityTzLabel("las vegas")).toBe("Pacific time");
+      expect(cityTzLabel("las_vegas")).toBe("Pacific time");
+    } finally {
+      unregisterCityTimezone("las-vegas");
+    }
   });
 });
