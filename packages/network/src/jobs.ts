@@ -304,7 +304,7 @@ export function parsePosting(body: string): PostingDraft {
       const hits: { a: string; at: number }[] = [];
       for (let at = lower.indexOf(` ${a} `); at >= 0; at = lower.indexOf(` ${a} `, at + 1)) {
         const refusedBefore = /\b(?:not|no|never)(?:\s+(?:in|at|near))?\s*$/.test(lower.slice(0, at + 1));
-        const refusedAfter = /^\s+(?:(?:is\s+(?:not|never)|isn'?t)\s+(?:an?\s+option|possible|available|allowed|the\s+(?:location|site|area|place))|(?:won'?t|will\s+not|does\s+not|doesn'?t)\s+work)\b/.test(lower.slice(at + 1 + a.length));
+        const refusedAfter = /^\s+(?:(?:is\s+(?:not|never|no\s+longer)|isn'?t)\s+(?:(?:an?|the)\s+(?:option|location|site|area|place)|possible|available|allowed)|(?:won'?t|will\s+not)\s+(?:work|be\s+(?:possible|available|allowed|an?\s+option))|(?:does\s+not|doesn'?t)\s+work)\b/.test(lower.slice(at + 1 + a.length));
         if (!refusedBefore && !refusedAfter) hits.push({ a, at });
       }
       return hits;
