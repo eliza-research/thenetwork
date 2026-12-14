@@ -140,6 +140,9 @@ export class MultiSignalCircuitBreaker {
     this.halfOpenProbeTimeoutMs = Math.max(1000, opts.thresholds?.halfOpenProbeTimeoutMs ?? 60_000);
 
     const init = opts.initial;
+    if (init && init.scopeKey !== opts.scopeKey) {
+      throw new Error(`breaker snapshot scope ${init.scopeKey} does not match scope ${opts.scopeKey}`);
+    }
     this.state = init?.state ?? "closed";
     this.openedAtMs = init?.openedAtMs ?? null;
     this.cooldownUntilMs = init?.cooldownUntilMs ?? null;
