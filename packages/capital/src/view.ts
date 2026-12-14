@@ -20,7 +20,8 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   const vouches = kept.filter(e => e.category === "vouch").length;
   if (vouches) parts.push(`you've vouched for ${n(vouches, "someone who is now active", "people who are now active")}`);
 
-  const helped = new Set(kept.filter(e => e.category === "help").flatMap(e => e.provenance.counterparts)).size;
+  const helped = new Set(kept.filter(e => e.category === "help")
+    .flatMap(e => e.provenance.counterparts.filter(cp => cp.trim() && cp !== e.member))).size;
   if (helped) parts.push(`you've helped ${n(helped, "a member", "members")}`);
 
   const needs = kept.filter(e => e.category === "needs_answered").length;
