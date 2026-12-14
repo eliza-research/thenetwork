@@ -284,12 +284,15 @@ export class BlooioClient {
   }
 
   async startTyping(chatId: string): Promise<void> {
+    if (!chatId.trim()) return;
     await this.#bestEffort(`/chats/${encodeURIComponent(chatId)}/typing`, "POST", { state: "started" });
   }
   async stopTyping(chatId: string): Promise<void> {
+    if (!chatId.trim()) return;
     await this.#bestEffort(`/chats/${encodeURIComponent(chatId)}/typing`, "DELETE");
   }
   async markRead(chatId: string): Promise<void> {
+    if (!chatId.trim()) return;
     await this.#bestEffort(`/chats/${encodeURIComponent(chatId)}/read`, "POST");
   }
 
