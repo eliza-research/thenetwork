@@ -12,6 +12,11 @@ describe("negated take/leave opt-out phrasing", () => {
     expect(optOutPhrase("I don't want you to leave me alone")).toBe(false);
     expect(parseOptOut("I don't want you to leave me alone").match).toBe("none");
   });
+  it("does not read an ever-intensified negation as an opt-out", () => {
+    expect(optOutPhrase("don't ever take me off the list")).toBe(false);
+    expect(optOutPhrase("do not ever leave me alone")).toBe(false);
+    expect(parseOptOut("don't ever take me off the list").match).toBe("none");
+  });
   it("still reads the unnegated forms as opt-outs", () => {
     expect(optOutPhrase("take me off your list")).toBe(true);
     expect(optOutPhrase("leave me alone")).toBe(true);
