@@ -205,7 +205,8 @@ const COUNT = ["", "one", "two", "three", "four", "five"];
  * keys ("1", "1 and 2", "1, 3"), ordinals ("the first two", "the first and third", "the second one"),
  * "both" / "all of them", and "none of those work". The answer is always in the first sentence.
  */
-export function planPicksText(picks: readonly string[], options: readonly { key: string }[], rng: Rng): string {
+export function planPicksText(picks: readonly string[], optionsIn: readonly { key: string }[], rng: Rng): string {
+  const options = [...new Map(optionsIn.map(o => [o.key, o])).values()];
   const n = options.length;
   const idx = options.map((o, i) => (picks.includes(o.key) ? i : -1)).filter(i => i >= 0);
   if (!idx.length) return rng.pick(["None of those work for me, sorry.", "None of those this time, thanks.", "Hmm, none of those work this week."]);
@@ -219,7 +220,8 @@ export function planPicksText(picks: readonly string[], options: readonly { key:
 }
 
 /** Reference parser for planPicksText (what a Network must understand). Returns the picked keys in offer order. */
-export function parsePlanPicks(text: string, options: readonly { key: string }[]): string[] {
+export function parsePlanPicks(text: string, optionsIn: readonly { key: string }[]): string[] {
+  const options = [...new Map(optionsIn.map(o => [o.key, o])).values()];
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
