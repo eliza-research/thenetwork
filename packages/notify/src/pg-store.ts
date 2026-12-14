@@ -6,7 +6,7 @@ import { digestItemSetCanBeRecorded, digestWithinWeeklyCap } from "../../core/sr
 import { WEEK_MS, type DeliveryRecord, type NotifyStore } from "./store.ts";
 import type { SurfaceSignal } from "./surface.ts";
 import type { TaskToken } from "./tokens.ts";
-import { isAssistant, type InboxItem, type InboxItemInput, type Surface } from "./types.ts";
+import { isAssistant, SURFACES, type InboxItem, type InboxItemInput, type Surface } from "./types.ts";
 import { dedupeKey } from "./store.ts";
 
 type Row = Record<string, any>;
@@ -129,9 +129,8 @@ export class PgNotifyStore implements NotifyStore {
     return rows.map((r: Row) => toId(r.id));
   }
 
-  recordDelivery(d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
-    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
-    if (!surfaces.includes(d.target) || typeof d.countsTowardCap !== "boolean") throw new RangeError("delivery needs a real target surface and a boolean countsTowardCap");
+  async recordDelivery(d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    if (!SURFACES.includes(d.target) || typeof d.countsTowardCap !== "boolean") throw new RangeError("delivery needs a real target surface and a boolean countsTowardCap");
     return this.sql.begin(tx => this.recordDeliveryIn(tx, d, weeklyCap));
   }
 

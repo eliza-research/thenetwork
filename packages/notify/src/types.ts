@@ -3,6 +3,7 @@
 
 /** Where a person can see an update. Channels can push; assistants, local agents and the web cannot. */
 export type Surface = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp" | "chatgpt" | "claude" | "grok" | "local_agent" | "web";
+export const SURFACES: readonly Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
 /** The delivery channels we control. Every notification goes out on one of these. */
 export type Channel = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp";
 export const CHANNELS: readonly Channel[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp"];

@@ -6,7 +6,7 @@ import { pendingDeliveryMayClose, pendingDeliveryMayExpire } from "../../core/sr
 import { digestItemSetCanBeRecorded, digestWithinWeeklyCap, inboxItemDigestible } from "../../core/src/generated/notificationDispatch.ts";
 import type { SurfaceSignal } from "./surface.ts";
 import type { TaskToken } from "./tokens.ts";
-import type { Assistant, InboxItem, InboxItemInput, Surface } from "./types.ts";
+import { SURFACES, type Assistant, type InboxItem, type InboxItemInput, type Surface } from "./types.ts";
 
 export const WEEK_MS = 7 * 24 * 3600_000;
 
@@ -125,8 +125,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
-    const surfaces: Surface[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"];
-    if (!surfaces.includes(d.target) || typeof d.countsTowardCap !== "boolean") throw new RangeError("delivery needs a real target surface and a boolean countsTowardCap");
+    if (!SURFACES.includes(d.target) || typeof d.countsTowardCap !== "boolean") throw new RangeError("delivery needs a real target surface and a boolean countsTowardCap");
     if (this.deliveries.has(d.deliveryId)) return false;
     if (d.deliveryId.startsWith("ntf_")) {
       const pending = [...new Set(d.itemIds)].filter(id => {
