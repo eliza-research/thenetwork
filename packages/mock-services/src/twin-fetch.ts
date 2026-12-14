@@ -806,6 +806,7 @@ export function rewriteUrlToTwin(
   } catch {
     return null;
   }
+  parsed.hostname = parsed.hostname.replace(/\.+$/, "");
   const normalizedBase = mockBaseUrl.replace(/\/+$/, "");
   for (const rule of extraRules) {
     if (rule.match(parsed)) {
