@@ -3,6 +3,7 @@ import { ALLOW_USER_STATED_CULTURAL_PREF, buildTagIdfTable, canBeMatched, CITY_T
 import { slopContextualBlockAllowed, slopRecordedBlockContext } from "../../../../core/src/generated/datingRadius.ts";
 import { completedDateFeedbackMatches, completedDatePacingAt, completedMeetingSlot, slopCompletedDateCounts, slopNoShowCounts } from "../../../../core/src/generated/meetingSettlement.ts";
 import { presenceWindowContains } from "../../../../core/src/generated/travelPresence.ts";
+import { slopRadiusMilesInBounds } from "../../../../core/src/generated/slopOnboarding.ts";
 import type { DatingStatement, StatedGender, TransOpenness } from "../../../../core/src/generated/mutualOpenness.ts";
 import { standingIntentLive } from "../../../../core/src/standing-intent.ts";
 import type { EngineInput, InteractionRecord } from "../../types.ts";
@@ -17,6 +18,12 @@ export const SLOTS = ["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fri_eve", "sa
 export type Slot = (typeof SLOTS)[number];
 
 const NEVER_USED = /^(race|ethnicity|skin|nationality|immigration|hiv|sti|health|income)\b|:(race|ethnicity)\b/i;
+
+const storedMiles = (raw: string | undefined): number | undefined => {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const miles = Number(raw);
+  return slopRadiusMilesInBounds(miles) ? miles : undefined;
+};
 
 export interface History {
   yes: number; no: number; silent: number;
@@ -226,10 +233,11 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
     const cell = zip && isKnownZip(zip) ? cellOfZip(zip) : area ? cellOfZip(area.zip) : undefined;
     const age = one("romance:age:");
     const sc = oneDomain("scope:");
+    const radiusMiles = sc?.startsWith("radius:") ? storedMiles(sc.slice(7)) : undefined;
     const scope: Scope | undefined = !sc ? undefined : sc === "city" ? { mode: "city" }
-      : sc.startsWith("radius:") ? { mode: "radius", miles: Number(sc.slice(7)) }
+      : sc.startsWith("radius:") ? (radiusMiles === undefined ? undefined : { mode: "radius", miles: radiusMiles })
       : sc.startsWith("multi:") ? { mode: "multi", markets: sc.slice(6).split(",").filter(Boolean) as City[] } : undefined;
-    const mm = oneDomain("max_miles:");
+    const mm = storedMiles(oneDomain("max_miles:"));
     const ri = oneDomain("religion_importance:");
     const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
     const wants = hasDomain("wants:"), self = hasDomain("self:");
@@ -266,7 +274,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       zip: zip && isKnownZip(zip) ? normalizeZip(zip) : zip, homeMarket: m.homeCity, cell, zipUnknown: !!zip && !cell,
       ...datingFacts,
       ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
-      scope, maxMiles: mm !== undefined ? Number(mm) : undefined,
+      scope, maxMiles: mm,
       goal: oneDomain("goal:") as Goal | undefined,
       values: {
         smoking: oneDomain("smoking:"),
