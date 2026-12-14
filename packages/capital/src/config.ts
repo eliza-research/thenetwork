@@ -139,6 +139,10 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   for (const [k, v] of Object.entries(c.levers.vouch)) check(`levers.vouch.${k}`, v, n => int(n) && n >= 0, "an integer >= 0");
   for (const [k, v] of Object.entries(c.levers.reach)) check(`levers.reach.${k}`, v, n => int(n) && n >= 0, "an integer >= 0");
   check("levers.reach.perSessions", c.levers.reach.perSessions, n => int(n) && n > 0, "an integer > 0");
+  if (c.levers.reach.base > c.levers.reach.max) bad.push("levers.reach.base must not exceed levers.reach.max");
+  if (c.levers.reach.afterAbuse > c.levers.reach.max) bad.push("levers.reach.afterAbuse must not exceed levers.reach.max");
+  if (c.levers.vouch.base > c.levers.vouch.max) bad.push("levers.vouch.base must not exceed levers.vouch.max");
+  if (d.ringMaxSize > d.ringMaxMembers) bad.push("detection.ringMaxSize must not exceed detection.ringMaxMembers");
   return bad;
 }
 
