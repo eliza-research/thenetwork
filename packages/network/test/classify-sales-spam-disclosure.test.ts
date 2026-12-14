@@ -46,7 +46,7 @@ describe("third-party sales_spam disclosure classification", () => {
       expect(classified.risk, text).toBe(expectedRisk);
       expect(classified.disclosure, text).toBeUndefined();
     }
-    });
+  });
 
   test("does not flag negated pitch phrases as pitch-slapping", () => {
     const rows: Array<[string, boolean]> = [
@@ -55,6 +55,11 @@ describe("third-party sales_spam disclosure classification", () => {
       ["I'm not looking for clients.", false],
       ["Book a demo with me.", true],
       ["I'm not selling my services, but book a demo with me.", true],
+      ["Why not book a demo with me?", true],
+      ["I'm not selling anything and here's my calendly.", true],
+      ["Not sure if you're interested — book a demo with me.", true],
+      ["Don't hesitate to book a demo with me.", true],
+      ["I'm not, in any way, selling my services.", false],
     ];
     for (const [text, expected] of rows) {
       expect(isPitchSlapMessage(text), text).toBe(expected);
