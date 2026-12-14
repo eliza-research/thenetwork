@@ -244,8 +244,9 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
     const cell = zip && isKnownZip(zip) ? cellOfZip(zip) : area ? cellOfZip(area.zip) : undefined;
     const age = one("romance:age:");
     const sc = oneDomain("scope:");
+    const radiusMiles = sc?.startsWith("radius:") ? tagNumber(sc.slice(7)) : undefined;
     const scope: Scope | undefined = !sc ? undefined : sc === "city" ? { mode: "city" }
-      : sc.startsWith("radius:") ? { mode: "radius", miles: Number(sc.slice(7)) }
+      : sc.startsWith("radius:") ? (radiusMiles !== undefined && radiusMiles > 0 ? { mode: "radius", miles: radiusMiles } : undefined)
       : sc.startsWith("multi:") ? { mode: "multi", markets: sc.slice(6).split(",").filter(Boolean) as City[] } : undefined;
     const mm = oneDomain("max_miles:");
     const ri = oneDomain("religion_importance:");
@@ -283,7 +284,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       zip: zip && isKnownZip(zip) ? normalizeZip(zip) : zip, homeMarket: m.homeCity, cell, zipUnknown: !!zip && !cell,
       ...datingFacts,
       ageRange: parseAgeRange(age),
-      scope, maxMiles: mm !== undefined ? Number(mm) : undefined,
+      scope, maxMiles: (() => { const n = tagNumber(mm); return n !== undefined && n > 0 ? n : undefined; })(),
       goal: oneDomain("goal:") as Goal | undefined,
       values: {
         smoking: oneDomain("smoking:"),
