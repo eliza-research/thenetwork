@@ -25,6 +25,9 @@ function normalizeCity(raw: string): SeedCity | "" {
   return "";
 }
 
+const pageParam = (raw: string | null, fallback: number): number =>
+  raw !== null && /^\d{1,9}$/.test(raw.trim()) && Number(raw) >= 1 ? Number(raw) : fallback;
+
 function matchesQuery(haystack: string, query: string): boolean {
   const tokens = query.toLowerCase().split(/[\s,]+/).map((t) => t.trim()).filter((t) => t.length >= 2);
   if (tokens.length === 0) return true;
@@ -63,8 +66,8 @@ export async function handleYcRequest(
   if ((sub === "/jobs" || sub === "/v1/jobs" || sub === "/") && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("role") ?? "").trim();
-    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
-    const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
+    const limit = Math.min(50, pageParam(url.searchParams.get("limit"), 20));
+    const page = pageParam(url.searchParams.get("page"), 1);
 
     const matched = [...l2.ycJobs.values()]
       .filter((j) => (!city || j.city === city || j.remote))
@@ -83,8 +86,8 @@ export async function handleYcRequest(
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const role = (url.searchParams.get("role") ?? "").trim().toLowerCase();
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? "").trim();
-    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
-    const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
+    const limit = Math.min(50, pageParam(url.searchParams.get("limit"), 20));
+    const page = pageParam(url.searchParams.get("page"), 1);
 
     const matched = [...l2.ycCofounders.values()]
       .filter((c) => (!city || c.city === city))
