@@ -129,6 +129,8 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  const meta = list.find((m, i) => /^\s*\\[a-zA-Z]/m.test(texts[i]!) || /\bcopy\b[^;]*\bfrom\s+stdin\b/i.test(texts[i]!));
+  if (meta) throw new Error(`migration ${meta.id} uses psql meta-commands or COPY FROM STDIN, which the runner cannot execute`);
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
