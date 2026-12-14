@@ -122,7 +122,6 @@ export const BT = {
 
 export type BusinessTagKey = keyof typeof T;
 
-/** Prefix match is canonical (trimmed, case-insensitive); the value keeps its case (tz/company ids). */
 function stripPrefix(tag: string, prefix: string): string | undefined {
   const t = tag.trim();
   return t.slice(0, prefix.length).toLowerCase() === prefix ? t.slice(prefix.length) : undefined;
