@@ -232,7 +232,9 @@ const CATEGORY_WORDS: [RegExp, Category][] = [
 /** Sentences (and clauses after "but"): the scope of a negation or a disclosure. */
 export function sentencesOf(t: string, preserveDecimals = false): { text: string; at: number }[] {
   const out: { text: string; at: number }[] = [];
-  const re = preserveDecimals ? /(?:[^.!?;\n]|(?<=\d)\.(?=\d))+[.!?;\n]*/g : /[^.!?;\n]+[.!?;\n]*/g;
+  const re = preserveDecimals
+    ? /(?:[^.!?;\n]|(?<=\d)\.(?=\d)|(?<=\b(?:Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e))\.(?=\s)|(?<=\b[ei])\.(?=[ge]\.))+(?:[.!?;\n]+|$)/g
+    : /(?:[^.!?;\n]|(?<=\b(?:Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e))\.(?=\s)|(?<=\b[ei])\.(?=[ge]\.))+(?:[.!?;\n]+|$)/g;
   for (const m of t.matchAll(re)) if (m[0].trim()) out.push({ text: m[0], at: m.index! });
   return out.length ? out : [{ text: t, at: 0 }];
 }
