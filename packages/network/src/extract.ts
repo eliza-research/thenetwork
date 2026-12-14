@@ -340,8 +340,12 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const list = (k: string, vocab: Set<string>): string[] => {
     const v = r[k] ?? [];
     if (!isStrList(v)) throw new Error(`bad_list:${k}`);
-    for (const x of v) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
-    return [...new Set(v)];
+    // The model may respell a vocab id's case, padding, or separator ("Strict Sober",
+    // "low-noise", "Relocated City"); that is the same id, not a reason to discard the reply.
+    // An exact vocab id is always kept as-is.
+    const read = v.map(x => vocab.has(x) ? x : x.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+    for (const x of read) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
+    return [...new Set(read)];
   };
   // The model writes the same enum with case/space respellings (" Yes ", "NO"); read those
   // like the exact spelling, as area resolution already folds case.
