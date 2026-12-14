@@ -9,13 +9,17 @@ const platformEnvNames = {
   Production: "production", Staging: "staging", Dev: "dev", Undeclared: undefined,
 } as const satisfies Record<Environment, PlatformEnv | undefined>;
 
+// A padded or capitalised value (" production ", "Production") declares the same
+// environment as the exact spelling, as the other env readers already treat it.
+const envName = (value: string | undefined) => (value ?? "").trim().toLowerCase();
+
 export function platformEnv(env: Env = process.env): PlatformEnv | undefined {
-  return platformEnvNames[declaredEnvironment(env.PLATFORM_ENV ?? "", env.NODE_ENV ?? "")];
+  return platformEnvNames[declaredEnvironment(envName(env.PLATFORM_ENV), envName(env.NODE_ENV))];
 }
 
-export const isProduction = (env: Env = process.env) => productionDeclared(env.PLATFORM_ENV ?? "", env.NODE_ENV ?? "");
+export const isProduction = (env: Env = process.env) => productionDeclared(envName(env.PLATFORM_ENV), envName(env.NODE_ENV));
 
-export const devShortcutsAllowed = (env: Env = process.env) => devShortcuts(env.PLATFORM_ENV ?? "", env.NODE_ENV ?? "");
+export const devShortcutsAllowed = (env: Env = process.env) => devShortcuts(envName(env.PLATFORM_ENV), envName(env.NODE_ENV));
 
 export function requirePlatformEnv(env: Env = process.env): PlatformEnv {
   const e = platformEnv(env);
@@ -38,7 +42,7 @@ export function bootConfigProblems(env: Env = process.env): string[] {
   const models = modelProviderFacts(env);
   const devSwitches = Object.keys(env).filter(k => k.startsWith("PLATFORM_DEV_") && env[k]);
   const policy = networkBoot({
-    environment: declaredEnvironment(env.PLATFORM_ENV ?? "", env.NODE_ENV ?? ""), production: isProduction(env),
+    environment: declaredEnvironment(envName(env.PLATFORM_ENV), envName(env.NODE_ENV)), production: isProduction(env),
     turnstile: Boolean(env.TURNSTILE_SECRET_KEY), database: Boolean(env.NETWORK_DATABASE_URL || env.DATABASE_URL),
     proxyLength: env.PLATFORM_PROXY_SECRET?.length ?? 0, hashLength: env.PLATFORM_HASH_KEY?.length ?? 0,
     sessionLength: sessionSecret.length, sessionIsHashKey: sessionSecret !== "" && sessionSecret === env.PLATFORM_HASH_KEY,
