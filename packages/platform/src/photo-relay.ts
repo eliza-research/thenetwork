@@ -228,7 +228,7 @@ class SelectionConflict extends Error { constructor() { super("photo_selection_c
 const reviewerSafe = (reviewer: PhotoReviewer) => reviewer.roles.includes("safety");
 
 export function photoSetSha(rows: readonly Pick<PhotoRow, "id" | "sha256">[]): string {
-  return createHash("sha256").update(JSON.stringify(rows.map(r => [r.id, r.sha256]))).digest("hex");
+  return createHash("sha256").update(JSON.stringify(rows.map(r => [r.id, r.sha256]).sort((a, b) => (a[0]! < b[0]! ? -1 : a[0]! > b[0]! ? 1 : a[1]! < b[1]! ? -1 : a[1]! > b[1]! ? 1 : 0)))).digest("hex");
 }
 
 export class PhotoRelayService {
