@@ -28,6 +28,14 @@ const NATURAL_TWO_MONTHS = new RegExp(
   `^(?:from )?(${MONTH_RX})\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? ([1-9]\\d{3}))?\\s*(?:-|–|—|to|until|through|thru)\\s*(${MONTH_RX})\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? ([1-9]\\d{3}))?$`,
   "i",
 );
+const NATURAL_DAY_FIRST_SAME_MONTH = new RegExp(
+  `^(?:from )?(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|–|—|to|until|through|thru)\s*(\d{1,2})(?:st|nd|rd|th)? (${MONTH_RX})\.?(?:,? ([1-9]\d{3}))?$`,
+  "i",
+);
+const NATURAL_DAY_FIRST_TWO_MONTHS = new RegExp(
+  `^(?:from )?(\d{1,2})(?:st|nd|rd|th)? (${MONTH_RX})\.?(?:,? ([1-9]\d{3}))?\s*(?:-|–|—|to|until|through|thru)\s*(\d{1,2})(?:st|nd|rd|th)? (${MONTH_RX})\.?(?:,? ([1-9]\d{3}))?$`,
+  "i",
+);
 const EMPTY_WINDOW: PresenceWindow = { from: 0, to: 0 };
 const TRIP_WORD = new RegExp(`^(?:${MONTH_RX}|(?:mon|tues?|weds?(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|a|about|after|again|all|almost|alone|already|also|an|and|any|around|as|asap|at|autumn|back|bc|because|before|beginning|between|both|briefly|btw|but|by|christmas|couple|currently|cuz|day|days|during|early|easter|end|every|fall|few|first|five|for|four|from|fyi|haha|halloween|hanukkah|here|hopefully|i|i['’]ll|i['’]m|if|im|in|independence|just|labor|last|late|later|lol|maybe|meeting|memorial|mid|mlk|month|most|my|new|next|night|nights|not|now|nye|ok|omg|on|once|one|only|or|over|plus|presidents?|probably|right|rn|seeing|since|so|solo|soon|spring|start|starting|staying|still|summer|tbh|thanksgiving|that|the|then|there|these|this|tho|though|three|through|thru|['’]?til|till|tmr|tmrw|tmw|tn|to|today|tomorrow|tonight|tonite|too|two|until|visiting|w|w/|we|week|weekend|weekends|weeks|well|when|while|winter|with|wkend|wkends|wknd|wknds|working|xmas|yay|year|yes)$`, "i");
 const NOT_TRIP_WORD = /^(?:ballet|bulls|fitness|galaxy|giants|hell|jazz|jolla|la|marathon|moma|mode|mood|pride|style|tech|traffic)$/i;
@@ -62,8 +70,15 @@ function localMidnight(input: string, city: City): number | undefined {
 }
 
 function parseNaturalDates(tail: string, city: City, now?: number): TravelCommand["dates"] | undefined {
-  const same = NATURAL_SAME_MONTH.exec(tail);
-  const two = !same ? NATURAL_TWO_MONTHS.exec(tail) : null;
+  const dayFirstSame = NATURAL_DAY_FIRST_SAME_MONTH.exec(tail);
+  const dayFirstTwo = !dayFirstSame ? NATURAL_DAY_FIRST_TWO_MONTHS.exec(tail) : null;
+  const normalized = dayFirstSame
+    ? `${dayFirstSame[3]} ${dayFirstSame[1]} to ${dayFirstSame[2]}${dayFirstSame[4] ? `, ${dayFirstSame[4]}` : ""}`
+    : dayFirstTwo
+      ? `${dayFirstTwo[2]} ${dayFirstTwo[1]}${dayFirstTwo[3] ? `, ${dayFirstTwo[3]}` : ""} to ${dayFirstTwo[5]} ${dayFirstTwo[4]}${dayFirstTwo[6] ? `, ${dayFirstTwo[6]}` : ""}`
+      : tail;
+  const same = NATURAL_SAME_MONTH.exec(normalized);
+  const two = !same ? NATURAL_TWO_MONTHS.exec(normalized) : null;
   if (!same && !two) return;
   let startMonth: number, startDay: number, endMonth: number, endDay: number;
   let explicitStartYear: number | undefined, explicitEndYear: number | undefined;
