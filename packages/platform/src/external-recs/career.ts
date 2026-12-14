@@ -276,6 +276,7 @@ export function extractCareerTags(
 }
 
 function parseDollarToken(raw: string, suffix: string | undefined): number | undefined {
+  if (raw.includes(",") && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw)) return undefined;
   const num = Number(raw.replace(/,/g, ""));
   if (!Number.isFinite(num) || num <= 0) return undefined;
   return suffix === "m" ? num * 1_000_000 : suffix === "k" ? num * 1000 : num;
