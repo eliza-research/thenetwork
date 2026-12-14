@@ -61,7 +61,7 @@ function segmentLookup(segments: readonly SegmentSpan[]): CandidateBlock["reacha
   return partners => {
     if (!partners) return segments;
     const found = cached.get(partners);
-    if (found) return found;
+    if (found) return [...found];
     let reachable: SegmentSpan[];
     if (partners.size < segments.length) {
       reachable = unsegmented ? [unsegmented] : [];
