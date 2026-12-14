@@ -74,8 +74,11 @@ export function cityIdFromNetworkId(networkId: string): string {
 }
 
 /** Deterministic shard id in `[0, shardCount)` using sha256 (never `Math.random()`). */
+const boundedCount = (value: number, ceiling: number): number =>
+  Number.isNaN(value) ? 1 : Math.max(1, Math.min(ceiling, Math.floor(value)));
+
 export function pickReviewJudgeShard(oppId: string, revision: number, shardCount = defaultShardsPerCity): number {
-  const safeShards = Math.max(1, Math.min(MAX_SHARDS_PER_CITY, Math.floor(shardCount)));
+  const safeShards = boundedCount(shardCount, MAX_SHARDS_PER_CITY);
   if (safeShards === 1) return 0;
   const hex = sha256(`${oppId}:${revision}`).slice(0, 8);
   return parseInt(hex, 16) % safeShards;
@@ -87,9 +90,10 @@ export function effectiveReviewShardCount(
   reservePerCall: number,
   requestedShards = defaultShardsPerCity,
 ): number {
-  const safeRequested = Math.max(1, Math.min(MAX_SHARDS_PER_CITY, Math.floor(requestedShards)));
-  const maxByReqs = Math.max(1, Math.floor(requestLimit));
-  const maxByBudget = Math.max(1, Math.floor(budgetMicros / Math.max(1, reservePerCall)));
+  const safeRequested = boundedCount(requestedShards, MAX_SHARDS_PER_CITY);
+  const maxByReqs = boundedCount(requestLimit, Number.POSITIVE_INFINITY);
+  const reserve = Number.isFinite(reservePerCall) ? Math.max(1, reservePerCall) : 1;
+  const maxByBudget = boundedCount(budgetMicros / reserve, Number.POSITIVE_INFINITY);
   return Math.max(1, Math.min(safeRequested, maxByReqs, maxByBudget));
 }
 
