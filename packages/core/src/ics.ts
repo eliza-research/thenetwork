@@ -46,7 +46,18 @@ export function escapeIcsText(value: string): string {
 
 function sanitizeUid(value: string): string {
   const cleaned = value.replace(/[^A-Za-z0-9@._-]/g, "");
-  return cleaned.length >= 4 ? cleaned : "meetup@thenetwork.invalid";
+  if (cleaned === value && cleaned.length >= 4) return cleaned;
+  // Sanitizing is lossy: "a/b/c/d" and "abcd" would otherwise share a UID,
+  // so a calendar would treat two different invites as one event. Keep a
+  // deterministic fingerprint of the original uid when anything was
+  // stripped (or the uid was too short to stand on its own).
+  let h = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  const base = (cleaned || "meetup").slice(0, 64);
+  return `${base}-${(h >>> 0).toString(16).padStart(8, "0")}@thenetwork.invalid`;
 }
 
 function formatUtcIcs(ms: number): string {
