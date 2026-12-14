@@ -1,4 +1,4 @@
-import { twilioPreflight, twilioVerify } from "./twilio-verify.ts";
+import { SIM_TWILIO_VERIFY, twilioPreflight, twilioVerify } from "./twilio-verify.ts";
 import { jsonResponse, parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, TwilioVerificationRecord, TwilioVerifyState } from "../state.ts";
 import { onCitizenOutboundTouch } from "./citizens.ts";
@@ -184,22 +184,23 @@ export async function triggerTwilioInboundSms(
 ): Promise<{ messageSid: string; optOut: boolean; deliveries: number }> {
   const nowMs = ctx.registry.clock.now();
   const sid = ctx.registry.nextId(ctx.state, "SM");
-  const to = input.to ?? "+14155550100";
+  const from = input.from.trim();
+  const to = input.to?.trim() || "+14155550100";
   const accountSid = input.accountSid ?? "ACmock";
   const keyword = classifyTwilioKeyword(input.body);
   const optOut = keyword === "opt_out";
   const optIn = keyword === "opt_in";
   if (optOut) {
-    ctx.state.twilioOptedOut.add(input.from);
+    ctx.state.twilioOptedOut.add(from);
   } else if (optIn) {
-    ctx.state.twilioOptedOut.delete(input.from);
+    ctx.state.twilioOptedOut.delete(from);
   }
 
   ctx.state.twilioMessages.push({
     sid,
     account_sid: accountSid,
     to,
-    from: input.from,
+    from,
     body: input.body,
     direction: "inbound",
     status: "received",
@@ -210,7 +211,7 @@ export async function triggerTwilioInboundSms(
   const params: Record<string, string> = {
     MessageSid: sid,
     AccountSid: accountSid,
-    From: input.from,
+    From: from,
     To: to,
     Body: input.body,
     NumMedia: "0",
@@ -256,12 +257,15 @@ export async function handleTwilioRequest(
     };
   }
 
+  const verify = ctx.state.twilioVerify;
+  const binding = "accountSid" in verify || "authToken" in verify || "serviceSid" in verify ? verify : SIM_TWILIO_VERIFY;
+
   if (req.method === "GET") {
     const account = /^\/twilio\/2010-04-01\/Accounts\/(AC[A-Za-z0-9_-]+)\.json$/.exec(path)?.[1];
     const service = /^\/twilio\/verify\/v2\/Services\/(VA[A-Za-z0-9_-]+)$/.exec(path)?.[1];
     const target = account ? { account } : service ? { service } : undefined;
     if (target) {
-      const result = twilioPreflight(ctx.state.twilioVerify, req.headers.get("authorization"), target);
+      const result = twilioPreflight(binding, req.headers.get("authorization"), target);
       if (result.status === 401) headers["www-authenticate"] = 'Basic realm="Twilio API"';
       return { service: "twilio", response: jsonResponse(result.body, result.status, headers), rateLimit: rateMeta };
     }
@@ -272,35 +276,11 @@ export async function handleTwilioRequest(
   if (req.method === "POST" && verifyMatch) {
     const serviceSid = decodeURIComponent(verifyMatch[1]!);
     const endpoint = verifyMatch[2]!;
-    const vs = ctx.state.twilioVerify;
-    const auth = parseBasicAuth(req.headers.get("authorization"));
-    const authOk =
-      auth !== null &&
-      (vs.accountSid === undefined || auth.accountSid === vs.accountSid) &&
-      (vs.authToken === undefined || auth.authToken === vs.authToken);
-    if (!authOk) {
-      return {
-        service: "twilio",
-        response: jsonResponse(
-          {
-            code: 20003,
-            message: "Authenticate",
-            more_info: "https://www.twilio.com/docs/errors/20003",
-            status: 401,
-          },
-          401,
-          { ...headers, "www-authenticate": 'Basic realm="Twilio API"' },
-        ),
-        rateLimit: rateMeta,
-      };
-    }
-
-    if (!/^VA[A-Za-z0-9_-]+$/.test(serviceSid) || (vs.serviceSid !== undefined && serviceSid !== vs.serviceSid)) {
-      return {
-        service: "twilio",
-        response: jsonResponse({ code: 20404, message: "Service not found", status: 404 }, 404, headers),
-        rateLimit: rateMeta,
-      };
+    const access = twilioPreflight(binding, req.headers.get("authorization"), { service: serviceSid });
+    const accountSid = "account_sid" in access.body && access.body.account_sid;
+    if (!accountSid) {
+      if (access.status === 401) headers["www-authenticate"] = 'Basic realm="Twilio API"';
+      return { service: "twilio", response: jsonResponse(access.body, access.status, headers), rateLimit: rateMeta };
     }
 
     const ct = (req.headers.get("content-type") ?? "").toLowerCase();
@@ -317,8 +297,8 @@ export async function handleTwilioRequest(
     }
 
     const result = twilioVerify({
-      state: vs,
-      accountSid: auth.accountSid,
+      state: verify,
+      accountSid,
       serviceSid,
       endpoint,
       form: new URLSearchParams(await req.text()),
@@ -473,8 +453,8 @@ export async function handleTwilioRequest(
       }
     }
     const form = await parseFormBody(req);
-    const to = form.To ?? "";
-    const from = form.From ?? "";
+    const to = form.To?.trim();
+    const from = form.From?.trim();
     const bodyText = form.Body ?? "";
     if (!to || !from) {
       return { service: "twilio", response: jsonResponse({ code: 21211, message: "To and From are required" }, 400, headers), rateLimit: rateMeta };
