@@ -54,9 +54,9 @@ function fieldsOf(text: string): CandidateTerms | undefined {
   const levelText = fields.get("level"), payText = fields.get("minimum");
   const level = levelText && /^\d$/.test(levelText) ? Number(levelText) : NaN;
   const floorCents = payText === undefined ? undefined : annualPayFloorCents(payText);
-  const list = (key: string) => fields.get(key)?.split(",").map(idOf) ?? [];
+  const list = (key: string) => fields.get(key)?.split(",").map(idOf).filter(Boolean) ?? [];
   const modes = [...new Set(list("mode"))], areas = [...new Set(list("areas"))];
-  const companies = fields.get("exclude")?.split("|").map(company => company.trim()) ?? [];
+  const companies = fields.get("exclude")?.split("|").map(company => company.trim()).filter(Boolean) ?? [];
   const exclude = [...new Set(companies.map(peonCompanyKey))];
   if (!Number.isInteger(level) || floorCents === undefined || !modes.every(mode => peonSearchModes.includes(mode))
     || !areas.every(area => peonSearchAreas.includes(area)) || companies.length > 3
