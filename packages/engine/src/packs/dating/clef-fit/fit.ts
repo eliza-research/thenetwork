@@ -25,6 +25,7 @@ import { hash32 } from "@thenetwork/core";
 
 export type Dim = "face" | "body" | "overall";
 export const DIMS: readonly Dim[] = ["face", "body", "overall"];
+Object.freeze(DIMS);
 export const FITTER_VERSION = "clef-fit-1";
 
 /** One label: which of two photos is more attractive on one dimension (default overall), by one rater. */
@@ -145,6 +146,7 @@ export function evalHead(head: ClefHead, rows: FeatureRows, pairs: readonly Labe
 }
 
 export const L2_GRID = [0.0003, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3] as const;
+Object.freeze(L2_GRID);
 
 /** Smallest CV loss; ties (within 1e-4 of it) go to the stronger penalty. */
 export function pickL2(cv: readonly { l2: number; logLoss: number }[]): number {
