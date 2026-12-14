@@ -600,8 +600,14 @@ export function reengagement(inp: {
   if (!inp.autoPaused || m.prefs.mode === "only_when_asked") return { send: false, reason: "not_auto_paused" };
   if (m.state === "paused") return { send: false, reason: "paused" };
   if (c.reengagedAt !== undefined && (c.lastInboundAt === undefined || c.reengagedAt > c.lastInboundAt)) return { send: false, reason: "already_reengaged" };
+  // A NaN joined/last-inbound stamp made `now - silentSince < wait` false, so the 30-day
+  // silence gate passed instantly. Unknown silence is not proven silence: fail closed.
+  const afterDays = Number.isFinite(cfg.blooio.reengageAfterDays) && cfg.blooio.reengageAfterDays >= 0
+    ? cfg.blooio.reengageAfterDays : 30;
+  const stamps = [inp.joinedAt, ...(c.lastInboundAt === undefined ? [] : [c.lastInboundAt])];
+  if (!Number.isFinite(now) || stamps.some(t => !Number.isFinite(t))) return { send: false, reason: "too_soon" };
   const silentSince = Math.max(c.lastInboundAt ?? inp.joinedAt, inp.joinedAt);
-  if (now - silentSince < cfg.blooio.reengageAfterDays * DAY) return { send: false, reason: "too_soon" };
+  if (now - silentSince < afterDays * DAY) return { send: false, reason: "too_soon" };
   if (inMemberQuietHours(m, now, cfg)) return { send: false, reason: "quiet_hours" };
   // The Blooio streak (1.9): never past the outstanding limit that logistics may use (engine-attention-plans-8).
   if (!canSendLogistics(c, cfg)) return { send: false, reason: "conversation_streak" };
