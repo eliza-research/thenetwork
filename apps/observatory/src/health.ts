@@ -109,7 +109,8 @@ function metric(m: Omit<ScoreMetric, "met">): ScoreMetric {
   const met = v === null || !t ? undefined : t.op === ">=" ? v >= t.value : t.op === "<=" ? v <= t.value : v === t.value;
   return { ...m, value: v === null ? null : r3(v), ...(met === undefined ? {} : { met }) };
 }
-const share = (a: number, b: number) => (b > 0 ? a / b : null);
+const share = (a: number, b: number) => (Number.isFinite(a) && Number.isFinite(b) && b > 0 && a >= 0 && a <= b ? a / b : null);
+const rate = (a: number, b: number) => (b > 0 ? a / b : null);
 
 /** When each member first got something of value: an attended meeting, a fulfilled people request, or an answered plans request. */
 export function firstValue(opps: ObsOpportunity[], requests: ObsRequest[]): Map<MemberId, number> {
@@ -190,7 +191,7 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
       how: "Pairs whose first meeting both enjoyed (>= 0.6) who met again through the Network within 60 days. Direct meetings are not seen, so this is a lower bound." }),
     metric({ key: "first_value_14d", label: "First outcome in 14 days", value: share(fast, due.length), unit: "share", n: due.length, target: { op: ">=", value: 0.6 },
       how: "Members who joined at least 14 days ago and attended a meeting, or had a request fulfilled or answered, within 14 days of joining." }),
-    metric({ key: "attention_burden", label: "Proactive messages per member per week", value: share(delivered, memberWeeks), unit: "per_member_week", n: delivered,
+    metric({ key: "attention_burden", label: "Proactive messages per member per week", value: rate(delivered, memberWeeks), unit: "per_member_week", n: delivered,
       how: "Delivered agent-started messages per observed member-week after joining." }),
     metric({ key: "reviewer_minutes", label: "Reviewer minutes per sent proposal", value: x.reviewSeconds > 0 && x.sentProposals > 0 ? x.reviewSeconds / 60 / x.sentProposals : null, unit: "minutes", n: x.sentProposals, target: { op: "<=", value: 2 },
       how: "Recorded staff review time over approved opportunities that started (the review judge or staff approved them). No value until reviewers record time." }),
