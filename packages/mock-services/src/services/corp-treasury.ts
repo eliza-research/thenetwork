@@ -45,6 +45,24 @@ const RULE_152_COOLDOWN_MS = 30 * 86_400_000;
 const MAX_ASSEMBLY_VOTE_POWER_BPS = 50; // 0.5% hard voting power cap per member
 const FORM_1099_NEC_THRESHOLD_CENTS = 60_000; // $600.00 annual US reporting threshold
 
+/**
+ * 1099-NEC totals cover US contractors only. Derive them from the settled
+ * transfers (which record kind + country) instead of a per-recipient running
+ * total, so non-US contractors and US vendors/members paid >= $600 never land
+ * in the filing report or trip the W-9 gate.
+ */
+function reportable1099Totals(
+  transfers: Iterable<CorpTreasuryTransferRecord>,
+): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const t of transfers) {
+    const isUs = t.recipientCountry === "US" || t.recipientCountry === "USA";
+    if (!isUs || t.recipientKind !== "contractor") continue;
+    totals.set(t.recipientId, (totals.get(t.recipientId) ?? 0) + t.amountCents);
+  }
+  return totals;
+}
+
 const ALLOWED_FIAT_RAILS = new Set<CorpTreasuryTransferRecord["rail"]>([
   "stripe_connect_express",
   "ach",
@@ -195,7 +213,7 @@ export async function handleCorpTreasuryRequest(
     }
 
     // US contractor W-9 gate at >= $600 annual threshold.
-    const priorAnnual = st.annualPayoutsByRecipient.get(recipientId) ?? 0;
+    const priorAnnual = reportable1099Totals(st.transfers.values()).get(recipientId) ?? 0;
     const isUs = recipientCountry === "US" || recipientCountry === "USA";
     if (
       isUs &&
@@ -227,7 +245,6 @@ export async function handleCorpTreasuryRequest(
     }
 
     account.balanceCents -= amountCents;
-    st.annualPayoutsByRecipient.set(recipientId, priorAnnual + amountCents);
 
     const id = ctx.registry.nextId(ctx.state, "trs_tx");
     const transfer: CorpTreasuryTransferRecord = {
@@ -662,7 +679,7 @@ export async function handleCorpTreasuryRequest(
   }
 
   if (sub === "/tax/1099-nec" && method === "GET") {
-    const filings = [...st.annualPayoutsByRecipient.entries()]
+    const filings = [...reportable1099Totals(st.transfers.values()).entries()]
       .filter(([, totalCents]) => totalCents >= FORM_1099_NEC_THRESHOLD_CENTS)
       .map(([recipientId, totalCents]) => {
         const w9 = st.w9ByRecipient.get(recipientId);
