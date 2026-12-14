@@ -138,7 +138,7 @@ export async function holdingImage(token: string, n: number): Promise<{ kind: Im
   } catch {
     return { kind: "ImageMissing" };
   }
-  const type = response.headers.get("content-type") ?? "";
+  const type = (response.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
   if (response.status === 200 && /^image\/(jpeg|png|webp)$/.test(type)) {
     try {
       return { kind: "ImageShown", url: URL.createObjectURL(await response.blob()) };
