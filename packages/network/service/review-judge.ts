@@ -252,7 +252,7 @@ function hasEnvValue(env: Env, name: string): boolean {
 
 function positiveUsd(env: Env, name: string, fallback: number): number {
   const raw = env[name];
-  const n = raw === undefined || raw.trim() === "" ? fallback : /^\d+(?:\.\d+)?$/.test(raw.trim()) ? Number(raw) : NaN;
+  const n = raw === undefined || raw.trim() === "" ? fallback : /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw.trim()) ? Number(raw) : NaN;
   if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number of US dollars (got ${JSON.stringify(raw)})`);
   return n;
 }

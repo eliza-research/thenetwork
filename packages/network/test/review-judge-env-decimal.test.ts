@@ -12,6 +12,9 @@ describe("review judge env limits read as written", () => {
   test("plain decimal limits keep their values", () => {
     expect(reviewJudgeLimitsFromEnv({ NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "250", NETWORK_REVIEW_JUDGE_BUDGET_USD: "2.50" }))
       .toMatchObject({ requestLimit: 250, budgetMicros: 2_500_000 });
+    expect(reviewJudgeLimitsFromEnv({ NETWORK_REVIEW_JUDGE_BUDGET_USD: ".5" })).toMatchObject({ budgetMicros: 500_000 });
+    expect(reviewJudgeLimitsFromEnv({ NETWORK_REVIEW_JUDGE_BUDGET_USD: "5." })).toMatchObject({ budgetMicros: 5_000_000 });
+    expect(() => reviewJudgeLimitsFromEnv({ NETWORK_REVIEW_JUDGE_BUDGET_USD: "." })).toThrow(/positive number of US dollars/);
     expect(engineJudgeLimitsFromEnv({})).toEqual({ maxCostMicro: 2_000_000, maxRequests: 200 });
   });
 });
