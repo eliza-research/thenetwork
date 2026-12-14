@@ -181,6 +181,7 @@ export interface DayVideoEvent {
   ageEvidence?: AgeEvidence;
   isB2BContact: boolean;
   hasExplicitOptIn: boolean;
+  onSuppressionList?: boolean;
   disclosureText?: string;
   initialCostCents: number;
   meteredDeltaCents: number;
@@ -786,7 +787,7 @@ export class AutonomousCorporation {
         ageEvidence: vc.ageEvidence,
         isB2BContact: vc.isB2BContact,
         hasExplicitOptIn: vc.hasExplicitOptIn,
-        onSuppressionList: false,
+        onSuppressionList: vc.onSuppressionList ?? false,
       });
       if (!schedRes.ok) continue;
 
