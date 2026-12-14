@@ -212,7 +212,7 @@ export class AgeAuthority {
     const id = normalizePersonId(personId);
     if (!id) return;
     const nowMs = this.clock.now();
-    const signalAt = Number.isFinite(atMs) ? atMs : nowMs;
+    const signalAt = Number.isFinite(atMs) ? Math.min(atMs, nowMs) : nowMs;
     const existing = this.records.get(id);
     if (existing) {
       existing.minorSignalAt =
