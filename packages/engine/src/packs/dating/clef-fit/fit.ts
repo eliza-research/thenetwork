@@ -439,7 +439,7 @@ const round = (x: number) => Number(x.toFixed(4));
 
 /** Kendall's tau-b between two score maps over their shared keys. */
 export function kendallTau(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): number {
-  const ids = [...a.keys()].filter(k => b.has(k));
+  const ids = [...a.keys()].filter(k => b.has(k) && Number.isFinite(a.get(k)) && Number.isFinite(b.get(k)));
   let c = 0, d = 0, ta = 0, tb = 0;
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
     const x = Math.sign(a.get(ids[i]!)! - a.get(ids[j]!)!), y = Math.sign(b.get(ids[i]!)! - b.get(ids[j]!)!);
