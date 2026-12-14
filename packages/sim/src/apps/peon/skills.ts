@@ -40,7 +40,8 @@ export const REMOTE_PAY = 1.0;
 /** Median pay ($k) for a family, seniority and market (remote = undefined). */
 export function payMid(family: string, seniority: number, market?: City): number {
   const f = FAMILY.get(family)!;
-  return f.pay * SENIORITY_PAY[seniority]! * (market ? MARKET_PAY[market] : REMOTE_PAY);
+  const level = Math.min(5, Math.max(1, Math.round(seniority) || 1));
+  return f.pay * SENIORITY_PAY[level]! * (market ? (MARKET_PAY[market] ?? REMOTE_PAY) : REMOTE_PAY);
 }
 
 /**
