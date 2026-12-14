@@ -161,7 +161,13 @@ export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {
 
 export async function devPgDown() {
   devPgUpCache = undefined;
-  await sh([pgBin("pg_ctl"), "-D", DEV_PG_DIR, "-m", "fast", "stop"], true);
+  let pgCtl: string;
+  try {
+    pgCtl = pgBin("pg_ctl");
+  } catch {
+    return;
+  }
+  await sh([pgCtl, "-D", DEV_PG_DIR, "-m", "fast", "stop"], true);
 }
 
 if (import.meta.main) {
