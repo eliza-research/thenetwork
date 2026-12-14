@@ -11,7 +11,7 @@ export function canIndexMember(age: number, adultMin: number, held: boolean, pau
 }
 
 export function bandsOverlap(bA: number, bB: number, radius: number): boolean {
-  if (!(radius >= 0)) return false;
+  if (!Number.isFinite(radius) || radius < 0 || !Number.isFinite(bA) || !Number.isFinite(bB)) return false;
   const diff = bA >= bB ? bA - bB : bB - bA;
   return diff <= radius;
 }
