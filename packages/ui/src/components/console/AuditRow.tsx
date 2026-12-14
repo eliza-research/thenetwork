@@ -16,6 +16,8 @@ export const auditColumns: DataColumn[] = [
   { key: "target", label: "Target" },
   { key: "result", label: "Result" },
 ];
+for (const entry of auditColumns) Object.freeze(entry);
+Object.freeze(auditColumns);
 
 export type AuditRowProps = Omit<ComponentProps<"tr">, "children"> & {
   /** When the staff member read or acted. */
