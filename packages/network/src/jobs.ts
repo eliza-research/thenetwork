@@ -309,7 +309,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
+  const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x) && !/^(?:nursing\ room\ benefit|nursing\ room\ benefit\ program|nursing\ room\ provided\ benefit|nursing\ room\ allowance\ benefit|nursing\ room\ stipend\ benefit|nursing\ room\ coverage\ benefit|nursing\ room\ perk\ benefit\ program|nursing\ room\ access\ benefit\ program|nursing\ room\ benefit\ provided|employee\ nursing\ room\ benefit|nursing\ room\ benefit\ program\ provided|nursing\ room\ benefits|nursing\ room\ benefit\ included|nursing\-room\ benefit|nursing\-room\ benefit\ program|nursing\ room\ benefit\ package|includes\ nursing\ room\ benefit|free\ nursing\ room\ benefit|nursing\ room\ benefit\-program|nursing\-room\ benefit\-program|nursing\ room\-benefit|nursing\-room\-benefit|nursing\ room\-benefit\ program)[.!)]?$/.test(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {
