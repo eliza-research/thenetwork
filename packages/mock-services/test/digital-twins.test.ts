@@ -99,6 +99,41 @@ describe("Digital Twin wire contracts", () => {
     assert.deepEqual(await byGeneratedId.json(), { orders: [] });
   });
 
+  it("Tremendous replays Idempotency-Key retries whose JSON keys are reordered", async () => {
+    const mock = await spawnMock();
+    const api = mock.url + "/ops/tremendous/api/v2";
+    const balance = async () => {
+      const body = await (await fetch(api + "/funding_sources")).json() as {
+        funding_sources: [{ meta: { available_cents: number } }];
+      };
+      return body.funding_sources[0].meta.available_cents;
+    };
+    const post = (rawBody: string) => fetch(api + "/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "gift-retry-1" },
+      body: rawBody,
+    });
+    const initial = await balance();
+    const created = await post(
+      '{"reward":{"value":{"denomination":30,"currency_code":"USD"},"recipient":{"email":"worker@example.test"}}}',
+    );
+    assert.equal(created.status, 200);
+    const original = await created.json() as { order: { id: string } };
+    // Same parameters, different key order and whitespace: a retry, not a conflict.
+    const retry = await post(
+      '{ "reward": { "recipient": { "email": "worker@example.test" }, "value": { "currency_code": "USD", "denomination": 30 } } }',
+    );
+    assert.equal(retry.status, 200);
+    assert.deepEqual(await retry.json(), original);
+    assert.equal(await balance(), initial - 3000);
+    // A genuinely different amount under the same key still conflicts.
+    const conflict = await post(
+      '{"reward":{"value":{"denomination":50,"currency_code":"USD"},"recipient":{"email":"worker@example.test"}}}',
+    );
+    assert.equal(conflict.status, 409);
+    assert.equal(await balance(), initial - 3000);
+  });
+
   it("serves Gmail Web DOM twin with multi-account slots, sent persistence, row injection, and takeover faults", async () => {
     const mock = await spawnMock(11);
     const gm = createMockGmailClient(mock);
