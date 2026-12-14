@@ -88,7 +88,7 @@ const FORBIDDEN_BILLING_KEYS = new Set([
 ]);
 
 const FORBIDDEN_BILLING_KEYS_NORMALIZED = new Set(
-  [...FORBIDDEN_BILLING_KEYS].map((k) => k.toLowerCase().replace(/[_-]/g, "")),
+  [...FORBIDDEN_BILLING_KEYS].map((k) => k.toLowerCase().replace(/[\s._-]/g, "")),
 );
 
 function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
