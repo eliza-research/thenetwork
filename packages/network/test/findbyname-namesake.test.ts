@@ -19,3 +19,17 @@ test("findByName does not pick one of several members who share a name", async (
   expect(world.net.findByName("Sam L.", "ana")).toBeUndefined();
   expect(world.net.findByName("Jo Kim", "ana")?.id).toBe("jo");
 });
+
+// A uniquely named member whose full name extends another member's full
+// name is unambiguous: the longest match in the tier wins.
+test("findByName prefers the longest prefix namesake", async () => {
+  const world = new Mini([
+    { id: "ana", name: "Ana A", age: 30 },
+    { id: "sam", name: "Sam Lee", age: 30 },
+    { id: "park", name: "Sam Lee Park", age: 31 },
+  ], { plans: false, growth: false });
+  await world.onboard("ana", "sam", "park");
+
+  expect(world.net.findByName("Sam Lee Park", "ana")?.id).toBe("park");
+  expect(world.net.findByName("Sam Lee", "ana")?.id).toBe("sam");
+});

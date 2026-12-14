@@ -3846,13 +3846,18 @@ export class ConsentNetwork implements NetworkUnderTest {
     // the first namesake would block/report a member the typer never met
     // (resolveTarget asks "Who do you mean?" among counterparts; here there
     // is no one to ask about without leaking membership).
-    for (const hits of [
-      all.filter(x => full(x) && word(full(x)).test(t)),
-      all.filter(x => x.display && word(x.display.toLowerCase()).test(t)),
-      all.filter(x => x.first && word(x.first.toLowerCase()).test(t)),
+    for (const nameOf of [
+      (x: MemberState) => full(x),
+      (x: MemberState) => x.display.toLowerCase(),
+      (x: MemberState) => x.first.toLowerCase(),
     ]) {
-      if (hits.length === 1) return hits[0];
-      if (hits.length > 1) return undefined;
+      const hits = all.filter(x => nameOf(x) && word(nameOf(x)).test(t));
+      if (!hits.length) continue;
+      // The longest match in the tier is unambiguous ("Sam Lee Park" over
+      // the "Sam Lee" prefix); equal-length namesakes still resolve to nobody.
+      const longest = Math.max(...hits.map(x => nameOf(x).length));
+      const winners = hits.filter(x => nameOf(x).length === longest);
+      return winners.length === 1 ? winners[0] : undefined;
     }
     return undefined;
   }
