@@ -400,7 +400,8 @@ function normalizeSuppressionKey(value: string): string {
   return value
     .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}@+]+/gu, "");
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}@+]+/gu, "");
 }
 
 export interface VideoTranscriptEntry {
