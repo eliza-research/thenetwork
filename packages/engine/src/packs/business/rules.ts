@@ -162,7 +162,7 @@ export function ianaUtcOffsetHours(tz: string): number | undefined {
     const sign = m[1] === "-" ? -1 : 1;
     const hrs = Number(m[2]);
     const mins = m[3] ? Number(m[3]) : 0;
-    if (Number.isFinite(hrs) && Number.isFinite(mins) && hrs <= 14 && mins < 60) {
+    if (Number.isFinite(hrs) && Number.isFinite(mins) && mins < 60 && hrs + mins / 60 <= 14) {
       return sign * (hrs + mins / 60);
     }
   }
