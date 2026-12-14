@@ -100,7 +100,7 @@ export async function parseFormBody(req: Request): Promise<Record<string, string
   const params = new URLSearchParams(text);
   const out: Record<string, string> = {};
   for (const [k, v] of params.entries()) {
-    out[k] = v;
+    if (!Object.hasOwn(out, k)) out[k] = v;
   }
   return out;
 }
