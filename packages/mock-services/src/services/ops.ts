@@ -464,10 +464,12 @@ export async function handleOpsRequest(
   const body = req.method === "GET" || req.method === "HEAD"
     ? {}
     : parseBodyText(rawText, req.headers.get("content-type") ?? "");
-  const orderExternalId = path === "/ops/tremendous/api/v2/orders" && req.method === "POST"
-    ? strField(body, "external_id").trim()
-    : "";
-  const bodyHash = sha256Hex(orderExternalId ? stableJsonStringify(body) : rawText);
+  const isTremendousOrder = path === "/ops/tremendous/api/v2/orders" && req.method === "POST";
+  const orderExternalId = isTremendousOrder ? strField(body, "external_id").trim() : "";
+  // Canonicalize every Tremendous order body, not only external_id retries:
+  // an Idempotency-Key retry with the same parameters serialized in a
+  // different key order must replay, not conflict on the raw text.
+  const bodyHash = sha256Hex(isTremendousOrder ? stableJsonStringify(body) : rawText);
 
   const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
   const idemStoreKey = orderExternalId
