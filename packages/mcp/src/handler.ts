@@ -1690,7 +1690,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
               : out(401, rpcError(id, -31401, "Sign-in required"), { "www-authenticate": scopeChallenge });
           }
           if (await limited(`status:grant:${auth.grant.id}`, lim.statusPerGrantMinute, 60_000)) return out(429, rpcError(id, -31029, "Too many requests"), { "retry-after": "60" });
-          const args = checkArgs(tool, params.arguments, [], host);
+          const args = checkArgs(tool, params.arguments, [], host, surface);
           if (!canCallTool(connectionOf(host, surface, auth.token.scopes), tool)) {
             const text = tool === "prepare_signup" && !args.ok ? args.message : "The person must sign in on the site and allow access first.";
             return result({ content: [{ type: "text", text }], isError: true });

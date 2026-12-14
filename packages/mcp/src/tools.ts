@@ -498,7 +498,7 @@ function formatAvailabilitySummary(input: SetAvailabilityInput): string {
   return parts.join("; ");
 }
 
-export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host: McpApp): { ok: true; app?: string; about?: string; profileExtras?: SubmitProfileExtras; token?: string; feedback?: ExternalFeedbackInput; ref?: string; words?: string; draft?: SignupDraftFields; include?: ContextInclude[]; availability?: SetAvailabilityInput; redLines?: SetRedLinesInput; domains?: ManageDomainsInput } | { ok: false; message: string } {
+export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host: McpApp, surface: Surface = "full"): { ok: true; app?: string; about?: string; profileExtras?: SubmitProfileExtras; token?: string; feedback?: ExternalFeedbackInput; ref?: string; words?: string; draft?: SignupDraftFields; include?: ContextInclude[]; availability?: SetAvailabilityInput; redLines?: SetRedLinesInput; domains?: ManageDomainsInput } | { ok: false; message: string } {
   if (args === undefined || args === null) args = {};
   if (typeof args !== "object" || Array.isArray(args)) return { ok: false, message: "Arguments must be an object." };
   const a = args as Record<string, unknown>;
@@ -535,7 +535,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (!/^[\p{L}][\p{L}\p{M}'’-]{0,49}$/u.test(firstName) || contactOrCode(firstName) || (a.homeCity !== undefined && !isCity(a.homeCity))) return { ok: false, message: "Use only the approved first name and a supported home city." };
     let domains: DomainId[] | undefined;
     if (a.domains !== undefined) {
-      if (!Array.isArray(a.domains) || a.domains.some(x => !isDomainId(x))) return { ok: false, message: "domains must be an array of valid relationship domains." };
+      if (!Array.isArray(a.domains) || a.domains.some(x => !isDomainId(x) || !domainsOn(surface, host.id).includes(x))) return { ok: false, message: "domains must be an array of valid relationship domains." };
       domains = [...new Set(a.domains as DomainId[])];
     }
     return { ok: true, app: host.id, draft: { firstName, ...(isCity(a.homeCity) ? { homeCity: a.homeCity } : {}), ...(domains !== undefined ? { domains } : {}) } };
@@ -697,7 +697,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     const parseList = (v: unknown): DomainId[] | undefined => {
       if (v === undefined) return undefined;
-      if (!Array.isArray(v) || v.some(x => !isDomainId(x))) return undefined;
+      if (!Array.isArray(v) || v.some(x => !isDomainId(x) || !domainsOn(surface, host.id).includes(x))) return undefined;
       return [...new Set(v as DomainId[])];
     };
     if (a.enable !== undefined && !parseList(a.enable)) return { ok: false, message: "enable must list valid domain names." };
@@ -1057,7 +1057,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
   const listed = appsOn(c.apps, c.surface, c.host.id);
   const enumIds = listed.map(a => a.id);
   const dating = enumIds.includes("slop");
-  const chk = checkArgs(name, args, enumIds, c.host);
+  const chk = checkArgs(name, args, enumIds, c.host, c.surface);
   if (!chk.ok) return { kind: "error", message: chk.message };
   switch (name) {
     case "app_info": {
