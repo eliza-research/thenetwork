@@ -48,3 +48,31 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding or/and age bounds and between-the-ages-of ranges", () => {
+  it("reads post-number or/and bounds as the limits they state", () => {
+    expect(extractSlopProfile(["I'm a woman, 30, zip 11211, looking for men 25 or over, within 10 miles, something casual."]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for men 25 or above"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for women 40 and under"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for women 40 or under"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile(["looking for men 25 and over and 40 and under"]).ageRange?.value).toEqual([25, 40]);
+    expect(extractSlopProfile(["looking for men 25 years or older"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for women 40 years and under"]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile([{ text: "25 or over", asked: "ageRange" }]).ageRange?.value).toEqual([25, 99]);
+  });
+
+  it("reads between the ages of as the range it states", () => {
+    expect(extractSlopProfile(["I'm a woman, 30, zip 11211, looking for men between the ages of 25 and 40, within 10 miles, something casual."]).ageRange?.value).toEqual([25, 40]);
+    expect(extractSlopProfile(["looking for men between ages 25 and 40"]).ageRange?.value).toEqual([25, 40]);
+    expect(extractSlopProfile([{ text: "between the ages of 40 and 25", asked: "ageRange" }]).ageRange?.value).toEqual([25, 40]);
+  });
+
+  it("keeps the unit, inversion, and under-18 guards", () => {
+    expect(extractSlopProfile(["looking for men 25 or over minutes away"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men between the ages of 25 and 40 miles away"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men 25 and 40"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men between the ages of 40 and 25"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for women 17 and under"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men 25 years old"]).ageRange?.value).toBeUndefined();
+  });
+});
