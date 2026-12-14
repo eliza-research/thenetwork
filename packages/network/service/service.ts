@@ -309,6 +309,7 @@ export function resolveMarketingAttributionUrl(
  * retired (the upstream gateway never called that route); a value left in the environment is ignored.
  */
 export const RETIRED_ENV = ["STOP_HELP_OWNER", "STOP_HELP_GATEWAY_SECRET"] as const;
+Object.freeze(RETIRED_ENV);
 class AgentStandingRefused extends Error {
   constructor(readonly reason: "texts_off" | "not_member" | "adults_only" | "unknown_ref" | "posting" | "closed") { super(`agent_standing_${reason}`); }
 }
