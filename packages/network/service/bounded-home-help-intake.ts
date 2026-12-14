@@ -24,6 +24,7 @@ export const BOUNDED_HOME_HELP_PROMPT = [
   `SUBMIT HOME HELP | ${INTAKE_FIELDS}`,
   INTAKE_CHOICES,
 ].join("\n");
+Object.freeze(BOUNDED_HOME_HELP_PROMPT);
 
 export const BOUNDED_HOME_HELP_CLARIFICATION = [
   "I need one of these formats for home help. Use the plan ID and current revision for an update or closure.",
@@ -33,6 +34,7 @@ export const BOUNDED_HOME_HELP_CLARIFICATION = [
   INTAKE_CHOICES,
   "Leave out the street address.",
 ].join("\n");
+Object.freeze(BOUNDED_HOME_HELP_CLARIFICATION);
 
 const TASKS = new Map<string, HomeHelpTask>([["move furniture", "MoveFurniture"], ["carry boxes", "CarryBoxes"]]);
 const ALTERNATIVES = new Map<string, HomeHelpAlternative>([
