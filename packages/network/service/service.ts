@@ -7954,6 +7954,7 @@ export class NetworkService implements RuntimeHost {
       confirmedNetworkAnchors: event.confirmedNetworkAnchors,
       confirmedNetworkTotal: event.confirmedNetworkTotal,
       targetRoomSize: Math.max(event.confirmedNetworkTotal + event.approvedExternalCap, event.confirmedNetworkTotal),
+      approvedExternalCap: event.approvedExternalCap,
       reviewApproved: event.reviewApproved,
       allParticipantsAdult: true,
       hideGuestList: event.hideGuestList,
