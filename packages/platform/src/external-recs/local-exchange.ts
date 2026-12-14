@@ -45,6 +45,8 @@ export const SAFE_LOCAL_EXCHANGE_CATEGORIES: Readonly<Record<string, LocalExchan
   spaces: { code: "spaces", exchangeCategory: "rentals", kind: "ExtClassifiedExchange", domain: "exchange" },
   coworking: { code: "spaces", exchangeCategory: "rentals", kind: "ExtClassifiedExchange", domain: "exchange" },
 };
+for (const spec of Object.values(SAFE_LOCAL_EXCHANGE_CATEGORIES)) Object.freeze(spec);
+Object.freeze(SAFE_LOCAL_EXCHANGE_CATEGORIES);
 
 const BLOCKED_EXCHANGE_CATEGORIES = new Set([
   "cas",
