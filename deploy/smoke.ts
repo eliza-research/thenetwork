@@ -48,7 +48,10 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
 
   const md = await get("/SKILL.md");
   add("GET /SKILL.md is 200 markdown", md.res?.status === 200 && /markdown|text\/plain/.test(md.res.headers.get("content-type") ?? ""), `${md.res?.status} ${md.res?.headers.get("content-type")}`);
-  add("/SKILL.md names this site's skill", md.body.includes(`name: ${skill}\n`) && !md.body.includes("{{"), md.body.slice(0, 60));
+  // A SKILL.md served with CRLF line endings (or no final newline) still names
+  // the skill on its name line; requiring an LF right after the name failed
+  // the check for a file that is otherwise exactly right.
+  add("/SKILL.md names this site's skill", new RegExp(`^name: ${skill}\\r?$`, "m").test(md.body) && !md.body.includes("{{"), md.body.slice(0, 60));
 
   const idx = await get("/.well-known/agent-skills/index.json");
   let listing: { name: string; digest?: unknown } | undefined;
