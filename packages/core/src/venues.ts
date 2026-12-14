@@ -425,6 +425,7 @@ export function isVenueOpenAt(
 
   let bestRemaining = -1;
   for (const slot of venue.hours) {
+    if (!Number.isFinite(slot.openMin) || !Number.isFinite(slot.closeMin) || slot.openMin < 0 || slot.closeMin <= slot.openMin) continue;
     if (slot.weekday === resolvedParts.weekday) {
       if (minuteOfDay >= slot.openMin && minuteOfDay < slot.closeMin) {
         const rem = slot.closeMin - minuteOfDay;
