@@ -1,12 +1,12 @@
 export type HumorRegister = "dry_ironic" | "absurdist" | "warm_earnest" | "nerdy_wordplay" | "roast_banter";
-export const HUMOR_REGISTERS: readonly HumorRegister[] = [
+export const HUMOR_REGISTERS: readonly HumorRegister[] = Object.freeze([
   "dry_ironic", "absurdist", "warm_earnest", "nerdy_wordplay", "roast_banter",
-];
+]);
 
 export type SpendComfortTier = "free" | "low" | "moderate" | "high" | "unconstrained";
-export const SPEND_TIERS: readonly SpendComfortTier[] = [
+export const SPEND_TIERS: readonly SpendComfortTier[] = Object.freeze([
   "free", "low", "moderate", "high", "unconstrained",
-];
+]);
 
 export interface DunbarOpenSlots {
   inner5: boolean;
