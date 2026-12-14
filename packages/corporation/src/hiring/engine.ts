@@ -84,7 +84,7 @@ const FORBIDDEN_DATING_SENDER_RE = /\b(slop\.date|brandslop|chadwick|sloane)\b/i
  * Uses pure deterministic UTC arithmetic from Clock timestamps.
  */
 export function countUtcBusinessDays(startMs: number, endMs: number): number {
-  if (endMs <= startMs) return 0;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
   const startDay = Math.floor(startMs / DAY);
   const endDay = Math.floor(endMs / DAY);
   let businessDays = 0;
