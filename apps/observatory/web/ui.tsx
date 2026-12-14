@@ -70,6 +70,7 @@ export const COMPONENT_SIGN: Record<keyof ScoreComponents, 1 | -1> = {
   fit: 1, mutualBenefit: 1, warmPath: 1, novelty: 1, timingFit: 1, confidence: 1,
   activationCost: -1, interruptionCost: -1, load: -1, repetition: -1, socialRisk: -1,
 };
+Object.freeze(COMPONENT_SIGN);
 export function hasScoreParts(c: ScoreComponents): boolean {
   return Object.values(c).some(v => v !== 0);
 }
@@ -126,6 +127,7 @@ export function downloadTextFile(filename: string, content: string, mime: string
 
 /** The generated filter key of each store filter. */
 export const NAV_FILTER: Record<FilterKey, NavFilterKey> = { range: "RangeKey", borough: "BoroughKey", members: "MembersKey", origin: "OriginKey", stateGroup: "StateKey", domains: "DomainsKey" };
+Object.freeze(NAV_FILTER);
 
 /** The console navigation state of the store, for the generated consoleNavigation decisions. */
 export function consoleNav(s = store): ConsoleNav {
