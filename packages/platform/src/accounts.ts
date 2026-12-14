@@ -914,6 +914,7 @@ export class Accounts {
   }
 
   async startNumberChange(app: AppInfo, who: Who, newE164: string, freshSignIn: boolean, sendCode: () => Promise<boolean>): Promise<{ ok: true } | { ok: false; error: NumberChangeError }> {
+    if (!/^\+[1-9]\d{6,14}$/.test(newE164)) return { ok: false, error: "review" };
     const at = this.now();
     const request = stepPhoneChange(phoneChangeInitial, { type: "requestChallenge", freshSignIn, sameNumber: newE164 === who.e164 });
     if (request.phase !== "CheckingStartOwner") return numberChangeRefused(request.failure);
