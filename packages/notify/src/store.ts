@@ -125,6 +125,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
+    if (d.itemIds.length === 0) return false;
     if (this.deliveries.has(d.deliveryId)) return false;
     if (d.deliveryId.startsWith("ntf_")) {
       const pending = [...new Set(d.itemIds)].filter(id => {
