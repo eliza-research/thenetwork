@@ -269,7 +269,7 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     if (typeof v !== "string") return "invalid";
     const trimmed = v.trim();
     if (!trimmed) continue;
-    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
+    if (trimmed.length > 128 || /[\u0000-\u001f\u007f]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
     // "//host/path" passed the safe-path regex but is a protocol-relative URL: stored
     // attribution must stay a same-site path, never an off-site redirect target.
     if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";
