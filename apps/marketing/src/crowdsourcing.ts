@@ -371,7 +371,7 @@ export function parseShiftEstimatedHours(shiftHours: string): number {
   const explicit = /\((\d+(?:\.\d+)?) hours?\)\s*$/i.exec(shiftHours.trim());
   if (explicit?.[1]) {
     const parsed = Number(explicit[1]);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    if (Number.isFinite(parsed) && parsed > 0 && parsed <= 24) return parsed;
   }
   const rangeMatch =
     /(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:-|–|—|\bto\b)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i.exec(
