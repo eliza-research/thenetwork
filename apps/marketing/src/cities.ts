@@ -282,8 +282,8 @@ export function canActivateCityExpansion(
   signedVenues: number,
 ): CityActivationReadiness {
   const config = requireCityPack(city);
-  const adults = Math.max(0, Math.floor(verifiedStage2Adults));
-  const venues = Math.max(0, Math.floor(signedVenues));
+  const adults = sanitizeNonNegativeInt(verifiedStage2Adults);
+  const venues = sanitizeNonNegativeInt(signedVenues);
   const blockers: string[] = [];
 
   if (!config.isPrimaryLaunch) {
