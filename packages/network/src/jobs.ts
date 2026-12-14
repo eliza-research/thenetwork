@@ -124,10 +124,13 @@ export function normalizeWorkMode(text: string): string {
 }
 
 export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
-  if (/\bremote\b/i.test(modeText)) return "remote";
-  if (/\bhybrid\b/i.test(modeText)) return "hybrid";
-  if (onsite.test(modeText)) return "onsite";
-  if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
+  const negated = new Set<string>();
+  for (const m of modeText.matchAll(/\b(?:not|no|never|non)[- ]?(remote|hybrid|onsite|on[- ]site|wfh)\b/gi))
+    negated.add(m[1]!.toLowerCase().replace(/[- ]/g, ""));
+  if (!negated.has("remote") && /\bremote\b/i.test(modeText)) return "remote";
+  if (!negated.has("hybrid") && /\bhybrid\b/i.test(modeText)) return "hybrid";
+  if (!negated.has("onsite") && onsite.test(modeText)) return "onsite";
+  if (!negated.has("wfh") && /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
   return fallbackOnsite ? "onsite" : undefined;
 }
 
