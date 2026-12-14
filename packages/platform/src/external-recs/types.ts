@@ -146,6 +146,7 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
   return raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/<[^>]+>/g, " ")
     .replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos|nbsp);/g, (whole, body: string) => {
       if (!body.startsWith("#")) return SNIPPET_NAMED_ENTITIES[body] ?? whole;
       const codePoint = body[1] === "x" || body[1] === "X"
@@ -155,7 +156,6 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
         ? "\uFFFD"
         : String.fromCodePoint(codePoint);
     })
-    .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLen);
