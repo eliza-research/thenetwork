@@ -211,7 +211,10 @@ export class CompositeExternalRecProvider {
     if (!clean) return;
     if (kind === "rec_id") this.quarantinedIds.add(clean);
     else if (kind === "simhash") this.quarantinedSimHashes.add(clean.toLowerCase());
-    else this.quarantinedDomains.add(clean.toLowerCase());
+    else {
+      const host = clean.toLowerCase().replace(/^https?:\/\//, "").split(/[/?#]/)[0]!.split(":")[0]!.replace(/\.+$/, "");
+      if (host) this.quarantinedDomains.add(host);
+    }
 
     for (const [cacheKey, entry] of this.l1Cache.entries()) {
       const filtered = this.filterQuarantinedItems(entry.items);
