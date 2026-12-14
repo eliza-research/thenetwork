@@ -776,6 +776,7 @@ export function randomGroups(sizes: readonly number[], pool: readonly MemberId[]
   const out: MemberId[][] = [];
   let k = 0;
   for (const size of sizes) {
+    if (!Number.isSafeInteger(size) || size < 0) continue;
     if (k + size > order.length) break;
     out.push(order.slice(k, k + size));
     k += size;
