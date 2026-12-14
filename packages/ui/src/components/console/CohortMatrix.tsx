@@ -46,7 +46,7 @@ const heatClass = (value: number): string => {
   return "bg-muted/50 text-muted-foreground";
 };
 
-const formatPct = (value: number) => `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`;
+const formatPct = (value: number) => `${Math.round(Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0)) * 100)}%`;
 
 /** Triangular retention heatmap table with k-anonymity masking and optional retention drivers lift bars. */
 export function CohortMatrix({
