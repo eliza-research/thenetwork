@@ -51,7 +51,10 @@ APP_REASONS.peon = [
   { code: "role_closed", label: "Role closed", base: "wrong_timing" }, prd("privacy_risk"), prd("capacity_concern"), prd("tone"), prd("duplicate"), prd("other"),
 ];
 
-export const appReason = (app: AppId, code: string | undefined) => (code ? APP_REASONS[app].find(r => r.code === code) : undefined);
+export const appReason = (app: AppId, code: string | undefined) => {
+  const norm = code?.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return norm ? APP_REASONS[app].find(r => r.code === norm) : undefined;
+};
 
 /**
  * A reviewer's reason as the Network takes it: the app's code -> its PRD 32.8 base code, with
