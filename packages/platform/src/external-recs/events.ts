@@ -174,9 +174,14 @@ function cityMatchesLocality(locality: string, city: City): boolean {
   if (!lower) return true;
   const spec = getCity(city);
   if (!spec) return true;
+  const suffix = /, ([a-z]{2})$/.exec(lower);
+  const name = suffix ? lower.slice(0, suffix.index) : lower;
+  const specState = /^([a-z]{2})--/.exec(spec.externalSlugs?.eventbrite ?? "")?.[1]
+    ?? /^us--([a-z]{2})--/.exec(spec.externalSlugs?.meetupLocation ?? "")?.[1];
+  if (suffix && specState && suffix[1] !== specState) return false;
   const terms = new Set([spec.id, spec.name.toLowerCase(), spec.shortName.toLowerCase(),
     ...spec.aliases.map(a => a.toLowerCase()), ...spec.zones.map(z => z.name.toLowerCase())]);
-  return terms.has(lower);
+  return terms.has(name);
 }
 
 const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Float!, $lon: Float!, $first: Int!) {
@@ -482,8 +487,12 @@ export class LumaEventsProvider implements ExternalRecProvider {
           const geo = ev.geo_address_info && typeof ev.geo_address_info === "object"
             ? (ev.geo_address_info as Record<string, unknown>)
             : undefined;
-          const cityField = [geo?.city, geo?.city_state, geo?.full_address].filter((v): v is string => typeof v === "string").join(" ");
-          if (cityField && !cityMatchesAddress(cityField, query.city)) continue;
+          const geoCity = typeof geo?.city === "string" && geo.city.trim() ? geo.city : undefined;
+          const cityField = [geo?.city_state, geo?.full_address].filter((v): v is string => typeof v === "string").join(" ");
+          // A structured geo city is a locality ("South San Francisco" is
+          // not San Francisco); only free-form address text gets substring
+          // matching.
+          if (geoCity ? !cityMatchesLocality(geoCity, query.city) : cityField && !cityMatchesAddress(cityField, query.city)) continue;
           const venue = stripInlineContacts(cleanExternalSnippet(geo?.full_address ?? geo?.city_state ?? ev.location, 100));
           const neighborhood = typeof geo?.neighborhood === "string" ? geo.neighborhood : undefined;
           const category = typeof ev.category === "string" ? ev.category : undefined;
@@ -737,10 +746,12 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
       const venueAddr = venueObj?.address && typeof venueObj.address === "object"
         ? (venueObj.address as Record<string, unknown>)
         : undefined;
-      const venueCityText = [venueAddr?.city, venueAddr?.localized_address_display, venueObj?.name]
+      const venueCity = typeof venueAddr?.city === "string" && venueAddr.city.trim() ? venueAddr.city : undefined;
+      const venueCityText = [venueAddr?.localized_address_display, venueObj?.name]
         .filter((v): v is string => typeof v === "string")
         .join(" ");
-      if (venueCityText && !cityMatchesAddress(venueCityText, query.city)) continue;
+      // Same locality rule as Meetup/Luma: "West Chicago" is not Chicago.
+      if (venueCity ? !cityMatchesLocality(venueCity, query.city) : venueCityText && !cityMatchesAddress(venueCityText, query.city)) continue;
       const venue = stripInlineContacts(cleanExternalSnippet(venueObj?.name, 100));
       const neighborhood = typeof venueAddr?.localized_area_display === "string" ? venueAddr.localized_area_display : undefined;
       const descObj = ev.description && typeof ev.description === "object" ? (ev.description as Record<string, unknown>) : undefined;
