@@ -1,5 +1,9 @@
+// spec/externalFallback.md, "Story: Keep cold-start members engaged without leaking privacy or exposing minors"
 import { describe, expect, test } from "vitest";
-import { validateExternalUrl, type Clock, type SanitizedExternalQuery } from "@thenetwork/core";
+import { createExternalRecsTwin } from "../../../test/twins/services/external-recs.ts";
+import { bootSimulationMode } from "../../mock-services/src/sim-mode.ts";
+import { buildMockServicesEnv } from "../../mock-services/src/twin-env.ts";
+import { CITY_IDS, validateExternalUrl, type Clock, type SanitizedExternalQuery } from "@thenetwork/core";
 import {
   CompositeExternalRecProvider,
   createCareerExternalProviders,
@@ -168,6 +172,46 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
       "yc_cofounder",
       "github_talent",
     ]));
+  });
+
+  test.each([
+    ["mounted", "REST"],
+    ["mounted", "MCP"],
+    ["standalone", "REST"],
+    ["standalone", "MCP"],
+  ])("%s RentAHuman %s lists local gigs only for matching searches", async (host, transport) => {
+    const twin = host === "mounted"
+      ? await bootSimulationMode({ seed: 42, installGlobalFetch: false, rootListeners: false })
+      : await createExternalRecsTwin();
+    try {
+      const env = "env" in twin ? twin.env : buildMockServicesEnv(twin.server.origin);
+      const endpoint = env.RENTAHUMAN_API_BASE_URL;
+      const base = endpoint.replace(/\/api\/mcp$/, "");
+      const provider = new RentAHumanBountiesProvider();
+      if (transport === "REST") {
+        const anonymous = await provider.fetchCandidates(
+          makeQuery(),
+          makeCtx(fetch, { RENTAHUMAN_API_BASE_URL: base }),
+        );
+        expect(anonymous).toMatchObject({ ok: false, status: 401, errorReason: "rentahuman_http_401", candidates: [] });
+      }
+      const ctx = makeCtx(fetch, {
+        RENTAHUMAN_API_BASE_URL: transport === "REST" ? base : endpoint,
+        RENTAHUMAN_API_KEY: env.RENTAHUMAN_API_KEY,
+      });
+      const listingUrls = new Set<string>();
+      for (const city of CITY_IDS) {
+        const match = await provider.fetchCandidates(makeQuery({ city, publicTags: [], limit: 1 }), ctx);
+        expect(match.ok, city).toBe(true);
+        expect(match.candidates, city).toHaveLength(1);
+        listingUrls.add(match.candidates[0]!.url);
+        const miss = await provider.fetchCandidates(makeQuery({ city, publicTags: ["absentgigtag"] }), ctx);
+        expect(miss, city).toMatchObject({ ok: true, status: 200, candidates: [] });
+      }
+      expect(listingUrls.size).toBe(CITY_IDS.length);
+    } finally {
+      await twin.stop();
+    }
   });
 
   test("RentAHumanBountiesProvider fetches MCP bounties, strips inline contacts, validates URL, blocks minors", async () => {

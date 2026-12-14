@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import {
   createMockGmailClient,
+  createTwinFetch,
   startMockServices,
   type MockServicesServer,
 } from "../../../packages/mock-services/src/index.ts";
@@ -705,6 +706,23 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     );
     expect(rahErr.ok).toBe(false);
     expect(rahErr.reason).toMatch(/refusal|rejected/i);
+  });
+
+  test.each(["marketing", "twin"])("Reddit OAuth discovery reads the same first page via %s", async route => {
+    const env = { NODE_ENV: "test", MARKETING_MOCK_BASE_URL: route === "marketing" ? mockServer.url : undefined };
+    const options = {
+      clock,
+      fetchImpl: createTwinFetch({ mockBaseUrl: mockServer.url, env, strict: true }),
+      includeSources: ["reddit"],
+      redditSubreddits: ["nyc"],
+      limitPerSource: 2,
+    } satisfies Parameters<typeof discoverCityLeads>[0];
+    const anonymous = await discoverCityLeads({ ...options, env });
+    const signed = await discoverCityLeads({ ...options, env: { ...env, REDDIT_ACCESS_TOKEN: "twin-reddit" } });
+    expect(anonymous.errors).toEqual([]);
+    expect(anonymous.leads).toHaveLength(2);
+    expect(signed.errors).toEqual([]);
+    expect(signed.leads).toEqual(anonymous.leads);
   });
 
   test("Partiful discovery skips unknown links and keeps the event that matches the submitted URL", async () => {

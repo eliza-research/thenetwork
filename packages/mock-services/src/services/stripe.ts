@@ -681,35 +681,37 @@ export async function handleStripeRequest(
   if (subPath === "/transfers") {
     if (req.method === "GET") {
       const transferGroupFilter = url.searchParams.get("transfer_group")?.trim() || "";
-      const limitParam = Number(url.searchParams.get("limit") ?? "100") || 100;
-      const limit = Math.max(1, Math.min(100, Math.floor(limitParam)));
-      const allMatched = [...ctx.state.stripeTransfers.values()]
-        .filter((t) => !transferGroupFilter || t.transfer_group === transferGroupFilter);
-      const startingAfter = url.searchParams.get("starting_after")?.trim() || "";
-      let startIndex = 0;
-      if (startingAfter) {
-        const cursorIndex = allMatched.findIndex((t) => t.id === startingAfter);
-        if (cursorIndex < 0) {
-          return {
-            service: "stripe",
-            response: jsonResponse(
-              { error: { type: "invalid_request_error", code: "resource_missing", message: `No such transfer: '${startingAfter}'` } },
-              400,
-              headers,
-            ),
-            rateLimit: rateMeta,
-          };
-        }
-        startIndex = cursorIndex + 1;
+      const destination = url.searchParams.get("destination")?.trim();
+      const limit = Number(url.searchParams.get("limit") ?? 10);
+      const startingAfter = url.searchParams.get("starting_after")?.trim();
+      const endingBefore = url.searchParams.get("ending_before")?.trim();
+      const invalid = (message: string, code?: string): ServiceResult => ({
+        service: "stripe",
+        response: jsonResponse({ error: { type: "invalid_request_error", message, code } }, 400, headers),
+        rateLimit: rateMeta,
+      });
+      if (startingAfter && endingBefore) return invalid("Specify only one pagination cursor.");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        return invalid("Limit must be an integer between 1 and 100.", "parameter_invalid_integer");
       }
-      const page = allMatched.slice(startIndex, startIndex + limit);
+      const allMatched = [...ctx.state.stripeTransfers.values()]
+        .filter(t => (!transferGroupFilter || t.transfer_group === transferGroupFilter)
+          && (!destination || t.destination === destination))
+        .reverse()
+        .sort((a, b) => b.created - a.created);
+      const cursor = startingAfter || endingBefore;
+      const anchor = cursor ? allMatched.findIndex(t => t.id === cursor) : -1;
+      if (cursor && anchor < 0) return invalid(`No such transfer: '${cursor}'`, "resource_missing");
+      const start = endingBefore ? Math.max(0, anchor - limit) : anchor + 1;
+      const page = allMatched.slice(start, endingBefore ? anchor : start + limit);
+      const hasMore = endingBefore ? start > 0 : start + page.length < allMatched.length;
       const list = page.map((t) => ({
         ...t,
         reversals: { object: "list", data: t.reversals },
       }));
       return {
         service: "stripe",
-        response: jsonResponse({ object: "list", data: list, has_more: startIndex + list.length < allMatched.length }, 200, headers),
+        response: jsonResponse({ object: "list", url: "/v1/transfers", data: list, has_more: hasMore }, 200, headers),
         rateLimit: rateMeta,
       };
     }

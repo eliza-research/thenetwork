@@ -319,7 +319,9 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "social_reddit_oauth",
     match: (u) => u.hostname.toLowerCase() === "oauth.reddit.com",
-    rewrite: (u, base) => `${base}/social/reddit${suffix(u)}`,
+    rewrite: (u, base) => /^\/r\/[^/]+\/new(?:\.json)?\/?$/.test(u.pathname)
+      ? `${base}/discovery/reddit${suffix(u)}`
+      : `${base}/social/reddit${suffix(u)}`,
   },
   {
     id: "social_linkedin",

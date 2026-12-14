@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-async function createTransfer(mock: MockServicesServer, amount: number): Promise<string> {
+async function createTransfer(mock: MockServicesServer, amount: number, destination = "acct_mock"): Promise<string> {
   const res = await fetch(`${mock.url}/ops/stripe/v1/transfers`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ amount: String(amount), currency: "usd", destination: "acct_mock" }).toString(),
+    body: new URLSearchParams({ amount: String(amount), currency: "usd", destination }).toString(),
   });
   expect(res.status).toBe(200);
   const json = (await res.json()) as { id: string };
@@ -40,11 +40,11 @@ describe("stripe transfers list starting_after pagination", () => {
     const ids = [await createTransfer(mock, 100), await createTransfer(mock, 200), await createTransfer(mock, 300)];
     const first = await listTransfers(mock, { limit: "2" });
     expect(first.status).toBe(200);
-    expect(first.json.data.map((t) => t.id)).toEqual([ids[0], ids[1]]);
+    expect(first.json.data.map((t) => t.id)).toEqual([ids[2], ids[1]]);
     expect(first.json.has_more).toBe(true);
     const second = await listTransfers(mock, { limit: "2", starting_after: ids[1]! });
     expect(second.status).toBe(200);
-    expect(second.json.data.map((t) => t.id)).toEqual([ids[2]]);
+    expect(second.json.data.map((t) => t.id)).toEqual([ids[0]]);
     expect(second.json.has_more).toBe(false);
   });
 
@@ -60,7 +60,27 @@ describe("stripe transfers list starting_after pagination", () => {
       cursor = page.json.data[0]!.id;
       if (!page.json.has_more) break;
     }
-    expect(seen).toEqual(ids);
+    expect(seen).toEqual(ids.reverse());
+  });
+
+  test("the previous filtered page stops at its anchor and excludes other destinations", async () => {
+    const ids: string[] = [];
+    for (let i = 1; i <= 12; i++) {
+      mock.registry.clock.advance(1000);
+      const id = await createTransfer(mock, i * 100, i % 2 ? "acct_a" : "acct_b");
+      if (i % 2) ids.unshift(id);
+    }
+    const first = await listTransfers(mock);
+    expect(first.json.data).toHaveLength(10);
+    expect(first.json.has_more).toBe(true);
+    const query = { destination: "acct_a", limit: "2" };
+    const middle = await listTransfers(mock, { ...query, ending_before: ids[4]! });
+    expect(middle.json.data.map(t => t.id)).toEqual(ids.slice(2, 4));
+    expect(middle.json.has_more).toBe(true);
+    const latest = await listTransfers(mock, { ...query, ending_before: ids[2]! });
+    expect(latest.json.data.map(t => t.id)).toEqual(ids.slice(0, 2));
+    expect(latest.json.has_more).toBe(false);
+    expect((await listTransfers(mock, { starting_after: ids[0]!, ending_before: ids[4]! })).status).toBe(400);
   });
 
   test("unknown starting_after is rejected", async () => {

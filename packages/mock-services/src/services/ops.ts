@@ -6,6 +6,7 @@ import {
   dispatchRentAHumanWebhook,
   ensureSeededRentAHumanBounties,
   RENTAHUMAN_BUYER_FEE_RATE,
+  rentAHumanListPage,
   syncRentAHumanBountyState,
 } from "./rentahuman.ts";
 import { handleEventsRequest } from "./events.ts";
@@ -814,15 +815,8 @@ export async function handleOpsRequest(
 
     if (toolName === "list_bounties") {
       ensureSeededRentAHumanBounties(ctx.state, nowMs);
-      const cityArg = (strField(args, "city") || strField(args, "location")).trim().toLowerCase();
-      const kwArg = (strField(args, "keywords") || strField(args, "query") || strField(args, "q")).trim().toLowerCase();
-      const limit = Math.max(1, Math.min(100, numField(args, "limit", 50)));
-      const page = Math.max(1, Math.floor(numField(args, "page", 1) || 1));
-      const filtered = [...ctx.state.rentahumanBounties.values()]
-        .filter((b) => !cityArg || b.city.toLowerCase() === cityArg || cityArg.includes(b.city.toLowerCase()))
-        .filter((b) => !kwArg || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(kwArg));
-      const bounties = filtered.slice((page - 1) * limit, page * limit);
-      const payload = { bounties, total: filtered.length, page };
+      const payload = rentAHumanListPage(ctx.state.rentahumanBounties.values(), args);
+      const { bounties } = payload;
       return {
         service: "rentahuman",
         response: jsonResponse(
