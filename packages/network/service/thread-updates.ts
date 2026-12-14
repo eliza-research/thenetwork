@@ -37,7 +37,8 @@ export async function unpreviewedThreadUpdates(tx: SQL, store: NotifyStore, e164
 export function threadUpdateBody(items: readonly InboxItem[], remaining: number): string {
   if (!items.length) return EMPTY_INBOX;
   const lines = items.map(item => item.summary.replace(/\s+/g, " ").trim().slice(0, MAX_SUMMARY_CHARS));
-  if (remaining > 0) lines.push(`+${remaining} more. Reply "${threadUpdateCommand}" to see them.`);
+  const more = Number.isFinite(remaining) ? Math.ceil(remaining) : 0;
+  if (more > 0) lines.push(`+${more} more. Reply "${threadUpdateCommand}" to see them.`);
   return lines.join("\n");
 }
 
