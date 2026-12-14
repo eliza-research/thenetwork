@@ -70,6 +70,17 @@ export type RunRecordInput = RunRecord extends infer R ? R extends RunRecord ? O
 
 /** Parse a JSONL run log. */
 export function parseRunLog(text: string): RunRecord[] {
-  return text.replace(/^\uFEFF/, "").split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as RunRecord);
+  const records: RunRecord[] = [];
+  const lines = text.replace(/^\uFEFF/, "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    const parsed: unknown = JSON.parse(line);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`run log line ${i + 1} is not a record`);
+    }
+    records.push(parsed as RunRecord);
+  }
+  return records;
 }
 
