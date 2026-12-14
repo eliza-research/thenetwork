@@ -612,8 +612,9 @@ export async function handleEmailRequest(
     }
     subject = strField(body, "subject");
     const contents = Array.isArray(body.content) ? (body.content as Array<Record<string, unknown>>) : [];
-    text = strField(contents.find((c) => c.type === "text/plain") ?? contents[0] ?? {}, "value");
-    html = strField(contents.find((c) => c.type === "text/html") ?? {}, "value") || undefined;
+    const partType = (c: Record<string, unknown>) => strField(c, "type").split(";")[0]!.trim().toLowerCase();
+    text = strField(contents.find((c) => partType(c) === "text/plain") ?? contents[0] ?? {}, "value");
+    html = strField(contents.find((c) => partType(c) === "text/html") ?? {}, "value") || undefined;
   } else if (provider === "postmark" && subPath === "/email") {
     from = strField(body, "From", "ops@ntwrk.party");
     const toRaw = strField(body, "To");
