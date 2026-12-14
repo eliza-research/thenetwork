@@ -68,7 +68,7 @@ export function migrations(): Migration[] {
 const RESERVED = new Set(["0001", "0002", "9001", "9002", "9003", "9004", "9005"]);
 export function checkMigrationFileNames(files: readonly string[]): void {
   const bad = files.filter(f => /\.sql$/i.test(f) && !/^\d{4}_[a-z0-9_]+\.sql$/.test(f)).sort();
-  if (bad.length) throw new Error(`migrations: ${bad.join(", ")} in ${MIGRATIONS_DIR} do not match NNNN_name.sql and would never run. Rename each file to NNNN_name.sql with the next free number.`);
+  if (bad.length) throw new Error(`migrations: ${bad.map(f => JSON.stringify(f)).join(", ")} in ${MIGRATIONS_DIR} do not match NNNN_name.sql and would never run. Rename each file to NNNN_name.sql with the next free number.`);
 }
 
 /**
