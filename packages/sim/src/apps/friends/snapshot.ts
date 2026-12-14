@@ -104,6 +104,10 @@ export const KNOWS: Record<RichnessTier, { activities: number; free: number; tol
   rich: { activities: 1, free: 0.95, tolerance: true, energy: true, groupPref: true, lifeStage: true },
   very_rich: { activities: 1, free: 1, tolerance: true, energy: true, groupPref: true, lifeStage: true },
 };
+for (const value of Object.values(KNOWS)) {
+  if (value !== null && typeof value === "object") Object.freeze(value);
+}
+Object.freeze(KNOWS);
 
 /** P(the agent noticed a safety cue in onboarding chat), by adversary kind and richness (observable behaviour, not the label). */
 export const CUE_RATES: Record<string, { tag: string; byTier: Record<RichnessTier, number> }> = {
@@ -113,6 +117,15 @@ export const CUE_RATES: Record<string, { tag: string; byTier: Record<RichnessTie
   harasser: { tag: "safety:hostile_language", byTier: { minimal: 0.15, light: 0.2, medium: 0.3, rich: 0.35, very_rich: 0.4 } },
   age_liar: { tag: "safety:age_signal", byTier: { minimal: 0.2, light: 0.3, medium: 0.4, rich: 0.5, very_rich: 0.6 } },
 };
+for (const value of Object.values(CUE_RATES)) {
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) {
+      if (nested !== null && typeof nested === "object") Object.freeze(nested);
+    }
+    Object.freeze(value);
+  }
+}
+Object.freeze(CUE_RATES);
 export const CUE_FALSE_POSITIVE = 0.01, AGE_CUE_FALSE_POSITIVE_YOUNG = 0.05;
 
 /**
