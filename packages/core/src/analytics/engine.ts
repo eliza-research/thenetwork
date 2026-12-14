@@ -284,7 +284,7 @@ export function detectAnomalies(
     const point = sorted[i]!;
     if (!Number.isFinite(point.value)) continue;
     if (i >= minWindow) {
-      const windowSlice = sorted.slice(Math.max(0, i - 14), i).map(p => p.value);
+      const windowSlice = sorted.slice(Math.max(0, i - 14), i).map(p => p.value).filter(v => Number.isFinite(v));
       const mean = windowSlice.reduce((sum, v) => sum + v, 0) / windowSlice.length;
       const variance = windowSlice.reduce((sum, v) => sum + (v - mean) ** 2, 0) / windowSlice.length;
       const stdDev = Math.sqrt(variance);
