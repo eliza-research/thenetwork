@@ -15,7 +15,7 @@ describe("classifyAffectedPaths extension and secret-file coverage", () => {
   });
 
   test("secret-bearing files are protected; the .env.example template is not", () => {
-    for (const p of [".env", ".env.production", "config/secrets.ts", "deploy/credentials.json", "keys/private-key.pem"]) {
+    for (const p of [".env", ".env.production", "config/secrets.ts", "deploy/credentials.json", "keys/private-key.pem", "deploy/tls.key", "certs/server.pem", "keys/id_rsa", "keys/id_ed25519"]) {
       expect(classifyAffectedPaths([p]).tier, p).toBe("Tier2Protected");
     }
     expect(classifyAffectedPaths([".env.example"]).tier).not.toBe("Tier2Protected");

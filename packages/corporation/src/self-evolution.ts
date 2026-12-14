@@ -205,7 +205,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
   // 1. AgePolicy
   if (
     lower === "packages/core/src/policy.ts" ||
-    lower.endsWith("/policy.ts") ||
+    /\/policy\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(lower) ||
     lower === "agents.md" ||
     lower === "claude.md" ||
     lower === "spec/memberage.md" ||
@@ -223,10 +223,10 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "packages/mcp/src/leaks.ts" ||
     lower === "spec/automatedreview.md" ||
     lower === "spec/carrierconsent.md" ||
-    // Secret-bearing files are protected whatever they are named: a real .env (not the
-    // .env.example template) or a secret/credential/key file must never ride a routine tier.
     (baseName.startsWith(".env") && baseName !== ".env.example") ||
     /(?:^|\/)[^/]*(?:secret|credential|private[-_]?key|api[-_]?key)[^/]*$/i.test(lower) ||
+    /\.(?:pem|key)$/.test(baseName) ||
+    /^id_(?:rsa|ed25519)$/.test(baseName) ||
     /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|md|dfy|sql|json)$/i.test(lower)
   ) {
     return { normalized, pathClass: "ConsentOrLeak" };
