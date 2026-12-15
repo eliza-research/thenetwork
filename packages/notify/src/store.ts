@@ -88,7 +88,7 @@ export class MemoryNotifyStore implements NotifyStore {
     const key = dedupeKey(input);
     const existing = this.byKey.get(key);
     if (existing) return { item: { ...this.items.get(existing)! }, created: false };
-    const item: InboxItem = { ...input, id: `inb_${++this.seq}`, dedupeKey: key, createdAt: now };
+    const item: InboxItem = { personId: input.personId, app: input.app, eventType: input.eventType, subjectId: input.subjectId, urgency: input.urgency, summary: input.summary, ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}), id: `inb_${++this.seq}`, dedupeKey: key, createdAt: now };
     this.items.set(item.id, item);
     this.byKey.set(key, item.id);
     return { item: { ...item }, created: true };
