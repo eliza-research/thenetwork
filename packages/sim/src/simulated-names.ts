@@ -18,7 +18,9 @@ export function simulatedNameMatcher(personas: Iterable<{ id: MemberId; name: st
     if (!first) continue;
     order.set(id, order.size);
     add(full, id);
+    if (full.includes("-")) add(full.replace(/-/g, " "), id);
     add(first, id);
+    if (first.includes("-")) add(first.replace(/-/g, " "), id);
     if (surname) add(`${first} ${Array.from(surname)[0]}.`, id);
   }
   if (!aliases.size) return (_text: string): MemberId[] => [];
