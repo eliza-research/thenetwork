@@ -235,6 +235,7 @@ function assertRuntimeAlignment(at: ElizaCheckout): void {
   for (const dep of ALIGNED_DEPS) {
     const elizaVersion = elizaDeps[dep];
     const localVersion = localDeps[dep];
+    for (const v of [elizaVersion, localVersion]) if (v && /^npm:/.test(v)) throw new Error(`Version mismatch for "${dep}": npm-alias version "${v}" cannot be aligned by comparison. Pin an exact version on both sides.`);
     if (!elizaVersion || !localVersion || elizaVersion !== localVersion) {
       throw new Error(
         `Version mismatch for "${dep}": pinned Eliza plugin-network has "${elizaVersion ?? "missing"}", @thenetwork/core has "${localVersion ?? "missing"}". Move both together.`,
