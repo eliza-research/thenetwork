@@ -58,6 +58,7 @@ const SERVICE_MOCK_PREFIX: Record<CorpServiceKey, string> = {
  * (referenced explicitly so `pnpm run spec:emulate audit` tracks all 9 corp external services).
  */
 export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseUrl?: string): string {
+  service = String(service).trim().toLowerCase() as CorpServiceKey;
   const prefix = SERVICE_MOCK_PREFIX[service];
   let envUrl: string | undefined;
   switch (service) {
