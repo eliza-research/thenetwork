@@ -134,6 +134,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async recordDeliveryIn(tx: SQL, d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    if (d.itemIds.length === 0) throw new Error("delivery needs at least one item");
     const ids = tx.array(numIds(d.itemIds), "int8");
     const sentAt = new Date(d.sentAt);
     if (d.deliveryId.startsWith("ntf_")) {
