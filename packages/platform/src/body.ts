@@ -7,6 +7,7 @@
  */
 export async function readCapped(req: Pick<Request, "headers" | "body">, max: number): Promise<Uint8Array<ArrayBuffer> | "too_large"> {
   if (!Number.isFinite(max) || max < 0) return "too_large";
+  max = Math.floor(max);
   const declared = req.headers.get("content-length");
   if (declared !== null && declared.split(",").some((part) => !/^\d+$/.test(part.trim()) || Number(part.trim()) > max)) return "too_large";
   if (!req.body) return new Uint8Array(new ArrayBuffer(0));
