@@ -91,8 +91,8 @@ function priorNoShowStrikes(evidence: ReliabilityEvidence): number {
 }
 
 export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: ReliabilityEvidence): boolean {
-  const aEffective = reliabilityEffectiveStrikes(rawStrikes(a), a.completedSinceLastNoShow);
-  const bEffective = reliabilityEffectiveStrikes(rawStrikes(b), b.completedSinceLastNoShow);
+  const aEffective = reliabilityEffectiveStrikes(rawStrikes(a), Math.round(count(a.completedSinceLastNoShow)));
+  const bEffective = reliabilityEffectiveStrikes(rawStrikes(b), Math.round(count(b.completedSinceLastNoShow)));
   return aEffective > bEffective || (aEffective === bEffective && !!a.provisionalNoShow && !b.provisionalNoShow);
 }
 
