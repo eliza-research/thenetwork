@@ -39,7 +39,7 @@ export class CloudflareTurnstile implements TurnstileVerifier {
       if (r.success !== true) return false;
       const normHost = (h: string) => h.trim().toLowerCase().replace(/\.$/, "");
       if (hostnames?.length && !(typeof r.hostname === "string" && hostnames.map(normHost).includes(normHost(r.hostname)))) return false;
-      if (expectedAction && (typeof r.action !== "string" || r.action !== expectedAction)) return false;
+      if (expectedAction && (typeof r.action !== "string" || r.action.trim().toLowerCase() !== expectedAction.trim().toLowerCase())) return false;
       return true;
     } catch {
       return false;
