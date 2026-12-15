@@ -58,20 +58,20 @@ import {
 import { simulatedRelayClassifier } from "../../../../engine/src/relay.ts";
 import { RelayDesk, type RelayHost, type RelayMatch, type RelayMember } from "../../../../network/src/relay.ts";
 
-export const MEETUP_CITIES: readonly LaunchCity[] = ["nyc", "sf", "la", "chicago", "miami"];
+export const MEETUP_CITIES: readonly LaunchCity[] = Object.freeze(["nyc", "sf", "la", "chicago", "miami"] as const);
 
-export const MEETUP_CITY_COUNTS: Record<LaunchCity, number> = {
+export const MEETUP_CITY_COUNTS: Record<LaunchCity, number> = Object.freeze({
   nyc: 80,
   sf: 40,
   la: 40,
   chicago: 20,
   miami: 20,
-};
+});
 
 export const MEETUP_START = Date.UTC(2026, 9, 12, 16, 0, 0);
 
-export const MEETUP_PINNED = { seeds: [13, 14, 15, 16] as readonly number[], weeks: 4 };
-export const MEETUP_QUICK = { seeds: [13] as readonly number[], weeks: 2 };
+export const MEETUP_PINNED = Object.freeze({ seeds: Object.freeze([13, 14, 15, 16] as const), weeks: 4 });
+export const MEETUP_QUICK = Object.freeze({ seeds: Object.freeze([13] as const), weeks: 2 });
 
 export type MeetupArm = "baseline" | "meetup";
 
