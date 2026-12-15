@@ -56,10 +56,11 @@ export class ProjectedSlopAssignmentRun {
   }
 
   canReserve(pairKeyStr: string, memberA: string, memberB: string, withinBackupDegree: boolean): boolean {
-    return canReservePair(this.localView(pairKeyStr, memberA, memberB), pairKeyStr, memberA, memberB, withinBackupDegree);
+    return memberA !== memberB && canReservePair(this.localView(pairKeyStr, memberA, memberB), pairKeyStr, memberA, memberB, withinBackupDegree);
   }
 
   apply(event: AssignmentEvent): boolean {
+    if (event.type === "reservePair" && event.memberA === event.memberB) return false;
     const local = event.type === "reservePair"
       ? this.localView(event.pairKey, event.memberA, event.memberB)
       : this.localView();
