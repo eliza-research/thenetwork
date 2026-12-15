@@ -8,6 +8,7 @@ import { findExecutable, spawnProcess } from "../../packages/core/src/runtime/pr
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { open, rm, stat } from "node:fs/promises";
+import { resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ObjectStore } from "../../packages/core/src/runtime/object-store.ts";
@@ -134,7 +135,16 @@ export function backupKeyFromEnv(env: Record<string, string | undefined> = proce
 }
 
 /** Encrypt the file `src` into `dst` (streamed: a dump can be larger than memory). */
+async function assertDifferentFile(src: string, dst: string): Promise<void> {
+  // Writing onto the source truncates it before (or while) it is read, so an
+  // in-place encrypt/decrypt destroys the only copy instead of converting it.
+  if (resolve(src) === resolve(dst)) throw new Error("backup file destination must differ from its source");
+  const [a, b] = await Promise.all([stat(src).catch(() => undefined), stat(dst).catch(() => undefined)]);
+  if (a && b && a.dev === b.dev && a.ino === b.ino) throw new Error("backup file destination must differ from its source");
+}
+
 export async function encryptFile(src: string, dst: string, k: BackupKey): Promise<void> {
+  await assertDifferentFile(src, dst);
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", k.key, iv);
   const out = createWriteStream(dst, { mode: 0o600 });
@@ -149,6 +159,7 @@ export async function encryptFile(src: string, dst: string, k: BackupKey): Promi
 
 /** Decrypt `src` (made by encryptFile) into `dst`. A wrong key or a changed byte fails, and `dst` is removed. */
 export async function decryptFile(src: string, dst: string, k: BackupKey): Promise<void> {
+  await assertDifferentFile(src, dst);
   const size = (await stat(src)).size;
   if (size < MAGIC.length + IV_BYTES + TAG_BYTES) throw new Error("not an encrypted backup file (too short)");
   const fh = await open(src, "r");
