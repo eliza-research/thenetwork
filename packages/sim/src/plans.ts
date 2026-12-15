@@ -227,6 +227,10 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
   const ords = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(t) ? i : -1)).filter(i => i >= 0 && i < options.length);
   if (ords.length) return ords.map(i => options[i]!.key);
+  const numbered = [...t.matchAll(/\b(?:option|number|#)\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/g)]
+    .map(m => (/^\d+$/.test(m[1]!) ? Number(m[1]) : COUNT.indexOf(m[1]!)) - 1)
+    .filter(i => i >= 0 && i < options.length);
+  if (numbered.length) return [...new Set(numbered)].sort((a, b) => a - b).map(i => options[i]!.key);
   const tokens = new Set(t.split(/\s+/).filter(Boolean));
   return options.filter(o => tokens.has(o.key.toLowerCase())).map(o => o.key);
 }
