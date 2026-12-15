@@ -46,7 +46,7 @@ function maskContactPatterns(text: string): string {
 const contactRemains = (text: string) => findLeaks(text).some(reason => reason === "too_long" || reason.startsWith("contact:"));
 
 export function maskPii(text: string): string {
-  const ascii = (text ?? "").replace(/[\u0660-\u0669\u06f0-\u06f9]/g, d => String(d.charCodeAt(0) % 16));
+  const ascii = (text ?? "").replace(/[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\uff10-\uff19]/g, d => { const c = d.charCodeAt(0); const base = c >= 0xff10 ? 0xff10 : c >= 0x0966 && c <= 0x096f ? 0x0966 : c >= 0x06f0 ? 0x06f0 : 0x0660; return String(c - base); });
   const masked = maskContactPatterns(ascii);
   if (!contactRemains(masked)) return masked;
   for (const variant of contactVariants(masked)) {
