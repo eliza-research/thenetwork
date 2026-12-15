@@ -111,6 +111,18 @@ describe("gig eligibility reads agent_private phone/trust/safety facets (spec/ca
     expect(gigMemberReason(clean.world, "planted_seek")).toBeNull();
   });
 
+  test("identity cue blocks posters, not only workers/seekers", () => {
+    const planted = buildWorld([fact("f_fake", "planted_offer", [SAFETY.fakeCandidate])]);
+    expect(gigMemberReason(planted.world, "planted_offer")).toBe("identity_signal");
+
+    // Trusted private-home poster is otherwise eligible (null without the cue).
+    const seat = buildWorld([
+      fact("f_trust", "poster", ["career:gig_established_trust"]),
+      fact("f_fake", "poster", [SAFETY.fakeCandidate]),
+    ]);
+    expect(gigMemberReason(seat.world, seat.seatId)).toBe("identity_signal");
+  });
+
   test("agent_private facets leak nothing beyond the allowlisted safety tags", () => {
     const { world } = buildWorld([
       // Allowlisted tag riding with private profile tags: only the gate tag may be read.

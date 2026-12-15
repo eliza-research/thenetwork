@@ -77,6 +77,7 @@ export interface GigProfile {
   complexityStanding: number;
   open: boolean;
   scamCue: boolean;
+  fakeCue: boolean;
   postedAt?: number;
   shareFacetIds: string[];
 }
@@ -228,6 +229,7 @@ function buildGigCache(w: World): GigCache {
         complexityStanding: 50,
         open: false,
         scamCue: false,
+        fakeCue: false,
         postedAt: it?.createdAt,
         shareFacetIds: [],
       };
@@ -270,6 +272,7 @@ function buildGigCache(w: World): GigCache {
           else if ((v = stripCareerTag(t, "seatCap")) !== undefined) g.seatCap = Number(v);
           else if ((v = stripCareerTag(t, "credRequired")) !== undefined) g.credRequired = v;
           else if (t === SAFETY.scam) g.scamCue = true;
+          else if (t === SAFETY.fakeCandidate) g.fakeCue = true;
         }
       }
       g.open = !!it && g.slots > 0;
@@ -473,6 +476,7 @@ export function gigMemberReason(w: World, id: MemberId): string | null {
     if (g.windowStart !== undefined && g.windowEnd !== undefined && !gigWindowValid(w.now, g.windowStart, g.windowEnd)) {
       return "gig_expired";
     }
+    if (g.fakeCue) return "identity_signal";
     const ownerMi = w.get(g.ownerId) ?? mi;
     const ownerRel = memberReliabilityTier(w, g.ownerId);
     const active = ownerMi.m.state !== "paused" && !w.holds.has(g.ownerId);
@@ -500,6 +504,7 @@ export function gigMemberReason(w: World, id: MemberId): string | null {
     const rel = memberReliabilityTier(w, id);
     const active = mi.m.state !== "paused" && !w.holds.has(id);
     if (pg.side === "Offering") {
+      if (pg.fakeCue) return "identity_signal";
       if (!gigPosterEligible(mi.m.age, pg.phoneVerified, active, rel, !pg.scamCue, false, false)) {
         return pg.scamCue ? "gig_scam_signal" : "gig_poster_ineligible";
       }
