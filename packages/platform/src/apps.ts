@@ -78,8 +78,8 @@ const DOMAIN_LIST_PATTERNS = [
   /^(?:what|which)\s+domains\b/,
 ];
 
-const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
-const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+(?:back\s+)?on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|reactivate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b|\b(?:switch|turn)\s+(?:dating|friendship|business|friends|work)\s+(?:back\s+)?on\b/;
+const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b|\b(?:switch|turn)\s+(?:dating|friendship|business|friends|work)\s+(?:back\s+)?off\b/;
+const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+(?:back\s+)?on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|reactivate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b|\b(?:switch|turn)\s+(?:dating|friendship|business|friends|work(?!\s+on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b))\s+(?:back\s+)?on\b/;
 
 export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
   { domain: "dating", re: /\b(?:dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
