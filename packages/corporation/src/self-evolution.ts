@@ -281,6 +281,9 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "scripts/wrangler.sh" ||
     lower === "alchemy.run.ts" ||
     lower === "deploy/canary-controller.ts" ||
+    lower === "dockerfile" ||
+    lower.endsWith("/dockerfile") ||
+    /(?:^|\/)dockerfile\.[^/]+$/.test(lower) ||
     lower.endsWith(".lock") ||
     lower.endsWith("lock.json")
   ) {
