@@ -31,7 +31,8 @@ function absoluteTime(text: string): number | undefined {
   wall.setUTCFullYear(year!, month! - 1, day!); wall.setUTCHours(hour!, minute!, second!, 0);
   if (wall.getUTCFullYear() !== year || wall.getUTCMonth() !== month! - 1 || wall.getUTCDate() !== day) return undefined;
   const offsetHours = Number(m[9] ?? 0), offsetMinutes = Number(m[10] ?? 0);
-  if (offsetHours > 23 || offsetMinutes > 59) return undefined;
+  const offsetTotal = (m[8] === "-" ? -1 : 1) * (offsetHours * 60 + offsetMinutes);
+  if (offsetMinutes > 59 || offsetTotal < -12 * 60 || offsetTotal > 14 * 60) return undefined;
   const offset = (m[8] === "-" ? -1 : 1) * (offsetHours * 60 + offsetMinutes) * 60_000;
   const value = wall.getTime() - offset;
   return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
