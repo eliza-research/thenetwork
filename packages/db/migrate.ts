@@ -168,7 +168,13 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
 
 async function runCli(): Promise<void> {
   const { parseArgs } = await import("node:util");
-  const { values: a } = parseArgs({ options: { url: { type: "string" }, reset: { type: "boolean", default: false } } });
+  let a: { url?: string; reset: boolean };
+  try {
+    a = parseArgs({ options: { url: { type: "string" }, reset: { type: "boolean", default: false } } }).values as { url?: string; reset: boolean };
+  } catch {
+    console.error("usage: migrate [--url <url>] [--reset]");
+    process.exit(1);
+  }
   const parseHost = (u: string): string | null => {
     try {
       return new URL(u).hostname;
