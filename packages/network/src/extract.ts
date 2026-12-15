@@ -374,7 +374,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   // to discard the whole reply (a stated minor age in string form must not be lost).
   const age = typeof ageRaw === "string" && /^\d{1,3}$/.test(ageRaw.trim()) ? Number(ageRaw.trim()) : ageRaw;
   if (age !== null && age !== undefined && (typeof age !== "number" || !Number.isInteger(age) || age < 1 || age > 120)) throw new Error("bad_age");
-  const spendTier = r.spendTier;
+  const spendTier = enumSpelling(r.spendTier);
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
