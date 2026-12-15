@@ -134,11 +134,13 @@ export function verifyCodeownersCoverage(
 
   const missing: string[] = [];
   for (const required of requiredPaths) {
-    const normalizedReq = required.replace(/^\/+/, "").toLowerCase();
+    // CODEOWNERS patterns match paths case-sensitively (gitignore rules), so
+    // a differently-cased pattern does not cover the required path.
+    const normalizedReq = required.replace(/^\/+/, "");
     const matched = activeLines.some((line) => {
       const [pattern, ...owners] = line.split(/\s+/);
       if (!pattern || owners.length === 0) return false;
-      const normalizedPat = pattern.replace(/^\/+/, "").toLowerCase();
+      const normalizedPat = pattern.replace(/^\/+/, "");
       return normalizedPat === normalizedReq;
     });
     if (!matched) {
