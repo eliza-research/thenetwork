@@ -76,7 +76,7 @@ export const GIG_SCAM_PATTERNS: readonly RegExp[] = [
 ];
 
 export function detectGigScam(text: string): boolean {
-  const norm = text.normalize("NFKC");
+  const norm = text.normalize("NFKC").replace(/\b(?:no|never|not|don'?t|do not|won'?t|will not)\b[^,.;!?]*/gi, " ");
   return GIG_SCAM_PATTERNS.some(rx => rx.test(norm));
 }
 
