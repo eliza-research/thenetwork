@@ -289,6 +289,10 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const NOISE_TIER: Record<VenueNoiseLevel, number> = { quiet: 0, conversational: 1, lively: 2, loud: 3 };
   const ALCOHOL_ACTIVITY_TAGS = new Set(["bars", "cocktails", "wine", "brewery", "nightlife", "drinks"]);
   const LOW_WALKING_BLOCKED_ACTIVITIES = new Set(["group_run", "run_club", "bouldering", "hike", "hiking", "tennis", "pickleball", "basketball", "soccer"]);
+  const isAfterDarkAt = (startMs: number): boolean => {
+    const hour = localParts(startMs, tz).hour;
+    return hour >= 19 || hour < 7;
+  };
   const venueFitsRedLines = (v: Venue, a: ActivityType, invited: readonly MemberId[], startMs: number): boolean => {
     const memberLines = invited.map(redLinesOf);
     const anyMinorInRoster = invited.some(id => isMinor(w, id));
@@ -391,6 +395,8 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       walkInCapacity: v.walkInGroupCapacity ?? v.capacity ?? 12,
     });
   };
+  const slotFitsRedLines = (v: Venue | undefined, a: ActivityType, roster: readonly MemberId[], startMs: number): boolean =>
+    v ? venueFitsRedLines(v, a, roster, startMs) : !(roster.some(id => redLinesOf(id).daytimeOnly) && isAfterDarkAt(startMs));
   const homeOf = (id: MemberId): Neighborhood | undefined => {
     const fi = info.get(id);
     if (!fi?.home) return undefined;
@@ -505,13 +511,13 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     for (const id of homes.keys()) minutes[id] = tripMinutes(id, at);
     const fits = (id: MemberId) => tripFits(id, at);
     const invited = p.invited.filter(fits);
-    const openTableVenue = source === "new" && pol.openTable && !teen ? venue : undefined;
     const alternates = p.alternates.filter(id => fits(id)
-      && (!openTableVenue || venueFits(openTableVenue, [id], inp.maxBudgetTierOf?.([id]))));
+      && (venue ? venueFits(venue, [id], inp.maxBudgetTierOf?.([id])) : slotFitsRedLines(undefined, a, [id], p.window.start)));
     // Moving an already compatible alternate into a seat preserves every pair at the table.
     while (!p.partner && invited.length < p.invited.length && alternates.length) invited.push(alternates.shift()!);
     if (invited.length < (p.partner ? 2 : Math.min(p.quorum, 3))) return null;
     if (!p.partner && invited.length < pcfg.size.min && source === "new") return null;
+    if (venue ? !venueFits(venue, invited, inp.maxBudgetTierOf?.(invited)) : !slotFitsRedLines(undefined, a, invited, p.window.start)) return null;
     const plan: FriendsPlan = {
       ...p, invited, alternates, minutes, source, options: [p.window],
       ...(venue ? { venueId: venue.id, place: { name: venue.name, area: venue.area } } : {}),
@@ -525,7 +531,10 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const timeOptions = (p: FriendsPlan, venue: Venue | undefined): TimeSlot[] => {
     const a = activityById.get(p.activityId)!;
     const teen = hasMinor(planRoster(p));
-    const cands = slotsFor(a).filter(s => (!venue || venueOpen(venue, s, a.durationMin, tz, att)) && (!teen || teenPlanWindowAllowed(s, tz)));
+    const cands = slotsFor(a).filter(s =>
+      (!venue || venueOpen(venue, s, a.durationMin, tz, att))
+      && slotFitsRedLines(venue, a, p.invited, s.start)
+      && (!teen || teenPlanWindowAllowed(s, tz)));
     const scored = cands.map(s => ({ s, e: p.invited.reduce((sum, id) => sum + (inp.evidence.get(id) ? planFreeProb(inp.evidence.get(id)!, s, now, pcfg, att).p : 0.3), 0) }))
       .filter(x => dayKey(x.s.start) !== dayKey(p.window.start)).sort((x, y) => (y.e - x.e) || (x.s.start - y.s.start));
     const opts: TimeSlot[] = [p.window];
@@ -776,7 +785,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
         if (!fp || !seatedCircle(fp.invited)) continue;
         const venue = venueById.get(fp.venueId!)!;
         fp.options = chosen.map(i => slots[i]!).sort((x, y) => x.start - y.start)
-          .filter(o => venueOpen(venue, o, a.durationMin, tz, att));
+          .filter(o => venueOpen(venue, o, a.durationMin, tz, att) && venueFitsRedLines(venue, a, fp.invited, o.start));
         if (teen && teenPlanReason(w, fp, venueOf, fp.options) !== null) continue;
         if (!reserve({ type: "reserveNewPlan", invited: fp.invited, alternates: fp.alternates, reserveAlternates: pol.openTable })) continue;
         out.plans.push(fp);
@@ -831,7 +840,11 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       const sparsePair = isSparseFriendsZone(w, a) && isSparseFriendsZone(w, b);
       const act = pairActivity(w, a, b, pcfg, teen, sparsePair);
       if (!act) continue;
-      const slots = slotsFor(act).filter(sl => venueOpenFor(act, sl, teen) && (!teen || teenPlanWindowAllowed(sl, tz)))
+      const pairDaytimeOnly = redLinesOf(a).daytimeOnly || redLinesOf(b).daytimeOnly;
+      const slots = slotsFor(act).filter(sl =>
+        venueOpenFor(act, sl, teen)
+        && (!pairDaytimeOnly || !isAfterDarkAt(sl.start))
+        && (!teen || teenPlanWindowAllowed(sl, tz)))
         .map(sl => ({ sl, p: Math.min(freeAt(a, sl), freeAt(b, sl)) }))
         .filter(x => x.p > 0).sort((x, y) => (y.p - x.p) || (x.sl.start - y.sl.start));
       if (!slots.length) continue;
@@ -846,7 +859,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       if (!fp) continue;
       const venue = venueById.get(fp.venueId!)!;
       const days = new Set<string>();
-      fp.options = slots.filter(x => venueOpen(venue, x.sl, act.durationMin, tz, att))
+      fp.options = slots.filter(x => venueOpen(venue, x.sl, act.durationMin, tz, att) && venueFitsRedLines(venue, act, fp.invited, x.sl.start))
         .filter(x => { const d = dayKey(x.sl.start); if (days.has(d)) return false; days.add(d); return true; }).slice(0, 3).map(x => x.sl).sort((x, y) => x.start - y.start);
       if (teen && teenPlanReason(w, fp, venueOf, fp.options) !== null) continue;
       if (!reserve({ type: "reservePartner", pair, limit: pol.partnerIntros })) continue;
