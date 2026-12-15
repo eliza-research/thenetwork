@@ -14,7 +14,8 @@ import type { AgeFloorRecord, Person, SignupAge } from "./store.ts";
 export function lowestAge(...ages: unknown[]): number | undefined {
   // spec/memberAge.md, "An older age cannot raise the effective age"
   let lowest: number | undefined;
-  for (const age of ages) {
+  for (const rawAge of ages) {
+    const age = typeof rawAge === "string" && rawAge.trim() !== "" ? Number(rawAge) : rawAge;
     if (!validAge(age)) continue;
     // Preserve Math.min's treatment of signed zero at the JavaScript boundary.
     lowest = lowest === undefined || Object.is(age, -0) ? age : lowerAge(lowest, age);
