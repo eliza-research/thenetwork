@@ -530,20 +530,20 @@ export function gigFromFacts(intent: Intent, facets: readonly Facet[]): GigPosti
   const category: GigCategory = (GIG_CATEGORIES as readonly string[]).includes(catRaw) ? catRaw as GigCategory : "general_task";
   const turnaroundRaw = one(T.gigTurnaround);
   const turnaround = turnaroundRaw && (GIG_TURNAROUNDS as readonly string[]).includes(turnaroundRaw) ? turnaroundRaw as GigTurnaround : undefined;
-  const skills = tags.filter(t => t.startsWith(T.must)).map(t => t.slice(T.must.length).split(":")[0]!).filter(Boolean);
+  const skills = [...new Set(tags.filter(t => t.startsWith(T.must)).map(t => t.slice(T.must.length).split(":")[0]!.trim()).filter(Boolean))];
   return {
     id: intent.id,
     ownerId: intent.memberId,
     title: intent.objective.replace(/^Gig:\s*/i, ""),
     category,
     rateUnit,
-    rateMinCents: Number.isFinite(rateMinCents) ? rateMinCents : 0,
-    rateMaxCents: Number.isFinite(rateMaxCents) ? rateMaxCents : 0,
-    mode: (one(T.mode) ?? "onsite") as BusinessMode,
+    rateMinCents: Number.isFinite(rateMinCents) ? Math.max(0, Math.floor(rateMinCents)) : 0,
+    rateMaxCents: Number.isFinite(rateMaxCents) ? Math.max(Number.isFinite(rateMinCents) ? Math.max(0, Math.floor(rateMinCents)) : 0, Math.floor(rateMaxCents)) : 0,
+    mode: (["onsite", "hybrid", "remote"].includes(one(T.mode) ?? "") ? one(T.mode) : "onsite") as BusinessMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),
     skills,
-    slots: Number.isFinite(slots) ? slots : 1,
+    slots: Number.isInteger(slots) && slots >= 1 ? slots : 1,
     ...(Number.isSafeInteger(winStart) && Number.isSafeInteger(winEnd) ? { windowStart: winStart, windowEnd: winEnd } : {}),
     ...(turnaround ? { turnaround } : {}),
     ...(tags.includes(T.gigPrivateHome) ? { privateHome: true } : {}),
