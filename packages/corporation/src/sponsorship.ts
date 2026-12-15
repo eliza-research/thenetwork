@@ -421,7 +421,7 @@ export class SponsorshipEngine {
       };
     }
 
-    if (!input.summary?.trim() || !input.city?.trim()) {
+    if (!input.summary?.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim() || !input.city?.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim()) {
       return { ok: false, code: "INVALID_COHORT_CARD", reason: "Cohort card requires a non-blank city and summary." };
     }
     const leakReasons = this.leakGuard.check(`${input.summary} ${(input.tags ?? []).join(" ")}`);
