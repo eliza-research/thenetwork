@@ -133,7 +133,8 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     if (!text.trim() && media.length === 0) return { kind: "ignored", eventId, type, reason: "empty message" };
     const msg: InboundMessage = {
       kind: "message",
-      channel: str(d.channel_type)?.toLowerCase() === "twilio" ? "twilio" : "blooio",
+      channel: (["blooio", "sim", "twilio", "rcs", "whatsapp", "telegram", "mcp"].includes(str(d.channel_type)?.toLowerCase() ?? "")
+        ? str(d.channel_type)!.toLowerCase() : "blooio") as InboundMessage["channel"],
       messageId,
       eventId,
       from,
