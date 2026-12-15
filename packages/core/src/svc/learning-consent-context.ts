@@ -72,7 +72,7 @@ export function parseLearningCollectionSelection(value: unknown): NetworkCollect
   const v = value as Record<string, unknown>;
   if (Object.keys(v).sort().join() !== "expiresAt,fields,pendingExpiresAt,retainAcceptedOnDisconnect,sources,timezone,windowEnd,windowStart"
     || ![v.windowStart,v.windowEnd,v.pendingExpiresAt,v.expiresAt].every(Number.isSafeInteger)
-    || typeof v.timezone !== "string" || typeof v.retainAcceptedOnDisconnect !== "boolean"
+    || typeof v.timezone !== "string" || !v.timezone.trim() || v.timezone.length > 100 || typeof v.retainAcceptedOnDisconnect !== "boolean"
     || !Array.isArray(v.fields) || !v.fields.length || v.fields.length > 3 || new Set(v.fields).size !== v.fields.length
     || v.fields.some(x => !["interest","goal","availability_pattern"].includes(x as string))
     || !Array.isArray(v.sources) || !v.sources.length || v.sources.length > 2) return undefined;
@@ -84,6 +84,7 @@ export function parseLearningCollectionSelection(value: unknown): NetworkCollect
       || sources.has(x.source)) return undefined;
     sources.add(x.source);
   }
+  try { new Intl.DateTimeFormat("en", { timeZone: v.timezone as string }); } catch { return undefined; }
   return value as NetworkCollectionSelection;
 }
 
