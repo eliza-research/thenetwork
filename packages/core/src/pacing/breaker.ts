@@ -124,20 +124,22 @@ export class MultiSignalCircuitBreaker {
   }) {
     this.clock = opts.clock;
     this.scopeKey = opts.scopeKey;
-    this.errorRateThreshold = opts.thresholds?.errorRateThreshold ?? 0.1;
-    this.minErrorSamples = Math.max(1, opts.thresholds?.minErrorSamples ?? 10);
-    this.consecutiveServerErrors = Math.max(1, opts.thresholds?.consecutiveServerErrors ?? 5);
-    this.hardBounceRateThreshold = opts.thresholds?.hardBounceRateThreshold ?? 0.02;
-    this.minBounceSamples = Math.max(1, opts.thresholds?.minBounceSamples ?? 50);
-    this.spamComplaintWarnRate = opts.thresholds?.spamComplaintWarnRate ?? 0.001;
-    this.spamComplaintOpenRate = opts.thresholds?.spamComplaintOpenRate ?? 0.003;
-    this.minComplaintSamples = Math.max(1, opts.thresholds?.minComplaintSamples ?? 100);
-    this.stopRateBpsThreshold = opts.thresholds?.stopRateBpsThreshold ?? 300;
-    this.minStopSamples = Math.max(1, opts.thresholds?.minStopSamples ?? 20);
-    this.baseCooldownMs = Math.max(1000, opts.thresholds?.baseCooldownMs ?? 60_000);
-    this.maxCooldownMs = Math.max(this.baseCooldownMs, opts.thresholds?.maxCooldownMs ?? 900_000);
-    this.halfOpenProbesRequired = Math.max(1, opts.thresholds?.halfOpenProbesRequired ?? 3);
-    this.halfOpenProbeTimeoutMs = Math.max(1000, opts.thresholds?.halfOpenProbeTimeoutMs ?? 60_000);
+    const rate = (v: number | undefined, d: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v!)) : d);
+    const count = (v: number | undefined, d: number, min = 1) => (Number.isFinite(v) ? Math.max(min, Math.floor(v!)) : d);
+    this.errorRateThreshold = rate(opts.thresholds?.errorRateThreshold, 0.1);
+    this.minErrorSamples = count(opts.thresholds?.minErrorSamples, 10);
+    this.consecutiveServerErrors = count(opts.thresholds?.consecutiveServerErrors, 5);
+    this.hardBounceRateThreshold = rate(opts.thresholds?.hardBounceRateThreshold, 0.02);
+    this.minBounceSamples = count(opts.thresholds?.minBounceSamples, 50);
+    this.spamComplaintWarnRate = rate(opts.thresholds?.spamComplaintWarnRate, 0.001);
+    this.spamComplaintOpenRate = rate(opts.thresholds?.spamComplaintOpenRate, 0.003);
+    this.minComplaintSamples = count(opts.thresholds?.minComplaintSamples, 100);
+    this.stopRateBpsThreshold = count(opts.thresholds?.stopRateBpsThreshold, 300, 0);
+    this.minStopSamples = count(opts.thresholds?.minStopSamples, 20);
+    this.baseCooldownMs = count(opts.thresholds?.baseCooldownMs, 60_000, 1000);
+    this.maxCooldownMs = Math.max(this.baseCooldownMs, count(opts.thresholds?.maxCooldownMs, 900_000, 1000));
+    this.halfOpenProbesRequired = count(opts.thresholds?.halfOpenProbesRequired, 3);
+    this.halfOpenProbeTimeoutMs = count(opts.thresholds?.halfOpenProbeTimeoutMs, 60_000, 1000);
 
     const init = opts.initial;
     this.state = init?.state ?? "closed";
