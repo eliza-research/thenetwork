@@ -170,12 +170,14 @@ export const BUSINESS_JOB_INTENT = "business:job";
 export const BUSINESS_GIG_INTENT = "business:gig";
 export const BUSINESS_GIG_SEARCH_INTENT = "business:gig_search";
 export const isBusinessSearchDetails = (details?: string): boolean => {
-  const d = details ?? "";
-  return d.startsWith(SEARCH_INTENT) || d.startsWith(BUSINESS_SEARCH_INTENT);
+  const d = (details ?? "").trim().toLowerCase();
+  const named = (intent: string) => d === intent || d.startsWith(`${intent}:`) || d.startsWith(`${intent} `);
+  return named(SEARCH_INTENT) || named(BUSINESS_SEARCH_INTENT);
 };
 export const isBusinessJobDetails = (details?: string): boolean => {
-  const d = details ?? "";
-  return d.startsWith(JOB_INTENT) || d.startsWith(BUSINESS_JOB_INTENT);
+  const d = (details ?? "").trim().toLowerCase();
+  const named = (intent: string) => d === intent || d.startsWith(`${intent}:`) || d.startsWith(`${intent} `);
+  return named(JOB_INTENT) || named(BUSINESS_JOB_INTENT);
 };
 export const isBusinessGigDetails = (details?: string): boolean => {
   const d = details ?? "";
