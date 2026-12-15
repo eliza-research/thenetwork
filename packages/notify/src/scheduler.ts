@@ -165,6 +165,10 @@ export class Notifier {
   private async planOne(personId: string, now: number, sends: SendPlan[], holds: Hold[]): Promise<void> {
     const r = await this.directory.get(personId);
     if (!r) { holds.push({ personId, reason: "unknown_recipient" }); return; }
+    if (typeof r.to !== "string" || !r.to.trim() || typeof r.timeZone !== "string" || !r.timeZone.trim()) {
+      holds.push({ personId, reason: "error" });
+      return;
+    }
     let items = (await this.store.unseen(personId, now)).filter(i => i.notifiedAt === undefined);
     if (items.length === 0) return;
     if (!r.proactiveAllowed) {
