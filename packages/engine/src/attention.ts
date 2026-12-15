@@ -486,7 +486,7 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const unanswered = inp.unansweredCount ?? unansweredInterruptions(ledger, m.memberId, now, cfg, inp.conversation.lastInboundAt);
   if (m.onlyWhenAsked || m.prefs.mode === "only_when_asked" || unansweredInvitePause(unanswered)) return no("only_when_asked");
   // Reserve Blooio's third unanswered slot for logistics and safety (1.9).
-  if (inp.conversation.outboundSinceInbound > cfg.blooio.interruptMaxOutstanding) return no("conversation_streak");
+  if (!canInterrupt(inp.conversation, cfg)) return no("conversation_streak");
   if (inMemberQuietHours(m, now, cfg)) return no("quiet_hours");
   // Founder decision 3: the cap binds initial invites only. At cap, a message may still carry
   // items that are not invites (a profiling ask under the one-question rule).
