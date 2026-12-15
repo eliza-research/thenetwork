@@ -62,7 +62,7 @@ export function parseDeepVerdict(raw: unknown, attending: string[]): DeepVerdict
   const verdict = f.verdict(true);
   const mp = f.prob("match_probability");
   const rubric = {} as Record<RubricKey, number>;
-  for (const k of RUBRIC_KEYS) { const v = f.score(o.rubric?.[k], `rubric.${k}`); if (v !== undefined) rubric[k] = Math.round(v); }
+  for (const k of RUBRIC_KEYS) { const camel = k.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase()); const v = f.score(o.rubric?.[k] ?? o.rubric?.[camel], `rubric.${k}`); if (v !== undefined) rubric[k] = Math.round(v); }
   const reasoningFirst = f.reasoningFirst(["steelman_for", "steelman_against", "reasoning"]);
   if (steelmanFor && steelmanAgainst && reasoning && verdict && !reasoningFirst) {
     f.errs.push("steelman_for, steelman_against, and reasoning must appear before verdict");
