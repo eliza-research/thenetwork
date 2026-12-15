@@ -239,19 +239,19 @@ export function ancestorsOf(tagId: string): readonly TagAncestor[] {
 }
 
 export function descendantsOf(tagId: string): ReadonlySet<string> {
-  return DESCENDANTS_BY.get(tagId) ?? EMPTY_SET;
+  return new Set(DESCENDANTS_BY.get(tagId) ?? EMPTY_SET);
 }
 
 export function complementsOf(tagId: string): readonly TagRelationEdge[] {
-  return COMPLEMENTS_BY.get(tagId) ?? EMPTY_EDGES;
+  return [...(COMPLEMENTS_BY.get(tagId) ?? EMPTY_EDGES)];
 }
 
 export function hardConflictsOf(tagId: string): readonly TagRelationEdge[] {
-  return HARD_CONFLICTS_BY.get(tagId) ?? EMPTY_EDGES;
+  return [...(HARD_CONFLICTS_BY.get(tagId) ?? EMPTY_EDGES)];
 }
 
 export function softConflictsOf(tagId: string): readonly TagRelationEdge[] {
-  return SOFT_CONFLICTS_BY.get(tagId) ?? EMPTY_EDGES;
+  return [...(SOFT_CONFLICTS_BY.get(tagId) ?? EMPTY_EDGES)];
 }
 
 export function tagSubsumes(broaderTagId: string, candidateTagId: string): boolean {
