@@ -49,9 +49,10 @@ export function attendedGroup(w: World, id: MemberId): boolean {
     }
     for (const r of w.interactions) {
       const people = new Set(r.participants);
-      if (r.outcome !== "completed" || people.size < 3 || !Number.isFinite(r.at) || r.at > w.now) continue;
       const gone = absent.get(keyOf(r));
-      for (const p of people) if (!gone?.has(p)) s.add(p);
+      const attendees = [...people].filter(p => !gone?.has(p));
+      if (r.outcome !== "completed" || attendees.length < 3 || !Number.isFinite(r.at) || r.at > w.now) continue;
+      for (const p of attendees) s.add(p);
     }
     groupVeterans.set(w, s);
   }
