@@ -269,6 +269,10 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "package-lock.json" ||
     lower === "yarn.lock" ||
     lower === "package.json" ||
+    lower === ".npmrc" ||
+    lower.endsWith("/.npmrc") ||
+    lower === ".pypirc" ||
+    lower.endsWith("/.pypirc") ||
     lower.endsWith("/package.json") ||
     lower === "spec/lock.json" ||
     lower === "eliza.lock.json" ||
