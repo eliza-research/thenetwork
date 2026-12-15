@@ -28,7 +28,7 @@ export const SOURCE_KINDS: readonly ActiveSourceKind[] = Object.freeze([
   "eventbrite", "partiful", "luma", "personal_website", "ai_memory",
 ] as const);
 /** Sources a minor may connect (single-player help only; never social, Gmail or location-revealing). */
-export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = new Set(["google_calendar", "spotify", "github"]);
+export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = Object.freeze(new Proxy(new Set<ActiveSourceKind>(["google_calendar", "spotify", "github"]), { get: (t, p) => { if (p === "add" || p === "delete" || p === "clear") return () => { throw new Error("MINOR_ALLOWED_SOURCES is frozen"); }; const v = Reflect.get(t, p, t); return typeof v === "function" ? v.bind(t) : v; } }));
 /** Public profiles the Network may look for (with consent) for the member themselves. */
 export const DISCOVERABLE_SOURCES: readonly ActiveSourceKind[] = Object.freeze(["linkedin", "instagram", "github", "strava", "x", "personal_website"] as const);
 const DEFAULT_LINK: Record<ActiveSourceKind, SourceLink> = {
