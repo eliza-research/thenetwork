@@ -151,14 +151,15 @@ export function CohortMatrix({
         <div className="flex w-full shrink-0 flex-col gap-2 border-t border-border pt-3 lg:w-64 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
           <div className="text-xs font-medium text-muted-foreground">{driversTitle}</div>
           <ul className="flex flex-col gap-2">
-            {drivers.map((driver) => {
-              const positive = driver.liftPct >= 0;
-              const width = Math.min(1, Math.abs(driver.liftPct) / maxLift);
-              const signed = `${positive ? "+" : ""}${Math.round(driver.liftPct * 10) / 10}pp`;
+            {[...new Map(drivers.map((driver) => [driver.key, driver])).values()].map((driver) => {
+              const lift = Number.isFinite(driver.liftPct) ? driver.liftPct : 0;
+              const positive = lift >= 0;
+              const width = Math.min(1, Math.abs(lift) / (Number.isFinite(maxLift) && maxLift > 0 ? maxLift : 1));
+              const signed = `${positive ? "+" : ""}${Math.round(lift * 10) / 10}pp`;
               return (
                 <li key={driver.key} title={driver.title ?? driver.label} className="flex flex-col gap-1 text-xs">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-medium text-foreground">{driver.label}</span>
+                    <span className="truncate font-medium text-foreground">{driver.label.trim() || "Driver"}</span>
                     <span className={cn("shrink-0 font-semibold tabular-nums", positive ? "text-ok" : "text-destructive")}>
                       {signed}
                     </span>
