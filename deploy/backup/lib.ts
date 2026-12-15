@@ -239,8 +239,9 @@ export function sameServer(a: { host: string; port: string }, b: { host: string;
       return o.length === 4 && o.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255) ? o.map(p => Number(p)) : null;
     };
     const dotted = v4(x);
-    // 0.0.0.0 is the unspecified address: connecting to it reaches this host, like 127.0.0.0/8.
-    if (dotted) return dotted[0] === 127 || dotted.every(o => o === 0) ? "localhost" : dotted.join(".");
+    // 0.0.0.0/8 ("this host on this network", incl. the unspecified 0.0.0.0) connects to
+    // this host on Linux, like 127.0.0.0/8, and is never a routable remote server.
+    if (dotted) return dotted[0] === 127 || dotted[0] === 0 ? "localhost" : dotted.join(".");
     if (!x.includes(":")) return x;
     const halves = x.split("::");
     if (halves.length > 2) return x;
@@ -256,7 +257,7 @@ export function sameServer(a: { host: string; port: string }, b: { host: string;
     if (all.slice(0, 7).every(g => g === 0) && (all[7] === 1 || all[7] === 0)) return "localhost";
     if (all.slice(0, 5).every(g => g === 0) && all[5] === 0xffff) {
       const mapped = [all[6] >> 8, all[6] & 0xff, all[7] >> 8, all[7] & 0xff];
-      return mapped[0] === 127 || mapped.every(o => o === 0) ? "localhost" : mapped.join(".");
+      return mapped[0] === 127 || mapped[0] === 0 ? "localhost" : mapped.join(".");
     }
     return all.map(g => g.toString(16)).join(":");
   };

@@ -75,6 +75,14 @@ describe("backup encryption and the bucket check", () => {
     expect(sameServer({ host: "0.0.0.0", port: "5432" }, { host: "localhost", port: "5432" })).toBe(true);
     expect(sameServer({ host: "::", port: "5432" }, { host: "[::1]", port: "5432" })).toBe(true);
     expect(sameServer({ host: "::ffff:0.0.0.0", port: "5432" }, { host: "127.0.0.1", port: "5432" })).toBe(true);
+    // The rest of 0.0.0.0/8 ("this host on this network") also connects to this host on
+    // Linux, plain and IPv4-mapped, so it is not a different, remote server either.
+    expect(sameServer({ host: "0.0.0.1", port: "5432" }, { host: "localhost", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "0.1.2.3", port: "5432" }, { host: "127.0.0.1", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "::ffff:0.0.0.1", port: "5432" }, { host: "localhost", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "::ffff:0001:0203", port: "5432" }, { host: "127.0.0.1", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "1.0.0.1", port: "5432" }, { host: "localhost", port: "5432" })).toBe(false);
+    expect(sameServer({ host: "::ffff:1.0.0.1", port: "5432" }, { host: "localhost", port: "5432" })).toBe(false);
     expect(sameServer({ host: "0.0.0.0", port: "5433" }, { host: "localhost", port: "5432" })).toBe(false);
   });
 
