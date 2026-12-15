@@ -110,7 +110,7 @@ export async function listMemberInvitationReviews(tx: SQL, app: AppId, at: numbe
 export async function decideMemberInvitationReview(tx: SQL, app: AppId, id: string, decision: MemberInvitationReviewDecision, reviewer: string, at: number): Promise<boolean> {
   const rows = await tx`update platform.member_invitation_reviews
     set state=${decision === "approve" ? "approved" : "denied"}, reviewer_id=${reviewer}, reviewed_at=${new Date(at)}
-    where app_id=${app} and id=${id} and state='pending' and requested_at<=${new Date(at)} and expires_at>${new Date(at)}
+    where app_id=${app} and id=${id.toLowerCase()} and state='pending' and requested_at<=${new Date(at)} and expires_at>${new Date(at)}
     returning id`;
   return rows.length === 1;
 }
@@ -119,13 +119,13 @@ export async function decideMemberInvitationReview(tx: SQL, app: AppId, id: stri
 export async function memberInvitationReviewStatus(tx: SQL, app: AppId, id: string, inviterMemberId: string, at: number): Promise<MemberInvitationReviewStatus | undefined> {
   const now = new Date(at);
   const [row] = await tx<{ state: MemberInvitationReviewStatus }[]>`select state from platform.member_invitation_reviews
-    where app_id=${app} and id=${id} and inviter_member_id=${inviterMemberId} and requested_at<=${now} and expires_at>${now}`;
+    where app_id=${app} and id=${id.toLowerCase()} and inviter_member_id=${inviterMemberId} and requested_at<=${now} and expires_at>${now}`;
   return row?.state;
 }
 
 export async function findApprovedMemberInvitationReview(tx: SQL, app: AppId, id: string, inviterMemberId: string, at: number): Promise<MemberInvitationReview | undefined> {
   const [row] = await tx<ReviewRow[]>`select id, inviter_member_id, relationship, duration_months, depth, review_reasons, requested_at, expires_at
-    from platform.member_invitation_reviews where app_id=${app} and id=${id} and inviter_member_id=${inviterMemberId}
+    from platform.member_invitation_reviews where app_id=${app} and id=${id.toLowerCase()} and inviter_member_id=${inviterMemberId}
       and state='approved' and reviewed_at<=${new Date(at)} and expires_at>${new Date(at)}`;
   if (row) return invitationReview(row);
 }
