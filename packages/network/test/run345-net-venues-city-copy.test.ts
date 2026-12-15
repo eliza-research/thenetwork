@@ -7,5 +7,7 @@ describe("net-venues-city-copy", () => {
     expect(venuesForCity("nyc")).toHaveLength(venueCount);
     const hoods = cityNeighborhoods("nyc"); const hoodCount = hoods.length; hoods.pop();
     expect(cityNeighborhoods("nyc")).toHaveLength(hoodCount);
+    const row = venuesForCity("nyc")[0]!; const originalName = row.name; row.name = "mutated";
+    expect(venuesForCity("nyc")[0]?.name).toBe(originalName);
   });
 });
