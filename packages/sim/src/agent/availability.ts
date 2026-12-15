@@ -53,7 +53,8 @@ export function pickTimes(p: Persona, options: readonly { key: string; start: nu
   const seen = new Set<string>();
   return options.filter(o => {
     if (seen.has(o.key)) return false;
+    if (!freeFor(p, o.start, city, seed, presence)) return false;
     seen.add(o.key);
-    return freeFor(p, o.start, city, seed, presence);
+    return true;
   }).map(o => o.key);
 }
