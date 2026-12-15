@@ -11,6 +11,7 @@ const mime = new Map([
   [".css", "text/css"], [".html", "text/html"], [".js", "text/javascript"],
   [".json", "application/json"], [".md", "text/markdown"], [".png", "image/png"],
   [".svg", "image/svg+xml"], [".txt", "text/plain"], [".woff2", "font/woff2"],
+  [".ogg", "audio/ogg"], [".m4a", "audio/mp4"], [".flac", "audio/flac"], [".aac", "audio/aac"],
 ]);
 
 export function fileAt(path: Path) {
