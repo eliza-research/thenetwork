@@ -31,8 +31,18 @@ export const SOURCE_KINDS: readonly ActiveSourceKind[] = [
 export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = (() => {
   const sources = new Set<ActiveSourceKind>(["google_calendar", "spotify", "github"]);
   const refuse = () => { throw new Error("minor-allowed sources are fixed"); };
-  Object.defineProperties(sources, { add: { value: refuse }, delete: { value: refuse }, clear: { value: refuse } });
-  return Object.freeze(sources);
+  return Object.freeze({
+    has: (source: ActiveSourceKind) => sources.has(source),
+    get size() { return sources.size; },
+    forEach: (cb: (value: ActiveSourceKind, value2: ActiveSourceKind, set: ReadonlySet<ActiveSourceKind>) => void, thisArg?: unknown) => sources.forEach((v) => cb.call(thisArg, v, v, MINOR_ALLOWED_SOURCES)),
+    entries: () => sources.entries(),
+    keys: () => sources.keys(),
+    values: () => sources.values(),
+    [Symbol.iterator]: () => sources[Symbol.iterator](),
+    add: refuse,
+    delete: refuse,
+    clear: refuse,
+  }) as ReadonlySet<ActiveSourceKind>;
 })();
 /** Public profiles the Network may look for (with consent) for the member themselves. */
 export const DISCOVERABLE_SOURCES: readonly ActiveSourceKind[] = ["linkedin", "instagram", "github", "strava", "x", "personal_website"];
