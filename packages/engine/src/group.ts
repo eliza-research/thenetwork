@@ -186,7 +186,7 @@ export function leastMiseryUtility(fit: number, pairs: readonly number[]): numbe
   return safeFit * (0.5 + 0.5 * mean);
 }
 
-export const circleKey = (members: readonly MemberId[]): string => [...new Set(members)].sort(compareText).map(id => encodeURIComponent(id)).join(",");
+export const circleKey = (members: readonly MemberId[]): string => [...new Set(members)].sort(compareText).map(id => encodeURIComponent(id.replace(/[\uD800-\uDFFF]/g, ch => `%u${ch.charCodeAt(0).toString(16)}`))).join(",");
 
 interface Ranked { circle: GroupCircle; min: number; nsw: number; mean: number; city: City; hours: number; hasHost: boolean }
 
