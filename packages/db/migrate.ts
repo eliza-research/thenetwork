@@ -27,7 +27,8 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Old and new schemas share the role catalog. Coordinate dev schema changes in one database. */
 export async function withDevMigrationLock<T>(url: string, action: () => Promise<T>): Promise<T> {
   const coordinator = new URL(url);
-  if (!LOOPBACK.has(coordinator.hostname) || Number(coordinator.port) !== DEV_PG_PORT) return action();
+  const loopback = LOOPBACK.has(coordinator.hostname) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(coordinator.hostname);
+  if (!loopback || Number(coordinator.port) !== DEV_PG_PORT) return action();
   coordinator.pathname = "/postgres";
   const admin = new SQL({ url: coordinator.href, max: 1 });
   try {
