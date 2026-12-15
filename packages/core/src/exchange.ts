@@ -126,13 +126,13 @@ export function exchangeCategoryMatchesSubCategory(
   return subCategories?.has(subCategory) ?? false;
 }
 
-export const EXCHANGE_HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<string, number>> = {
+export const EXCHANGE_HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<string, number>> = Object.freeze({
   nyc: 70_000,
   sf: 65_000,
   la: 55_000,
   chicago: 45_000,
   miami: 50_000,
-};
+});
 
 const HOUSING_MONTHLY_SUBCATEGORIES: ReadonlySet<ExchangeSubCategorySlug> = new Set([
   "housing_apt",
@@ -271,21 +271,21 @@ export function checkExchangeContraband(text: string): ContrabandCheckResult {
   return { ok: reasons.length === 0, reasons };
 }
 
-export const MUNICIPAL_CHILDCARE_DIRECTORIES: Readonly<Record<City, string>> = {
+export const MUNICIPAL_CHILDCARE_DIRECTORIES: Readonly<Record<City, string>> = Object.freeze({
   nyc: "https://a816-healthpsi.nyc.gov/ChildCare/SearchAction2.do",
   sf: "https://www.childrenscouncil.org/families/find-child-care/",
   la: "https://www.ccld.dss.ca.gov/carefacilitysearch/",
   chicago: "https://sunshine.dcfs.illinois.gov/Content/Licensing/Daycare/ProviderLookup.aspx",
   miami: "https://caressearch.myflfamilies.com/PublicSearch",
-};
+});
 
-export const MUNICIPAL_TRANSIT_DIRECTORIES: Readonly<Record<City, string>> = {
+export const MUNICIPAL_TRANSIT_DIRECTORIES: Readonly<Record<City, string>> = Object.freeze({
   nyc: "https://new.mta.info/",
   sf: "https://www.sfmta.com/",
   la: "https://www.metro.net/",
   chicago: "https://www.transitchicago.com/",
   miami: "https://www.miamidade.gov/global/transportation/home.page",
-};
+});
 
 export type SafeBoundaryResult =
   | { readonly blocked: false }
