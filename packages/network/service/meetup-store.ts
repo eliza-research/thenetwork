@@ -1373,6 +1373,9 @@ export async function recordExternalEventRsvp(
   sql: SQL,
   rsvp: RecordExternalEventRsvpInput
 ): Promise<RecordExternalEventRsvpResult> {
+  if (!rsvp.guestExternalId || !rsvp.guestExternalId.trim()) {
+    return { ok: false, approved: false, status: "declined", reason: "missing_guest_id" };
+  }
   const screeningAnswer = (rsvp.screeningAnswer ?? "").trim().slice(0, 500);
   const injection = screeningAnswer ? detectExternalPromptInjection(screeningAnswer) : null;
   const statedAge =

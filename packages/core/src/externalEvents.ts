@@ -947,12 +947,19 @@ export function normalizeMeetupRsvpPoll(
         .trim().length >= 3;
     const safeAnswer = rawAnswer ? rawAnswer.slice(0, 240) : undefined;
 
+    // A guest with no usable provider id cannot be keyed: distinct guests would collapse into one
+    // blank-id row, so skip the edge rather than track it under "".
+    const guestExternalId = [member.id, node.id]
+      .map(v => (v === null || v === undefined ? "" : String(v).trim()))
+      .find(v => v.length > 0) ?? "";
+    if (!guestExternalId) continue;
+
     rsvps.push({
       kind: "rsvp",
       platform: "meetup",
       source: "official_api",
       eventExternalId,
-      guestExternalId: String(member.id ?? node.id ?? ""),
+      guestExternalId,
       firstName: extractFirstName(member.name),
       status: mapMeetupRsvpStatus(node.status),
       confirmedAdult18Plus,
