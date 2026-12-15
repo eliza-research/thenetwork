@@ -66,14 +66,15 @@ export function HeatmapGrid({
   }
 
   const shownMetrics = [...new Map(metrics.map((m) => [m.key, m])).values()];
-  const shownDays = dayLabels.map((day, i) => day.trim() || defaultDays[i % defaultDays.length]!);
+  const shownDayRows = [...new Map(dayLabels.map((day, i) => { const label = day.trim() || defaultDays[i % defaultDays.length]!; return [label, { label, index: i }] as const; })).values()];
+  const shownDays = shownDayRows.map((row) => row.label);
   const metricKey = activeMetric ?? (shownMetrics.some((m) => m.key === selectedKey) ? selectedKey : shownMetrics[0]!.key);
   const metric = shownMetrics.find((m) => m.key === metricKey) ?? shownMetrics[0]!;
   const format = metric.format ?? defaultFormat;
 
   let maxVal = 0;
   let peak = { day: 0, hour: 0, value: 0 };
-  for (let d = 0; d < dayLabels.length; d++) {
+  for (const { index: d } of shownDayRows) {
     const row = metric.values[d] ?? [];
     for (let h = 0; h < 24; h++) {
       const val = row[h] ?? 0;
@@ -113,7 +114,7 @@ export function HeatmapGrid({
         <div aria-live="polite" className="flex items-center gap-2 rounded-sm bg-muted/60 px-2.5 py-1 text-xs tabular-nums">
           <span className="text-muted-foreground">{inspected ? "Cell" : "Peak"}</span>
           <span className="font-medium text-foreground">
-            {shownDays[activeCell.day] ?? ""} {padHour(activeCell.hour)}
+            {shownDayRows.find((row) => row.index === activeCell.day)?.label ?? shownDays[activeCell.day] ?? ""} {padHour(activeCell.hour)}
           </span>
           <span className="font-semibold text-chart-1">{format(activeCell.value)}</span>
         </div>
@@ -129,7 +130,7 @@ export function HeatmapGrid({
           ))}
         </div>
 
-        {shownDays.map((day, dayIndex) => {
+        {shownDayRows.map(({ label: day, index: dayIndex }) => {
           const row = metric.values[dayIndex] ?? [];
           return (
             <div key={day} role="row" className="grid grid-cols-[2.5rem_repeat(24,minmax(0.75rem,1fr))] items-center gap-0.5">
