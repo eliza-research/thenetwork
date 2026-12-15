@@ -372,7 +372,7 @@ export class ComputePoolEngine {
     }
 
     const proofMatches = constantTimeHexEqual(proof.toplocHash, batch.expectedToplocHash);
-    const deterministicOk = proof.deterministicCheckPassed !== false;
+    const deterministicOk = proof.deterministicCheckPassed === true;
 
     if (!proofMatches || !deterministicOk) {
       if (canRejectWorkBatch(batch.state)) {
