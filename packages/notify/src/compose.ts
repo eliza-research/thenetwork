@@ -2,7 +2,7 @@
 
 import { ASSISTANT_LABEL, assertSendableUrl, assistantLink, buttonPageLink, updatePrompt } from "./links.ts";
 import type { Delivery } from "./surface.ts";
-import type { InboxItem } from "./types.ts";
+import { isAssistant, type InboxItem } from "./types.ts";
 import { threadUpdateCommand, threadUpdatePageSize } from "../../core/src/generated/notificationAcknowledgement.ts";
 
 export const MAX_THREAD_LINES = threadUpdatePageSize;
@@ -24,6 +24,7 @@ export function composeText(items: InboxItem[], delivery: Delivery, token?: stri
   if (delivery.mode === "thread") return composeThreadText(items);
   if (!token) throw new Error("a link delivery needs a task token");
   if (delivery.mode === "deeplink") {
+    if (!isAssistant(delivery.assistant)) throw new Error("deeplink needs a real assistant");
     const url = assertSendableUrl(assistantLink(delivery.assistant, updatePrompt(token)));
     return `${headline(items.length)} Tap to open it in ${ASSISTANT_LABEL[delivery.assistant]}, or reply "${threadUpdateCommand}".\n${url}`;
   }
