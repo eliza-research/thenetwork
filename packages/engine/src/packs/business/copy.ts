@@ -28,6 +28,7 @@ export function peonProbeText(activity: string): string {
 }
 
 export function gigRateAmount(lo: number, hi = lo): string {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < 0 || hi < 0) return "rate posted";
   const money = (cents: number) => `$${(cents / 100).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")}`;
   return hi > lo ? `${money(lo)}-${money(hi)}` : money(lo);
 }
