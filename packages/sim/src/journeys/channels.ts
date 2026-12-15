@@ -2084,12 +2084,12 @@ export async function runAllJourneyChannels(opts: {
   return { traces, signals };
 }
 
-export const IN_NETWORK_CHANNELS = [
+export const IN_NETWORK_CHANNELS = Object.freeze([
   "imessage_sms",
   "mcp_claude",
   "mcp_openai",
   "warm_email",
-] as const;
+] as const);
 export type InNetworkChannelId = (typeof IN_NETWORK_CHANNELS)[number];
 
 export const ALL_JOURNEY_CHANNELS = IN_NETWORK_CHANNELS;
