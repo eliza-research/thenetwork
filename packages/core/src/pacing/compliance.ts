@@ -447,7 +447,7 @@ export function allVersionedContactHmacs(
   const out: string[] = [];
   for (const key of keys) {
     const hash = versionedContactHmac(kind, raw, key, platform);
-    if (hash) out.push(hash);
+    if (hash && !out.includes(hash)) out.push(hash);
   }
   return out;
 }
