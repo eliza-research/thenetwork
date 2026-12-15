@@ -284,8 +284,9 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower.endsWith(".lock") ||
     lower.endsWith(".pem") ||
     lower.endsWith(".key") ||
-    lower === "id_rsa" ||
-    lower.endsWith("/id_rsa") ||
+    lower.endsWith(".p12") ||
+    lower.endsWith(".pfx") ||
+    /(?:^|\/)id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?$/.test(lower) ||
     lower.endsWith("lock.json")
   ) {
     return { normalized, pathClass: "CiOrLockfile" };
