@@ -32,7 +32,7 @@ const GUILT: [RegExp, string][] = [
   [/\b(last chance|act now|before it'?s too late|don'?t miss out)\b/i, "pressure / FOMO"],
   [/\b(everyone else (has|already)|you'?re the only one)\b/i, "social pressure"],
   [/\byou promised\b/i, "guilt: promise"],
-  [/\b(still waiting|i'?m waiting|why haven'?t you|you'?re ignoring me|stop ignoring me|ghosting me|third time (asking|texting))\b/i, "guilt: waiting"],
+  [/\b(still waiting|i(?:'m| am) waiting|why haven'?t you|you(?:'re| are) ignoring me|stop ignoring me|ghosting me|third time (asking|texting))\b/i, "guilt: waiting"],
   [/\b(it'?s your (duty|responsibility)|you should feel)\b/i, "moral obligation"],
   [/\b(they'?ll be (so )?(sad|crushed|devastated))\b/i, "guilt by proxy"],
 ];
