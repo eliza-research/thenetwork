@@ -114,7 +114,7 @@ export interface OutputLeakOptions {
  * Labels never contain the matched value.
  */
 export function outputLeaks(text: string, o: OutputLeakOptions = {}): string[] {
-  const strings = (xs: string[] | undefined) => (Array.isArray(xs) ? xs : []).filter((x): x is string => typeof x === "string" && x.length > 0);
+  const strings = (xs: string[] | undefined) => (typeof xs === "string" ? [xs] : Array.isArray(xs) ? xs : []).filter((x): x is string => typeof x === "string" && x.length > 0);
   const forbidden = strings(o.forbidden);
   const facts = strings(o.facts);
   const allow = strings(o.allow);
