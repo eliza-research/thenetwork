@@ -108,7 +108,10 @@ export class MemoryNotifyStore implements NotifyStore {
   async peopleWithPending(now: number) {
     const people = new Set<string>();
     for (const i of this.items.values())
-      if (i.seenAt === undefined && i.notifiedAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now)) people.add(i.personId);
+      if (i.seenAt === undefined && i.notifiedAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now)) {
+        const person = typeof i.personId === "string" ? i.personId.trim() : i.personId;
+        if (person) people.add(person);
+      }
     return [...people].sort();
   }
 
