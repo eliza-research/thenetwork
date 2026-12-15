@@ -233,7 +233,7 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 export const consentMatches = (app: Pick<AppInfo, "consent">, c: JoinInput["consent"]) => joinConsentEvidenceAllowed({
   smsAccepted: c.sms === true,
   wordingSupplied: c.wording !== undefined,
-  wordingAccepted: c.wording !== undefined && squash(c.wording) === squash(app.consent.text),
+  wordingAccepted: typeof c.wording === "string" && squash(c.wording) === squash(app.consent.text),
   versionSupplied: c.version !== undefined,
   versionAccepted: c.version === app.consent.version,
 });
