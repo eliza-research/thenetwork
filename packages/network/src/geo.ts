@@ -372,12 +372,12 @@ export function seedVenueToGeoVenue(v: VenueRecord): Venue {
 }
 
 export function venuesForCity(city: City): Venue[] {
-  if (city === "nyc") return VENUES;
+  if (city === "nyc") return [...VENUES];
   return seedVenuesForCity(city).map(seedVenueToGeoVenue);
 }
 
 export function cityNeighborhoods(city: City): Neighborhood[] {
-  if (city === "nyc") return NEIGHBORHOODS;
+  if (city === "nyc") return [...NEIGHBORHOODS];
   const spec = CITIES[city] ?? getCity(city);
   if (!spec) return [];
   return spec.neighborhoods.map(n => ({ name: n.name, borough: "Manhattan" as Borough, lat: n.lat, lng: n.lng }));

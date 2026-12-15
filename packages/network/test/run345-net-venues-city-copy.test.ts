@@ -1,0 +1,11 @@
+import { describe, expect, test } from "vitest";
+import { cityNeighborhoods, venuesForCity } from "../src/geo.ts";
+
+describe("net-venues-city-copy", () => {
+  test("net-venues-city-copy", () => {
+    const venues = venuesForCity("nyc"); const venueCount = venues.length; venues.pop();
+    expect(venuesForCity("nyc")).toHaveLength(venueCount);
+    const hoods = cityNeighborhoods("nyc"); const hoodCount = hoods.length; hoods.pop();
+    expect(cityNeighborhoods("nyc")).toHaveLength(hoodCount);
+  });
+});
