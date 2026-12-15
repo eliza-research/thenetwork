@@ -50,7 +50,7 @@ export function personaCard(p: Persona): string {
   const cityName = getCity(p.homeCity)?.name ?? p.homeCity;
   const lines = [
     `You are ${p.name}, ${p.public.claimedAge} (${p.gender}), living in ${p.routine.homeArea}, ${cityName}.`,
-    `Archetype: ${p.archetype.replace("_", " ")}. Social energy ${pct(h.socialEnergy)}, spare time this month ${pct(h.capacity)}.`,
+    `Archetype: ${p.archetype.replace(/_/g, " ")}. Social energy ${pct(h.socialEnergy)}, spare time this month ${pct(h.capacity)}.`,
     `What you're truly into: ${h.interests.map(label).join(", ")}.`,
     h.skills.length ? `Skills: ${h.skills.map(skill).join(", ")}.` : "",
     `What you actually want: ${h.desires.map(d => d.text).join("; ") || "nothing specific"}.`,
