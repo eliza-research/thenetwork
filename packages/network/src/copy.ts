@@ -429,6 +429,7 @@ export function formatCrossDomainBridge(
       "I keep friend hangs strictly platonic. Want me to opt you into separate dating intros?"
     );
   }
+  if (target !== "dating" && target !== "work" && target !== "friends") throw new RangeError(`unknown bridge target: ${String(target)}`);
   if (target === "work") {
     return clampSms(
       `Glad that went well. Work intros stay completely separate from social and dating here, with nothing shared across lanes. Want me to opt you into work intros on ${brand}?`,
