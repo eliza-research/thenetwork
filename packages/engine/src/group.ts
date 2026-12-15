@@ -182,7 +182,7 @@ export function chooseCircle(searching: Formation, circle: GroupCircle, hasHost:
 export function leastMiseryUtility(fit: number, pairs: readonly number[]): number {
   const safeFit = Number.isFinite(fit) ? Math.max(0, Math.min(1, fit)) : 0;
   const clamped = pairs.map(p => (Number.isFinite(p) ? Math.max(0, Math.min(1, p)) : 0));
-  const mean = mfhgMemberUtility(clamped.reduce((s, x) => s + x, 0), clamped.length + 1);
+  const mean = clamped.length ? mfhgMemberUtility(clamped.reduce((s, x) => s + x, 0), clamped.length + 1) : 1;
   return safeFit * (0.5 + 0.5 * mean);
 }
 
