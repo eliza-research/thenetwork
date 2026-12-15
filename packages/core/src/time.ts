@@ -57,7 +57,7 @@ export function resetCityTimezones(): void {
 
 /** Fail-closed city timezone lookup; returns undefined for unregistered cities. */
 export function cityTimezone(city: string | undefined | null): string | undefined {
-  if (!city) return undefined;
+  if (typeof city !== "string" || !city) return undefined;
   return dynamicCityTimezones.get(city.trim().toLowerCase());
 }
 
