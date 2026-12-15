@@ -292,6 +292,7 @@ export class MemoryOAuthStore implements OAuthStore {
   }
 
   async claimProfileSubmission(grant: ProfileSubmissionGrant, fingerprint: string, at: number): Promise<ProfileClaim> {
+    if (!fingerprint.trim()) return "ProfileClaimRefused" as ProfileClaim;
     const current = this.grants.get(grant.id);
     const live = !!current && current.revokedAt === null && current.expiresAt > at && current.scopes.includes("profile:write") &&
       current.app === grant.app && current.phoneKey === grant.phoneKey && current.personId === grant.personId;
