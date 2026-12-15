@@ -154,11 +154,12 @@ export class LLMPersonaAgent implements PersonaAgent {
 
   recordResponse(info: ResponseInfo): void {
     this.responses++;
-    this.promptTokens += info.usage.promptTokens;
-    this.completionTokens += info.usage.completionTokens;
-    this.reasoningTokens += info.usage.reasoningTokens;
-    this.costMicro += info.costMicro;
-    this.totalLatencyMs += info.latencyMs;
+    const add = (v: number) => Number.isFinite(v) && v > 0 ? v : 0;
+    this.promptTokens += add(info.usage.promptTokens);
+    this.completionTokens += add(info.usage.completionTokens);
+    this.reasoningTokens += add(info.usage.reasoningTokens);
+    this.costMicro += add(info.costMicro);
+    this.totalLatencyMs += add(info.latencyMs);
   }
 
   usageSummary(): LLMUsageSummary {
