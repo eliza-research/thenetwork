@@ -106,7 +106,7 @@ export function resolveTimeZone(tz: string | undefined, city?: string): string |
   const trimmed = tz?.trim();
   if (isValidTimeZone(trimmed)) return trimmed;
   if (!city) return null;
-  const normalized = city.trim().toLowerCase();
+  const normalized = city.trim().toLowerCase().replace(/,.*$/, "").trim();
   const byCity = cityTimezone(normalized) ?? getCity(normalized)?.tz ?? CITY_TZ[normalized];
   return isValidTimeZone(byCity) ? byCity : null;
 }
