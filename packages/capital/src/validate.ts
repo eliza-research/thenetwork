@@ -59,6 +59,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "help_given":
       return need(str(e.helper), "helper") ?? need(str(e.recipient), "recipient") ?? need(str(e.helpId), "helpId");
     case "help_confirmed":
+      if (typeof e.helpId === "string") e.helpId = e.helpId.trim();
       return need(str(e.helpId), "helpId") ?? need(str(e.recipient), "recipient") ?? need(bool(e.useful), "useful");
     case "organized":
       return need(str(e.organizer), "organizer") ?? need(str(e.planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
