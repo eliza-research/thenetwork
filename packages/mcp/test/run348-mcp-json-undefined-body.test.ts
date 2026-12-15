@@ -8,4 +8,9 @@ describe("mcp-json-undefined-body", () => {
     expect(await res.json()).toEqual({});
     expect(await json(200, { ok: true }).json()).toEqual({ ok: true });
   });
+  test("run349 follow-up", async () => {
+    expect(await json(200, null).json()).toBeNull();
+    expect(await json(200, () => 1).json()).toEqual({});
+    expect(await json(200, 10n).json()).toEqual({});
+  });
 });
