@@ -28,6 +28,8 @@ export interface ConsentLast { app?: ConsentEvent; global?: ConsentEvent }
 /** The consent state for one app from the two last events. No event = not opted in. */
 export function resolveConsent(last: ConsentLast): ConsentState | undefined {
   const { app, global } = last;
+  const corrupt = (e: ConsentEvent | undefined) => !!e && (e.state !== "opted_in" && e.state !== "opted_out" || !Number.isFinite(e.at));
+  if (corrupt(app) || corrupt(global)) return "opted_out";
   if (!app) return global?.state === "opted_out" ? "opted_out" : undefined;
   if (!global || global.state === "opted_in") return app.state;
   // A global opt-out. Only a newer opt-in for this app (START on its line, a new join) beats it.
