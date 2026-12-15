@@ -7,5 +7,6 @@ describe("cap-view-plural-sibilant", () => {
     expect(whatYouBuilt([entry("1", "church"), entry("2", "church")])).toContain("2 churches");
     expect(whatYouBuilt([entry("1", "box"), entry("2", "box")])).toContain("2 boxes");
     expect(whatYouBuilt([entry("1", "dinner"), entry("2", "dinner")])).toContain("2 dinners");
+    expect(whatYouBuilt([entry("1", "dinners"), entry("2", "dinners")])).toContain("2 dinners");
   });
 });
