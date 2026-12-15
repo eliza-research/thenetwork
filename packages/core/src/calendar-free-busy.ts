@@ -76,7 +76,7 @@ export function readCalendarFreeBusy(
     for (const raw of source.busy) {
       const block = interval(raw);
       if (!block || !calendarIntervalWithin(coverage.start, coverage.end, block.start, block.end)) return;
-      busy.push(block);
+      if (!busy.some(b => b.start === block.start && b.end === block.end)) busy.push(block);
     }
     if (!calendarObservationCurrent(exactScope, true, grant.grantedAt, source.observedAt, scope.now)) return;
     return { observedAt: source.observedAt, expiresAt: grant.expiresAt, coverage, busy };
