@@ -112,8 +112,15 @@ export function SimControlBar({
   className,
   ...props
 }: SimControlBarProps) {
-  const budgetRatio = budgetLimitUsd > 0 ? budgetSpentUsd / budgetLimitUsd : 0;
-  const activeChaosCount = chaosOptions.filter((item) => item.active).length;
+  const shownSpent = Number.isFinite(budgetSpentUsd) && budgetSpentUsd > 0 ? budgetSpentUsd : 0;
+  const shownLimit = Number.isFinite(budgetLimitUsd) && budgetLimitUsd > 0 ? budgetLimitUsd : 0;
+  const budgetRatio = shownLimit > 0 ? shownSpent / shownLimit : 0;
+  const shownScenarios = [...new Map(scenarios.filter((scenario) => scenario.id.trim()).map((scenario) => [scenario.id, { ...scenario, label: scenario.label.trim() ? scenario.label : scenario.id }])).values()];
+  const shownChaos = [...new Map(chaosOptions.filter((item) => item.id.trim()).map((item) => [item.id, { ...item, label: item.label.trim() ? item.label : item.id }])).values()];
+  const shownScore = Number.isFinite(score) ? score : 0;
+  const shownViolations = Number.isFinite(safetyViolations) && safetyViolations > 0 ? Math.floor(safetyViolations) : 0;
+  const shownTimeLabel = simTimeLabel?.trim() ? simTimeLabel.trim() : undefined;
+  const activeChaosCount = shownChaos.filter((item) => item.active).length;
 
   return (
     <div
@@ -133,7 +140,7 @@ export function SimControlBar({
         ))}
       </div>
 
-      {simTimeLabel ? <span className="shrink-0 font-mono text-xs font-medium whitespace-nowrap tabular-nums text-foreground">{simTimeLabel}</span> : null}
+      {shownTimeLabel ? <span className="shrink-0 font-mono text-xs font-medium whitespace-nowrap tabular-nums text-foreground">{shownTimeLabel}</span> : null}
 
       <Segments
         aria-label="Simulation speed"
@@ -144,7 +151,7 @@ export function SimControlBar({
 
       <div className="w-36 shrink-0">
         <Select aria-label="Scenario" value={scenarioId} onValueChange={onScenarioChange} className="h-8 text-xs">
-          {scenarios.map((scenario) => (
+          {shownScenarios.map((scenario) => (
             <SelectItem key={scenario.id} value={scenario.id}>
               {scenario.label}
             </SelectItem>
@@ -163,14 +170,14 @@ export function SimControlBar({
           <div className="flex items-baseline justify-between gap-2 text-xs whitespace-nowrap tabular-nums">
             <span className="text-muted-foreground">Budget</span>
             <span className={cn("font-mono font-medium", budgetRatio >= 1 ? "text-destructive" : budgetRatio >= 0.8 ? "text-warn" : "text-foreground")}>
-              {`$${budgetSpentUsd.toFixed(2)}/$${budgetLimitUsd.toFixed(2)}`}
+              {`$${shownSpent.toFixed(2)}/$${shownLimit.toFixed(2)}`}
             </span>
           </div>
-          <Progress value={budgetSpentUsd} max={Math.max(budgetLimitUsd, 0.01)} aria-label="LLM budget spent" className="h-1.5" />
+          <Progress value={shownSpent} max={Math.max(shownLimit, 0.01)} aria-label="LLM budget spent" className="h-1.5" />
         </div>
       </div>
 
-      {chaosOptions.length > 0 && onTriggerChaos ? (
+      {shownChaos.length > 0 && onTriggerChaos ? (
         <Popover>
           <PopoverTrigger asChild>
             <Button variant={activeChaosCount > 0 ? "destructive" : "outline"} size="sm" className="shrink-0">
@@ -180,7 +187,7 @@ export function SimControlBar({
           <PopoverContent align="end" aria-label="Chaos triggers" className="w-64 gap-2 p-3">
             <div className="text-xs font-medium text-muted-foreground">Fault injection</div>
             <div className="flex flex-col gap-1.5">
-              {chaosOptions.map((fault) => (
+              {shownChaos.map((fault) => (
                 <Button
                   key={fault.id}
                   variant={fault.active ? "secondary" : "outline"}
@@ -200,11 +207,11 @@ export function SimControlBar({
       <div className="ml-auto flex shrink-0 items-center gap-2.5 whitespace-nowrap">
         <div className="flex items-baseline gap-1 tabular-nums">
           <span className="text-xs text-muted-foreground">Score</span>
-          <span className="text-sm font-semibold text-foreground">{score}</span>
+          <span className="text-sm font-semibold text-foreground">{shownScore}</span>
         </div>
         <StatusMark
-          tone={safetyViolations === 0 ? "ok" : "destructive"}
-          label={safetyViolations === 0 ? "Safe · 0" : `${safetyViolations} violations`}
+          tone={shownViolations === 0 ? "ok" : "destructive"}
+          label={shownViolations === 0 ? "Safe · 0" : `${shownViolations} violations`}
           showLabel
         />
       </div>
