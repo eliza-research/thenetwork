@@ -114,9 +114,10 @@ export interface OutputLeakOptions {
  * Labels never contain the matched value.
  */
 export function outputLeaks(text: string, o: OutputLeakOptions = {}): string[] {
-  const forbidden = (o.forbidden ?? []).filter(Boolean);
-  const facts = (o.facts ?? []).filter(Boolean);
-  const allow = (o.allow ?? []).filter(Boolean);
+  const strings = (xs: string[] | undefined) => (xs ?? []).filter((x): x is string => typeof x === "string" && x.length > 0);
+  const forbidden = strings(o.forbidden);
+  const facts = strings(o.facts);
+  const allow = strings(o.allow);
   const contactsOn = o.contacts ?? true;
   const canaryShapes = o.canaryShapes ?? true;
   const sensitiveTerms = o.sensitiveTerms ?? true;
