@@ -235,7 +235,7 @@ export const consentMatches = (app: Pick<AppInfo, "consent">, c: JoinInput["cons
   wordingSupplied: c.wording !== undefined,
   wordingAccepted: c.wording !== undefined && squash(c.wording) === squash(app.consent.text),
   versionSupplied: c.version !== undefined,
-  versionAccepted: c.version === app.consent.version,
+  versionAccepted: typeof c.version === "string" && c.version.trim() === app.consent.version,
 });
 
 const ATTRIBUTION_KEYS = new Set<keyof SignupAttribution>([
