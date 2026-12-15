@@ -4,12 +4,12 @@
 // the core leak gate before it is sent. A leaf module (no engine imports), so it is cycle-safe.
 import type { Category, Facet } from "@thenetwork/core";
 
-export const CATEGORY_LABEL: Record<Category, string> = {
+export const CATEGORY_LABEL: Record<Category, string> = Object.freeze({
   social: "a social introduction", professional: "a professional introduction", romance: "a dinner introduction",
   hobby: "a shared-hobby meetup", help: "a bounded help request", events: "an event together", growth: "growing the Network",
-};
+}) as Record<Category, string>;
 
-export const KIND_PHRASE: Partial<Record<Facet["kind"], string>> = { interest: "is into", goal: "is working toward" };
+export const KIND_PHRASE: Partial<Record<Facet["kind"], string>> = Object.freeze({ interest: "is into", goal: "is working toward" }) as Partial<Record<Facet["kind"], string>>;
 
 export const NETWORK_SAFE_FALLBACK = "The Network thinks this could be a good fit for you.";
 
@@ -36,10 +36,10 @@ export const ASK_QUESTIONS = {
 } as const;
 
 /** Generic activity phrase per lane for probes (was attention.ts GENERIC_ACTIVITY). */
-export const GENERIC_ACTIVITY: Record<Category, string> = {
+export const GENERIC_ACTIVITY: Record<Category, string> = Object.freeze({
   social: "meeting new people", hobby: "a shared hobby", professional: "work and career", romance: "dating",
   help: "something you asked for help with", events: "an event nearby", growth: "growing the Network",
-};
+}) as Record<Category, string>;
 
 /** The anonymous consent-first probe (was the `frame` closure of attention.ts buildProbe). */
 export function networkProbeText(ctx: { lane: string; kind: string; when: string; othersCount: number; contributor: boolean; mutual?: string }, activity: string, a?: string, ar?: string): string {
