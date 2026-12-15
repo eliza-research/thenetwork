@@ -78,7 +78,8 @@ export function synthPhotos(o: { seed: number; perCity?: number; clefBias?: numb
 
 /** `n` label lines on one dimension among `photos`, from `raters` (overlap and repeats as above). */
 export function synthLabels(s: SynthPhotos, o: { n: number; dim: Dim; seed: number; raters?: readonly SynthRater[]; raterBias?: number; overlap?: number; repeat?: number; photos?: readonly string[] }): LabelledPair[] {
-  const raters = o.raters ?? SYNTH_RATERS, ids = o.photos ?? s.train, r = new Rng(hash32("clef-synth-labels", o.seed, o.dim));
+  const raters = o.raters ?? SYNTH_RATERS, ids = [...new Set(o.photos ?? s.train)].filter((id) => s.truth.has(id)), r = new Rng(hash32("clef-synth-labels", o.seed, o.dim));
+  if (o.n > 0 && (ids.length < 2 || raters.length === 0)) return [];
   const t = (id: string) => s.truth.get(id)![o.dim] - (s.group.get(id) === "B" ? (o.raterBias ?? 0) : 0);
   const out: LabelledPair[] = [];
   const label = (a: string, b: string, rater: SynthRater, repeat = false) => {
