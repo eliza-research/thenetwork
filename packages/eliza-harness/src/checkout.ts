@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "SLACK_BOT_TOKEN" || key === "SLACK_TOKEN" || key === "DISCORD_TOKEN" || key === "TELEGRAM_BOT_TOKEN" || key === "MATRIX_ACCESS_TOKEN"
     ) {
       continue;
     }
