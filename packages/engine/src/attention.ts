@@ -74,7 +74,8 @@ export const isMinor = (age: unknown) => !canBeMatched(age);
 
 /** Default cadence for a participation state (founder decision 1: a rolling daily slot at 12:00 local). */
 export function defaultCadence(state: ParticipationState, cfg: AttentionConfig = DEFAULT_ATTENTION): CadencePrefs {
-  const items = Math.max(1, Math.min(3, cfg.maxItems[state] || 1)) as 1 | 2 | 3;
+  const rawItems = cfg.maxItems[state];
+  const items = (Number.isFinite(rawItems) ? Math.max(1, Math.min(3, Math.floor(rawItems))) : 1) as 1 | 2 | 3;
   return {
     mode: "digest", digestDays: [...cfg.digest.days[state]], digestHour: cfg.digest.hour, digestPeriod: cfg.digest.period[state],
     categoryWeight: {}, maxItemsPerDigest: items, romanceInDigest: cfg.romanceInDigest,
