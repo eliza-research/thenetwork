@@ -235,8 +235,21 @@ export function sameServer(a: { host: string; port: string }, b: { host: string;
     const x = h.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
     if (x === "localhost") return x;
     const v4 = (s: string) => {
-      const o = s.split(".");
-      return o.length === 4 && o.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255) ? o.map(p => Number(p)) : null;
+      const parts = s.split(".");
+      if (parts.length > 4) return null;
+      const values: number[] = [];
+      for (const part of parts) {
+        const value = /^0[xX][0-9a-f]+$/.test(part) ? parseInt(part, 16)
+          : /^0[0-7]+$/.test(part) ? parseInt(part, 8)
+          : /^(?:0|[1-9]\d*)$/.test(part) ? Number(part) : NaN;
+        if (!Number.isSafeInteger(value)) return null;
+        values.push(value);
+      }
+      const last = values[values.length - 1]!;
+      if (values.slice(0, -1).some(v => v > 255) || last >= 256 ** (5 - values.length)) return null;
+      const bytes = values.slice(0, -1);
+      for (let shift = (4 - values.length) * 8; shift >= 0; shift -= 8) bytes.push(Math.floor(last / 2 ** shift) % 256);
+      return bytes;
     };
     const dotted = v4(x);
     if (dotted) return dotted[0] === 127 ? "localhost" : dotted.join(".");
