@@ -131,7 +131,7 @@ function runCommand(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
-  const result = spawnSync(command, args, {
+  const result = spawnSync(command.trim(), args, {
     cwd: options.cwd,
     env: options.env,
     encoding: "utf8",
