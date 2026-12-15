@@ -47,7 +47,8 @@ function usedRecently(lastUsedAt: number | undefined, now: number, windowMs: num
 }
 
 export function score(s: SurfaceSignal, now: number): number {
-  return deliverySurfaceScore(s.acted, s.ignored, usedRecently(s.lastUsedAt, now, RECENT_MS), s.active);
+  const count = (v: number) => (Number.isFinite(v) ? Math.max(0, v) : 0);
+  return deliverySurfaceScore(count(s.acted), count(s.ignored), usedRecently(s.lastUsedAt, now, RECENT_MS), s.active);
 }
 
 const usable = (s: SurfaceSignal) => surfaceIsUsable(s.active, s.ignoredStreak);
