@@ -401,6 +401,9 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
 
 test("inviteVouchEvidence reads best friends as a strong depth, negated as somewhat", () => {
   expect(inviteVouchEvidence("5 years, we're best friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, we're real pals")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("2 years, they are real pals")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("5 months, we aren't real pals")).toBeUndefined();
   expect(inviteVouchEvidence("known her 5 years, she's my best friend")).toEqual({ durationMonths: 60, depth: "well" });
   expect(inviteVouchEvidence("5 years, they're my best friend")).toEqual({ durationMonths: 60, depth: "well" });
   expect(inviteVouchEvidence("5 years, they're my best friends")).toEqual({ durationMonths: 60, depth: "well" });
