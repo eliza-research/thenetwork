@@ -183,7 +183,7 @@ const POSTAL_ADDRESS_RE =
 const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b|\/api\/unsubscribe/i;
 const AI_DISCLOSURE_RE =
   /\b(ai\s+(?:assistant|agent|coordinator|concierge|matchmaker)|automated\s+(?:assistant|message|outreach)|sent\s+by\s+the\s+network(?:'s)?\s+ai|powered\s+by\s+ai)\b/i;
-const FTC_TAG_RE = /(#ad\b|paid\s+partnership|sponsored\s+by)/i;
+const FTC_TAG_RE = /(#ad\b|#sponsored\b|paid\s+partnership|sponsored\s+by)/i;
 const PROHIBITED_CLAIMS_RE =
   /\b(guaranteed\s+(?:match|date|job|hire|income)|100%\s+human\s+not\s+a\s+bot|i\s+am\s+not\s+an?\s+ai|secret\s+attractiveness\s+score|clef\s+score)\b/i;
 
