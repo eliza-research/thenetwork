@@ -138,7 +138,8 @@ const uniqueIds = (xs: AttentionLedgerEntry[]) => new Set(xs.map(x => x.messageI
 
 /** Interruptions (unique messages that count against the cap) in the rolling window (now - period, now]. */
 export function interruptionsUsed(ledger: readonly AttentionLedgerEntry[], memberId: MemberId, now: number, periodDays: number): number {
-  return uniqueIds(ledger.filter(e => e.memberId === memberId && e.countsAgainstCap && e.at <= now && e.at > now - periodDays * DAY));
+  const since = Number.isFinite(periodDays) && periodDays > 0 ? now - periodDays * DAY : -Infinity;
+  return uniqueIds(ledger.filter(e => e.memberId === memberId && e.countsAgainstCap && e.at <= now && e.at > since));
 }
 export function breakInsUsed(ledger: readonly AttentionLedgerEntry[], memberId: MemberId, now: number, periodDays: number): number {
   return uniqueIds(ledger.filter(e => e.memberId === memberId && e.kind === "break_in" && e.at <= now && e.at > now - periodDays * DAY));
