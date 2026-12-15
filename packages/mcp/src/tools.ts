@@ -575,7 +575,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       ]);
       let subCategory: string | undefined;
       if (l.subCategory !== undefined) {
-        const sc = typeof l.subCategory === "string" ? l.subCategory.trim() : "";
+        const sc = typeof l.subCategory === "string" ? l.subCategory.trim().replace(/-/g, "_") : "";
         if (!sc || !allowedSubCategories.has(sc as ExchangeSubCategory)) return { ok: false, message: "listing.subCategory must be an allowed canonical slug." };
         if (!exchangeCategoryMatchesSubCategory(l.category, sc)) return { ok: false, message: "listing.subCategory must belong to listing.category." };
         subCategory = sc;
