@@ -183,6 +183,7 @@ export function parseCookies(header: string | null): Map<string, string> {
     const i = part.indexOf("=");
     if (i <= 0) continue;
     const k = part.slice(0, i).trim(), raw = part.slice(i + 1).trim();
+    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(k)) continue;
     try { out.set(k, decodeURIComponent(raw)); } catch { /* not ours, or broken: ignore it */ }
   }
   return out;
