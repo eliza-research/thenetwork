@@ -166,13 +166,14 @@ function isolatedEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
+    const plainKey = key.toLowerCase();
     if (
-      key === "INIT_CWD" ||
-      key === "PNPM_SCRIPT_SRC_DIR" ||
-      key === "PNPM_PACKAGE_NAME" ||
-      key.startsWith("npm_lifecycle_") ||
-      key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      plainKey === "init_cwd" ||
+      plainKey === "pnpm_script_src_dir" ||
+      plainKey === "pnpm_package_name" ||
+      plainKey.startsWith("npm_lifecycle_") ||
+      plainKey.startsWith("npm_package_") ||
+      plainKey.startsWith("npm_config_")
     ) {
       continue;
     }
