@@ -45,7 +45,7 @@ export type AgentStandingResult =
   | { kind: "unchanged"; entry: StandingEntry }
   | { kind: "refused"; reason: "unknown_ref" | "daily_limit" | "closed" | "posting" | "adults_only" };
 
-const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "ResumeIntent", unpause: "ResumeIntent", keep: "KeepIntent" } as const;
+const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "ResumeIntent", unpause: "ResumeIntent", keep: "KeepIntent", applaud: "KeepIntent" } as const;
 
 const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
 const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
@@ -81,13 +81,13 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     if (page !== undefined) return { kind: "ListIntents", page };
   }
   if (/^(?:what am i looking for|what'?s active)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
-  const change = /^(pause|close|resume|unpause|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d{0,2})[.!]?$/i.exec(body);
+  const change = /^(pause|close|resume|unpause|keep|applaud) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d{0,2})[.!]?$/i.exec(body);
   if (change) {
     const kind = CHANGE_VERBS[change[1]!.toLowerCase() as keyof typeof CHANGE_VERBS];
     const named = change[2]!;
     return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
   }
-  const ordinalChange = new RegExp(`^(pause|close|resume|keep) (?:the )?(${ORDINAL_TOKEN})(?: one| intent)?[.!]?$`, "i").exec(body);
+  const ordinalChange = new RegExp(`^(pause|close|resume|keep|applaud) (?:the )?(${ORDINAL_TOKEN})(?: one| intent)?[.!]?$`, "i").exec(body);
   if (ordinalChange) {
     const position = ordinalPosition(ordinalChange[2]!);
     if (position !== undefined) {
