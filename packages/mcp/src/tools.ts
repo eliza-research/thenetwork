@@ -711,12 +711,13 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       }
       const wm = a.work_modes as Record<string, unknown>;
       const keys = Object.keys(wm);
-      if (!keys.length || keys.some(k => !(WORK_MODE_KEYS as readonly string[]).includes(k) || typeof wm[k] !== "boolean")) {
+      if (!keys.length || keys.some(k => !(WORK_MODE_KEYS as readonly string[]).some(w => w.toLowerCase() === k.trim().toLowerCase()) || typeof wm[k] !== "boolean")) {
         return { ok: false, message: `work_modes only accepts boolean keys: ${WORK_MODE_KEYS.join(", ")}.` };
       }
       const next: { -readonly [K in keyof MemberWorkModes]?: MemberWorkModes[K] } = {};
       for (const k of WORK_MODE_KEYS) {
-        if (typeof wm[k] === "boolean") next[k] = wm[k] as boolean;
+        const rawKey = keys.find(x => x.trim().toLowerCase() === k.toLowerCase());
+        if (rawKey !== undefined && typeof wm[rawKey] === "boolean") next[k] = wm[rawKey] as boolean;
       }
       workModes = next;
     }
