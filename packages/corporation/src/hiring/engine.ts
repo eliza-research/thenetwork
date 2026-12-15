@@ -414,6 +414,19 @@ export class HiringComplianceEngine {
       };
     }
     const { minImpactRatioBps: ratio, groupRates } = computeFourFifthsImpact(input.samples);
+    // A four-fifths ratio compares selection rates across groups: one group
+    // (or the same group twice, or no selections anywhere) has no ratio to
+    // audit, so it must not mark the LL 144 audit current or compliant.
+    const distinctGroups = new Set(groupRates.map((g) => g.groupLabel.trim().toLowerCase()));
+    const totalSelected = groupRates.reduce((n, g) => n + g.selectedCount, 0);
+    if (distinctGroups.size < 2 || totalSelected === 0) {
+      return {
+        ok: false,
+        code: "INVALID_LL144_AUDIT",
+        reason: "LL 144 bias audit samples must compare at least two demographic groups with selections.",
+        state: this.getState(),
+      };
+    }
     const res = this.recordLl144AuditDirect({
       auditorName: input.auditorName,
       auditCurrent: input.auditCurrent ?? true,
