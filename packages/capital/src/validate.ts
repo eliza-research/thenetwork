@@ -66,6 +66,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "need_answered":
       return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label");
     case "review_completed":
+      if (typeof e.items === "string" && /^\d+$/.test(e.items.trim())) e.items = Number(e.items.trim());
       return need(str(e.member), "member") ?? need(typeof e.items === "number" && Number.isInteger(e.items) && e.items >= 0, "items must be an integer, 0 or more");
     case "fraud_confirmed":
       return need(ids(e.members) && (e.members as unknown[]).length > 0, "members must be a non-empty list of member ids");
