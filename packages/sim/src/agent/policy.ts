@@ -599,7 +599,7 @@ const ORDINALS = ["first", "second", "third", "fourth"];
 export function timeAnswerText(ta: { picks: string[]; options: TimeOption[] }, rng: Rng): string {
   const { picks, options } = ta;
   const n = options.length;
-  const day = (o: TimeOption) => o.label.split(/\s+/)[0]!;
+  const day = (o: TimeOption) => o.label.trim().split(/\s+/)[0] || o.key;
   const unique = new Set(options.map(day)).size === n;
   const name = (o: TimeOption) => (unique ? day(o) : o.label);
   const chosen = options.filter(o => picks.includes(o.key));
