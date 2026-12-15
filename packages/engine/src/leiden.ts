@@ -619,7 +619,7 @@ export function computeAdamicAdar(
 
   for (let idx = 0; idx < adultIds.length; idx++) {
     const a = adultIds[idx]!;
-    if (minors.has(a)) continue;
+    if (minors.has(a) || holds.has(a) || paused.has(a)) continue;
     const direct = positive.get(a);
     if (!direct || direct.size === 0) continue;
 
