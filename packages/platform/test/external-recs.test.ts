@@ -472,6 +472,18 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(parsed[1]!.vettedAllAges).toBe(false);
   });
 
+  test("MunicipalOpenDataProvider drops rows whose end time has passed, keeps undated rows", () => {
+    const rows = [
+      { guid: "ended-only", title: "Past Fair", location: "Central Park", endtime: "2026-11-01T10:00:00" },
+      { guid: "future-start-past-end", title: "Contradictory Fair", location: "Central Park", starttime: "2026-11-20T10:00:00", endtime: "2026-11-01T10:00:00" },
+      { guid: "undated", title: "Undated Fair", location: "Central Park" },
+      { guid: "live", title: "Live Fair", location: "Central Park", starttime: "2026-11-20T10:00:00", endtime: "2026-11-20T12:00:00" },
+    ];
+    const parsed = parseMunicipalOpenDataRows(rows, "nyc", START_MS, 10);
+    expect(parsed.map(c => c.id)).toEqual(["muni_nyc_undated", "muni_nyc_live"]);
+    expect(parsed[1]!.endsAt).toBeGreaterThan(parsed[1]!.startsAt!);
+  });
+
   test("LocalExchangeDeepLinkProvider generates path-locked Pareto deep-links with zero scraping and refuses blocked/minor queries", async () => {
     const clock = new SimClock(START_MS);
     const provider = new LocalExchangeDeepLinkProvider();

@@ -213,6 +213,7 @@ export function parseMunicipalOpenDataRows(
     const startsAt = parseTimestamp(row.starttime ?? row.start_date ?? row.start_time ?? row.date, timeZone);
     const endsAt = parseTimestamp(row.endtime ?? row.end_date ?? row.end_time, timeZone);
     if (startsAt !== undefined && (startsAt <= nowMs || startsAt > horizonMs)) continue;
+    if (endsAt !== undefined && endsAt <= nowMs) continue;
 
     const rawCategories = typeof row.categories === "string"
       ? row.categories.split(/[|,]/).map(s => s.trim().toLowerCase()).filter(Boolean)
