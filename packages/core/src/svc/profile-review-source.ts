@@ -44,12 +44,12 @@ export function parseProfileReviewSourceRequest(value: unknown): ProfileReviewSo
     || (c.source !== "gmail" && c.source !== "google_calendar")
     || !Number.isSafeInteger(c.windowStart) || !Number.isSafeInteger(c.windowEnd)
     || (c.windowStart as number) < 0 || (c.windowStart as number) >= (c.windowEnd as number)
-    || typeof c.timezone !== "string" || c.timezone.length > 100 || typeof c.retainOnDisconnect !== "boolean"
+    || typeof c.timezone !== "string" || !c.timezone.trim() || c.timezone.trim().length > 100 || typeof c.retainOnDisconnect !== "boolean"
     || !Array.isArray(c.allowedKinds) || !c.allowedKinds.length || c.allowedKinds.length > 3
     || new Set(c.allowedKinds).size !== c.allowedKinds.length
     || c.allowedKinds.some(k => k !== "interest" && k !== "goal" && k !== "availability_pattern")) return undefined;
-  try { new Intl.DateTimeFormat("en", { timeZone: c.timezone }); } catch { return undefined; }
-  return value as ProfileReviewSourceRequest;
+  try { new Intl.DateTimeFormat("en", { timeZone: c.timezone.trim() }); } catch { return undefined; }
+  return { ...(value as ProfileReviewSourceRequest), consent: { ...(value as ProfileReviewSourceRequest).consent, timezone: c.timezone.trim() } };
 }
 
 /** Validate only after verifying svcVerify over the exact response bytes. No cached proof or retry. */
