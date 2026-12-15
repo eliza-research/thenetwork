@@ -64,7 +64,7 @@ export const C2PA_SYNTHETIC_STREAM_ASSERTION = "c2pa.ai_generated:synthetic_avat
 export const C2PA_SYNTHETIC_RECORDING_ASSERTION = "c2pa.ai_generated:consented_avatar_recording";
 
 const AI_DISCLOSURE_REQUIREMENT_RE =
-  /\b(?:ai|artificial intelligence|autonomous|automated)\b.*\b(?:representative|agent|assistant|avatar|system|bot)\b|\b(?:speaking|interacting|talking)\s+with\s+(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated)\b/i;
+  /\b(?:ai|artificial intelligence|autonomous|automated|synthetic|computer-generated)\b.*\b(?:representative|agent|assistant|avatar|system|bot)\b|\b(?:speaking|interacting|talking)\s+with\s+(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated|synthetic|computer-generated)\b/i;
 
 const AI_DISCLOSURE_NEGATION_RE =
   /\b(?:not|never|no\s+longer|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|ain['’]t)\s+(?:(?!only\b)\w+ly\s+)?(?:speaking\s+with\s+|talking\s+with\s+|interacting\s+with\s+)?(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated|bot|avatar)\b|\bhuman\s*,?\s*not\s+(?:an?\s+)?(?:ai|bot|avatar)\b/i;
