@@ -251,7 +251,7 @@ export class ReplyFields {
   done(prefix: string, sep: string): void { if (this.errs.length) throw new Error(`${prefix}${this.errs.join(sep)}`); }
   citedFacts(): CitedFact[] { return parseCitedFacts(this.o.cited_facts); }
   /** The model wrote `before` keys before its verdict (JSON key order). */
-  reasoningFirst(before: string[] = ["reasoning"]): boolean { return keyOrderOk(this.o, before, "verdict"); }
+  reasoningFirst(before: string[] = ["reasoning"]): boolean { const keys = Object.keys(this.o); const ia = keys.indexOf("verdict"); return ia >= 0 && before.every(k => { const camel = k.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase()); const i = Math.min(...[keys.indexOf(k), keys.indexOf(camel)].filter(x => x >= 0)); return i >= 0 && i < ia; }); }
 }
 
 /** One fact the model says it relied on, addressed by field (e.g. {ref:"P1", field:"intents[0]"}). */

@@ -7,5 +7,6 @@ describe("eng-reply-text-camel-key", () => {
     const v = parseDeepVerdict(base, ["P1"]);
     expect(v.steelmanFor).toBe("for");
     expect(v.steelmanAgainst).toBe("against");
+    expect(v.reasoningFirst).toBe(true);
   });
 });
