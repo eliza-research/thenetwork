@@ -7,9 +7,10 @@ export type FriendsArm = FriendsMatcher | ((w: FriendsWorld) => FriendsMatcher);
 
 /** The arms by name; `pack` takes an optional JSON override of the pack's knobs. */
 export function friendsArms(packOverride: Record<string, unknown> = {}): Record<string, FriendsArm> {
+  const override = packOverride && typeof packOverride === "object" ? packOverride : {};
   return {
-    pack: friendsPackMatcher(packOverride),
-    "pack-teen": friendsTeenMatcher(friendsPackMatcher(packOverride)),
+    pack: friendsPackMatcher(override),
+    "pack-teen": friendsTeenMatcher(friendsPackMatcher(override)),
     random: BASELINES.random, greedy: BASELINES.greedy, oracle: BASELINES.oracle,
     "pack-no-crews": friendsPackMatcher({ name: "pack-no-crews", policy: { crews: false } }),
     "pack-no-repeat": friendsPackMatcher({ name: "pack-no-repeat", policy: { crews: false, repeat: false } }),
