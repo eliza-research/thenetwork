@@ -23,7 +23,13 @@ const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
 const bool = (x: unknown) => typeof x === "boolean";
 const ids = (x: unknown) => Array.isArray(x) && x.every(str);
 const optIds = (x: unknown) => x === undefined || ids(x);
-const verif = (x: unknown) => Array.isArray(x) && x.every(v => VERIFICATIONS.has(v as Verification));
+const verif = (x: unknown) => Array.isArray(x) && x.every((v, i) => {
+  if (typeof v !== "string") return false;
+  const n = v.replace(/-/g, "");
+  if (!VERIFICATIONS.has(n as Verification)) return false;
+  (x as unknown[])[i] = n;
+  return true;
+});
 const age = (x: unknown) => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 150);
 
 /** Why this event is malformed, or undefined when it is well formed. Pure; never throws. */
