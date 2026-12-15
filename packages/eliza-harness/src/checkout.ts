@@ -99,7 +99,7 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
     throw new Error(`${filePath}: "commit" must be a 40-char lowercase hex SHA`);
   }
   const branchValue = assertSafeGitArg(branch, `${filePath} "branch"`);
-  if (branchValue === "@" || branchValue.includes("..") || branchValue.includes("@{") || branchValue.includes("//") || branchValue.endsWith("/") || branchValue.endsWith(".") || /[~^:?*[\\]/.test(branchValue)) {
+  if (branchValue === "@" || branchValue.includes("..") || branchValue.includes("@{") || branchValue.includes("//") || branchValue.endsWith("/") || branchValue.endsWith(".") || /[~^:?*[\\]/.test(branchValue) || branchValue.split("/").some(part => part.startsWith(".") || part.endsWith(".lock"))) {
     throw new Error(`${filePath}: "branch" must be a git ref name, got "${branchValue}"`);
   }
   return {
