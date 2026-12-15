@@ -96,7 +96,8 @@ export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGa
   }
 
   if (tier === "AMBER") {
-    const deployed = input.env === "staging" || input.env === "production";
+    const env = typeof input.env === "string" ? input.env.trim().toLowerCase() : "";
+    const deployed = env === "staging" || env === "production";
     if (deployed && input.allowAmberInProd === false) {
       return {
         allowed: false,
