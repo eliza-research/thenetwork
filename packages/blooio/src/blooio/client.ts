@@ -230,7 +230,16 @@ export class BlooioClient {
     const chatId = req.to.startsWith("chat:") ? req.to.slice(5) : null;
     const body: Record<string, unknown> = {};
     if (req.text) body.text = req.text;
-    if (req.mediaUrls?.length) body.attachments = req.mediaUrls;
+    if (req.mediaUrls?.length) {
+      for (const url of req.mediaUrls) {
+        let parsed: URL | undefined;
+        try { parsed = new URL(url); } catch { parsed = undefined; }
+        if (!parsed || parsed.protocol !== "https:" || parsed.username || parsed.password) {
+          throw new ChannelSendError("mediaUrls must be https urls without credentials", "invalid");
+        }
+      }
+      body.attachments = req.mediaUrls;
+    }
     if (!body.text && !body.attachments) throw new ChannelSendError("text or mediaUrls required", "invalid");
     let url: string;
     if (chatId) {
