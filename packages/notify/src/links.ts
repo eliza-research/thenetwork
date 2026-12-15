@@ -51,7 +51,7 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
   const allowedExtra = extraHosts.some(h => h.toLowerCase() === u.hostname);
   if (!ALLOWED_HOSTS.has(u.hostname) && !allowedExtra) throw new Error(`host not allowed: ${u.hostname}`);
   if (url.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${url.length}`);
-  return url;
+  return u.href;
 }
 
 /** The buttons on ntwrk.party/t/<token>. Tapping a button (a user gesture) does open the app. */
