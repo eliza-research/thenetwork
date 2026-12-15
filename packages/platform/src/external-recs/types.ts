@@ -156,6 +156,7 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
         : String.fromCodePoint(codePoint);
     })
     .replace(/<[^>]+>/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLen);
