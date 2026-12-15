@@ -175,7 +175,7 @@ export function slopMetrics(res: SlopRunResult): SlopMetrics {
     expected: {
       goodPerProposal: div(knownFlows.reduce((s, f) => s + f.expected.good, 0), knownFlows.length),
       secondPerProposal: div(knownFlows.reduce((s, f) => s + f.expected.second, 0), knownFlows.length),
-      goodPerMember: div(2 * flows.reduce((s, f) => s + f.expected.good, 0), real.length),
+      goodPerMember: div(2 * knownFlows.reduce((s, f) => s + f.expected.good, 0), real.length),
     },
     fairness: { byGroup, byGender, minMaxDateRatio: rates.length ? div(Math.min(...rates), Math.max(...rates)) : 0 },
     assortativity: {
