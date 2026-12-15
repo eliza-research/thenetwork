@@ -121,6 +121,10 @@ export class Notifier {
 
   constructor(readonly store: NotifyStore, private readonly directory: RecipientDirectory, cfg: Partial<SchedulerConfig> = {}) {
     this.cfg = { ...DEFAULT_CONFIG, ...cfg };
+    if (this.cfg.pageBase !== undefined) {
+      const base = URL.parse(this.cfg.pageBase);
+      if (!base || base.protocol !== "https:" || base.username || base.password) throw new Error(`pageBase must be an https origin without credentials: ${this.cfg.pageBase}`);
+    }
   }
 
   /** The connector is the authority for membership-read access in the digest's app. */
