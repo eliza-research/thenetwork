@@ -103,6 +103,7 @@ export function mcpPath(host: McpAppId, app: McpAppId, surface: Surface): string
 }
 
 export function appAtPath(host: McpAppId, path: string): { app: McpAppId; surface: Surface } | undefined {
+  path = path.split(/[?#]/)[0]!;
   const m = /^\/mcp(?:\/([a-z]+))?(\/openai)?$/.exec(path);
   if (!m) return undefined;
   const surface: Surface = m[2] ? "openai" : "full";
