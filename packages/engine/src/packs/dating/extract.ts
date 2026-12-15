@@ -511,7 +511,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
+    // A matched decade pair owns its whole span: however the pair itself
+    // reads (wanted, reversed, self-stated, or negated), the decade loop
+    // below must not re-read its second half ("late 30s") on its own.
+    const pairSpans: [number, number][] = [];
     for (const m of all(DECADE_PAIR_RX, s.text)) {
+      pairSpans.push([m.index, m.index + m[0].length]);
       const d = decadeOf(m[3]!);
       const a = decadeBounds(m[1], d), b = decadeBounds(m[2], d);
       if (b[0] < a[0]) {
@@ -525,8 +530,14 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
+    // A decade that is one half of a number-decade span ("25 to late 30s")
+    // is read by the number-decade loop below, not here, so a negated or
+    // reversed number-decade span cannot resurrect through this loop.
+    const numDecadeSpans = [...all(NUM_DECADE_RX, s.text)].map(m => [m.index, m.index + m[0].length] as const);
     for (const m of all(DECADE_RANGE_RX, s.text)) {
       if (m.index < skipDecadeUntil) continue;
+      if (pairSpans.some(([a, b]) => m.index >= a && m.index < b)) continue;
+      if (numDecadeSpans.some(([a, b]) => m.index < b && a < m.index + m[0].length)) continue;
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
@@ -539,6 +550,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
     for (const m of all(NUM_DECADE_RX, s.text)) {
+      const before = s.text.slice(Math.max(0, m.index - 12), m.index);
+      if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
