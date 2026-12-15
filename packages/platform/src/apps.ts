@@ -105,7 +105,7 @@ export function parseDomainCommand(text: string): DomainCommand | null {
   if (PERSONAL_PAUSE_PREFIX_RE.test(norm)) return null;
   const hasDisable = DOMAIN_DISABLE_CUE.test(norm);
   const hasEnable = DOMAIN_ENABLE_CUE.test(norm);
-  if (!hasDisable && !hasEnable) return null;
+  if (hasDisable === hasEnable) return null;
   const action: "enable" | "disable" = hasDisable ? "disable" : "enable";
   const matched: Array<{ domain: DomainId; index: number }> = [];
   if (/\b(?:all\s+domains|all\s+three|everything)\b/.test(norm)) {
