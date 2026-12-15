@@ -323,7 +323,9 @@ export function learnedEdges(state: NetworkState): LearnedEdgeRow[] {
     if (fb.sentiment === "negative" || fb.wouldMeetAgain === false) put(fb.from, fb.about, "avoid", 0.8, true, fb.at);
   }
   for (const pair of state.avoid) {
-    const [a, b] = pair.split("|");
+    const cut = pair.indexOf("|");
+    const a = cut < 0 ? pair : pair.slice(0, cut);
+    const b = cut < 0 ? undefined : pair.slice(cut + 1);
     if (a && b) {
       put(a, b, "avoid", 0.8, false, state.savedAt);
       put(b, a, "avoid", 0.8, false, state.savedAt);
