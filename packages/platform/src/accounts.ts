@@ -284,10 +284,11 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   const b = body as Record<string, unknown>;
   const str = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.trim().length <= max ? v.trim() : undefined);
   const firstName = str(b.firstName, 50);
-  if (!firstName || !joinAgeFieldsValid(b.birthdate !== undefined, b.age !== undefined)) return undefined;
-  if (b.birthdate !== undefined && (typeof b.birthdate !== "string" || !ISO_BIRTH_DATE.test(b.birthdate))) return undefined;
+  const birthdate = b.birthdate ?? b.birthDate;
+  if (!firstName || !joinAgeFieldsValid(birthdate !== undefined, b.age !== undefined)) return undefined;
+  if (birthdate !== undefined && (typeof birthdate !== "string" || !ISO_BIRTH_DATE.test(birthdate))) return undefined;
   if (b.age !== undefined && (!validAge(b.age) || !Number.isInteger(b.age))) return undefined;
-  const reading = typeof b.birthdate === "string" ? { birthDate: Number(b.birthdate.replace(/-/g, "")) } : { age: b.age as number };
+  const reading = typeof birthdate === "string" ? { birthDate: Number(birthdate.replace(/-/g, "")) } : { age: b.age as number };
   if (!b.consent || typeof b.consent !== "object" || Array.isArray(b.consent)) return undefined;
   const c = b.consent as Record<string, unknown>;
   const wording = str(c.wording, 2000), version = str(c.version, 40);
