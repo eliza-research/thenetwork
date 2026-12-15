@@ -88,10 +88,9 @@ export function friendsTeenMatcher(base: FriendsMatcher = friendsPackMatcher()):
         if (!roster.some(minor)) continue;
         const proposal = teenProposalOf(p, s);
         if (!proposal) continue;
-        if (rosterAge(s, members, roster, proposal, ctx.week).ruleOk) {
-          if (roster.some(id => taken.has(id))) continue;
-          for (const id of roster) taken.add(id);
-        }
+        if (!rosterAge(s, members, roster, proposal, ctx.week).ruleOk) continue;
+        if (roster.some(id => taken.has(id))) continue;
+        for (const id of roster) taken.add(id);
         out.push(proposal);
       }
       return out;
