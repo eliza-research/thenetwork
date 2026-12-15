@@ -421,6 +421,9 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
 
   const stampDir = path.join(at.root, STAMP_DIR);
   mkdirSync(stampDir, { recursive: true });
+  if (existsSync(stampPath(at.root)) && lstatSync(stampPath(at.root)).isDirectory()) {
+    throw new Error(`${stampPath(at.root)} exists and is a directory; remove it and re-run prepare`);
+  }
   const stamp: ReadyStamp = { commit: at.commit, packages: [...PREPARED_PACKAGES] };
   const tmpStamp = path.join(stampDir, `ready.tmp.${process.pid}.json`);
   writeFileSync(tmpStamp, `${JSON.stringify(stamp, null, 2)}\n`, "utf8");
