@@ -12,5 +12,9 @@ describe("cap-store-event-record-shape", () => {
     expect(() => new JsonlCapitalStore(path).load()).toThrow("neither an event nor a read");
     writeFileSync(path, JSON.stringify({ event: { id: "e1", type: "member_activated", member: "m1", t: 1 } }) + "\n");
     expect(new JsonlCapitalStore(path).load().events).toHaveLength(1);
+    writeFileSync(path, JSON.stringify({ event: { id: "e1", type: "member_activated", t: 1 } }) + "\n");
+    expect(() => new JsonlCapitalStore(path).load()).toThrow("neither an event nor a read");
+    writeFileSync(path, JSON.stringify({ event: { id: "e1", type: "bogus", member: "m1", t: 1 } }) + "\n");
+    expect(() => new JsonlCapitalStore(path).load()).toThrow("neither an event nor a read");
   });
 });

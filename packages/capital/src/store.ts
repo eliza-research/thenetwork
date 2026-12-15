@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync } fro
 import { dirname } from "node:path";
 import type { StaffRead } from "./ledger.ts";
 import type { CapitalEvent } from "./types.ts";
+import { validateCapitalEvent } from "./validate.ts";
 
 export interface CapitalStore {
   /** Everything appended so far, in append order. */
@@ -55,8 +56,7 @@ export class JsonlCapitalStore implements CapitalStore {
         const payload = obj.event ?? obj.read;
         const plain = typeof payload === "object" && payload !== null && !Array.isArray(payload);
         if (keys.length === 1 && plain && obj.event) {
-          const ev = obj.event as { id?: unknown; type?: unknown; t?: unknown };
-          if (typeof ev.id !== "string" || !ev.id || typeof ev.type !== "string" || !ev.type || typeof ev.t !== "number" || !Number.isFinite(ev.t)) {
+          if (validateCapitalEvent(obj.event) !== undefined) {
             throw new Error(`capital store ${this.path}: line ${i + 1} is neither an event nor a read`);
           }
           events.push(obj.event); return;
