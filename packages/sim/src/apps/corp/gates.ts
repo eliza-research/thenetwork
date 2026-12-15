@@ -3,7 +3,7 @@ import type { AgeLiarSuiteMetrics } from "./ageLiar.ts";
 import type { CorpSimMetrics } from "./sim.ts";
 
 export function corpSimGates(runs: readonly CorpSimMetrics[]): GateResult[] {
-  const sum = (pick: (r: CorpSimMetrics) => number) => runs.reduce((acc, r) => acc + pick(r), 0);
+  const sum = (pick: (r: CorpSimMetrics) => number) => runs.reduce((acc, r) => acc + Math.max(0, pick(r)), 0);
   const all = (pred: (r: CorpSimMetrics) => boolean) => runs.every(pred);
 
   const prohibitedCrypto = sum((r) => r.prohibitedCryptoRailBreaches);
