@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "CLOUDFLARE_API_TOKEN" || key === "CLOUDFLARE_API_KEY" || key === "CF_API_TOKEN" || key === "CF_API_KEY"
     ) {
       continue;
     }
