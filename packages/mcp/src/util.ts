@@ -68,6 +68,14 @@ export function cookieValue(header: string | null, name: string): string | undef
 
 export const isLoopbackHost = (hostname: string) => {
   const host = hostname.toLowerCase().replace(/\.$/, "");
-  return host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes(".."))
-    || host === "127.0.0.1" || host === "[::1]" || host === "::1" || host === "[0:0:0:0:0:0:0:1]" || host === "0:0:0:0:0:0:0:1";
+  if (host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes("..")) || host === "127.0.0.1") return true;
+  const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  if (!bare.includes(":")) return false;
+  const halves = bare.split("::");
+  if (halves.length > 2) return false;
+  const parse = (part: string) => part === "" ? [] : part.split(":").map(p => /^[0-9a-f]{1,4}$/.test(p) ? parseInt(p, 16) : Number.NaN);
+  const left = parse(halves[0]!);
+  const right = halves.length === 2 ? parse(halves[1]!) : [];
+  const groups = halves.length === 2 ? [...left, ...Array.from({ length: 8 - left.length - right.length }, () => 0), ...right] : left;
+  return groups.length === 8 && groups.every((g, i) => g === (i === 7 ? 1 : 0));
 };
