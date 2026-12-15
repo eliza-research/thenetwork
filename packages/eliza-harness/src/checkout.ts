@@ -235,6 +235,9 @@ function assertRuntimeAlignment(at: ElizaCheckout): void {
   for (const dep of ALIGNED_DEPS) {
     const elizaVersion = elizaDeps[dep];
     const localVersion = localDeps[dep];
+    if (elizaVersion?.startsWith("workspace:") || localVersion?.startsWith("workspace:")) {
+      throw new Error(`Version mismatch for "${dep}": a workspace: version cannot align the pinned Eliza checkout. Pin an exact version on both sides.`);
+    }
     if (!elizaVersion || !localVersion || elizaVersion !== localVersion) {
       throw new Error(
         `Version mismatch for "${dep}": pinned Eliza plugin-network has "${elizaVersion ?? "missing"}", @thenetwork/core has "${localVersion ?? "missing"}". Move both together.`,
