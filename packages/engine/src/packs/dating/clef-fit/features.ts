@@ -73,6 +73,7 @@ export async function runExtraction(plan: ExtractionPlan, o: {
       } catch (e) { failed++; o.onError?.(t.id, e); }
     }
   };
-  await Promise.all(Array.from({ length: Math.max(1, o.concurrency ?? 4) }, worker));
+  const workers = Number.isFinite(o.concurrency) ? Math.max(1, Math.floor(o.concurrency!)) : 4;
+  await Promise.all(Array.from({ length: workers }, worker));
   return { done, failed };
 }
