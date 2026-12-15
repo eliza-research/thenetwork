@@ -129,7 +129,7 @@ export function solveChooSiowIPFP(
   const bArr = new Float64Array(n);
   const aArr = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const bi = Math.max(1e-6, budget.get(ids[i]!) ?? 1);
+    const bi = budget.get(ids[i]!) ?? 1;
     bArr[i] = bi;
     aArr[i] = Math.sqrt(bi);
   }
@@ -147,7 +147,7 @@ export function solveChooSiowIPFP(
       const half = 0.5 * load;
       const targetA = half > 1e6 ? bi / (2 * half) : Math.sqrt(bi + half * half) - half;
       const prevA = aArr[i]!;
-      const nextA = dampedPositiveStep(prevA, targetA > 0 ? targetA : 0, damp, 1e-9);
+      const nextA = dampedPositiveStep(prevA, targetA > 0 ? targetA : 0, damp, Math.min(1e-9, Math.sqrt(bi) / 1000));
       aArr[i] = nextA;
       const rel = Math.abs(nextA - prevA) / (prevA > 1e-9 ? prevA : 1e-9);
       if (rel > maxRelDiff) maxRelDiff = rel;
