@@ -63,6 +63,7 @@ export const VEGETARIAN_TOKENS: ReadonlySet<string> = new Set([
 
 export const VEGAN_TOKENS: ReadonlySet<string> = new Set([
   "vegan",
+  "plant_based",
 ]);
 
 export const HALAL_TOKENS: ReadonlySet<string> = new Set([
@@ -76,6 +77,8 @@ export const KOSHER_TOKENS: ReadonlySet<string> = new Set([
 export const GLUTEN_FREE_TOKENS: ReadonlySet<string> = new Set([
   "gluten_free",
   "celiac",
+  "coeliac",
+  "coeliac_disease",
 ]);
 
 export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
@@ -83,6 +86,13 @@ export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
   "nut_allergy",
   "peanut_allergy",
   "shellfish_allergy",
+  "tree_nut_allergy",
+  "sesame_allergy",
+  "egg_allergy",
+  "soy_allergy",
+  "fish_allergy",
+  "milk_allergy",
+  "wheat_allergy",
 ]);
 
 export const WHEELCHAIR_TOKENS: ReadonlySet<string> = new Set([
@@ -119,11 +129,14 @@ export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new Set([
 
 export const WOMEN_ONLY_TOKENS: ReadonlySet<string> = new Set([
   "women_only",
+  "female_only",
 ]);
 
 export const ALL_AGES_TOKENS: ReadonlySet<string> = new Set([
   "all_ages",
   "all_ages_only",
+  "kid_friendly",
+  "family_friendly",
 ]);
 
 export interface MemberRedLines {
