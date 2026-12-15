@@ -114,8 +114,12 @@ export function checkout(): ElizaCheckout {
   const rawRemote = process.env.NETWORK_ELIZA_SOURCE?.trim();
   const remote =
     rawRemote
-      ? /^(?:\/|\.\.?\/|~\/)/.test(rawRemote) && !/[\0-\x1f\x7f]/.test(rawRemote)
-        ? rawRemote
+      ? /^(?:\/|\.\.?\/?|~\/)/.test(rawRemote) || (/\s/.test(rawRemote) && !/^[a-z][a-z0-9+.-]*:/i.test(rawRemote))
+        ? /[\0-\x1f\x7f]/.test(rawRemote)
+          ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
+          : rawRemote.startsWith("~/")
+            ? path.join(os.homedir(), rawRemote.slice(2))
+            : rawRemote
         : assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
   return {
