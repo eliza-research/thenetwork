@@ -400,7 +400,7 @@ export class RelayDesk {
     const remainingPanics = (this.s.panics ?? []).filter(p => p.memberId !== id);
     if (remainingPanics.length) this.s.panics = remainingPanics;
     else delete this.s.panics;
-    for (const t of this.s.threads) if (t.members.includes(id)) t.messages = [];
+    this.s.threads = this.s.threads.filter(t => !t.members.includes(id));
   }
 }
 
