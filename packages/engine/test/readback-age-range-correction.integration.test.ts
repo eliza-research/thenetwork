@@ -48,3 +48,74 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding numeric onwards/even bounds and verb-excluded numeric pairs and bounds", () => {
+  const P = (x: string) => extractSlopProfile([`I'm a woman, 30, zip 11211, looking for men ${x}, within 10 miles, something casual.`]).ageRange?.value;
+
+  it("widens a wanted numeric bound or pair on its onwards/even tail", () => {
+    expect(P("40 onwards")).toEqual([40, 99]);
+    expect(P("40 onward")).toEqual([40, 99]);
+    expect(P("40 or even older")).toEqual([40, 99]);
+    expect(P("40 and even older")).toEqual([40, 99]);
+    expect(P("30 or even younger")).toEqual([18, 30]);
+    expect(P("25 to 30 onwards")).toEqual([25, 99]);
+    expect(P("25 to 30 and onwards")).toEqual([25, 99]);
+    expect(P("25 to 30 or even older")).toEqual([25, 99]);
+    expect(P("25 to 30 or even younger")).toEqual([18, 30]);
+    expect(extractSlopProfile([{ text: "40 onwards", asked: "ageRange" }]).ageRange?.value).toEqual([40, 99]);
+  });
+
+  it("flips a numeric pair excluded through a dating verb or no-group frame", () => {
+    expect(P("don't want anyone 25 to 30 or older")).toEqual([18, 24]);
+    expect(P("don't want anyone 25 to 30 or younger")).toEqual([31, 99]);
+    expect(P("don't want anyone 25 to 30 onwards")).toEqual([18, 24]);
+    expect(P("don't want anyone 25 to 30 or even older")).toEqual([18, 24]);
+    expect(P("no guys 25 to 30 or older")).toEqual([18, 24]);
+    expect(P("never date anyone 25 to 30 or older")).toEqual([18, 24]);
+    expect(P("don't want anyone aged 25 to 30 or older")).toEqual([18, 24]);
+    expect(P("don't want anyone 25 to 30")).toBeUndefined();
+    expect(P("don't want anyone 18 to 30 or older")).toBeUndefined();
+  });
+
+  it("flips a numeric bound excluded through a dating verb or no-group frame", () => {
+    expect(P("don't want anyone over 40")).toEqual([18, 40]);
+    expect(P("no men over 40")).toEqual([18, 40]);
+    expect(P("no women under 25")).toEqual([25, 99]);
+    expect(P("don't want anyone under 25")).toEqual([25, 99]);
+    expect(P("don't want anyone 40 or older")).toEqual([18, 39]);
+    expect(P("don't want anyone 40 onwards")).toEqual([18, 39]);
+    expect(P("don't want anyone 40 and up")).toEqual([18, 39]);
+    expect(P("don't want anyone 30 or younger")).toEqual([31, 99]);
+    expect(P("no guys at least 40")).toEqual([18, 39]);
+    expect(P("don't want anyone at most 30")).toEqual([31, 99]);
+    expect(P("no men 40+")).toEqual([18, 39]);
+  });
+
+  it("flips subject/modal numeric tails the modal post-number flips do not reach, and composes with stated bounds", () => {
+    expect(P("must not ever be 25 to 30 onwards")).toEqual([18, 24]);
+    expect(P("nobody 25 to 30 or even younger")).toEqual([31, 99]);
+    expect(P("must not ever be 40 onwards")).toEqual([18, 39]);
+    expect(P("must not ever be 40 or even older")).toEqual([18, 39]);
+    expect(P("must not ever be 40 or older")).toEqual([18, 39]);
+    expect(P("must not ever be 30 or even younger")).toEqual([31, 99]);
+    expect(P("nobody 40 or older")).toEqual([18, 39]);
+    expect(P("don't want anyone 25 to 30 or older but at least 20")).toEqual([20, 24]);
+    expect(P("20 to 40, don't want anyone 25 to 30 or older")).toEqual([20, 24]);
+    expect(P("don't want anyone over 40 but at least 25")).toEqual([25, 40]);
+    expect(P("20 to 50, no men over 40")).toEqual([20, 40]);
+  });
+
+  it("keeps plain pairs, waived forms, relative tails, and units unchanged", () => {
+    expect(P("25 to 30")).toEqual([25, 30]);
+    expect(P("40 or older")).toEqual([40, 99]);
+    expect(P("over 40")).toEqual([41, 99]);
+    expect(P("no, 25 to 30")).toEqual([25, 30]);
+    expect(P("don't want kids, men 25 to 30")).toEqual([25, 30]);
+    expect(P("nobody has to be 40 onwards")).toBeUndefined();
+    expect(P("don't have to date anyone 40 onwards")).toBeUndefined();
+    expect(P("40 or even older than me")).toBeUndefined();
+    expect(P("don't want anyone 40 or even older than me")).toBeUndefined();
+    expect(P("don't want anyone 25 to 30 or older than me")).toEqual([25, 30]);
+    expect(P("40 onwards miles")).toBeUndefined();
+  });
+});

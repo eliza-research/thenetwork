@@ -488,6 +488,55 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+
+// A numeric age bound can carry its limit as an attached tail, and a numeric
+// pair or bound can be excluded through a dating verb or a no-group frame.
+// "40 onwards" and "40 or even older" state [40,99] and "25 to 30 onwards"
+// widens the pair to [25,99], but the bound loops read no onwards/even
+// vocabulary, so the wanted bound is lost. An excluded pair or bound is read
+// as the wanted one instead of the side it keeps: "don't want anyone 25 to 30
+// or older" reads [25,30] (correct [18,24]), "no men over 40" reads [41,99]
+// (correct [18,40]), "don't want anyone 40 or older" reads [40,99] (correct
+// [18,39]). Subject/modal chains flip the new-vocabulary pair tails and the
+// post-number bounds the modal post-number flips do not reach ("must not ever
+// be 40 onwards", "nobody 40 or older"); the plain modal be-forms without
+// "ever" and the ought/none/aged forms keep their existing readings. A waived
+// requirement ("nobody has to be ...", "don't have to date anyone ...") states
+// no age constraint, so it neither flips nor widens. The comparative guards
+// match the attached tails already read elsewhere: "older than me" is a
+// relative bound, not a tail.
+const NEGATED_DECADE_SUBJ = "(?:no one|nobody|noone|none(?:\\s+of them)?)(?:'s|\\s+(?:is|are|be)|\\s+(?:should|must|shall|can|could|will|would|may|might)(?:\\s+ever)?\\s+be)?(?:\\s+ever)?(?:\\s+allowed\\s+to\\s+be)?(?:\\s+aged)?";
+const NEGATED_DECADE_MODAL = "(?:(?:must|should|shall|can|could|will|would|may|might)\\s+(?:not|never)(?:\\s+ever)?\\s+be|can't(?:\\s+ever)?\\s+be|cannot(?:\\s+ever)?\\s+be|can not(?:\\s+ever)?\\s+be|shouldn't(?:\\s+ever)?\\s+be|mustn't(?:\\s+ever)?\\s+be|won't(?:\\s+ever)?\\s+be|couldn't(?:\\s+ever)?\\s+be|wouldn't(?:\\s+ever)?\\s+be|shan't(?:\\s+ever)?\\s+be|never(?:\\s+ever)?(?:\\s+be)?|not be|isn't|aren't|wasn't|weren't|ought\\s+(?:not|never)(?:\\s+ever)?\\s+(?:to\\s+)?be|oughtn't(?:\\s+ever)?\\s+(?:to\\s+)?be)(?:\\s+aged)?";
+function negatedRangeChainStart(text: string, at: number): number | undefined {
+  const m = new RegExp(`\\b(?:${NEGATED_DECADE_SUBJ}|${NEGATED_DECADE_MODAL})(?:\\s+aged)?(?:\\s+between)?\\s+$`).exec(text.slice(0, at));
+  return m ? m.index : undefined;
+}
+const VERB_DECADE_OBJ = "(?:anyone|anybody|someone|somebody|people|folks|men|women|guys|girls|ladies|dudes|partners?|them|those)";
+const VERB_DECADE_FRAME = `(?:\\b(?:don't|do not|doesn't|does not|won't|wouldn't|can't|cannot|can not|never|not|rather not|no longer)\\s+(?:ever\\s+)?(?:want|date|dating|be into|into|interested in|open to|looking for|seeking|prefer|meet|be with|go out with)\\s+(?:${VERB_DECADE_OBJ}\\s+)?(?:aged\\s+)?(?:in\\s+(?:their|his|her)\\s*)?|\\b(?:avoid|hate|hates)\\s+(?:dating\\s+)?(?:${VERB_DECADE_OBJ}\\s+)?(?:aged\\s+)?(?:in\\s+(?:their|his|her)\\s*)?|\\bno\\s+(?:men|women|guys|girls|people|folks|ladies|dudes|partners?|anyone|anybody|someone|somebody)\\s+(?:aged\\s+)?(?:in\\s+(?:their|his|her)\\s*)?|\\bno\\s+interest\\s+in\\s+(?:${VERB_DECADE_OBJ}\\s+)?(?:aged\\s+)?(?:in\\s+(?:their|his|her)\\s*)?|\\bnever\\s+${VERB_DECADE_OBJ}\\s+(?:aged\\s+)?(?:in\\s+(?:their|his|her)\\s*)?|\\b(?:except|other than)\\s+(?:${VERB_DECADE_OBJ}\\s+)?(?:aged\\s+)?(?:in\\s+(?:their|his|her)\\s*)?)`;
+function verbNegatedDecadeStart(text: string, at: number): number | undefined {
+  const m = new RegExp(`${VERB_DECADE_FRAME}\\s*$`).exec(text.slice(0, at));
+  return m ? m.index : undefined;
+}
+const REQ_NEG_BEFORE = /\b(?:(?:no one|nobody|noone|none(?: of (?:them|us|you))?)(?:'s)?\s+(?:has to be|have to be|needs to be|need to be|has got to be|got to be|gotta be|is required to be|are required to be|required to be)|(?:doesn'?t|does not|don'?t|do not|didn'?t|did not) (?:have|need) to be|(?:isn'?t|aren'?t|wasn'?t|weren'?t|not|never) required to be|need(?: not|n'?t) be|no need to be)(?:\s+aged)?(?:\s+between)?(?:\s+in (?:their|his|her))?(?:\s+no)?(?:\s+(?:(?:\d{2}|early|mid|late)(?:\s+(?:to|through|thru|and)\s+|\s*-\s*)|(?:over|under|above|below|older than|younger than|at least|at most|up to|no younger than|no older than)\s+\d{2}\s+(?:and|or)\s+))?\s*$/;
+const WAIVED_VERB_DECADE_BEFORE = new RegExp(`\\b(?:(?:don't|do not|doesn't|does not|didn't|did not)\\s+(?:have|need)|(?:no one|nobody|noone|none)\\s+(?:has|have|needs|need))\\s+to\\s+(?:date|dating|be with|go out with|meet|be into|want)\\s+(?:${VERB_DECADE_OBJ}\\s+)?(?:aged\\s+)?(?:in\\s+(?:their|his|her)\\s*)?$`);
+const waivedDecadeBefore = (text: string, at: number): boolean => REQ_NEG_BEFORE.test(text.slice(0, at)) || WAIVED_VERB_DECADE_BEFORE.test(text.slice(0, at));
+const ATTACHED_NUM_TAIL_RX = /^\s*(?:\+|plus\b|upwards?\b|downwards?\b|max\b|tops\b|at most\b|(?:and|or)\s+(?:up|older(?! than)|over(?!\s*\d)|above(?!\s*\d)|younger(?! than)|under(?!\s*\d)|below(?!\s*\d))\b|(?:(?:and|or)\s+)?onwards?\b|(?:and|or)\s+even\s+(?:older(?! than)|over(?!\s*\d)|above(?!\s*\d)|younger(?! than)|under(?!\s*\d)|below(?!\s*\d))\b)/;
+function attachedNumTail(text: string, end: number): { side: "lo" | "hi"; end: number; isNew: boolean } | undefined {
+  const m = ATTACHED_NUM_TAIL_RX.exec(text.slice(end));
+  if (!m || RANGE_UNIT_AFTER.test(text.slice(end + m[0].length))) return undefined;
+  return { side: /(?:younger|under|below|downwards?|max|tops|at most)/.test(m[0]) ? "lo" : "hi", end: end + m[0].length, isNew: /onwards?|even/.test(m[0]) };
+}
+const PRE_NUM_BOUND_RX = /\b(over|older than|above|more than|under|younger than|below|less than|at least|no younger than|minimum|min|at most|no older than|up to|max|tops)\s+(\d{2})\b/;
+function flippedPreBound(word: string, n: number): { side: "lo" | "hi"; v: number } {
+  if (/^(?:over|older than|above|more than)$/.test(word)) return { side: "hi", v: n };
+  if (/^(?:under|younger than|below|less than)$/.test(word)) return { side: "lo", v: n };
+  if (/^(?:at least|no younger than|minimum|min)$/.test(word)) return { side: "hi", v: n - 1 };
+  return { side: "lo", v: n + 1 };
+}
+// Post-number modal negations in the plain be-forms (no "ever") and the
+// ought/none/aged forms already read as the limits they state; the subject
+// flip below covers only the chains those forms do not reach.
+const POST_NEG_SIBLING_BEFORE = /\b(?:(?:must|should|shall|can|could|will|would|may|might)\s+(?:not|never)\s+be|can't\s+be|cannot\s+be|can not\s+be|shouldn't\s+be|mustn't\s+be|won't\s+be|couldn't\s+be|wouldn't\s+be|shan't\s+be|not\s+be|never\s+be|(?:no one|nobody|noone)(?:\s+(?:must|should|shall|can|could|will|would|may|might))?\s+(?:be|is|are)|isn't|aren't|wasn't|weren't|ought\s+(?:not|never)\s+(?:to\s+)?be|oughtn't\s+(?:to\s+)?be|none(?:\s+of\s+(?:them|us|you))?(?:\s+(?:be|is|are))?|(?:must|should|shall|can|could|will|would|may|might)\s+(?:not|never)\s+be\s+aged|can't\s+be\s+aged|cannot\s+be\s+aged|shouldn't\s+be\s+aged|mustn't\s+be\s+aged|won't\s+be\s+aged|couldn't\s+be\s+aged|wouldn't\s+be\s+aged|(?:no one|nobody|noone|none)\s+aged|(?:not|never)\s+aged)\s*$/;
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -496,10 +545,23 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     asked === undefined && AFFIRMED_DECADE_PREFIX.test(text.slice(0, start)) && AFFIRMED_DECADE_TAIL.test(text.slice(end));
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
+    const numFlipBounds: { side: "lo" | "hi"; v: number; m: RegExpExecArray }[] = [];
+    const numFlipSpans: { start: number; end: number }[] = [];
+    const recordNumFlip = (frameStart: number, end: number, side: "lo" | "hi", v: number): void => {
+      numFlipSpans.push({ start: frameStart, end });
+      numFlipBounds.push({ side, v, m: { index: frameStart, 0: s.text.slice(frameStart, end), input: s.text, groups: undefined } as unknown as RegExpExecArray });
+    };
+    const recordNumPair = (frameStart: number, tail: { side: "lo" | "hi"; end: number }, loEx: number, hiEx: number): void => {
+      if (tail.side === "hi") recordNumFlip(frameStart, tail.end, "hi", loEx - 1);
+      else recordNumFlip(frameStart, tail.end, "lo", hiEx + 1);
+    };
+    const recordNumBound = (frameStart: number, tail: { side: "lo" | "hi"; end: number }, n: number): void => {
+      if (tail.side === "hi") recordNumFlip(frameStart, tail.end, "hi", n - 1);
+      else recordNumFlip(frameStart, tail.end, "lo", n + 1);
+    };
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
       if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
       if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
-      if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
       let lo = Number(m[1]), hi = Number(m[2]);
       if (hi < lo) {
         if (asked !== "ageRange") continue;
@@ -508,7 +570,27 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (hi < 18 || hi > 99 || hi - lo > 60) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !/^\s*(?:no,?\s*|actually,?\s*|nah,?\s*|make it\s+|change (?:it )?to\s+|more like\s+)?\d{2}\s*(?:-|to)\s*\d{2}/.test(s.text) && !(asked === undefined && s.text.trim().split(/\s+/).length <= 4)) continue;
       lo = Math.max(18, lo);
-      range = cand([lo, hi] as [number, number], s, m, 0.95);
+      const numVerbStart = waivedDecadeBefore(s.text, m.index) ? undefined : verbNegatedDecadeStart(s.text, m.index);
+      if (numVerbStart !== undefined) {
+        const numVerbTail = attachedNumTail(s.text, m.index + m[0].length);
+        if (numVerbTail) {
+          recordNumPair(numVerbStart, numVerbTail, lo, hi);
+          continue;
+        }
+        // A plain pair excluded through a dating verb states no single kept
+        // side, so it reads as no range; a relative tail ("or older than
+        // me") keeps its existing reading.
+        if (!/^\s*(?:and|or)\s+(?:older|younger)\s+than\b/.test(s.text.slice(m.index + m[0].length))) continue;
+      }
+      const numChainStart = waivedDecadeBefore(s.text, m.index) ? undefined : negatedRangeChainStart(s.text, m.index);
+      const numChainTail = numChainStart === undefined ? undefined : attachedNumTail(s.text, m.index + m[0].length);
+      if (numChainStart !== undefined && numChainTail?.isNew) {
+        recordNumPair(numChainStart, numChainTail, lo, hi);
+        continue;
+      }
+      if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
+      const numWiden = waivedDecadeBefore(s.text, m.index) ? undefined : attachedNumTail(s.text, m.index + m[0].length);
+      range = cand([numWiden?.isNew && numWiden.side === "lo" ? 18 : lo, numWiden?.isNew && numWiden.side === "hi" ? 99 : hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
@@ -562,8 +644,61 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    for (const m of all(/(?<![\d.$])(\d{2})(?![\d])/, s.text)) {
+      const numTail = attachedNumTail(s.text, m.index + m[0].length);
+      if (!numTail) continue;
+      const n = Number(m[1]);
+      if (n < 18 || n > 99) continue;
+      if (!waivedDecadeBefore(s.text, m.index)) {
+        const numBoundVerbStart = verbNegatedDecadeStart(s.text, m.index);
+        if (numBoundVerbStart !== undefined) {
+          recordNumBound(numBoundVerbStart, numTail, n);
+          continue;
+        }
+        const numBoundChainStart = negatedRangeChainStart(s.text, m.index);
+        if (numBoundChainStart !== undefined && !POST_NEG_SIBLING_BEFORE.test(s.text.slice(0, m.index))) {
+          recordNumBound(numBoundChainStart, numTail, n);
+          continue;
+        }
+      }
+      if (numTail.isNew && !waivedDecadeBefore(s.text, m.index) && !negated(s.text, m.index, 2)) {
+        if (numTail.side === "hi") lo = { v: n, m };
+        else hi = { v: n, m };
+      }
+    }
+    for (const m of all(PRE_NUM_BOUND_RX, s.text)) {
+      if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      const numPreVerbStart = waivedDecadeBefore(s.text, m.index) ? undefined : verbNegatedDecadeStart(s.text, m.index);
+      if (numPreVerbStart === undefined) continue;
+      const f = flippedPreBound(m[1]!, Number(m[2]));
+      recordNumFlip(numPreVerbStart, m.index + m[0].length, f.side, f.v);
+    }
+    if (lo && numFlipSpans.some((sp) => lo!.m.index >= sp.start && lo!.m.index < sp.end)) lo = undefined;
+    if (hi && numFlipSpans.some((sp) => hi!.m.index >= sp.start && hi!.m.index < sp.end)) hi = undefined;
+    let numFlipOk = false;
+    let numFlipEmptiedRange = false;
+    if (numFlipBounds.length) {
+      for (const f of numFlipBounds) {
+        numFlipOk = true;
+        if (f.side === "hi") hi = { v: hi ? Math.min(hi.v, f.v) : f.v, m: f.m };
+        else lo = { v: lo ? Math.max(lo.v, f.v) : f.v, m: f.m };
+      }
+      // A stated exclusion tightens a range stated earlier in the same
+      // sentence instead of being suppressed by it, and an exclusion that
+      // empties the stated range leaves no range rather than falling back
+      // to the flipped side alone.
+      if (range && range.start >= s.start && range.end <= s.start + s.text.length) {
+        let [rl, rh] = range.value;
+        for (const f of numFlipBounds) {
+          if (f.side === "hi") rh = Math.min(rh, f.v);
+          else rl = Math.max(rl, f.v);
+        }
+        if (rl <= rh) range = { ...range, value: [rl, rh] as [number, number] };
+        else { range = undefined; numFlipEmptiedRange = true; }
+      }
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
-    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
+    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk || numFlipOk) && !numFlipEmptiedRange && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
