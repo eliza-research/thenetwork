@@ -14,10 +14,11 @@ import { cellMiles } from "./zips.ts";
 
 /** A member's distance limit in miles: radius scope, else their stated max, else the configured default (asks off). */
 export function limitMiles(p: SlopProfile, o: SlopPackOptions): number | undefined {
-  if (p.scope?.mode === "radius") return p.scope.miles;
-  if (p.maxMiles !== undefined) return p.maxMiles;
-  if (!o.asks) return o.unknownDefaults.maxMiles;
-  return o.silentFallback.enabled && p.silentAsks.includes("distance") ? o.silentFallback.maxMiles : undefined;
+  const miles = p.scope?.mode === "radius" ? p.scope.miles
+    : p.maxMiles !== undefined ? p.maxMiles
+    : !o.asks ? o.unknownDefaults.maxMiles
+    : o.silentFallback.enabled && p.silentAsks.includes("distance") ? o.silentFallback.maxMiles : undefined;
+  return miles !== undefined && Number.isFinite(miles) && miles >= 0 ? miles : undefined;
 }
 
 /** Markets where a and b can meet inside both radii, best (closest) first, with the cell distance. */
