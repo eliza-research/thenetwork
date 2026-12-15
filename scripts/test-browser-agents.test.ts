@@ -2,8 +2,22 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { websiteSearchQuery } from "./test-browser-agents.ts";
 
 const script = join(import.meta.dirname, "test-browser-agents.ts");
+
+test.each([
+  ["  - status: Results 0 for orchid 12345aef", "orchid 12345aef"],
+  ["  - status: Results 1 – 20 of 22 for solar\n  - button \"Advanced search:\"", "solar"],
+  ["- status: Results 0 for orchid 12345678", "orchid 12345678"],
+  ["- status: No results for “orchid 12345aef”", "orchid 12345aef"],
+  ["- status: 2 results for “solar”", "solar"],
+  ["- status: solar 2", "solar"],
+  ["- text: Results 1 – 20 of 22 for solar", ""],
+  ["- status: Results 1 – 20 of for solar", ""],
+])("read only the submitted query from the search status %s", (tree, query) => {
+  expect(websiteSearchQuery(tree)).toBe(query);
+});
 
 const refusals: [args: string[], mode: string | undefined, reason: string][] = [
   [["--websites"], "approve-local", "Practice requires --websites --browse"],

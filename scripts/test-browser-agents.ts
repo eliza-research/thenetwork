@@ -100,6 +100,13 @@ async function openAgent(context: PlaywrightContextLike, viewport: { width: numb
   };
 }
 
+export function websiteSearchQuery(ariaTree: string): string {
+  const wikipedia = ariaTree.match(/^[ \t]*- status: Results (?:0|1 – [1-9]\d* of [1-9]\d*) for (.+)$/mu);
+  if (wikipedia?.[1]) return wikipedia[1];
+  const result = ariaTree.match(/^[ \t]*- status: (?:(?:No|\d+) results for “([^”\n]+)”|([^\n]+) \d+)$/mu);
+  return result?.[1] ?? result?.[2] ?? "";
+}
+
 // spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
 async function checkWebsites(playwrightModule: string, sites: string[]): Promise<void> {
   const root = websiteRoot();
@@ -215,8 +222,7 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
             opened.push(id);
           }
           assert.equal(agent.getStats().externalRequestsBlocked, 0);
-          const result = snapshot.ariaTree.match(/^[ \t]*- status: (?:(?:No|\d+) results for “([^”\n]+)”|([^\n]+) \d+)$/mu);
-          return result?.[1] ?? result?.[2] ?? "";
+          return websiteSearchQuery(snapshot.ariaTree);
         } finally {
           await agent.close();
         }
@@ -315,7 +321,9 @@ async function main(): Promise<void> {
   process.exit(result.status ?? 1);
 }
 
-main().catch((err) => {
-  console.error("[test:browser-agents] Fatal error:", err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error("[test:browser-agents] Fatal error:", err);
+    process.exit(1);
+  });
+}
