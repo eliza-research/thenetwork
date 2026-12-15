@@ -336,7 +336,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "selfAge",
     "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
   ]);
-  for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
+  for (const k of Object.keys(r)) if (!allowed.has(k) && k !== "self_age") throw new Error(`unknown_key:${k}`);
   const list = (k: string, vocab: Set<string>): string[] => {
     const v = r[k] ?? [];
     if (!isStrList(v)) throw new Error(`bad_list:${k}`);
@@ -369,7 +369,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     }
     if (cleaned) targetCity = cleaned;
   }
-  const ageRaw = r.selfAge;
+  const ageRaw = r.selfAge ?? r.self_age;
   // The model may emit the age as a digit string ("34"); that is the same age, not a reason
   // to discard the whole reply (a stated minor age in string form must not be lost).
   const age = typeof ageRaw === "string" && /^\d{1,3}$/.test(ageRaw.trim()) ? Number(ageRaw.trim()) : ageRaw;
