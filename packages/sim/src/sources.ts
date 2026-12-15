@@ -98,12 +98,13 @@ export interface RichnessCandidate { id: string; archetype: Archetype; tenureDay
 export function assignRichness(cands: RichnessCandidate[], r: Rng, mix: Partial<Record<RichnessTier, number>> = DEFAULT_RICHNESS_MIX): Map<string, RichnessTier> {
   const m = { ...DEFAULT_RICHNESS_MIX, ...mix };
   const total = RICHNESS_TIERS.reduce((s, t) => s + m[t], 0) || 1;
-  const n = cands.length;
+  const unique = [...new Map(cands.map((cand) => [cand.id, cand])).values()];
+  const n = unique.length;
   const raw = RICHNESS_TIERS.map(t => (m[t] / total) * n);
   const quota = raw.map(Math.floor);
   let left = n - quota.reduce((s, q) => s + q, 0);
   [...raw.keys()].sort((a, b) => (raw[b]! - quota[b]!) - (raw[a]! - quota[a]!) || a - b).forEach(i => { if (left > 0) { quota[i]!++; left--; } });
-  const scored = cands.map(c => ({ id: c.id, s: ARCH_BIAS[c.archetype] + 0.4 * Math.min(1, Math.max(0, c.tenureDays) / 180) + r.fork("score", c.id).normal(0, 0.35) }))
+  const scored = unique.map(c => ({ id: c.id, s: ARCH_BIAS[c.archetype] + 0.4 * Math.min(1, Math.max(0, c.tenureDays) / 180) + r.fork("score", c.id).normal(0, 0.35) }))
     .sort((a, b) => b.s - a.s || (a.id < b.id ? -1 : 1));
   const out = new Map<string, RichnessTier>();
   let k = 0;
