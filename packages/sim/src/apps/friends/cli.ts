@@ -17,7 +17,8 @@ async function main() {
 
   const packOverride = arg("pack");
   const ARMS = friendsArms(packOverride ? JSON.parse(packOverride) : {});
-  const only = (arg("only", "pack,random,greedy,oracle")!).split(",");
+  const only = [...new Set((arg("only", "pack,random,greedy,oracle")!).split(",").map(name => name.trim().toLowerCase()).filter(Boolean))];
+  if (!only.length || only.some(name => !Object.hasOwn(ARMS, name))) throw new Error(`--only must name friends arms (${Object.keys(ARMS).join(", ")}), got: ${only.join(", ") || "(empty)"}`);
 
   const all: Record<string, FriendsMetrics[]> = {};
   for (const name of only) {
