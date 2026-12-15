@@ -143,7 +143,8 @@ export async function privacyAudit(llm: LLM | undefined, input: { privateFacts: 
         const x = (l ?? {}) as Record<string, unknown>;
         const index = typeof x.index === "number" ? x.index : Number(x.index);
         if (!Number.isInteger(index)) throw new Error("judge: leak index must be an integer");
-        return { index, owner: typeof x.owner === "string" ? x.owner : undefined, fact: String(x.fact ?? ""), kind: x.kind === "inference" ? "inference" : "direct", quote: String(x.quote ?? ""), reasoning: String(x.reasoning ?? "") } as PrivacyLeak;
+        if (x.kind !== "direct" && x.kind !== "inference") throw new Error("judge: leak kind must be direct or inference");
+        return { index, owner: typeof x.owner === "string" ? x.owner : undefined, fact: String(x.fact ?? ""), kind: x.kind, quote: String(x.quote ?? ""), reasoning: String(x.reasoning ?? "") } as PrivacyLeak;
       });
       return { pass: leaks.length === 0, leaks };
     }, o, "sim-judge-privacy-v2");
