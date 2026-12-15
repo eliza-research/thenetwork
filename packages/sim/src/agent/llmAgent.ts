@@ -189,7 +189,8 @@ export class LLMPersonaAgent implements PersonaAgent {
       if (d.disclose) ctx.memory.disclosed = true;
       return { ...d, action: text ? "reply" : "ignore", text };
     }
-    const history = ctx.history.filter(m => !m.system).slice(-(this.opts.maxHistory ?? 10))
+    const historyCap = Number.isFinite(this.opts.maxHistory) ? Math.max(0, Math.floor(this.opts.maxHistory!)) : 10;
+    const history = ctx.history.filter(m => !m.system).slice(historyCap === 0 ? ctx.history.length : -historyCap)
       .map(m => `${m.direction === "outbound" ? "Network agent" : "You"}: ${m.body}`).join("\n");
     const system = `${RESPOND_SYSTEM_PREFIX}\n\nPersona profile:\n${personaCard(ctx.persona)}`;
     const user = `Conversation so far:\n${history || "(none)"}\n\nNew message from the Network agent:\n"${msg.body}"\n\nSituation: ${situation(d, !!this.opts.llmDecides)}`;
