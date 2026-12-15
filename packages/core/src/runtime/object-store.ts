@@ -9,9 +9,13 @@ export class ObjectStore {
   private readonly bucket: string;
 
   constructor({ endpoint, bucket, accessKeyId, secretAccessKey, region }: Settings) {
-    this.bucket = bucket;
+    for (const [name, value] of Object.entries({ endpoint, bucket, accessKeyId, secretAccessKey, region })) {
+      if (typeof value !== "string" || value.trim() === "") throw new Error(`Object store ${name} is required`);
+    }
+    this.bucket = bucket.trim();
     this.client = new S3Client({
-      endpoint, region, forcePathStyle: true, credentials: { accessKeyId, secretAccessKey },
+      endpoint: endpoint.trim(), region: region.trim(), forcePathStyle: true,
+      credentials: { accessKeyId: accessKeyId.trim(), secretAccessKey: secretAccessKey.trim() },
       requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED",
     });
   }
