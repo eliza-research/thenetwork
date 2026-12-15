@@ -294,7 +294,7 @@ function readLockOwner(ownerFile: string): LockOwner | undefined {
 
 function releaseLock(lockDir: string, ownerFile: string, token: string): void {
   const owner = readLockOwner(ownerFile);
-  if (!owner || owner.token !== token) return;
+  if (owner && owner.token !== token) return;
   rmSync(lockDir, { recursive: true, force: true });
 }
 
