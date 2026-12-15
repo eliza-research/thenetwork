@@ -645,12 +645,18 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       if (!a.quietHours || typeof a.quietHours !== "object" || Array.isArray(a.quietHours)) return { ok: false, message: "quietHours must be an object with start and end (HH:MM)." };
       const qh = a.quietHours as Record<string, unknown>;
       const qk = Object.keys(qh);
+      const normHour = (v: unknown): string => {
+        if (typeof v !== "string") return "";
+        const m = /^(\d{1,2}):([0-5]\d)$/.exec(v.trim());
+        return m ? `${m[1]!.padStart(2, "0")}:${m[2]}` : "";
+      };
+      const start = normHour(qh.start);
+      const end = normHour(qh.end);
       if (qk.length !== 2 || !qk.includes("start") || !qk.includes("end")
-        || typeof qh.start !== "string" || typeof qh.end !== "string"
-        || !QUIET_HOUR_RE.test(qh.start) || !QUIET_HOUR_RE.test(qh.end)) {
+        || !QUIET_HOUR_RE.test(start) || !QUIET_HOUR_RE.test(end)) {
         return { ok: false, message: "quietHours requires start and end in 24-hour HH:MM format." };
       }
-      availability.quietHours = { start: qh.start, end: qh.end };
+      availability.quietHours = { start, end };
     }
     if (a.timezone !== undefined) {
       const tz = typeof a.timezone === "string" ? a.timezone.trim() : "";
