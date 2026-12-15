@@ -57,7 +57,8 @@ const REF_ALPHABET = "ABCDEFGHIJKLMNOP";
 export const EXCHANGE_REF_RE = /^EX-[A-P]{12}$/;
 
 export function encodeExchangeRef(hex12: string): string {
-  const clean = hex12.toLowerCase().replace(/[^0-9a-f]/g, "").padEnd(12, "0").slice(0, 12);
+  const clean = hex12.trim().toLowerCase();
+  if (!/^[0-9a-f]{12}$/.test(clean)) throw new RangeError("exchange reference needs 12 hex digits");
   return `EX-${Array.from(clean, ch => REF_ALPHABET[Number.parseInt(ch, 16)]!).join("")}`;
 }
 
