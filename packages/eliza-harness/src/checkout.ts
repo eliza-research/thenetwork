@@ -178,7 +178,7 @@ function isolatedEnv(): NodeJS.ProcessEnv {
     }
     env[key] = value;
   }
-  if (env.PATH) env.PATH = env.PATH.split(path.delimiter).filter((entry) => path.isAbsolute(entry)).join(path.delimiter);
+  if (env.PATH) { const kept = env.PATH.split(path.delimiter).filter((entry) => path.isAbsolute(entry)).join(path.delimiter); if (kept) env.PATH = kept; else delete env.PATH; }
   env.CI = "1";
   return env;
 }
