@@ -123,6 +123,8 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   for (const k of ["vouch", "attendance", "feedback", "help", "organizing", "needs_answered", "review"] as EarnCategory[]) check(`antiGaming.categorySoftN.${k}`, ag.categorySoftN[k], pos, "> 0");
   check("antiGaming.periodDays", ag.periodDays, pos, "> 0");
   check("antiGaming.periodCap", ag.periodCap, nonNeg, ">= 0");
+  const positiveCredits = Object.values(c.credit).filter(v => v > 0);
+  if (ag.periodCap > 0 && positiveCredits.length && ag.periodCap < Math.min(...positiveCredits)) bad.push("antiGaming.periodCap must reach at least the smallest positive credit");
   const d = c.detection;
   check("detection.windowDays", d.windowDays, pos, "> 0");
   check("detection.ringMinCredits", d.ringMinCredits, n => int(n) && n >= 1, "an integer >= 1");
