@@ -129,10 +129,17 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  const dangerous = new Set(["sslcert", "sslrootcert", "sslpassword", "sslcrl", "service", "servicefile", "passfile", "hostaddr", "dbname", "user", "password", "options", "replication"]);
+  const dangerous = new Set(["sslcert", "sslkey", "sslrootcert", "sslpassword", "sslcrl", "service", "servicefile", "passfile", "hostaddr", "dbname", "user", "password", "options", "replication"]);
   for (const name of parsedUrl?.searchParams.keys() ?? []) {
     const plain = name.toLowerCase();
     if (name !== plain && dangerous.has(plain)) throw new Error(`database url must not carry a ${plain} parameter`);
+  }
+  for (const pair of (url.split("?")[1]?.split("#")[0] ?? "").split("&")) {
+    const rawName = pair.split("=")[0] ?? "";
+    if (!rawName.includes("%")) continue;
+    let decoded = "";
+    try { decoded = decodeURIComponent(rawName.replace(/\+/g, " ")).toLowerCase(); } catch { continue; }
+    if (dangerous.has(decoded)) throw new Error(`database url must not carry a ${decoded} parameter`);
   }
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
