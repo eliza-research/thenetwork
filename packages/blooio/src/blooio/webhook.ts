@@ -116,7 +116,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (typeof body.event === "string" && !("data" in body)) return parseLegacyV2(body, nowMs, env);
 
   const type = (str(body.type) ?? "unknown").toLowerCase();
-  const eventId = str(body.id);
+  const eventId = str(body.id) ?? str(body.event_id) ?? str(body.eventId);
   const at = toMs(num(body.created_at), nowMs);
   const d = isPlainObject(body.data) ? body.data : {};
 
