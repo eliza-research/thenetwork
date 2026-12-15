@@ -46,6 +46,8 @@ export function toSpecBrandFamily(brand: BrandAppId): BrandFamily {
       return "BrandPeon";
     case "friends":
       return "BrandFriends";
+    default:
+      throw new Error(`unknown brand: ${String(brand)}`);
   }
 }
 
@@ -78,6 +80,8 @@ export function toSpecChannel(ch: TransportChannelId): TransportChannel {
       return "ChannelMcp";
     case "web_email":
       return "ChannelWebEmail";
+    default:
+      throw new Error(`unknown channel: ${String(ch)}`);
   }
 }
 
@@ -97,6 +101,8 @@ export function fromSpecChannel(ch: TransportChannel): TransportChannelId {
       return "mcp";
     case "ChannelWebEmail":
       return "web_email";
+    default:
+      throw new Error(`unknown spec channel: ${String(ch)}`);
   }
 }
 
