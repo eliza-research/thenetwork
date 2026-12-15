@@ -39,7 +39,7 @@ export function parseNetworkRouteAuthorityV1(
   const boundedId = (input: unknown, limit: number): input is string =>
     typeof input === "string" &&
     input.length <= limit &&
-    /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u.test(input);
+    /^[A-Za-z0-9](?:[A-Za-z0-9._:-]*[A-Za-z0-9])?$/u.test(input);
   if (
     !boundedId(record.routeId, 64) ||
     !boundedId(record.generation, 64) ||
