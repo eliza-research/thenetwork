@@ -197,8 +197,8 @@ export const crewOptInDraw = (seed: number | string, coin: string, id: MemberId)
 // ------------------------------------------------------------------------------------------------
 // Words: multi-item picks and "would you do this again?"
 
-const ORD = ["first", "second", "third", "fourth", "fifth"];
-const COUNT = ["", "one", "two", "three", "four", "five"];
+const ORD = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+const COUNT = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
 /**
  * Words for the picked options of a plan probe, in forms a Network must parse back (parsePlanPicks):
@@ -223,7 +223,7 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
-  const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
+  const firstK = /\bthe first (two|three|four|five|six|seven|eight|nine|ten)\b/.exec(t);
   if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
   const ords = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(t) ? i : -1)).filter(i => i >= 0 && i < options.length);
   if (ords.length) return ords.map(i => options[i]!.key);
