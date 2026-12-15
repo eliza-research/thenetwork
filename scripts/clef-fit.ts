@@ -32,10 +32,48 @@ import { calibrateClefWeights, DIMS, fitClefWeights, formatFitReport, groupResid
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
-const arg = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const has = (k: string) => argv.includes(`--${k}`);
-const num = (k: string, d: number) => { const v = arg(k); if (v === undefined) return d; const n = Number(v); if (!Number.isFinite(n)) die(`--${k} must be a number`); return n; };
 function die(msg: string, code = 2): never { console.error(msg); process.exit(code); }
+// Strict argument parsing: a typo'd or unknown flag must not silently fall back
+// to a default (e.g. `--budget-usd=1` used to be ignored, leaving the $5 default).
+const FLAGS: Record<string, { bool: string[]; value: string[] }> = {
+  fit: { bool: ["include-body-type", "no-refit"], value: ["features", "pairs", "out", "version", "notes", "holdout", "split", "seed", "l2", "min-pairs", "exclude-raters", "exclude-features", "population", "report", "groups"] },
+  calibrate: { bool: [], value: ["weights", "population", "out"] },
+  features: { bool: ["live"], value: ["photos", "manifest", "out", "labels", "model", "concurrency", "budget-usd"] },
+  audit: { bool: [], value: ["members", "weights", "features", "min-n", "threshold", "json"] },
+  synth: { bool: ["curve"], value: ["seeds", "counts", "json", "write", "seed", "n", "clef-bias", "rater-bias"] },
+};
+const parsed = new Map<string, string>();
+const bools = new Set<string>();
+{
+  const spec = cmd ? FLAGS[cmd] : undefined;
+  const rest = argv.slice(1);
+  for (let i = 0; spec && i < rest.length; i++) {
+    const token = rest[i]!;
+    if (!token.startsWith("--")) die(`unknown argument: ${token}`);
+    const eq = token.indexOf("=");
+    const name = eq >= 0 ? token.slice(2, eq) : token.slice(2);
+    const inline = eq >= 0 ? token.slice(eq + 1) : undefined;
+    if (spec.bool.includes(name)) {
+      if (inline !== undefined) die(`--${name} takes no value`);
+      if (bools.has(name)) die(`--${name} given more than once`);
+      bools.add(name);
+    } else if (spec.value.includes(name)) {
+      if (parsed.has(name)) die(`--${name} given more than once`);
+      const value = inline ?? rest[++i];
+      if (!value || value.startsWith("--")) die(`--${name} needs a value`);
+      parsed.set(name, value);
+    } else die(`unknown argument: --${name}`);
+  }
+}
+const arg = (k: string) => parsed.get(k);
+const has = (k: string) => bools.has(k);
+const num = (k: string, d: number) => {
+  const v = arg(k);
+  if (v === undefined) return d;
+  const n = Number(v);
+  if (!Number.isFinite(n)) die(`--${k} must be a number`);
+  return n;
+};
 const list = (v: string | undefined) => (v ?? "").split(",").map(s => s.trim()).filter(Boolean);
 const range = (v: string) => list(v).flatMap(x => { const [a, b] = x.split("-").map(Number); return b ? Array.from({ length: b - a! + 1 }, (_, i) => a! + i) : [a!]; });
 
@@ -61,15 +99,17 @@ async function labelsFrom(paths: string[]): Promise<(LabelledPair | PhotoFlag)[]
 async function fit() {
   const fp = arg("features"), pp = list(arg("pairs")), out = arg("out") ?? "clefWeights.json";
   if (!fp || !pp.length) die("usage: pnpm run clef fit --features features.jsonl --pairs labels.jsonl[,more.jsonl] [--out clefWeights.json] (see scripts/clef-fit.ts)");
+  const l2v = arg("l2") ?? "auto"; // validated before any file is read
+  if (l2v !== "auto" && !(Number.isFinite(Number(l2v)) && Number(l2v) >= 0)) die("--l2 must be auto or a non-negative number");
+  const l2 = l2v === "auto" ? "auto" as const : Number(l2v);
+  const split = arg("split") ?? "pair"; // validated before any file is read
+  if (split !== "pair" && split !== "photo") { die("--split must be pair or photo"); }
   const rows = await featureRows(fp), labels = await labelsFrom(pp);
-  const l2v = arg("l2") ?? "auto";
-  const split = arg("split") ?? "pair";
-  if (split !== "pair" && split !== "photo") die("--split must be pair or photo");
   const pop = arg("population");
   const fittedAt = new Date().toISOString();
   const { weights, report } = fitClefWeights(rows, labels, {
     version: arg("version") ?? `fit-${fittedAt.slice(0, 10)}`, ...(arg("notes") ? { notes: arg("notes")! } : {}), fittedAt,
-    holdout: num("holdout", 0.2), split, seed: num("seed", 1), l2: l2v === "auto" ? "auto" : Number(l2v),
+    holdout: num("holdout", 0.2), split, seed: num("seed", 1), l2,
     minPairs: num("min-pairs", 50), includeBodyType: has("include-body-type"), excludeRaters: list(arg("exclude-raters")), excludeFeatures: list(arg("exclude-features")), refitAll: !has("no-refit"),
     ...(pop ? { population: (await featureRows(pop)).values() } : {}),
     provenance: { commit: gitCommit(), pairsSha256: await fileSha(pp), featuresSha256: await fileSha([fp]), calibratedOn: pop ? `population file (sha256 ${(await fileSha([pop])).slice(0, 12)})` : "the labelled photos' feature rows" },
