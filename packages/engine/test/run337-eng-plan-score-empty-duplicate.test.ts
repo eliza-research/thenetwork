@@ -7,5 +7,6 @@ describe("eng-plan-score-empty-duplicate", () => {
     expect(scorePlanGroup([], () => 0.5, () => false)).toBeNull();
     expect(scorePlanGroup([m("a"), m("a")], () => 0.5, () => false)).toBeNull();
     expect(scorePlanGroup([m("a"), m("b")], () => 0.5, () => false)?.score).toBeGreaterThan(0);
+    expect(scorePlanGroup([m("a"), m("b")], () => NaN, () => false)).toBeNull(); expect(scorePlanGroup([{ ...(m("a") as object), fit: NaN } as never, m("b")], () => 0.5, () => false)).toBeNull();
   });
 });

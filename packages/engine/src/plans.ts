@@ -241,7 +241,8 @@ export interface PlanScore { score: number; u: Record<MemberId, number>; min: nu
 export function scorePlanGroup(members: readonly PlanMemberInput[], compat: (a: MemberId, b: MemberId) => number, familiar: (a: MemberId, b: MemberId) => boolean, pcfg: PlansConfig = DEFAULT_PLANS): PlanScore | null {
   const ids = members.map(m => m.id);
   if (ids.length === 0 || new Set(ids).size !== ids.length) return null;
-  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity || compat(ids[j]!, ids[i]!) === -Infinity) return null;
+  if (members.some(m => ![m.fit, m.venueFit, m.timeFit].every(Number.isFinite))) return null;
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) { const c1 = compat(ids[i]!, ids[j]!), c2 = compat(ids[j]!, ids[i]!); if (c1 === -Infinity || c2 === -Infinity || Number.isNaN(c1) || Number.isNaN(c2)) return null; }
   const u: Record<MemberId, number> = {};
   const fam: Record<MemberId, MemberId[]> = {};
   let adj = 0;
