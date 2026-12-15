@@ -113,7 +113,7 @@ export function slopPairRules(o: SlopPackOptions): PairRule[] {
         if (w.edgeHas(a, b, "met")) return "already_introduced";
         for (const r of w.pairInteractions.get(pairKey(a, b)) ?? []) {
           const preReveal = r.outcome === "declined" || r.outcome === "expired";
-          if (!preReveal || o.reprobeAfterDays <= 0) return "already_introduced";
+          if (!preReveal || o.reprobeAfterDays <= 0 || !Number.isFinite(r.at)) return "already_introduced";
           if (w.now - r.at < o.reprobeAfterDays * DAY) return "reprobe_cooldown";
         }
         return null;
