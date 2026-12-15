@@ -518,6 +518,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     && !(name === "photo_request" && k === "words"));
   if (extra.length) return { ok: false, message: `This tool does not take ${extra.map(k => `"${k.slice(0, 40)}"`).join(", ")}. It never takes phone numbers, codes or personal details.` };
   const parseTagList = (raw: unknown, field: string, max: number): { ok: true; list?: string[] } | { ok: false; message: string } => {
+    if (typeof raw === "string") raw = [raw];
     if (raw === undefined) return { ok: true };
     if (!Array.isArray(raw) || raw.length > max) return { ok: false, message: `${field} must list at most ${max} short tags.` };
     const seen = new Set<string>();
