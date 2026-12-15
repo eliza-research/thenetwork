@@ -96,6 +96,14 @@ const CURATED_ALIASES: readonly [string, AliasTarget][] = [
   ["cat sitter", { tagId: "service_type:pet_sitting" }],
   ["plumber", { tagId: "service_type:plumbing" }],
   ["electrician", { tagId: "service_type:electrical" }],
+  ["personal trainer", { tagId: "service_type:fitness_coaching" }],
+  ["personal trainers", { tagId: "service_type:fitness_coaching" }],
+  ["personal training", { tagId: "service_type:fitness_coaching" }],
+  ["fitness coach", { tagId: "service_type:fitness_coaching" }],
+  ["fitness trainer", { tagId: "service_type:fitness_coaching" }],
+  ["yoga instructor", { tagId: "class_type:yoga_class" }],
+  ["yoga teacher", { tagId: "class_type:yoga_class" }],
+  ["yoga classes", { tagId: "class_type:yoga_class" }],
 
   // Housing
   ["studio apt", { tagId: "housing_type:studio" }],
