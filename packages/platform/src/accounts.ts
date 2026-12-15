@@ -286,6 +286,11 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   const firstName = str(b.firstName, 50);
   if (!firstName || !joinAgeFieldsValid(b.birthdate !== undefined, b.age !== undefined)) return undefined;
   if (b.birthdate !== undefined && (typeof b.birthdate !== "string" || !ISO_BIRTH_DATE.test(b.birthdate))) return undefined;
+  if (typeof b.birthdate === "string") {
+    const [y, m, d] = b.birthdate.split("-").map(Number);
+    const dt = new Date(Date.UTC(y!, m! - 1, d!));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m! - 1 || dt.getUTCDate() !== d) return undefined;
+  }
   if (b.age !== undefined && (!validAge(b.age) || !Number.isInteger(b.age))) return undefined;
   const reading = typeof b.birthdate === "string" ? { birthDate: Number(b.birthdate.replace(/-/g, "")) } : { age: b.age as number };
   if (!b.consent || typeof b.consent !== "object" || Array.isArray(b.consent)) return undefined;
