@@ -122,5 +122,13 @@ export function photoScreenFromEnv(env: Record<string, string | undefined>, o: O
 }
 
 export function simulatedPhotoScreen(decide: (image: PhotoScreenImage, app: AppId) => PhotoScreenResult): PhotoScreen {
-  return { id: "screen:simulated", screen: async (image, app) => decide(image, app) };
+  return {
+    id: "screen:simulated",
+    screen: async (image, app) => {
+      const result = decide(image, app);
+      return result.kind === "answered" && !(Number.isInteger(result.riskPerMille) && result.riskPerMille >= 0 && result.riskPerMille <= 1000)
+        ? { kind: "unanswered" }
+        : result;
+    },
+  };
 }
