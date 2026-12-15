@@ -8,5 +8,7 @@ describe("mcp-form-action-wildcard", () => {
     expect(res.headers.get("content-security-policy")).not.toContain("form-action 'self' *");
     const ok = phonePage(app, "rid1", { redirectOrigin: "https://example.test" });
     expect(ok.headers.get("content-security-policy")).toContain("form-action 'self' https://example.test");
+    const ctl = phonePage(app, "rid1", { redirectOrigin: "https://example.test/\u0001" });
+    expect(ctl.headers.get("content-security-policy")).not.toContain("example.test");
   });
 });
