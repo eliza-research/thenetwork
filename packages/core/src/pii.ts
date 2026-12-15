@@ -36,6 +36,7 @@ function maskGroupedDigits(match: string): string {
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
 function maskContactPatterns(text: string): string {
   let t = text
+    .replace(LABELLED_ID, "[identity document]")
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
@@ -43,6 +44,7 @@ function maskContactPatterns(text: string): string {
   return t.replace(LONG_DIGITS, "[number]");
 }
 
+const LABELLED_ID = /\b(?:passport(?:\s+number)?|driver'?s?\s+licen[cs]e(?:\s+number)?|licen[cs]e\s+number)\s*[:=]?\s*[a-z0-9][a-z0-9-]{4,19}\b/gi;
 const contactRemains = (text: string) => findLeaks(text).some(reason => reason === "too_long" || reason.startsWith("contact:"));
 
 export function maskPii(text: string): string {
