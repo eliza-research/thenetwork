@@ -74,7 +74,7 @@ export function circleEvidence(group: readonly MatchProfile[], valueOf: (a: Matc
   return {
     size: members.length, lowestPairValue: pairCount > 0 ? lowestPairValue : 0, pairValueTotal, pairCount,
     standingLow: finiteOr0(low.standing), standingHigh: finiteOr0(high.standing),
-    uncertaintyTotal: finiteOr0(low.uncertainty) + finiteOr0(high.uncertainty),
+    uncertaintyTotal: members.length === 1 ? finiteOr0(low.uncertainty) : finiteOr0(low.uncertainty) + finiteOr0(high.uncertainty),
   };
 }
 
