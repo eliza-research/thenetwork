@@ -48,7 +48,8 @@ function mix(...parts: (string | number)[]): number {
   return h >>> 0;
 }
 
-export const saltSeed = (seed: number, salt: number): number => (salt === 0 ? seed : mix("aa", seed, salt));
+export const saltSeed = (seed: number, salt: number): number =>
+  !Number.isSafeInteger(seed) ? 0 : !Number.isSafeInteger(salt) || salt === 0 ? seed : mix("aa", seed, salt);
 
 function relabel<T>(v: T, ids: ReadonlyMap<string, string>): T {
   if (typeof v === "string") return (ids.get(v) ?? v) as T;
