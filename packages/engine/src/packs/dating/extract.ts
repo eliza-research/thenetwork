@@ -7,9 +7,9 @@ import type { Gender, Goal, Slot } from "./profile.ts";
 import { SLOTS } from "./profile.ts";
 import { isKnownZip, ZIPS } from "./zips.ts";
 
-export const DEALBREAKER_IDS = ["smoker", "heavy_drinker", "has_kids", "wants_kids", "no_kids_ever", "religious", "nonreligious", "right_politics", "left_politics"] as const;
+export const DEALBREAKER_IDS = Object.freeze(["smoker", "heavy_drinker", "has_kids", "wants_kids", "no_kids_ever", "religious", "nonreligious", "right_politics", "left_politics"] as const);
 export type Dealbreaker = (typeof DEALBREAKER_IDS)[number];
-export const DATE_ACTIVITY_IDS = ["coffee", "drinks", "dinner", "walk", "museum", "live_music", "comedy", "climbing", "hike", "cooking_class"] as const;
+export const DATE_ACTIVITY_IDS = Object.freeze(["coffee", "drinks", "dinner", "walk", "museum", "live_music", "comedy", "climbing", "hike", "cooking_class"] as const);
 export type DateActivity = (typeof DATE_ACTIVITY_IDS)[number];
 const GENDERS: readonly Gender[] = ["man", "nonbinary", "woman"];
 export type Distance = { mode: "city" } | { mode: "radius"; miles: number } | { mode: "multi"; markets: City[]; miles?: number };
@@ -20,7 +20,7 @@ export interface Field<T> { value: T; confidence: number; evidence: Evidence; so
 
 export type OnboardField = "age" | "gender" | "seeks" | "orientation" | "ageRange" | "distance" | "location" | "transOpenness" | "shownTo" | "goal" | "dealbreakers" | "values" | "interests" | "activities" | "free";
 export type TransAnswer = "open" | "not_open" | "only" | "declined";
-export const HARD_FIELDS = ["gender", "seeks", "ageRange", "distance", "location"] as const;
+export const HARD_FIELDS = Object.freeze(["gender", "seeks", "ageRange", "distance", "location"] as const);
 export const MAX_ASKS_PER_QUESTION = 2;
 export type HardField = (typeof HARD_FIELDS)[number];
 
@@ -1006,7 +1006,7 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
   return { add: add.filter(c => !remove.includes(c.value)), remove };
 }
 
-export const TASTE_DIMS = ["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const;
+export const TASTE_DIMS = Object.freeze(["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const);
 const TASTE_LEX: RegExp[] = [
   /\b(?:adventurous|spontaneous|outdoorsy|daredevil|thrill[ -]?seeking)\b/,
   /\b(?:intellectual|bookish|nerdy|brainy|cerebral|well[ -]?read|curious)\b/,
