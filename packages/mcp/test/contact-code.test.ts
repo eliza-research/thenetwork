@@ -114,4 +114,17 @@ describe("contactOrCode 5-digit verification code guard", () => {
       expect(contactOrCode(sample), sample).toBe(false);
     }
   });
+
+  test("blocks a labelled verification code written as a bounded range, but allows a plain age range", () => {
+    const blocked = [
+      "my code is 119-120 and I like hiking in the city",
+      "otp: 100-120",
+      "119-120 is my code",
+      "my code is 12-34 and I like hiking",
+    ];
+    for (const sample of blocked) {
+      expect(contactOrCode(sample), sample).toBe(true);
+    }
+    expect(contactOrCode("looking for ages 28-35 in the city")).toBe(false);
+  });
 });
