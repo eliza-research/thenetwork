@@ -104,6 +104,11 @@ const CALIFORNIA_CITY_CODES = new Set([
   "berkeley",
   "palo alto",
   "santa monica",
+  "anaheim",
+  "santa ana",
+  "irvine",
+  "bakersfield",
+  "stockton",
   "ca",
   "california",
 ]);
