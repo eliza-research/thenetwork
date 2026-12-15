@@ -69,8 +69,9 @@ export class BlooioAdapter implements ChannelAdapter {
   constructor(private client: BlooioClient, private defaultFrom?: string) {}
 
   async send(req: SendRequest): Promise<SendReceipt> {
-    const receipt = await this.client.send({ ...req, from: req.from ?? this.defaultFrom });
     const target = req.to.trim();
+    const to = /^chat:/i.test(target) ? `chat:${target.slice(5).trim()}` : target;
+    const receipt = await this.client.send({ ...req, to, from: req.from ?? this.defaultFrom });
     const chatId = receipt.chatId ?? (/^chat:/i.test(target) ? target.slice(5).trim() : target);
     if (this.#sentByKey.size >= MAX_RECEIPT_CACHE_ENTRIES) {
       const oldest = this.#sentByKey.keys().next().value;
