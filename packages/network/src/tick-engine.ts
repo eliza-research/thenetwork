@@ -22,10 +22,27 @@ const eventOwner = (id: string) => `event\0${id}`;
 function evidence(input: EngineInput, ids: ReadonlySet<string>): { shared: string; owners: Map<string, string> } {
   const parts = new Map<string, string[]>();
   const shared: string[] = [];
-  const named = (value: unknown, out: Set<string>) => {
+  const named = (value: unknown, out: Set<string>, seen: Set<object> = new Set()) => {
     if (typeof value === "string") { if (ids.has(value)) out.add(value); return; }
-    if (Array.isArray(value)) { for (const v of value) named(v, out); return; }
-    if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) { if (ids.has(k)) out.add(k); named(v, out); }
+    if (value && typeof value === "object") {
+      if (seen.has(value)) return;
+      seen.add(value);
+      if (Array.isArray(value)) { for (const v of value) named(v, out, seen); }
+      else for (const [k, v] of Object.entries(value)) { if (ids.has(k)) out.add(k); named(v, out, seen); }
+      seen.delete(value);
+    }
+  };
+  const textOf = (value: unknown): string => {
+    const encode = (x: unknown, seen: Set<object>): string => {
+      if (x === null || typeof x !== "object") return JSON.stringify(x) ?? `#${typeof x}`;
+      if (seen.has(x)) return "#circular";
+      seen.add(x);
+      const out = Array.isArray(x) ? `[${x.map(e => encode(e, seen)).join(",")}]`
+        : `{${Object.keys(x as Record<string, unknown>).sort().map(k => `${JSON.stringify(k)}:${encode((x as Record<string, unknown>)[k], seen)}`).join(",")}}`;
+      seen.delete(x);
+      return out;
+    };
+    return encode(value, new Set());
   };
   const put = (text: string, publicEvent: string | undefined, members: Set<string>) => {
     const owner = evidenceOwner(publicEvent !== undefined, members.size > 0);
@@ -35,12 +52,12 @@ function evidence(input: EngineInput, ids: ReadonlySet<string>): { shared: strin
   };
   for (const [field, value] of Object.entries(input)) {
     if (field === "events" && Array.isArray(value)) {
-      for (const event of value as NetworkEvent[]) put(`${field}:${stableStringify(event)}`, event.id, new Set());
+      for (const event of value as NetworkEvent[]) put(`${field}:${textOf(event)}`, event.id, new Set());
     } else if (Array.isArray(value)) {
-      for (const item of value) { const owners = new Set<string>(); named(item, owners); put(`${field}:${stableStringify(item)}`, undefined, owners); }
+      for (const item of value) { const owners = new Set<string>(); named(item, owners); put(`${field}:${textOf(item)}`, undefined, owners); }
     } else if (value && typeof value === "object") {
-      for (const [k, v] of Object.entries(value)) { const owners = new Set<string>(); named(k, owners); named(v, owners); put(`${field}.${k}:${stableStringify(v)}`, undefined, owners); }
-    } else shared.push(`${field}:${stableStringify(value)}`);
+      for (const [k, v] of Object.entries(value)) { const owners = new Set<string>(); named(k, owners); named(v, owners); put(`${field}.${k}:${textOf(v)}`, undefined, owners); }
+    } else shared.push(`${field}:${textOf(value)}`);
   }
   const digest = (xs: string[]) => sha256(xs.sort().join("\n"));
   return { shared: digest(shared), owners: new Map([...parts].map(([key, xs]) => [key, digest(xs)])) };
