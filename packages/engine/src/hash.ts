@@ -7,10 +7,17 @@ export function sha256(str: string): string {
 
 /** JSON.stringify with sorted object keys so hashes do not depend on key order. */
 export function stableStringify(v: unknown): string {
-  if (typeof v === "number" && !Number.isFinite(v)) return `#${String(v)}`;
-  if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
-  if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
-  const o = v as Record<string, unknown>;
-  return `{${Object.keys(o).sort().filter(k => o[k] !== undefined)
-    .map(k => `${JSON.stringify(k)}:${stableStringify(o[k])}`).join(",")}}`;
+  const encode = (x: unknown, seen: Set<object>): string => {
+    if (typeof x === "number" && !Number.isFinite(x)) return `#${String(x)}`;
+    if (x === null || typeof x !== "object") return JSON.stringify(x) ?? `#${typeof x}`;
+    if (seen.has(x)) return "#circular";
+    seen.add(x);
+    const out = Array.isArray(x)
+      ? `[${x.map(e => encode(e, seen)).join(",")}]`
+      : `{${Object.keys(x as Record<string, unknown>).sort().filter(k => (x as Record<string, unknown>)[k] !== undefined)
+        .map(k => `${JSON.stringify(k)}:${encode((x as Record<string, unknown>)[k], seen)}`).join(",")}}`;
+    seen.delete(x);
+    return out;
+  };
+  return encode(v, new Set());
 }
