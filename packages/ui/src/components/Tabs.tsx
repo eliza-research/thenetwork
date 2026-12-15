@@ -18,7 +18,8 @@ export function TabsList({ className, ...props }: TabsListProps) {
 }
 
 /** Shows the `TabsContent` of the same `value`. */
-export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
+export function TabsTrigger({ className, children, value, ...props }: TabsTriggerProps) {
+  if (children == null || children === false || (typeof children === "string" && !children.trim())) children = value;
   return (
     <TabsPrimitive.Trigger
       className={cn(
@@ -26,8 +27,11 @@ export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
         "-mb-px rounded-t-md border-b-2 border-transparent px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50 data-[state=active]:border-primary data-[state=active]:text-foreground",
         className,
       )}
+      value={value}
       {...props}
-    />
+    >
+      {children}
+    </TabsPrimitive.Trigger>
   );
 }
 
