@@ -31,7 +31,8 @@ export const canMatchInApp = (age: unknown, app: Pick<AppInfo, "minMatchAge">): 
 /** The join decision for a stated age and the person's stored lowest age (if any). */
 export function joinAgeCheck(stated: unknown, personLowest: number | null | undefined, app: Pick<AppInfo, "minJoinAge">): { ok: boolean; effective: number | undefined } {
   if (!validAge(stated)) return { ok: false, effective: undefined };
-  const effective = lowestAge(stated, personLowest ?? undefined);
+  const stored = typeof personLowest === "string" && personLowest.trim() !== "" ? Number(personLowest) : personLowest;
+  const effective = lowestAge(stated, stored ?? undefined);
   return { ok: canJoinApp(effective, app), effective };
 }
 
