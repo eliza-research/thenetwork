@@ -80,6 +80,7 @@ export interface QueueSinkOptions<T> {
 export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}) {
   return {
     enqueue: (x: { idempotencyKey: string; channel: Channel; to: string; text: string; kind: "proactive" | "transactional"; timeZone: string; briefId: string }) => {
+      if (!x || typeof x.channel !== "string" || !x.channel.trim()) throw new Error("queueSink enqueue needs a channel");
       const unavailable = typeof opts.unavailableChannels === "function" ? opts.unavailableChannels() : opts.unavailableChannels;
       const available = typeof opts.availableChannels === "function" ? opts.availableChannels() : opts.availableChannels;
       const resolvedChannel = selectFallbackChannel(x.channel, {
