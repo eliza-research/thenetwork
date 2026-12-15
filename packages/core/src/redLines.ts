@@ -1,6 +1,6 @@
 import type { Facet } from "./types.ts";
 
-export const VENUE_RED_LINE_TAGS = [
+export const VENUE_RED_LINE_TAGS = Object.freeze([
   "strict_sober",
   "non_drinker",
   "alcohol_optional",
@@ -14,7 +14,7 @@ export const VENUE_RED_LINE_TAGS = [
   "daytime_only",
   "women_only",
   "all_ages",
-] as const;
+] as const);
 
 export type VenueRedLineTag = (typeof VENUE_RED_LINE_TAGS)[number];
 
