@@ -40,17 +40,21 @@ const refusalTexts: Readonly<Record<PhotoRefusalShown, string>> = {
 const newLink = "Text ADD PHOTOS for a new link.";
 
 function RefusalLines({ refused }: { refused: readonly PhotoRefusalShown[] }) {
-  if (refused.length === 0) return null;
+  const shown = [...new Set(refused.filter((reason) => refusalTexts[reason]))];
+  if (shown.length === 0) return null;
   return (
     <ul className="flex flex-col gap-1 text-foreground">
-      {refused.map((reason) => (
+      {shown.map((reason) => (
         <li key={reason}>{refusalTexts[reason]}</li>
       ))}
     </ul>
   );
 }
 
-const savedTitle = (count: number): string => (count === 1 ? "1 photo saved" : `${count} photos saved`);
+const savedTitle = (count: number): string => {
+  const shown = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  return shown === 1 ? "1 photo saved" : `${shown} photos saved`;
+};
 
 /**
  * The photo upload page of slop.date: the one step that the photo upload machine shows. Feed it `usePhotoUploadPage`.
@@ -114,7 +118,7 @@ export function PhotoUploadPageView({ page, fileNames, refused, consentText, onC
               </Field>
               {fileNames.length > 0 ? (
                 <ul aria-label="Chosen photos" className="flex flex-col gap-1 text-sm text-muted-foreground">
-                  {fileNames.map((name) => (
+                  {[...new Set(fileNames.filter((name) => name.trim()))].map((name) => (
                     <li key={name}>{name}</li>
                   ))}
                 </ul>
