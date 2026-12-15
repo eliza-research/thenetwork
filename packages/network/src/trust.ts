@@ -84,6 +84,7 @@ export class Trust {
   }
 
   add(id: MemberId, now: number, kind: TrustEvent["kind"], points: number, by?: MemberId) {
+    if (!id?.trim()) return;
     const r = this.get(id);
     // Clean time starts again at each new signal (one point per 14 days with no new signal).
     if (points > 0) r.lastDecay = Math.max(r.lastDecay ?? now, now);   // the clean-time clock only moves forward
@@ -101,10 +102,10 @@ export class Trust {
    * counts once. Three strangers blocked in 14 days is block abuse (the blocker is flagged).
    */
   block(from: MemberId, now: number, o: { target?: MemberId; met?: boolean } = {}) {
-    if (o.met) return;
+    if (o.met || !from?.trim()) return;
     const r = this.get(from);
     r.blockedStrangers ??= new Set();
-    if (o.target !== undefined) { if (r.blockedStrangers.has(o.target)) return; r.blockedStrangers.add(o.target); }
+    if (o.target?.trim()) { if (r.blockedStrangers.has(o.target)) return; r.blockedStrangers.add(o.target); }
     r.blocksMade = [...r.blocksMade.filter(t => now - t < 14 * DAY), now];
     if (r.blocksMade.length === 3) this.add(from, now, "block_abuse", 2);
   }
@@ -115,6 +116,7 @@ export class Trust {
    * and corroboration (a second distinct reporter, or a target already at risk).
    */
   report(target: MemberId, by: MemberId, now: number, o: { met?: boolean } = {}): number {
+    if (!target?.trim() || !by?.trim()) return 0;
     const r = this.get(target);
     const reporter = this.get(by);
     const reporterCredible = reporter.level === "ok" && reporter.blocksMade.filter(t => now - t < 14 * DAY).length < 3;
