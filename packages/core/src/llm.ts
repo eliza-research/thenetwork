@@ -209,6 +209,8 @@ export const OPENAI_PRICES: Record<string, { input: number; cachedInput: number;
   "deepseek-r1-distill-32b": { input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 },
   "gemma-3-27b-it": { input: 0.03, cachedInput: 0.008, cacheWrite: 0.04, output: 0.09 },
 };
+for (const price of Object.values(OPENAI_PRICES)) Object.freeze(price);
+Object.freeze(OPENAI_PRICES);
 
 /** Frontier models permitted for minor-safety review judgments (never downgraded to self-hosted). */
 export const FRONTIER_REVIEW_MODELS: ReadonlySet<string> = new Set(["gpt-6-luna", "gpt-6.1-sol"]);
