@@ -78,6 +78,7 @@ export interface QueueSinkOptions<T> {
  * channel when the preferred channel is unavailable.
  */
 export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}) {
+  if (Array.isArray(opts)) throw new Error("queueSink options must be an object");
   return {
     enqueue: (x: { idempotencyKey: string; channel: Channel; to: string; text: string; kind: "proactive" | "transactional"; timeZone: string; briefId: string }) => {
       const unavailable = typeof opts.unavailableChannels === "function" ? opts.unavailableChannels() : opts.unavailableChannels;
