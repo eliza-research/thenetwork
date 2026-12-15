@@ -594,15 +594,17 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (negated(s.text, m.index, 2)) continue;
       range = cand([Math.max(18, v - 3), Math.min(99, v + 3)] as [number, number], s, m, 0.8);
     }
-    let lo: { v: number; m: RegExpExecArray } | undefined, hi: { v: number; m: RegExpExecArray } | undefined;
-    for (const m of all(/(?<![\d.$])(\d{2})\s*(?:\+|and (?:up|older|over|above)|or older)(?![\d])/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[1]), m };
-    for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
-    for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
-    for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
-    if (waivedTailEnds.length) {
-      if (lo && waivedTailEnds.includes(lo.m.index + lo.m[0].length)) lo = undefined;
-      if (hi && waivedTailEnds.includes(hi.m.index + hi.m[0].length)) hi = undefined;
-    }
+    const loCands: { v: number; m: RegExpExecArray }[] = [], hiCands: { v: number; m: RegExpExecArray }[] = [];
+    for (const m of all(/(?<![\d.$])(\d{2})\s*(?:\+|and (?:up|older|over|above)|or older)(?![\d])/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) loCands.push({ v: Number(m[1]), m });
+    for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) loCands.push({ v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m });
+    for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hiCands.push({ v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m });
+    for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hiCands.push({ v: Number(m[1]), m });
+    // The bound loops assign by pattern, not position, so a waived tail can
+    // overwrite a real bound stated before the waived phrase ("50 max but
+    // nobody has to be 25 to 30 or younger"). Clearing the tail's bound must
+    // fall back to the last bound the tail did not give, not drop the side.
+    const pickBound = (cands: { v: number; m: RegExpExecArray }[]) => [...cands].reverse().find(c => !waivedTailEnds.includes(c.m.index + c.m[0].length));
+    const lo = pickBound(loCands), hi = pickBound(hiCands);
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);

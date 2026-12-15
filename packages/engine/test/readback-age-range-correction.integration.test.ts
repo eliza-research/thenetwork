@@ -71,6 +71,9 @@ describe("dating onboarding waived pair ranges with an attached bound read as no
     expect(extractSlopProfile([base + "nobody has to be 25 to 30 or older but at least 20" + tail]).ageRange?.value).toEqual([20, 99]);
     expect(extractSlopProfile([base + "nobody has to be 25 to 30 or younger but 50 max" + tail]).ageRange?.value).toEqual([18, 50]);
     expect(readBack(extractSlopProfile([base + "nobody has to be 25 to 30 or older but at least 20" + tail]))).toContain("20+");
+    expect(extractSlopProfile([base + "50 max but nobody has to be 25 to 30 or younger" + tail]).ageRange?.value).toEqual([18, 50]);
+    expect(extractSlopProfile([base + "25+ but nobody has to be 30 to 40 or older" + tail]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile([base + "at least 20 but nobody has to be 25 to 30 or older" + tail]).ageRange?.value).toEqual([20, 99]);
   });
 
   it("keeps positive and plain ranges reading as before", () => {
