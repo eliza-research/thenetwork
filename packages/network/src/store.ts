@@ -172,7 +172,7 @@ const textArray = (xs: readonly string[]) => `{${xs.map(x => `"${String(x).repla
 export function relayRows(state: NetworkState, app: string, networkId?: string): { threads: Row[]; records: Row[] } {
   const r = state.relay;
   if (!r) return { threads: [], records: [] };
-  const recent = (state.savedAt ?? 0) - RELAY_ROW_WINDOW_MS;
+  const recent = (Number.isFinite(state.savedAt) ? state.savedAt! : 0) - RELAY_ROW_WINDOW_MS;
   return {
     threads: r.threads.map(t => ({ app_id: app, ...(networkId ? { network_id: networkId } : {}), id: t.id, opportunity_id: t.id, members: textArray(t.members), opened_at: new Date(t.openedAt), messages: t.messages.length })),
     records: r.log.filter(x => x.at >= recent).map(x => ({
