@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "AWS_PROFILE" || key === "AWS_CONFIG_FILE" || key === "AWS_SHARED_CREDENTIALS_FILE" || key === "AWS_WEB_IDENTITY_TOKEN_FILE" || key === "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
     ) {
       continue;
     }
