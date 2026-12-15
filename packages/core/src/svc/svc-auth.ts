@@ -32,7 +32,7 @@ async function hmacHex(secret: string, msg: string): Promise<string> {
 
 function hasValidSecret(secret: string | undefined): secret is string {
   return (
-    typeof secret === "string" && enc.encode(secret).length >= SVC_MIN_SECRET
+    typeof secret === "string" && enc.encode(secret.trim()).length >= SVC_MIN_SECRET
   );
 }
 
