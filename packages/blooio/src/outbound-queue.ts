@@ -301,6 +301,10 @@ export class OutboundQueue {
   private readonly instance: string;
 
   constructor(o: QueueOptions) {
+    for (const k of ["perRecipientPerHour", "perLinePerDay", "newChatsPerLinePerDay", "maxUnanswered"] as const) {
+      const v = o[k];
+      if (v !== undefined && (!Number.isFinite(v) || v < 1)) throw new Error(`outbound queue ${k} must be a positive number`);
+    }
     this.o = o;
     this.line = normalizeAddress(o.line);
     this.app = o.app;
