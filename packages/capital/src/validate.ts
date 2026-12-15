@@ -70,6 +70,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "fraud_confirmed":
       return need(ids(e.members) && (e.members as unknown[]).length > 0, "members must be a non-empty list of member ids");
     case "declined":
+      if (typeof e.planId === "string") e.planId = e.planId.trim();
       return need(str(e.member), "member") ?? need(e.planId === undefined || str(e.planId), "planId");
     case "state_changed":
       return need(str(e.member), "member") ?? need(STATES.has(e.state as string), "state");
