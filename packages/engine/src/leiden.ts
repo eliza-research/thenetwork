@@ -527,7 +527,7 @@ export function updateLeidenLocalDynamic(
   if (V === 0 || base.twoM <= 0) return detectLeidenCommunities(graph, prev.gamma);
 
   const comm = new Int32Array(V);
-  let nextNewId = prev.communityCount + 1;
+  let nextNewId = Math.max(prev.communityCount, ...prev.communityOf.values()) + 1;
   for (let u = 0; u < V; u++) {
     const existing = prev.communityOf.get(graph.ids[u]!);
     comm[u] = existing !== undefined ? existing : nextNewId++;
