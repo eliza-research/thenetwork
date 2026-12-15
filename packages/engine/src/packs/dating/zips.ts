@@ -448,7 +448,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 export function zipForArea(text: string | undefined, market?: City): ZipCentroid | undefined {
   const t = text ? norm(text) : "";
   if (t.length < 3) return undefined;
-  const pool = market ? ZIPS.filter(z => z.market === market) : ZIPS;
+  const pool = market ? ZIPS.filter(z => z.market === market.trim().toLowerCase()) : ZIPS;
   const parts = (z: ZipCentroid) => z.area.split(/\s*[\/,]\s*/).map(norm);
   return pool.find(z => parts(z).includes(t)) ?? pool.find(z => parts(z).some(p => p.length >= 3 && (t.includes(p) || p.includes(t))));
 }
