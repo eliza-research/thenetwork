@@ -339,9 +339,10 @@ export function exportScrubbedCsv(result: SliceResult): string {
 export function exportScrubbedJson(result: SliceResult): string {
   const scrubbed: SliceResult = {
     ...result,
+    groupBy: result.groupBy.map(dim => maskPii(dim)) as SliceResult["groupBy"],
     rows: result.rows.map(row => ({
       bucket: maskPii(row.bucket),
-      dimensions: Object.fromEntries(Object.entries(row.dimensions).map(([k, v]) => [k, maskPii(v)])),
+      dimensions: Object.fromEntries(Object.entries(row.dimensions).map(([k, v]) => [maskPii(k), maskPii(v)])),
       value: row.suppressed ? 0 : row.value,
       sampleCount: row.suppressed ? 0 : row.sampleCount,
       suppressed: row.suppressed,
