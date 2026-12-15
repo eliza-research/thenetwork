@@ -37,6 +37,8 @@ export function assistantLink(a: Assistant, prompt: string): string {
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
+  const parsed = URL.parse(base);
+  if (parsed && (parsed.username || parsed.password)) throw new Error(`button page base must not carry userinfo: ${base}`);
   return base.replace(/\/$/, "") + updateHandoffPrefix + token;
 }
 
