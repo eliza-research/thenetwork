@@ -47,7 +47,8 @@ export type WireComputeTier =
   | "consumer_oauth_pool";
 
 export function toWireComputeTier(tier: ComputeTier): WireComputeTier {
-  switch (tier) {
+  const canonical = ({ webgpu: "WebGPU", byoklocal: "BYOKLocal", cloudgpu: "CloudGPU", verifiedbounty: "VerifiedBounty", consumeroauthpool: "ConsumerOAuthPool" } as Record<string, ComputeTier>)[String(tier).trim().toLowerCase()] ?? tier;
+  switch (canonical) {
     case "WebGPU":
       return "webgpu";
     case "BYOKLocal":
