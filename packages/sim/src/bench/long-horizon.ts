@@ -169,6 +169,7 @@ async function runFriendshipArm(arm: "random" | "friends", weeks: number, n: num
 }
 
 export async function runLongHorizonBenchmark(weeks = 26, seeds: number[] = [1, 2], nSlop = 140, nFriends = 140): Promise<LongHorizonReport> {
+  if (!Number.isSafeInteger(weeks) || weeks < 1 || !seeds.length || seeds.some((s) => !Number.isFinite(s)) || !Number.isSafeInteger(nSlop) || nSlop < 1 || !Number.isSafeInteger(nFriends) || nFriends < 1) throw new Error("long-horizon benchmark needs whole weeks, seeds and population sizes");
   const slopRand = await runSoulmateArm("random", weeks, nSlop, seeds);
   const slopPack = await runSoulmateArm("slop", weeks, nSlop, seeds);
   const friendsRand = await runFriendshipArm("random", weeks, nFriends, seeds);
