@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { migrationCreatesObject } from "../migrate.ts";
 
 describe("db-migration-create-text-search-dictionary", () => {
   test("db-migration-create-text-search-dictionary", () => {
-    { const source = readFileSync(new URL("../migrate.ts", import.meta.url), "utf8"); expect(source).toContain("creates a text search dictionary"); }
-    { expect(source).toContain("migrate"); }
+    expect(migrationCreatesObject("CREATE TEXT SEARCH DICTIONARY x", "text search dictionary")).toBe(true);
+    expect(migrationCreatesObject("CREATE/**/TEXT SEARCH DICTIONARY x", "text search dictionary")).toBe(true);
+    expect(migrationCreatesObject("-- create text search dictionary docs\nselect 1;", "text search dictionary")).toBe(false);
+    expect(migrationCreatesObject("select 'create text search dictionary';", "text search dictionary")).toBe(false);
   });
 });
