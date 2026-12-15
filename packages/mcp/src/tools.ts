@@ -510,7 +510,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     && !(name === "submit_profile" && (k === "about" || k === "tags" || k === "remove_tags" || (supportsListing && k === "listing")))
     && !(name === "get_updates" && (k === "update_token" || k === "feedback"))
     && !(name === "get_context" && (k === "include" || k === "update_token"))
-    && !(name === "set_availability" && (k === "days" || k === "windows" || k === "quietHours" || k === "timezone" || k === "notes"))
+    && !(name === "set_availability" && (k === "days" || k === "windows" || k === "quietHours" || k === "timezone" || k === "time_zone" || k === "notes"))
     && !(name === "set_red_lines" && (k === "redLines" || k === "mode"))
     && !(name === "manage_domains" && (k === "enable" || k === "disable" || (supportsWorkModes && k === "work_modes")))
     && !(name === "prepare_signup" && (k === "firstName" || k === "homeCity" || k === "domains"))
@@ -652,8 +652,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       }
       availability.quietHours = { start: qh.start, end: qh.end };
     }
-    if (a.timezone !== undefined) {
-      const tz = typeof a.timezone === "string" ? a.timezone.trim() : "";
+    if (a.timezone !== undefined || a.time_zone !== undefined) {
+      const rawTz = a.timezone ?? a.time_zone;
+      const tz = typeof rawTz === "string" ? rawTz.trim() : "";
       let validTz = !!tz && tz.length <= 64 && /^[A-Za-z0-9_/+ -]+$/.test(tz) && !contactOrCode(tz);
       if (validTz) {
         try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); } catch { validTz = false; }
