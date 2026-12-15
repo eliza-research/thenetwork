@@ -249,7 +249,7 @@ export class ReplyFields {
     return v;
   }
   done(prefix: string, sep: string): void { if (this.errs.length) throw new Error(`${prefix}${this.errs.join(sep)}`); }
-  citedFacts(): CitedFact[] { return parseCitedFacts(this.o.cited_facts); }
+  citedFacts(): CitedFact[] { return parseCitedFacts(this.o.cited_facts ?? this.o.citedFacts); }
   /** The model wrote `before` keys before its verdict (JSON key order). */
   reasoningFirst(before: string[] = ["reasoning"]): boolean { return keyOrderOk(this.o, before, "verdict"); }
 }
