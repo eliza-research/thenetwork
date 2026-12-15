@@ -227,7 +227,8 @@ export function createPlatformErasureBridge(
       purgedRecords += memberShred.purgedRecords;
     }
 
-    for (const extraId of opts.resolveKeyIds?.(normalizedId) ?? []) {
+    const resolvedKeyIds = opts.resolveKeyIds?.(normalizedId) ?? [];
+    for (const extraId of typeof resolvedKeyIds === "string" ? [resolvedKeyIds] : resolvedKeyIds) {
       const resolvedExtra = extraId && corp.modelFlywheel.getKey(extraId) ? extraId : extraId.trim();
       if (!resolvedExtra || shreddedKeyIdSet.has(resolvedExtra)) continue;
       const res = await corp.modelFlywheel.shredKey(resolvedExtra);
