@@ -38,7 +38,11 @@ let verdict: Verdict | undefined;
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   const value = parse(line);
   if (isVerdict(value)) verdict = value;
-  else if (typeof value?.stage === "string") console.log(show(value as Result));
+  // A stray JSON line that merely names a stage is not a result row:
+  // handing it to show() crashed the gate on a non-string detail
+  // (detail.trimEnd) instead of printing the line and failing closed
+  // only when no real verdict arrives.
+  else if (isResult(value)) console.log(show(value));
   else console.log(line);
 }
 
