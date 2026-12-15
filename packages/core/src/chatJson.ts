@@ -51,7 +51,7 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
   const deadlineEnabled = hasDeadline(o.deadlineMs !== undefined, deadlineMs);
   let deadlineAt = deadlineEnabled && o.beforeAttempt ? clock.now() + deadlineMs : undefined;
   const after = (attempt: number, ok: boolean) => { try { o.afterAttempt?.(attempt, ok); } catch { /* observer errors never discard a result */ } };
-  let maxTokens = o.maxTokens;
+  let maxTokens = o.maxTokens !== undefined && Number.isFinite(o.maxTokens) && o.maxTokens > 0 ? Math.floor(o.maxTokens) : undefined;
   let error: unknown;
   let activeMessages: ChatMessage[] = messages;
   // spec/chatRetry.md, "The configured attempt budget limits how many requests start"
