@@ -17,7 +17,7 @@ export type { EntityMask };
 export type TagBitmaskTuple = readonly [EntityMask, EntityMask];
 
 export type EntityId = string & { readonly __brand: "EntityId" };
-export const isEntityId = (value: string): value is EntityId => value.length > 0;
+export const isEntityId = (value: string): value is EntityId => value.trim().length > 0;
 
 export type TagSet = readonly number[];
 
