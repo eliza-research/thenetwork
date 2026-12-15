@@ -48,7 +48,7 @@ import {
 } from "../../packages/core/src/generated/landingEntry.ts";
 import { renderJoin, renderLanding } from "../../apps/site/test/render.tsx";
 import { orderedLanesForApp, filterLanesForAge } from "../../packages/ui/src/components/LanePicker.tsx";
-import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles } from "../../plugins/build.ts";
+import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles, pluginBuildCheck } from "../../plugins/build.ts";
 import { toolDefs } from "../../packages/mcp/src/tools.ts";
 import { defaultApps as connectorApps } from "../../packages/mcp/src/apps.ts";
 
@@ -722,6 +722,13 @@ test("each plugin skill and its MCP dependency use its own app's ntwrk.party end
   expect(OPENAI_MCP_URL).toBe("https://ntwrk.party/mcp/openai");
   for (const [rel, text] of files) expect(readFileSync(join(REPO, "plugins", rel), "utf8"), `plugins/${rel} is stale: run plugins/build.ts`).toBe(text);
   for (const [rel, text] of files) if (rel.startsWith("openai")) expect(text, rel).not.toMatch(OPENAI_EXCLUDED);
+});
+
+test("a typo'd plugin build flag is a usage error, not a snapshot rewrite", () => {
+  expect(pluginBuildCheck([])).toBe(false);
+  expect(pluginBuildCheck(["--check"])).toBe(true);
+  expect(() => pluginBuildCheck(["--chek"])).toThrow("Usage:");
+  expect(() => pluginBuildCheck(["--check", "--check"])).toThrow("Usage:");
 });
 
 test("the plugin manifests say what the connector does", () => {
