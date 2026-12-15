@@ -14,4 +14,12 @@ describe("sim-slop-visible-duplicate-tags", () => {
     expect(v.interests).toEqual(["music"]);
     expect(v.shareableInterests).toEqual(["music"]);
   });
+  test("run350 follow-up", () => {
+    const tags = ["slop:wants:adventurous=1", "slop:wants:intellectual=2", "slop:wants:artsy=3", "slop:wants:ambitious=4", "slop:wants:homebody=5", "slop:wants:artsy=3", "slop:self:adventurous=5", "slop:self:intellectual=4", "slop:self:artsy=3", "slop:self:ambitious=2", "slop:self:homebody=1", "slop:self:artsy=3"];
+    const snap = { now: 0, members: [{ id: "a", name: "A", age: 30, homeCity: "sf", state: "normal", prefs: { romanceOptIn: true } }], facets: [{ memberId: "a", kind: "fact", tags }], presence: [] } as never;
+    const v = visibleProfiles(snap).get("a" as never)!;
+    expect(v.wantsTraits).toEqual([1, 2, 3, 4, 5]);
+    expect(v.selfTraits).toEqual([5, 4, 3, 2, 1]);
+  });
 });
+

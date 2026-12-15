@@ -45,7 +45,7 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
       const v = has(`slop:${k}:`)[0];
       if (v !== undefined) values[k] = v;
     }
-    const wants = has("slop:wants:"), self = has("slop:self:");
+    const wants = [...new Set(has("slop:wants:"))], self = [...new Set(has("slop:self:"))];
     const interestFacets = (byMember.get(m.id) ?? []).filter(f => f.kind === "interest");
     out.set(m.id, {
       id: m.id, name: m.name, age: m.age, matchable: canBeMatched(m.age) && m.prefs.romanceOptIn, paused: m.state === "paused",
