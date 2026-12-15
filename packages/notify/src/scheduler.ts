@@ -340,6 +340,7 @@ export class Notifier {
 
   /** Resolve a token for its owner. null for unknown, expired or foreign tokens (shown as "no update"). */
   private async redeem(token: string, callerPersonId: string, surface: Surface, now: number, app?: string): Promise<InboxItem[] | null> {
+    if (typeof token !== "string") return null;
     const t = await this.store.getToken(token.trim().toUpperCase());
     if (!t || !mayRedeemInboxToken(t.personId === callerPersonId, t.expiresAt, now)) return null;
     const items = (await this.store.getItems(t.itemIds)).filter(item => item.personId === callerPersonId
