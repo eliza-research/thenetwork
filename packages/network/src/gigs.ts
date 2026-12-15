@@ -177,6 +177,12 @@ const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seekin
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
 const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
+// A count refused after it is named ("2 slots is too many, 1 slot", "2 slots? No, 1 slot")
+// is not the slot count; the replacement count after it is.
+const POSTPOSED_REFUSED_GIG_SLOTS = new RegExp(
+  String.raw`\b\d+\s+${GIG_SLOT_NOUN}\b\s*(?:\?\s*no(?=\s*(?:[,.;—–-]|$)|\s+(?:just|only)\b)|(?:is|are) too many\b)`,
+  "gi",
+);
 
 const COUNTED_GIG_TITLE = new RegExp(String.raw`\bgig(?:\s+post(?:ing)?)?\s*:\s*(?=\d+\s+${COUNTED_GIG_ROLE}\b)`, "i");
 
@@ -334,7 +340,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     d.rateMaxCents = rate.maxCents;
   }
   const requested = t.replace(REFUSED_GIG_ROLE, " ");
-  const roles = requested === t ? t : normalizeGigSlots(requested);
+  const roles = (requested === t ? t : normalizeGigSlots(requested)).replace(POSTPOSED_REFUSED_GIG_SLOTS, " ");
   const roleText = roles.replace(GIG_SLOTS, hit => hit.replace(/handymen$/i, "handyman").replace(/waitresses$/i, "waitress").replace(/(?<!s)s$/i, ""));
   const primary = GIG_WAITER.test(roleText) ? REQUESTED_GIG_ROLE.exec(roleText) : undefined;
   const named = primary?.[1];
