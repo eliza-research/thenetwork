@@ -25,7 +25,7 @@ export function bodyPref(id: MemberId, m: BodyTypeModel): BodyType[] | undefined
   return r.sample([...BODY_TYPES], 2).sort();
 }
 /** Whether a person with a preference states it to the agent. */
-export const bodyPrefStated = (id: MemberId, m: BodyTypeModel): boolean => new Rng(hash32("slop-body-stated", id)).next() < (Number.isFinite(m.statedShare) ? m.statedShare : BODY_TYPE_DEFAULTS.statedShare);
+export const bodyPrefStated = (id: MemberId, m: BodyTypeModel): boolean => new Rng(hash32("slop-body-stated", id)).next() < (Number.isFinite(m.statedShare) && m.statedShare >= 0 && m.statedShare <= 1 ? m.statedShare : BODY_TYPE_DEFAULTS.statedShare);
 /** Attraction-latent term of a toward b (0 without a preference). */
 export function bodyTerm(a: MemberId, b: MemberId, m: BodyTypeModel): number {
   const pref = bodyPref(a, m);
