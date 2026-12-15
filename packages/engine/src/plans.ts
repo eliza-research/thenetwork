@@ -853,7 +853,7 @@ export function detectCrews(history: readonly PlanOutcomeRecord[], existing: rea
       if (singlePlanSeedsCrew(pos.size, pcfg.crews.minMembers, pcfg.crews.minPlans, sorted[i]!.recurringWant.some(m => pos.has(m)))) groups.push({ members: [...pos], plan: sorted[i]! });
       // minPlans = 2: the same members positive at a later plan of the same activity.
       for (let j = i + 1; j < sorted.length && pcfg.crews.minPlans === 2; j++) {
-        const both = [...pos].filter(m => sorted[j]!.positive.includes(m));
+        const both = [...pos].filter(m => sorted[j]!.positive.includes(m) && sorted[j]!.attended.includes(m));
         if (hasCrewQuorum(both.length, pcfg.crews.minMembers)) groups.push({ members: both, plan: sorted[j]! });
       }
       // Largest group wins; ties go to the latest confirming plan.
