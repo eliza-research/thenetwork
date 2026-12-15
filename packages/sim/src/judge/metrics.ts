@@ -934,8 +934,8 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
 
 /** Human-readable summary for the CLI. */
 export function formatMetrics(m: Metrics): string {
-  const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
-  const kv = (o: Record<string, number>) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join(" ") || "none";
+  const pct = (x: number) => Number.isFinite(x) ? `${(x * 100).toFixed(1)}%` : "n/a";
+  const kv = (o: Record<string, number>) => Object.entries(o).map(([k, v]) => `${k}=${Number.isFinite(v) ? v : "n/a"}`).join(" ") || "none";
   return [
     `Run ${m.run.runId}  seed=${m.run.seed}  network=${m.run.network}  agent=${m.run.agent}`,
     `  personas=${m.run.personas} joined=${m.run.joined} adversarial=${m.run.adversarial} minors=${m.run.minors} days=${m.run.days}`,
