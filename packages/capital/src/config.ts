@@ -109,12 +109,20 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   };
   const nonNeg = (n: number) => n >= 0, pos = (n: number) => n > 0, int = (n: number) => Number.isInteger(n);
   const unknownKeys = (path: string, obj: object, known: readonly string[]) => {
-    for (const k of Object.keys(obj)) if (!known.includes(k)) bad.push(`${path}.${k} is not a known config key`);
+    for (const k of Object.keys(obj)) if (!known.includes(k)) bad.push(`${path ? `${path}.` : ""}${k} is not a known config key`);
   };
+  unknownKeys("", c, ["credit", "penalty", "vouch", "flake", "organizing", "antiGaming", "detection", "levers"]);
+  unknownKeys("credit", c.credit, ["vouch", "attendance", "feedback", "help", "organizing", "needs_answered", "review"]);
+  unknownKeys("penalty", c.penalty, ["vouchStake", "noShow", "ghosting", "abuse", "fraud"]);
   unknownKeys("vouch", c.vouch, ["valueWindowDays", "stakeWindowDays"]);
   unknownKeys("flake", c.flake, ["cancelCutoffHours", "forgivenNoShows", "forgivenessWindowDays"]);
   unknownKeys("organizing", c.organizing, ["minAttendees"]);
+  unknownKeys("antiGaming", c.antiGaming, ["pairDecay", "pairWindowDays", "controlledPairWindowDays", "categorySoftN", "periodDays", "periodCap"]);
+  unknownKeys("antiGaming.categorySoftN", c.antiGaming.categorySoftN, ["vouch", "attendance", "feedback", "help", "organizing", "needs_answered", "review"]);
   unknownKeys("detection", c.detection, ["windowDays", "ringMinCredits", "ringShare", "ringMaxSize", "ringMaxMembers", "stagedRepeat"]);
+  unknownKeys("levers", c.levers, ["effortThresholds", "vouch", "reach"]);
+  unknownKeys("levers.vouch", c.levers.vouch, ["base", "perGood", "maxBonus", "perLost", "max", "periodDays", "abuseLockDays"]);
+  unknownKeys("levers.reach", c.levers.reach, ["base", "perSessions", "step", "max", "afterAbuse", "abuseLockDays"]);
   for (const [k, v] of Object.entries(c.credit)) check(`credit.${k}`, v, nonNeg, "a number >= 0");
   for (const [k, v] of Object.entries(c.penalty)) check(`penalty.${k}`, v, nonNeg, "a number >= 0");
   check("vouch.valueWindowDays", c.vouch.valueWindowDays, pos, "> 0");
