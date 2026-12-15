@@ -408,6 +408,7 @@ export class Notifier {
 
   /** Close deliveries whose outcome window passed with no action; run with dispatch. */
   async sweep(now: number) {
+    if (!Number.isFinite(now)) return;
     await this.store.expireDeliveries(now - this.cfg.outcomeWindowMs, now);
   }
 }
