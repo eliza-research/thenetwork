@@ -131,7 +131,7 @@ function runCommand(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
-  if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
+  if (!Array.isArray(args) || args.length !== Object.keys(args).length || args.some((arg) => typeof arg !== "string")) {
     throw new Error("runCommand args must be strings");
   }
   const result = spawnSync(command, args, {
