@@ -729,6 +729,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     let include: ContextInclude[] | undefined;
     if (a.include !== undefined) {
+      if (typeof a.include === "string") a.include = [a.include];
       if (!Array.isArray(a.include) || a.include.length === 0 || a.include.length > CONTEXT_INCLUDES.length) {
         return { ok: false, message: "include must list one or more of status, profile, looking_for, updates." };
       }
