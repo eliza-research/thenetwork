@@ -263,7 +263,9 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) return "invalid";
   const out: SignupAttribution = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+  const snakeKeys: Record<string, keyof SignupAttribution> = { utm_source: "utmSource", utm_medium: "utmMedium", utm_campaign: "utmCampaign", utm_content: "utmContent", utm_term: "utmTerm", landing_path: "landingPath", referrer_host: "referrerHost" };
+  for (const [rawKey, v] of Object.entries(raw as Record<string, unknown>)) {
+    const k = snakeKeys[rawKey] ?? rawKey;
     if (!ATTRIBUTION_KEYS.has(k as keyof SignupAttribution)) return "invalid";
     if (v === undefined || v === null) continue;
     if (typeof v !== "string") return "invalid";
