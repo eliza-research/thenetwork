@@ -15,11 +15,13 @@ export type WordmarkProps = ComponentProps<"a"> & {
  * The header mark of a site: the logo and the name, as a link to the landing page.
  * Its rules come from `spec/brandIdentity.md`, a spec of decisions with no state of its own.
  */
-export function Wordmark({ brand, href = "/", className, children = brand.name, ...props }: WordmarkProps) {
+export function Wordmark({ brand, href = "/", className, children, ...props }: WordmarkProps) {
+  const text = typeof children === "string" && !children.trim() ? brand.name : children ?? brand.name;
+  const home = typeof href === "string" && href.trim() ? href.trim() : "/";
   return (
-    <a href={href} className={cn(focusRing, "inline-flex items-center gap-2.5 rounded-md text-lg font-semibold tracking-tight text-foreground no-underline", className)} {...props}>
+    <a href={home} className={cn(focusRing, "inline-flex items-center gap-2.5 rounded-md text-lg font-semibold tracking-tight text-foreground no-underline", className)} {...props}>
       <BrandMark logo={brand.logo} />
-      {children}
+      {text}
     </a>
   );
 }
