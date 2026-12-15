@@ -697,8 +697,10 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     const parseList = (v: unknown): DomainId[] | undefined => {
       if (v === undefined) return undefined;
-      if (!Array.isArray(v) || v.some(x => !isDomainId(x))) return undefined;
-      return [...new Set(v as DomainId[])];
+      if (!Array.isArray(v)) return undefined;
+      const norm = v.map(x => (typeof x === "string" ? x.trim().toLowerCase() : x));
+      if (norm.some(x => !isDomainId(x))) return undefined;
+      return [...new Set(norm as DomainId[])];
     };
     if (a.enable !== undefined && !parseList(a.enable)) return { ok: false, message: "enable must list valid domain names." };
     if (a.disable !== undefined && !parseList(a.disable)) return { ok: false, message: "disable must list valid domain names." };
