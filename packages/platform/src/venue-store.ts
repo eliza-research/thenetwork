@@ -247,9 +247,10 @@ function computeDefaultGroupScore(v: VenueRecord): number {
 
 export function venueProviderIds(venue: VenueRecord): Pick<VenueRecord, "googlePlaceId" | "yelpId"> {
   const legacyId = venue.googlePlaceId || venue.yelpId ? undefined : venue.externalPlaceId;
+  const source = venue.source?.trim().toLowerCase();
   return {
-    googlePlaceId: venue.googlePlaceId ?? (venue.source === "google_places" || venue.source === "places_api" ? legacyId : undefined),
-    yelpId: venue.yelpId ?? (venue.source === "listing" ? legacyId : undefined),
+    googlePlaceId: venue.googlePlaceId ?? (source === "google_places" || source === "places_api" ? legacyId : undefined),
+    yelpId: venue.yelpId ?? (source === "listing" ? legacyId : undefined),
   };
 }
 
