@@ -51,6 +51,10 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
+    // A booked participant travelling with someone reports for both ("we're running
+    // 20 minutes late", "we'll be a bit late"); the report grammar reads the singular.
+    .replace(/^((?:sorry[,!\s]+)?)(?:we['’]re|we are)\s+(?=(?:running|going to be|gonna be|arriving|delayed|late|behind|\d|half\b|an?\b|a few\b))/i, "$1I'm ")
+    .replace(/^((?:sorry[,!\s]+)?)(?:we['’]ll|we will)\s+(?=(?:be|arrive)\b)/i, "$1I'll ")
     // "I'll arrive 20 minutes late" / "arriving half an hour late" state the same
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
     .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
