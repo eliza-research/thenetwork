@@ -34,7 +34,7 @@ export function visibleCandidates(ctx: MatcherContext, a: VisibleProfile, pool: 
   if (ex.held.has(a.id)) return [];
   const out: { b: VisibleProfile; cities: SlopCity[] }[] = [];
   for (const b of pool) {
-    if (ex.held.has(b.id) || ex.pairBlocked(a.id, b.id)) continue;
+    if (b.id === a.id || ex.held.has(b.id) || ex.pairBlocked(a.id, b.id)) continue;
     const cities = visibleMutualCities(a, b);
     if (!cities.length || visibleDealbreakerHit(a, b) || visibleDealbreakerHit(b, a)) continue;
     out.push({ b, cities });
