@@ -257,7 +257,7 @@ function linked(at: ElizaCheckout): ElizaCheckout {
   }
   const tmpLink = path.join(at.repo, `.eliza.tmp.${process.pid}.${randomBytes(6).toString("hex")}`);
   try {
-    symlinkSync(at.root, tmpLink, "dir");
+    symlinkSync(at.root, tmpLink, process.platform === "win32" ? "junction" : "dir");
     renameSync(tmpLink, at.linkPath);
   } catch (error) {
     rmSync(tmpLink, { force: true });
