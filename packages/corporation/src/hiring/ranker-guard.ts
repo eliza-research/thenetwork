@@ -206,7 +206,7 @@ export function scoreCandidateForRole(
 
   const locationMatch =
     roleDto.workMode === "remote" ||
-    candidate.city.trim().toLowerCase() === roleDto.city.trim().toLowerCase() ||
+    candidate.city.trim().toLowerCase().replace(/\s+/g, " ") === roleDto.city.trim().toLowerCase().replace(/\s+/g, " ") ||
     (candidate.acceptsRemote && roleDto.workMode === "hybrid");
   const locationScore = locationMatch ? 500 : 0;
 
