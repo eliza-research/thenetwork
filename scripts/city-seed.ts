@@ -140,7 +140,7 @@ interface CliArgs {
   url?: string;
 }
 
-function parseArgs(argv: readonly string[]): CliArgs {
+export function parseCitySeedArgs(argv: readonly string[]): CliArgs {
   const cities: string[] = [];
   let json = false;
   let all = false;
@@ -156,12 +156,12 @@ function parseArgs(argv: readonly string[]): CliArgs {
       const next = argv[++i]!;
       for (const part of next.split(",")) {
         const trimmed = part.trim();
-        if (trimmed) cities.push(trimmed);
+        if (trimmed) cities.push(trimmed.toLowerCase());
       }
     } else if (arg.startsWith("--city=")) {
       for (const part of arg.slice("--city=".length).split(",")) {
         const trimmed = part.trim();
-        if (trimmed) cities.push(trimmed);
+        if (trimmed) cities.push(trimmed.toLowerCase());
       }
     } else if (arg === "--url" && argv[i + 1]) {
       url = argv[++i]!;
@@ -186,7 +186,7 @@ function parseArgs(argv: readonly string[]): CliArgs {
 }
 
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
+  const args = parseCitySeedArgs(process.argv.slice(2));
   const url = args.url ?? process.env.NETWORK_DATABASE_URL ?? process.env.DATABASE_URL ?? (await devPgUp());
   const sql = new SQL({ url, max: 2, connection: { application_name: "city-seed" } });
   try {
