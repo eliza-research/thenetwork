@@ -87,7 +87,7 @@ export const MAX_AGENCY_NO_SHOW_BPS = maxAgencyNoShowBps;
 export const DEFAULT_MICRO_BOOST_CAP_CENTS = 5_000;
 export const DEFAULT_DAILY_BOOST_CAP_CENTS = 25_000;
 
-const VOIP_LINE_TYPES = new Set(["voip", "virtual", "google_voice", "burner", "toll_free", "non_fixed_voip"]);
+const VOIP_LINE_TYPES = new Set(["voip", "virtual", "google_voice", "burner", "toll_free", "non_fixed_voip", "sip", "sip_trunk", "pbx", "hosted_pbx", "cloud_phone"]);
 const FTC_SENTIMENT_RE =
   /(must be positive|only 5[- ]?star|positive review required|favorable sentiment required|no negative reviews)/i;
 const CALIFORNIA_CITY_CODES = new Set([
