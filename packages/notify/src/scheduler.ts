@@ -403,7 +403,7 @@ export class Notifier {
 
   /** Grant or key issued (true) or revoked (false) for an assistant. */
   setActive(personId: string, surface: Surface, active: boolean) {
-    return this.store.setActive(personId, surface, active);
+    return this.store.setActive(typeof personId === "string" ? personId.trim() : personId, surface, active);
   }
 
   /** Close deliveries whose outcome window passed with no action; run with dispatch. */
