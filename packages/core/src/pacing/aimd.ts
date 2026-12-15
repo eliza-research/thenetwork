@@ -58,7 +58,7 @@ export function parseRetryAfterHeader(
   if (!value || !Number.isFinite(nowMs)) return undefined;
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+  if (/^\d+$/.test(trimmed)) {
     const seconds = Number(trimmed);
     const delayMs = seconds * 1000;
     return Number.isFinite(delayMs) && delayMs >= 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.ceil(delayMs)) : undefined;
