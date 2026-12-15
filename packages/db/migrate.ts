@@ -129,7 +129,8 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  if (parsedUrl?.searchParams.has("client_encoding")) throw new Error("database url must not carry a client_encoding parameter");
+  const paramKeys = parsedUrl ? [...parsedUrl.searchParams.keys()].map(k => k.toLowerCase()) : [];
+  if (paramKeys.includes("client_encoding") || (!parsedUrl && new RegExp(`(^|[\\s;])client_encoding\\s*=`, "i").test(url))) throw new Error("database url must not carry a client_encoding parameter");
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
