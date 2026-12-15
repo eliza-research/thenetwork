@@ -98,6 +98,7 @@ export const devHostMap = (): Record<string, McpAppId> =>
 
 export function mcpPath(host: McpAppId, app: McpAppId, surface: Surface): string | undefined {
   if (surface !== "full" && surface !== "openai") return undefined;
+  if (!isMcpAppId(host) || !isMcpAppId(app)) return undefined;
   if (!hostBindsApp(connectorApp[host], connectorApp[app])) return undefined;
   const key = app === host ? connectorApp.ntwrk : connectorApp[app];
   return surface === "openai" ? appOpenAiEndpointPath(key) : appEndpointPath(key);
