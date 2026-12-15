@@ -40,7 +40,12 @@ export function firstNameOf(name: unknown): string {
 export const maskOf = (numbers: readonly number[]): number => numbers.reduce((m, n) => m | (1 << (n - 1)), 0);
 export const numbersOf = (mask: number, count: number): number[] => Array.from({ length: count }, (_, i) => i + 1).filter(n => (mask >> (n - 1)) & 1);
 export function photoDay(at: number, timeZone: string = PHOTO_RELAY_TIME_ZONE): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
+  if (!Number.isFinite(at)) return "";
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: PHOTO_RELAY_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
+  }
 }
 
 interface PhotoRelayParties {
