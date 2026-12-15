@@ -117,6 +117,7 @@ export function normalizeWorkMode(text: string): string {
     .replace(/\b(?:on site|office[- ]based|on[- ]premises)\b/gi, "onsite")
     .replace(/\b(?:telecommut(?:e|ing)|work(?:ing)?[- ]from[- ]anywhere)\b/gi, "wfh")
     .replace(/\b(?:can['’]?t|can ?not|couldn['’]?t|won['’]?t|will not|not allowed to)(?: be able to)? (?:(?:work )?remotely|wfh)\b/gi, "not remote")
+    .replace(/\b(remote|hybrid|on-?site|onsite|in[- ]office|in person|wfh|work(?:ing)?[- ]from[- ]home)(?:\s+work)?\s+(?:won't|will not|doesn't|does not)\s+work\b/gi, "not $1")
     .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote")
     .replace(/\b(?:not|never)\s+(?:an?\s+)?(remote|hybrid|on-?site|onsite|wfh|work(?:ing)?[- ]from[- ]home)\s+(?:role|position|job|gig|arrangement|option)\b/gi, "not $1")
     .replace(/\b(?:do not|don't|does not|doesn't|cannot|can't|can not|won't|will not|never)\s+(?:offer|provide|allow)\s+(?:an?\s+)?(remote|hybrid|on-?site|onsite|wfh|work(?:ing)?[- ]from[- ]home)(?:\s+(?:work|arrangement|option))?\b/gi, "not $1")
