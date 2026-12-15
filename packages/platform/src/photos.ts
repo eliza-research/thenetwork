@@ -410,12 +410,12 @@ export class MemoryPhotoStore implements PhotoStore {
       })
       .filter(r => r.changedAt <= cutoff && (r.changedAt > afterAt || (r.changedAt === afterAt && r.row.id > (after?.id ?? ""))))
       .sort((a, b) => a.changedAt - b.changedAt || (a.row.id < b.row.id ? -1 : a.row.id === b.row.id ? 0 : 1))
-      .slice(0, limit);
+      .slice(0, Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0);
   }
   async holders(limit: number) {
     const seen = new Map<string, PhotoHolder>();
     for (const r of this.rows.values()) if (r.hiddenAt === null) seen.set(`${r.personId}:${r.app}`, { personId: r.personId, app: r.app });
-    return [...seen.values()].slice(0, limit);
+    return [...seen.values()].slice(0, Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0);
   }
   async setLabel(personId: string, app: AppId, id: string, label: string | null): Promise<PhotoLabelResult> {
     return this.locked(personId, async () => {
