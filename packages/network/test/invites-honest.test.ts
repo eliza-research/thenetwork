@@ -672,3 +672,9 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads closest friends as well depth", () => {
+  expect(inviteVouchEvidence("5 years, we're closest friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("2 years, they are closest friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("5 months, we aren't closest friends")).toBeUndefined();
+});
