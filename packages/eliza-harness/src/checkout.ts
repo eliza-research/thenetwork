@@ -174,7 +174,11 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
       key === "SHELL" ||
-      key === "COMSPEC"
+      key === "COMSPEC" ||
+      key === "BASH_ENV" ||
+      key === "ENV" ||
+      key === "ZDOTDIR" ||
+      key.startsWith("BASH_FUNC_")
     ) {
       continue;
     }
