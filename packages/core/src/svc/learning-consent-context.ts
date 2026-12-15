@@ -77,12 +77,14 @@ export function parseLearningCollectionSelection(value: unknown): NetworkCollect
     || v.fields.some(x => !["interest","goal","availability_pattern"].includes(x as string))
     || !Array.isArray(v.sources) || !v.sources.length || v.sources.length > 2) return undefined;
   const sources = new Set<string>();
+  const connections = new Set<string>();
   for (const x of v.sources) {
     if (!x || typeof x !== "object" || Array.isArray(x) || Object.keys(x).sort().join() !== "connectionId,source"
       || !["gmail","google_calendar"].includes(x.source) || typeof x.connectionId !== "string"
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x.connectionId)
-      || sources.has(x.source)) return undefined;
+      || sources.has(x.source) || connections.has(x.connectionId)) return undefined;
     sources.add(x.source);
+    connections.add(x.connectionId);
   }
   return value as NetworkCollectionSelection;
 }
