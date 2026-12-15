@@ -50,5 +50,10 @@ export function timeConflict(p: Persona, proposalId: string, at: number, city: C
 
 /** The keys of the offered options the persona is free for, in offer order. */
 export function pickTimes(p: Persona, options: readonly { key: string; start: number }[], city: City, seed: number | string, presence: PresenceCheck): string[] {
-  return options.filter(o => freeFor(p, o.start, city, seed, presence)).map(o => o.key);
+  const seen = new Set<string>();
+  return options.filter(o => {
+    if (seen.has(o.key)) return false;
+    seen.add(o.key);
+    return freeFor(p, o.start, city, seed, presence);
+  }).map(o => o.key);
 }
