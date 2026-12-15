@@ -56,8 +56,10 @@ export class PeonOracle {
   }
   payHead(c: Candidate, j: Job): number {
     const top = j.payMax ?? (j.payMin ?? 0);
-    const mid = j.payMax !== undefined ? (j.payMin! + j.payMax) / 2 : top;
-    return Math.max(-0.6, Math.min(0.5, (0.5 * (top + mid) - c.truth.payFloor) / c.truth.payFloor));
+    const mid = j.payMax !== undefined ? ((j.payMin ?? top) + j.payMax) / 2 : top;
+    const floor = c.truth.payFloor;
+    if (!Number.isFinite(floor) || floor <= 0) return top > 0 ? 0.5 : 0;
+    return Math.max(-0.6, Math.min(0.5, (0.5 * (top + mid) - floor) / floor));
   }
   famMatch(c: Candidate, j: Job): number { return j.family === c.truth.family ? 1 : c.stated.families.includes(j.family) ? 0.4 : -1.2; }
   modeFit(c: Candidate, j: Job): number { return c.truth.modes.includes(j.mode) ? (j.mode === "remote" ? 1 : 0.6) : -1; }
