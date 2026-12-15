@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "UPSTASH_REDIS_REST_TOKEN" || key === "TURSO_AUTH_TOKEN" || key === "NEON_API_KEY" || key === "PLANETSCALE_SERVICE_TOKEN" || key === "RENDER_API_KEY"
     ) {
       continue;
     }
