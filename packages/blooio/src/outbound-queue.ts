@@ -961,6 +961,7 @@ export class OutboundQueue {
 
   /** A delivery receipt (any app on the line). Undefined when the provider id is not ours. Never goes back. */
   async applyStatus(u: StatusUpdate): Promise<StatusChange | undefined> {
+    u = { ...u, status: u.status.trim().toLowerCase() as StatusUpdate["status"] };
     for (;;) {
       const [r] = await this.sql`select * from platform.outbound where provider_message_id = ${u.providerMessageId}`;
       if (!r) return undefined;
