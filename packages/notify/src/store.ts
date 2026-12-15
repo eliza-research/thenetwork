@@ -185,7 +185,8 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async insertToken(t: TaskToken) {
     if (this.tokens.has(t.token)) return false;
-    this.tokens.set(t.token, { ...t, itemIds: [...t.itemIds] });
+    const personId = typeof t.personId === "string" ? t.personId.trim() : t.personId;
+    this.tokens.set(t.token, { ...t, personId, itemIds: [...t.itemIds] });
     return true;
   }
 
