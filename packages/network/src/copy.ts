@@ -321,8 +321,8 @@ export function formatSilentPartnerVenueSwap(
   venue: string,
   opts: { area?: string; note?: string } = {}
 ): string {
-  const w = cleanPhrase(when) || "our plan";
-  const v = cleanPhrase(venue) || "the new spot";
+  const w = cleanPhrase(when.replace(/[\u200b-\u200d\u2060\ufeff]/g, "")) || "our plan";
+  const v = cleanPhrase(venue.replace(/[\u200b-\u200d\u2060\ufeff]/g, "")) || "the new spot";
   const details = [opts.area ? cleanPhrase(opts.area) : "", opts.note ? cleanPhrase(opts.note) : ""].filter(Boolean);
   const detailBit = details.length ? ` (${details.join(", ")})` : "";
   return clampSms(
