@@ -172,7 +172,13 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "SSH_AUTH_SOCK" ||
+      key === "GNUPGHOME" ||
+      key === "AWS_ACCESS_KEY_ID" ||
+      key === "AWS_SECRET_ACCESS_KEY" ||
+      key === "AWS_SESSION_TOKEN" ||
+      key === "GOOGLE_APPLICATION_CREDENTIALS"
     ) {
       continue;
     }
