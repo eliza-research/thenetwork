@@ -42,7 +42,7 @@ export function Select({
           className,
         )}
       >
-        <SelectPrimitive.Value placeholder={placeholder} />
+        <SelectPrimitive.Value placeholder={typeof placeholder === "string" && placeholder.trim() ? placeholder.trim() : undefined} />
         <SelectPrimitive.Icon asChild>
           <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 text-muted-foreground">
             <path d="m4 6 4 4 4-4" />
