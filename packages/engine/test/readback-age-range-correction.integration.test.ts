@@ -48,3 +48,34 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding waived pair ranges with an attached bound read as no age range", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads a waived pair with an older or younger tail as no age range", () => {
+    expect(extractSlopProfile([base + "nobody has to be 25 to 30 or older" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be 25 to 30 or younger" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be 25 to 30+" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "no one has to be 25 to 30 or older" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "nobody has to be 25 to 30 or older", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+  });
+
+  it("reads a waived pair with a til or decade-first tail as no age range", () => {
+    expect(extractSlopProfile([base + "nobody has to be 25 til 30 or older" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be late 20s to 35 or older" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be 25 to early 30s or younger" + tail]).ageRange?.value).toBeUndefined();
+  });
+
+  it("keeps a real bound stated beside a waived pair and tail", () => {
+    expect(extractSlopProfile([base + "nobody has to be 25 to 30 or older but at least 20" + tail]).ageRange?.value).toEqual([20, 99]);
+    expect(extractSlopProfile([base + "nobody has to be 25 to 30 or younger but 50 max" + tail]).ageRange?.value).toEqual([18, 50]);
+    expect(readBack(extractSlopProfile([base + "nobody has to be 25 to 30 or older but at least 20" + tail]))).toContain("20+");
+  });
+
+  it("keeps positive and plain ranges reading as before", () => {
+    expect(extractSlopProfile([base + "25 to 30 or older" + tail]).ageRange?.value).toEqual([25, 30]);
+    expect(extractSlopProfile([base + "must be 25 to 30 or older" + tail]).ageRange?.value).toEqual([25, 30]);
+    expect(extractSlopProfile([base + "25 to 30" + tail]).ageRange?.value).toEqual([25, 30]);
+  });
+});
