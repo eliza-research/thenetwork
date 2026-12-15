@@ -7,5 +7,8 @@ describe("cap-validate-removal-reason-case", () => {
     expect(validateCapitalEvent(ev)).toBeUndefined();
     expect(ev.reason).toBe("serious_abuse");
     expect(validateCapitalEvent({ ...ev, id: "e2", reason: "boredom" })).toBe("reason");
+    const padded = { ...ev, id: "e3", reason: " Serious_Abuse " }; expect(validateCapitalEvent(padded)).toBeUndefined(); expect(padded.reason).toBe("serious_abuse");
+    expect(validateCapitalEvent(Object.freeze({ ...ev, id: "e4", reason: "Serious_Abuse" }))).toBe("reason");
+    expect(validateCapitalEvent(Object.freeze({ ...ev, id: "e5", reason: "serious_abuse" }))).toBeUndefined();
   });
 });
