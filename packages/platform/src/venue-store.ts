@@ -275,7 +275,7 @@ export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: reado
 }
 
 export function remainingVenueSeeds(stored: readonly VenueRecord[], seeds: readonly VenueRecord[]): readonly VenueRecord[] {
-  if (!seeds.length) return seeds;
+  if (!seeds.length) return [];
   const storedIds = new Set(stored.map(venue => venue.id));
   return dedupeVenuesById(seeds.filter(venue => !storedIds.has(venue.id)));
 }
