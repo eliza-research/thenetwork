@@ -285,7 +285,7 @@ export class Notifier {
    * cannot be sent after the underlying item set changes. Seen items alone cancel only when all were seen.
    */
   stillNeeded(deliveryId: string, now: number): Promise<boolean> {
-    return queuedInboxDigestCurrent(deliveryId, now, {
+    return queuedInboxDigestCurrent(deliveryId.trim(), now, {
       readDelivery: id => this.store.getDelivery(id),
       idFor: deliveryIdFor,
       readItems: ids => this.store.getItems(ids),
