@@ -48,7 +48,8 @@ function countsFeedLine(f: ObsFeedItem): string {
     if (shadow) return `Shadow run with ${shadow[1]} proposals, none sent`;
   }
   const count = f.members?.length ?? 0;
-  return count > 1 ? `${countsFeedText[f.kind]} (${count} members)` : countsFeedText[f.kind];
+  const line = Object.hasOwn(countsFeedText, f.kind) ? countsFeedText[f.kind] : "Network activity";
+  return count > 1 ? `${line} (${count} members)` : line;
 }
 
 function countsFeed(items: ObsFeedItem[]): ObsFeedItem[] {
