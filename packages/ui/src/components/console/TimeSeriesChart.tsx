@@ -96,6 +96,10 @@ export function TimeSeriesChart({
 
   const resolved = series.map((item, index) => ({
     ...item,
+    // Values past the last label have no bucket: left in, they still fed the
+    // y-axis scale (one stray tail value flattened every plotted point) and
+    // the line drew points beyond the plot's right edge.
+    values: item.values.slice(0, labels.length),
     token: item.color ?? palette[index % palette.length],
     visible: !hiddenIds.includes(item.id),
   }));
