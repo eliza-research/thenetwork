@@ -92,6 +92,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async getItems(ids: string[], lock = false) {
+    ids = [...new Set(ids)];
     const n = numIds(ids);
     if (!n.length) return [];
     const rows = await this.sql`select * from notify.inbox_items where id = any(${this.sql.array(n, "int8")})
