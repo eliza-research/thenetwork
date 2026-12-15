@@ -235,6 +235,11 @@ function assertRuntimeAlignment(at: ElizaCheckout): void {
   for (const dep of ALIGNED_DEPS) {
     const elizaVersion = elizaDeps[dep];
     const localVersion = localDeps[dep];
+    if (elizaVersion === "latest" || elizaVersion === "*" || localVersion === "latest" || localVersion === "*") {
+      throw new Error(
+        `Version mismatch for "${dep}": aligned versions must be pinned, not a dist-tag or wildcard.`,
+      );
+    }
     if (!elizaVersion || !localVersion || elizaVersion !== localVersion) {
       throw new Error(
         `Version mismatch for "${dep}": pinned Eliza plugin-network has "${elizaVersion ?? "missing"}", @thenetwork/core has "${localVersion ?? "missing"}". Move both together.`,
