@@ -303,7 +303,8 @@ export class OutboundQueue {
   constructor(o: QueueOptions) {
     this.o = o;
     this.line = normalizeAddress(o.line);
-    this.app = o.app;
+    this.app = o.app.trim();
+    if (!this.line || !this.app) throw new Error("OutboundQueue needs a line and an app");
     this.instance = o.instance ?? `pid-${process.pid}`;
   }
 
