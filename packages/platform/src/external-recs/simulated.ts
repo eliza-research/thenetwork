@@ -80,16 +80,16 @@ const CITY_FIXTURES: Readonly<Record<City, CityFixtureMeta>> = {
 
 export class SimulatedExternalProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "simulated";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["friendship", "dating", "business", "exchange"];
-  readonly supportedKinds: readonly ExternalRecKind[] = [
+  readonly supportedDomains: readonly ExternalRecDomain[] = Object.freeze(["friendship", "dating", "business", "exchange"] as const);
+  readonly supportedKinds: readonly ExternalRecKind[] = Object.freeze([
     "ExtPublicMunicipalEvent",
     "ExtPublicEvent",
     "ExtClassifiedExchange",
     "ExtJobOrGig",
     "ExtDatingSingles",
-  ];
+  ] as const);
   readonly allowsMinors = true;
-  readonly pacing: ExternalRecProviderPacing = {
+  readonly pacing: ExternalRecProviderPacing = Object.freeze({
     complianceMode: "public_open_data",
     cacheTtlMs: 3_600_000,
     staleWhileRevalidateMs: 6 * 3_600_000,
@@ -99,7 +99,7 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
     maxConcurrency: 10,
     maxResponseBytes: 512 * 1024,
     timeoutMs: 1_000,
-  };
+  });
 
   private readonly includeAdversarial: boolean;
   private simulateCaptchaBlock: boolean;
