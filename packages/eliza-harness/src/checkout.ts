@@ -172,7 +172,13 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "LD_LIBRARY_PATH" ||
+      key === "PYTHONPATH" ||
+      key === "RUBYOPT" ||
+      key === "PERL5OPT" ||
+      key === "JAVA_TOOL_OPTIONS" ||
+      key === "_JAVA_OPTIONS"
     ) {
       continue;
     }
