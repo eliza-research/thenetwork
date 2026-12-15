@@ -172,7 +172,15 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "HTTP_PROXY" ||
+      key === "HTTPS_PROXY" ||
+      key === "ALL_PROXY" ||
+      key === "NO_PROXY" ||
+      key === "http_proxy" ||
+      key === "https_proxy" ||
+      key === "all_proxy" ||
+      key === "no_proxy"
     ) {
       continue;
     }
