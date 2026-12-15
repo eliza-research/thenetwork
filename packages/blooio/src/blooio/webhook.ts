@@ -170,7 +170,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
 
   if (type === "message.reaction") {
     const contact = isPlainObject(d.contact) ? d.contact : {};
-    const from = str(d.sender) ?? str(contact.identifier);
+    const from = str(d.sender) ?? str(contact.identifier) ?? str(d.from_number) ?? str(d.from);
     if ((typeof d.direction === "string" && d.direction.trim().toLowerCase() === "outbound") || !from) return { kind: "ignored", eventId, type, reason: "own or anonymous reaction" };
     return {
       kind: "reaction", channel: "blooio", eventId, chatId: str(d.chat_id) ?? from, from,
