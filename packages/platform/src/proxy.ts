@@ -32,7 +32,7 @@ export interface ProxyFacts { method: string; path: string; host: string; ip: st
 
 const enc = new TextEncoder();
 const b64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const message = (f: ProxyFacts) => ["v1", f.method.toUpperCase(), f.path, f.host.toLowerCase(), f.ip, String(f.ts)].join("\n");
+const message = (f: ProxyFacts) => ["v1", f.method.trim().toUpperCase(), f.path, f.host.toLowerCase(), f.ip, String(f.ts)].join("\n");
 
 async function hmac(secret: string, text: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
