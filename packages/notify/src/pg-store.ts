@@ -15,7 +15,8 @@ const ts = (v: number | undefined) => (v === undefined ? null : new Date(v));
 const toId = (n: unknown) => `inb_${n}`;
 const fromId = (id: string) => {
   const m = /^inb_(\d+)$/.exec(id);
-  return m ? m[1]! : null;
+  if (!m || m[1]!.length > 19 || BigInt(m[1]!) > 9223372036854775807n) return null;
+  return m[1]!;
 };
 const numIds = (ids: string[]) => ids.map(fromId).filter((x): x is string => x !== null);
 const bigintArray = (v: unknown): string[] => (Array.isArray(v) ? v : String(v).replace(/[{}]/g, "").split(",").filter(Boolean)).map(String);
