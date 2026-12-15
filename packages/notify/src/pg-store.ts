@@ -78,6 +78,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async addDelivered(input: InboxItemInput, d: Parameters<NotifyStore["addDelivered"]>[1]) {
+    if (typeof d.deliveryId !== "string" || !d.deliveryId.trim() || d.deliveryId.trim().startsWith("ntf_")) throw new Error("addDelivered needs a non-scheduler delivery id");
     return this.sql.begin(async tx => {
       const r = await this.insertItem(tx, input, d.sentAt, true);
       if (r.item.notifiedAt !== undefined) return r;
