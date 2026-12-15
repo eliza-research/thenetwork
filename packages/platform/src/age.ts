@@ -204,7 +204,7 @@ export function mergedFloors(moved: AgeFloorRecord, existing: AgeFloorRecord | u
   if (!existing) return moved;
   const readings = moved.readings || existing.readings ? mergeRecords(floorReadings(moved), floorReadings(existing)) ?? null : null;
   const lower = moved.age <= existing.age ? moved : existing;
-  return { age: lower.age, at: lower.at, readings, firstExact: false };
+  return { age: lower.age, at: lower.at, readings, firstExact: moved.firstExact === true && existing.firstExact === true };
 }
 
 export function movedPersonAge(s: AgeStanding, at: number): MovedPersonAge | undefined {
