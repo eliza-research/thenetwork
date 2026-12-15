@@ -299,8 +299,8 @@ export type SafeBoundaryResult =
       readonly message: string;
     };
 
-const CHILDCARE_BOUNDARY_RE = /\b(?:baby[\s-]?sit(?:ter|ting)?|nann(?:y|ies)|au\s+pair|child[\s-]?care|day[\s-]?care\s+(?:provider|share|swap)|watch(?:ing)?\s+(?:my|our)\s+(?:kids?|children|toddler|baby)|(?:pick\s+up|drop\s+off)\s+(?:my|our)\s+(?:kids?|children)\s+(?:from|at)\s+school|tutor(?:ing)?\s+(?:for\s+)?(?:my|our)\s+(?:\d{1,2}\s*(?:yo|y\/o|year\s+old)\s+)?(?:kid|child|son|daughter))\b/i;
-const RIDESHARE_BOUNDARY_RE = /\b(?:ride[\s-]?share|carpool\s+(?:for\s+(?:cash|money|\$\d+)|split\s+fare)|(?:need|looking\s+for|offering)\s+(?:a\s+)?(?:paid\s+)?(?:ride|lift|driver)\s+(?:to|from)\s+(?:the\s+)?(?:airport|jfk|lga|ewr|sfo|lax|ord|mia|\w+)|private\s+driver\s+for\s+hire|uber\s+alternative)\b/i;
+const CHILDCARE_BOUNDARY_RE = /\b(?:baby[\s-]?sit(?:ter|ting)?|nann(?:y|ies)|au\s+pair|child[\s-]?care|day[\s-]?care(?:\s+(?:provider|share|swap|needed|wanted|opening|spot))?|after[\s-]?school\s+care|(?:school|preschool)\s+(?:pick[\s-]?up|drop[\s-]?off)|watch(?:ing)?\s+(?:my|our)\s+(?:kids?|children|toddler|baby)|(?:pick\s+up|drop\s+off)\s+(?:my|our)\s+(?:kids?|children)\s+(?:from|at)\s+school|tutor(?:ing)?\s+(?:for\s+)?(?:my|our)\s+(?:\d{1,2}\s*(?:yo|y\/o|year\s+old)\s+)?(?:kid|child|son|daughter))\b/i;
+const RIDESHARE_BOUNDARY_RE = /\b(?:ride[\s-]?share|airport\s+(?:pick[\s-]?up|drop[\s-]?off|ride)|(?:need|looking\s+for|offering)\s+(?:a\s+)?(?:ride|lift)(?:\s|$|[.!?,;:])|carpool\s+(?:for\s+(?:cash|money|\$\d+)|split\s+fare)|(?:need|looking\s+for|offering)\s+(?:a\s+)?(?:paid\s+)?(?:ride|lift|driver)\s+(?:to|from)\s+(?:the\s+)?(?:airport|jfk|lga|ewr|sfo|lax|ord|mia|\w+)|private\s+driver\s+for\s+hire|uber\s+alternative)\b/i;
 
 export function checkChildcareOrRideshareBoundary(text: string, city: City = "nyc"): SafeBoundaryResult {
   const variants = textVariants(text);
