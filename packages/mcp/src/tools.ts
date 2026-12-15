@@ -592,6 +592,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         else if (typeof l.priceCents === "number" && Number.isInteger(l.priceCents) && l.priceCents >= 0 && l.priceCents <= 100_000_000) priceCents = l.priceCents;
         else return { ok: false, message: "listing.priceCents must be a non-negative integer or null." };
       }
+      if (l.mode === "paid_in_person" && (priceCents === undefined || priceCents === null || priceCents === 0)) {
+        return { ok: false, message: "listing.priceCents must name the price for a paid listing." };
+      }
       if ((l.mode === "free" || l.mode === "swap") && priceCents !== undefined && priceCents !== null && priceCents > 0) {
         return { ok: false, message: "listing.priceCents must be 0 for free or swap listings." };
       }
