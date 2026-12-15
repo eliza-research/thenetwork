@@ -282,6 +282,10 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "alchemy.run.ts" ||
     lower === "deploy/canary-controller.ts" ||
     lower.endsWith(".lock") ||
+    lower.endsWith(".pem") ||
+    lower.endsWith(".key") ||
+    lower === "id_rsa" ||
+    lower.endsWith("/id_rsa") ||
     lower.endsWith("lock.json")
   ) {
     return { normalized, pathClass: "CiOrLockfile" };
