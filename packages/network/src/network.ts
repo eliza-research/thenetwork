@@ -680,12 +680,12 @@ const BARE_SURVEY_YES_NO_RE = /^(?:yes|yeah|yep|yup|no|nope|nah)[.!?]*$/i;
 
 export function classifyVenueRejection(body: string): VenueRejectionReason {
   const t = body.trim().toLowerCase();
-  if (/\b(?:sober|alcohol|bar|brewery|wine|halal|kosher|allerg|peanut|shellfish|gluten|celiac|wheelchair|stairs|smoke|smoking|too dark|unsafe|daytime)\b/.test(t)) return "red_line";
+  if (/\b(?:sober|alcohol|bar|brewery|wine|halal|kosher|allerg|peanut|shellfish|gluten|celiac|wheelchair|stairs|smoke|smoking|too dark|unsafe|daytime|step[- ]free|service (?:dog|animal)|not accessible|no (?:ramp|lift|elevator))\b/.test(t)) return "red_line";
   if (/\b(?:already been|been there|went there|just went|go there all the time|too familiar)\b/.test(t)) return "already_been";
   if (/\b(?:too far|far|commute|train|subway|drive|closer|neighborhood|other side|across town)\b/.test(t)) return "too_far";
-  if (/\b(?:price|pricey|expensive|cheaper|budget|cost|spend|fancy)\b/.test(t)) return "price";
+  if (/\b(?:price|pricey|expensive|cheaper|budget|cost|spend|fancy|cash only|card only)\b/.test(t)) return "price";
   if (/\b(?:time|earlier|later|busy|can'?t make|reschedule|another day|wrong day)\b/.test(t)) return "bad_time";
-  if (/\b(?:loud|noisy|quiet|vibe|crowded|packed|chill|cozy|coffee|tea|casual|bar-y|stuffy)\b/.test(t)) return "wrong_vibe";
+  if (/\b(?:loud|noisy|quiet|vibe|crowded|packed|chill|cozy|coffee|tea|casual|bar-y|stuffy|no seating|nowhere to sit|too (?:hot|cold))\b/.test(t)) return "wrong_vibe";
   return "bare_no";
 }
 
