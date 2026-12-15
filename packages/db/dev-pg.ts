@@ -141,6 +141,7 @@ export async function ensureTestTemplate(): Promise<string> {
 
 export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {}): Promise<string> {
   if (!/^[a-z0-9_]+$/.test(dbName)) throw new Error(`Invalid test database name: ${dbName}`);
+  if (opts.skipUp !== undefined && typeof opts.skipUp !== "boolean") throw new TypeError("cloneTestDb skipUp must be a boolean");
   if (!opts.skipUp) await devPgUp();
   const url = `${DEV_PG_SERVER}/${dbName}`;
   const create = (admin: SQL, from: string) => admin.unsafe(`drop database if exists ${dbName} with (force)`)
