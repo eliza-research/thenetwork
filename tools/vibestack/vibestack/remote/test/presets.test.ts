@@ -211,6 +211,13 @@ describe("detectTargetPresets & remote layering", () => {
     expect(mergePresetLayers([])).toEqual({});
   });
 
+  it("a non-finite or non-positive preset resource does not poison the merged layer", () => {
+    expect(mergePresetLayers([{ memoryGb: 6, cpus: 4 }, { memoryGb: Number.NaN, cpus: Number.POSITIVE_INFINITY }]))
+      .toEqual({ memoryGb: 6, cpus: 4 });
+    expect(mergePresetLayers([{ memoryGb: -2, cpus: 0 }])).toEqual({});
+    expect(mergePresetLayers([{ memoryGb: 6 }, { memoryGb: 8 }])).toEqual({ memoryGb: 8 });
+  });
+
   it("keeps every file under src/remote/ self-contained with zero parent imports", () => {
     const remoteDir = path.resolve(import.meta.dirname, "..");
     const files = fs.readdirSync(remoteDir).filter((name) => name.endsWith(".ts")).sort();
