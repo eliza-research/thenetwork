@@ -48,3 +48,40 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding last age mention wins across range loops", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("does not let an earlier decade overwrite a later decade pair", () => {
+    expect(extractSlopProfile([base + "in their 40s, early to late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "in their forties, early to late thirties" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "in their 40s, mid to late 30s" + tail]).ageRange?.value).toEqual([33, 39]);
+    expect(extractSlopProfile([base + "in their 40s, early and late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+  });
+
+  it("does not let an earlier decade or pair overwrite a later numeric range", () => {
+    expect(extractSlopProfile([base + "in their 40s, 25 to 35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "in their 50s, 25 to 35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "early to late 30s, 25 to 35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "early to late 40s, 25 to 35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "past their 30s, 25 to 35" + tail]).ageRange?.value).toEqual([25, 35]);
+  });
+
+  it("does not let an earlier number-decade span overwrite a later decade or pair", () => {
+    expect(extractSlopProfile([base + "25 to early 30s, in their 40s" + tail]).ageRange?.value).toEqual([40, 49]);
+    expect(extractSlopProfile([base + "25 to early 30s, early to late 40s" + tail]).ageRange?.value).toEqual([40, 49]);
+    expect(extractSlopProfile([base + "late 20s to 35, in their 40s" + tail]).ageRange?.value).toEqual([40, 49]);
+    expect(extractSlopProfile([base + "25 to 35, in their 40s, early to late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+  });
+
+  it("leaves mentions that already read in text order as they were", () => {
+    expect(extractSlopProfile([base + "early to late 30s, in their 40s" + tail]).ageRange?.value).toEqual([40, 49]);
+    expect(extractSlopProfile([base + "25 to 35, early to late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "in their 40s, 25 to early 30s" + tail]).ageRange?.value).toEqual([25, 33]);
+    expect(extractSlopProfile([base + "in their early to late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "25 to early 30s" + tail]).ageRange?.value).toEqual([25, 33]);
+    expect(extractSlopProfile([base + "in their late 20s to 35" + tail]).ageRange?.value).toEqual([26, 35]);
+    expect(extractSlopProfile([base + "in their 30s to 40s" + tail]).ageRange?.value).toEqual([30, 49]);
+  });
+});
