@@ -76,7 +76,7 @@ export const joinBirthDateUsable = (birthKey: number, at: number): boolean =>
   birthKeyOfParts(Math.trunc(birthKey / 10000), Math.trunc(birthKey / 100) % 100, birthKey % 100) === birthKey && birthKeyUsable(birthKey, earliestDayKeyOf(at));
 
 export const readingAge = (stated: AgeReading, at: number): number =>
-  stated.kind === "age" ? stated.age : ageOnDay(stated.birthDate, earliestDayKeyOf(at));
+  stated.kind === "age" ? (validAge(stated.age) ? stated.age : -1) : ageOnDay(stated.birthDate, earliestDayKeyOf(at));
 
 export function signupEligibilityAt(birthKey: number): number {
   const date = signupAdultDate({ year: Math.trunc(birthKey / 10000), month: Math.trunc(birthKey / 100) % 100, day: birthKey % 100 });
