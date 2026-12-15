@@ -221,7 +221,11 @@ export function ready(at: ElizaCheckout): boolean {
 }
 
 function readDependencies(pkgJsonPath: string): Record<string, string> {
-  const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
+  const raw = readFileSync(pkgJsonPath, "utf8");
+  if ((raw.match(/"dependencies"\s*:/g) ?? []).length > 1) {
+    throw new Error(`${pkgJsonPath}: duplicate "dependencies" key`);
+  }
+  const parsed = JSON.parse(raw) as {
     dependencies?: Record<string, string>;
   };
   return parsed.dependencies ?? {};
