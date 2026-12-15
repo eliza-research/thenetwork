@@ -137,7 +137,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       messageId,
       eventId,
       from,
-      to: str(d.recipient) ?? str(d.channel_address) ?? str(d.internal_id) ?? null,
+      to: str(d.recipient) ?? str(d.to) ?? str(d.channel_address) ?? str(d.internal_id) ?? null,
       chatId,
       isGroup: group !== null || d.is_group === true || /^grp_/i.test(chatId),
       groupId: group ? str(group.group_id) : undefined,
