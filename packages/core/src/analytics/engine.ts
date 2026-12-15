@@ -141,6 +141,12 @@ export function classifyChurnReason(member: MemberLifecycleRecord, nowMs: number
 }
 
 export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowMs: number): AnomalyAlert[] {
+  const checked = { ...counters };
+  for (const key of Object.keys(checked) as (keyof SafetyInvariantCounters)[]) {
+    const value = checked[key];
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) checked[key] = 1;
+  }
+  counters = checked;
   const alerts: AnomalyAlert[] = [];
   if (counters.canaryLeaks > 0) {
     alerts.push({
