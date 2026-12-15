@@ -92,7 +92,7 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
         ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
         json: true,
         ...(o.reasoningEffort !== undefined ? { reasoningEffort: o.reasoningEffort } : {}),
-        ...(o.promptCacheKey !== undefined ? { promptCacheKey: o.promptCacheKey } : {}),
+        ...(typeof o.promptCacheKey === "string" && o.promptCacheKey.trim() ? { promptCacheKey: o.promptCacheKey.trim() } : {}),
         ...(left !== undefined ? { deadlineMs: left } : {}),
         ...(o.signal ? { signal: o.signal } : {}),
       };
