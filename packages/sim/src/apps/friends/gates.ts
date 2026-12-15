@@ -30,8 +30,14 @@ export function boroughRatio(p: FriendsMetrics[], minN: number): { min: number; 
   let min = NaN, worst = "";
   if (!Number.isFinite(v) || v <= 0) return { min, worst, worstSeed };
   for (const b of BIG) {
-    if (M(p, m => m.v14ByBorough[b]?.n ?? 0) < minN) continue;
-    const r = M(p, m => m.v14ByBorough[b]?.v14 ?? NaN) / v;
+    // A seed with no cohort for this borough measured neither its size
+    // nor its rate: counting it as n=0 halved the mean size, and its
+    // NaN rate poisoned the mean rate, so a borough measured in one
+    // seed and absent in another reported no ratio at all. Average
+    // over the seeds that measured the borough, like perSeed above.
+    const cohorts = p.flatMap(m => (m.v14ByBorough[b] ? [m.v14ByBorough[b]] : []));
+    if (mean(cohorts.map(c => c.n)) < minN) continue;
+    const r = mean(cohorts.map(c => c.v14)) / v;
     if (Number.isFinite(r) && (Number.isNaN(min) || r < min)) { min = r; worst = b; }
   }
   return { min, worst, worstSeed };
