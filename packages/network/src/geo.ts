@@ -187,6 +187,7 @@ const TAG_HINTS: Record<string, string[]> = {
  */
 export function travelMinutes(a: Neighborhood | Venue, b: Neighborhood | Venue): number {
   const d = km(a, b);
+  if (!Number.isFinite(d)) return Infinity;
   if (d < 1.2) return Math.round(d * 12);
   let m = 8 + 3.2 * d;
   if (a.borough !== b.borough) {
