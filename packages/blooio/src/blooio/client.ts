@@ -111,7 +111,7 @@ async function readErrorBody(res: Response): Promise<{ code?: string; message?: 
   try {
     const body = await readResponseJson(res) as Record<string, unknown>;
     // v4: { error: { code, message } }   v2: { error: "code", message, code? }
-    if (body.error && typeof body.error === "object") {
+    if (body.error && typeof body.error === "object" && !Array.isArray(body.error)) {
       const e = body.error as Record<string, unknown>;
       return { code: typeof e.code === "string" ? e.code : undefined, message: typeof e.message === "string" ? e.message : undefined };
     }
