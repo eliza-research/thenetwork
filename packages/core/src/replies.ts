@@ -80,6 +80,7 @@ export const SPANISH_MONTHS: Readonly<Record<string, number>> = {
   noviembre: 11, nov: 11,
   diciembre: 12, dic: 12,
 };
+Object.freeze(SPANISH_MONTHS);
 
 export const REPLY_LEXICON = {
   spanishPositive: [
