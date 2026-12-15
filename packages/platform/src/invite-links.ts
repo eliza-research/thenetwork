@@ -14,8 +14,9 @@ export class InvitationUnavailable extends Error {
 }
 
 export function memberInvitationHash(key: string, app: AppId, token: string): string | undefined {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) return;
-  return keyedHash(key, `member_invitation:${app}:${token}`);
+  const clean = token.trim();
+  if (!/^[A-Za-z0-9_-]{43}$/.test(clean) || Buffer.from(clean, "base64url").toString("base64url") !== clean) return;
+  return keyedHash(key, `member_invitation:${app}:${clean}`);
 }
 
 export function newMemberInvitation(key: string, app: AppId): { token: string; tokenHash: string } {
