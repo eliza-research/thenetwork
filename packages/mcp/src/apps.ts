@@ -15,7 +15,7 @@ export type Surface = "full" | "openai";
 export const connectorApp: Record<McpAppId, ConnectorApp> = { ntwrk: "Ntwrk", slop: "Slop", peon: "Peon", friends: "Friends" };
 
 /** The generated surface name of each client surface (spec/connectorTools.md:9). */
-export const connectorSurface: Record<Surface, ConnectorSurface> = { full: "FullSurface", openai: "OpenAiSurface" };
+export const connectorSurface: Readonly<Record<Surface, ConnectorSurface>> = Object.freeze({ full: "FullSurface", openai: "OpenAiSurface" });
 
 export interface McpApp {
   id: McpAppId;
