@@ -75,7 +75,7 @@ export function nextAllowedAt(ms: number, tz: string, w: QuietWindow = DEFAULT_Q
     }
     cursor = transition;
   }
-  if (spread && spread.windowMs && spread.windowMs > 0) {
+  if (spread && Number.isFinite(spread.windowMs) && spread.windowMs > 0) {
     return applyQuietHoursSpread(openAt, spread.key, spread.windowMs);
   }
   return openAt;
