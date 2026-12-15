@@ -134,6 +134,8 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async recordDeliveryIn(tx: SQL, d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    const deliveryPerson = typeof d.personId === "string" ? d.personId.trim() : d.personId;
+    d = { ...d, personId: deliveryPerson };
     const ids = tx.array(numIds(d.itemIds), "int8");
     const sentAt = new Date(d.sentAt);
     if (d.deliveryId.startsWith("ntf_")) {
