@@ -1563,11 +1563,12 @@ for (const id of CITY_IDS) {
 }
 
 export function getCity(id: CityId): CitySpec | undefined {
-  return registry.get(id) ?? registry.get(id.trim().toLowerCase());
+  const spec = registry.get(id) ?? registry.get(id.trim().toLowerCase());
+  return spec ? { ...spec } : undefined;
 }
 
 export function listCities(): CitySpec[] {
-  return [...registry.values()];
+  return [...registry.values()].map(spec => ({ ...spec }));
 }
 
 export function getCityIds(): CityId[] {
