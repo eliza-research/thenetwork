@@ -315,6 +315,7 @@ export class OutboundQueue {
   async enqueue(tx: SQL, items: EnqueueInput[]): Promise<void> {
     const now = new Date(this.now);
     for (const i of items) {
+      if (!i.id?.trim() || /[\u0000-\u001f\u007f]/.test(i.id)) throw new Error("outbound id is required");
       const to = normalizeAddress(i.to);
       const media = i.mediaUrls ?? [];
       if (media.length > 10 || media.some(u => !/^https:\/\/[^\s]+$/.test(u))) throw new Error(`outbound ${i.id}: attachments must be at most 10 https links`);
