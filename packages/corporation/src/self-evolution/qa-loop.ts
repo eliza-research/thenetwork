@@ -155,7 +155,9 @@ export class BountiedAdultQaLoop {
         reason: `Tester '${receipt.testerId}' has not passed adult QA recruitment checks.`,
       };
     }
-    if (!proposalId.trim() || !receipt.storyId.trim() || !receipt.receiptId.trim() || !receipt.browserAgentTraceDigest.trim()) {
+    const pid = proposalId.trim();
+    const storyId = receipt.storyId.trim();
+    if (!pid || !storyId || !receipt.receiptId.trim() || !receipt.browserAgentTraceDigest.trim()) {
       return {
         ok: false,
         code: "QA_RECEIPT_MALFORMED",
@@ -163,22 +165,23 @@ export class BountiedAdultQaLoop {
       };
     }
     const receiptId = receipt.receiptId.trim();
-    if ((this.receiptsByProposal.get(proposalId) ?? []).some((r) => r.receiptId === receiptId)) {
+    if ((this.receiptsByProposal.get(pid) ?? []).some((r) => r.receiptId === receiptId)) {
       return {
         ok: false,
         code: "DUPLICATE_QA_RECEIPT_ID",
-        reason: `QA receipt '${receiptId}' is already recorded for proposal '${proposalId}'.`,
+        reason: `QA receipt '${receiptId}' is already recorded for proposal '${pid}'.`,
       };
     }
     const stored: SpecQaReceipt = {
       ...receipt,
+      storyId,
       receiptId,
       defects: receipt.defects.map((d) => ({ ...d })),
       completedAtMs: this.clock.now(),
     };
-    const list = this.receiptsByProposal.get(proposalId) ?? [];
+    const list = this.receiptsByProposal.get(pid) ?? [];
     list.push(stored);
-    this.receiptsByProposal.set(proposalId, list);
+    this.receiptsByProposal.set(pid, list);
     return { ok: true, receipt: { ...stored, defects: stored.defects.map((d) => ({ ...d })) } };
   }
 

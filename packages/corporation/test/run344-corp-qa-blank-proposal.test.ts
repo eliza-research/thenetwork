@@ -9,5 +9,7 @@ describe("corp-qa-blank-proposal", () => {
     expect(loop.submitSpecQaReceipt("  ", receipt as never).ok).toBe(false);
     expect(loop.submitSpecQaReceipt("p1", { ...receipt, storyId: " " } as never).ok).toBe(false);
     expect(loop.submitSpecQaReceipt("p1", receipt as never).ok).toBe(true);
+    expect(loop.submitSpecQaReceipt(" p2 ", { ...receipt, receiptId: "r2", storyId: " s1 " } as never).ok).toBe(true);
+    expect(loop.getReceipts("p2")[0]?.storyId).toBe("s1");
   });
 });
