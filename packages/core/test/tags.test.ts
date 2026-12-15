@@ -299,6 +299,15 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     expect(evaluateTagHardFilters(affirmative, owner, "Friend")).toBe("tag_hard_conflict");
   });
 
+  test("hard must-have rejects a partner who avoids the required tag", () => {
+    const seeker = [makeTag("dating_preference:monogamous", { polarity: "wants", filterMode: "hard" })];
+    const avoids = [makeTag("dating_preference:monogamous", { polarity: "avoids", filterMode: "hard" })];
+    expect(evaluateTagHardFilters(seeker, avoids, "Date")).toBe("tag_must_have_missing");
+    expect(evaluateTagHardFilters(avoids, seeker, "Date")).toBe("tag_must_have_missing");
+    const silent = [makeTag("interest:bouldering")];
+    expect(evaluateTagHardFilters(seeker, silent, "Date")).toBeNull();
+  });
+
   test.each(["I am not allergic to pets", "I AM NOT ALLERGIC TO PETS"])(
     "does not reject a cat owner when the member says %s",
     (statement) => {
