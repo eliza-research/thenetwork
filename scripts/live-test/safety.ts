@@ -251,8 +251,16 @@ export function assertWithinBudget(
   }
 }
 
-const SENSITIVE_KEY_PATTERN =
-  /^(authorization|cookie|set-cookie|x-api-key|api[_-]?key|token|access[_-]?token|refresh[_-]?token|secret|password|passwd|session[_-]?cookie|phone|email|otp|verification[_-]?code)$/i;
+const SENSITIVE_KEY_SEGMENTS = new Set([
+  "authorization", "cookie", "token", "secret", "password", "passwd", "credential", "credentials",
+  "otp", "session", "phone", "email", "bearer",
+]);
+const SENSITIVE_KEY_JOINED = ["apikey", "privatekey", "verificationcode", "setcookie"];
+function isSensitiveKey(key: string): boolean {
+  const segments = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return segments.some(segment => SENSITIVE_KEY_SEGMENTS.has(segment))
+    || SENSITIVE_KEY_JOINED.some(joined => segments.join("").includes(joined));
+}
 
 const PHONE_E164_RE = /\+[1-9]\d{6,14}\b/g;
 const PHONE_NANP_RE = /(?<!\d)(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}(?!\d)/g;
@@ -285,7 +293,7 @@ export function redactSensitive<T>(value: T): T {
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEY_PATTERN.test(k)) {
+      if (isSensitiveKey(k)) {
         out[k] = "[REDACTED]";
       } else {
         out[k] = redactSensitive(v);
