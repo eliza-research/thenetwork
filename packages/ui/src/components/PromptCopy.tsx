@@ -25,7 +25,7 @@ export function PromptCopy({ prompt, copy, canCopy = false, onCopy, promptRef, c
   return (
     <div className={cn("flex max-w-2xl flex-col items-stretch gap-2 rounded-xl border border-border p-2 pt-3.5 sm:min-h-16 sm:flex-row sm:items-center sm:gap-3 sm:py-2 sm:pl-5", className)} {...props}>
       <code ref={promptRef} className="min-w-0 flex-1 px-2 pb-1.5 font-mono text-sm break-all text-foreground select-all sm:p-0 sm:py-2">
-        {prompt}
+        {prompt.trim()}
       </code>
       {canCopy && (
         <Button size="lg" className="h-11 min-w-20 shrink-0 rounded-lg text-base font-semibold" onClick={onCopy}>
