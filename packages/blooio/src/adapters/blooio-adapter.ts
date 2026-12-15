@@ -10,14 +10,14 @@ import {
 } from "../types.ts";
 
 /** Ordered multi-channel fallback chain so Blooio/iMessage is never a single point of failure. */
-export const DEFAULT_FALLBACK_CHANNELS: readonly DeliveryChannel[] = [
+export const DEFAULT_FALLBACK_CHANNELS: readonly DeliveryChannel[] = Object.freeze([
   "imessage",
   "sms",
   "rcs",
   "whatsapp",
   "telegram",
   "mcp",
-];
+]);
 
 export interface FallbackChannelSelectorOptions {
   unavailable?: Iterable<DeliveryChannel>;
