@@ -53,7 +53,7 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
       matchGender: has("romance:is:")[0] as MatchGender | undefined, seeks: has("romance:seeks:") as MatchGender[],
       dating: datingStatementOf(datingFactsOf(tags.map(x => x.t))),
       ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
-      scope, maxMiles: has("slop:max_miles:")[0] ? Number(has("slop:max_miles:")[0]) : undefined,
+      scope, maxMiles: Number.isFinite(Number(has("slop:max_miles:")[0])) && Number(has("slop:max_miles:")[0]) > 0 ? Number(has("slop:max_miles:")[0]) : undefined,
       goal: has("slop:goal:")[0] as Goal | undefined, values,
       dealbreakers: has("slop:dealbreaker:") as Dealbreaker[],
       interests: interestFacets.map(f => f.tags[0]!), shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!),
