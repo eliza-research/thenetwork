@@ -129,7 +129,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  if (parsedUrl?.searchParams.has("sslminprotocolversion") || parsedUrl?.searchParams.has("sslmaxprotocolversion")) {
+  if ([...(parsedUrl?.searchParams.keys() ?? [])].some(name => ["sslminprotocolversion", "sslmaxprotocolversion"].includes(name.toLowerCase()))) {
     throw new Error("database url must not carry an ssl protocol version parameter");
   }
   const list = migrations();
