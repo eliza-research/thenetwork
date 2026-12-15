@@ -73,7 +73,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     .replace(POLITE_HEAD, "")
     .replace(POLITE_TAIL, "$1")
     .replace(/\b(INT|I)\s*-\s*([A-P0-9](?: ?[A-P0-9]){11})\b/gi, (_whole, prefix: string, code: string) => `${prefix}-${code.replace(/ /g, "")}`);
-  const list = /^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
+  const list = /^(?:list|show)(?: me)? (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
   if (list) return { kind: "ListIntents", page: Number(list[1] ?? "1") };
   const listOrdinal = new RegExp(`^(?:list|show) (?:my )?(?:standing )?intents (?:page )?(${ORDINAL_TOKEN})[.!?]?$`, "i").exec(body);
   if (listOrdinal) {
