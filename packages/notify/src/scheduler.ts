@@ -386,6 +386,7 @@ export class Notifier {
 
   /** A surface showed these subjects to the member: their inbox items are seen everywhere. */
   async shownSubjects(personId: string, surface: Surface, subjectIds: string[], now: number): Promise<string[]> {
+    if (!["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"].includes(surface)) return [];
     await this.store.touch(personId, surface, now);
     const wanted = new Set(subjectIds);
     const ids = (await this.store.unseen(personId, now)).filter(i => wanted.has(i.subjectId)).map(i => i.id);
