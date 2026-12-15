@@ -48,3 +48,35 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding negated pair ranges with an attached bound flip to the side they keep", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("flips a negated pair with an older tail to the ages below the pair", () => {
+    expect(extractSlopProfile([base + "must not ever be 25 to 30 or older" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "nobody's 25 to 30 or older" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "must not ever be 25 to early 30s or older" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "must not ever be late 20s to 35 or older" + tail]).ageRange?.value).toEqual([18, 25]);
+    expect(readBack(extractSlopProfile([base + "must not ever be 25 to 30 or older" + tail]))).toContain("up to 24");
+  });
+
+  it("flips a negated pair with a younger tail to the ages above the pair", () => {
+    expect(extractSlopProfile([base + "must not ever be 25 to 30 or younger" + tail]).ageRange?.value).toEqual([31, 99]);
+    expect(extractSlopProfile([base + "nobody's 30 to 40 or younger" + tail]).ageRange?.value).toEqual([41, 99]);
+    expect(readBack(extractSlopProfile([base + "must not ever be 25 to 30 or younger" + tail]))).toContain("31+");
+  });
+
+  it("tightens the flipped side against other bounds and reads no range when the excluded range covers every age", () => {
+    expect(extractSlopProfile([base + "must not ever be 25 to 30 or older but at least 20" + tail]).ageRange?.value).toEqual([20, 24]);
+    expect(extractSlopProfile([base + "must not ever be 25 to 30 or younger but 50 max" + tail]).ageRange?.value).toEqual([31, 50]);
+    expect(extractSlopProfile([base + "must not ever be 18 to 30 or older" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "must not ever be 40 to 99 or younger" + tail]).ageRange?.value).toBeUndefined();
+  });
+
+  it("keeps plain and positive ranges reading as before", () => {
+    expect(extractSlopProfile([base + "25 to 30" + tail]).ageRange?.value).toEqual([25, 30]);
+    expect(extractSlopProfile([base + "must be 25 to 30" + tail]).ageRange?.value).toEqual([25, 30]);
+    expect(extractSlopProfile(["looking for women 40 to 25"]).ageRange?.value).toBeUndefined();
+  });
+});
