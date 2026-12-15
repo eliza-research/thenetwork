@@ -178,6 +178,7 @@ function isolatedEnv(): NodeJS.ProcessEnv {
     }
     env[key] = value;
   }
+  if (!env.HOME && !env.USERPROFILE) env.HOME = os.homedir();
   env.CI = "1";
   return env;
 }
