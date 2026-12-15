@@ -11,6 +11,7 @@ import {
   parseFallbackSmsCommand,
 } from "../service/fallback.ts";
 import { parseMemberTagCommand } from "../service/service.ts";
+import { budgetTierToMaxCents, normalizeBudgetTier } from "../service/solo-concierge.ts";
 
 const START_MS = Date.UTC(2026, 10, 20, 15, 0, 0);
 
@@ -646,5 +647,19 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       appId: "friends", memberId: "m-open" as MemberId, memberAge: 29, command: more,
     });
     expect(openPage2?.body).toContain("Cocktail");
+  });
+
+  test('"more" budget reload keeps the solo default tier-2 cap', () => {
+    // fallbackMemberFilters derives the tier cap through this shared helper,
+    // the same one the solo first page uses.
+    const reloadCap = (raw: unknown) => budgetTierToMaxCents(normalizeBudgetTier(raw));
+    expect(reloadCap(undefined)).toBe(7_500);
+    expect(reloadCap(null)).toBe(7_500);
+    expect(reloadCap("2")).toBe(7_500);
+    expect(reloadCap(9)).toBe(7_500);
+    expect(reloadCap(0)).toBe(0);
+    expect(reloadCap(1)).toBe(2_500);
+    expect(reloadCap(3)).toBe(15_000);
+    expect(reloadCap(4)).toBeUndefined();
   });
 });

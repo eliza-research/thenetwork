@@ -43,7 +43,7 @@ import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, travelOwner, travelPresenceCommand } from "./travel-presence.ts";
 import { soloReplyReplayAllowed } from "@thenetwork/core/rules/soloConcierge";
-import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
+import { budgetTierToMaxCents, normalizeBudgetTier, readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "@thenetwork/platform/venue-store";
 import { applyCareerGigSearchCommand, namesCareerGigSearch, careerGigSearchCommand, careerGigSearchReplyCurrent, purgeCareerGigDrafts } from "./career-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
@@ -1470,9 +1470,9 @@ export class NetworkService implements RuntimeHost {
     const budgetMatch = budgetFacet ? /\$\s*(\d{1,4})\b/.exec(budgetFacet.value) : null;
     const facetBudgetCents = budgetMatch ? Number(budgetMatch[1]) * 100 : undefined;
     const rawTier = (member.prefs as { maxBudgetTier?: unknown } | null)?.maxBudgetTier;
-    const tierBudgetCents = typeof rawTier === "number" && Number.isInteger(rawTier) && rawTier >= 0 && rawTier <= 3
-      ? [0, 2_500, 7_500, 15_000][rawTier]
-      : undefined;
+    // Same derivation as the solo first page: missing/invalid tier defaults
+    // to tier 2 ($75), tier 4 is uncapped.
+    const tierBudgetCents = budgetTierToMaxCents(normalizeBudgetTier(rawTier));
     const budgets = [facetBudgetCents, tierBudgetCents].filter((v): v is number => v !== undefined);
     const maxBudgetCents = budgets.length > 0 ? Math.min(...budgets) : undefined;
     return {
