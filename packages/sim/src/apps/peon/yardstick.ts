@@ -140,7 +140,7 @@ export function marketMeasures(markets: readonly PeonMarket[]): MarketMeasures {
       return c;
     };
     const proposed = m.pairs.filter(p => p.proposed);
-    out.greedyValue += proposed.reduce((s, p) => s + p.value, 0);
+    out.greedyValue += proposed.filter(p => p.value > 0).reduce((s, p) => s + p.value, 0);
     const byCand = count(proposed, "cand"), bySeat = count(proposed, "job");
     const bestCand = count(best.chosen, "cand"), bestSeat = count(best.chosen, "job");
     const degree = count(m.pairs, "job");
