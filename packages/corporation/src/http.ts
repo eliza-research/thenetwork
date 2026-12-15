@@ -94,6 +94,12 @@ export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseU
   }
 
   const raw = (explicitBaseUrl ?? envUrl ?? "").trim().replace(/\/+$/, "");
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) throw new Error("corp base URL must not carry credentials");
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("credentials")) throw err;
+  }
   if (!raw) {
     throw new Error(`Missing baseUrl for corp service '${service}'; set explicit baseUrl or CORP_*_BASE_URL env var.`);
   }
