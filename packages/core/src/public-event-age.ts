@@ -53,8 +53,10 @@ export function listedEventMinimumAge(
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
-  const spelledMin = /\b(?:must be (?:at least )?(?:over |above )?)?twenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus|to (?:enter|attend|get in))\b/i.test(words) ? 21
-    : /\b(?:must be (?:at least )?(?:over |above )?)?eighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus|to (?:enter|attend|get in))\b/i.test(words) ? 18 : 0;
+  const spelledMin = /\bmust be (?:over|above) twenty[ -]one\b/i.test(words) ? 22
+    : /\bmust be (?:over|above) eighteen\b/i.test(words) ? 19
+    : /\b(?:must be (?:at least )?)?twenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus|to (?:enter|attend|get in))\b/i.test(words) ? 21
+    : /\b(?:must be (?:at least )?)?eighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus|to (?:enter|attend|get in))\b/i.test(words) ? 18 : 0;
   const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
   return Math.max(cueMin, ...explicit, ...ranged);
 }
