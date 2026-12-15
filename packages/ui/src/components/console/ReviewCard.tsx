@@ -75,23 +75,26 @@ export type ReviewPersonProps = Omit<ComponentProps<"div">, "children"> & {
 
 /** One participant on an open review card. */
 export function ReviewPerson({ name, place, flags = [], wants, told, className, ...props }: ReviewPersonProps) {
+  const shownFlags = [...new Map(flags.filter((flag) => flag.label.trim()).map((flag) => [flag.label, flag])).values()];
+  const shownWants = wants?.trim() ? wants.trim() : undefined;
+  const shownTold = told?.trim() ? told.trim() : undefined;
   return (
     <div className={cn("flex flex-col gap-1 text-sm", className)} {...props}>
       <div className="flex flex-wrap items-center gap-2">
         {name}
         {place ? <span className="text-muted-foreground">{place}</span> : null}
-        {flags.map((flag) => (
+        {shownFlags.map((flag) => (
           <StatusMark key={flag.label} tone={flag.tone} label={flag.label} title={flag.title} showLabel />
         ))}
       </div>
-      {wants ? (
+      {shownWants ? (
         <p>
-          <span className="text-muted-foreground">wants:</span> “{wants}”
+          <span className="text-muted-foreground">wants:</span> “{shownWants}”
         </p>
       ) : null}
-      {told ? (
+      {shownTold ? (
         <p title="Shown to this member">
-          <span className="text-muted-foreground">told:</span> “{told}”
+          <span className="text-muted-foreground">told:</span> “{shownTold}”
         </p>
       ) : null}
     </div>
