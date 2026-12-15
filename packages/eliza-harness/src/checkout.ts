@@ -95,7 +95,7 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   if (typeof branch !== "string") {
     throw new Error(`${filePath}: missing or invalid "branch"`);
   }
-  if (/^[A-Za-z0-9.-]+:[^/]/.test(remote.trim()) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(remote.trim())) {
+  if (/^[A-Za-z0-9._-]+:/.test(remote.trim()) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(remote.trim())) {
     throw new Error(`${filePath}: "remote" is scp-style and must name a user@host`);
   }
   if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit.trim())) {
