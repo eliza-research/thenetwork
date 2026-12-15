@@ -148,10 +148,11 @@ export class SanctionedAtsIntakeAdapter {
 
     const roles: EmployerRoleWithBilling[] = res.candidates.map((cand) => {
       const tags = cand.tags ?? [];
-      const skills = tags
-        .filter((t) => t.startsWith("skill:"))
-        .map((t) => t.slice("skill:".length));
-      const deptTag = tags.find((t) => t.startsWith("job_type:"))?.slice("job_type:".length) ?? "engineering";
+      const skills = [...new Set(tags
+        .filter((t) => t.trim().toLowerCase().startsWith("skill:"))
+        .map((t) => t.trim().slice("skill:".length).trim().toLowerCase())
+        .filter(Boolean))];
+      const deptTag = tags.find((t) => t.trim().toLowerCase().startsWith("job_type:"))?.trim().slice("job_type:".length).trim() || "engineering";
       const compCents = cand.priceCents ?? 0;
 
       return {
