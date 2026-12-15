@@ -397,6 +397,7 @@ export class Notifier {
 
   /** The member wrote in the thread: every pending delivery counts as acted on the channel. */
   async threadReply(personId: string, channel: Channel, now: number) {
+    if (typeof personId !== "string" || !personId.trim()) return;
     await this.store.touch(personId, channel, now);
     for (const d of await this.store.pendingDeliveries(personId)) await this.store.actOnDelivery(d.deliveryId, channel, now);
   }
