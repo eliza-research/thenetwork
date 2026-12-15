@@ -18,7 +18,7 @@ export type SmsTermsProps = ComponentProps<"section"> & {
 export function SmsTerms({ app, text, ...props }: SmsTermsProps) {
   return (
     <section aria-labelledby={smsTermsAnchor} {...props}>
-      <h2 id={smsTermsAnchor}>{text.heading}</h2>
+      <h2 id={smsTermsAnchor}>{typeof text.heading === "string" && text.heading.trim() ? text.heading : "Text messaging"}</h2>
       {text.lead ? <p>{text.lead}</p> : null}
       <ul>
         {smsTermsItems.map((item) =>
