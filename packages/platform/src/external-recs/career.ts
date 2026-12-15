@@ -263,10 +263,10 @@ export function extractCareerTags(
     .join(" ");
   const out = new Set<string>();
   if (text) {
-    for (const rec of extractTagsDeterministic(text, { lane, isMinor: false, maxTags: 8 }).tags) {
+    const affirmed = text.replace(/\b(?:remote|hybrid)[\s-]?free\b/gi, " ").replace(/\b(?:not|no|never|non|isn't|aren't|don't|doesn't|won't|can't)[\s-]+[^,.;!?]*/gi, " ");
+    for (const rec of extractTagsDeterministic(affirmed, { lane, isMinor: false, maxTags: 8 }).tags) {
       if (rec.polarity !== "avoids") out.add(rec.tagId);
     }
-    const affirmed = text.replace(/\b(?:not|no|never|non)[\s-]+[^,.;!?]*/gi, " ");
     for (const [pattern, tagId] of CAREER_ROLE_PATTERNS) {
       if (pattern.test(affirmed)) out.add(tagId);
     }
