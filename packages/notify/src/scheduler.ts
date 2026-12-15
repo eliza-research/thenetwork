@@ -125,6 +125,7 @@ export class Notifier {
 
   /** The connector is the authority for membership-read access in the digest's app. */
   setAssistantUpdatesLookup(lookup: AssistantUpdatesLookup): void {
+    if (typeof lookup !== "function") throw new Error("assistant updates lookup must be a function");
     this.assistantUpdatesLookup = lookup;
   }
 
