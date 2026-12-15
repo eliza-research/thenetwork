@@ -266,7 +266,7 @@ export function learnedEdges(state: NetworkState): LearnedEdgeRow[] {
     if (!from_id || !to_id || from_id === to_id) return;
     const key = `${from_id}|${to_id}|${type}`;
     const prev = byKey.get(key);
-    const created_at = new Date(Number.isFinite(at) && at > 0 ? at : state.savedAt);
+    const created_at = new Date(Number.isFinite(at) && at > 0 ? at : Number.isFinite(state.savedAt) && state.savedAt > 0 ? state.savedAt : 0);
     if (!prev || strength > prev.strength || (explicit && !prev.explicit)) {
       byKey.set(key, {
         from_id,
