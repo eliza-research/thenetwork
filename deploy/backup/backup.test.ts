@@ -12,7 +12,7 @@ import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
 import { backup, pgEnv, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
 import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, sameServer, type Manifest } from "./lib.ts";
-import { download, restore } from "./restore.ts";
+import { download, latestBackupPrefix, restore } from "./restore.ts";
 import { fakeBucket } from "./test-fixture.ts";
 
 const T = 180_000;
@@ -166,7 +166,18 @@ describe("backup encryption and the bucket check", () => {
     expect((await readFile(migrationFile, "utf8")).length).toBeGreaterThan(0);
   });
 
-  test("download refuses unencrypted downgrade when key is configured or PLATFORM_ENV !== dev, and blocks manifest path traversal", async () => {
+  test("latest backup reads every listing page, and a listing that does not advance is refused", async () => {
+  const keys = Array.from({ length: 151 }, (_, i) => `postgres/prod/2026${String(i).padStart(4, "0")}/manifest.json`);
+  const list = async (after?: string) => {
+    const rest = keys.filter((k) => !after || k > after);
+    return { contents: rest.slice(0, 1).map((key) => ({ key })), isTruncated: rest.length > 1 };
+  };
+  await expect(latestBackupPrefix("postgres/prod/", list)).resolves.toBe("postgres/prod/20260150");
+  const stuck = async () => ({ contents: [{ key: keys[0]! }], isTruncated: true });
+  await expect(latestBackupPrefix("postgres/prod/", stuck)).rejects.toThrow(/did not advance/);
+});
+
+test("download refuses unencrypted downgrade when key is configured or PLATFORM_ENV !== dev, and blocks manifest path traversal", async () => {
     const b = await fakeBucket("ntwrk-backups-sec");
     const dlDir = await mkdtemp(join(tmpdir(), "backup-sec-dl-"));
     try {
