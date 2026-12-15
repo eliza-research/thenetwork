@@ -157,7 +157,13 @@ export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
     na += ai * ai;
     nb += bi * bi;
   }
-  if (na === 0 || nb === 0 || dot === 0 || !Number.isFinite(dot) || !Number.isFinite(na) || !Number.isFinite(nb)) return 0;
+  if (!Number.isFinite(dot) || !Number.isFinite(na) || !Number.isFinite(nb)) {
+    let scale = 0;
+    for (let j = 0; j < n; j++) scale = Math.max(scale, Math.abs(a[j]!), Math.abs(b[j]!));
+    if (!(scale > 0) || !Number.isFinite(scale)) return 0;
+    return cosine(Array.from({ length: n }, (_, j) => a[j]! / scale), Array.from({ length: n }, (_, j) => b[j]! / scale));
+  }
+  if (na === 0 || nb === 0 || dot === 0) return 0;
   const prod = na * nb;
   if (prod > 0.999998 && prod < 1.000002) return Math.max(-1, Math.min(1, dot));
   return Math.max(-1, Math.min(1, dot / Math.sqrt(prod)));
