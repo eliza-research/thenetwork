@@ -22,7 +22,7 @@ export function paired(a: readonly number[], b: readonly number[]): Paired {
   return { n, meanA: ma, meanB: mb, diff, sd, se, lo: diff - t * se, hi: diff + t * se, corr: sa > 0 && sb > 0 ? cov / (sa * sb) : NaN, mde: (t + tq(T80, 0.842, n - 1)) * se };
 }
 
-const f = (x: number, d = 3) => (Number.isFinite(x) ? Number(x.toFixed(d)).toString() : "-");
+const f = (x: number, d = 3) => (Number.isFinite(x) ? Number(x.toFixed(Number.isFinite(d) ? Math.min(100, Math.max(0, Math.floor(d))) : 3)).toString() : "-");
 
 export function meanInterval(xs: readonly number[], unit = "seed"): string {
   const n = xs.length, m = mean(xs), se = n > 1 ? sdOf(xs) / Math.sqrt(n) : NaN, t = tq(T975, 1.96, n - 1);
