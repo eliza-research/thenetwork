@@ -77,7 +77,7 @@ async function devPgUpUncached(): Promise<string> {
   }
   if (ready !== 0) {
     if (!existsSync(join(DEV_PG_DIR, "PG_VERSION"))) {
-      mkdirSync(DEV_PG_DIR, { recursive: true });
+      try { mkdirSync(DEV_PG_DIR, { recursive: true }); } catch { throw new Error(`dev cluster directory ${DEV_PG_DIR} cannot be created; check OBSERVATORY_PG_DIR`); }
       const code = await sh([pgBin("initdb"), "-D", DEV_PG_DIR, "-U", DEV_PG_USER, "-A", "trust", "-E", "UTF8", "--no-locale"], true);
       if (code !== 0) throw new Error("initdb failed");
     }
