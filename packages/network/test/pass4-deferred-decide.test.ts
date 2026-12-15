@@ -310,6 +310,14 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     expect(w.net.setMemberAvailability("a", { quietHours: { start: "99:00", end: "08:00" } }, w.clock.now()).ok).toBe(false);
     expect(w.net.setMemberAvailability("a", { days: ["Tue"], timezone: "Mars/Olympus" }, w.clock.now()).ok).toBe(false);
 
+    // Quiet hours stated in a supplied timezone are read in that zone, not in
+    // the member's home-city zone: 22:00-07:00 Los Angeles is 01:00-10:00 for
+    // this New York member, and the stored window is read in New York.
+    const zoned = w.net.setMemberAvailability("a", { quietHours: { start: "22:00", end: "07:00" }, timezone: "America/Los_Angeles" }, w.clock.now());
+    expect(zoned.ok).toBe(true);
+    expect(zoned.quietHours).toEqual([1, 10]);
+    expect(w.net.exportState().members.find(m => m.id === "a")!.quietHours).toEqual([1, 10]);
+
     const rl1 = w.net.setMemberRedLines("a", ["I'm strictly sober", "peanut allergy"], "merge");
     expect(rl1).toEqual({ ok: true, redLines: ["severe_allergen", "strict_sober"] });
     const rl2 = w.net.setMemberRedLines("a", ["halal"], "merge");

@@ -10692,7 +10692,17 @@ export class ConsentNetwork implements NetworkUnderTest {
       const start = ConsentNetwork.parseQuietHour(input.quietHours.start);
       const end = ConsentNetwork.parseQuietHour(input.quietHours.end);
       if (start === undefined || end === undefined) return { ok: false, error: "invalid_quiet_hours" };
-      quietHours = [start, end];
+      // A supplied timezone states the zone the quiet hours are written in
+      // (as it does for days/windows below). The stored window is read in the
+      // member's home-city zone, so convert instead of dropping the zone.
+      const memberTz = this.memberZone(memberId);
+      const convert = (hour: number) => {
+        if (!input.timezone?.trim() || tz === memberTz) return hour;
+        const day = localParts(now, tz);
+        const parts = localParts(fromLocal(day.year, day.month, day.day, hour, tz), memberTz);
+        return parts.hour + parts.minute / 60;
+      };
+      quietHours = [convert(start), convert(end)];
     }
     const days = (input.days ?? []).map(d => d.trim()).filter(Boolean);
     const windows = (input.windows ?? []).map(w => w.trim()).filter(Boolean);
