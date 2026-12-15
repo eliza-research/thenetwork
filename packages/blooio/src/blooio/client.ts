@@ -230,6 +230,7 @@ export class BlooioClient {
     const chatId = req.to.startsWith("chat:") ? req.to.slice(5) : null;
     const body: Record<string, unknown> = {};
     if (req.text) body.text = req.text;
+    if (req.mediaUrls !== undefined && !Array.isArray(req.mediaUrls)) throw new ChannelSendError("mediaUrls must be an array", "invalid");
     if (req.mediaUrls?.length) body.attachments = req.mediaUrls;
     if (!body.text && !body.attachments) throw new ChannelSendError("text or mediaUrls required", "invalid");
     let url: string;
