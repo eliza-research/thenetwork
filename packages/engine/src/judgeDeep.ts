@@ -77,7 +77,7 @@ export function parseDeepVerdict(raw: unknown, attending: string[]): DeepVerdict
   const why: Record<string, string> = {};
   for (const r of attending) why[r] = typeof o.member_why === "object" && o.member_why ? str(o.member_why[r], 600) : "";
   return {
-    pass: 3, evidenceReview: str(o.evidence_review), steelmanFor, steelmanAgainst, rubric, wouldThankUs: thank,
+    pass: 3, evidenceReview: str(o.evidence_review ?? o.evidenceReview), steelmanFor, steelmanAgainst, rubric, wouldThankUs: thank,
     reasoning, citedFacts: f.citedFacts(), verdict: verdict!,
     ...(q && q.question ? { question: q } : {}), matchProbability: mp!, memberWhy: why,
     reasoningFirst,
