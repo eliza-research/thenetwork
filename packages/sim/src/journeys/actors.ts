@@ -73,7 +73,8 @@ export function deterministicUtterance(ctx: ActorTurnContext): string {
   const { persona: p, kind, objectionKind } = ctx;
   const style: SpeakingStyle = p.speakingStyle;
   const redPhrase = redLineNaturalPhrase(p.redLines);
-  const interests = p.interests.join(" and ");
+  const named = [...new Set(p.interests.map((x) => x.trim()).filter(Boolean))];
+  const interests = named.length ? named.join(" and ") : "good conversation";
 
   if (kind === "day_of_panic") {
     if (style === "esl_codeswitch") {
