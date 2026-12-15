@@ -45,6 +45,7 @@ export function directInviteVouch(body: string, purpose: "request" | "privacy" =
   // "Mother in law" is the same relationship as the hyphenated "mother-in-law" in the table.
   const clauses = body.normalize("NFKC")
     .replace(/\b(sister|brother|mother|father|daughter|son) in law\b/gi, "$1-in-law")
+    .replace(/\b([Mm]y) ([A-Z][a-z]+(?: [A-Z][a-z]+)?) (?=\p{Lu})/gu, (whole, my: string, rel: string) => rel.toLowerCase() in personalRelationships ? `${my} ${rel.toLowerCase()} ` : whole)
     .split(/[.!?;\n]+/).map(clause => clause.trim()).filter(Boolean);
   for (const trimmed of clauses) {
     const vouch = namedVouch.exec(trimmed);
