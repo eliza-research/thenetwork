@@ -364,7 +364,7 @@ export class Notifier {
     let items = (await this.store.unseen(callerPersonId, now)).filter(i => appAllowsInboxItem(app !== undefined, i.app === app));
     let read = stepAcknowledgement(acknowledgementInitial, { type: "selectInboxRead", withToken: !!token });
     if (read.phase === "AwaitingReadToken" && token) {
-      const own = await this.redeem(token, callerPersonId, surface, now, opts.app);
+      const own = await this.redeem(token, callerPersonId, surface, now, app);
       read = stepAcknowledgement(read, { type: "resolveInboxReadToken", valid: own !== null });
       if (own) {
         const wanted = new Set(own.map(i => i.id));
