@@ -104,6 +104,9 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
 
 /** For the iMessage/SMS agent and plugin-network's NetworkStore.readUpdates. */
 export function threadHooks(notifier: Pick<Notifier, "threadReply" | "readUpdates">, now: () => number) {
+  if (!notifier || typeof notifier.threadReply !== "function" || typeof notifier.readUpdates !== "function") {
+    throw new Error("threadHooks needs a notifier with threadReply and readUpdates");
+  }
   return {
     inbound: (personId: string, channel: Channel) => notifier.threadReply(personId, channel, now()),
     readUpdates: async (personId: string, channel: Channel = "imessage") =>
