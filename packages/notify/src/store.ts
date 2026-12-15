@@ -99,8 +99,9 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async unseen(personId: string, now: number) {
+    const person = personId.trim();
     return [...this.items.values()]
-      .filter(i => i.personId === personId && i.seenAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now))
+      .filter(i => i.personId === person && i.seenAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now))
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id, undefined, { numeric: true }))
       .map(i => ({ ...i }));
   }
