@@ -77,7 +77,7 @@ export {
 export const REDACTED_MINOR_MARKER = "[REDACTED_MINOR]";
 export const MAX_DP_EPSILON = maxDpEpsilonScaled / 100;
 const DEFAULT_DEV_MASTER_KEY = "thenetwork-corp-flywheel-deterministic-kek-v1-32bytes!";
-const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+const SHA256_HEX_RE = /^(?:sha256:)?[a-f0-9]{64}$/i;
 
 export function classifyBaseModelLicense(rawLicense: string): BaseModelLicense {
   const norm = rawLicense.trim().toLowerCase();
