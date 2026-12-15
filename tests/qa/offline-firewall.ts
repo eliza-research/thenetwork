@@ -26,11 +26,21 @@ export interface OfflineFirewallContextLike {
 const ALLOWED_LOCAL_PROTOCOLS = new Set(["data:", "blob:", "about:", "javascript:"]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
+/** Loopback is the whole 127/8 block and every `.localhost` name (RFC 6761), not only 127.0.0.1. */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (LOOPBACK_HOSTS.has(host) || host.endsWith(".localhost")) return true;
+  const octets = host.split(".");
+  return octets.length === 4
+    && octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)
+    && (Number(octets[0]) === 127 || host === "0.0.0.0");
+}
+
 export function isLoopbackOrLocalUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (ALLOWED_LOCAL_PROTOCOLS.has(parsed.protocol)) return true;
-    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+    return isLoopbackHost(parsed.hostname);
   } catch {
     return false;
   }
