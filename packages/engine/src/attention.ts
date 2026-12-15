@@ -121,7 +121,8 @@ export function capFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_ATTENT
   const base = isMinor(m.age) ? stricterInviteBudget(cfg.minors.cap, st) : st;
   if (m.state === "paused" || m.onlyWhenAsked || m.prefs.mode === "only_when_asked") return { limit: 0, periodDays: base.periodDays };
   // An explicit request can lower the cap, or restore it, but never exceed the state cap (D11).
-  const limit = m.prefs.capOverride === undefined || !Number.isFinite(m.prefs.capOverride) ? base.limit : Math.min(base.limit, Math.max(0, Math.floor(m.prefs.capOverride)));
+  const baseLimit = Number.isFinite(base.limit) ? Math.max(0, Math.floor(base.limit)) : 0;
+  const limit = m.prefs.capOverride === undefined || !Number.isFinite(m.prefs.capOverride) ? baseLimit : Math.min(baseLimit, Math.max(0, Math.floor(m.prefs.capOverride)));
   return { limit, periodDays: base.periodDays };
 }
 
