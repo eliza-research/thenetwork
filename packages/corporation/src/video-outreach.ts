@@ -137,11 +137,11 @@ export function isValidC2paProvenance(meta?: Partial<C2paProvenanceMetadata> | n
   if (typeof meta.manifestHash !== "string" || !SHA256_HEX_RE.test(meta.manifestHash.trim())) return false;
   if (
     typeof meta.syntheticDisclosureAssertion !== "string" ||
-    !/c2pa\.ai_generated|synthetic/i.test(meta.syntheticDisclosureAssertion) || /\b(?:not|no|never|non)[-\s]+(?:ai|synthetic)\b/i.test(meta.syntheticDisclosureAssertion)
+    !/c2pa\.ai_generated|synthetic/i.test(meta.syntheticDisclosureAssertion) || /(?:\b(?:not|no|never|non)\b|n['’]t)[^.]{0,20}?\b(?:ai|synthetic)\b/i.test(meta.syntheticDisclosureAssertion)
   ) {
     return false;
   }
-  if (typeof meta.badgeLabel !== "string" || !/\bai\b/i.test(meta.badgeLabel) || /\b(?:not|no|never|non)[-\s]+ai\b/i.test(meta.badgeLabel)) return false;
+  if (typeof meta.badgeLabel !== "string" || !/\bai\b/i.test(meta.badgeLabel) || /(?:\b(?:not|no|never|non)\b|n['’]t)[^.]{0,20}?\bai\b/i.test(meta.badgeLabel)) return false;
   if (typeof meta.signedAtMs !== "number" || !Number.isSafeInteger(meta.signedAtMs) || meta.signedAtMs <= 0) {
     return false;
   }
