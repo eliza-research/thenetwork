@@ -204,6 +204,7 @@ export class RelayDesk {
     let liveCount = live.length;
     if (targetName !== undefined && candidate) {
       const name = foldRelayName(targetName);
+      if (!name) return { choice: "RelayToNoMatch" };
       const recipient = counterpart(candidate, from);
       const firstName = this.host.member(recipient)?.firstName;
       if (!relayTextRecipientAllowed(true, firstName !== undefined && foldRelayName(firstName) === name)) return { choice: "RelayToNoMatch" };
