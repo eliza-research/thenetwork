@@ -42,7 +42,7 @@ export function verifyBlooioSignature(
   toleranceSeconds = SIGNATURE_TOLERANCE_SECONDS,
 ): SignatureResult {
   if (!secret || !header || !header.trim()) return { ok: false, reason: "missing" };
-  const parts = header.split(",").map((p) => p.trim());
+  const parts = header.split(/[,;]/).map((p) => p.trim());
   const timestamps = parts.filter((p) => p.startsWith("t=")).map((p) => p.slice(2));
   // Several v1= entries may appear during a future rotation; accept if any matches.
   const sigs = parts.filter((p) => p.startsWith("v1=")).map((p) => p.slice(3));
