@@ -7,4 +7,9 @@ describe("plat-firstname-long-truncate", () => {
     expect(firstNameOf("Sarah Smith")).toBe("Sarah");
     expect(firstNameOf("")).toBe("Your match");
   });
+  test("run350 follow-up", () => {
+    const astral = "A".repeat(29) + "\u{10400}" + "B".repeat(5);
+    expect(firstNameOf(astral)).toBe("A".repeat(29) + "\u{10400}");
+  });
 });
+

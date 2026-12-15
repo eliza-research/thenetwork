@@ -35,7 +35,7 @@ const ms = (v: unknown) => (v === null || v === undefined ? null : new Date(v as
 
 export function firstNameOf(name: unknown): string {
   const n = (typeof name === "string" ? name : "").normalize("NFKC").replace(/[^\p{L}\p{M}' -]/gu, "").trim().split(/\s+/)[0] ?? "";
-  return n.length >= 1 ? n.slice(0, 30) : "Your match";
+  return n.length >= 1 ? [...n].slice(0, 30).join("") : "Your match";
 }
 export const maskOf = (numbers: readonly number[]): number => numbers.reduce((m, n) => m | (1 << (n - 1)), 0);
 export const numbersOf = (mask: number, count: number): number[] => Array.from({ length: count }, (_, i) => i + 1).filter(n => (mask >> (n - 1)) & 1);
