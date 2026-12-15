@@ -402,7 +402,8 @@ export function normalizeContactValue(
 ): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (kind === "phone") {
+  const normalizedKind = typeof kind === "string" ? kind.trim().toLowerCase() : "";
+  if (normalizedKind === "phone") {
     if (trimmed.startsWith("+")) {
       const compact = `+${trimmed.slice(1).replace(/[\s().-]+/g, "")}`;
       return E164_RE.test(compact) ? compact : null;
@@ -414,10 +415,11 @@ export function normalizeContactValue(
     }
     return null;
   }
-  if (kind === "email") {
+  if (normalizedKind === "email") {
     const lower = trimmed.toLowerCase().replace(/\.$/, "");
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
   }
+  if (normalizedKind !== "handle") return null;
   const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();
   if (!cleanHandle) return null;
   const cleanPlatform = platform?.trim().toLowerCase();
