@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { isolatedEnv } from "../src/checkout.ts";
 
 describe("harness-isolated-env-weather-keys", () => {
   test("harness-isolated-env-weather-keys", () => {
-    { const source = readFileSync(new URL("../src/checkout.ts", import.meta.url), "utf8"); expect(source).toContain("OPENWEATHER_API_KEY"); }
-    { expect(source).toContain("isolatedEnv"); }
+    for (const k of ["OPENWEATHER_API_KEY", "WEATHERAPI_KEY", "TOMORROW_API_KEY", "VISUAL_CROSSING_API_KEY", "MAPQUEST_API_KEY"]) process.env[k] = "secret"; process.env.RUN362_KEEP_ME = "keep";
+    const env = isolatedEnv();
+    for (const k of ["OPENWEATHER_API_KEY", "WEATHERAPI_KEY", "TOMORROW_API_KEY", "VISUAL_CROSSING_API_KEY", "MAPQUEST_API_KEY"]) expect(env[k]).toBeUndefined();
+    expect(env.RUN362_KEEP_ME).toBe("keep");
+    for (const k of ["OPENWEATHER_API_KEY", "WEATHERAPI_KEY", "TOMORROW_API_KEY", "VISUAL_CROSSING_API_KEY", "MAPQUEST_API_KEY"]) delete process.env[k]; delete process.env.RUN362_KEEP_ME;
   });
 });
