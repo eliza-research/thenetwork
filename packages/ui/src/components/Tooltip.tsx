@@ -12,6 +12,7 @@ export type TooltipProps = Omit<ComponentProps<typeof TooltipPrimitive.Root>, "c
 
 /** A short hint for a control, shown on hover and keyboard focus and given to the control as its description. */
 export function Tooltip({ content, side = "top", align, className, children, ...props }: TooltipProps) {
+  if (typeof content === "string" && !content.trim()) return children;
   return (
     <TooltipPrimitive.Provider>
       <TooltipPrimitive.Root {...props}>
