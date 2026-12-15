@@ -80,7 +80,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     const page = ordinalPosition(listOrdinal[1]!);
     if (page !== undefined) return { kind: "ListIntents", page };
   }
-  if (/^(?:what am i looking for|what'?s active)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
+  if (/^(?:what am i looking for|what'?s active|what are my (?:standing )?intents|my intents)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
   const change = /^(pause|close|resume|unpause|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d{0,2})[.!]?$/i.exec(body);
   if (change) {
     const kind = CHANGE_VERBS[change[1]!.toLowerCase() as keyof typeof CHANGE_VERBS];
