@@ -39,7 +39,7 @@ function pool(w: World): { cs: CandidateProfile[]; js: JobProfile[]; introduced:
 const inReach = (c: CandidateProfile, j: JobProfile) => j.mode === "remote" || j.market === c.market;
 
 export const keywordMatcherN = (perWeek: number, name = "keyword"): PeonMatcher => ({
-  name, blindReview: false, weeklyCap: perWeek,
+  name, blindReview: false, weeklyCap: Number.isFinite(perWeek) ? Math.max(0, Math.floor(perWeek)) : 0,
   propose(ctx) {
     const w = visibleWorld(ctx.snapshot);
     const { cs, js, introduced } = pool(w);
@@ -50,7 +50,7 @@ export const keywordMatcherN = (perWeek: number, name = "keyword"): PeonMatcher 
       const scored = js.filter(j => inReach(c, j) && !introduced(c.id, j.id)).map(j => ({
         j, s: (j.family && c.families.includes(j.family) ? 2 : 0) + [...j.must.map(m => m.skill), ...j.nice].filter(s => words.has(s)).length + 0.01 * u01(ctx.seed, "kw", c.id, j.id),
       })).filter(x => x.s >= 2).sort((a, b) => b.s - a.s);
-      for (const x of scored.slice(0, perWeek)) out.push({ cand: c.id, job: x.j.id });
+      for (const x of scored.slice(0, Number.isFinite(perWeek) ? Math.max(0, Math.floor(perWeek)) : 0)) out.push({ cand: c.id, job: x.j.id });
     }
     return out;
   },
