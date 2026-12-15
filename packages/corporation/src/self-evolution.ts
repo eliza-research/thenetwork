@@ -189,7 +189,12 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
   const stack: string[] = [];
   for (const seg of working.split("/")) {
     if (!seg || seg === ".") continue;
-    if (seg === "..") {
+    const trimmed = seg.replace(/[. ]+$/, "");
+    if (!trimmed) {
+      traversalEscape = true;
+      continue;
+    }
+    if (trimmed === "..") {
       if (stack.length === 0) {
         traversalEscape = true;
       } else {
@@ -197,7 +202,7 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
       }
       continue;
     }
-    stack.push(seg.replace(/[. ]+$/, ""));
+    stack.push(trimmed);
   }
 
   return { normalized: stack.join("/"), traversalEscape };
