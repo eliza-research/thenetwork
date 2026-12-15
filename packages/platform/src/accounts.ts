@@ -321,7 +321,8 @@ export function parseJoin(body: unknown): JoinInput | undefined {
     if (parsedAttr === "invalid") return undefined;
     if (parsedAttr) out.attribution = parsedAttr;
   }
-  if (b.phoneLineType !== undefined) { const v = str(b.phoneLineType, 32); if (!v) return undefined; out.phoneLineType = v.toLowerCase(); }
+  const phoneLineType = b.phoneLineType ?? b.phone_line_type;
+  if (phoneLineType !== undefined) { const v = str(phoneLineType, 32); if (!v) return undefined; out.phoneLineType = v.toLowerCase(); }
   return out;
 }
 
