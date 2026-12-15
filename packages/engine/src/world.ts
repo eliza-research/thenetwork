@@ -658,10 +658,10 @@ export function responseHistory(interactions: InteractionRecord[], now: number):
   const out = new Map<MemberId, { yes: number; n: number }>();
   const bump = (id: MemberId, yes: boolean) => { const a = out.get(id) ?? { yes: 0, n: 0 }; a.n++; if (yes) a.yes++; out.set(id, a); };
   for (const r of interactions) {
-    if (r.at > now) continue;
-    for (const id of r.acceptedBy ?? []) bump(id, true);
-    for (const id of r.declinedBy ?? []) bump(id, false);
-    for (const id of r.noResponse ?? []) bump(id, false);
+    if (!Number.isFinite(r.at) || r.at > now) continue;
+    const declined = new Set([...(r.declinedBy ?? []), ...(r.noResponse ?? [])]);
+    for (const id of new Set(r.acceptedBy ?? [])) if (!declined.has(id)) bump(id, true);
+    for (const id of declined) bump(id, false);
   }
   return out;
 }
