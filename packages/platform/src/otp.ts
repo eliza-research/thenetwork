@@ -105,7 +105,7 @@ export class TwilioVerifyProvider implements OtpProvider {
   }
   async check(e164: string, code: string, ref?: string | null) {
     const r = await this.post("VerificationCheck", ref ? { VerificationSid: ref, Code: code } : { To: e164, Code: code });
-    return r.ok && r.body.status === "approved";
+    return r.ok && typeof r.body.status === "string" && r.body.status.trim().toLowerCase() === "approved";
   }
 }
 
