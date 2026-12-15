@@ -39,7 +39,7 @@ export class Rng {
   }
   range(min: number, max: number): number {
     if (!Number.isFinite(min) || !Number.isFinite(max) || max < min) throw new RangeError(`Rng.range bounds must be finite and ordered, got ${min}..${max}`);
-    return min + this.next() * (max - min);
+    const t = this.next(); return min * (1 - t) + max * t;
   }
   pick<T>(arr: readonly T[]): T {
     if (!arr.length) throw new Error("pick from empty array");
