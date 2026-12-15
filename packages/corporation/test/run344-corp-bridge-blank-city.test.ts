@@ -10,5 +10,11 @@ describe("corp-bridge-blank-city", () => {
     expect(cohorts).toBe(0);
     expect(clusters).toBe(0);
     expect(res.sponsorshipOpportunities).toHaveLength(0);
+    const seen: string[] = [];
+    const corp2 = { sponsorship: { createCohortCard: (card: any) => { seen.push(card.city, card.tags[2]); return { ok: true, cohort: { cohortId: "c1" } }; } }, selfEvolution: { clusterDemand: (cluster: any) => { seen.push(cluster.topic); return { ok: true, proposal: {} }; } } };
+    bridgeSupplyDemandToCorporation([{ ...signal, city: " Brooklyn " }] as never, corp2 as never);
+    expect(seen[0]).toBe("Brooklyn");
+    expect(seen[1]).toBe("Brooklyn");
+    expect(seen[2]).toContain("Brooklyn");
   });
 });

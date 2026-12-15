@@ -89,7 +89,8 @@ export function bridgeSupplyDemandToCorporation(
   const skippedEvolutionClusters: SkippedEvolutionCluster[] = [];
 
   for (const signal of supplyDemand) {
-    if (!signal.city.trim()) continue;
+    const city = signal.city.trim();
+    if (!city) continue;
     const unmatched = Math.max(0, Math.trunc(signal.unmatchedIntents));
     const belowThreshold = Math.max(0, Math.trunc(signal.belowThresholdIntents));
     const unmetGap = unmatched + belowThreshold;
@@ -97,19 +98,19 @@ export function bridgeSupplyDemandToCorporation(
 
     if (unmetGap >= sponsorshipMinGapK) {
       const cohortRes = corp.sponsorship.createCohortCard({
-        city: signal.city,
+        city,
         category,
         venueTier,
         cohortSize: activeAdults,
         minMemberAge: ADULT_AGE,
-        summary: `Adult supply-demand gap in ${signal.city}: ${unmetGap} unmet intents across ${activeAdults} active adults (density=${signal.densityTier}, fillRate=${signal.fillRate}).`,
-        tags: ["supply_gap", signal.densityTier, signal.city],
+        summary: `Adult supply-demand gap in ${city}: ${unmetGap} unmet intents across ${activeAdults} active adults (density=${signal.densityTier}, fillRate=${signal.fillRate}).`,
+        tags: ["supply_gap", signal.densityTier, city],
       });
 
       if (cohortRes.ok) {
         sponsorshipCohorts.push(cohortRes.cohort);
         sponsorshipOpportunities.push({
-          city: signal.city,
+          city,
           unmetGap,
           activeAdults,
           densityTier: signal.densityTier,
@@ -118,7 +119,7 @@ export function bridgeSupplyDemandToCorporation(
         });
       } else {
         const skipped: BridgedSponsorshipOpportunity = {
-          city: signal.city,
+          city,
           unmetGap,
           activeAdults,
           densityTier: signal.densityTier,
@@ -133,8 +134,8 @@ export function bridgeSupplyDemandToCorporation(
 
     if (unmetGap >= evolutionMinClusterK) {
       const evoRes = corp.selfEvolution.clusterDemand({
-        topic: `Unmet demand cluster in ${signal.city} (${signal.densityTier})`,
-        summary: `Aggregated ${unmetGap} unmatched or below-threshold adult intents in ${signal.city} (fillRate=${signal.fillRate}, activeAdults=${activeAdults}).`,
+        topic: `Unmet demand cluster in ${city} (${signal.densityTier})`,
+        summary: `Aggregated ${unmetGap} unmatched or below-threshold adult intents in ${city} (fillRate=${signal.fillRate}, activeAdults=${activeAdults}).`,
         clusterSize: unmetGap,
         changedPaths,
       });
@@ -143,7 +144,7 @@ export function bridgeSupplyDemandToCorporation(
         evolutionProposals.push(evoRes.proposal);
       } else {
         skippedEvolutionClusters.push({
-          city: signal.city,
+          city,
           unmetGap,
           code: evoRes.code,
           reason: evoRes.reason,
