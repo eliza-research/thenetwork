@@ -710,6 +710,10 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         return { ok: false, message: "work_modes must be an object of boolean flags." };
       }
       const wm = a.work_modes as Record<string, unknown>;
+      for (const k of Object.keys(wm)) {
+        const v = wm[k];
+        if (typeof v === "string" && /^(true|false)$/i.test(v.trim())) wm[k] = v.trim().toLowerCase() === "true";
+      }
       const keys = Object.keys(wm);
       if (!keys.length || keys.some(k => !(WORK_MODE_KEYS as readonly string[]).includes(k) || typeof wm[k] !== "boolean")) {
         return { ok: false, message: `work_modes only accepts boolean keys: ${WORK_MODE_KEYS.join(", ")}.` };
