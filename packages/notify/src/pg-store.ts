@@ -18,7 +18,7 @@ const fromId = (id: string) => {
   return m ? m[1]! : null;
 };
 const numIds = (ids: string[]) => ids.map(fromId).filter((x): x is string => x !== null);
-const bigintArray = (v: unknown): string[] => (Array.isArray(v) ? v : String(v).replace(/[{}]/g, "").split(",").filter(Boolean)).map(String);
+const bigintArray = (v: unknown): string[] => (Array.isArray(v) ? v : String(v).replace(/[{}]/g, "").split(",").filter(Boolean)).map(String).filter(s => /^\d+$/.test(s));
 
 const item = (r: Row): InboxItem => {
   const i: InboxItem = {
