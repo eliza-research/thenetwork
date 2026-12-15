@@ -296,7 +296,8 @@ export function memberQuietEnd(m: Pick<MemberAttention, "tz" | "quietHours" | "a
 export function digestJitter(memberId: MemberId, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   let h = 2166136261;
   for (let i = 0; i < memberId.length; i++) { h ^= memberId.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-  return cfg.digest.spreadMinutes > 0 ? (h % cfg.digest.spreadMinutes) * MINUTE : 0;
+  const spread = Math.floor(cfg.digest.spreadMinutes);
+  return spread > 0 ? (h % spread) * MINUTE : 0;
 }
 
 /** Digest slots of the member's local calendar day `offset` days from `ts` (0 or 1 slot). */
