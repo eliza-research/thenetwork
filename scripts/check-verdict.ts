@@ -7,6 +7,13 @@ type Verdict = { ok: boolean; results: Result[] };
 
 const waitsForOwner = (r: Result) => !r.ok && r.stage === "review" && r.summary.endsWith("then run `pnpm accept`");
 
+// Stage names and summaries arrive inside a JSON verdict, so they can carry
+// embedded newlines that the line-based stdin reader never saw. Flatten them
+// before they reach the step summary or the log: a summary containing
+// "\n::error title=...::..." must stay one report line, not become a second
+// GitHub workflow command of its own.
+const oneLine = (value: string): string => value.replace(/\s+/g, " ").trim();
+
 function parse(line: string): Partial<Result & Verdict> | undefined {
   if (!line.startsWith("{")) return undefined;
   try {
@@ -51,8 +58,8 @@ const failed = verdict.results.filter((r) => !r.ok && !(signOff && waitsForOwner
 const pending = signOff ? verdict.results.filter(waitsForOwner) : [];
 const report = [
   `### Vibestack check: ${failed.length ? `${failed.length} failing stage result(s)` : "no failing stage"}`,
-  ...failed.map((r) => `- ✗ ${r.stage}: ${r.summary}`),
-  ...(pending.length ? [`\n${pending.length} review item(s) wait for the owner's \`pnpm accept\`. They do not fail CI:`, ...pending.map((r) => `- ${r.summary}`)] : []),
+  ...failed.map((r) => `- ✗ ${oneLine(r.stage)}: ${oneLine(r.summary)}`),
+  ...(pending.length ? [`\n${pending.length} review item(s) wait for the owner's \`pnpm accept\`. They do not fail CI:`, ...pending.map((r) => `- ${oneLine(r.summary)}`)] : []),
 ].join("\n");
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
 if (pending.length) console.log(`::warning title=Owner sign-off pending::${pending.length} review item(s) wait for \`pnpm accept\`.`);
