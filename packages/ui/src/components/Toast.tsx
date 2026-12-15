@@ -23,6 +23,7 @@ export function Toaster({ className, ...props }: ToasterProps) {
 
 /** A short message about what just happened, inside a `Toaster`. Its owner removes it. For a message that must interrupt a screen reader, use `Alert`. */
 export function Toast({ variant, onDismiss, closeLabel = "Close", className, children, ...props }: ToastProps) {
+  if (children == null || children === false || (typeof children === "string" && !children.trim())) return null;
   return (
     <div className={cn(toastVariants({ variant }), className)} {...props}>
       {children}
