@@ -371,7 +371,7 @@ export function learnSendProfile(replies: readonly number[], tz: string, now: nu
     const w = T.slots.map(() => 0);
     let n = 0;
     for (const t of replies) {
-      if (!Number.isFinite(t) || t > now) continue;
+      if (!Number.isFinite(t) || t <= 0 || t > now) continue;
       const p = localParts(t, tz);
       if (T.weekendDays.includes((p.weekday + 1) % 7) !== weekend) continue;
       const k = slotOf(p.hour);
