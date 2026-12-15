@@ -91,19 +91,15 @@ const FORBIDDEN_BILLING_KEYS_NORMALIZED = new Set(
   [...FORBIDDEN_BILLING_KEYS].map((k) => k.toLowerCase().replace(/[_-]/g, "")),
 );
 
+const billingKeyName = (key: unknown): string =>
+  typeof key === "symbol" ? (key.description ?? "") : String(key);
+
 function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
   if (!value || typeof value !== "object") return [];
-  if (Array.isArray(value)) {
-    const found: string[] = [];
-    for (let i = 0; i < value.length; i += 1) {
-      found.push(...findForbiddenBillingKeys(value[i], `${prefix}[${i}]`));
-    }
-    return found;
-  }
   if (value instanceof Map) {
     const found: string[] = [];
     for (const [k, v] of value.entries()) {
-      const key = String(k);
+      const key = billingKeyName(k);
       const path = prefix ? `${prefix}.${key}` : key;
       if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(key.toLowerCase().replace(/[_-]/g, ""))) {
         found.push(path);
@@ -121,13 +117,21 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
     }
     return found;
   }
+  // Reflect.ownKeys, not Object.entries: a billing field hidden as a
+  // non-enumerable or symbol-keyed property is still readable by name on
+  // the DTO handed to scoring, so the guard must see it too. This also
+  // covers extra properties hung on an array.
   const found: string[] = [];
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    const path = prefix ? `${prefix}.${k}` : k;
-    if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(k.toLowerCase().replace(/[_-]/g, ""))) {
+  for (const k of Reflect.ownKeys(value)) {
+    if (Array.isArray(value) && k === "length") continue;
+    const key = billingKeyName(k);
+    const path = Array.isArray(value) && typeof k === "string" && /^\d+$/.test(k)
+      ? `${prefix}[${k}]`
+      : prefix ? `${prefix}.${key}` : key;
+    if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(key.toLowerCase().replace(/[_-]/g, ""))) {
       found.push(path);
     }
-    found.push(...findForbiddenBillingKeys(v, path));
+    found.push(...findForbiddenBillingKeys((value as Record<PropertyKey, unknown>)[k], path));
   }
   return found;
 }
