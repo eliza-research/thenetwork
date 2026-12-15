@@ -51,7 +51,8 @@ export function AuthSignupView({
   ...props
 }: AuthSignupViewProps) {
   const offers = offersFor("SignupView");
-  const prefilled = !!prefill?.firstName;
+  const prefilledName = prefill?.firstName?.trim() ? prefill.firstName.trim() : undefined;
+  const prefilled = !!prefilledName;
   const startingLane = primaryLaneLabel(props.app);
   const teenFriendlyHost = props.app === "Friends" || props.app === "Ntwrk";
   const birthdateDescription = teenFriendlyHost
@@ -68,7 +69,7 @@ export function AuthSignupView({
         <input type="hidden" name="domainsPresent" value="1" />
         {signupDraftNoteShown(prefilled, !!(error || birthdateError)) ? <p className="text-sm text-muted-foreground">Check the details from your agent, add your birthday and finish.</p> : null}
         <Field label="First name" controlId="signup-first-name">
-          <Input name="firstName" type="text" autoComplete="given-name" maxLength={50} required defaultValue={prefill?.firstName || undefined} />
+          <Input name="firstName" type="text" autoComplete="given-name" maxLength={50} required defaultValue={prefilledName} />
         </Field>
         <Field
           label="Birthday"
