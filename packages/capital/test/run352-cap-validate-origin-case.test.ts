@@ -7,5 +7,8 @@ describe("cap-validate-origin-case", () => {
     expect(validateCapitalEvent(ev)).toBeUndefined();
     expect(ev.origin).toBe("member");
     expect(validateCapitalEvent({ ...ev, id: "e2", origin: "algorithm" })).toBe("origin");
+    const padded = { ...ev, id: "e3", origin: " Member " }; expect(validateCapitalEvent(padded)).toBeUndefined(); expect(padded.origin).toBe("member");
+    expect(validateCapitalEvent(Object.freeze({ ...ev, id: "e4", origin: "Member" }))).toBe("origin");
+    expect(validateCapitalEvent(Object.freeze({ ...ev, id: "e5", origin: "member" }))).toBeUndefined();
   });
 });
