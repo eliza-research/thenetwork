@@ -67,7 +67,7 @@ function findRepoRoot(startDir = import.meta.dirname): string {
   let current = path.resolve(startDir);
   for (;;) {
     const candidate = path.join(current, LOCK_FILE);
-    if (existsSync(candidate) && statSync(candidate).isFile()) return current;
+    try { if (statSync(candidate).isFile()) return current; } catch {}
     const parent = path.dirname(current);
     if (parent === current) {
       throw new Error(`Could not locate ${LOCK_FILE} above ${startDir}`);
