@@ -117,8 +117,8 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
 
   const type = (str(body.type) ?? "unknown").toLowerCase();
   const eventId = str(body.id);
-  const at = toMs(num(body.created_at), nowMs);
   const d = isPlainObject(body.data) ? body.data : {};
+  const at = toMs(num(body.created_at) ?? num(d.timestamp) ?? num(d.received_at), nowMs);
 
   if (type === "message.received") {
     const messageId = str(d.message_id) ?? str(d.id);
