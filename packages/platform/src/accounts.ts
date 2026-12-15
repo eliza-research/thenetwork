@@ -264,9 +264,12 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
   if (typeof raw !== "object" || Array.isArray(raw)) return "invalid";
   const out: SignupAttribution = {};
   const snakeKeys: Record<string, keyof SignupAttribution> = { qr_code: "qrCode", qr_batch: "qrBatch", mc_code: "mcCode", desire_lane: "desireLane", entry_surface: "entrySurface" };
+  const seen = new Set<string>();
   for (const [rawKey, v] of Object.entries(raw as Record<string, unknown>)) {
     const k = snakeKeys[rawKey] ?? rawKey;
     if (!ATTRIBUTION_KEYS.has(k as keyof SignupAttribution)) return "invalid";
+    if (seen.has(k)) return "invalid";
+    seen.add(k);
     if (v === undefined || v === null) continue;
     if (typeof v !== "string") return "invalid";
     const trimmed = v.trim();
