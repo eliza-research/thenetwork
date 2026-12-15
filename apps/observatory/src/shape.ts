@@ -23,8 +23,10 @@ export function countsMember(m: ObsMember): ObsMember {
 export function countsOpp(o: ObsOpportunity): ObsOpportunity {
   const { feedback: _f, review, ...rest } = o;
   if (!review) return { ...rest, explanations: {}, objective: "" };
-  const { note: _n, judgeExplanation: _j, reviewer: _r, ...safeReview } = review;
-  return { ...rest, review: safeReview, explanations: {}, objective: "" };
+  const { note: _n, judgeExplanation: _j, reviewer: _r, exceptionReason, ...safeReview } = review;
+  // The hold reason is safety detail ("minor_concern", "unsafe_text", ...): counts
+  // roles keep only that the item is held, which is what their tallies read.
+  return { ...rest, review: { ...safeReview, ...(exceptionReason ? { exceptionReason: "held" } : {}) }, explanations: {}, objective: "" };
 }
 
 const countsFeedText: Record<ObsFeedItem["kind"], string> = {
