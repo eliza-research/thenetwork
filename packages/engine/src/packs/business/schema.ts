@@ -124,9 +124,9 @@ export type BusinessTagKey = keyof typeof T;
 
 export function stripBusinessTag(tag: string, key: BusinessTagKey): string | undefined {
   const b = BT[key];
-  if (tag.startsWith(b)) return tag.slice(b.length);
+  if (tag.startsWith(b)) return tag.slice(b.length).trim() || undefined;
   const p = T[key];
-  if (tag.startsWith(p)) return tag.slice(p.length);
+  if (tag.startsWith(p)) return tag.slice(p.length).trim() || undefined;
   return undefined;
 }
 
