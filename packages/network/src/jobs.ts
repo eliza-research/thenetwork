@@ -87,6 +87,10 @@ const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(${SPELLED_COUNT}|${MULTIPL
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const NEW_GRAD = "(?:new|recent)[- ]grad(?:uate)?s?";
 const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5], [new RegExp(String.raw`\b${NEW_GRAD}\b`, "i"), 1]];
+const LABELED_OPENING_COUNT_ALL = new RegExp(LABELED_OPENING_COUNT.source, "gi");
+const MULTIPLIED_OPENING_COUNT_ALL = new RegExp(MULTIPLIED_OPENING_COUNT.source, "gi");
+/** A people count governed by a referral or an application cap is not the posting's opening count. */
+const CAP_GOVERNED_CLAUSE = /\b(?:refer|referral|referrals)\b|\b(?:application|applications|applicant|applicants)\b[^,.;:]{0,40}\b(?:cap|limit|maximum|max|ceiling|after|deadline|close[sd]?|close)\b|\b(?:cap|limit|maximum|max|ceiling|deadline)\b[^,.;:]{0,40}\b(?:application|applications|applicant|applicants)\b/i;
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
 function refusedRole(role: string): RegExp {
   return new RegExp(String.raw`\b(?:(?:(?:no[- ]+(?:longer\s+)?|(?:not|never|non)[- ]+)|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+|(?:don['’]?t|do not|won['’]?t|will not|doesn['’]?t|does not)\s+(?:want|hire|accept)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role} (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|available|wanted|needed))\b`, "gi");
@@ -264,6 +268,14 @@ export function readOpeningCount(text: string): number {
   return Number.isSafeInteger(openings) && openings > 0 ? openings : 0;
 }
 
+/** True when the count at `index` sits in a clause governed by a referral or application cap. */
+function isCapGovernedCount(t: string, index: number): boolean {
+  const clauseStart = Math.max(t.lastIndexOf(",", index), t.lastIndexOf(".", index), t.lastIndexOf(";", index), t.lastIndexOf(":", index));
+  const end = t.slice(index).search(/[,.;:]/);
+  const clauseEnd = end < 0 ? t.length : index + end;
+  return CAP_GOVERNED_CLAUSE.test(t.slice(clauseStart + 1, clauseEnd));
+}
+
 /** Read job-post fields from one text (rules only). Fields not in the text stay undefined. */
 export function parsePosting(body: string): PostingDraft {
   const t = normalizeWorkMode(commandText(body).replace(/\s+/g, " ").trim()).replace(/\b(sr|jr)\.(?=\s+[a-z])/gi, "$1");
@@ -276,11 +288,14 @@ export function parsePosting(body: string): PostingDraft {
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
   }
   const counts = t.replace(REFUSED_OPENINGS, " ");
-  const labeled = [...counts.matchAll(new RegExp(LABELED_OPENING_COUNT.source, "gi"))].find(hit => {
+  const labeled = [...counts.matchAll(LABELED_OPENING_COUNT_ALL)].find(hit => {
     const before = counts.slice(0, hit.index);
-    return !(/^people$/i.test(hit[2]!) && AUDIENCE_PEOPLE.test(before) && !SEEKING_PEOPLE.test(before));
+    return !(/^people$/i.test(hit[2]!) && AUDIENCE_PEOPLE.test(before) && !SEEKING_PEOPLE.test(before))
+      && !isCapGovernedCount(counts, hit.index ?? 0);
   });
-  const open = labeled ?? MULTIPLIED_OPENING_COUNT.exec(counts) ?? counted;
+  const open = labeled
+    ?? [...counts.matchAll(MULTIPLIED_OPENING_COUNT_ALL)].find(m => !isCapGovernedCount(counts, m.index ?? 0))
+    ?? (counted && !isCapGovernedCount(t, counted.index ?? 0) ? counted : null);
   if (open?.[1]) d.openings = readOpeningCount(open[1]);
   const pay = payRange(t);
   if (pay) [d.payMin, d.payMax] = pay;
