@@ -321,8 +321,8 @@ export function formatSilentPartnerVenueSwap(
   venue: string,
   opts: { area?: string; note?: string } = {}
 ): string {
-  const w = cleanPhrase(when);
-  const v = cleanPhrase(venue);
+  const w = cleanPhrase(when) || "our plan";
+  const v = cleanPhrase(venue) || "the new spot";
   const details = [opts.area ? cleanPhrase(opts.area) : "", opts.note ? cleanPhrase(opts.note) : ""].filter(Boolean);
   const detailBit = details.length ? ` (${details.join(", ")})` : "";
   return clampSms(
