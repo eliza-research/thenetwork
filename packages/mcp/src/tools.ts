@@ -486,7 +486,7 @@ function withoutPhotoNumbers(text: string): string {
   });
 }
 
-const QUIET_HOUR_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const QUIET_HOUR_RE = /^(?:([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 
 function formatAvailabilitySummary(input: SetAvailabilityInput): string {
   const parts: string[] = [];
