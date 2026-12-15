@@ -18,28 +18,28 @@ import type { AdversarialKind, Archetype, Persona } from "./persona.ts";
 import { INTERESTS, SKILLS, desireById } from "./taxonomy.ts";
 
 export type RichnessTier = "minimal" | "light" | "medium" | "rich" | "very_rich";
-export const RICHNESS_TIERS: readonly RichnessTier[] = ["minimal", "light", "medium", "rich", "very_rich"];
+export const RICHNESS_TIERS: readonly RichnessTier[] = Object.freeze(["minimal", "light", "medium", "rich", "very_rich"] as const);
 /** Target population mix (exact quotas by rank, see assignRichness). */
-export const DEFAULT_RICHNESS_MIX: Record<RichnessTier, number> = { minimal: 0.15, light: 0.25, medium: 0.3, rich: 0.2, very_rich: 0.1 };
+export const DEFAULT_RICHNESS_MIX: Record<RichnessTier, number> = Object.freeze({ minimal: 0.15, light: 0.25, medium: 0.3, rich: 0.2, very_rich: 0.1 });
 
 export type ActiveSourceKind = Exclude<SourceKind, "chat" | "vouch">;
-export const SOURCE_KINDS: readonly ActiveSourceKind[] = [
+export const SOURCE_KINDS: readonly ActiveSourceKind[] = Object.freeze([
   "gmail", "google_calendar", "linkedin", "x", "instagram", "github", "strava", "spotify",
   "eventbrite", "partiful", "luma", "personal_website", "ai_memory",
-];
+] as const);
 /** Sources a minor may connect (single-player help only; never social, Gmail or location-revealing). */
 export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = new Set(["google_calendar", "spotify", "github"]);
 /** Public profiles the Network may look for (with consent) for the member themselves. */
-export const DISCOVERABLE_SOURCES: readonly ActiveSourceKind[] = ["linkedin", "instagram", "github", "strava", "x", "personal_website"];
+export const DISCOVERABLE_SOURCES: readonly ActiveSourceKind[] = Object.freeze(["linkedin", "instagram", "github", "strava", "x", "personal_website"] as const);
 const DEFAULT_LINK: Record<ActiveSourceKind, SourceLink> = {
   gmail: "oauth", google_calendar: "oauth", linkedin: "profile_url", x: "profile_url", instagram: "oauth", github: "oauth",
   strava: "oauth", spotify: "oauth", eventbrite: "oauth", partiful: "oauth", luma: "oauth", personal_website: "profile_url", ai_memory: "paste",
 };
-export const SOURCE_LABEL: Record<SourceKind, string> = {
+export const SOURCE_LABEL: Record<SourceKind, string> = Object.freeze({
   chat: "conversation", vouch: "vouch note", ai_memory: "AI-assistant memory", gmail: "Gmail", google_calendar: "Google Calendar",
   linkedin: "LinkedIn", x: "X", instagram: "Instagram", github: "GitHub", strava: "Strava", spotify: "Spotify",
   eventbrite: "Eventbrite", partiful: "Partiful", luma: "Luma", personal_website: "personal website",
-};
+});
 
 /** What the member has told the agent in chat (subset of their PublicProfile), by tier. */
 export interface ChatCoverage {
