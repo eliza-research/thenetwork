@@ -437,7 +437,7 @@ export function contactOrCode(text: string): boolean {
       const digits = run.replace(/\D/g, "").length;
       const head = s.slice(0, m.index!);
       const tail = s.slice(m.index! + run.length);
-      const yearRange = /^((?:19|20)\d{2})-((?:19|20)\d{2})$/.exec(run);
+      const yearRange = /^((?:19|20)\d{2})\s*[-\u2013\u2014]\s*((?:19|20)\d{2})$/.exec(run);
       if (yearRange && Number(yearRange[1]) <= Number(yearRange[2]) && !VERIFICATION_CODE_LABEL.test(head) && !VERIFICATION_CODE_SUFFIX.test(tail)) continue;
       if (digits >= 7) return true;
       if (/^\(?\d{5}\)?$/.test(run) && text.includes(run)) {
