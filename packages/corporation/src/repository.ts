@@ -1,7 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { utcDayKey, utcIsoString } from "./age-authority.ts";
 
-export const CORP_APP_IDS = ["ntwrk", "slop", "peon", "friends", "shared"] as const;
+export const CORP_APP_IDS = Object.freeze(["ntwrk", "slop", "peon", "friends", "shared"] as const);
 export type CorpAppId = typeof CORP_APP_IDS[number];
 export type CorpDemandAppId = "ntwrk" | "slop" | "friends";
 export type CorpVideoAppId = CorpAppId;
