@@ -50,7 +50,7 @@ export function parseLearningConsentContextProof(value: unknown, request: Learni
     || v.requestNonce !== request.review.requestNonce || v.channel !== request.review.channel || v.messageId !== request.review.messageId
     || v.commandSha256 !== request.review.commandSha256 || v.app !== request.review.app || v.memberId !== request.review.memberId
     || v.selectionSha256 !== request.selectionSha256 || JSON.stringify(v.networkAuthority) !== JSON.stringify(request.review.networkAuthority)
-    || typeof v.personId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v.personId)
+    || typeof v.personId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v.personId)
     || !Number.isSafeInteger(now) || !Number.isSafeInteger(v.issuedAt) || !Number.isSafeInteger(v.expiresAt)
     || !Number.isSafeInteger(v.collectionExpiresAt)
     || (v.collectionExpiresAt as number) <= (v.issuedAt as number)
