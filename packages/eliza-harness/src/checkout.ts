@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "RABBITMQ_DEFAULT_PASS" || key === "KAFKA_SASL_PASSWORD" || key === "NATS_TOKEN" || key === "REDIS_PASSWORD" || key === "MEMCACHED_PASSWORD"
     ) {
       continue;
     }
