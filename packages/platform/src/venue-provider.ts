@@ -1837,13 +1837,14 @@ export class YelpMcpVenueProvider {
  */
 export function applyYelpTiebreakSignals(venue: VenueRecord, signals: YelpTiebreakSignals): VenueRecord {
   const alcoholTightened = signals.alcoholCentric === true;
+  const noise = ["quiet", "conversational", "loud"].includes(signals.noiseLevel ?? "") ? signals.noiseLevel : undefined;
   return {
     ...venue,
-    ...(signals.noiseLevel ? { noiseLevel: signals.noiseLevel } : {}),
-    ...(signals.servesVegetarian !== undefined ? { servesVegetarian: signals.servesVegetarian } : {}),
-    ...(signals.servesVegan !== undefined ? { servesVegan: signals.servesVegan } : {}),
-    ...(signals.halalFriendly !== undefined ? { halalFriendly: signals.halalFriendly } : {}),
-    ...(signals.glutenFreeFriendly !== undefined ? { glutenFreeFriendly: signals.glutenFreeFriendly } : {}),
+    ...(noise ? { noiseLevel: noise } : {}),
+    ...(typeof signals.servesVegetarian === "boolean" ? { servesVegetarian: signals.servesVegetarian } : {}),
+    ...(typeof signals.servesVegan === "boolean" ? { servesVegan: signals.servesVegan } : {}),
+    ...(typeof signals.halalFriendly === "boolean" ? { halalFriendly: signals.halalFriendly } : {}),
+    ...(typeof signals.glutenFreeFriendly === "boolean" ? { glutenFreeFriendly: signals.glutenFreeFriendly } : {}),
     ...(alcoholTightened ? { isAlcoholCentric: true, allAges: false, ageMin: Math.max(venue.ageMin ?? 0, 21) } : {}),
   };
 }
