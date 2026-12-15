@@ -75,7 +75,7 @@ export function parseVerdict(raw: unknown, refs: Record<string, MemberId>): Judg
   return {
     fit: n.fit!, mutualValue: n.mutual_value!, capacityRealism: n.capacity_realism!, timing: n.timing!,
     socialComfort: n.social_comfort!, redFlags: n.red_flags!, certainty: n.certainty!,
-    dealbreaker: o.dealbreaker, dealbreakerReason: typeof o.dealbreaker_reason === "string" ? o.dealbreaker_reason : undefined, why,
+    dealbreaker: o.dealbreaker, dealbreakerReason: typeof (o.dealbreaker_reason ?? o.dealbreakerReason) === "string" ? (o.dealbreaker_reason ?? o.dealbreakerReason) : undefined, why,
     reasoning, citedFacts: f.citedFacts(), verdict, matchProbability: mp,
     reasoningFirst,
   };
