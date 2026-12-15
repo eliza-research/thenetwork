@@ -153,7 +153,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (type === "message.queued" || type === "message.sent" || type === "message.delivered" || type === "message.read" || type === "message.failed") {
     const providerMessageId = str(d.message_id) ?? str(d.id);
     if (!providerMessageId) return { kind: "ignored", eventId, type, reason: "missing message id" };
-    const err = isPlainObject(d.error) ? d.error : {};
+    const err = isPlainObject(d.error) ? d.error : { code: d.error_code ?? d.errorCode, message: d.error_message ?? d.errorMessage };
     return {
       kind: "status",
       channel: str(d.channel_type)?.toLowerCase() === "twilio" ? "twilio" : "blooio",
