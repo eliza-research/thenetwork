@@ -69,6 +69,18 @@ describe("dating onboarding bound-qualified age ranges", () => {
     expect(extractSlopProfile([{ text: "25 to under 40", asked: "ageRange" }]).ageRange?.value).toEqual([25, 39]);
   });
 
+  it("refuses a qualified pair whose endpoints cross instead of swapping them", () => {
+    // "over 40 to under 25" states lo 41 and hi 24; swapping would
+    // discard the strictness both qualifiers stated and read back a
+    // range nobody asked for, so the crossed qualified pair is
+    // refused even when ageRange was asked (the plain reversed pair
+    // keeps its asked-only swap).
+    expect(extractSlopProfile([{ text: "over 40 to under 25", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "over 40 to under 41", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men over 40 to under 25"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "over 25 to under 40", asked: "ageRange" }]).ageRange?.value).toEqual([26, 39]);
+  });
+
   it("reads the widened and qualified ranges back as stated", () => {
     expect(readBack(extractSlopProfile(["looking for men 25 to 30 or older"]))).toContain("25+");
     expect(readBack(extractSlopProfile(["looking for women 25 to 30 or younger"]))).toContain("up to 30");

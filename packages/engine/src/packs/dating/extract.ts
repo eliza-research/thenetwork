@@ -514,6 +514,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
       let lo = Number(m[2]) + (m[1] ? 1 : 0), hi = Number(m[4]) - (m[3] ? 1 : 0);
       if (hi < lo) {
+        // A qualified pair states strictness on each side ("over 40 to
+        // under 25" is lo 41, hi 24): swapping would discard what the
+        // qualifiers said, so a crossed qualified pair is refused
+        // rather than read as the range between the two numbers. Only
+        // a plain reversed pair keeps the asked-only swap.
+        if (m[1] || m[3]) continue;
         if (asked !== "ageRange") continue;
         [lo, hi] = [hi, lo];
       }
