@@ -53,7 +53,9 @@ export function parseVerdict(raw: unknown, refs: Record<string, MemberId>): Judg
   const o = f.o;
   const n: Record<string, number> = {};
   for (const d of DIMS) {
-    const v = f.score(o[d], `${d} must be a number 1-5 (got ${JSON.stringify(o[d])})`);
+    const camel = d.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase());
+    const rawScore = o[d] ?? o[camel];
+    const v = f.score(rawScore, `${d} must be a number 1-5 (got ${JSON.stringify(rawScore)})`);
     if (v !== undefined) n[d] = (v - 1) / 4;
   }
   f.bool("dealbreaker", "dealbreaker must be boolean");
