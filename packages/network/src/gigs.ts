@@ -171,7 +171,7 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
   };
 }
 
-const GIG_WAITER = /\bwait(?:ers?|ress(?:es)?|staff)\b/i;
+const GIG_WAITER = /\b(?:wait(?:ers?|ress(?:es)?|staff)|servers?)\b/i;
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
 const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN}\b`, "gi");
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
