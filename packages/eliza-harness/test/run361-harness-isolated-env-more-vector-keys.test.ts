@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { isolatedEnv } from "../src/checkout.ts";
 
 describe("harness-isolated-env-more-vector-keys", () => {
   test("harness-isolated-env-more-vector-keys", () => {
-    { const source = readFileSync(new URL("../src/checkout.ts", import.meta.url), "utf8"); expect(source).toContain("MILVUS_TOKEN"); }
-    { expect(source).toContain("isolatedEnv"); }
+    for (const k of ["MILVUS_TOKEN", "VESPA_API_KEY", "MARQO_API_KEY", "LANCEDB_API_KEY", "ACTIVELOOP_TOKEN"]) process.env[k] = "secret"; process.env.RUN362_KEEP_ME = "keep";
+    const env = isolatedEnv();
+    for (const k of ["MILVUS_TOKEN", "VESPA_API_KEY", "MARQO_API_KEY", "LANCEDB_API_KEY", "ACTIVELOOP_TOKEN"]) expect(env[k]).toBeUndefined();
+    expect(env.RUN362_KEEP_ME).toBe("keep");
+    for (const k of ["MILVUS_TOKEN", "VESPA_API_KEY", "MARQO_API_KEY", "LANCEDB_API_KEY", "ACTIVELOOP_TOKEN"]) delete process.env[k]; delete process.env.RUN362_KEEP_ME;
   });
 });
