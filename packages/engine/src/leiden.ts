@@ -567,7 +567,7 @@ export function computeBurtBrokerage(
     }
     let totalI = 0;
     for (const [j, w] of nbrs) {
-      if (!minors.has(j)) totalI += w;
+      if (j !== i && !minors.has(j) && Number.isFinite(w) && w > 0) totalI += w;
     }
     if (totalI <= 0) {
       out.set(i, 0);
@@ -576,14 +576,14 @@ export function computeBurtBrokerage(
 
     const pFromI = new Map<MemberId, number>();
     for (const [j, w] of nbrs) {
-      if (!minors.has(j)) pFromI.set(j, w / totalI);
+      if (j !== i && !minors.has(j) && Number.isFinite(w) && w > 0) pFromI.set(j, w / totalI);
     }
 
     const totalOfQ = new Map<MemberId, number>();
     for (const [q] of pFromI) {
       let sq = 0;
       const qNbrs = positive.get(q);
-      if (qNbrs) for (const [k, wk] of qNbrs) if (!minors.has(k)) sq += wk;
+      if (qNbrs) for (const [k, wk] of qNbrs) if (k !== q && !minors.has(k) && Number.isFinite(wk) && wk > 0) sq += wk;
       totalOfQ.set(q, sq);
     }
 
