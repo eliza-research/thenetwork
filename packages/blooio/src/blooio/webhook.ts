@@ -200,7 +200,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
 
 function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
   const type = String(b.event).trim().toLowerCase();
-  const messageId = str(b.message_id);
+  const messageId = str(b.message_id) ?? str(b.id);
   const at = toMs(num(b.received_at) ?? num(b.timestamp), nowMs);
   if (type === "message.received") {
     const from = str(b.sender) ?? str(b.external_id);
