@@ -14,6 +14,7 @@ const sdOf = (x: readonly number[]) => { const m = mean(x); return Math.sqrt(x.r
 
 export function paired(a: readonly number[], b: readonly number[]): Paired {
   if (a.length !== b.length) throw new Error(`paired: ${a.length} values against ${b.length}`);
+  if (a.some(v => !Number.isFinite(v)) || b.some(v => !Number.isFinite(v))) throw new Error("paired: values must be finite");
   const n = a.length, d = a.map((x, i) => b[i]! - x);
   const diff = mean(d), sd = n > 1 ? sdOf(d) : NaN, se = sd / Math.sqrt(n);
   const t = tq(T975, 1.96, n - 1);
