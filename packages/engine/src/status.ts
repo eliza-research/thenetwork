@@ -150,9 +150,10 @@ export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusK
 };
 
 export function verticalKernelFor(packOrDomain: string): VerticalStatusKernel {
-  if (isDatingDomain(packOrDomain)) return DATING_KERNEL;
-  if (isBusinessDomain(packOrDomain)) return BUSINESS_KERNEL;
-  if (isFriendshipDomain(packOrDomain)) return FRIENDSHIP_KERNEL;
+  const key = packOrDomain.trim().toLowerCase();
+  if (isDatingDomain(key)) return DATING_KERNEL;
+  if (isBusinessDomain(key)) return BUSINESS_KERNEL;
+  if (isFriendshipDomain(key)) return FRIENDSHIP_KERNEL;
   return NETWORK_KERNEL;
 }
 
