@@ -124,9 +124,10 @@ export async function svcVerify(
     secret,
     await svcCanonical(req.method, req.path, ts, id, req.body),
   );
-  if (want.length !== sig.length) return { ok: false, reason: "bad_signature" };
+  const given = sig.trim().toLowerCase();
+  if (want.length !== given.length) return { ok: false, reason: "bad_signature" };
   let diff = 0;
   for (let i = 0; i < want.length; i++)
-    diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+    diff |= want.charCodeAt(i) ^ given.charCodeAt(i);
   return diff === 0 ? { ok: true, id } : { ok: false, reason: "bad_signature" };
 }
