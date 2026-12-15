@@ -29,8 +29,11 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<
 
 /** A form body (application/x-www-form-urlencoded), at most 16 KiB. Undefined when it is not one. */
 export async function readForm(req: Request, options?: { repeatableField: string }): Promise<URLSearchParams | undefined> {
-  const mediaType = (req.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  const contentType = req.headers.get("content-type") ?? "";
+  const mediaType = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   if (mediaType !== "application/x-www-form-urlencoded") return undefined;
+  const charset = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(contentType)?.[1]?.toLowerCase();
+  if (charset !== undefined && charset !== "utf-8" && charset !== "utf8") return undefined;
   const text = await readCappedText(req, 16_384);
   if (text === "too_large") return undefined;
   const form = new URLSearchParams(text);
