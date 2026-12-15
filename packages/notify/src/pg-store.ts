@@ -110,7 +110,7 @@ export class PgNotifyStore implements NotifyStore {
 
   async peopleWithPending(now: number) {
     const rows = await this.sql`
-      select distinct person_id from notify.inbox_items
+      select distinct trim(person_id) as person_id from notify.inbox_items
       where seen_at is null and notified_at is null and (expires_at is null or expires_at > ${new Date(now)})
       order by person_id`;
     return rows.map((r: Row) => r.person_id as string);
