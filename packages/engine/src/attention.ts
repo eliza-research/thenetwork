@@ -94,13 +94,13 @@ export function applyLearnedCadence(explicit: CadencePrefs, learned: Partial<Cad
     out.digestDays = kept.length ? kept : explicit.digestDays.slice(0, 1);
   }
   if (learned.maxItemsPerDigest !== undefined && Number.isFinite(learned.maxItemsPerDigest)) out.maxItemsPerDigest = Math.max(1, Math.min(explicit.maxItemsPerDigest, Math.floor(learned.maxItemsPerDigest))) as 1 | 2 | 3;
-  if (learned.capOverride !== undefined && Number.isFinite(learned.capOverride)) out.capOverride = Math.min(explicit.capOverride ?? Infinity, learned.capOverride);
+  if (learned.capOverride !== undefined && Number.isFinite(learned.capOverride)) out.capOverride = Math.max(0, Math.floor(Math.min(explicit.capOverride ?? Infinity, learned.capOverride)));
   if (learned.digestPeriod === "month") out.digestPeriod = "month";
   const quietness: Record<CadencePrefs["mode"], number> = { as_it_comes: 0, digest: 1, only_when_great: 2, only_when_asked: 3 };
   if (learned.mode && quietness[learned.mode] > quietness[explicit.mode]) out.mode = learned.mode;
   for (const [c, w] of Object.entries(learned.categoryWeight ?? {})) {
     const cur = explicit.categoryWeight[c as Category] ?? 1;
-    if (w !== undefined && Number.isFinite(w)) out.categoryWeight[c as Category] = Math.min(cur, w);
+    if (w !== undefined && Number.isFinite(w)) out.categoryWeight[c as Category] = Math.max(0, Math.min(cur, w));
   }
   // The digest hour is not a frequency: learning may move it (reply-rate by hour).
   if (learned.digestHour !== undefined && Number.isFinite(learned.digestHour)) out.digestHour = Math.max(0, Math.min(23, Math.floor(learned.digestHour)));
