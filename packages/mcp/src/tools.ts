@@ -48,7 +48,8 @@ const oauthScope: Record<ConnectorScope, Scope | null> = { NoScope: null, Member
 export const TOOL_SCOPE = Object.fromEntries(TOOL_NAMES.map(t => [t, oauthScope[scopeFor(connectorTool[t])]])) as Record<ToolName, Scope | null>;
 
 export const tokenCovers = (tool: ToolName, scopes: readonly Scope[]): boolean =>
-  grantCovers(connectorTool[tool], scopes.includes("membership:read"), scopes.includes("profile:write"), scopes.includes("profile:read"), scopes.includes("photos:use"));
+  (TOOL_NAMES as readonly string[]).includes(tool)
+  && grantCovers(connectorTool[tool], scopes.includes("membership:read"), scopes.includes("profile:write"), scopes.includes("profile:read"), scopes.includes("photos:use"));
 
 export function connectionOf(host: McpApp, surface: Surface, scopes: readonly Scope[] | null, sentToday = 0): Connection {
   return {
