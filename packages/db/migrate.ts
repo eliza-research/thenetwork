@@ -129,8 +129,8 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  const connectTimeout = parsedUrl?.searchParams.get("connect_timeout");
-  if (connectTimeout !== undefined && connectTimeout !== null && (!/^[1-9]\d*$/.test(connectTimeout) || Number(connectTimeout) > 300)) {
+  const connectTimeouts = parsedUrl?.searchParams.getAll("connect_timeout") ?? [];
+  if (connectTimeouts.some((v) => !/^[1-9]\d*$/.test(v) || Number(v) > 300)) {
     throw new Error("database url connect_timeout must be a whole number of seconds up to 300");
   }
   const list = migrations();
