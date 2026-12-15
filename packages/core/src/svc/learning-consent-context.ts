@@ -75,7 +75,8 @@ export function parseLearningCollectionSelection(value: unknown): NetworkCollect
     || typeof v.timezone !== "string" || typeof v.retainAcceptedOnDisconnect !== "boolean"
     || !Array.isArray(v.fields) || !v.fields.length || v.fields.length > 3 || new Set(v.fields).size !== v.fields.length
     || v.fields.some(x => !["interest","goal","availability_pattern"].includes(x as string))
-    || !Array.isArray(v.sources) || !v.sources.length || v.sources.length > 2) return undefined;
+    || !Array.isArray(v.sources) || !v.sources.length || v.sources.length > 2
+    || (v.pendingExpiresAt as number) > (v.expiresAt as number)) return undefined;
   const sources = new Set<string>();
   for (const x of v.sources) {
     if (!x || typeof x !== "object" || Array.isArray(x) || Object.keys(x).sort().join() !== "connectionId,source"
