@@ -134,7 +134,15 @@ export function breakInLimit(m: MemberAttention, cfg: AttentionConfig = DEFAULT_
   return { limit: Math.min(limit, cap.limit), periodDays: st.periodDays };
 }
 
-const uniqueIds = (xs: AttentionLedgerEntry[]) => new Set(xs.map(x => x.messageId)).size;
+const uniqueIds = (xs: AttentionLedgerEntry[]) => {
+  const seen = new Set<string>();
+  let n = 0;
+  for (const x of xs) {
+    if (!x.messageId) { n++; continue; }
+    if (!seen.has(x.messageId)) { seen.add(x.messageId); n++; }
+  }
+  return n;
+};
 
 /** Interruptions (unique messages that count against the cap) in the rolling window (now - period, now]. */
 export function interruptionsUsed(ledger: readonly AttentionLedgerEntry[], memberId: MemberId, now: number, periodDays: number): number {
