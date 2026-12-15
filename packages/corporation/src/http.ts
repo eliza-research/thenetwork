@@ -363,6 +363,7 @@ export class GithubHttpClient {
   }
 
   getPullRequest(owner: string, repo: string, pullNumber: number): Promise<CorpHttpResponse> {
+    if (!Number.isSafeInteger(pullNumber) || pullNumber <= 0) throw new Error("pullNumber must be a positive integer");
     return corpServiceRequest(
       "github",
       this.opts,
