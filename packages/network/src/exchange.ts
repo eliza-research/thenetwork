@@ -261,13 +261,18 @@ function isFreeListing(text: string): boolean {
 }
 
 /** Cues that mark an amount as the asking price rather than the original price being discounted from. */
-const ASKING_PRICE_CUE = /\b(?:now|asking|only|just|reduced|sale|yours?\s+for|selling\s+for|going\s+for|priced\s+at)\b[^$]{0,24}$/i;
+const ASKING_PRICE_CUE = /\b(?:asking|only|sale|yours?\s+for|selling\s+for|going\s+for|priced\s+at)\b[^$]{0,24}$/i;
+/** Phrases that indicate the following amount is the original/pre-discount price, not the asking price. */
+const ORIGINAL_PRICE_CUE = /\b(?:originally|original(?:ly)?|was|were|from|marked\s+at|started?\s+at|retail|msrp|reg(?:ular)?)\b[^$]{0,20}$/i;
 
 function parsePriceCents(text: string): number | null {
   if (isFreeListing(text) && !PRICE_RE.test(text)) return 0;
   const all = [...text.matchAll(new RegExp(PRICE_RE.source, "gi"))];
   // With several stated amounts the asking one is the listing price; a lone price is unchanged.
-  const asking = all.find(m => ASKING_PRICE_CUE.test(text.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0)));
+  const asking = all.find(m => {
+    const window = text.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0);
+    return ASKING_PRICE_CUE.test(window) && !ORIGINAL_PRICE_CUE.test(window);
+  });
   const match = asking ?? all[all.length - 1] ?? null;
   if (!match) return null;
   const raw = Number(match[1]!.replaceAll(",", ""));
