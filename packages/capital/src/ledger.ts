@@ -303,7 +303,7 @@ export class CapitalLedger {
         const h = this.helps.get(ev.helpId);
         if (!h || !capitalHelpMayResolve(h.resolved, h.recipient === ev.recipient)) break;
         h.resolved = true;
-        if (!capitalHelpWasUseful(ev.useful, this.isEligible(h.recipient))) break;
+        if (!capitalHelpWasUseful(ev.useful, this.isEligible(h.recipient)) || this.members.get(h.recipient)?.removed) break;
         this.credit(h.helper, "help", c.credit.help, ev, [h.recipient], [h.recipient], "help confirmed useful by the recipient", out);
         break;
       }
