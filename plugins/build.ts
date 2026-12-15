@@ -60,7 +60,7 @@ export const PLUGINS = { openai: pluginSkills("OpenAiPlugin"), claude: pluginSki
 const fill = (text: string, mcpUrl: string) =>
   text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE);
 
-export const OPENAI_EXCLUDED = /slop|dating|\bdates?\b|romantic|romance|orientation/i;
+export const OPENAI_EXCLUDED = /\bslop\b|\bdat(?:e|es|ing)\b|\bromantic(?:ally)?\b|\bromance\b|\borientation\b/i;
 
 export function openAiExcludedFiles(root = join(ROOT, "openai")): string[] {
   const excluded: string[] = [];
