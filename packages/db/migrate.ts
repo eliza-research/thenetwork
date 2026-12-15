@@ -130,7 +130,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   for (let i = 0; i < list.length; i++) {
-    if (/^\s*(?:commit|rollback)\b/im.test(texts[i])) {
+    if (/(?:^|;)\s*(?:(?:commit|rollback)(?:\s+(?:transaction|work))?\b|(?:end|abort)(?:\s+transaction)?\s*;)/im.test(texts[i])) {
       throw new Error(`migration ${list[i].id} ends the migration transaction, which would break atomicity and the ledger`);
     }
   }
