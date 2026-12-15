@@ -279,7 +279,7 @@ export function isVenueAllAges(venue: VenueRecord): boolean {
 }
 
 function normalizeTag(tag: string): string {
-  return tag.trim().toLowerCase().replace(/\s+/g, "_");
+  return tag.trim().toLowerCase().replace(/[\s-]+/g, "_");
 }
 
 interface HoistedActivityContext {
