@@ -244,7 +244,7 @@ export function parseApprovedRelayPhotos(
       typeof p.photoId !== "string" ||
       !/^ph_[a-f0-9]{24}$/u.test(p.photoId) ||
       typeof p.sha256 !== "string" ||
-      !/^[a-f0-9]{64}$/u.test(p.sha256)
+      !/^[a-fA-F0-9]{64}$/u.test(p.sha256)
     )
       return undefined;
     if (
@@ -273,7 +273,7 @@ export function parseApprovedRelayPhotos(
       senderMemberId: p.senderMemberId as string,
       recipientMemberId: p.recipientMemberId as string,
       photoId: p.photoId,
-      sha256: p.sha256,
+      sha256: (p.sha256 as string).toLowerCase(),
       bytes: p.bytes,
       contentType: p.contentType as ApprovedRelayPhoto["contentType"],
       consentId: p.consentId as string,
