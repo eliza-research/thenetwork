@@ -85,6 +85,7 @@ export class MemoryNotifyStore implements NotifyStore {
   private seq = 0;
 
   async addItem(input: InboxItemInput, now: number) {
+    input = { ...input, personId: typeof input.personId === "string" ? input.personId.trim() : input.personId };
     const key = dedupeKey(input);
     const existing = this.byKey.get(key);
     if (existing) return { item: { ...this.items.get(existing)! }, created: false };
