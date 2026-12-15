@@ -82,9 +82,10 @@ function requireSummary(input: InboxItemInput): void {
 }
 
 export function parseSavedQuietHours(value: unknown): readonly [number, number] | undefined {
-  return Array.isArray(value) && value.length === 2
-    && value.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
-    ? [value[0] as number, value[1] as number] : undefined;
+  const hours = Array.isArray(value) ? value.map((h: unknown) => typeof h === "string" && h.trim() ? Number(h) : h) : value;
+  return Array.isArray(hours) && hours.length === 2
+    && hours.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
+    ? [hours[0] as number, hours[1] as number] : undefined;
 }
 
 function quietWindowOf(r: Recipient): QuietWindow | undefined {
