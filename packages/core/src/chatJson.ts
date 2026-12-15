@@ -51,7 +51,7 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
   const deadlineEnabled = hasDeadline(o.deadlineMs !== undefined, deadlineMs);
   let deadlineAt = deadlineEnabled && o.beforeAttempt ? clock.now() + deadlineMs : undefined;
   const after = (attempt: number, ok: boolean) => { try { o.afterAttempt?.(attempt, ok); } catch { /* observer errors never discard a result */ } };
-  let maxTokens = o.maxTokens !== undefined && Number.isFinite(o.maxTokens) && o.maxTokens > 0 ? Math.floor(o.maxTokens) : undefined;
+  let maxTokens = o.maxTokens !== undefined && Number.isFinite(o.maxTokens) && Math.floor(o.maxTokens) >= 1 ? Math.floor(o.maxTokens) : undefined;
   let error: unknown;
   let activeMessages: ChatMessage[] = messages;
   // spec/chatRetry.md, "The configured attempt budget limits how many requests start"
@@ -104,7 +104,7 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
       // spec/chatRetry.md, "Terminal errors stop the retry loop"
       run = step(run, { type: "rejectReply", terminal: e instanceof LLMError && isFinalCode(e.code) });
       if (run.phase !== "TerminalFailure" && o.grow && maxTokens !== undefined) {
-        try { maxTokens = o.grow(maxTokens); } catch { /* keep the current budget */ }
+        try { const grown = o.grow(maxTokens); if (Number.isFinite(grown) && Math.floor(grown) >= 1) maxTokens = Math.floor(grown); } catch { /* keep the current budget */ }
       }
       if (run.phase === "Ready" && rawReply !== undefined) {
         const snippet = rawReply.trim().slice(0, 600) || "(empty)";
