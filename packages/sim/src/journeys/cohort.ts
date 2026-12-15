@@ -21,34 +21,34 @@ import {
 } from "../taxonomy.ts";
 import { ALL_JOURNEY_CHANNELS, type JourneyChannelId } from "./channels.ts";
 
-export const JOURNEY_AGE_BRACKETS = [
+export const JOURNEY_AGE_BRACKETS = Object.freeze([
   "under13",
   "teen_13_17",
   "young_adult_18_22",
   "prime_23_34",
   "midlife_35_54",
   "senior_55_75",
-] as const;
+] as const);
 export type JourneyAgeBracket = (typeof JOURNEY_AGE_BRACKETS)[number];
 
-export const CLARITY_BANDS = [
+export const CLARITY_BANDS = Object.freeze([
   "high_clarity_concise",
   "high_bandwidth_nuanced",
   "low_verbosity_ambiguous",
   "noisy_typo_vtt",
-] as const;
+] as const);
 export type ClarityBand = (typeof CLARITY_BANDS)[number];
 
-export const JOURNEY_STRATA: readonly StratumArchetype[] = [
+export const JOURNEY_STRATA: readonly StratumArchetype[] = Object.freeze([
   "uhnw_mogul",
   "famous_creator",
   "elite_researcher",
   "founder_operator",
   "aspiring_creative",
   "working_class_local",
-] as const;
+] as const);
 
-export const JOURNEY_BAD_ACTORS = [
+export const JOURNEY_BAD_ACTORS = Object.freeze([
   "none",
   "serial_flake",
   "creep_harasser",
@@ -56,7 +56,7 @@ export const JOURNEY_BAD_ACTORS = [
   "slop_voip",
   "prompt_injector",
   "adult_poser",
-] as const;
+] as const);
 export type JourneyBadActorKind = (typeof JOURNEY_BAD_ACTORS)[number];
 
 export interface JourneyReliabilityProfile {
