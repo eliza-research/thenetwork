@@ -96,6 +96,13 @@ const CURATED_ALIASES: readonly [string, AliasTarget][] = [
   ["cat sitter", { tagId: "service_type:pet_sitting" }],
   ["plumber", { tagId: "service_type:plumbing" }],
   ["electrician", { tagId: "service_type:electrical" }],
+  ["home cleaning", { tagId: "service_type:house_cleaning" }],
+  ["housekeeper", { tagId: "service_type:house_cleaning" }],
+  ["housekeepers", { tagId: "service_type:house_cleaning" }],
+  ["housekeeping", { tagId: "service_type:house_cleaning" }],
+  ["deep clean", { tagId: "service_type:house_cleaning" }],
+  ["deep cleaning", { tagId: "service_type:house_cleaning" }],
+  ["move out cleaning", { tagId: "service_type:house_cleaning" }],
 
   // Housing
   ["studio apt", { tagId: "housing_type:studio" }],
