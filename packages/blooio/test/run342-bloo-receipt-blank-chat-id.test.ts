@@ -10,5 +10,8 @@ describe("bloo-receipt-blank-chat-id", () => {
     const receipt = await adapter.receipt({ to: "+12125550101", idempotencyKey: "k1", chatId: " ", providerMessageId: " " } as never);
     expect(seen).toEqual(["c1", "m1"]);
     expect(receipt.status).toBe("delivered");
+    await adapter.receipt({ to: "chat:  ", idempotencyKey: "k1" } as never);
+    await adapter.receipt({ to: "chat: c9 ", idempotencyKey: "k1" } as never);
+    expect(seen).toEqual(["c1", "m1", "c1", "m1", "c9", "m1"]);
   });
 });

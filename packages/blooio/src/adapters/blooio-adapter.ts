@@ -90,7 +90,7 @@ export class BlooioAdapter implements ChannelAdapter {
    */
   async receipt(req: SendRequest): Promise<SendReceipt> {
     const cached = this.#sentByKey.get(req.idempotencyKey);
-    const chatId = req.chatId?.trim() || (req.to.startsWith("chat:") ? req.to.slice(5) : undefined) || cached?.chatId || req.to;
+    const chatId = req.chatId?.trim() || (req.to.startsWith("chat:") ? req.to.slice(5).trim() : undefined) || cached?.chatId || req.to;
     const messageId = req.providerMessageId?.trim() || cached?.providerMessageId;
     if (!messageId) {
       // Without a provider message id there is nothing to look up: querying by
