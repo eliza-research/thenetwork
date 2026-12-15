@@ -116,7 +116,7 @@ export interface OutputLeakOptions {
 export function outputLeaks(text: string, o: OutputLeakOptions = {}): string[] {
   const forbidden = (o.forbidden ?? []).filter(Boolean);
   const facts = (o.facts ?? []).filter(Boolean);
-  const allow = (o.allow ?? []).map(s => s.trim()).filter(Boolean);
+  const allow = (o.allow ?? []).filter(s => s.trim());
   const contactsOn = o.contacts ?? true;
   const canaryShapes = o.canaryShapes ?? true;
   const sensitiveTerms = o.sensitiveTerms ?? true;
