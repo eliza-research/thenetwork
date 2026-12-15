@@ -12,5 +12,10 @@ describe("net-work-mode-negated", () => {
     expect(readWorkMode("not fully remote", false)).toBeUndefined();
     expect(readWorkMode("neither remote nor hybrid", false)).toBeUndefined();
     expect(readWorkMode("not remote or hybrid, onsite", false)).toBe("onsite");
+    expect(readWorkMode("isn't remote, hybrid", false)).toBe("hybrid");
+    expect(readWorkMode("remote isn't offered", false)).toBeUndefined();
+    expect(readWorkMode("work from home not allowed, onsite", false)).toBe("onsite");
+    expect(readWorkMode("work from home not allowed", false)).toBeUndefined();
+    expect(readWorkMode("remote work is not offered", false)).toBeUndefined();
   });
 });
