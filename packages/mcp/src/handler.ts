@@ -251,7 +251,7 @@ export function assistantOf(client: Pick<OAuthClient, "redirectUris" | "surface"
   const hosts = parsed.map(u => u.hostname);
   for (const [kind, list] of Object.entries(ASSISTANT_REDIRECT_HOSTS) as [Exclude<AssistantKind, "web" | "local_agent">, string[]][])
     if (hosts.some(h => list.some(d => h === d || h.endsWith(`.${d}`)))) return kind;
-  if (parsed.length > 0 && parsed.length === client.redirectUris.length && parsed.every(u => isLoopbackHost(u.hostname))) {
+  if (parsed.length > 0 && parsed.every(u => isLoopbackHost(u.hostname))) {
     return "local_agent";
   }
   return "web";
