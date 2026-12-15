@@ -90,7 +90,7 @@ const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b
 const LABELED_OPENING_COUNT_ALL = new RegExp(LABELED_OPENING_COUNT.source, "gi");
 const MULTIPLIED_OPENING_COUNT_ALL = new RegExp(MULTIPLIED_OPENING_COUNT.source, "gi");
 /** A people count governed by a referral or an application cap is not the posting's opening count. */
-const CAP_GOVERNED_CLAUSE = /\b(?:refer|referral|referrals)\b|\b(?:application|applications|applicant|applicants)\b[^,.;:]{0,40}\b(?:cap|limit|maximum|max|ceiling|after|deadline|close[sd]?|close)\b|\b(?:cap|limit|maximum|max|ceiling|deadline)\b[^,.;:]{0,40}\b(?:application|applications|applicant|applicants)\b/i;
+const CAP_GOVERNED_CLAUSE = /\b(?:refer|referral|referrals)\b|\b(?:application|applications|applicant|applicants)\b[^,.;]{0,40}\b(?:capped|capping|limited|limited\s+to|cap|limit|maximum|max|ceiling|after|deadline|close[sd]?|close)\b|\b(?:capped|capping|limited|limited\s+to|cap|limit|maximum|max|ceiling|deadline)\b[^,.;]{0,40}\b(?:application|applications|applicant|applicants)\b/i;
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
 function refusedRole(role: string): RegExp {
   return new RegExp(String.raw`\b(?:(?:(?:no[- ]+(?:longer\s+)?|(?:not|never|non)[- ]+)|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+|(?:don['’]?t|do not|won['’]?t|will not|doesn['’]?t|does not)\s+(?:want|hire|accept)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role} (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|available|wanted|needed))\b`, "gi");
@@ -270,8 +270,8 @@ export function readOpeningCount(text: string): number {
 
 /** True when the count at `index` sits in a clause governed by a referral or application cap. */
 function isCapGovernedCount(t: string, index: number): boolean {
-  const clauseStart = Math.max(t.lastIndexOf(",", index), t.lastIndexOf(".", index), t.lastIndexOf(";", index), t.lastIndexOf(":", index));
-  const end = t.slice(index).search(/[,.;:]/);
+  const clauseStart = Math.max(t.lastIndexOf(",", index), t.lastIndexOf(".", index), t.lastIndexOf(";", index));
+  const end = t.slice(index).search(/[,.;]/);
   const clauseEnd = end < 0 ? t.length : index + end;
   return CAP_GOVERNED_CLAUSE.test(t.slice(clauseStart + 1, clauseEnd));
 }

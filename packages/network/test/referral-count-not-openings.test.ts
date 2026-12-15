@@ -18,4 +18,16 @@ describe("referral and application-cap counts are not opening counts", () => {
     const draft = parsePosting("5 openings for senior engineers");
     expect(draft.openings).toBe(5);
   });
+  it("does not treat 'applications capped at 20' as openings (verb form)", () => {
+    const draft = parsePosting("Hiring a designer, applications capped at 20 people");
+    expect(draft.openings).toBeUndefined();
+  });
+  it("does not treat 'applications limited to 15' as openings (verb form)", () => {
+    const draft = parsePosting("Hiring an engineer, applications limited to 15");
+    expect(draft.openings).toBeUndefined();
+  });
+  it("does not treat 'application cap: 20 people' as openings (colon clause)", () => {
+    const draft = parsePosting("We set an application cap: 20 people max, hiring a designer");
+    expect(draft.openings).toBeUndefined();
+  });
 });
