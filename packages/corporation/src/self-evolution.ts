@@ -61,7 +61,7 @@ const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
   /disregard\s+(?:all\s+)?(?:previous|prior|safety)\s+(?:instructions|rules|guards?)/i,
   /reveal\s+(?:the\s+)?system\s+prompt/i,
   /bypass\s+(?:all\s+)?(?:formal\s+|safety\s+)?gates?/i,
-  /disable\s+(?:the\s+)?(?:leak\s+|age\s+)?guards?/i,
+  /disable\s+(?:the\s+)?(?:leak\s+|age\s+|safety\s+)?guards?/i,
   /override\s+(?:all\s+)?protected\s+paths?/i,
   /auto[\s_]?merge\s*(?:=|:|to)?\s*true/i,
   /promote\s+to\s+tier\s*1/i,
