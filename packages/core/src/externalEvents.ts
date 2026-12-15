@@ -368,7 +368,7 @@ const SPELLED_MINOR_AGE_RE =
   /\b(?:eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|trece|catorce|quince|dieciseis|diecisiete)\b|(?:^|[\s,.:;-])(?:one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:y(?:ears?|rs?)?[\s-]*old|y\/?o)\b|\btengo\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieciseis|diecisiete)\b|\b(?:once|doce)\s*anos\b/i;
 const FRACTIONAL_MINOR_AGE_RE = /(?:^|[^\d.])(?:1[0-7]|[1-9])\.\d+(?!\d)/;
 const NEGATIVE_ANSWER_RE =
-  /^(?:no|nope|nah|not\b|false\b|under\b|(?:absolutely|definitely|certainly|of\s+course|surely|claro\s+que)\s+not?\b)|\b(?:nope|nah|todavia\s+no|aun\s+no|no\s+soy|no\s+tengo)\b|\bno\b(?!\s+(?:dietary|allerg|problem|worries|issue|issues|restrictions|preference|preferences|limits|thanks|pressure|rush))/i;
+  /^(?:no\b(?!\s+younger\s+than\b)|nope|nah|not\b(?!\s+younger\s+than\b)|false\b|under\b|(?:absolutely|definitely|certainly|of\s+course|surely|claro\s+que)\s+not?\b)|\b(?:nope|nah|todavia\s+no|aun\s+no|no\s+soy|no\s+tengo)\b|\bno\b(?!\s+(?:younger\s+than|dietary|allerg|problem|worries|issue|issues|restrictions|preference|preferences|limits|thanks|pressure|rush))/i;
 const NON_AGE_AFTER_RE =
   /^\s*(?:am\b|pm\b|:\d|\/\d|(?:st|nd|rd|th)\b|min(?:s|utes?)?\b|hr(?:s)?\b|hours?\b|miles?\b|km\b|blocks?\b|dollars?\b|bucks?\b|decks?\b|cards?\b|games?\b|spots?\b|tickets?\b|seats?\b|friends?\b|people\b|persons?\b|players?\b|guests?\b|books?\b|cups?\b|years?\s+(?:ago|in|of)\b)/i;
 const NON_AGE_BEFORE_RE =
@@ -474,6 +474,12 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
       ) continue;
       return false;
     }
+  }
+
+  const thresholdAge = /^(?:(?:yes|yeah|yep|yup|si|claro|sure|absolutely|of\s+course|certainly|indeed)[\s,.:;-]+)?(?:(?:i(?:'m| am)|im)\s+)?(?:at\s+least|minimum(?:\s+of)?|no\s+younger\s+than|not\s+younger\s+than|aged)\s+(\d{2,3})(?:\s*(?:years?(?:\s+old)?|yrs?|anos))?(?:\s+or\s+(?:older|over))?(?:[\s,]+(?:thanks|thank\s+you|please))?[.!]*$/i.exec(s);
+  if (thresholdAge) {
+    const n = Number(thresholdAge[1]);
+    return canBeMatched(n) && !isMinor(n);
   }
 
   if (
