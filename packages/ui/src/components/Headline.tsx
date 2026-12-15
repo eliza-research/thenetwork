@@ -18,9 +18,9 @@ export function Headline({ lead, mark, tail, className, ...props }: HeadlineProp
   const tailText = tail.trim();
   return (
     <h1 className={cn("max-w-4xl text-5xl leading-snug font-semibold tracking-tighter text-balance text-foreground sm:text-7xl lg:text-8xl", className)} {...props}>
-      {leadText ? `${leadText} ` : ""}
+      {leadText ? leadText + (markText ? " " : "") : ""}
       {markText ? <mark className="rounded-md bg-primary px-2 text-primary-foreground box-decoration-clone">{markText}</mark> : null}
-      {tailText ? ` ${tailText}` : ""}
+      {tailText ? `${leadText || markText ? " " : ""}${tailText}` : ""}
     </h1>
   );
 }
