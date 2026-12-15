@@ -311,6 +311,28 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     },
   );
 
+  test("pet restriction phrases hard-reject the matching pet owner only", () => {
+    const context = { lane: "Housing", isMinor: false } as const;
+    const catOwner = extractTagsDeterministic("I have a cat", context).tags;
+    const dogOwner = extractTagsDeterministic("I have a dog", context).tags;
+    for (const phrase of ["No cats allowed", "Cats not allowed"]) {
+      const listing = extractTagsDeterministic(phrase, context).tags;
+      expect(listing.map(tag => tag.tagId)).toEqual(["pet:has_cats"]);
+      expect(evaluateTagHardFilters(listing, catOwner, "Housing")).toBe("tag_must_not_have");
+      expect(evaluateTagHardFilters(listing, dogOwner, "Housing")).toBeNull();
+    }
+    for (const phrase of ["No dogs allowed", "Dogs not allowed"]) {
+      const listing = extractTagsDeterministic(phrase, context).tags;
+      expect(listing.map(tag => tag.tagId)).toEqual(["pet:has_dogs"]);
+      expect(evaluateTagHardFilters(listing, dogOwner, "Housing")).toBe("tag_must_not_have");
+      expect(evaluateTagHardFilters(listing, catOwner, "Housing")).toBeNull();
+    }
+    const noPets = extractTagsDeterministic("Pets not allowed", context).tags;
+    expect(noPets.map(tag => tag.tagId)).toEqual(["pet:no_pets"]);
+    expect(evaluateTagHardFilters(noPets, catOwner, "Housing")).not.toBeNull();
+    expect(evaluateTagHardFilters(noPets, dogOwner, "Housing")).not.toBeNull();
+  });
+
   test("Zero-Tag Invariance, IDF weighting, hierarchy credit, complement boost, and soft-conflict floor", () => {
     const idf = buildTagIdfTable(
       [
