@@ -224,7 +224,7 @@ const messageReplies = {
 export type MessageTitle = keyof typeof messageReplies | "Sign in first";
 
 function safeRetryPath(path: string | undefined): string | undefined {
-  if (!path || !path.startsWith("/") || path.startsWith("//") || /[\u0000-\u001f\u007f\\]/.test(path)) return undefined;
+  if (!path || !path.startsWith("/") || path[1] === "/" || /[\u0000-\u001f\u007f\\]/.test(path) || /^\/%(?:2f|5c)/i.test(path)) return undefined;
   return path;
 }
 
