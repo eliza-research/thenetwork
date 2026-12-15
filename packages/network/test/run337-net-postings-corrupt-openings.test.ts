@@ -8,5 +8,6 @@ describe("net-postings-corrupt-openings", () => {
     expect(postingsOf(snap("-2"), "mgr1" as never)[0]?.openings).toBe(0);
     expect(postingsOf(snap("2.5"), "mgr1" as never)[0]?.openings).toBe(0);
     expect(postingsOf(snap("3"), "mgr1" as never)[0]?.openings).toBe(3);
+    expect(postingsOf(snap("1e3"), "mgr1" as never)[0]?.openings).toBe(0); expect(postingsOf(snap("0x10"), "mgr1" as never)[0]?.openings).toBe(0); expect(postingsOf(snap("3.0"), "mgr1" as never)[0]?.openings).toBe(0);
   });
 });
