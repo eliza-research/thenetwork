@@ -45,7 +45,7 @@ export interface LLM {
 export type LLMErrorCode =
   | "http" | "network" | "timeout" | "deadline" | "aborted" | "budget" | "bad_response" | "truncated" | "no_json";
 
-export const LLM_TRANSPORT_ERRORS = ["network", "timeout", "aborted"] as const satisfies readonly LLMErrorCode[];
+export const LLM_TRANSPORT_ERRORS = Object.freeze(["network", "timeout", "aborted"] as const satisfies readonly LLMErrorCode[]);
 
 /**
  * Error thrown by the core client and parseJson. The message carries hosts, status codes, codes and
@@ -958,8 +958,8 @@ export class OpenAILLM implements LLM {
 }
 
 export type Provider = "openai" | "surplus" | "self_hosted";
-export const PROVIDERS: readonly Provider[] = ["surplus", "openai", "self_hosted"];
-export const FRONTIER_PROVIDERS: readonly Provider[] = ["surplus", "openai"];
+export const PROVIDERS: readonly Provider[] = Object.freeze(["surplus", "openai", "self_hosted"] as const);
+export const FRONTIER_PROVIDERS: readonly Provider[] = Object.freeze(["surplus", "openai"] as const);
 
 export function isFrontierProvider(name: Provider | string | undefined | null): boolean {
   const p = providerOf(name);
