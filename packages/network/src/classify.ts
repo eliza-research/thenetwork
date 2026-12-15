@@ -113,10 +113,12 @@ export function extractCofounderDetails(body: string): CofounderDetails {
   let commitment: CofounderCommitment | undefined;
   const fullAt = affirmed.search(/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i);
   const partAt = affirmed.search(/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?|weekends?[\s-]?only)\b/i);
-  if (partAt !== -1 && (fullAt === -1 || partAt < fullAt)) commitment = "nights_and_weekends";
+  const exploreAt = affirmed.search(/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i);
+  const firstAt = Math.min(...[fullAt, partAt, exploreAt].filter((x) => x !== -1));
+  if (exploreAt !== -1 && exploreAt === firstAt) commitment = "exploring";
+  else if (partAt !== -1 && (fullAt === -1 || partAt < fullAt)) commitment = "nights_and_weekends";
   else if (fullAt !== -1) commitment = "full_time";
   else if (partAt !== -1) commitment = "nights_and_weekends";
-  else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(affirmed)) commitment = "exploring";
 
   let stage: CofounderStage | undefined;
   if (/(?<!pre[-\s]?)\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(affirmed)) stage = "revenue";
