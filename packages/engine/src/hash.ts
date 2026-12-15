@@ -9,7 +9,8 @@ export function sha256(str: string): string {
 export function stableStringify(v: unknown): string {
   if (typeof v === "number" && !Number.isFinite(v)) return `#${String(v)}`;
   if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
-  if (v instanceof Number || v instanceof String || v instanceof Boolean) return `#boxed:${stableStringify(v.valueOf())}`;
+  if (v instanceof Number || v instanceof String || v instanceof Boolean) return `#boxed:${typeof v.valueOf()}:${stableStringify(v.valueOf())}`;
+  if (Object.prototype.toString.call(v) === "[object BigInt]" || Object.prototype.toString.call(v) === "[object Symbol]") return `#boxed:${typeof v.valueOf()}:${String(v.valueOf())}`;
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
   const o = v as Record<string, unknown>;
   return `{${Object.keys(o).sort().filter(k => o[k] !== undefined)
