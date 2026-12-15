@@ -67,8 +67,11 @@ export type MemberInvitationReviewDecision = "approve" | "deny";
 export type MemberInvitationReviewStatus = "pending" | "approved" | "denied" | "released";
 
 export function memberInvitationReviewId(key: string, app: AppId, inviterMemberId: string, requestId: string): string {
-  if (!key.trim() || !inviterMemberId.trim() || !requestId.trim()) throw new Error("member invitation review id needs a key, inviter and request id");
-  return `mir_${keyedHash(key, JSON.stringify(["member_invitation_review", app, inviterMemberId, requestId])).slice(0, 32)}`;
+  const cleanKey = key.trim();
+  const cleanInviter = inviterMemberId.trim();
+  const cleanRequest = requestId.trim();
+  if (!cleanKey || !cleanInviter || !cleanRequest) throw new Error("member invitation review id needs a key, inviter and request id");
+  return `mir_${keyedHash(cleanKey, JSON.stringify(["member_invitation_review", app, cleanInviter, cleanRequest])).slice(0, 32)}`;
 }
 
 export const isMemberInvitationReviewId = (value: string): boolean => value.length === 36 && /^mir_[0-9a-f]{32}$/.test(value);
