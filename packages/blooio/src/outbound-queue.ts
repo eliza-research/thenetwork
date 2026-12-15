@@ -315,6 +315,7 @@ export class OutboundQueue {
   async enqueue(tx: SQL, items: EnqueueInput[]): Promise<void> {
     const now = new Date(this.now);
     for (const i of items) {
+      if ((i.memberId !== undefined && !i.memberId.trim()) || (i.oppId !== undefined && !i.oppId.trim())) throw new Error(`outbound ${i.id}: member and opportunity ids must not be blank`);
       const to = normalizeAddress(i.to);
       const media = i.mediaUrls ?? [];
       if (media.length > 10 || media.some(u => !/^https:\/\/[^\s]+$/.test(u))) throw new Error(`outbound ${i.id}: attachments must be at most 10 https links`);
