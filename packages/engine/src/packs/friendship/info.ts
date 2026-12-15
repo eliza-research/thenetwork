@@ -18,10 +18,10 @@ export const FRIENDSHIP_SLOTS = ["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fr
 export const FRIENDS_SLOTS = FRIENDSHIP_SLOTS;
 export type FriendshipSlot = (typeof FRIENDSHIP_SLOTS)[number];
 export type FriendsSlot = FriendshipSlot;
-export const SLOT_TIME: Record<FriendshipSlot, { day: number; hour: number }> = {
-  mon_eve: { day: 1, hour: 19 }, tue_eve: { day: 2, hour: 19 }, wed_eve: { day: 3, hour: 19 }, thu_eve: { day: 4, hour: 19 }, fri_eve: { day: 5, hour: 19 },
-  sat_am: { day: 6, hour: 10 }, sat_pm: { day: 6, hour: 14 }, sat_eve: { day: 6, hour: 19 }, sun_am: { day: 0, hour: 10 }, sun_pm: { day: 0, hour: 14 }, sun_eve: { day: 0, hour: 19 },
-};
+export const SLOT_TIME: Record<FriendshipSlot, { day: number; hour: number }> = Object.freeze({
+  mon_eve: Object.freeze({ day: 1, hour: 19 }), tue_eve: Object.freeze({ day: 2, hour: 19 }), wed_eve: Object.freeze({ day: 3, hour: 19 }), thu_eve: Object.freeze({ day: 4, hour: 19 }), fri_eve: Object.freeze({ day: 5, hour: 19 }),
+  sat_am: Object.freeze({ day: 6, hour: 10 }), sat_pm: Object.freeze({ day: 6, hour: 14 }), sat_eve: Object.freeze({ day: 6, hour: 19 }), sun_am: Object.freeze({ day: 0, hour: 10 }), sun_pm: Object.freeze({ day: 0, hour: 14 }), sun_eve: Object.freeze({ day: 0, hour: 19 }),
+}) as Record<FriendshipSlot, { day: number; hour: number }>;
 
 export interface FriendshipInfo {
   city?: City;
