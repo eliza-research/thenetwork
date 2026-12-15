@@ -153,7 +153,7 @@ export class HumanGatedSynthesizer {
         proposal: current,
       };
     }
-    if (authorId === verifierId) {
+    if (authorId.toLowerCase() === verifierId.toLowerCase()) {
       return {
         ok: false,
         code: "SAME_AGENT_ROLE_VIOLATION",
