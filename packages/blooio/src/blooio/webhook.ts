@@ -140,7 +140,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       to: str(d.recipient) ?? str(d.channel_address) ?? str(d.internal_id) ?? null,
       chatId,
       isGroup: group !== null || d.is_group === true || /^grp_/i.test(chatId),
-      groupId: group ? str(group.group_id) : undefined,
+      groupId: group ? str(group.group_id) ?? str(group.group_guid) ?? str(group.id) : undefined,
       text,
       mediaUrls: media,
       transport: toTransport(d.protocol) ?? "unknown",
