@@ -177,6 +177,10 @@ export function ReviewActions({
 }: ReviewActionsProps) {
   const modes = canChangeReviewMode(ctl);
   const mode = ctl.mode;
+  const shownReasons = [...new Map(reasons.filter((reason) => reason.code.trim() && reason.label.trim()).map((reason) => [reason.code, reason])).values()];
+  const shownSwaps = [...new Map(swaps.filter((swap) => swap.id.trim() && swap.name.trim()).map((swap) => [swap.id, swap])).values()];
+  const shownEdits = [...new Map(edits.filter((row) => row.id.trim()).map((row) => [row.id, row])).values()];
+  const shownAlternates = Number.isFinite(alternates) && alternates > 0 ? Math.floor(alternates) : 0;
   const onNoteKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -193,7 +197,7 @@ export function ReviewActions({
     <div className={cn("flex flex-col gap-3", className)} {...props}>
       {mode === "EditReview" ? (
         <div className="flex flex-col gap-2">
-          {edits.map((row) => (
+          {shownEdits.map((row) => (
             <label key={row.id} className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">{row.label}</span>
               <Textarea rows={2} value={row.value} onChange={(event) => onEditChange(row.id, event.target.value)} />
@@ -208,12 +212,12 @@ export function ReviewActions({
       {mode === "RerollReview" ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">Swap out</span>
-          {swaps.map((swap, index) => (
+          {shownSwaps.map((swap, index) => (
             <Button key={swap.id} variant="outline" size="sm" disabled={loading} onClick={() => onReroll(swap.id)}>
               <kbd className="font-mono text-muted-foreground">{index + 1}</kbd> {swap.name}
             </Button>
           ))}
-          <span className="text-muted-foreground">{alternates ? `${alternates} alternate${alternates > 1 ? "s" : ""}` : "No alternates: it closes and the engine composes again"}</span>
+          <span className="text-muted-foreground">{shownAlternates ? `${shownAlternates} alternate${shownAlternates > 1 ? "s" : ""}` : "No alternates: it closes and the engine composes again"}</span>
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
@@ -245,7 +249,7 @@ export function ReviewActions({
       </div>
       {mode === "RejectReview" ? (
         <div role="group" aria-label="Reject reasons" className="flex flex-wrap gap-2">
-          {reasons.map((reason, index) => (
+          {shownReasons.map((reason, index) => (
             <Button
               key={reason.code}
               variant={ctl.noteNeeded && reason.code === noteReasonCode ? "secondary" : "outline"}
