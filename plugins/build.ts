@@ -62,6 +62,14 @@ const fill = (text: string, mcpUrl: string) =>
 
 export const OPENAI_EXCLUDED = /slop|dating|\bdates?\b|romantic|romance|orientation/i;
 
+/** Whether `text` names exactly this connector endpoint. A longer path that merely
+ * starts with the endpoint (`.../mcp-evil`, `.../mcp.json`, `.../mcp/extra`) is a
+ * different endpoint, so it must not satisfy the check; a sentence-ending period
+ * after the endpoint still counts. */
+export function namesEndpoint(text: string, url: string): boolean {
+  return new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\w/-]|\.(?=[\w-]))`).test(text);
+}
+
 export function openAiExcludedFiles(root = join(ROOT, "openai")): string[] {
   const excluded: string[] = [];
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
@@ -134,7 +142,7 @@ export function build(): Map<string, string> {
       if (plugin === "openai" && OPENAI_EXCLUDED.test(text)) throw new Error(`openai/${skill}: slop.date or a dating word ("${text.match(OPENAI_EXCLUDED)![0]}") is still in the copy; extend withoutSlop()`);
       const app = p.app(skill);
       for (const url of plugin === "claude" ? [p.mcpUrl(skill), openAiEndpointUrl(app)] : [p.mcpUrl(skill)]) {
-        if (!new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/])`).test(text)) throw new Error(`${plugin}/${skill}: the skill does not name its connector endpoint ${url} (spec/agentEntry.md)`);
+        if (!namesEndpoint(text, url)) throw new Error(`${plugin}/${skill}: the skill does not name its connector endpoint ${url} (spec/agentEntry.md)`);
       }
       files.set(join(plugin, "skills", skill, "SKILL.md"), text);
       if (plugin === "openai") files.set(join(plugin, "skills", skill, "agents", "openai.yaml"), openaiYaml(skill, p.mcpUrl(skill)));
