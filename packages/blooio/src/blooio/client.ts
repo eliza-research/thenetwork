@@ -135,7 +135,7 @@ const ASCTIME_DATE_RX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(Jan|Feb|Mar|Apr|May
 function parseRetryAfter(res: Response, clock: Clock): number | undefined {
   const h = res.headers.get("retry-after")?.trim();
   if (!h) return undefined;
-  if (/^\d+(?:\.\d+)?$/.test(h)) {
+  if (/^\d+$/.test(h)) {
     const delayMs = Number(h) * 1000;
     return Number.isFinite(delayMs) && clock.now() + delayMs <= MAX_DATE_MS ? delayMs : undefined;
   }
