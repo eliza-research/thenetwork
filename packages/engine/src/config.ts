@@ -367,6 +367,7 @@ export type AttentionConfigInput = DeepPartial<AttentionConfig>;
 export function resolveAttention(input: AttentionConfigInput = {}): AttentionConfig {
   const cfg = merge(DEFAULT_ATTENTION, input);
   for (const s of Object.keys(cfg.caps) as ParticipationState[]) {
+    if (!Number.isFinite(cfg.caps[s].limit) || !Number.isFinite(cfg.caps[s].periodDays) || !Number.isFinite(cfg.breakIns[s].limit) || !Number.isFinite(cfg.maxItems[s])) throw new Error(`attention caps for ${s} must be finite numbers`);
     if (cfg.breakIns[s].limit > cfg.caps[s].limit) throw new Error(`attention.breakIns.${s} must be within the cap (D4)`);
     if (cfg.maxItems[s] > 3) throw new Error("attention.maxItems is at most 3 (D1)");
   }
