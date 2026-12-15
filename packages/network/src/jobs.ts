@@ -377,7 +377,7 @@ export function parsePosting(body: string): PostingDraft {
 
 /** The fields still missing before a draft can be read back. */
 export function missing(d: PostingDraft): NonNullable<PostingDraft["asked"]>[] {
-  const fields = missingPostingFields(!!d.close, !!d.title, d.payMin !== undefined && d.payMax !== undefined) as ("title" | "pay")[];
+  const fields = missingPostingFields(!!d.close, !!d.title, d.payMin !== undefined && d.payMax !== undefined && Number.isFinite(d.payMin) && Number.isFinite(d.payMax) && d.payMin >= 0 && d.payMax >= d.payMin) as ("title" | "pay")[];
   if (openingCountNeedsCorrection(!!d.close, d.openings !== undefined, d.openings ?? 0)) return [...fields, "openings"];
   if (postingNeedsArea(!!d.close, (d.mode ?? "onsite") === "remote", AREA_IDS.has(d.area ?? ""))) return [...fields, "area"];
   return fields;
