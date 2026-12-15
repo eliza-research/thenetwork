@@ -395,6 +395,7 @@ export class RelayDesk {
   threads(): RelayThreadState[] { return this.exportState().threads; }
 
   forget(id: MemberId) {
+    this.s.log = this.s.log.filter(r => r.from !== id && r.to !== id);
     this.s.swaps = this.s.swaps.filter(x => x.from !== id && x.to !== id);
     const remainingPanics = (this.s.panics ?? []).filter(p => p.memberId !== id);
     if (remainingPanics.length) this.s.panics = remainingPanics;
