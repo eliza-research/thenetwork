@@ -25,6 +25,10 @@ const ids = (x: unknown) => Array.isArray(x) && x.every(str);
 const optIds = (x: unknown) => x === undefined || ids(x);
 const verif = (x: unknown) => Array.isArray(x) && x.every(v => VERIFICATIONS.has(v as Verification));
 const age = (x: unknown) => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 150);
+const ageField = (e: Record<string, unknown>) => {
+  if (typeof e.age === "string" && /^\d+$/.test(e.age.trim())) e.age = Number(e.age.trim());
+  return age(e.age);
+};
 
 /** Why this event is malformed, or undefined when it is well formed. Pure; never throws. */
 export function validateCapitalEvent(ev: unknown): string | undefined {
@@ -35,9 +39,9 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
   const need = (ok: boolean, what: string) => (ok ? undefined : what);
   switch (e.type as CapitalEvent["type"]) {
     case "member_joined":
-      return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null") ?? need(e.vouchedBy === undefined || str(e.vouchedBy), "vouchedBy");
+      return need(str(e.member), "member") ?? need(ageField(e), "age must be a finite number or null") ?? need(e.vouchedBy === undefined || str(e.vouchedBy), "vouchedBy");
     case "age_updated":
-      return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null");
+      return need(str(e.member), "member") ?? need(ageField(e), "age must be a finite number or null");
     case "member_activated": case "data_shared": case "help_asked":
       return need(str(e.member), "member");
     case "value_received":
