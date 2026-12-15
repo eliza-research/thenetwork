@@ -72,7 +72,8 @@ export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], n
   const bySurface = new Map(signals.map(s => [s.surface, s]));
   const assistants = signals.filter(s => isAssistant(s.surface) && usable(s)).map(s => s.surface as Assistant);
   const deliver = (reason: string, assistant?: Assistant): Delivery => {
-    const mode = updateDeliveryFor(UPDATE_CHANNEL[prefs.channel], assistant !== undefined);
+    const channel = (typeof prefs.channel === "string" ? prefs.channel.trim().toLowerCase() : prefs.channel) as Channel;
+    const mode = updateDeliveryFor(UPDATE_CHANNEL[channel], assistant !== undefined);
     if (mode === "InThread" || assistant === undefined) return { mode: "thread", reason };
     return mode === "AssistantLink" ? { mode: "deeplink", assistant, reason }
       : { mode: "button_page", assistants: [assistant, ...assistants.filter(x => x !== assistant)], reason };
