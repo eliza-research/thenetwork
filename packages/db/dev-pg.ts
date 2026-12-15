@@ -6,7 +6,7 @@
 //   node --import tsx --env-file-if-exists=.env packages/db/dev-pg.ts url     # print the connection URL
 import { findExecutable, spawnProcess } from "../core/src/runtime/process.ts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL } from "../core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, migrate, migrations } from "./migrate.ts";
@@ -81,8 +81,12 @@ async function devPgUpUncached(): Promise<string> {
       const code = await sh([pgBin("initdb"), "-D", DEV_PG_DIR, "-U", DEV_PG_USER, "-A", "trust", "-E", "UTF8", "--no-locale"], true);
       if (code !== 0) throw new Error("initdb failed");
     }
+    const serverLog = join(DEV_PG_DIR, "server.log");
+    if (existsSync(serverLog) && lstatSync(serverLog).isSymbolicLink()) {
+      throw new Error(`${serverLog} is a symlink; remove it and re-run dev-pg up`);
+    }
     const socketOption = process.platform === "win32" ? "" : " -k /tmp";
-    const code = await sh([pgBin("pg_ctl"), "-D", DEV_PG_DIR, "-o", `-p ${DEV_PG_PORT}${socketOption}`, "-l", join(DEV_PG_DIR, "server.log"), "-w", "start"], true);
+    const code = await sh([pgBin("pg_ctl"), "-D", DEV_PG_DIR, "-o", `-p ${DEV_PG_PORT}${socketOption}`, "-l", serverLog, "-w", "start"], true);
     if (code !== 0) throw new Error(`pg_ctl start failed (see ${join(DEV_PG_DIR, "server.log")})`);
   }
   const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
