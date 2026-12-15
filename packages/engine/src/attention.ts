@@ -131,7 +131,9 @@ export function breakInLimit(m: MemberAttention, cfg: AttentionConfig = DEFAULT_
   const st = cfg.breakIns[m.state];
   let limit = isMinor(m.age) ? cfg.minors.breakIns : st.limit;
   if (m.newcomer && !isMinor(m.age) && st.limit > 0) limit = cfg.newcomer.breakIns;
-  return { limit: Math.min(limit, cap.limit), periodDays: st.periodDays };
+  const cleanLimit = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  const cleanCap = Number.isFinite(cap.limit) ? Math.max(0, Math.floor(cap.limit)) : 0;
+  return { limit: Math.min(cleanLimit, cleanCap), periodDays: st.periodDays };
 }
 
 const uniqueIds = (xs: AttentionLedgerEntry[]) => new Set(xs.map(x => x.messageId)).size;
