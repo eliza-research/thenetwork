@@ -7,5 +7,6 @@ describe("db-migration-set-role", () => {
     expect(source).toContain("sets the session role");
     expect(source).toContain("migrate");
     expect(source).toContain("set_config");
+    expect(source).toContain("local|session");
   });
 });

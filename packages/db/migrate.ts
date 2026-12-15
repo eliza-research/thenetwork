@@ -130,7 +130,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   for (let i = 0; i < list.length; i++) {
-    if (/\bset\s*(?:\/\*[\s\S]*?\*\/\s*)?(?:local\s+|session\s+)?role\b|\bset_config\s*\(\s*'role'/i.test(texts[i])) throw new Error(`migration ${list[i].id} sets the session role and is refused before connecting`);
+    if (/\bset(?:\s|\/\*[\s\S]*?\*\/|\-\-[^\n]*\n)+(?:(?:local|session)(?:\s|\/\*[\s\S]*?\*\/|\-\-[^\n]*\n)+)?role\b|\bset_config\s*\(\s*'role'/i.test(texts[i])) throw new Error(`migration ${list[i].id} sets the session role and is refused before connecting`);
   }
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
