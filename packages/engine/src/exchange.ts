@@ -46,7 +46,7 @@ export function parseExchangeEntityId(entityId: string): { readonly itemId: stri
   const rest = entityId.slice(EXCHANGE_ENTITY_PREFIX.length);
   const lastColon = rest.lastIndexOf(":");
   if (lastColon <= 0) return null;
-  const itemId = rest.slice(0, lastColon);
+  const itemId = rest.slice(0, lastColon).trim();
   const role = rest.slice(lastColon + 1);
   if (role !== "offer" && role !== "seek") return null;
   return { itemId, role };
