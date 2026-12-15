@@ -145,6 +145,11 @@ function parseArgs(argv: readonly string[]): CliArgs {
   let json = false;
   let all = false;
   let url: string | undefined;
+  const addCities = (raw: string) => {
+    const parts = raw.split(",").map(part => part.trim()).filter(Boolean);
+    if (!parts.length) throw new Error("--city needs a value");
+    cities.push(...parts);
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -152,21 +157,18 @@ function parseArgs(argv: readonly string[]): CliArgs {
       json = true;
     } else if (arg === "--all") {
       all = true;
-    } else if (arg === "--city" && argv[i + 1]) {
-      const next = argv[++i]!;
-      for (const part of next.split(",")) {
-        const trimmed = part.trim();
-        if (trimmed) cities.push(trimmed);
-      }
-    } else if (arg.startsWith("--city=")) {
-      for (const part of arg.slice("--city=".length).split(",")) {
-        const trimmed = part.trim();
-        if (trimmed) cities.push(trimmed);
-      }
-    } else if (arg === "--url" && argv[i + 1]) {
-      url = argv[++i]!;
-    } else if (arg.startsWith("--url=")) {
-      url = arg.slice("--url=".length);
+      } else if (arg === "--city") {
+        const next = argv[i + 1];
+        if (!next || next.startsWith("--")) throw new Error("--city needs a value");
+        i++;
+        addCities(next);
+      } else if (arg.startsWith("--city=")) {
+        addCities(arg.slice("--city=".length));
+      } else if (arg === "--url" || arg.startsWith("--url=")) {
+        if (url !== undefined) throw new Error("--url given more than once");
+        const value = arg === "--url" ? argv[++i] : arg.slice("--url=".length);
+        if (!value || value.startsWith("--")) throw new Error("--url needs a value");
+        url = value;
     } else if (arg === "--help" || arg === "-h") {
       console.log("Usage: node --import tsx scripts/city-seed.ts --city <id> [--json] [--url <postgres-url>]");
       console.log("       node --import tsx scripts/city-seed.ts --all [--json]");
@@ -176,11 +178,19 @@ function parseArgs(argv: readonly string[]): CliArgs {
     }
   }
 
+  if (all && cities.length) {
+    throw new Error("Choose --all or --city, not both.");
+  }
   if (all) {
     return { cities: getCityIds(), json, url };
   }
   if (!cities.length) {
     throw new Error("Missing required --city <id> (or --all). Example: --city nyc --json");
+  }
+  for (const city of cities) {
+    if (!getCity(city.trim().toLowerCase())) {
+      throw new Error(`Unknown city "${city}". Registered cities: ${getCityIds().join(", ")}`);
+    }
   }
   return { cities: [...new Set(cities)], json, url };
 }
