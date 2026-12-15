@@ -94,6 +94,9 @@ export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseU
   }
 
   const raw = (explicitBaseUrl ?? envUrl ?? "").trim().replace(/\/+$/, "");
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) && /^(?:\/\/)?[^/\s@]+(?::[^/\s@]*)?@/.test(raw)) {
+    throw new Error("corp base URL must not carry credentials");
+  }
   try {
     const parsed = new URL(raw);
     if (parsed.username || parsed.password) throw new Error("corp base URL must not carry credentials");
