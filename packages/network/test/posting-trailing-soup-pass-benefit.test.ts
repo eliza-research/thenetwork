@@ -1,0 +1,29 @@
+import { expect, test } from "vitest";
+import { parsePosting } from "../src/jobs.ts";
+
+const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, hybrid in Brooklyn, must have SQL, ${tail}`);
+const onlySql = [{ skill: "sql", level: 2 }];
+
+test("a trailing clause is not a must-have skill", () => {
+  for (const tail of ["soup pass benefit", "soup pass benefit program", "soup pass provided benefit", "soup pass allowance benefit", "soup pass stipend benefit", "soup pass coverage benefit", "soup pass perk benefit program", "soup pass access benefit program", "soup pass benefit provided", "employee soup pass benefit", "soup pass benefit program provided", "soup pass benefits", "soup pass benefit included", "soup pass benefit package", "includes soup pass benefit", "free soup pass benefit", "soup pass benefit-program", "soup-pass benefit-program", "soup pass benefit plan", "soup pass benefit offered", "soup pass benefits program", "soup pass-benefit", "soup-pass benefit", "soup-pass-benefit", "soup pass-benefit program", "soup pass benefits package", "employee soup pass benefits", "soup pass benefits included", "soup-pass benefits", "soup pass benefits plan", "soup pass benefits offered", "includes soup pass benefits", "free soup pass benefits", "a soup pass benefit", "the soup pass benefit", "(soup pass benefit)", "soup pass benefit?", "soup pass benefit:", "soup pass benefits program provided", "soup\u2013pass benefit", "a soup pass benefits", "the soup pass benefits", "free soup pass benefits program", "includes soup pass benefit program", "free soup pass benefit program", "soup pass benefit available", "soup pass benefits available", "employee soup pass benefits program", "our soup pass benefit", "with soup pass benefit", "soup pass\u2013benefit", "soup pass benefit for employees", "soup pass benefits for employees", "soup pass benefit for all employees", "soup pass benefits for all employees", "soup pass benefit for staff", "soup pass benefits for staff", "soup pass benefit for all staff", "soup pass benefits for all staff", "soup\u2014pass benefit", "soup pass\u2014benefit", "soup\u2014pass benefits", "soup pass\u2014benefits", "soup\u2013pass benefits", "soup pass\u2013benefits", "soup pass-benefits", "soup-pass-benefits", "soup pass-benefits program", "soup-pass benefits program", "soup-pass benefit program", "soup-pass benefit plan", "soup-pass benefits plan", "soup pass benefit programs"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
+test("more trailing clause forms are not must-have skills", () => {
+  for (const tail of ["soup pass benefits programs", "soup pass benefits-program", "soup\u2013pass benefit program", "soup\u2014pass benefit program", "a soup pass benefit program", "the soup pass benefit program", "a soup pass benefits program", "soup\u2013pass\u2013benefit", "soup\u2013pass\u2013benefits", "soup\u2014pass\u2014benefit", "soup pass benefit for team", "soup pass benefits for team", "soup pass benefit for the team", "soup pass benefits for the team", "including soup pass benefit", "including soup pass benefits", "includes a soup pass benefit", "includes the soup pass benefit", "including a soup pass benefit", "including the soup pass benefit", "your soup pass benefit", "soup pass benefit packages", "soup pass benefit plans", "soup pass benefits packages", "soup pass benefits plans", "soup pass benefit for everyone", "soup pass benefits for everyone", "soup pass benefit for members", "soup pass benefit for workers", "soup\u2014pass\u2014benefits", "soup pass benefit for team members", "soup pass benefits for team members", "soup pass benefit for the team members", "soup pass benefits for the team members", "soup pass benefit for all team members", "soup pass benefit for colleagues", "soup pass benefits for colleagues", "soup pass benefit for teammates", "soup pass benefits for teammates", "soup pass benefits for workers", "soup pass benefit for all workers", "soup pass benefit for personnel", "soup pass benefits for personnel", "soup pass benefits for all workers", "soup pass benefits for all team members", "soup pass benefit for all colleagues", "soup pass benefits for all colleagues", "soup pass benefit for all teammates", "soup pass benefits for all teammates", "soup pass benefit for all personnel", "soup pass benefits for all personnel", "soup pass benefits for all members", "soup pass benefit for all members", "soup pass benefit program for employees", "soup pass benefits program for employees", "soup pass benefit plan for staff", "soup pass benefits plan for staff", "soup pass benefit program for staff", "soup pass benefit plan for employees", "soup pass benefits program for staff", "soup pass benefits plan for employees", "soup pass benefit for our staff", "soup pass benefits for our staff", "soup pass benefit for our team", "soup pass benefits for our team", "soup pass benefit for our employees", "employee soup pass benefit program", "employee soup pass benefit plan", "employees soup pass benefit program", "staff soup pass benefit program", "monthly soup pass benefit", "monthly soup pass benefits"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
+test("sentence-final punctuation and extra internal whitespace still filter", () => {
+  expect(post("soup pass benefit.").must).toEqual(onlySql);
+  expect(post("soup  pass benefit").must).toEqual(onlySql);
+});
+
+test("adjacent real skills survive", () => {
+  expect(post("catering operations").must).toEqual([...onlySql, { skill: "catering_operations", level: 2 }]);
+  expect(post("food service").must).toEqual([...onlySql, { skill: "food_service", level: 2 }]);
+  expect(post("operations management").must).toEqual([...onlySql, { skill: "operations_management", level: 2 }]);
+  expect(post("Python").must).toEqual([...onlySql, { skill: "python", level: 2 }]);
+});
