@@ -385,6 +385,7 @@ export function engineSupplyBudgets(att: AttentionConfig = DEFAULT_ATTENTION): E
 function stableStringifyConfig(v: unknown): string {
   if (v === Infinity) return JSON.stringify("Infinity");
   if (v === -Infinity) return JSON.stringify("-Infinity");
+  if (typeof v === "number" && Number.isNaN(v)) return JSON.stringify("NaN");
   if (v === null || v === undefined) return "null";
   const t = typeof v;
   if (t === "number") return Number.isFinite(v as number) ? JSON.stringify(v) : "null";
