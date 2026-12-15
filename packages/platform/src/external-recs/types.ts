@@ -146,8 +146,8 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
   return raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos|nbsp);/g, (whole, body: string) => {
-      if (!body.startsWith("#")) return SNIPPET_NAMED_ENTITIES[body] ?? whole;
+    .replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos|nbsp);/gi, (whole, body: string) => {
+      if (!body.startsWith("#")) return SNIPPET_NAMED_ENTITIES[body.toLowerCase()] ?? whole;
       const codePoint = body[1] === "x" || body[1] === "X"
         ? parseInt(body.slice(2), 16)
         : parseInt(body.slice(1), 10);
