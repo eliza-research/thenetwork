@@ -292,7 +292,7 @@ export class MemoryCorpRepository implements CorpRepository {
 
   async listTreasuryLedger(city?: string): Promise<TreasuryLedgerRow[]> {
     const all = [...this.treasuryLedger.values()].map((r) => ({ ...r, metadata: { ...r.metadata } }));
-    return (city ? all.filter((r) => r.city === city) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return (city !== undefined ? all.filter((r) => r.city === city.trim()) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
   async upsertOwnershipUnit(row: OwnershipUnitRow): Promise<void> {
