@@ -775,7 +775,8 @@ export function randomGroups(sizes: readonly number[], pool: readonly MemberId[]
   const order = new Rng(hash32("planted-random-groups", seed)).shuffle(pool);
   const out: MemberId[][] = [];
   let k = 0;
-  for (const size of sizes) {
+  for (const rawSize of sizes) {
+    const size = Number.isFinite(rawSize) ? Math.max(0, Math.floor(rawSize)) : 0;
     if (k + size > order.length) break;
     out.push(order.slice(k, k + size));
     k += size;
