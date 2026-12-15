@@ -533,7 +533,8 @@ export function renderMarketingTemplate(
   const venue = req.venueName ?? "Neighborhood Roasters";
   const brand = req.brandName ?? "The Network";
   const refSuffix = stream.int(100, 999);
-  const refHandle = req.handle ? `@${req.handle.replace(/^@/, "")}_pal` : `@friend_${refSuffix}`;
+  const cleanHandle = req.handle?.trim().replace(/^@+/, "").trim();
+  const refHandle = cleanHandle ? `@${cleanHandle}_pal` : `@friend_${refSuffix}`;
 
   let pool: readonly string[] | undefined;
   if (req.role === "vip") {
