@@ -129,7 +129,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  if (parsedUrl?.searchParams.get("keepalives") === "0") {
+  if ([...(parsedUrl?.searchParams.entries() ?? [])].some(([name, value]) => name.toLowerCase() === "keepalives" && value === "0")) {
     throw new Error("database url must not switch keepalives off");
   }
   const list = migrations();
