@@ -528,12 +528,12 @@ export function renderMarketingTemplate(
   rng?: Rng,
 ): MarketingTemplateResponse {
   const stream = rng ?? new Rng(hash32("mkt-tpl", req.platform, req.role, req.sentiment, req.seedKey));
-  const city = CITY_DISPLAY[req.city?.toLowerCase() ?? "nyc"] ?? req.city ?? "NYC";
+  const city = CITY_DISPLAY[req.city?.trim().toLowerCase() ?? "nyc"] ?? req.city?.trim() ?? "NYC";
   const lane = LANE_LABEL[req.desireLane ?? "friends_belonging"];
   const venue = req.venueName ?? "Neighborhood Roasters";
   const brand = req.brandName ?? "The Network";
   const refSuffix = stream.int(100, 999);
-  const refHandle = req.handle ? `@${req.handle.replace(/^@/, "")}_pal` : `@friend_${refSuffix}`;
+  const refHandle = req.handle?.trim() ? `@${req.handle.trim().replace(/^@+/, "")}_pal` : `@friend_${refSuffix}`;
 
   let pool: readonly string[] | undefined;
   if (req.role === "vip") {
