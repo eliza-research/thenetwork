@@ -601,6 +601,10 @@ const ALLOWED_FACET_EXACT = new Set([
   "all_ages",
   "wants_kids",
   "wantskids",
+  "has_kids",
+  "age_min",
+  "age_max",
+  "dealbreaker",
   "religion",
   "politics",
   "drinking",
@@ -612,6 +616,9 @@ const ALLOWED_FACET_PREFIXES = [
   "slop:dealbreaker:",
   "slop:free:",
   "slop:wants_kids:",
+  "slop:has_kids:",
+  "slop:age_min:",
+  "slop:age_max:",
   "slop:religion:",
   "slop:politics:",
   "slop:drinking:",
@@ -636,6 +643,9 @@ export function sanitizeProspectFacets(
     if (!allowed) continue;
     if (typeof v === "boolean") {
       clean[key] = v;
+      count++;
+    } else if ((key === "age_min" || key === "age_max") && typeof v === "number" && Number.isFinite(v)) {
+      clean[key] = String(Math.trunc(v));
       count++;
     } else if (typeof v === "string") {
       const val = v.trim().slice(0, 120);

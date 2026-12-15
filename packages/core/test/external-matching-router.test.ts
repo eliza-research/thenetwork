@@ -6,6 +6,7 @@ import {
   evaluateOpportunityRoute,
   fromLocal,
   rankExternalRecs,
+  sanitizeProspectFacets,
   scoreExternalProspect,
   type ExternalProspectRecord,
   type ExternalRecommendation,
@@ -370,5 +371,42 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
     expect(res.admissible).toBe(false);
     expect(res.reasons).toContain("prospect_dealbreaker_clash:smoker");
     expect(res.reasons).toContain("age_above_prospect_max");
+  });
+
+  test("sanitizeProspectFacets preserves age bounds, has_kids, and dealbreaker facets scoring relies on", () => {
+    const clean = sanitizeProspectFacets({
+      age_min: 25,
+      age_max: "35",
+      has_kids: "yes",
+      dealbreaker: "smoker",
+      "slop:has_kids:yes": true,
+      "slop:age_min:25": true,
+      interest: "jazz",
+      employer: "Acme",
+    });
+    expect(clean).toEqual({
+      age_min: "25",
+      age_max: "35",
+      has_kids: "yes",
+      dealbreaker: "smoker",
+      "slop:has_kids:yes": true,
+      "slop:age_min:25": true,
+      interest: "jazz",
+    });
+
+    const member = {
+      app: "slop" as const,
+      city: "nyc" as const,
+      age: 38,
+      gender: "man" as const,
+      seeks: ["woman" as const],
+      neighborhood: "East Village",
+      tags: ["jazz"],
+      dealbreakers: ["has_kids"],
+    };
+    const res = scoreExternalProspect(member, makeProspect({ facets: clean }), NOW);
+    expect(res.admissible).toBe(false);
+    expect(res.reasons).toContain("age_above_prospect_max");
+    expect(res.reasons).toContain("dealbreaker_clash:has_kids");
   });
 });
