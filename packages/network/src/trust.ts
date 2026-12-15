@@ -39,6 +39,7 @@ export class Trust {
   onEvent?: (id: MemberId, e: TrustEvent) => void;
 
   get(id: MemberId): TrustRecord {
+    if (!id?.trim()) return { score: 0, level: "ok", events: [], reportsFrom: new Set(), blocksMade: [] };
     let r = this.recs.get(id);
     if (!r) { r = { score: 0, level: "ok", events: [], reportsFrom: new Set(), blocksMade: [] }; this.recs.set(id, r); }
     return r;
