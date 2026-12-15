@@ -107,8 +107,9 @@ export class CapitalLedger {
    * who is not eligible now (a minor or an unknown age), so their levers sit at the floor.
    */
   internalEntries(member: MemberId): readonly LedgerEntry[] {
-    const m = this.members.get(member);
-    return m && !m.eligible ? [] : [...(this.byMember.get(member) ?? [])];
+    const id = typeof member === "string" ? member.trim() : member;
+    const m = this.members.get(id);
+    return m && !m.eligible ? [] : [...(this.byMember.get(id) ?? [])];
   }
 
   /** All entries, for detection and audit. */
