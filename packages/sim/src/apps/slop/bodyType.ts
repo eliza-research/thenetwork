@@ -29,7 +29,8 @@ export const bodyPrefStated = (id: MemberId, m: BodyTypeModel): boolean => new R
 /** Attraction-latent term of a toward b (0 without a preference). */
 export function bodyTerm(a: MemberId, b: MemberId, m: BodyTypeModel): number {
   const pref = bodyPref(a, m);
-  return pref ? (pref.includes(trueBodyType(b)) ? m.weight : -m.weight) : 0;
+  const weight = Number.isFinite(m.weight) ? m.weight : 0;
+  return pref ? (pref.includes(trueBodyType(b)) ? weight : -weight) : 0;
 }
 /** What the simulated rater reports. */
 export function ratedBodyType(id: MemberId, m: BodyTypeModel): BodyType {
