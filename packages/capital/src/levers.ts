@@ -109,6 +109,7 @@ export interface OrganizingReach {
 }
 
 export function organizingReach(rawEntries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): OrganizingReach {
+  if (!Number.isFinite(at)) return { max: cfg.levers.reach.afterAbuse, reservedForLowExposure: 0 };
   const entries = uniqueEntries(rawEntries);
   const r = cfg.levers.reach;
   if (recentPenalty(entries, at, r.abuseLockDays)) return { max: r.afterAbuse, reservedForLowExposure: 0 };
