@@ -126,6 +126,7 @@ export function simulatedPhotoScreen(decide: (image: PhotoScreenImage, app: AppI
     id: "screen:simulated",
     screen: async (image, app) => {
       const result = decide(image, app);
+      if (!result || typeof result !== "object") return { kind: "unanswered" };
       return result.kind === "answered" && !(Number.isInteger(result.riskPerMille) && result.riskPerMille >= 0 && result.riskPerMille <= 1000)
         ? { kind: "unanswered" }
         : result;
