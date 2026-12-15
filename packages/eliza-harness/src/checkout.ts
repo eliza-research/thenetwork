@@ -213,7 +213,7 @@ function artifactsPresent(root: string): boolean {
     return [path.join(base, "index.js"), path.join(base, "index.d.ts")].every((file) => {
       try {
         accessSync(file, constants.R_OK);
-        return true;
+        return statSync(file).isFile();
       } catch {
         return false;
       }
