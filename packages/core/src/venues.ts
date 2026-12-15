@@ -932,7 +932,11 @@ export function computeFollowupTimestamp(eventEndMs: number, tz: string, isWorkI
   if (isWorkIntro) {
     const localHour = computeFollowupLocalHourLegacy(endParts.hour, true);
     const nextDay = endParts.hour >= localHour;
-    const dayParts = nextDay ? localParts(eventEndMs + 24 * HOUR, tz) : endParts;
+    // Next calendar day, not +24h: on the spring-forward night +24h skips a day.
+    const nextCal = new Date(Date.UTC(endParts.year, endParts.month - 1, endParts.day + 1));
+    const dayParts = nextDay
+      ? { year: nextCal.getUTCFullYear(), month: nextCal.getUTCMonth() + 1, day: nextCal.getUTCDate() }
+      : endParts;
     const scheduledAt = fromLocal(dayParts.year, dayParts.month, dayParts.day, localHour, tz);
     return {
       scheduledAt,
