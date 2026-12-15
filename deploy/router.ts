@@ -300,8 +300,10 @@ async function dispatchTelemetry(
   record: Record<string, unknown>,
   fetchFn: typeof fetch,
 ): Promise<void> {
+  const sinks: Promise<unknown>[] = [];
   if (env.ANALYTICS_ENGINE) {
-    env.ANALYTICS_ENGINE.writeDataPoint({
+    const analytics = env.ANALYTICS_ENGINE;
+    sinks.push(Promise.resolve().then(() => analytics.writeDataPoint({
       blobs: [
         String(record.app ?? ""),
         String(record.event ?? ""),
@@ -313,19 +315,22 @@ async function dispatchTelemetry(
       ],
       doubles: [Number(record.ts ?? 0)],
       indexes: [String(record.siteHost ?? "")],
-    });
+    })));
   }
   if (env.TELEMETRY_PIPELINE) {
-    await env.TELEMETRY_PIPELINE.send([record]);
+    const pipeline = env.TELEMETRY_PIPELINE;
+    sinks.push(Promise.resolve().then(() => pipeline.send([record])));
   }
   if (env.TELEMETRY_SINK_URL) {
-    await fetchFn(env.TELEMETRY_SINK_URL, {
+    const sinkUrl = env.TELEMETRY_SINK_URL;
+    sinks.push(Promise.resolve().then(() => fetchFn(sinkUrl, {
       method: "POST",
       headers: { "content-type": "application/json; charset=utf-8" },
       body: JSON.stringify(record),
       redirect: "error",
-    }).catch(() => {});
+    })));
   }
+  await Promise.allSettled(sinks);
 }
 
 function resolveSafeRedirectTarget(slug: string, url: URL, env: Env): string | null {
