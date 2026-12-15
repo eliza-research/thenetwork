@@ -436,7 +436,7 @@ export const ORIGIN_LABEL: Record<string, string> = {
   engine: "Engine", request: "Request", plans: "Plans buddy", second_encounter: "Second encounter", newcomer_welcome: "Newcomer welcome",
   player: "Player", shadow: "Shadow", network: "Network", scenario: "Scenario",
 };
-export const originLabel = (k: string) => ORIGIN_LABEL[k] ?? k.replace(/_/g, " ");
+export const originLabel = (k: string) => (Object.hasOwn(ORIGIN_LABEL, k) ? ORIGIN_LABEL[k]! : k.replace(/_/g, " "));
 /** PRD 32.8 review reason codes, in PRD order (keys 1-8 in the review queue). */
 export const REVIEW_REASONS: [ReviewReason, string][] = [
   ["weak_reason", "Weak reason"], ["privacy_risk", "Privacy risk"], ["capacity_concern", "Capacity concern"], ["wrong_timing", "Wrong timing"],
