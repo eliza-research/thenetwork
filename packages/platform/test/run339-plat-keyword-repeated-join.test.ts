@@ -7,5 +7,6 @@ describe("plat-keyword-repeated-join", () => {
     expect(keywordApp("join slop")).toBe("slop");
     expect(keywordApp("join the slop")).toBeUndefined();
     expect(keywordApp("slop")).toBe("slop");
+    expect(keywordApp("join join slop...")).toBe("slop"); expect(keywordApp("join slop...")).toBe("slop");
   });
 });
