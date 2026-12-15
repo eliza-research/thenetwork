@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
+  accessSync,
+  constants,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -208,7 +210,14 @@ function readStamp(root: string): ReadyStamp | undefined {
 function artifactsPresent(root: string): boolean {
   return PACKAGE_DIRS.every(({ rel }) => {
     const base = path.join(root, rel, "dist", "src");
-    return existsSync(path.join(base, "index.js")) && existsSync(path.join(base, "index.d.ts"));
+    return [path.join(base, "index.js"), path.join(base, "index.d.ts")].every((file) => {
+      try {
+        accessSync(file, constants.R_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
   });
 }
 
