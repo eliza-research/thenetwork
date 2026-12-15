@@ -173,6 +173,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async actOnDelivery(id: string, on: Surface, at: number) {
+    if (!Number.isFinite(at)) return false;
     const rows = await this.sql`
       with settled as (
         update notify.deliveries set outcome = 'acted', outcome_at = ${new Date(at)}
