@@ -7,5 +7,6 @@ describe("plat-home-city-state-suffix", () => {
     expect(homeCityOf("Miami, FL")).toBe("miami");
     expect(homeCityOf("NYC.")).toBe("nyc");
     expect(homeCityOf("nowhere")).toBeUndefined();
+    expect(homeCityOf("Miami, FL!")).toBe("miami");
   });
 });
