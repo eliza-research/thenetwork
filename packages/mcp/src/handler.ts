@@ -231,7 +231,7 @@ export function redirectUriAllowed(raw: unknown): raw is string {
   let u: URL;
   try { u = new URL(raw); } catch { return false; }
   if (u.hash || raw.includes("#") || u.username || u.password) return false;
-  if (u.protocol === "https:") return !!u.hostname;
+  if (u.protocol === "https:") return u.hostname.includes(".") || isLoopbackHost(u.hostname);
   return u.protocol === "http:" && isLoopbackHost(u.hostname);
 }
 
