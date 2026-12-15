@@ -1,0 +1,9 @@
+import { describe, expect, test } from "vitest";
+import { privacyScopeForTag, TAG_ONTOLOGY } from "../src/tags/ontology.ts";
+
+describe("core-tag-privacy-requested-invalid", () => {
+  test("core-tag-privacy-requested-invalid", () => {
+    const plain = TAG_ONTOLOGY.find(n => !n.sensitive)!; expect(privacyScopeForTag(plain.id, "public" as never)).toBe("matchable"); expect(privacyScopeForTag(plain.id, "" as never)).toBe("matchable");
+    expect(privacyScopeForTag(plain.id, "shareable")).toBe("shareable"); expect(privacyScopeForTag("nope:nope", "shareable")).toBe("agent_private");
+  });
+});
