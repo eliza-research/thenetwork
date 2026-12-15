@@ -127,7 +127,8 @@ export class BadImage extends Error {}
 export function stripMetadata(b: Uint8Array, type: PhotoType, keepOrientation = true): Uint8Array {
   if (type === "image/jpeg") return stripJpeg(b, keepOrientation);
   if (type === "image/png") return stripPng(b);
-  return stripWebp(b);
+  if (type === "image/webp") return stripWebp(b);
+  throw new BadImage("unknown photo type");
 }
 
 const JPEG_KEEP = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf, 0xc4, 0xcc, 0xdb, 0xdc, 0xdd]);
