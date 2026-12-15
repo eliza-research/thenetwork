@@ -4,7 +4,7 @@
 // (audit P2-13). The send-time functions themselves come from the engine (@thenetwork/engine
 // attention.ts): learnSendProfile, inSendWindow, inMemberQuietHours, canInterrupt, canSendLogistics.
 import {
-  availabilityCheckInBudget, DAY, HOUR, initialInviteBudget, MINUTE, planInviteBudget, timeZoneOf, unsolicitedStateBudget,
+  availabilityCheckInBudget, DAY, fromLocal, HOUR, initialInviteBudget, localParts, MINUTE, planInviteBudget, timeZoneOf, unsolicitedStateBudget,
   withinQuietHours, type OutreachBudget, type ParticipationState,
 } from "@thenetwork/core";
 import { DEFAULT_ATTENTION } from "@thenetwork/engine";
@@ -127,6 +127,22 @@ export function nextAt(t: number, h: number, dayOk: (wd: string) => boolean = ()
  */
 export function allowedAt(t: number, quietHours: [number, number], tz: string = NY): boolean {
   return !withinQuietHours(localDateParts(t, tz).hour, ...quietHours);
+}
+
+/**
+ * A quiet window stated in one zone, read as hours in the member's zone at time `at`.
+ * Converting at read time (not once when the window was set) keeps the stated hours
+ * meaning the same wall-clock window in their own zone after the two zones' DST
+ * schedules diverge.
+ */
+export function quietWindowAt(hours: [number, number], statedTz: string, memberTz: string, at: number): [number, number] {
+  if (statedTz === memberTz) return [hours[0], hours[1]];
+  const day = localParts(at, statedTz);
+  const convert = (hour: number) => {
+    const parts = localParts(fromLocal(day.year, day.month, day.day, hour, statedTz), memberTz);
+    return parts.hour + parts.minute / 60;
+  };
+  return [convert(hours[0]), convert(hours[1])];
 }
 
 /**

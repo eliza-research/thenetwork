@@ -188,7 +188,7 @@ import { parseRelayRequest, type RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { datingFactsOf, datingStatementOf, type DatingFacts } from "../../engine/src/packs/slop/profile.ts";
 import { mutuallyOpen } from "../../core/src/generated/mutualOpenness.ts";
-import { allowedAt, ASK_KINDS, LANE_BUDGETS, localDateParts, NEVER_REPLY, nextAt, NY, OUTREACH, PRD_BUDGETS, SLOT_KINDS, tzForCity, type SendKind } from "./outreach.ts";
+import { allowedAt, ASK_KINDS, LANE_BUDGETS, localDateParts, NEVER_REPLY, nextAt, NY, OUTREACH, PRD_BUDGETS, quietWindowAt, SLOT_KINDS, tzForCity, type SendKind } from "./outreach.ts";
 import { BASE_REACH, FLOOR_EFFORT, type CapitalEvent, type CapitalEventInput, type CapitalReader, type GamingFlag, type NetworkEffort } from "./capital.ts";
 import { activityHints, BOOKING_GAP, PLAN_VENUE_AGES, PLAN_VENUES, planLedger, planVenueAgesForCity, planVenuesForCity, statedWindows } from "./plans.ts";
 import {
@@ -731,6 +731,8 @@ type PendingCheckInSafety = { verb: "check_in"; kind: ReportKind; at: number; ta
 interface MemberState {
   /** `area`: the neighborhood the member said (or the record says). Undefined when unknown: never a default (matching-e2e-1). */
   id: MemberId; first: string; display: string; area?: string; quietHours: [number, number];
+  /** Quiet hours as the member stated them, when stated in a zone other than their home-city zone: `quietHours` is that window converted on the day it was set, and reads convert from here so the stated hours keep their meaning across DST divergence. */
+  quietHoursStated?: { hours: [number, number]; tz: string };
   /** They said where they live, but not as a neighborhood the Network knows. */
   areaUnknown?: boolean;
   /** Another member reported them as under 18 (network-consent-9): out of matching until staff clear it. */
@@ -6119,7 +6121,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const booked = [...opps].filter(o => o.id !== exceptOpp && !this.isNonVideoWorkIntro(o) && o.stage === "scheduled" && o.meetingAt !== undefined && o.status.get(m.id) === "yes").map(o => ({ start: o.meetingAt! - 2 * HOUR, end: o.meetingAt! + 3 * HOUR }));
     const away = [...(rows.presence.get(m.id) ?? []).filter(p => p.type === "temporary" && p.city !== city && p.from !== undefined && p.to !== undefined).map(p => ({ start: p.from!, end: p.to! })), ...booked];
     const calendar = this.calendarEvidence(m, now);
-    return { memberId: m.id, tz, quietHours: m.quietHours, standing, history: m.availHistory ?? [], ...(away.length ? { away } : {}), ...(calendar ? { calendar } : {}) };
+    return { memberId: m.id, tz, quietHours: this.quietWindow(m, now), standing, history: m.availHistory ?? [], ...(away.length ? { away } : {}), ...(calendar ? { calendar } : {}) };
   }
 
   private lateProbeAnswer(m: MemberState, ended: NonNullable<MemberState["endedProbe"]>, msg: InboundMessage, body: string, now: number): boolean {
@@ -10060,7 +10062,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           const going = o.participants.filter(x => o.status.get(x) === "yes");
           const blockedByCap = going.length > 0 && now < outcomeDueAt + DAY && going.every(id => {
             const m = this.member(id);
-            const isQuietHours = !allowedAt(now, m.quietHours, this.memberZone(id));
+            const isQuietHours = !allowedAt(now, this.quietWindow(m, now), this.memberZone(id));
             return !m.optedOut && !evaluateFollowupSend({
               optedOut: false, isQuietHours, dailyProactiveCount: this.dailyProactiveCount(m, now), remindersSent: 0,
             });
@@ -10128,7 +10130,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const goingForCap = o.participants.filter(x => o.status.get(x) === "yes");
       const allCapBlocked = settlement.phase === "AwaitingAttendance" && now < feedbackAt + DAY && goingForCap.length > 0 && goingForCap.every(id => {
         const m = this.member(id);
-        const isQuietHours = !allowedAt(now, m.quietHours, this.memberZone(id));
+        const isQuietHours = !allowedAt(now, this.quietWindow(m, now), this.memberZone(id));
         return !m.optedOut && !evaluateFollowupSend({
           optedOut: false, isQuietHours, dailyProactiveCount: this.dailyProactiveCount(m, now), remindersSent: 0,
         });
@@ -10688,11 +10690,23 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
     }
     let quietHours: [number, number] | undefined;
+    let quietHoursStated: MemberState["quietHoursStated"];
     if (input.quietHours) {
       const start = ConsentNetwork.parseQuietHour(input.quietHours.start);
       const end = ConsentNetwork.parseQuietHour(input.quietHours.end);
       if (start === undefined || end === undefined) return { ok: false, error: "invalid_quiet_hours" };
-      quietHours = [start, end];
+      // A supplied timezone states the zone the quiet hours are written in
+      // (as it does for days/windows below). Keep the stated hours and zone:
+      // the stored window is read in the member's home-city zone, and reads
+      // convert at read time so the window keeps its stated meaning when the
+      // two zones' DST schedules diverge.
+      const memberTz = this.memberZone(memberId);
+      if (input.timezone?.trim() && tz !== memberTz) {
+        quietHoursStated = { hours: [start, end], tz };
+        quietHours = quietWindowAt([start, end], tz, memberTz, now);
+      } else {
+        quietHours = [start, end];
+      }
     }
     const days = (input.days ?? []).map(d => d.trim()).filter(Boolean);
     const windows = (input.windows ?? []).map(w => w.trim()).filter(Boolean);
@@ -10720,6 +10734,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (quietHours) {
       m.quietHours = [quietHours[0], quietHours[1]];
+      if (quietHoursStated) m.quietHoursStated = quietHoursStated;
+      else delete m.quietHoursStated;
       this.profiles.delete(memberId);
     }
     this.dirty = true;
@@ -11970,16 +11986,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     const state = (["open", "normal", "quiet", "receiving", "paused"].includes(m.state) ? m.state : "normal") as ParticipationState;
     const day = Math.floor(now / DAY), n = m.replies?.length ?? 0;
     const tz = this.memberZone(m.id);
+    const quietHours = this.quietWindow(m, now);
     let c = this.profiles.get(m.id);
-    const q = m.quietHours.join("-");
+    const q = quietHours.join("-");
     if (!c || c.day !== day || c.n !== n || c.state !== state || c.q !== q || c.tz !== tz) {
-      const prof = attention.learnSendProfile(m.replies ?? [], tz, now, m.quietHours);
+      const prof = attention.learnSendProfile(m.replies ?? [], tz, now, quietHours);
       c = { day, n, state, q, tz, hours: { weekday: prof.weekday, weekend: prof.weekend } };
       this.profiles.set(m.id, c);
     }
     const stated = this.statedToday(m);
     return {
-      memberId: m.id, state, age: m.minor ? 13 : validAge(m.age) ? m.age! : validAge(stated) ? stated : 13, tz, quietHours: m.quietHours,
+      memberId: m.id, state, age: m.minor ? 13 : validAge(m.age) ? m.age! : validAge(stated) ? stated : 13, tz, quietHours,
       onlyWhenAsked: m.onlyWhenAsked, prefs: { ...attention.defaultCadence(state), sendHours: c.hours },
       // The record's opt-ins, never a default: the engine's romance item gate fails closed on them (engine-attention-plans-7).
       categoriesOptIn: [...(this.record(m.id)?.prefs?.categoriesOptIn ?? [])],
@@ -12111,6 +12128,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     const home = this.record(id)?.homeCity;
     if (home) return timeZoneOf(home);
     return this.cityTz();
+  }
+
+  /** The member's quiet window as hours in their home-city zone at `at`, converting a window stated in another zone at read time. */
+  private quietWindow(m: MemberState, at: number): [number, number] {
+    return m.quietHoursStated
+      ? quietWindowAt(m.quietHoursStated.hours, m.quietHoursStated.tz, this.memberZone(m.id), at)
+      : m.quietHours;
   }
 
   /** May a send with this timing go out now? Quiet hours always win; interruptions also need the send window. */
@@ -12513,7 +12537,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     const r = this.record(m.id);
     if (r) {
       const q = r.prefs?.quietHours;
-      if (q && (q[0] !== m.quietHours[0] || q[1] !== m.quietHours[1])) m.quietHours = [q[0], q[1]];
+      if (q && (q[0] !== m.quietHours[0] || q[1] !== m.quietHours[1])) {
+        // The record's window changed outside setMemberAvailability (settings
+        // or participation controls): it is read in the member's zone, so a
+        // window previously stated in another zone no longer applies.
+        m.quietHours = [q[0], q[1]];
+        delete m.quietHoursStated;
+      }
       if (r.state && r.state !== m.state) {
         m.state = r.state;
         if (["open", "normal", "quiet", "receiving", "paused"].includes(r.state)) this.emit({ type: "state_changed", member: m.id, state: r.state as "open" }, `${m.id}:${r.state}:${this.now()}`);
