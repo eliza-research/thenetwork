@@ -33,7 +33,7 @@ export function BlockedStep({ reason, messages, homeLabel, homeHref = "/", ...pr
     <StepFrame title="We can't add you" {...props}>
       <p className="text-foreground">{messages?.[reason] ?? reasons[reason]}</p>
       <p>
-        <Link href={homeHref}>{homeLabel}</Link>
+        <Link href={homeHref.trim() || "/"}>{homeLabel.trim() || "Back home"}</Link>
       </p>
     </StepFrame>
   );
