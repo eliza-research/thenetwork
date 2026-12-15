@@ -26,7 +26,7 @@ for (const v of VENUES) for (const a of v.activities) { if (!venuesFor.has(a)) v
 
 /** Slots whose daypart the activity allows (week 0 times; dayparts do not depend on the week). */
 export function slotsFor(activity: string): number[] {
-  const a = activityById.get(activity);
+  const a = activityById.get(typeof activity === "string" ? activity.trim().toLowerCase() : activity);
   if (!a) return [];
   return SLOTS.map((_, k) => k).filter(k => (a.dayparts as string[]).includes(daypartOf(slotTime(0, k), NYC_TZ)));
 }
