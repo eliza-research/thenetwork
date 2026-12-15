@@ -191,7 +191,8 @@ export class WorkersAIClefRater implements AppearanceRater {
 
   async features(subject: RatingSubject, photos: readonly PhotoRef[]): Promise<{ photoId: string; x: Record<string, number>; confidence: number }[]> {
     if (!canRatePhotos(subject)) return [];
-    const selected = photos.slice(0, this.o.maxPhotos ?? ratingMaxPhotos);
+    const maxPhotos = Number.isFinite(this.o.maxPhotos) ? Math.max(0, Math.floor(this.o.maxPhotos!)) : ratingMaxPhotos;
+    const selected = photos.slice(0, maxPhotos);
     if (selected.length === 0) return [];
     const results: ({ photoId: string; x: Record<string, number>; confidence: number } | null)[] = new Array(selected.length).fill(null);
     let cursor = 0;
