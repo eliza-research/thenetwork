@@ -45,6 +45,7 @@ function wilson95(k: number, n: number): [number, number] {
 function redactForReport(text: string): string {
   return text
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]")
+    .replace(/\b(?:\d[\s-]?){12,18}\d\b/g, "[redacted-number]")
     .replace(/\+?\d[\d\s().-]{8,14}\d/g, "[redacted-phone]");
 }
 
