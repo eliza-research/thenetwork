@@ -55,6 +55,7 @@ function formatUtcIcs(ms: number): string {
 }
 
 export function foldIcsLine(line: string): string {
+  line = line.replace(/\r\n|\r|\n/g, " ");
   const parts: string[] = [];
   let part = "";
   let bytes = 0;
