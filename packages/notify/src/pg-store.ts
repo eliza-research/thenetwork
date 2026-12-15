@@ -210,6 +210,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async insertToken(t: TaskToken) {
+    if (!Number.isFinite(t.issuedAt) || !Number.isFinite(t.expiresAt) || t.expiresAt <= t.issuedAt) return false;
     const rows = await this.sql`
       insert into notify.task_tokens (token, person_id, item_ids, issued_at, expires_at)
       values (${t.token}, ${t.personId}, ${this.sql.array(numIds(t.itemIds), "int8")}, ${new Date(t.issuedAt)}, ${new Date(t.expiresAt)})
