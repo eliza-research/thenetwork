@@ -221,9 +221,12 @@ export function ready(at: ElizaCheckout): boolean {
 }
 
 function readDependencies(pkgJsonPath: string): Record<string, string> {
-  const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
-    dependencies?: Record<string, string>;
-  };
+  let parsed: { dependencies?: Record<string, string> };
+  try {
+    parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as { dependencies?: Record<string, string> };
+  } catch (error) {
+    throw new Error(`Cannot read dependencies from ${pkgJsonPath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
   return parsed.dependencies ?? {};
 }
 
