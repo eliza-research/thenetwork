@@ -151,7 +151,7 @@ export function breakInsUsed(ledger: readonly AttentionLedgerEntry[], memberId: 
  * lifts the two-unanswered pause (engine-attention-plans-1).
  */
 export function unansweredInterruptions(ledger: readonly AttentionLedgerEntry[], memberId: MemberId, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION, since?: number): number {
-  const mine = ledger.filter(e => e.memberId === memberId && e.countsAgainstCap && e.at <= now && (since === undefined || since > now || e.at > since))
+  const mine = ledger.filter(e => e.memberId === memberId && e.countsAgainstCap && e.at <= now && (since === undefined || !Number.isFinite(since) || since > now || e.at > since))
     .sort((a, b) => (b.at - a.at) || (a.messageId < b.messageId ? -1 : 1));
   const seen = new Set<string>();
   let n = 0;
