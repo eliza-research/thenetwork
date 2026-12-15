@@ -114,7 +114,7 @@ function matchesFilter(
 }
 
 export function classifyChurnReason(member: MemberLifecycleRecord, nowMs: number): ChurnReasonCode {
-  if (member.optedOutAt !== undefined) return "churn_explicit_stop";
+  if (member.optedOutAt !== undefined && Number.isFinite(member.optedOutAt)) return "churn_explicit_stop";
   if (member.onboardingComplete === false && nowMs - member.joinedAt > 2 * DAY) {
     return "drop_onboarding_stall";
   }
