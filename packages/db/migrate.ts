@@ -129,7 +129,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  const sslModes = parsedUrl?.searchParams.getAll("sslmode") ?? [];
+  const sslModes = [...(parsedUrl?.searchParams.entries() ?? [])].filter(([name]) => name.toLowerCase() === "sslmode").map(([, value]) => value.toLowerCase());
   if (sslModes.some(mode => mode === "prefer" || mode === "allow" || mode === "disable")) {
     throw new Error("database url sslmode must not allow a plain connection");
   }
