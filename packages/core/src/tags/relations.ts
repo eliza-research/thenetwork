@@ -243,7 +243,7 @@ export function descendantsOf(tagId: string): ReadonlySet<string> {
 }
 
 export function complementsOf(tagId: string): readonly TagRelationEdge[] {
-  return COMPLEMENTS_BY.get(tagId) ?? EMPTY_EDGES;
+  return [...(COMPLEMENTS_BY.get(tagId) ?? EMPTY_EDGES)];
 }
 
 export function hardConflictsOf(tagId: string): readonly TagRelationEdge[] {
