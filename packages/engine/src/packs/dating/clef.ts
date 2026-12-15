@@ -174,7 +174,7 @@ export class WorkersAIClefRater implements AppearanceRater {
   }
 
   private async askWithRetry(image: { bytes: Uint8Array; contentType?: string }): Promise<ClefResult> {
-    const maxRetries = Math.max(0, this.o.retries ?? CLEF_PHOTO_MAX_RETRIES);
+    const maxRetries = Number.isFinite(this.o.retries) ? Math.max(0, Math.floor(this.o.retries!)) : CLEF_PHOTO_MAX_RETRIES;
     const baseDelay = this.o.retryDelayMs ?? CLEF_PHOTO_RETRY_DELAY_MS;
     let lastError: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
