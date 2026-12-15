@@ -292,7 +292,7 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   const c = b.consent as Record<string, unknown>;
   const wording = str(c.wording, 2000), version = str(c.version, 40);
   if (!joinConsentEvidenceAllowed({
-    smsAccepted: c.sms === true,
+    smsAccepted: c.sms === true || (typeof c.sms === "string" && ["true", "yes"].includes(c.sms.trim().toLowerCase())),
     wordingSupplied: c.wording !== undefined,
     wordingAccepted: wording !== undefined,
     versionSupplied: c.version !== undefined,
