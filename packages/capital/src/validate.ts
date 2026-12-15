@@ -61,6 +61,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "help_confirmed":
       return need(str(e.helpId), "helpId") ?? need(str(e.recipient), "recipient") ?? need(bool(e.useful), "useful");
     case "organized":
+      for (const k of ["organizer", "planId"]) if (typeof e[k] === "string") e[k] = (e[k] as string).trim();
       return need(str(e.organizer), "organizer") ?? need(str(e.planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
         ?? need(ids(e.attendees), "attendees") ?? need(typeof e.label === "string", "label");
     case "need_answered":
