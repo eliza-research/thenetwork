@@ -881,7 +881,7 @@ export function crewOptIn(crew: Crew, optedIn: readonly MemberId[], pcfg: PlansC
 }
 
 export function crewSessionPlan(w: World, crew: Crew, now: number, venue: Venue | undefined, pcfg: PlansConfig = DEFAULT_PLANS): Plan | null {
-  if (crew.handedOff || !Number.isFinite(crew.cadenceDays) || crew.cadenceDays <= 0 || !Number.isFinite(crew.slot.start)) return null;
+  if (crew.handedOff || !Number.isFinite(crew.cadenceDays) || crew.cadenceDays <= 0 || !Number.isFinite(crew.slot.start) || !Number.isFinite(now)) return null;
   const category = plansOf(w).lane;
   const values = requiredPairValues(w, { participants: crew.members, lane: groupLane(category) });
   if (!values || values.some(v => v < 0)) return null;
