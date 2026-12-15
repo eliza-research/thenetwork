@@ -178,7 +178,20 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "AWS_ACCESS_KEY_ID" ||
       key === "AWS_SECRET_ACCESS_KEY" ||
       key === "AWS_SESSION_TOKEN" ||
-      key === "GOOGLE_APPLICATION_CREDENTIALS"
+      key === "GOOGLE_APPLICATION_CREDENTIALS" ||
+      key === "GITHUB_TOKEN" ||
+      key === "GH_TOKEN" ||
+      key === "NPM_TOKEN" ||
+      key === "NODE_AUTH_TOKEN" ||
+      key === "KUBECONFIG" ||
+      key === "DOCKER_CONFIG" ||
+      key === "GPG_AGENT_INFO" ||
+      key === "SSH_AGENT_PID" ||
+      key === "AWS_PROFILE" ||
+      key === "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI" ||
+      key === "AWS_CONTAINER_CREDENTIALS_FULL_URI" ||
+      key === "AZURE_CLIENT_SECRET" ||
+      /(?:_API_KEY|_TOKEN|_SECRET|_PASSWORD)$/.test(key)
     ) {
       continue;
     }
