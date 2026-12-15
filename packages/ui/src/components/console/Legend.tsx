@@ -32,7 +32,7 @@ export function Legend({ open, onOpenChange, title = "Layers", className, childr
     <Disclosure
       open={open}
       onOpenChange={onOpenChange}
-      summary={title}
+      summary={title.trim() || "Layers"}
       className={cn("w-56 rounded-md border border-border bg-popover p-2 text-sm text-popover-foreground shadow-md", className)}
       summaryClassName="px-1"
       contentClassName="flex flex-col gap-2 pl-0"
@@ -63,7 +63,7 @@ export function LegendItem({ label, checked, onCheckedChange, tone, dashedLine =
     <label className={cn("flex items-center gap-2", className)} {...props}>
       <Checkbox checked={checked} onCheckedChange={(value) => onCheckedChange(value === true)} />
       {tone ? <span aria-hidden className={cn("h-0 w-4 shrink-0", dashedLine ? cn("border-t-2 border-dashed", dashed[tone]) : cn("h-1 rounded-sm", solid[tone]))} /> : null}
-      <span className="flex-1">{label}</span>
+      <span className="flex-1">{label.trim() || "Layer"}</span>
       {count === undefined ? null : <span className="text-muted-foreground tabular-nums">{count}</span>}
     </label>
   );
