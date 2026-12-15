@@ -24,7 +24,7 @@ export function simulationSeeds(value: string | undefined, commaList = false): n
     }
     for (let offset = 0; offset < count; offset++) seeds.push(first + offset);
   }
-  return seeds;
+  return [...new Set(seeds)];
 }
 
 export function requireSimulationCount(value: number, field: string, minimum: 0 | 1): void {
