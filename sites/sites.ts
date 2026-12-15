@@ -385,9 +385,9 @@ export function fill(text: string, env: Record<string, string | undefined> = pro
       const stage = staging[site.app];
       if (!stage) throw new Error(`staging site builds need an origin for ${site.app}`);
       const escaped = canonical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      filled = filled.replace(new RegExp(`${escaped}(?=[/\\s"'<>?#)]|$)`, "g"), stage);
+      filled = filled.replace(new RegExp(`${escaped}(?=[/\\s"'\`<>?#)\\]};,|!]|$)`, "g"), stage);
       const encoded = encodeURIComponent(canonical).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      filled = filled.replace(new RegExp(`${encoded}(?=%2F|%3F|%23|%20|["'<>\\s&]|$)`, "g"), encodeURIComponent(stage));
+      filled = filled.replace(new RegExp(`${encoded}(?=%2F|%3F|%23|%20|%60|%5D|%7D|%3B|%2C|["'\`<>\\s&)\\]};,|!]|$)`, "g"), encodeURIComponent(stage));
     }
   }
   return filled;
