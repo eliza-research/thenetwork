@@ -61,6 +61,11 @@ test("apply accepts a valid change and rejects an unknown path, an invalid color
   expect(() => parseTokens({ ...tokens, color: { ...tokens.color, dark: { ...tokens.color.dark, brand: "oklch(0.5 0.1 200)" } } })).toThrow("color.dark.brand: no light value")
   expect(() => parseTokens({ ...tokens, text: { body: "20" } })).toThrow("text.body: expected a length in rem or px")
   expect(() => parseTokens({ ...tokens, keyframes: { blink: "opacity:0" } })).toThrow("keyframes.blink: expected keyframe stops")
+  // A text token becomes one declaration value in the generated CSS, so it cannot end that
+  // declaration, close its block, or open a comment that swallows the tokens after it.
+  expect(() => parseTokens({ ...tokens, shadow: { sm: "none; --background: red" } })).toThrow("shadow.sm: expected a value with no")
+  expect(() => parseTokens({ ...tokens, gradient: { sky: "red } body { display: none" } })).toThrow("gradient.sky: expected a value with no")
+  expect(() => parseTokens({ ...tokens, font: { ...tokens.font, sans: "Inter /*" } })).toThrow("font.sans: expected a value with no")
   expect(() => parseTokens({ ...tokens, text: { ...tokens.text, primary: "1rem" } })).toThrow("text.primary: also a color")
 })
 
@@ -93,7 +98,7 @@ test("a font size may carry its line height and letter spacing; weights, line he
     ["focus.width", {}, "focus.width: expected a length in rem or px, got {}"],
     ["focus.offset", {}, "focus.offset: expected a length in rem or px, got {}"],
     ["weight.a", {}, "weight.a: expected a font weight from 1 to 1000, got {}"],
-    ["shadow.a", {}, "shadow.a: expected a value, got {}"],
+    ["shadow.a", {}, "shadow.a: expected a value with no ; { } < >, comment or control characters, got {}"],
     ["rounded.a", {}, "rounded.a: expected a length in rem or px, got {}"],
     // So is one nested where no group is, whose leaves are only empty objects.
     ["shadow.a", { b: {} }, "unknown token path: shadow.a.b"],
