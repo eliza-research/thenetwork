@@ -50,7 +50,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "abuse_confirmed":
       return need(str(e.member), "member") ?? need(ABUSE.has(e.kind as string), "kind");
     case "plan_accepted":
-      return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(typeof e.kind === "string" && KINDS.has(e.kind.trim().toLowerCase()), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
+      return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need((() => { if (typeof e.kind !== "string") return false; const norm = e.kind.trim().toLowerCase(); if (!KINDS.has(norm)) return false; if (e.kind !== norm) { if (Object.isFrozen(e)) return false; e.kind = norm; } return true; })(), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
     case "plan_confirmed": case "plan_cancelled": case "plan_no_show": case "plan_ghosted": case "feedback_given":
       return need(str(e.member), "member") ?? need(str(e.planId), "planId");
     case "plan_attended":
