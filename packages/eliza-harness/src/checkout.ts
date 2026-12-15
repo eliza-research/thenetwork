@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "CONTENTFUL_ACCESS_TOKEN" || key === "SANITY_API_TOKEN" || key === "STRAPI_API_TOKEN" || key === "GHOST_ADMIN_API_KEY" || key === "WORDPRESS_APPLICATION_PASSWORD"
     ) {
       continue;
     }
