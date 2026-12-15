@@ -93,7 +93,7 @@ export const NUMBER_BLOCK_CODES = new Set([
 export function classifyFailure(status: number, code: string | undefined, retryAfterMs?: number): FailureClass {
   if (code && CONVERSATION_WAIT_CODES.has(code)) return "await_recipient";
   if (code && NUMBER_BLOCK_CODES.has(code)) return "blocked";
-  if (status >= 500) return "retryable"; // includes 503 "no active number available"
+  if (status === 408 || status >= 500) return "retryable"; // 408: the request timed out; the idempotency key makes a retry safe. 503: "no active number available"
   if (status === 429) return retryAfterMs !== undefined ? "retryable" : "blocked"; // configured outbound limit needs a settings/usage change
   if (status === 401) return "auth";
   if (status === 403) return "blocked";
