@@ -64,7 +64,7 @@ function offsetForTimeZone(timeZone: string, at: number): string {
 }
 
 function parseTimestamp(value: unknown, timeZone: string): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value > 0 && value < 100_000_000_000 ? value * 1000 : value;
   if (typeof value !== "string" || !value.trim()) return undefined;
   const trimmed = value.trim();
   const naive = NAIVE_SOCRATA_TIMESTAMP_RE.exec(trimmed);
