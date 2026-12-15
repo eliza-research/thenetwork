@@ -224,10 +224,10 @@ const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thank
 export function pickGigToClose(target: string, open: readonly GigPosting[]): GigPosting | undefined {
   const tokens = target.toLowerCase().split(/[^a-z0-9]+/).filter(tok => tok.length >= 2 && !CLOSE_FILLER.has(tok));
   if (!tokens.length) return open.length === 1 ? open[0] : undefined;
-  const matches = open.filter(g => {
+  const matches = [...new Map(open.filter(g => {
     const titleTokens = new Set(g.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
     return tokens.every(tok => titleTokens.has(tok));
-  });
+  }).map(g => [g.id, g])).values()];
   return matches.length === 1 ? matches[0] : undefined;
 }
 
