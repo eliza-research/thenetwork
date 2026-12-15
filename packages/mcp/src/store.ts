@@ -292,7 +292,8 @@ export class MemoryOAuthStore implements OAuthStore {
   }
 
   async claimProfileSubmission(grant: ProfileSubmissionGrant, fingerprint: string, at: number): Promise<ProfileClaim> {
-    if (!fingerprint.trim()) return "ProfileClaimRefused" as ProfileClaim;
+    fingerprint = fingerprint.trim();
+    if (!fingerprint) return "ProfileClaimRefused" as ProfileClaim;
     const current = this.grants.get(grant.id);
     const live = !!current && current.revokedAt === null && current.expiresAt > at && current.scopes.includes("profile:write") &&
       current.app === grant.app && current.phoneKey === grant.phoneKey && current.personId === grant.personId;
@@ -308,6 +309,7 @@ export class MemoryOAuthStore implements OAuthStore {
   }
 
   async finishProfileSubmission(grantId: string, fingerprint: string, accepted: boolean): Promise<boolean> {
+    fingerprint = fingerprint.trim();
     const claims = this.profileSubmissions.get(grantId);
     if (!claims || claims.get(fingerprint) !== false) return false;
     if (accepted) claims.set(fingerprint, true);

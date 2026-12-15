@@ -93,6 +93,8 @@ export class PgOAuthStore implements OAuthStore {
   async close(force = false) { if (this.owned) await this.sql.end(force ? { timeout: 0 } : undefined); }
 
   async claimProfileSubmission(g: ProfileSubmissionGrant, fingerprint: string, at: number): Promise<ProfileClaim> {
+    fingerprint = fingerprint.trim();
+    if (!fingerprint) return "ProfileClaimRefused";
     const started = performance.now();
     return this.sql.begin(async tx => {
       const [current] = await tx<{ expires_at: Date; revoked_at: Date | null }[]>`select expires_at,revoked_at from oauth.grants
@@ -109,6 +111,7 @@ export class PgOAuthStore implements OAuthStore {
   }
 
   async finishProfileSubmission(grantId: string, fingerprint: string, accepted: boolean): Promise<boolean> {
+    fingerprint = fingerprint.trim();
     const rows = accepted
       ? await this.sql`update oauth.profile_submissions set accepted=true where grant_id=${grantId} and fingerprint=${fingerprint} and not accepted returning grant_id`
       : await this.sql`delete from oauth.profile_submissions where grant_id=${grantId} and fingerprint=${fingerprint} and not accepted returning grant_id`;
