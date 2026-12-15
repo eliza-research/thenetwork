@@ -7,6 +7,8 @@ describe("eng-stable-stringify-circular", () => {
     expect(stableStringify(a)).toBe("{\"name\":\"a\",\"self\":#circular}");
     const shared = { x: 1 }; expect(stableStringify({ a: shared, b: shared })).toBe("{\"a\":{\"x\":1},\"b\":{\"x\":1}}");
     expect(stableStringify({ s: Symbol("s") })).not.toBe(stableStringify({ s: null }));
+    expect(stableStringify({ s: Symbol("s") })).not.toBe(stableStringify({ s: Symbol("t") }));
+    expect(stableStringify({ n: 10n })).toBe("{\"n\":#bigint:10}");
     expect(stableStringify({ b: 2, a: 1 })).toBe("{\"a\":1,\"b\":2}");
   });
 });
