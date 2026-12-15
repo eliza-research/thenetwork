@@ -116,8 +116,14 @@ export function checkout(): ElizaCheckout {
     rawRemote !== undefined && rawRemote.trim() !== ""
       ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
-  if (/^(?:\/|\.\.?\/)/.test(remote) && !existsSync(remote)) {
-    throw new Error(`NETWORK_ELIZA_SOURCE local source ${remote} does not exist`);
+  const localSource = /^file:\/\//i.test(remote) || (!/^(?:https?:\/\/|ssh:\/\/|git:\/\/)/i.test(remote) && !/^(?:[^\s/@:]+@)?(?:\[[^\]]+\]|[^\s/:]{2,}):\S/.test(remote));
+  if (localSource) {
+    let localPath = remote;
+    if (/^file:\/\//i.test(remote)) { try { localPath = decodeURIComponent(new URL(remote).pathname); } catch { localPath = remote; } }
+    else if (remote === "~" || remote.startsWith("~/")) localPath = path.join(os.homedir(), remote.slice(1));
+    if (!existsSync(localPath)) {
+      throw new Error(`${rawRemote !== undefined && rawRemote.trim() !== "" ? "NETWORK_ELIZA_SOURCE " : ""}local source ${remote} does not exist`);
+    }
   }
   return {
     repo,
