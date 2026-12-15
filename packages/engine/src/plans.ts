@@ -240,6 +240,7 @@ export interface PlanScore { score: number; u: Record<MemberId, number>; min: nu
  */
 export function scorePlanGroup(members: readonly PlanMemberInput[], compat: (a: MemberId, b: MemberId) => number, familiar: (a: MemberId, b: MemberId) => boolean, pcfg: PlansConfig = DEFAULT_PLANS): PlanScore | null {
   const ids = members.map(m => m.id);
+  if (ids.length === 0 || new Set(ids).size !== ids.length) return null;
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity || compat(ids[j]!, ids[i]!) === -Infinity) return null;
   const u: Record<MemberId, number> = {};
   const fam: Record<MemberId, MemberId[]> = {};
