@@ -147,7 +147,10 @@ export function eventMembers(ctx: GenCtx, ev: NetworkEvent, role: Role, timeSens
 /** A shareable label for a facet (tags first, then the short value). Only call with shareable facets. */
 export function label(f: Facet | undefined): string | undefined {
   if (!f || f.scope !== "shareable") return undefined;
-  return f.tags[0] ?? f.value.split(/[.,;]/)[0]!.slice(0, 40);
+  const tag = f.tags.map(t => t.trim()).find(t => t.length > 0);
+  if (tag) return tag;
+  const value = f.value.split(/[.,;]/)[0]!.trim().slice(0, 40).trim();
+  return value || undefined;
 }
 
 /**
