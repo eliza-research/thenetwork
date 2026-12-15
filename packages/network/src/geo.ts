@@ -212,6 +212,17 @@ export interface MeetingSpotOptions {
   venues?: readonly VenueRecord[];
 }
 
+// The curated NYC venues carry no price/alcohol fields, so their kind is the
+// conservative proxy the non-NYC branch gets from VenueRecord: parks, libraries,
+// plazas, waterfronts and courts are free public places; a cafe district or a
+// rec center costs a little; a market or museum costs more. Cafe districts and
+// markets are also not alcohol-optional (Stone Street and Chelsea Market are
+// bar rows), so a non-drinker is never sent to one.
+const CURATED_PRICE_TIER: Record<Venue["kind"], VenuePriceTier> = {
+  park: 0, library: 0, plaza: 0, waterfront: 0, courts: 0,
+  rec_center: 1, cafe_district: 1, market: 2, museum: 2,
+};
+
 export function meetingSpot(
   areasIn: (string | undefined)[],
   category: Category | undefined,
@@ -252,7 +263,9 @@ export function meetingSpot(
   const known = areasIn.filter((a): a is string => !!a && NEIGHBORHOOD.has(a));
   const areas = known.length ? known : ["Midtown"];
   const homes = areas.map(neighborhood);
-  const pool = VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans) && !opts?.excludeIds?.has(x.id));
+  const pool = VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans) && !opts?.excludeIds?.has(x.id)
+    && (!opts?.nonDrinker || (x.kind !== "cafe_district" && x.kind !== "market"))
+    && (opts?.maxBudgetTier === undefined || CURATED_PRICE_TIER[x.kind] <= opts.maxBudgetTier));
   if (pool.length === 0) return undefined;
   let best: { venue: Venue; minutes: Record<string, number>; worst: number; cost: number } | undefined;
   for (const v of pool) {
