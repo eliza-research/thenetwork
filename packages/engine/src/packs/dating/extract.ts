@@ -488,6 +488,18 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+// A bound phrase attached to a stated pair or number-to-decade range widens
+// that range on the side it names ("25 to 30 or older" opens the top,
+// "25 to 30 or younger" opens the floor). The bound loops cannot compose it:
+// they are skipped whenever a range was already read in the sentence, and
+// their number-anchored patterns do not match after a decade. Pure decade
+// tails ("30s or older") are widened by the decade-tail change in #12469.
+const TRAILING_BOUND_RX = /^\s*(?:\+|(?:(?:and|or) (?:up|older(?! than)|over(?!\s*\d)|above(?!\s*\d)|younger(?! than)|under(?!\s*\d)|below(?!\s*\d)))\b)/;
+function widenTrailingBound(text: string, end: number, lo: number, hi: number): { lo: number; hi: number; end: number } {
+  const m = TRAILING_BOUND_RX.exec(text.slice(end));
+  if (!m) return { lo, hi, end };
+  return /(?:younger|under|below)/.test(m[0]) ? { lo: 18, hi, end: end + m[0].length } : { lo, hi: 99, end: end + m[0].length };
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -496,11 +508,11 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     asked === undefined && AFFIRMED_DECADE_PREFIX.test(text.slice(0, start)) && AFFIRMED_DECADE_TAIL.test(text.slice(end));
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
-    for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
+    for (const m of all(/(?<![\d.$:\/])(?:\b(over|older than)\s+)?(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(?:(under|below|younger than)\s+)?(\d{2})(?![\d:\/])/, s.text)) {
       if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
       if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
-      let lo = Number(m[1]), hi = Number(m[2]);
+      let lo = Number(m[2]) + (m[1] ? 1 : 0), hi = Number(m[4]) - (m[3] ? 1 : 0);
       if (hi < lo) {
         if (asked !== "ageRange") continue;
         [lo, hi] = [hi, lo];
@@ -508,7 +520,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (hi < 18 || hi > 99 || hi - lo > 60) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !/^\s*(?:no,?\s*|actually,?\s*|nah,?\s*|make it\s+|change (?:it )?to\s+|more like\s+)?\d{2}\s*(?:-|to)\s*\d{2}/.test(s.text) && !(asked === undefined && s.text.trim().split(/\s+/).length <= 4)) continue;
       lo = Math.max(18, lo);
-      range = cand([lo, hi] as [number, number], s, m, 0.95);
+      const w = widenTrailingBound(s.text, m.index + m[0].length, lo, hi);
+      range = cand([w.lo, w.hi] as [number, number], s, m, 0.95, { at: m.index, len: w.end - m.index });
     }
     let skipDecadeUntil = -1;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
@@ -543,7 +556,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
-      range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
+      const w = widenTrailingBound(s.text, m.index + m[0].length, Math.max(18, v[0]!), v[1]!);
+      range = cand([w.lo, w.hi] as [number, number], s, m, 0.85, { at: m.index, len: w.end - m.index });
     }
     if (!range) for (const m of all(/(?<![\d.$])(?:around|about|roughly|approximately|approx\.?|close to)\s+(\d{2})\b|(?<![\d.$])(\d{2})\s*(?:ish|or so)\b/, s.text)) {
       const v = Number(m[1] ?? m[2]);

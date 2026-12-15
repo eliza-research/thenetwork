@@ -48,3 +48,38 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding bound-qualified age ranges", () => {
+  it("widens a stated pair on the side its trailing bound names", () => {
+    expect(extractSlopProfile(["looking for men 25 to 30 or older"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for women 25 to 30 and up"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for men 25-30+"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for women 25 to 30 or younger"]).ageRange?.value).toEqual([18, 30]);
+    expect(extractSlopProfile(["looking for men 25 to 30 or under"]).ageRange?.value).toEqual([18, 30]);
+    expect(extractSlopProfile(["looking for men 25 to early 30s or older"]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile(["looking for women late 20s to 35 or older"]).ageRange?.value).toEqual([26, 99]);
+  });
+
+  it("reads bound-qualified pair endpoints as the limits they state", () => {
+    expect(extractSlopProfile(["looking for women 25 to under 40"]).ageRange?.value).toEqual([25, 39]);
+    expect(extractSlopProfile(["looking for women 25 to below 40"]).ageRange?.value).toEqual([25, 39]);
+    expect(extractSlopProfile(["looking for women between 25 and under 40"]).ageRange?.value).toEqual([25, 39]);
+    expect(extractSlopProfile(["looking for men over 25 to 40"]).ageRange?.value).toEqual([26, 40]);
+    expect(extractSlopProfile(["looking for men older than 25 to 40"]).ageRange?.value).toEqual([26, 40]);
+    expect(extractSlopProfile([{ text: "25 to under 40", asked: "ageRange" }]).ageRange?.value).toEqual([25, 39]);
+  });
+
+  it("reads the widened and qualified ranges back as stated", () => {
+    expect(readBack(extractSlopProfile(["looking for men 25 to 30 or older"]))).toContain("25+");
+    expect(readBack(extractSlopProfile(["looking for women 25 to 30 or younger"]))).toContain("up to 30");
+    expect(readBack(extractSlopProfile(["looking for women 25 to under 40"]))).toContain("25-39");
+  });
+
+  it("keeps plain pairs, units, and reversed pairs unchanged", () => {
+    expect(extractSlopProfile(["looking for women 25 to 30"]).ageRange?.value).toEqual([25, 30]);
+    expect(extractSlopProfile(["looking for women 25 to 30 or so"]).ageRange?.value).toEqual([25, 30]);
+    expect(extractSlopProfile(["looking for men 25 to 40 miles away"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for women 40 to 25"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men at least 25 to 40"]).ageRange?.value).toEqual([25, 40]);
+  });
+});
