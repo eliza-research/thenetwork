@@ -23,7 +23,7 @@ export interface ProfileReviewOwnerProof extends ProfileReviewOwnerRequest {
   expiresAt: number;
 }
 const requestKeys = ["version", "channel", "messageId", "app", "memberId", "batchId", "action", "commandSha256", "networkAuthority", "requestNonce"] as const;
-const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const digest = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 function requestFields(v: Record<string, unknown>): boolean {
   return v.version === 1 && ["blooio", "twilio"].includes(String(v.channel))
