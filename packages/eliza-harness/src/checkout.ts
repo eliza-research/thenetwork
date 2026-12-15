@@ -235,7 +235,8 @@ function assertRuntimeAlignment(at: ElizaCheckout): void {
   for (const dep of ALIGNED_DEPS) {
     const elizaVersion = elizaDeps[dep];
     const localVersion = localDeps[dep];
-    if (elizaVersion === "latest" || elizaVersion === "*" || localVersion === "latest" || localVersion === "*") {
+    const exactPin = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+    if ((elizaVersion && !exactPin.test(elizaVersion)) || (localVersion && !exactPin.test(localVersion))) {
       throw new Error(
         `Version mismatch for "${dep}": aligned versions must be pinned, not a dist-tag or wildcard.`,
       );
