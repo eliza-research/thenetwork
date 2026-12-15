@@ -238,11 +238,11 @@ export function redirectUriAllowed(raw: unknown): raw is string {
 const isOpenAiHost = (host: string) => OPENAI_REDIRECT_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
 
 /** Redirect hosts per hosted assistant, for the inbox's surface signals (packages/notify). Loopback clients are "local_agent"; unknown clients are "web". */
-export const ASSISTANT_REDIRECT_HOSTS: Record<Exclude<AssistantKind, "web" | "local_agent">, string[]> = {
-  chatgpt: OPENAI_REDIRECT_HOSTS,
-  claude: ["claude.ai", "claude.com", "anthropic.com"],
-  grok: ["grok.com", "x.ai"],
-};
+export const ASSISTANT_REDIRECT_HOSTS: Record<Exclude<AssistantKind, "web" | "local_agent">, readonly string[]> = Object.freeze({
+  chatgpt: Object.freeze([...OPENAI_REDIRECT_HOSTS]),
+  claude: Object.freeze(["claude.ai", "claude.com", "anthropic.com"]),
+  grok: Object.freeze(["grok.com", "x.ai"]),
+});
 
 /** Which assistant surface an OAuth client represents, from its redirect URIs (loopback CLI/IDE clients map to "local_agent"). */
 export function assistantOf(client: Pick<OAuthClient, "redirectUris" | "surface"> & { name?: string | null }): AssistantKind {
