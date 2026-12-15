@@ -34,7 +34,7 @@ const opaque = () => { for (;;) { const id = randomBytes(16).toString("hex"); if
 const ms = (v: unknown) => (v === null || v === undefined ? null : new Date(v as string).getTime());
 
 export function firstNameOf(name: unknown): string {
-  const n = (typeof name === "string" ? name : "").normalize("NFKC").replace(/[^\p{L}\p{M}' -]/gu, "").trim().split(/\s+/)[0] ?? "";
+  const n = ((typeof name === "string" ? name : "").normalize("NFKC").replace(/[^\p{L}\p{M}' -]/gu, "").trim().split(/\s+/)[0] ?? "").replace(/^['-]+|['-]+$/g, "");
   return n.length >= 1 && n.length <= 30 ? n : "Your match";
 }
 export const maskOf = (numbers: readonly number[]): number => numbers.reduce((m, n) => m | (1 << (n - 1)), 0);
