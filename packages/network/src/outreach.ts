@@ -126,7 +126,13 @@ export function nextAt(t: number, h: number, dayOk: (wd: string) => boolean = ()
  * (Interruptions also need the member's send window: ConsentNetwork.timingOk.)
  */
 export function allowedAt(t: number, quietHours: [number, number], tz: string = NY): boolean {
-  return !withinQuietHours(localDateParts(t, tz).hour, ...quietHours);
+  const hourOk = (h: number) => Number.isInteger(h) && h >= 0 && h <= 23;
+  if (!Number.isFinite(t) || !hourOk(quietHours[0]) || !hourOk(quietHours[1])) return false;
+  try {
+    return !withinQuietHours(localDateParts(t, tz).hour, ...quietHours);
+  } catch {
+    return false;
+  }
 }
 
 /**
