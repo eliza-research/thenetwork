@@ -145,8 +145,15 @@ export function build(): Map<string, string> {
   return files;
 }
 
+/** The one flag the build takes: --check verifies the snapshots, no flag writes them. Anything else is a usage error, so a typo'd --check cannot silently rewrite the snapshots it meant to verify. */
+export function pluginBuildCheck(args: readonly string[]): boolean {
+  if (args.length === 0) return false;
+  if (args.length === 1 && args[0] === "--check") return true;
+  throw new Error("Usage: node --import tsx plugins/build.ts [--check]");
+}
+
 if (import.meta.main) {
-  const check = process.argv.includes("--check");
+  const check = pluginBuildCheck(process.argv.slice(2));
   const files = build();
   const stale: string[] = [];
   for (const [rel, text] of files) {
