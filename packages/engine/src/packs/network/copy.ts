@@ -43,9 +43,12 @@ export const GENERIC_ACTIVITY: Record<Category, string> = {
 
 /** The anonymous consent-first probe (was the `frame` closure of attention.ts buildProbe). */
 export function networkProbeText(ctx: { lane: string; kind: string; when: string; othersCount: number; contributor: boolean; mutual?: string }, activity: string, a?: string, ar?: string): string {
-  const { when, mutual } = ctx;
-  const near = ar ? ` near ${ar}` : "";
-  const also = a ? ` They're into ${a.replace(/[.\s]+$/, "")}.` : "";
+  const clean = (v?: string) => v?.trim() ?? "";
+  const when = clean(ctx.when) || "soon";
+  const mutual = clean(ctx.mutual);
+  activity = clean(activity) || "meeting up";
+  const near = clean(ar) ? ` near ${clean(ar)}` : "";
+  const also = clean(a) ? ` They're into ${clean(a).replace(/[.\s]+$/, "")}.` : "";
   if (ctx.lane === "romance") return `There's someone you might like to go on a date with, ${when}${near}.${also} Want me to check if they're up for it? I'll only share who it is if you both say yes.`;
   if (ctx.lane === "Exchange" || /^local (?:exchange|swap)\b/i.test(activity)) return `Someone nearby matches your local exchange request around ${activity}${near}. Want me to connect you two? I'll only share who it is if you both say yes.`;
   if (ctx.kind === "network_growth") return `Know someone who'd be great for ${activity}? No pressure either way.`;
