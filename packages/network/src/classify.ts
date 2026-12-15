@@ -97,7 +97,7 @@ export function extractCofounderDetails(body: string): CofounderDetails {
   const details = low.replace(/\s+/g, " ")
     .replace(/\b(full[ -]?time|part[ -]?time|nights? (?:and|&) weekends?|launched|remote) (?:is not|isn't|not(?= (?:ok|possible|allowed|for me)))\b/g, "not $1");
   const refusedRemote = /\b(?:no|not|never|can't|cannot|won't|don't|without) (?:(?:be|do|go|work|want|prefer|fully|open to) )?remote\b/.test(details);
-  const affirmed = details.replace(/\b(?:not(?! only\b)|no|never|can't|cannot|won't|don't|isn't|aren't|haven't|hasn't|didn't|without)\b[^,.!?;]*?(?=\b(?:but|instead|though|however|and (?:i|we))\b|[,.!?;]|$)/g, " ");
+  const affirmed = details.replace(/\b(?:not(?! only\b)|no|never|can't|cannot|won't|don't|isn't|aren't|haven't|hasn't|didn't|without)\b[^,.!?;]*?(?=\b(?:but|instead|though|however|and (?:i|we))\b|[,.!?;]|$)/g, " ").replace(/[\u2010-\u2015\u2212]/gu, "-");
   const roles = low.replace(/[‐‑‒–—−]/gu, "-").replace(/\s+/g, " ");
   const markers = [...roles.matchAll(/\b(?:(?:(not|never|no longer|don'?t|won'?t|without) )?((?:looking|searching) for|(?:need|want|(?:i'd|i would) (?:like|love))(?: to find)?|seeking|find(?: me)?)|i'm|i am|i bring|my background is|as an?) /g)];
   let role = markers.length ? undefined : statedCofounderRole(roles);
