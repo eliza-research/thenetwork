@@ -7,8 +7,9 @@ export function normalizePhone(input: unknown): string | undefined {
   if (/[^0-9+().\-\s]/.test(input)) return undefined;
   const trimmed = input.trim();
   if (trimmed.includes("+") && !/^\+[^+]*$/.test(trimmed)) return undefined;
-  const plus = trimmed.startsWith("+");
-  let d = input.replace(/\D/g, "");
+  const dialed = trimmed.startsWith("011") ? `+${trimmed.slice(3)}` : trimmed;
+  const plus = dialed.startsWith("+");
+  let d = dialed.replace(/\D/g, "");
   if (plus && !d.startsWith("1")) return undefined; // another country code
   if (d.length === 11 && d.startsWith("1")) d = d.slice(1);
   if (d.length !== 10) return undefined;
