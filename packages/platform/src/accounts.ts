@@ -288,7 +288,8 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   if (b.birthdate !== undefined && (typeof b.birthdate !== "string" || !ISO_BIRTH_DATE.test(b.birthdate))) return undefined;
   if (typeof b.birthdate === "string") {
     const [y, m, d] = b.birthdate.split("-").map(Number);
-    const dt = new Date(Date.UTC(y!, m! - 1, d!));
+    const dt = new Date(Date.UTC(2000, m! - 1, d!));
+    dt.setUTCFullYear(y!);
     if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m! - 1 || dt.getUTCDate() !== d) return undefined;
   }
   if (b.age !== undefined && (!validAge(b.age) || !Number.isInteger(b.age))) return undefined;
