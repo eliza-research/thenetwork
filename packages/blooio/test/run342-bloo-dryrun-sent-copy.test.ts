@@ -8,5 +8,10 @@ describe("bloo-dryrun-sent-copy", () => {
     dry.sent.push({ to: "+12125550102", text: "fake", idempotencyKey: "k2" } as never);
     expect(dry.sent).toHaveLength(1);
     expect(dry.sent[0]?.text).toBe("hi");
+    const req = { to: "+12125550103", text: "yo", idempotencyKey: "k3" } as never;
+    await dry.send(req);
+    (req as { text: string }).text = "mutated";
+    dry.sent[1]!.text = "fake";
+    expect(dry.sent[1]?.text).toBe("yo");
   });
 });
