@@ -1049,7 +1049,7 @@ export interface PermanentPlaceIdRef {
 
 export function toPermanentPlaceIdRef(venue: Pick<VenueRecord, "id" | "googlePlaceId" | "externalPlaceId" | "source">): PermanentPlaceIdRef | undefined {
   const placeId = venue.googlePlaceId?.trim() || (venue.source === "google_places" ? venue.externalPlaceId?.trim() : undefined);
-  if (!placeId) return undefined;
+  if (!placeId || !venue.id?.trim()) return undefined;
   return { venueId: venue.id, googlePlaceId: placeId };
 }
 
