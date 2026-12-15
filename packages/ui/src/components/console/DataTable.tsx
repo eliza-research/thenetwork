@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { Fragment, isValidElement, type ComponentProps, type ReactNode } from "react";
 import { cn } from "../../lib/cn.ts";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../Table.tsx";
 import { VisuallyHidden } from "../VisuallyHidden.tsx";
@@ -27,6 +27,11 @@ export type DataTableProps = ComponentProps<"table"> & {
   children?: ReactNode;
 };
 
+const rendersNothing = (node: ReactNode): boolean =>
+  node === null || node === undefined || typeof node === "boolean" || node === "" ||
+  (Array.isArray(node) && node.every(rendersNothing)) ||
+  (isValidElement(node) && node.type === Fragment && rendersNothing((node.props as { children?: ReactNode }).children));
+
 /** Records that share their fields, under one row of column names. */
 export function DataTable({ columns, caption, empty, className, children, ...props }: DataTableProps) {
   return (
@@ -43,7 +48,7 @@ export function DataTable({ columns, caption, empty, className, children, ...pro
       </TableHeader>
       <TableBody>
         {children}
-        {empty && (children === null || children === undefined || children === false || children === "" || (Array.isArray(children) && children.length === 0)) ? (
+        {empty && rendersNothing(children) ? (
           <TableRow>
             <TableCell colSpan={columns.length} className="text-muted-foreground">
               {empty}
