@@ -45,9 +45,9 @@ test("review qualification requires readable replies and the exact required case
       };
     });
     const run = (rows: readonly (Omit<typeof answers[number], "reviewPromptSetSha256"> & { reviewPromptSetSha256?: string })[],
-      out: string, live = true) => {
+      out: string, live = true, equalsOut = false) => {
       writeFileSync(join(evals, "judge-answers.jsonl"), rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
-      return spawnSync(process.execPath, ["--import", "tsx", "--conditions", "eliza-source", "scripts/review-eval.ts", ...(live ? ["--live"] : []), "--out", out], {
+      return spawnSync(process.execPath, ["--import", "tsx", "--conditions", "eliza-source", "scripts/review-eval.ts", ...(live ? ["--live"] : []), ...(equalsOut ? ["--out=" + out] : ["--out", out])], {
         cwd: fixture, env: { PATH: process.env.PATH, JUDGE_MODEL: model }, encoding: "utf8", timeout: 15_000,
       });
     };
@@ -110,6 +110,21 @@ test("review qualification requires readable replies and the exact required case
     const rerun = run(answers, qualified);
     expect(rerun.status, rerun.stdout).toBe(0);
     expect(readFileSync(qualified, "utf8")).toBe(ledger);
+    for (const badArgs of [
+      ["--stric"],
+      ["--livee"],
+      ["--budget-usd=0"],
+      ["--max-requests=0"],
+      ["--budget-usd"],
+      ["--out"],
+      ["--budget-usd", "1", "--budget-usd=0.01"],
+    ]) {
+      const bad = spawnSync(process.execPath, ["--import", "tsx", "--conditions", "eliza-source", "scripts/review-eval.ts", ...badArgs], { cwd: fixture, env: { PATH: process.env.PATH, JUDGE_MODEL: model }, encoding: "utf8", timeout: 15_000 });
+      expect(bad.status, bad.stdout + bad.stderr).toBe(2);
+    }
+    const equals = run(answers, qualified, true, true);
+    expect(equals.status, equals.stdout).toBe(0);
+    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 97, mustFlagRecall: 1 }]);
     writeFileSync(corpus, packets.filter(row => row.id !== extractionId && row.id !== mismatchId)
       .map(row => JSON.stringify(row)).join("\n") + "\n");
     const missing = run(answers, unqualified);
