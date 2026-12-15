@@ -37,6 +37,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "member_joined":
       return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null") ?? need(e.vouchedBy === undefined || str(e.vouchedBy), "vouchedBy");
     case "age_updated":
+      if (typeof e.member === "string") e.member = e.member.trim();
       return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null");
     case "member_activated": case "data_shared": case "help_asked":
       return need(str(e.member), "member");
