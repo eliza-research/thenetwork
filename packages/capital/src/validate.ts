@@ -44,6 +44,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.member), "member") ?? need(ids(e.with), "with must be member ids") ?? need(optIds(e.confirmedBy), "confirmedBy")
         ?? need(e.verifiedBy === undefined || verif(e.verifiedBy), "verifiedBy");
     case "safety_flag":
+      if (typeof e.serious === "string" && /^(true|false)$/i.test(e.serious.trim())) e.serious = e.serious.trim().toLowerCase() === "true";
       return need(str(e.member), "member") ?? need(bool(e.serious), "serious");
     case "member_removed":
       return need(str(e.member), "member") ?? need(REMOVAL.has(e.reason as string), "reason");
