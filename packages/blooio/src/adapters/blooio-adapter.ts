@@ -134,7 +134,7 @@ export class BlooioAdapter implements ChannelAdapter {
       providerMessageId,
       chatId: resolvedChatId,
       status,
-      transport: normalizeReceiptTransport(data.protocol ?? data.transport) ?? cached?.transport,
+      transport: normalizeReceiptTransport(data.protocol) ?? normalizeReceiptTransport(data.transport) ?? cached?.transport,
     };
   }
 
