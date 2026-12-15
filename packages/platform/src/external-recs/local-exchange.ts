@@ -215,43 +215,44 @@ export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchan
     return rawUrl;
   }
   const host = parsed.hostname.toLowerCase();
+  const isHost = (domain: string) => host === domain || host.endsWith(`.${domain}`);
   const hood = normalizeNeighborhoodSlug(params.city, params.neighborhood);
   const maxDollars = normalizeBudgetDollars(params.maxBudgetCents);
   const terms = sanitizeSearchTerms(params.publicTags ?? []);
 
-  if (host.endsWith("streeteasy.com")) {
+  if (isHost("streeteasy.com")) {
     if (hood && !parsed.searchParams.has("area")) parsed.searchParams.set("area", hood.slug);
     if (maxDollars !== null && !parsed.searchParams.has("price")) parsed.searchParams.set("price", `-${maxDollars}`);
     if (terms && !parsed.searchParams.has("q")) parsed.searchParams.set("q", terms);
-  } else if (host.endsWith("zillow.com") || host.endsWith("hotpads.com")) {
+  } else if (isHost("zillow.com") || isHost("hotpads.com")) {
     if (hood && !parsed.searchParams.has("neighborhood")) parsed.searchParams.set("neighborhood", hood.slug);
     if (maxDollars !== null && !parsed.searchParams.has("maxPrice")) parsed.searchParams.set("maxPrice", String(maxDollars));
     if (terms && !parsed.searchParams.has("keywords") && !parsed.searchParams.has("q")) {
-      parsed.searchParams.set(host.endsWith("hotpads.com") ? "keywords" : "q", terms);
+      parsed.searchParams.set(isHost("hotpads.com") ? "keywords" : "q", terms);
     }
-  } else if (host.endsWith("spareroom.com")) {
+  } else if (isHost("spareroom.com")) {
     if (hood && !parsed.searchParams.has("neighborhood")) parsed.searchParams.set("neighborhood", hood.slug);
     if (maxDollars !== null && !parsed.searchParams.has("max_rent")) parsed.searchParams.set("max_rent", String(maxDollars));
     if (terms && !parsed.searchParams.has("search")) parsed.searchParams.set("search", terms);
-  } else if (host.endsWith("furnishedfinder.com")) {
+  } else if (isHost("furnishedfinder.com")) {
     if (maxDollars !== null && !parsed.searchParams.has("maxPrice")) parsed.searchParams.set("maxPrice", String(maxDollars));
-  } else if (host.endsWith("leasebreak.com")) {
+  } else if (isHost("leasebreak.com")) {
     if (hood && !parsed.searchParams.has("neighborhood")) parsed.searchParams.set("neighborhood", hood.slug);
     if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
-  } else if (host.endsWith("peerspace.com")) {
+  } else if (isHost("peerspace.com")) {
     if (hood && !parsed.searchParams.has("neighborhood")) parsed.searchParams.set("neighborhood", hood.slug);
     if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
-  } else if (host.endsWith("craigslist.org")) {
+  } else if (isHost("craigslist.org")) {
     if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
     if (hood && !parsed.searchParams.has("query")) parsed.searchParams.set("query", hood.label);
-  } else if (host.endsWith("facebook.com") && parsed.pathname.startsWith("/marketplace/")) {
+  } else if (isHost("facebook.com") && parsed.pathname.startsWith("/marketplace/")) {
     if (maxDollars !== null && !parsed.searchParams.has("maxPrice")) parsed.searchParams.set("maxPrice", String(maxDollars));
-  } else if (host.endsWith("offerup.com")) {
+  } else if (isHost("offerup.com")) {
     if (maxDollars !== null && !parsed.searchParams.has("price_max")) parsed.searchParams.set("price_max", String(maxDollars));
-  } else if (host.endsWith("taskrabbit.com") || host.endsWith("thumbtack.com")) {
+  } else if (isHost("taskrabbit.com") || isHost("thumbtack.com")) {
     if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
     if (hood && !parsed.searchParams.has("area")) parsed.searchParams.set("area", hood.slug);
-  } else if (host.endsWith("upwork.com")) {
+  } else if (isHost("upwork.com")) {
     if (terms && !parsed.searchParams.has("q")) parsed.searchParams.set("q", terms);
   }
 
