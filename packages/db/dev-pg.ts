@@ -39,7 +39,7 @@ function migrationFingerprint(): string {
 function pgBin(name: string): string {
   const dirs = [
     process.env.PG_BIN_DIR?.trim(),
-    ...["16", "17", "18"].map(v => `/opt/homebrew/opt/postgresql@${v}/bin`),
+    ...["18", "17", "16", "15", "14", "13"].map(v => `/opt/homebrew/opt/postgresql@${v}/bin`),
   ].filter(Boolean);
   for (const dir of dirs) {
     const p = `${dir}/${name}`;
