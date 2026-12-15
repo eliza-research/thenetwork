@@ -133,7 +133,7 @@ export async function findApprovedMemberInvitationReview(tx: SQL, app: AppId, id
 /** Release inside the same transaction that writes the link. A failed write keeps the approval usable. */
 export async function releaseMemberInvitationReview(tx: SQL, app: AppId, id: string, inviterMemberId: string, at: number): Promise<MemberInvitationReview> {
   const [row] = await tx<ReviewRow[]>`update platform.member_invitation_reviews set state='released', released_at=${new Date(at)}
-    where app_id=${app} and id=${id} and inviter_member_id=${inviterMemberId} and state='approved' and reviewed_at<=${new Date(at)} and expires_at>${new Date(at)}
+    where app_id=${app} and id=${id.toLowerCase()} and inviter_member_id=${inviterMemberId} and state='approved' and reviewed_at<=${new Date(at)} and expires_at>${new Date(at)}
     returning id, inviter_member_id, relationship, duration_months, depth, review_reasons, requested_at, expires_at`;
   if (!row) throw new InvitationUnavailable();
   return invitationReview(row);
