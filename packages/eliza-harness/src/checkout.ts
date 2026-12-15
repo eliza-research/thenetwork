@@ -223,10 +223,16 @@ export function ready(at: ElizaCheckout): boolean {
 function readDependencies(pkgJsonPath: string): Record<string, string> {
   const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
     dependencies?: Record<string, string>;
-  };
+  } | null;
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${pkgJsonPath}: package.json must be an object`);
+  }
   const dependencies = parsed.dependencies;
   if (dependencies !== undefined && (dependencies === null || typeof dependencies !== "object" || Array.isArray(dependencies))) {
     throw new Error(`${pkgJsonPath}: dependencies must be an object`);
+  }
+  if (dependencies && Object.values(dependencies).some((v) => typeof v !== "string")) {
+    throw new Error(`${pkgJsonPath}: dependencies values must be strings`);
   }
   return dependencies ?? {};
 }
