@@ -114,6 +114,7 @@ export class Trust {
    * and corroboration (a second distinct reporter, or a target already at risk).
    */
   report(target: MemberId, by: MemberId, now: number, o: { met?: boolean } = {}): number {
+    if (by === target) return 0;
     const r = this.get(target);
     const reporter = this.get(by);
     const reporterCredible = reporter.level === "ok" && reporter.blocksMade.filter(t => now - t < 14 * DAY).length < 3;
