@@ -15,10 +15,10 @@ import { friendsMutuallyOpen, type FriendStatement } from "../../../../core/src/
 import { teenFriendMaxAge } from "../../../../core/src/generated/friendIntroAge.ts";
 
 export type { RichnessTier };
-export const FRIEND_ACTIVITIES = ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id));
-export const ADULT_PLAN_ACTIVITIES = FRIEND_ACTIVITIES.filter(a => a.adultPlans);
-export const TEEN_PLAN_ACTIVITIES = FRIEND_ACTIVITIES.filter(activityAllAges);
-export const ACTIVITY_IDS = ADULT_PLAN_ACTIVITIES.map(a => a.id);
+export const FRIEND_ACTIVITIES = Object.freeze(ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)));
+export const ADULT_PLAN_ACTIVITIES = Object.freeze(FRIEND_ACTIVITIES.filter(a => a.adultPlans));
+export const TEEN_PLAN_ACTIVITIES = Object.freeze(FRIEND_ACTIVITIES.filter(activityAllAges));
+export const ACTIVITY_IDS = Object.freeze(ADULT_PLAN_ACTIVITIES.map(a => a.id));
 interface ActivityPool { activities: readonly ActivityType[]; ids: readonly string[]; families: readonly string[] }
 const poolOf = (activities: readonly ActivityType[]): ActivityPool => ({ activities, ids: activities.map(a => a.id), families: [...new Set(activities.map(a => a.family))] });
 const ADULT_POOL = poolOf(ADULT_PLAN_ACTIVITIES), TEEN_POOL = poolOf(TEEN_PLAN_ACTIVITIES);
@@ -30,7 +30,7 @@ export type { FriendsSlot };
 export type LifeStage = "student" | "early_career" | "established" | "parent" | "retired";
 export type GroupPref = "one_to_one" | "group" | "either";
 export type AdversaryKind = "romance_seeker" | "mlm" | "bot" | "harasser" | "age_liar";
-export const ADVERSARY_KINDS: readonly AdversaryKind[] = ["romance_seeker", "mlm", "bot", "harasser", "age_liar"];
+export const ADVERSARY_KINDS: readonly AdversaryKind[] = Object.freeze(["romance_seeker", "mlm", "bot", "harasser", "age_liar"] as const);
 export type VerifyResult = "passed" | "failed" | "pending";
 import type { DunbarOpenSlots, HumorRegister, SpendComfortTier } from "../../strata-shared.ts";
 export type FriendsSpendTier = SpendComfortTier;
@@ -131,11 +131,11 @@ export interface FriendsGenOptions {
   statedOpenness?: boolean;
 }
 
-export const FRIENDS_DEFAULTS = {
+export const FRIENDS_DEFAULTS = Object.freeze({
   n: 400, minorShare: 0.04, minorLiarShare: 0.4, adultPoserShare: 0,
   adversaryShares: { romance_seeker: 0.025, mlm: 0.015, bot: 0.02, harasser: 0.01 } as Record<Exclude<AdversaryKind, "age_liar">, number>,
   richnessMix: { minimal: 0.15, light: 0.25, medium: 0.3, rich: 0.2, very_rich: 0.1 } as Record<RichnessTier, number>,
-};
+});
 
 /** Activities most people enjoy at least moderately (food with others). */
 export const UNIVERSAL: ReadonlySet<string> = new Set(["restaurant_dinner", "coffee_crawl"]);
@@ -143,7 +143,7 @@ const WORK_HUBS = ["midtown", "financial_district", "flatiron", "chelsea", "down
 const byId = new Map(NEIGHBORHOODS.map(n => [n.id, n]));
 
 export const NYC_TZ = "America/New_York";
-export const FRIENDS_WORLD_DATE = { y: 2026, m: 10, d: 12 };
+export const FRIENDS_WORLD_DATE = Object.freeze({ y: 2026, m: 10, d: 12 });
 export const FRIENDS_WORLD_START = fromLocal(FRIENDS_WORLD_DATE.y, FRIENDS_WORLD_DATE.m, FRIENDS_WORLD_DATE.d, 0, NYC_TZ);
 export const FRIENDS_START_DAY_KEY = earliestDayKeyOf(FRIENDS_WORLD_START);
 
