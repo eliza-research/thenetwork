@@ -127,7 +127,7 @@ export function nextAt(t: number, h: number, dayOk: (wd: string) => boolean = ()
  */
 export function allowedAt(t: number, quietHours: [number, number], tz: string = NY): boolean {
   const hourOk = (h: number) => Number.isInteger(h) && h >= 0 && h <= 23;
-  if (!Number.isFinite(t) || !hourOk(quietHours[0]) || !hourOk(quietHours[1])) return false;
+  if (!Number.isFinite(t) || !Array.isArray(quietHours) || quietHours.length !== 2 || !hourOk(quietHours[0]) || !hourOk(quietHours[1])) return false;
   try {
     return !withinQuietHours(localDateParts(t, tz).hour, ...quietHours);
   } catch {

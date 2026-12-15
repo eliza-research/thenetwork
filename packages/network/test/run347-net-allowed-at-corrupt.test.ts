@@ -8,5 +8,7 @@ describe("net-allowed-at-corrupt", () => {
     expect(allowedAt(noon, [Number.NaN, 7], "America/New_York")).toBe(false);
     expect(allowedAt(Number.NaN, [22, 7], "America/New_York")).toBe(false);
     expect(allowedAt(noon, [22, 7], "America/New_York")).toBe(true);
+    expect(allowedAt(noon, null as never, "America/New_York")).toBe(false);
+    expect(allowedAt(noon, undefined as never, "America/New_York")).toBe(false);
   });
 });
