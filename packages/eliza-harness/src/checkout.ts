@@ -348,7 +348,7 @@ async function alone<T>(at: ElizaCheckout, work: () => Promise<T>): Promise<T> {
 }
 
 function isRemoteUrl(source: string): boolean {
-  return /^(?:https?:\/\/|ssh:\/\/|git@|git:\/\/)/i.test(source);
+  return /^(?:https?:\/\/|ssh:\/\/|git:\/\/)/i.test(source) || /^[^\s/@:]+@[^\s/:]+:/.test(source);
 }
 
 async function buildBase(at: ElizaCheckout): Promise<void> {
