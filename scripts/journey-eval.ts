@@ -35,6 +35,17 @@ function die(message: string): never {
   console.error(message);
   process.exit(2);
 }
+const booleanFlags = new Set(["live", "offline", "transcripts"]);
+const valueFlags = new Set(["seed", "budget-usd", "max-requests", "cache", "json", "channel"]);
+for (let i = 0; i < argv.length; i++) {
+  const token = argv[i]!;
+  if (!token.startsWith("--")) continue;
+  const eq = token.indexOf("=");
+  const name = eq >= 0 ? token.slice(2, eq) : token.slice(2);
+  if (booleanFlags.has(name)) continue;
+  if (!valueFlags.has(name)) die(`Unknown flag --${name}`);
+  if (eq < 0) i++;
+}
 
 const live = has("live") && !has("offline");
 const seedRaw = arg("seed");
@@ -55,8 +66,11 @@ const showTranscripts = has("transcripts");
 
 const channelRaw = arg("channel");
 let selectedChannels: JourneyChannel[] | undefined;
-if (channelRaw) {
-  const parts = channelRaw.split(",").map(s => s.trim()).filter(Boolean);
+if (channelRaw !== undefined || has("channel")) {
+  const parts = (channelRaw ?? "").split(",").map(s => s.trim()).filter(Boolean);
+  if (parts.length === 0) {
+    die(`--channel must name at least one channel: ${JOURNEY_CHANNELS.join(", ")}`);
+  }
   for (const ch of parts) {
     if (!(JOURNEY_CHANNELS as readonly string[]).includes(ch)) {
       die(`Unknown --channel ${JSON.stringify(ch)}; expected one of: ${JOURNEY_CHANNELS.join(", ")}`);
