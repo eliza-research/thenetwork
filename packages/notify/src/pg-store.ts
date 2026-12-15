@@ -14,7 +14,7 @@ const ms = (v: unknown): number | undefined => (v === null || v === undefined ? 
 const ts = (v: number | undefined) => (v === undefined ? null : new Date(v));
 const toId = (n: unknown) => `inb_${n}`;
 const fromId = (id: string) => {
-  const m = /^inb_(\d+)$/.exec(id);
+  const m = /^inb_(\d+)$/.exec(typeof id === "string" ? id.trim() : id);
   return m ? m[1]! : null;
 };
 const numIds = (ids: string[]) => ids.map(fromId).filter((x): x is string => x !== null);
