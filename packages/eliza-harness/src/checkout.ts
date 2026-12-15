@@ -131,6 +131,7 @@ function runCommand(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
+  if (typeof command !== "string" || !command.trim()) throw new Error("runCommand needs a command");
   const result = spawnSync(command, args, {
     cwd: options.cwd,
     env: options.env,
