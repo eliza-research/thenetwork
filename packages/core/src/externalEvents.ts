@@ -477,7 +477,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   }
 
   if (
-    /^(?:yes(?:\s+(?:ma'?am|sir|indeed|of\s+course|i\s+am|i'm))?|y|yeah|yep|yup|sure(?:\s+(?:am|thing|i\s+am|i'm))?|absolutely|of\s+course|certainly|indeed|definitely|totally|for\s+sure|si|claro|por\s+supuesto|true|confirmed|adult|mayor\s+de\s+edad|over\s*18|over\s*21|older\s+than\s*18|i(?:'m| am)\s+(?:over\s+)?(?:18\+|21\+|an?\s+adult)|(?:18|21)\+)(?=$|[\s,.:;!?)/-])/i.test(
+    /^(?:yes(?:\s+(?:ma'?am|sir|indeed|of\s+course|i\s+am|i'm))?|y|yeah|yep|yup|sure(?:\s+(?:am|thing|i\s+am|i'm))?|absolutely|of\s+course|certainly|indeed|definitely|totally|for\s+sure|si|claro|por\s+supuesto|true|confirmed|adult|mayor\s+de\s+edad|over\s*18|over\s*21|older\s+than\s*18|(?:i(?:'m| am)\s+)?(?:twenty[- ](?:two|three|four|five|six|seven|eight|nine)|thirty(?:[- ]\w+)?|forty(?:[- ]\w+)?|fifty(?:[- ]\w+)?|sixty(?:[- ]\w+)?|in\s+my\s+(?:twenties|thirties|forties|fifties|sixties)|grown\s+adult|fully\s+grown|senior\s+citizen|middle[- ]aged)|i(?:'m| am)\s+(?:over\s+)?(?:18\+|21\+|an?\s+adult)|(?:18|21)\+)(?=$|[\s,.:;!?)/-])/i.test(
       s
     )
   ) {
