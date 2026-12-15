@@ -114,7 +114,7 @@ export interface OutputLeakOptions {
  * Labels never contain the matched value.
  */
 export function outputLeaks(text: string, o: OutputLeakOptions = {}): string[] {
-  const named = (xs?: string[]) => (xs ?? []).map(x => x.trim()).filter(Boolean);
+  const named = (xs?: string[]) => (xs ?? []).map(x => x.trim()).filter(x => x.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim());
   const forbidden = named(o.forbidden);
   const facts = named(o.facts);
   const allow = named(o.allow);
