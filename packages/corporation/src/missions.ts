@@ -104,6 +104,12 @@ const CALIFORNIA_CITY_CODES = new Set([
   "berkeley",
   "palo alto",
   "santa monica",
+  "modesto",
+  "oxnard",
+  "fontana",
+  "huntington beach",
+  "glendale",
+  "santa clarita",
   "ca",
   "california",
 ]);
