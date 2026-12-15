@@ -53,6 +53,7 @@ export function selectFallbackChannel(
   preferred: Channel,
   opts: FallbackChannelOptions = {},
 ): Channel | null {
+  if (Array.isArray(opts)) throw new Error("selectFallbackChannel options must be an object");
   const unavailable = new Set<Channel>(opts.unavailable ?? []);
   const available = opts.available !== undefined ? new Set<Channel>(opts.available) : null;
   const usable = (ch: Channel): boolean => !unavailable.has(ch) && (available === null || available.has(ch));
