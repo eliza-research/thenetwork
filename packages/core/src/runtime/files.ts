@@ -36,7 +36,9 @@ export function fileAt(path: Path) {
 type Data = string | ArrayBuffer | ArrayBufferView | Blob | Response | ReturnType<typeof fileAt> | ReadableStream<Uint8Array>;
 
 export async function writePath(path: Path, value: Data): Promise<void> {
-  if (value === null || value === undefined) throw new Error("writePath needs a value to write");
+  const writable = typeof value === "string" || value instanceof ArrayBuffer || ArrayBuffer.isView(value) || value instanceof Blob || value instanceof Response
+    || (typeof value === "object" && value !== null && ("blob" in value || typeof (value as ReadableStream<Uint8Array>).getReader === "function"));
+  if (!writable) throw new Error("writePath needs a value to write");
   const local = path instanceof URL ? fileURLToPath(path) : path;
   await mkdir(dirname(local), { recursive: true });
   if (typeof value === "string") return writeFile(local, value);
