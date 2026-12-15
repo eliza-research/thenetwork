@@ -487,7 +487,9 @@ export class OutboundQueue {
   }
 
   private backoff(tries: number, seed?: string): number {
-    const base = this.opt("baseBackoffMs", 30_000);
+    const configured = this.opt("baseBackoffMs", 30_000);
+    const base = Number.isFinite(configured) && configured > 0 ? configured : 30_000;
+    tries = Number.isSafeInteger(tries) && tries > 0 ? tries : 1;
     if (this.o.retryJitter && seed) {
       return fullJitterDelayMs(seed, tries, base, 30 * MINUTE);
     }
