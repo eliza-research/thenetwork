@@ -223,6 +223,9 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
+  if (/\bthe former\b/.test(t) && options.length) return [options[0]!.key];
+  if (/\bthe latter\b/.test(t) && options.length) return [options[options.length - 1]!.key];
+  if (/\bthe last (two|three)\b/.test(t)) return options.slice(-(t.includes("last three") ? 3 : 2)).map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
   if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
   const ords = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(t) ? i : -1)).filter(i => i >= 0 && i < options.length);
