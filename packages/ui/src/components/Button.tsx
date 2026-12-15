@@ -43,7 +43,7 @@ export function Button({ variant, size, loading = false, asChild = false, type =
       ? { type, "aria-disabled": true, onClickCapture: refuse }
       : { type, disabled };
   return (
-    <Comp aria-busy={loading || undefined} className={cn(buttonVariants({ variant, size }), className)} {...props} {...state}>
+    <Comp className={cn(buttonVariants({ variant, size }), className)} {...props} aria-busy={loading || undefined} {...state}>
       {loading && <Spinner size="sm" aria-hidden />}
       <Slottable>{children}</Slottable>
     </Comp>
