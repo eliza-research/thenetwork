@@ -223,8 +223,9 @@ export function ready(at: ElizaCheckout): boolean {
 function readDependencies(pkgJsonPath: string): Record<string, string> {
   const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
     dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
   };
-  return parsed.dependencies ?? {};
+  return { ...(parsed.devDependencies ?? {}), ...(parsed.dependencies ?? {}) };
 }
 
 function assertRuntimeAlignment(at: ElizaCheckout): void {
