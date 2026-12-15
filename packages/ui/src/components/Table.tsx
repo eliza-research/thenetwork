@@ -18,8 +18,9 @@ export function Table({ className, ...props }: TableProps) {
 }
 
 /** The name of a `Table`. */
-export function TableCaption({ className, ...props }: TableCaptionProps) {
-  return <caption className={cn("pb-2 text-left font-medium text-foreground", className)} {...props} />;
+export function TableCaption({ className, children, ...props }: TableCaptionProps) {
+  if (children == null || children === false || (typeof children === "string" && !children.trim())) return null;
+  return <caption className={cn("pb-2 text-left font-medium text-foreground", className)} {...props}>{children}</caption>;
 }
 
 /** The row of column names of a `Table`. */
