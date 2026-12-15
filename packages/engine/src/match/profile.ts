@@ -93,7 +93,7 @@ export function partnerSide(lane: MatchLane, side: LaneSide): LaneSide {
     case "Offering": return "Seeking";
     case "Seeking": return "Offering";
     case "Peer": return "Peer";
-    default: { const _exhaustive: never = side; return _exhaustive; }
+    default: throw new RangeError(`unknown lane side: ${String(side)}`);
   }
 }
 
