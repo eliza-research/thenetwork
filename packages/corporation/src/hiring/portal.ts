@@ -52,7 +52,7 @@ export async function handleNtwrkWorkPortalRequest(
   },
   opts: NtwrkWorkPortalOptions = {},
 ): Promise<NtwrkWorkRouteResult | null> {
-  const basePath = (opts.basePath ?? "/ntwrk-work").replace(/\/+$/, "");
+  const basePath = (opts.basePath?.trim() || "/ntwrk-work").replace(/\/+$/, "") || "/ntwrk-work";
   const cleanPath = input.path.split("?")[0]!.replace(/\/+$/, "") || "/";
   if (cleanPath !== basePath && !cleanPath.startsWith(`${basePath}/`)) {
     return null;
