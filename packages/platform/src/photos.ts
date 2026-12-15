@@ -96,8 +96,8 @@ const retried = new WeakMap<AppearanceRater, { inner: AppearanceRater; options: 
 export const retryParts = (r: AppearanceRater) => retried.get(r);
 
 export function withRetry(r: AppearanceRater, o: RetryOptions = {}): AppearanceRater {
-  const attempts = o.attempts === undefined ? 3 : Number.isFinite(o.attempts) ? Math.max(1, Math.floor(o.attempts)) : 1;
-  const base = o.baseMs !== undefined && Number.isFinite(o.baseMs) ? Math.max(0, o.baseMs) : 500, sleep = o.sleep ?? (ms => waitForMs(ms));
+  const attempts = o.attempts === undefined ? 3 : Number.isFinite(o.attempts) ? Math.min(5, Math.max(1, Math.floor(o.attempts))) : 1;
+  const base = o.baseMs !== undefined && Number.isFinite(o.baseMs) ? Math.min(30000, Math.max(0, o.baseMs)) : 500, sleep = o.sleep ?? (ms => waitForMs(ms));
   const wrapped: AppearanceRater = {
     id: r.id,
     async rate(subject, photos) {
@@ -105,7 +105,7 @@ export function withRetry(r: AppearanceRater, o: RetryOptions = {}): AppearanceR
         try { return await r.rate(subject, photos); } catch (e) {
           if (i >= attempts || !retryable(e)) throw e;
           o.log?.(`[photos] rater error (try ${i} of ${attempts}): ${(e as Error).message}`);
-          await sleep(base * 2 ** (i - 1));
+          await sleep(Math.min(30000, base * 2 ** (i - 1)));
         }
       }
     },
