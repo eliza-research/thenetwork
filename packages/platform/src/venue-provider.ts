@@ -369,8 +369,11 @@ export function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: num
     return [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 0, closeMin: 1440 }));
   }
   const out: VenueHoursSlot[] = [];
+  const validPoint = (v?: { day: number; hour: number; minute: number }) =>
+    !!v && [v.day, v.hour, v.minute].every(n => n === undefined || Number.isInteger(n))
+    && (v.day ?? 0) >= 0 && (v.day ?? 0) <= 6 && (v.hour ?? 0) >= 0 && (v.hour ?? 0) <= 23 && (v.minute ?? 0) >= 0 && (v.minute ?? 0) <= 59;
   for (const p of periods) {
-    if (!p.open) continue;
+    if (!validPoint(p.open) || (p.close && !validPoint(p.close))) continue;
     const day = p.open.day ?? 0;
     const weekday = (day + 6) % 7;
     const openMin = (p.open.hour ?? 0) * 60 + (p.open.minute ?? 0);
