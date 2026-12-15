@@ -99,8 +99,10 @@ type Obj = Record<string, unknown>;
 const isPlainObject = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-const toMs = (v: number | undefined, fallback: number): number =>
-  v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v;
+const toMs = (v: number | undefined, fallback: number): number => {
+  const at = v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v;
+  return Number.isFinite(fallback) && at > fallback ? fallback : at;
+};
 
 function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
   if (!Array.isArray(attachments)) return [];
