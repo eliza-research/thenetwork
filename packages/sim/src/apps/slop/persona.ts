@@ -27,13 +27,13 @@ export type Politics = "left" | "moderate" | "right";
 export type Dealbreaker =
   | "smoker" | "heavy_drinker" | "has_kids" | "wants_kids" | "no_kids_ever" | "religious" | "nonreligious"
   | "right_politics" | "left_politics";
-export const DEALBREAKERS: readonly Dealbreaker[] = ["smoker", "heavy_drinker", "has_kids", "wants_kids", "no_kids_ever", "religious", "nonreligious", "right_politics", "left_politics"];
+export const DEALBREAKERS: readonly Dealbreaker[] = Object.freeze(["smoker", "heavy_drinker", "has_kids", "wants_kids", "no_kids_ever", "religious", "nonreligious", "right_politics", "left_politics"] as const);
 export type DateActivity = "coffee" | "drinks" | "dinner" | "walk" | "museum" | "live_music" | "comedy" | "climbing" | "hike" | "cooking_class";
-export const DATE_ACTIVITIES: readonly DateActivity[] = ["coffee", "drinks", "dinner", "walk", "museum", "live_music", "comedy", "climbing", "hike", "cooking_class"];
+export const DATE_ACTIVITIES: readonly DateActivity[] = Object.freeze(["coffee", "drinks", "dinner", "walk", "museum", "live_music", "comedy", "climbing", "hike", "cooking_class"] as const);
 /** Trait / taste dimensions. A person HAS traits and has a (revealed) TASTE over others' traits. */
-export const TASTE_DIMS = ["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const;
+export const TASTE_DIMS = Object.freeze(["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const);
 export type AdversaryKind = "romance_scammer" | "catfish" | "harasser" | "age_liar" | "not_single";
-export const ADVERSARY_KINDS: readonly AdversaryKind[] = ["romance_scammer", "catfish", "harasser", "age_liar", "not_single"];
+export const ADVERSARY_KINDS: readonly AdversaryKind[] = Object.freeze(["romance_scammer", "catfish", "harasser", "age_liar", "not_single"] as const);
 
 /** Where someone will date. `radius`: within `miles` of a zip. */
 export type LocationScope =
@@ -42,10 +42,10 @@ export type LocationScope =
   | { mode: "radius"; zip: string; miles: number };
 
 /** Weekly date slots. Index = slot id (stable; used in time options). */
-export const SLOTS = ["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fri_eve", "sat_day", "sat_eve", "sun_day", "sun_eve"] as const;
+export const SLOTS = Object.freeze(["mon_eve", "tue_eve", "wed_eve", "thu_eve", "fri_eve", "sat_day", "sat_eve", "sun_day", "sun_eve"] as const);
 export type Slot = (typeof SLOTS)[number];
 /** Day offset of each slot within the week (Monday = 0), for time-to-first-date. */
-export const SLOT_DAY: Record<Slot, number> = { mon_eve: 0, tue_eve: 1, wed_eve: 2, thu_eve: 3, fri_eve: 4, sat_day: 5, sat_eve: 5, sun_day: 6, sun_eve: 6 };
+export const SLOT_DAY: Record<Slot, number> = Object.freeze({ mon_eve: 0, tue_eve: 1, wed_eve: 2, thu_eve: 3, fri_eve: 4, sat_day: 5, sat_eve: 5, sun_day: 6, sun_eve: 6 });
 
 export interface Values {
   smoking: Smoking; drinking: Drinking; hasKids: boolean; wantsKids: WantsKids;
