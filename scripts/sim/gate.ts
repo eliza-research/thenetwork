@@ -32,7 +32,11 @@ function matchers(actual: unknown, negate: boolean) {
     toBeLessThanOrEqual: (e: number) => check(num() <= e, "to be <=", e),
     toBeCloseTo: (e: number, digits = 2) => check(Math.abs(num() - e) < 10 ** -digits / 2, "to be close to", e),
     toContain: (e: unknown) => check((actual as { includes(x: unknown): boolean }).includes(e), "to contain", e),
-    toMatch: (e: RegExp | string) => check(typeof e === "string" ? String(actual).includes(e) : e.test(String(actual)), "to match", String(e)),
+    // A global or sticky RegExp is stateful: test() starts at lastIndex and
+    // advances it, so reusing one pattern across gates alternated pass/fail
+    // on identical input and mutated the caller's regex. Match with a fresh
+    // copy so every assertion starts at the beginning, like Jest's toMatch.
+    toMatch: (e: RegExp | string) => check(typeof e === "string" ? String(actual).includes(e) : new RegExp(e.source, e.flags).test(String(actual)), "to match", String(e)),
     toBeNull: () => check(actual === null, "to be null"),
     toBeUndefined: () => check(actual === undefined, "to be undefined"),
     toBeTruthy: () => check(!!actual, "to be truthy"),
