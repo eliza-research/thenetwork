@@ -224,7 +224,11 @@ function readDependencies(pkgJsonPath: string): Record<string, string> {
   const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
     dependencies?: Record<string, string>;
   };
-  return parsed.dependencies ?? {};
+  const dependencies = parsed.dependencies;
+  if (dependencies !== undefined && (dependencies === null || typeof dependencies !== "object" || Array.isArray(dependencies))) {
+    throw new Error(`${pkgJsonPath}: dependencies must be an object`);
+  }
+  return dependencies ?? {};
 }
 
 function assertRuntimeAlignment(at: ElizaCheckout): void {
