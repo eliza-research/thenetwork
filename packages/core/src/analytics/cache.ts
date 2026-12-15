@@ -136,6 +136,7 @@ export class MemoryHotCache implements HotCache {
   }
 
   subscribe(channel: string, handler: CacheSubscriber): () => void {
+    if (typeof handler !== "function") throw new TypeError("MemoryHotCache.subscribe handler must be a function");
     let listeners = this.channels.get(channel);
     if (!listeners) {
       listeners = new Set();
