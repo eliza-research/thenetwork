@@ -18,6 +18,8 @@ import { isDevLoopbackUrl, type DevLoopbackEnv } from "@thenetwork/core";
 import { toStatus, toTransport } from "./client.ts";
 import type { ChannelEvent, InboundMessage } from "../types.ts";
 
+const WEBHOOK_CHANNELS = ["blooio", "sim", "twilio", "rcs", "whatsapp", "telegram", "mcp"] as const satisfies readonly InboundMessage["channel"][];
+
 export const SIGNATURE_HEADER = "x-blooio-signature";
 export const DELIVERY_HEADER = "x-blooio-delivery";
 export const SIGNATURE_TOLERANCE_SECONDS = 300;
@@ -131,10 +133,10 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     const text = typeof d.text === "string" ? d.text : "";
     const media = mediaUrls(d.attachments, env);
     if (!text.trim() && media.length === 0) return { kind: "ignored", eventId, type, reason: "empty message" };
+    const channel = WEBHOOK_CHANNELS.find(c => c === str(d.channel_type)?.toLowerCase()) ?? "blooio";
     const msg: InboundMessage = {
       kind: "message",
-      channel: (["blooio", "sim", "twilio", "rcs", "whatsapp", "telegram", "mcp"].includes(str(d.channel_type)?.toLowerCase() ?? "")
-        ? str(d.channel_type)!.toLowerCase() : "blooio") as InboundMessage["channel"],
+      channel,
       messageId,
       eventId,
       from,

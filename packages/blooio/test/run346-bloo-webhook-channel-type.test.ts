@@ -7,5 +7,7 @@ describe("bloo-webhook-channel-type", () => {
     expect(parseBlooioWebhook(body("whatsapp"), 2000)).toMatchObject({ kind: "message", channel: "whatsapp" });
     expect(parseBlooioWebhook(body("Telegram"), 2000)).toMatchObject({ channel: "telegram" });
     expect(parseBlooioWebhook(body("carrier_pigeon"), 2000)).toMatchObject({ channel: "blooio" });
+    expect(parseBlooioWebhook(body("sim"), 2000)).toMatchObject({ channel: "sim" });
+    expect(parseBlooioWebhook(body("MCP"), 2000)).toMatchObject({ channel: "mcp" });
   });
 });
