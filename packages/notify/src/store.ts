@@ -170,7 +170,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async pendingDeliveries(personId: string) {
-    return [...this.deliveries.values()].filter(d => d.personId === personId && !d.outcome).map(copyDelivery);
+    const person = typeof personId === "string" ? personId.trim() : personId;
+    return [...this.deliveries.values()].filter(d => d.personId === person && !d.outcome).map(copyDelivery);
   }
 
   async expireDeliveries(before: number, at: number) {
