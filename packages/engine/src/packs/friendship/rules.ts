@@ -62,6 +62,7 @@ export function friendsSeatVerified(w: World, id: MemberId, withMinor: boolean):
 }
 
 export function friendsRosterVerified(w: World, roster: readonly MemberId[]): boolean {
+  if (!roster.length) return false;
   const withMinor = roster.some(id => isMinor(w, id));
   return roster.every(id => friendsSeatVerified(w, id, withMinor));
 }
