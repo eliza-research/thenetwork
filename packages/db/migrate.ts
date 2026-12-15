@@ -15,7 +15,7 @@
 // numbered file in migrations/, never in a baseline.
 import { fileAt } from "../core/src/runtime/files.ts";
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL, lockDatabaseMigrations } from "../core/src/runtime/postgres.ts";
 
@@ -64,7 +64,7 @@ export function migrations(): Migration[] {
   ];
   for (const m of [list[0]!, list[1]!, ...list.slice(-3)]) {
     let regular = false;
-    try { regular = lstatSync(m.file).isFile(); } catch { regular = false; }
+    try { regular = statSync(m.file).isFile(); } catch { regular = false; }
     if (!regular) throw new Error(`migrations: baseline ${m.id} at ${m.file} is not a regular file`);
   }
   return list;
