@@ -30,8 +30,10 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
   // "insta: maya.rose", "venmo: maya-rose", "snap = mayaxo": the app, a colon, the handle, hyphens included.
   { re: new RegExp(`(\\b${APPS}\\s*[:=]\\s*)[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
-  // "my insta is maya.rose", "add me on snap mayaxo", "my cash app is $maya-rose".
-  { re: new RegExp(`(\\b(?:my|on)\\s+${APPS}\\s+(?:is\\s+|at\\s+|as\\s+)?)[@$]?(?!\\[)(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
+  // "my insta is maya.rose", "add me on snap mayaxo", "my cash app is $maya-rose". The descriptor
+  // in "my insta handle is maya.rose" is part of the lead-in: masking the word "handle" itself
+  // would break the guard pattern below and leave the real handle showing.
+  { re: new RegExp(`(\\b(?:my|on)\\s+${APPS}\\s+(?:(?:handle|username|user name|screen name|gamertag)\\s*(?:is\\s+|[:=]\\s*)|is\\s+|at\\s+|as\\s+)?)[@$]?(?!\\[)(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
 ];
 /** The leak guard's contact patterns (core guard.ts), made global and case-blind for masking. */
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${MASK_LABEL[name] ?? name}]` }));
