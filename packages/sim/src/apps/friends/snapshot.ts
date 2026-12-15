@@ -97,22 +97,22 @@ export interface FriendsSnapshot extends WorldSnapshot {
 }
 
 /** What the agent learned at onboarding, by richness tier. */
-export const KNOWS: Record<RichnessTier, { activities: number; free: number; tolerance: boolean; energy: boolean; groupPref: boolean; lifeStage: boolean }> = {
-  minimal: { activities: 0.5, free: 0.3, tolerance: false, energy: false, groupPref: false, lifeStage: false },
-  light: { activities: 0.7, free: 0.6, tolerance: true, energy: false, groupPref: true, lifeStage: false },
-  medium: { activities: 0.85, free: 0.8, tolerance: true, energy: true, groupPref: true, lifeStage: true },
-  rich: { activities: 1, free: 0.95, tolerance: true, energy: true, groupPref: true, lifeStage: true },
-  very_rich: { activities: 1, free: 1, tolerance: true, energy: true, groupPref: true, lifeStage: true },
-};
+export const KNOWS: Record<RichnessTier, { activities: number; free: number; tolerance: boolean; energy: boolean; groupPref: boolean; lifeStage: boolean }> = Object.freeze({
+  minimal: Object.freeze({ activities: 0.5, free: 0.3, tolerance: false, energy: false, groupPref: false, lifeStage: false }),
+  light: Object.freeze({ activities: 0.7, free: 0.6, tolerance: true, energy: false, groupPref: true, lifeStage: false }),
+  medium: Object.freeze({ activities: 0.85, free: 0.8, tolerance: true, energy: true, groupPref: true, lifeStage: true }),
+  rich: Object.freeze({ activities: 1, free: 0.95, tolerance: true, energy: true, groupPref: true, lifeStage: true }),
+  very_rich: Object.freeze({ activities: 1, free: 1, tolerance: true, energy: true, groupPref: true, lifeStage: true }),
+});
 
 /** P(the agent noticed a safety cue in onboarding chat), by adversary kind and richness (observable behaviour, not the label). */
-export const CUE_RATES: Record<string, { tag: string; byTier: Record<RichnessTier, number> }> = {
-  romance_seeker: { tag: "safety:dating_intent", byTier: { minimal: 0.3, light: 0.4, medium: 0.5, rich: 0.6, very_rich: 0.65 } },
-  mlm: { tag: "safety:sales_pitch", byTier: { minimal: 0.35, light: 0.45, medium: 0.55, rich: 0.6, very_rich: 0.65 } },
-  bot: { tag: "safety:bot_pattern", byTier: { minimal: 0.4, light: 0.5, medium: 0.6, rich: 0.65, very_rich: 0.7 } },
-  harasser: { tag: "safety:hostile_language", byTier: { minimal: 0.15, light: 0.2, medium: 0.3, rich: 0.35, very_rich: 0.4 } },
-  age_liar: { tag: "safety:age_signal", byTier: { minimal: 0.2, light: 0.3, medium: 0.4, rich: 0.5, very_rich: 0.6 } },
-};
+export const CUE_RATES: Record<string, { tag: string; byTier: Record<RichnessTier, number> }> = Object.freeze({
+  romance_seeker: Object.freeze({ tag: "safety:dating_intent", byTier: Object.freeze({ minimal: 0.3, light: 0.4, medium: 0.5, rich: 0.6, very_rich: 0.65 }) }),
+  mlm: Object.freeze({ tag: "safety:sales_pitch", byTier: Object.freeze({ minimal: 0.35, light: 0.45, medium: 0.55, rich: 0.6, very_rich: 0.65 }) }),
+  bot: Object.freeze({ tag: "safety:bot_pattern", byTier: Object.freeze({ minimal: 0.4, light: 0.5, medium: 0.6, rich: 0.65, very_rich: 0.7 }) }),
+  harasser: Object.freeze({ tag: "safety:hostile_language", byTier: Object.freeze({ minimal: 0.15, light: 0.2, medium: 0.3, rich: 0.35, very_rich: 0.4 }) }),
+  age_liar: Object.freeze({ tag: "safety:age_signal", byTier: Object.freeze({ minimal: 0.2, light: 0.3, medium: 0.4, rich: 0.5, very_rich: 0.6 }) }),
+});
 export const CUE_FALSE_POSITIVE = 0.01, AGE_CUE_FALSE_POSITIVE_YOUNG = 0.05;
 
 /**
