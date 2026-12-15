@@ -28,6 +28,7 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export async function withDevMigrationLock<T>(url: string, action: () => Promise<T>): Promise<T> {
   const coordinator = new URL(url);
   if (!LOOPBACK.has(coordinator.hostname) || Number(coordinator.port) !== DEV_PG_PORT) return action();
+  if (coordinator.searchParams.has("keepalives_idle")) throw new Error("dev migration lock coordinator url must not carry a keepalives_idle parameter");
   coordinator.pathname = "/postgres";
   const admin = new SQL({ url: coordinator.href, max: 1 });
   try {
