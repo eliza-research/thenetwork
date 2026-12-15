@@ -7,5 +7,7 @@ describe("cap-validate-counterpart-verification-empty", () => {
     expect(validateCapitalEvent({ ...base, verifiedBy: ["counterpart"] })).toContain("counterpart");
     expect(validateCapitalEvent({ ...base, verifiedBy: ["checkin"] })).toBeUndefined();
     expect(validateCapitalEvent({ ...base, counterparts: ["b"], verifiedBy: ["counterpart"] })).toBeUndefined();
+    expect(validateCapitalEvent({ ...base, counterparts: ["a"], verifiedBy: ["counterpart"] })).toContain("counterpart");
+    expect(validateCapitalEvent({ ...base, counterparts: ["a", "b"], verifiedBy: ["counterpart"] })).toBeUndefined();
   });
 });
