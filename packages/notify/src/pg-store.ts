@@ -117,14 +117,15 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async markSeen(personId: string, surface: Surface, now: number, ids?: string[]) {
+    const person = typeof personId === "string" ? personId.trim() : personId;
     const rows = ids
       ? await this.sql`
           update notify.inbox_items set seen_at = ${new Date(now)}, seen_on = ${surface}
-          where person_id = ${personId} and seen_at is null and id = any(${this.sql.array(numIds(ids), "int8")})
+          where person_id = ${person} and seen_at is null and id = any(${this.sql.array(numIds(ids), "int8")})
           returning id`
       : await this.sql`
           update notify.inbox_items set seen_at = ${new Date(now)}, seen_on = ${surface}
-          where person_id = ${personId} and seen_at is null
+          where person_id = ${person} and seen_at is null
           returning id`;
     return rows.map((r: Row) => toId(r.id));
   }
