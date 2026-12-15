@@ -469,7 +469,10 @@ export const DEFAULT_FILTERS: Filters = { range: "7d", borough: "all", members: 
 
 function inferDomainClient(input: { app?: string; category?: string; generator?: string; workIntroChannel?: unknown }): DomainId {
   if (input.app === "slop" || input.category === "romance" || /^(?:slop_|dating_)/i.test(input.generator ?? "")) return "dating";
-  if (input.app === "peon" || input.category === "professional" || input.workIntroChannel !== undefined || /^(?:peon_|work_|business_)/i.test(input.generator ?? "")) return "business";
+  // "NoChannel" (or its stored "no_channel" spelling), a blank, and a null all say there is no
+  // channel, so none of them makes a domain business (mirrors hasWorkIntroChannel in src/apps.ts).
+  const channel = typeof input.workIntroChannel === "string" ? input.workIntroChannel.trim().toLowerCase().replace(/_/g, "") : "";
+  if (input.app === "peon" || input.category === "professional" || (channel !== "" && channel !== "nochannel") || /^(?:peon_|work_|business_)/i.test(input.generator ?? "")) return "business";
   return "friendship";
 }
 
