@@ -352,8 +352,15 @@ function isRemoteUrl(source: string): boolean {
 }
 
 async function buildBase(at: ElizaCheckout): Promise<void> {
-  if (existsSync(path.join(at.root, ".git")) && runCommand("git", ["rev-parse", "--git-dir"], { cwd: at.root }).status !== 0) {
-    throw new Error(`${path.join(at.root, ".git")} is not a git directory; remove ${at.root} and re-run prepare`);
+  const gitProbe = existsSync(path.join(at.root, ".git"))
+    ? runCommand("git", ["rev-parse", "--git-dir"], { cwd: at.root })
+    : undefined;
+  if (gitProbe && gitProbe.status !== 0) {
+    const detail = (gitProbe.stderr || gitProbe.stdout).trim().split("\n")[0] ?? "";
+    if (/not a git repository|invalid gitdir|bad object|corrupt/i.test(detail)) {
+      throw new Error(`${path.join(at.root, ".git")} is not a git directory; remove ${at.root} and re-run prepare`);
+    }
+    throw new Error(`${path.join(at.root, ".git")} could not be read as a git directory (${detail || "git rev-parse failed"}); fix the checkout and re-run prepare`);
   }
   if (!existsSync(path.join(at.root, ".git"))) {
     rmSync(at.root, { recursive: true, force: true });
