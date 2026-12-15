@@ -47,8 +47,10 @@ const oauthScope: Record<ConnectorScope, Scope | null> = { NoScope: null, Member
 /** The OAuth scope that each tool needs, from the generated `scopeFor` (spec/connectorTools.md, "Public tools need no sign-in"). */
 export const TOOL_SCOPE = Object.fromEntries(TOOL_NAMES.map(t => [t, oauthScope[scopeFor(connectorTool[t])]])) as Record<ToolName, Scope | null>;
 
-export const tokenCovers = (tool: ToolName, scopes: readonly Scope[]): boolean =>
-  grantCovers(connectorTool[tool], scopes.includes("membership:read"), scopes.includes("profile:write"), scopes.includes("profile:read"), scopes.includes("photos:use"));
+export const tokenCovers = (tool: ToolName, scopes: readonly Scope[]): boolean => {
+  const list = Array.isArray(scopes) ? scopes : [];
+  return grantCovers(connectorTool[tool], list.includes("membership:read"), list.includes("profile:write"), list.includes("profile:read"), list.includes("photos:use"));
+};
 
 export function connectionOf(host: McpApp, surface: Surface, scopes: readonly Scope[] | null, sentToday = 0): Connection {
   return {
