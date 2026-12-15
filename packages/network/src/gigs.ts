@@ -185,7 +185,8 @@ function normalizeGigSlots(text: string): string {
 }
 
 export function gigSlotAnswer(body: string): number | undefined {
-  const text = normalizeGigSlots(body.trim().replace(/[.!]$/, "") + " slots");
+  const bare = body.trim().replace(/[.!]$/, "");
+  const text = normalizeGigSlots((/^(?:a\s+)?couple$/i.test(bare) ? "2" : bare) + " slots");
   const hit = GIG_SLOTS.exec(text);
   return hit?.index === 0 ? Number(hit[1]) : undefined;
 }
