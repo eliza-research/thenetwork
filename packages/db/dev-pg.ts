@@ -59,7 +59,7 @@ async function sh(cmd: string[], quiet = false) {
 let devPgUpCache: { key: string; promise: Promise<string> } | undefined;
 
 export async function devPgUp(): Promise<string> {
-  const key = `${DEV_PG_PORT}|${DEV_PG_DIR}|${process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY ?? ""}`;
+  const key = `${DEV_PG_PORT}|${DEV_PG_DIR}|${DEV_PG_USER}|${process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY ?? ""}`;
   if (devPgUpCache?.key === key) return devPgUpCache.promise;
   const promise = devPgUpUncached().catch((err) => {
     if (devPgUpCache?.promise === promise) devPgUpCache = undefined;
