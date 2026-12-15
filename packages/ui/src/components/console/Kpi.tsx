@@ -47,17 +47,19 @@ export type KpiProps = Omit<ComponentProps<"div">, "onClick"> & {
 
 /** One number, large, with its name under it and optional delta and sparkline. Put its definition in `title`. */
 export function Kpi({ label, value, tone, toneLabel, delta, sparkline, target, onSelect, className, ...props }: KpiProps) {
+  const shownLabel = label.trim() ? label : "Metric";
+  const shownValue = value == null || value === false || (typeof value === "string" && !value.trim()) || (typeof value === "number" && !Number.isFinite(value)) ? "—" : value;
   const deltaClass = delta ? deltaTone[delta.tone ?? "muted"] : "";
   const body = (
     <>
       <span className="flex w-full items-baseline justify-between gap-2">
         <span className={cn("flex items-center gap-2 text-2xl font-semibold tabular-nums", tone ? valueTone[tone] : "text-foreground")}>
-          {value}
+          {shownValue}
           {tone ? <StatusMark tone={tone} label={toneLabel ?? toneWord[tone]} /> : null}
         </span>
         {delta ? <span className={cn("text-xs font-medium tabular-nums", deltaClass)}>{delta.value}</span> : null}
       </span>
-      <span className="text-sm text-muted-foreground">{label}</span>
+      <span className="text-sm text-muted-foreground">{shownLabel}</span>
       {sparkline && sparkline.length > 0 ? (
         <Sparkline points={sparkline} target={target} tone={tone ?? "chart-1"} aria-hidden className="mt-1 h-7" />
       ) : null}
