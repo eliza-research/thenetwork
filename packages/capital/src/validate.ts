@@ -30,6 +30,7 @@ const age = (x: unknown) => x === null || (typeof x === "number" && Number.isInt
 export function validateCapitalEvent(ev: unknown): string | undefined {
   if (typeof ev !== "object" || ev === null) return "not an object";
   const e = ev as Record<string, unknown>;
+  if (typeof e.id === "string") e.id = e.id.trim();
   if (!str(e.id)) return "id must be a non-empty string";
   if (!num(e.t)) return "t must be a finite number";
   const need = (ok: boolean, what: string) => (ok ? undefined : what);
