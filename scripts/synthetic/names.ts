@@ -36,11 +36,14 @@ const SUR_B = [
 
 export function inventName(r: Rng, gender: Gender, used: Set<string>): string {
   const pool = gender === "woman" ? WOMEN : gender === "man" ? MEN : NEUTRAL;
+  // Callers may seed `used` with existing names in their natural case; compare
+  // case-insensitively so a seeded "Adaeze Ashbrook" still blocks the duplicate.
+  const taken = new Set([...used].map(name => name.toLowerCase()));
   for (let k = 0; k < 200; k++) {
     const first = r.bool(0.1) ? r.pick(NEUTRAL) : r.pick(pool);
     const sur = r.pick(SUR_A) + r.pick(SUR_B);
     const name = `${first} ${sur}`;
-    if (!used.has(name.toLowerCase())) { used.add(name.toLowerCase()); return name; }
+    if (!taken.has(name.toLowerCase())) { taken.add(name.toLowerCase()); used.add(name.toLowerCase()); return name; }
   }
   throw new Error("name space exhausted");
 }
