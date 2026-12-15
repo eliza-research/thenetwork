@@ -201,7 +201,8 @@ export function scoreCandidateForRole(
   const reqScore = req.length > 0 ? Math.round((reqHits / req.length) * 6_000) : 3_000;
   const niceScore = nice.length > 0 ? Math.round((niceHits / nice.length) * 1_500) : 750;
 
-  const seniorityGap = Math.abs(SENIORITY_RANK[candidate.seniority] - SENIORITY_RANK[roleDto.seniority]);
+  const rankOf = (s: string) => SENIORITY_RANK[s.trim().toLowerCase() as PaymentBlindRoleDto["seniority"]] ?? SENIORITY_RANK.mid;
+  const seniorityGap = Math.abs(rankOf(candidate.seniority) - rankOf(roleDto.seniority));
   const seniorityScore = seniorityGap === 0 ? 1_500 : seniorityGap === 1 ? 1_000 : 250;
 
   const locationMatch =
