@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { migrationCreatesObject } from "../migrate.ts";
 
 describe("db-migration-create-aggregate", () => {
   test("db-migration-create-aggregate", () => {
-    { const source = readFileSync(new URL("../migrate.ts", import.meta.url), "utf8"); expect(source).toContain("creates an aggregate"); }
-    { expect(source).toContain("migrate"); }
+    expect(migrationCreatesObject("CREATE AGGREGATE x", "aggregate")).toBe(true);
+    expect(migrationCreatesObject("CREATE/**/AGGREGATE x", "aggregate")).toBe(true);
+    expect(migrationCreatesObject("-- create aggregate docs\nselect 1;", "aggregate")).toBe(false);
+    expect(migrationCreatesObject("select 'create aggregate';", "aggregate")).toBe(false);
   });
 });

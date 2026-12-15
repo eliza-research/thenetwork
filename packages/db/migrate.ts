@@ -126,9 +126,15 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
+export function migrationCreatesObject(text: string, object: string): boolean {
+  const stripped = text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ").replace(/'(?:[^']|'')*'/g, "''");
+  return new RegExp(`\\bcreate\\s+(?:or\\s+replace\\s+)?${object.replace(/\s+/g, "\\s+")}\\b`, "i").test(stripped);
+}
+
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  for (let i = 0; i < list.length; i++) if (migrationCreatesObject(texts[i], "aggregate")) throw new Error(`migration ${list[i].id} creates an aggregate and is refused before connecting`);
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
@@ -153,7 +159,6 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
-        if (/\bcreate\s+aggregate\b/i.test(texts[i])) throw new Error(`migration ${m.id} creates an aggregate and is refused before connecting`);
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
