@@ -49,4 +49,15 @@ describe("check-verdict gate", () => {
   test("a stray empty results line cannot erase a failing verdict", () => {
     expect(runVerdict([failing, '{"ok":true,"results":[]}']).status).toBe(1);
   });
+
+  test("a summary newline cannot inject a second workflow command line", () => {
+    const injected = JSON.stringify({
+      ok: false,
+      results: [{ ok: false, stage: "tests", summary: "boom\n::error title=forged::not a real annotation", detail: "" }],
+    });
+    const { status, stdout } = runVerdict([injected]);
+    expect(status).toBe(1);
+    expect(stdout).not.toContain("\n::error");
+    expect(stdout).toContain("boom ::error title=forged::not a real annotation");
+  });
 });
