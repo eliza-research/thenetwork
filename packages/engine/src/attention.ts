@@ -439,7 +439,7 @@ const MINOR_SAFE = (it: AttentionItem, cfg: AttentionConfig) => cfg.minors.allow
 /** Why an item may not go to this member at all right now (null = eligible). */
 export function itemGate(m: MemberAttention, it: AttentionItem, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION, pack: AppPack = networkPack): string | null {
   if (it.memberId !== m.memberId) return "wrong_member";
-  if (it.urgency.expiresAt <= now) return "expired";
+  if (!Number.isFinite(it.urgency.expiresAt) || it.urgency.expiresAt <= now) return "expired";
   if (it.reviewState === "rejected") return "review_rejected";
   if (it.involvesMember && it.reviewState !== "approved") return "awaiting_review";
   if (isMinor(m.age) && !MINOR_SAFE(it, cfg) && !(it.teenFriendAllowed === true && it.others.length > 0)) return "minor_restricted";
