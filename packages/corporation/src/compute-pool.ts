@@ -73,6 +73,7 @@ export function computeProofOfWorkDigest(params: {
   challengeNonce: string;
   activationCommitment?: string;
 }): string {
+  if (!params.modelName.trim()) throw new Error("compute proof digest requires a model name");
   return createHmac("sha256", params.challengeNonce)
     .update(
       `${params.batchId}:${params.contributorId}:${params.modelName}:${Math.trunc(params.tokensProcessed)}:${params.activationCommitment ?? "toploc-v2"}`,
