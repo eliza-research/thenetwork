@@ -35,7 +35,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
   const need = (ok: boolean, what: string) => (ok ? undefined : what);
   switch (e.type as CapitalEvent["type"]) {
     case "member_joined":
-      return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null") ?? need(e.vouchedBy === undefined || str(e.vouchedBy), "vouchedBy");
+      return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null") ?? need(e.vouchedBy === undefined || (str(e.vouchedBy) && e.vouchedBy !== e.member), "vouchedBy must be another member");
     case "age_updated":
       return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null");
     case "member_activated": case "data_shared": case "help_asked":
