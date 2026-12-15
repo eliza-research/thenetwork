@@ -151,7 +151,7 @@ export async function handleNtwrkWorkPortalRequest(
       department: asString(body.department, "engineering"),
       sourceAts: "direct_intake",
       canonicalUrl: asString(body.canonicalUrl, `https://${NTWRK_WORK_DOMAIN}/roles/${encodeURIComponent(asString(body.roleId, "role"))}`),
-      verifiedEmployer: body.verifiedEmployer !== false,
+      verifiedEmployer: body.verifiedEmployer === true,
       billingKind: (asString(body.billingKind, "BillingOrganicUnpaid") as BillingKind),
       monthlySaasCents: asNumber(body.monthlySaasCents, 0),
       placementFeeCents: asNumber(body.placementFeeCents, 0),
