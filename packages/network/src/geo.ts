@@ -281,7 +281,7 @@ export function nearbyVenues(
   city: City = "nyc",
   rosterHasMinor = false,
 ): Venue[] {
-  const want = new Set(tags.flatMap(t => TAG_HINTS[t] ?? [t]));
+  const want = new Set(tags.flatMap(raw => { const t = raw.trim().toLowerCase(); return t ? TAG_HINTS[t] ?? [t] : []; }));
   const limit = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 3;
   if (city !== "nyc") {
     const pool = venuesForCity(city).filter(v => !exclude.has(v.id) && (!rosterHasMinor || v.allAges));
