@@ -367,7 +367,7 @@ export class OutboundQueue {
     const recoveredStatus = this.o.provider.receipt ? 'unknown_acceptance' : 'retry_scheduled';
     const rows = await this.sql`update platform.outbound set status = ${recoveredStatus}, in_doubt = true, lease_owner = null, lease_until = null,
       next_attempt_at = ${new Date(this.now)}, updated_at = ${new Date(this.now)}, note = 'recovered after the worker stopped'
-      where app_id = ${this.app} and line = ${this.line} and status = 'sending' and lease_until < ${new Date(this.now)} returning id`;
+      where app_id = ${this.app} and line = ${this.line} and status = 'sending' and (lease_until is null or lease_until < ${new Date(this.now)}) returning id`;
     if (rows.length) for (const r of rows as any[]) this.o.onAlert?.(r.id, "recovered_in_doubt");
     return rows.length;
   }
