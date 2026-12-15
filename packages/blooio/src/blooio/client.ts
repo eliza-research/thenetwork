@@ -146,7 +146,8 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
   const at = Date.parse(asctime ? `${h} GMT` : h);
   if (!Number.isFinite(at)) return undefined;
   const parsed = new Date(at);
-  const rolledOver = parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
+  const weekday = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.exec(h)?.[1];
+  const rolledOver = (weekday !== undefined && weekday !== ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][parsed.getUTCDay()]) || parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
     || parsed.getUTCHours() !== Number(hour) || parsed.getUTCMinutes() !== Number(minute)
     || parsed.getUTCSeconds() !== Number(second);
   if (rolledOver) return undefined;
