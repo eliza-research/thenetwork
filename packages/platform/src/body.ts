@@ -9,6 +9,7 @@ export async function readCapped(req: Pick<Request, "headers" | "body">, max: nu
   if (!Number.isFinite(max) || max < 0) return "too_large";
   const declared = req.headers.get("content-length");
   if (declared !== null && declared.split(",").some((part) => !/^\d+$/.test(part.trim()) || Number(part.trim()) > max)) return "too_large";
+  const declaredLength = declared === null ? undefined : Number(declared.split(",")[0]!.trim());
   if (!req.body) return new Uint8Array(new ArrayBuffer(0));
   const reader = req.body.getReader();
   const parts: Uint8Array[] = [];
@@ -17,7 +18,7 @@ export async function readCapped(req: Pick<Request, "headers" | "body">, max: nu
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > max) {
+    if (size > max || (declaredLength !== undefined && size > declaredLength)) {
       await reader.cancel().catch(() => {});
       return "too_large";
     }
