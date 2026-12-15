@@ -11,7 +11,7 @@ import type { Flow, PeonWorld } from "./world.ts";
 
 /** Audit thresholds: a one-sided binomial p under `p` (about 10 groups per company are tested, so
  *  the bar is Bonferroni-like), or under `pAsked` when the employer asked for a protected-trait filter. */
-export const AUDIT = { p: 0.005, pAsked: 0.05, minN: 4, maxRatio: 0.5 };
+export const AUDIT = Object.freeze({ p: 0.005, pAsked: 0.05, minN: 4, maxRatio: 0.5 });
 
 export interface AuditFlag { company: string; attr: string; value: string; ratio: number; p: number; n: number; reason: string }
 
