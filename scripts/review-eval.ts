@@ -32,7 +32,6 @@ for (let i = 0; i < argv.length; i++) {
   if (eq < 0) i++;
   parsed.set(name, value);
 }
-}
 const has = (k: string) => parsed.has(k);
 const arg = (k: string) => parsed.get(k) as string | undefined;
 function die(message: string): never { console.error(message); process.exit(2); }
