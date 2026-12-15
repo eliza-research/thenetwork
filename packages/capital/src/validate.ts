@@ -48,6 +48,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "member_removed":
       return need(str(e.member), "member") ?? need(REMOVAL.has(e.reason as string), "reason");
     case "abuse_confirmed":
+      if (typeof e.kind === "string") e.kind = e.kind.trim().toLowerCase();
       return need(str(e.member), "member") ?? need(ABUSE.has(e.kind as string), "kind");
     case "plan_accepted":
       return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(KINDS.has(e.kind as string), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
