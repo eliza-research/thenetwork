@@ -62,6 +62,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async addItem(input: InboxItemInput, now: number) {
+    if (!Number.isFinite(now) || (input.expiresAt !== undefined && !Number.isFinite(input.expiresAt))) throw new Error("inbox item needs a finite creation time");
     return this.insertItem(this.sql, input, now, false);
   }
 
