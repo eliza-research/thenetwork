@@ -32,7 +32,8 @@ export function updatePrompt(token: string): string {
 }
 
 export function assistantLink(a: Assistant, prompt: string): string {
-  return updateLinkTemplate(assistantKinds[a]).replace("{q}", encodeURIComponent(prompt));
+  const clean = String(prompt).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+  return updateLinkTemplate(assistantKinds[a]).replace("{q}", encodeURIComponent(clean));
 }
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {
