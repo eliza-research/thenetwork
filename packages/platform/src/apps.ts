@@ -49,6 +49,7 @@ export function toMemberDomainBrand(app: AppId): MemberDomainBrand {
 }
 
 export function defaultDomainsForBrand(app: AppId, ageYears?: number | null): DomainId[] {
+  if (!isAppId(app)) return [];
   if (ageYears === null || ageYears === undefined) return [...BRAND_DEFAULT_DOMAINS[app]];
   if (!Number.isFinite(ageYears)) return [];
   return defaultDomainsForJoin(APP_TO_BRAND[app], Math.floor(ageYears)).map(fromMemberDomain);
