@@ -193,6 +193,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async expireDeliveries(before: number, at: number) {
+    if (!Number.isFinite(before) || !Number.isFinite(at)) return [];
     const rows = await this.sql`
       with settled as (
         update notify.deliveries set outcome = 'ignored', outcome_at = ${new Date(at)}
