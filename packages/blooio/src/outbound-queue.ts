@@ -1059,8 +1059,8 @@ export class OutboundQueue {
         fingerprint: fp, opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
       })} on conflict (id) do nothing returning id`;
       if (!wrote.length) {
-        const [old] = await tx`select fingerprint from platform.outbound where id = ${i.id}`;
-        if (old?.fingerprint !== fp) throw new IdempotencyConflictError(i.id);
+        const [old] = await tx`select fingerprint, line, network_id from platform.outbound where id = ${i.id}`;
+        if (old?.fingerprint !== fp || old?.line !== this.line || (old?.network_id ?? null) !== (this.o.network ?? null)) throw new IdempotencyConflictError(i.id);
       }
     }
   }
