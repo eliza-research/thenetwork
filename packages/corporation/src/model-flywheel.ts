@@ -84,7 +84,7 @@ export function classifyBaseModelLicense(rawLicense: string): BaseModelLicense {
   if (norm === "apache-2.0" || norm === "apache 2.0" || norm === "apache2" || norm === "licenseapache2") {
     return "LicenseApache2";
   }
-  if (norm === "mit" || norm === "mit license" || norm === "licensemit") {
+  if (norm === "mit" || norm === "mit license" || norm === "licensemit" || norm === "the mit license (mit)" || norm === "(mit)") {
     return "LicenseMit";
   }
   return "LicenseRestricted";
