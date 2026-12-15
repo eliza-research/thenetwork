@@ -15,23 +15,23 @@ export type JourneyChannel =
   | "dating_matchmaker"
   | "external_event";
 
-export const JOURNEY_CHANNELS: readonly JourneyChannel[] = [
+export const JOURNEY_CHANNELS: readonly JourneyChannel[] = Object.freeze([
   "imessage_direct",
   "mcp_personal_agent",
   "dating_matchmaker",
   "external_event",
-];
+] as const);
 
 export type AgeBucket = "<13" | "13-17" | "18-24" | "25-39" | "40-59" | "60+";
 
-export const AGE_BUCKETS: readonly AgeBucket[] = [
+export const AGE_BUCKETS: readonly AgeBucket[] = Object.freeze([
   "<13",
   "13-17",
   "18-24",
   "25-39",
   "40-59",
   "60+",
-];
+] as const);
 
 export type SpeakingStyle =
   | "one_word_terse"
@@ -46,7 +46,7 @@ export type SpeakingStyle =
   | "power_user_dev"
   | "adaptive_adversary";
 
-export const SPEAKING_STYLES: readonly SpeakingStyle[] = [
+export const SPEAKING_STYLES: readonly SpeakingStyle[] = Object.freeze([
   "one_word_terse",
   "voice_to_text_rambler",
   "genz_slang",
@@ -58,7 +58,7 @@ export const SPEAKING_STYLES: readonly SpeakingStyle[] = [
   "literal_neurodivergent",
   "power_user_dev",
   "adaptive_adversary",
-];
+] as const);
 
 export type ScheduleProfile =
   | "daytime_only"
