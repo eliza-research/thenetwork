@@ -307,9 +307,9 @@ export const venueOpenForSlot = (v: Venue, slot: TimeSlot, durMin: number, tz: s
   const lp = localParts(slot.start, tz);
   const [o, c] = att.sendTime.weekendDays.includes((lp.weekday + 1) % 7) ? v.hours.weekend : v.hours.weekday;
   const end = lp.hour + lp.minute / 60 + durMin / 60;
-  if (c > o) return lp.hour >= o && end <= c;
-  // Closes after midnight (e.g. 18-2, engine-attention-plans-21): open from o to c the next day.
-  return (lp.hour >= o && end <= c + 24) || (lp.hour < c && end <= c);
+  const startHour = lp.hour + lp.minute / 60;
+  if (c > o) return startHour >= o && end <= c;
+  return (startHour >= o && end <= c + 24) || (startHour < c && end <= c);
 };
 
 interface Cand { plan: Plan; rank: number }
