@@ -255,6 +255,8 @@ export function resolveDesireLane(input: {
   if (input.desireId && TAXONOMY_BY_ID.has(input.desireId)) {
     return input.desireId as AnalyticsDesireLaneId;
   }
+  const category = typeof input.category === "string" ? input.category.trim().toLowerCase() : "";
+  const appId = typeof input.appId === "string" ? input.appId.trim().toLowerCase() : "";
   const text = `${input.objective ?? ""} ${input.desireId ?? ""}`.toLowerCase();
   if (text.trim().length > 0) {
     let best: { id: AnalyticsDesireLaneId; score: number } | undefined;
@@ -263,15 +265,13 @@ export function resolveDesireLane(input: {
       for (const kw of entry.keywords) {
         if (keywordPattern(kw).test(text)) score += kw.includes(" ") ? 3 : 2;
       }
-      if (input.appId && entry.compatibleApps.includes(input.appId)) score += 0.5;
+      if (appId && entry.compatibleApps.includes(appId as AppId)) score += 0.5;
       if (score >= 2 && (!best || score > best.score)) {
         best = { id: entry.id, score };
       }
     }
     if (best) return best.id;
   }
-  const category = typeof input.category === "string" ? input.category.trim().toLowerCase() : "";
-  const appId = typeof input.appId === "string" ? input.appId.trim().toLowerCase() : "";
   if (category === "romance" || appId === "slop") return "soulmate_dating";
   if (category === "professional" || appId === "peon") return "money_work";
   if (appId === "friends") return "ideal_friends";
