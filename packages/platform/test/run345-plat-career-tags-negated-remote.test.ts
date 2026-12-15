@@ -12,5 +12,14 @@ describe("plat-career-tags-negated-remote", () => {
     const fully = extractCareerTags(["Backend engineer, not fully remote, hybrid"], "job_type:engineering");
     expect(fully).not.toContain("work_mode:remote");
     expect(fully).toContain("work_mode:hybrid");
+    const neither = extractCareerTags(["Backend engineer, neither remote nor hybrid"], "job_type:engineering");
+    expect(neither).not.toContain("work_mode:remote");
+    expect(neither).not.toContain("work_mode:hybrid");
+    const nor = extractCareerTags(["Backend engineer, not remote nor hybrid"], "job_type:engineering");
+    expect(nor).not.toContain("work_mode:remote");
+    expect(nor).not.toContain("work_mode:hybrid");
+    const allowed = extractCareerTags(["Backend engineer, remote not allowed, hybrid"], "job_type:engineering");
+    expect(allowed).not.toContain("work_mode:remote");
+    expect(allowed).toContain("work_mode:hybrid");
   });
 });
