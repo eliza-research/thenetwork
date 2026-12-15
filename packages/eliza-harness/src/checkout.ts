@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "SENTRY_AUTH_TOKEN" || key === "STRIPE_SECRET_KEY" || key === "TWILIO_AUTH_TOKEN" || key === "SENDGRID_API_KEY"
     ) {
       continue;
     }
