@@ -1,0 +1,29 @@
+import { expect, test } from "vitest";
+import { parsePosting } from "../src/jobs.ts";
+
+const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, hybrid in Brooklyn, must have SQL, ${tail}`);
+const onlySql = [{ skill: "sql", level: 2 }];
+
+test("a trailing clause is not a must-have skill", () => {
+  for (const tail of ["cafe pass benefit", "cafe pass benefit program", "cafe pass provided benefit", "cafe pass allowance benefit", "cafe pass stipend benefit", "cafe pass coverage benefit", "cafe pass perk benefit program", "cafe pass access benefit program", "cafe pass benefit provided", "employee cafe pass benefit", "cafe pass benefit program provided", "cafe pass benefits", "cafe pass benefit included", "cafe pass benefit package", "includes cafe pass benefit", "free cafe pass benefit", "cafe pass benefit-program", "cafe-pass benefit-program", "cafe pass benefit plan", "cafe pass benefit offered", "cafe pass benefits program", "cafe pass-benefit", "cafe-pass benefit", "cafe-pass-benefit", "cafe pass-benefit program", "cafe pass benefits package", "employee cafe pass benefits", "cafe pass benefits included", "cafe-pass benefits", "cafe pass benefits plan", "cafe pass benefits offered", "includes cafe pass benefits", "free cafe pass benefits", "a cafe pass benefit", "the cafe pass benefit", "(cafe pass benefit)", "cafe pass benefit?", "cafe pass benefit:", "cafe pass benefits program provided", "cafe\u2013pass benefit", "a cafe pass benefits", "the cafe pass benefits", "free cafe pass benefits program", "includes cafe pass benefit program", "free cafe pass benefit program", "cafe pass benefit available", "cafe pass benefits available", "employee cafe pass benefits program", "our cafe pass benefit", "with cafe pass benefit", "cafe pass\u2013benefit", "cafe pass benefit for employees", "cafe pass benefits for employees", "cafe pass benefit for all employees", "cafe pass benefits for all employees", "cafe pass benefit for staff", "cafe pass benefits for staff", "cafe pass benefit for all staff", "cafe pass benefits for all staff", "cafe\u2014pass benefit", "cafe pass\u2014benefit", "cafe\u2014pass benefits", "cafe pass\u2014benefits", "cafe\u2013pass benefits", "cafe pass\u2013benefits", "cafe pass-benefits", "cafe-pass-benefits", "cafe pass-benefits program", "cafe-pass benefits program", "cafe-pass benefit program", "cafe-pass benefit plan", "cafe-pass benefits plan", "cafe pass benefit programs"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
+test("more trailing clause forms are not must-have skills", () => {
+  for (const tail of ["cafe pass benefits programs", "cafe pass benefits-program", "cafe\u2013pass benefit program", "cafe\u2014pass benefit program", "a cafe pass benefit program", "the cafe pass benefit program", "a cafe pass benefits program", "cafe\u2013pass\u2013benefit", "cafe\u2013pass\u2013benefits", "cafe\u2014pass\u2014benefit", "cafe pass benefit for team", "cafe pass benefits for team", "cafe pass benefit for the team", "cafe pass benefits for the team", "including cafe pass benefit", "including cafe pass benefits", "includes a cafe pass benefit", "includes the cafe pass benefit", "including a cafe pass benefit", "including the cafe pass benefit", "your cafe pass benefit", "cafe pass benefit packages", "cafe pass benefit plans", "cafe pass benefits packages", "cafe pass benefits plans", "cafe pass benefit for everyone", "cafe pass benefits for everyone", "cafe pass benefit for members", "cafe pass benefit for workers", "cafe\u2014pass\u2014benefits", "cafe pass benefit for team members", "cafe pass benefits for team members", "cafe pass benefit for the team members", "cafe pass benefits for the team members", "cafe pass benefit for all team members", "cafe pass benefit for colleagues", "cafe pass benefits for colleagues", "cafe pass benefit for teammates", "cafe pass benefits for teammates", "cafe pass benefits for workers", "cafe pass benefit for all workers", "cafe pass benefit for personnel", "cafe pass benefits for personnel", "cafe pass benefits for all workers", "cafe pass benefits for all team members", "cafe pass benefit for all colleagues", "cafe pass benefits for all colleagues", "cafe pass benefit for all teammates", "cafe pass benefits for all teammates", "cafe pass benefit for all personnel", "cafe pass benefits for all personnel", "cafe pass benefits for all members", "cafe pass benefit for all members", "cafe pass benefit program for employees", "cafe pass benefits program for employees", "cafe pass benefit plan for staff", "cafe pass benefits plan for staff", "cafe pass benefit program for staff", "cafe pass benefit plan for employees", "cafe pass benefits program for staff", "cafe pass benefits plan for employees", "cafe pass benefit for our staff", "cafe pass benefits for our staff", "cafe pass benefit for our team", "cafe pass benefits for our team", "cafe pass benefit for our employees", "employee cafe pass benefit program", "employee cafe pass benefit plan", "employees cafe pass benefit program", "staff cafe pass benefit program", "monthly cafe pass benefit", "monthly cafe pass benefits"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
+test("sentence-final punctuation and extra internal whitespace still filter", () => {
+  expect(post("cafe pass benefit.").must).toEqual(onlySql);
+  expect(post("cafe  pass benefit").must).toEqual(onlySql);
+});
+
+test("adjacent real skills survive", () => {
+  expect(post("catering operations").must).toEqual([...onlySql, { skill: "catering_operations", level: 2 }]);
+  expect(post("food service").must).toEqual([...onlySql, { skill: "food_service", level: 2 }]);
+  expect(post("operations management").must).toEqual([...onlySql, { skill: "operations_management", level: 2 }]);
+  expect(post("Python").must).toEqual([...onlySql, { skill: "python", level: 2 }]);
+});
