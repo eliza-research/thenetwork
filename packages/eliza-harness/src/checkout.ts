@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "TYPESENSE_API_KEY" || key === "MEILISEARCH_API_KEY" || key === "ELASTICSEARCH_API_KEY" || key === "OPENSEARCH_INITIAL_ADMIN_PASSWORD" || key === "SOLR_AUTHENTICATION_OPTS"
     ) {
       continue;
     }
