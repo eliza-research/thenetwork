@@ -127,7 +127,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     if (!messageId) return { kind: "ignored", eventId, type, reason: "missing message id" };
     if (!from) return { kind: "ignored", eventId, type, reason: "missing sender" };
     const group = isPlainObject(d.group) ? d.group : null;
-    const chatId = str(d.chat_id) ?? from;
+    const chatId = str(d.chat_id) ?? str(d.chat_guid) ?? from;
     const text = typeof d.text === "string" ? d.text : "";
     const media = mediaUrls(d.attachments, env);
     if (!text.trim() && media.length === 0) return { kind: "ignored", eventId, type, reason: "empty message" };
@@ -205,7 +205,7 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
   if (type === "message.received") {
     const from = str(b.sender) ?? str(b.external_id);
     if (!messageId || !from) return { kind: "ignored", type, reason: "missing message id or sender" };
-    const chatId = str(b.chat_id) ?? from;
+    const chatId = str(b.chat_id) ?? str(b.chat_guid) ?? from;
     const text = typeof b.text === "string" ? b.text : "";
     const media = mediaUrls(b.attachments, env);
     if (!text.trim() && media.length === 0) return { kind: "ignored", type, reason: "empty message" };
