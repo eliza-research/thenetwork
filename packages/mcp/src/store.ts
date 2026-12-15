@@ -324,8 +324,10 @@ export class MemoryOAuthStore implements OAuthStore {
     const r = this.requests.get(id);
     if (!r) return;
     const clean = { ...patch };
-    if (clean.e164 !== undefined && !clean.e164.trim()) delete clean.e164;
-    if (clean.personId !== undefined && clean.personId !== null && !clean.personId.trim()) delete clean.personId;
+    const blank = (v: string) => !v.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim();
+    if (clean.e164 !== undefined && (clean.e164 === null || blank(clean.e164))) delete clean.e164;
+    if (clean.personId !== undefined && clean.personId !== null && blank(clean.personId)) delete clean.personId;
+    if (clean.step !== undefined && blank(clean.step)) delete clean.step;
     this.requests.set(id, { ...r, ...clean });
   }
   async advanceAuthRequest(previous: AuthRequest, next: AuthRequestPage, now: () => number) {
