@@ -173,6 +173,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async actOnDelivery(id: string, on: Surface, at: number) {
+    if (!["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"].includes(on)) return false;
     const rows = await this.sql`
       with settled as (
         update notify.deliveries set outcome = 'acted', outcome_at = ${new Date(at)}
