@@ -129,9 +129,9 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  const sslMode = parsedUrl?.searchParams.get("sslmode");
-  if (sslMode === "prefer" || sslMode === "allow") {
-    throw new Error("database url sslmode must not fall back to plain");
+  const sslModes = parsedUrl?.searchParams.getAll("sslmode") ?? [];
+  if (sslModes.some(mode => mode === "prefer" || mode === "allow" || mode === "disable")) {
+    throw new Error("database url sslmode must not allow a plain connection");
   }
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
