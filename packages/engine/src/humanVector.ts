@@ -33,7 +33,8 @@ export function aestheticReadAllowed(isDating: boolean, age: number, adultMin = 
 }
 
 export function businessCapitalAllowed(dimKind: string): boolean {
-  return dimKind === "domain_craft" || dimKind === "verified_skill" || dimKind === "seniority" || dimKind === "work_style" || dimKind === "reliability";
+  const kind = dimKind.trim().toLowerCase();
+  return kind === "domain_craft" || kind === "verified_skill" || kind === "seniority" || kind === "work_style" || kind === "reliability";
 }
 export const peonCapitalAllowed = businessCapitalAllowed;
 
