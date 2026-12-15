@@ -228,7 +228,7 @@ function parseIpv6Hextets(raw: string): number[] | null {
  * Anything else (for example "unknown") is its own bucket.
  */
 export function ipBucket(ip: string): string {
-  const a = ip.trim().toLowerCase();
+  const a = ip.trim().toLowerCase().replace(/^\[(.+)\]:\d+$/, "$1");
   const v4 = parseStrictIpv4(a);
   if (v4) return v4.join(".");
   const v6 = parseIpv6Hextets(a);
