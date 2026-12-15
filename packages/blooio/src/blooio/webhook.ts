@@ -143,7 +143,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       groupId: group ? str(group.group_id) : undefined,
       text,
       mediaUrls: media,
-      transport: toTransport(d.protocol) ?? "unknown",
+      transport: toTransport(d.protocol ?? d.transport) ?? "unknown",
       replyToMessageId: str(d.reply_to_message_id),
       receivedAt: at,
     };
