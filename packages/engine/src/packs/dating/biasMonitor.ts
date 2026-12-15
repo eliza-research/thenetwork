@@ -22,7 +22,8 @@ export const OUTCOME_METRICS: readonly OutcomeMetric[] = ["proposals", "dates", 
 export const DEFAULT_BIAS_THRESHOLD = biasThresholdNumerator / biasThresholdDenominator;
 
 export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; threshold?: number } = {}): BiasReport {
-  const minN = o.minN ?? biasAnalysisGroupMinimum, threshold = o.threshold ?? DEFAULT_BIAS_THRESHOLD;
+  const minN = Number.isFinite(o.minN) && o.minN! > 0 ? Math.floor(o.minN!) : biasAnalysisGroupMinimum;
+  const threshold = Number.isFinite(o.threshold) && o.threshold! > 0 ? o.threshold! : DEFAULT_BIAS_THRESHOLD;
   const acc = new Map<string, { n: number; mm: number; proposals: number; dates: number; secondDates: number }>();
   const tot = { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
   for (const r of rows) {
