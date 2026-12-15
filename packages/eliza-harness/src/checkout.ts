@@ -133,7 +133,7 @@ function runCommand(
 ): { status: number; stdout: string; stderr: string } {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    env: options.env,
+    env: options.env ? Object.fromEntries(Object.entries(options.env).filter((entry): entry is [string, string] => typeof entry[1] === "string")) : undefined,
     encoding: "utf8",
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
   });
