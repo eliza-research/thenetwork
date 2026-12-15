@@ -254,7 +254,7 @@ function screeningPromptAction(interest: string): string {
 }
 
 export function buildStandardScreeningQuestions(interest: string): ScreeningQuestionSpec[] {
-  const cleanInterest = interest.replace(/_/g, " ").trim() || "this meetup";
+  const cleanInterest = interest.replace(/_/g, " ").replace(/\s+/g, " ").trim() || "this meetup";
   const action = screeningPromptAction(cleanInterest);
   return [
     {
