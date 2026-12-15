@@ -173,7 +173,7 @@ function invitationLinkPrefix(app: { id: AppId; domain: string }): string {
 }
 
 export function memberInvitationLink(app: { id: AppId; domain: string }, token: string): string {
-  return `${invitationLinkPrefix(app)}${token}`;
+  return `${invitationLinkPrefix(app)}${token.trim()}`;
 }
 
 export function isMemberInvitationLink(app: { id: AppId; domain: string }, url: string): boolean {
