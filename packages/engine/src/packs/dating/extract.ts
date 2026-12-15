@@ -494,12 +494,26 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
   const directTypoRange = asked === "ageRange" && /^btween\s+\d{2}\s+and\s+\d{2}\s*[?!.]*$/.test(whole);
   const affirmedDecade = (text: string, start: number, end: number): boolean =>
     asked === undefined && AFFIRMED_DECADE_PREFIX.test(text.slice(0, start)) && AFFIRMED_DECADE_TAIL.test(text.slice(end));
+  // An excluded range ("nobody's in their 30s", "must not ever be 25 to 30", "none of
+  // them should be in their 30s") states no wanted range; the two-word negated()
+  // window cannot see past the subject chain, the possessive, or an inserted "ever",
+  // so check the chain directly. The second form covers the decade half of an
+  // excluded number-to-decade range ("nobody's 25 to early 30s").
+  const CHAIN_SUBJ = "(?:no one|nobody|noone|none)(?:'s| of them)?(?:\\s+(?:must|should|shall|can|could|will|would|may|might))?(?:\\s+ever)?(?:\\s+(?:be|is|are))?(?:\\s+ever)?(?:\\s+allowed\\s+to\\s+be)?";
+  const CHAIN_MODAL = "(?:(?:must|should|shall|can|could|will|would|may|might)\\s+(?:not|never)(?:\\s+ever)?\\s+be|can't(?:\\s+ever)? be|cannot(?:\\s+ever)? be|can not(?:\\s+ever)? be|shouldn't(?:\\s+ever)? be|mustn't(?:\\s+ever)? be|won't(?:\\s+ever)? be|couldn't(?:\\s+ever)? be|wouldn't(?:\\s+ever)? be|shan't(?:\\s+ever)? be|not be|never be|isn't|aren't|wasn't|weren't|ought\\s+(?:not|never)(?:\\s+ever)?\\s+(?:to\\s+)?be|oughtn't(?:\\s+ever)?\\s+(?:to\\s+)?be)";
+  const excludedBefore = (text: string, at: number): boolean => {
+    const pre = text.slice(0, at);
+    return new RegExp(`\\b(?:${CHAIN_SUBJ}|${CHAIN_MODAL})(?:\\s+aged)?\\s+(?:in\\s+(?:their|his|her)\\s*)?$`).test(pre) ||
+      new RegExp(`\\b(?:${CHAIN_SUBJ}|${CHAIN_MODAL})(?:\\s+aged)?\\s+\\d{2}\\s*(?:-|to|through|thru|–)\\s*(?:early|mid|late)?\\s*$`).test(pre) ||
+      /\b(?:not|never)\s+in\s+(?:their|his|her)\s*$/.test(pre);
+  };
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
       if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
       if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (excludedBefore(s.text, m.index)) continue;
       let lo = Number(m[1]), hi = Number(m[2]);
       if (hi < lo) {
         if (asked !== "ageRange") continue;
@@ -522,6 +536,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+      if (excludedBefore(s.text, m.index)) continue;
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -531,6 +546,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+      if (excludedBefore(s.text, m.index)) continue;
       const a = decadeBounds(m[1], decadeOf(m[2]!));
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
@@ -541,6 +557,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(NUM_DECADE_RX, s.text)) {
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      if (excludedBefore(s.text, m.index)) continue;
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
@@ -562,8 +579,50 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // A subject-negated bound flips to the side it keeps ("nobody's under 25" floors
+    // at 25, "none of them are over 40" caps at 40); the plain under/over loops above
+    // read the excluded side, so clear the bound they took from the same phrase. A
+    // modal bound with an inserted "ever" ("must not ever be over 40") flips the
+    // same way.
+    let flipOk = false;
+    {
+      const clearOpp = (m: RegExpExecArray, side: string): void => {
+        const end = m.index + m[0].length;
+        if (side === "under" && hi && hi.m.index + hi.m[0].length === end) hi = undefined;
+        if (side === "over" && lo && lo.m.index + lo.m[0].length === end) lo = undefined;
+      };
+      for (const m of all(/\b(?:no one|nobody|noone)(?:'s|\s+(?:is|are))?\s+(under|over)\s+(\d{2})\b|\bnone(?:\s+of them)?\s+(?:is|are)\s+(under|over)\s+(\d{2})\b/, s.text)) {
+        if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+        const side = m[1] ?? m[3], v = Number(m[2] ?? m[4]);
+        flipOk = true;
+        if (side === "under") { lo = { v, m }; clearOpp(m, "under"); } else { hi = { v, m }; clearOpp(m, "over"); }
+      }
+      for (const m of all(/\b(?:(?:must|should|shall|can|could|will|would|may|might)\s+(?:not|never)\s+ever\s+be|can't ever be|cannot ever be|can not ever be|shouldn't ever be|mustn't ever be|won't ever be|couldn't ever be|wouldn't ever be|shan't ever be|ought\s+(?:not|never)\s+ever\s+(?:to\s+)?be|oughtn't\s+ever\s+(?:to\s+)?be)\s+(over|under|older than|younger than)\s+(\d{2})\b/, s.text)) {
+        if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+        const v = Number(m[2]);
+        flipOk = true;
+        if (m[1] === "over" || m[1] === "older than") { hi = { v, m }; clearOpp(m, "over"); } else { lo = { v, m }; clearOpp(m, "under"); }
+      }
+    }
+    // A post-number exact age with an abbreviated age unit ("30 yrs old only",
+    // "30 years-old only", "30 y/o only") states the same single age as "only 30";
+    // a copula mention ("I'm 30 yrs old only") states no partner age.
+    {
+      const setLoE = (val: number, m: RegExpExecArray): void => { if (!lo || val > lo.v) lo = { v: val, m }; };
+      const setHiE = (val: number, m: RegExpExecArray): void => { if (!hi || val < hi.v) hi = { v: val, m }; };
+      for (const m of all(new RegExp(`(?<![\\d.$])(\\d{2}|${NUM_WORD_RX})\\s+(?:(?:years?|yrs?)-old|yrs? old|y\\/?o)\\s+only\\b`), s.text)) {
+        const tail = s.text.slice(m.index + m[0].length);
+        if (negated(s.text, m.index, 4) || RANGE_UNIT_AFTER.test(tail)) continue;
+        if (/^\s*(?:-|to|–)\s*\d/.test(tail) || /^\s*(?:people|persons|men|women|guys|girls|folks|times)\b/.test(tail) || /^\s*years?\s+(?:of|ago|sober)\b/.test(tail)) continue;
+        const before = s.text.slice(Math.max(0, m.index - 32), m.index);
+        const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
+        if (cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index))) continue;
+        const v = readNumericPhrase(m[1]!);
+        if (v >= 18 && v <= 99) { setLoE(v, m); setHiE(v, m); }
+      }
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
-    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
+    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk || flipOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
@@ -571,6 +630,22 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
+    // A few/couple years states the same relative bound as its digit form ("within 5
+    // years of my age" reads 5 either way): the tailed forms read like the digit
+    // loop above, the tail-less "within a few years" only where the age context is
+    // explicit. A time span ("I'll move within a few years") states no partner range.
+    for (const m of all(/\b(within\s+)?(?:a\s+)?(few|couple(?:\s+of)?)\s*(?:years?|yrs?)\b/, s.text)) {
+      const tail = s.text.slice(m.index + m[0].length);
+      if (negated(s.text, m.index, 4) || excludedBefore(s.text, m.index)) continue;
+      const tailed = /^\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)\b/.test(tail);
+      if (!tailed) {
+        if (/^\s*(?:older|younger|either side|ago|from now|of now|of experience|experience|sober)\b/.test(tail)) continue;
+        if (!m[1]) continue;
+        const seekBefore = /\b(?:looking|lookin|seeking|prefer|date|dating|into|anyone|someone|somebody|partner|ideally|preferably|lf|ages?|range|older|younger)\b/.test(s.text.slice(0, m.index));
+        if (asked !== "ageRange" && !seekBefore && s.text.trim().split(/\s+/).length > 4) continue;
+      }
+      rel = cand(/^few/.test(m[2]!) ? 3 : 2, s, m, 0.8);
+    }
     if (asked === "ageRange" && !range) {
       const m = /^\s*(\d{2})\s+(\d{2})\s*$/.exec(s.text);
       if (m && Number(m[2]) >= Number(m[1]) && Number(m[2]) >= 18) range = cand([Math.max(18, Number(m[1])), Number(m[2])] as [number, number], s, m, 0.9);
