@@ -125,7 +125,7 @@ export class BlooioAdapter implements ChannelAdapter {
           ? data.message_id
           : messageId;
     const resolvedChatId =
-      typeof data.chat_id === "string" && data.chat_id ? data.chat_id : chatId;
+      typeof data.chat_id === "string" && data.chat_id ? data.chat_id : typeof data.chat_id === "number" && Number.isFinite(data.chat_id) ? String(data.chat_id) : chatId;
     const status = normalizeReceiptStatus(data.status);
     if (!status) {
       throw new ChannelSendError("Blooio receipt lookup returned no known status", "retryable");
