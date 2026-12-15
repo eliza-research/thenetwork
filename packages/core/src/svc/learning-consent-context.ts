@@ -80,7 +80,7 @@ export function parseLearningCollectionSelection(value: unknown): NetworkCollect
   for (const x of v.sources) {
     if (!x || typeof x !== "object" || Array.isArray(x) || Object.keys(x).sort().join() !== "connectionId,source"
       || !["gmail","google_calendar"].includes(x.source) || typeof x.connectionId !== "string"
-      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x.connectionId)
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x.connectionId)
       || sources.has(x.source)) return undefined;
     sources.add(x.source);
   }
