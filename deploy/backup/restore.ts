@@ -170,21 +170,33 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
   }
 }
 
+export async function latestBackupPrefix(
+  root: string,
+  list: (startAfter?: string) => Promise<{ contents: readonly { key: string }[]; isTruncated: boolean }>,
+): Promise<string> {
+  const manifests: string[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = await list(after);
+    for (const c of page.contents) if (c.key.endsWith("/manifest.json")) manifests.push(c.key);
+    if (!page.isTruncated) break;
+    const last = page.contents.at(-1)?.key;
+    if (!last || (after !== undefined && last <= after)) throw new Error(`backup listing under ${root} did not advance: refusing to guess the latest backup`);
+    after = last;
+  }
+  const newest = manifests.sort().at(-1);
+  if (!newest) throw new Error(`no complete backup under ${root}`);
+  return newest.slice(0, -"/manifest.json".length);
+}
+
 export async function download(prefix: string, dir: string, env: Record<string, string | undefined> = process.env, key?: BackupKey): Promise<string> {
   const bucket = backupBucketFromEnv(env);
   if (prefix === "latest") {
     const root = `${(env.BACKUP_PREFIX ?? `postgres/${env.PLATFORM_ENV ?? "dev"}`).replace(/\/+$/, "")}/`;
-    const manifests: string[] = [];
-    let after: string | undefined;
-    for (let page = 0; page < 100; page++) {
+    prefix = await latestBackupPrefix(root, async (after) => {
       const r = await bucket.list({ prefix: root, ...(after ? { startAfter: after } : {}) });
-      for (const c of r.contents ?? []) if (c.key.endsWith("/manifest.json")) manifests.push(c.key);
-      if (!r.isTruncated || !r.contents?.length) break;
-      after = r.contents.at(-1)!.key;
-    }
-    const newest = manifests.sort().at(-1);
-    if (!newest) throw new Error(`no complete backup under ${root}`);
-    prefix = newest.slice(0, -"/manifest.json".length);
+      return { contents: r.contents ?? [], isTruncated: Boolean(r.isTruncated) };
+    });
   }
   const manifest = JSON.parse(await bucket.file(`${prefix}/manifest.json`).text()) as Manifest;
   const files = validateManifestFiles(manifest);
