@@ -211,7 +211,12 @@ export const OPENAI_PRICES: Record<string, { input: number; cachedInput: number;
 };
 
 /** Frontier models permitted for minor-safety review judgments (never downgraded to self-hosted). */
-export const FRONTIER_REVIEW_MODELS: ReadonlySet<string> = new Set(["gpt-6-luna", "gpt-6.1-sol"]);
+export const FRONTIER_REVIEW_MODELS: ReadonlySet<string> = (() => {
+  const models = new Set(["gpt-6-luna", "gpt-6.1-sol"]);
+  const refuse = () => { throw new Error("frontier review models are fixed"); };
+  Object.defineProperties(models, { add: { value: refuse }, delete: { value: refuse }, clear: { value: refuse } });
+  return Object.freeze(models);
+})();
 
 export function isFrontierReviewModel(model: string | undefined | null): boolean {
   if (typeof model !== "string" || !model.trim()) return false;
