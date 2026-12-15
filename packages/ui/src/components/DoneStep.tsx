@@ -17,8 +17,9 @@ export type DoneStepProps = Omit<ComponentProps<"section">, "children" | "title"
  * @model spec/browserJoin.md
  */
 export function DoneStep({ firstName, agentReturn = false, lanesHref = "/lanes", ...props }: DoneStepProps) {
+  const name = typeof firstName === "string" ? firstName.trim() : "";
   return (
-    <StepFrame title={`You’re in, ${firstName}.`} {...props}>
+    <StepFrame title={name ? `You’re in, ${name}.` : "You’re in."} {...props}>
       {agentReturn ? <p className="text-foreground">Go back to the same chat to finish setting up your profile.</p> : null}
       <p className="text-sm text-muted-foreground">
         <Link href={lanesHref}>Manage your lanes</Link>
