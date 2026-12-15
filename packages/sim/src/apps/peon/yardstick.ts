@@ -139,8 +139,8 @@ export function marketMeasures(markets: readonly PeonMarket[]): MarketMeasures {
       for (const p of xs) c.set(p[side], (c.get(p[side]) ?? 0) + 1);
       return c;
     };
-    const proposed = m.pairs.filter(p => p.proposed);
-    out.greedyValue += proposed.filter(p => p.value > 0).reduce((s, p) => s + p.value, 0);
+    const proposed = m.pairs.filter(p => p.proposed && p.value > 0);
+    out.greedyValue += proposed.reduce((s, p) => s + p.value, 0);
     const byCand = count(proposed, "cand"), bySeat = count(proposed, "job");
     const bestCand = count(best.chosen, "cand"), bestSeat = count(best.chosen, "job");
     const degree = count(m.pairs, "job");
