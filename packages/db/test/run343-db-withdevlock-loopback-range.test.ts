@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { DEV_PG_PORT, withDevMigrationLock } from "../migrate.ts";
 
 describe("db-withdevlock-loopback-range", () => {
-  test("db-withdevlock-loopback-range", () => {
-    { const source = readFileSync(new URL("../migrate.ts", import.meta.url), "utf8"); expect(source).toContain("127\\\\."); }
-    { expect(source).toContain("withDevMigrationLock"); }
+  test("another 127 spelling takes the lock path, a non-loopback host runs directly", async () => {
+    let ran = false;
+    await expect(withDevMigrationLock(`postgres://no_such_role_run344@127.0.0.2:${DEV_PG_PORT}/db`, async () => { ran = true; return "ran"; })).rejects.toThrow();
+    expect(ran).toBe(false);
+    await expect(withDevMigrationLock(`postgres://u@192.0.2.1:${DEV_PG_PORT}/db`, async () => "ran")).resolves.toBe("ran");
   });
 });
