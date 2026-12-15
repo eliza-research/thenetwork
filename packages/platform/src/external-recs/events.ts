@@ -994,7 +994,7 @@ export interface EventRedLines {
 const AFTER_DARK_TEXT_RE = /\b(?:night|evening|late|7\s*pm|8\s*pm|9\s*pm|10\s*pm|11\s*pm)\b/i;
 
 export function inferSinglesActivityKind(text: string): string {
-  const lower = text.toLowerCase();
+  const lower = text.toLowerCase().replace(/\b(?:no|never|not|without)\s+(?:alcohol|drinks?|wine|beer|bar)\b[^,.;!?]*/g, " ").replace(/\b(?:wine|beer|alcohol)[\s-]?free\b/g, " ");
   if (/\b(?:wine\s*bar|wine\s+tasting)\b/.test(lower)) return "wine_bar";
   if (/\b(?:cocktail|mixology|speakeasy)\b/.test(lower)) return "cocktail";
   if (/\b(?:brewery|craft\s+beer|taproom|beer\s+garden)\b/.test(lower)) return "brewery";
