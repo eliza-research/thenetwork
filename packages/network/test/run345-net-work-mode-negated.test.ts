@@ -6,5 +6,7 @@ describe("net-work-mode-negated", () => {
     expect(readWorkMode("not remote, hybrid", false)).toBe("hybrid");
     expect(readWorkMode("remote unavailable, onsite", false)).toBe("onsite");
     expect(readWorkMode("remote", false)).toBe("remote");
+    expect(readWorkMode("non-remote, hybrid", false)).toBe("hybrid");
+    expect(readWorkMode("not in-office, remote", false)).toBe("remote");
   });
 });
