@@ -273,7 +273,12 @@ function parsePriceCents(text: string): number | null {
     const window = text.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0);
     return ASKING_PRICE_CUE.test(window) && !ORIGINAL_PRICE_CUE.test(window);
   });
-  const match = asking ?? all[all.length - 1] ?? null;
+  // No cue-marked asking price: the last stated amount is usually the asking one,
+  // unless it is explicitly marked as the original price ("desk $75, originally $300").
+  const last = all[all.length - 1];
+  const lastIsOriginal = last !== undefined
+    && ORIGINAL_PRICE_CUE.test(text.slice(Math.max(0, (last.index ?? 0) - 40), last.index ?? 0));
+  const match = asking ?? (lastIsOriginal ? all[0] : last) ?? null;
   if (!match) return null;
   const raw = Number(match[1]!.replaceAll(",", ""));
   if (!Number.isFinite(raw) || raw < 0) return null;

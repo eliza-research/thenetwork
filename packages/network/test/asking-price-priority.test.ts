@@ -1,45 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { parseExchangeCommand } from "../src/exchange.ts";
+import { parseExchangeCommand, type ExchangeParseContext } from "../src/exchange.ts";
 
-describe("parsePriceCents prefers asking price over original price", () => {
-  it("does not throw when parsing text with multiple prices", () => {
-    const result = parseExchangeCommand("Originally $500, now $300", {
-      age: 0,
-      source: "test",
-      defaultCity: { name: "Test", lat: 0, lng: 0, neighborhoods: [], timezone: "UTC" } as any,
-    });
-    // The function should not throw
-    expect(result).toBeDefined();
+// parseExchangeCommand only parses a price for offer-intent text (CREATE_PREFIX_RE /
+// NATURAL_OFFER_RE / SPARE_SEAT_RE / SWAP_RE / ISO_RE) from an allowed source ("thread").
+// The ctx below uses those shapes so the price assertions actually execute.
+const CTX: ExchangeParseContext = { age: 25, source: "thread", defaultCity: "nyc" };
+
+function priceOf(text: string): number | null | undefined {
+  const result = parseExchangeCommand(text, CTX);
+  if (result.kind !== "command" || result.command.kind !== "create") return undefined;
+  return result.command.draft.priceCents;
+}
+
+describe("parseExchangeCommand price selection", () => {
+  it("prefers the first stated amount when the last is marked as the original price", () => {
+    // Asking price stated first, original price second: "$75" is the listing price.
+    expect(priceOf("selling a desk for $75, originally $300")).toBe(7500);
   });
-  it("does not throw when parsing text with a single price", () => {
-    const result = parseExchangeCommand("$250", {
-      age: 0,
-      source: "test",
-      defaultCity: { name: "Test", lat: 0, lng: 0, neighborhoods: [], timezone: "UTC" } as any,
-    });
-    expect(result).toBeDefined();
+
+  it("prefers the asking amount when a trailing retail price follows", () => {
+    expect(priceOf("selling a desk for $80 firm, retail price of $100")).toBe(8000);
   });
-  it("does not select original price when cue word precedes it ('buy now, originally $100')", () => {
-    // "buy now, originally $100, asking $60" — the asking price is $60
-    const result = parseExchangeCommand("buy now, originally $100, asking $60", {
-      age: 0,
-      source: "test",
-      defaultCity: { name: "Test", lat: 0, lng: 0, neighborhoods: [], timezone: "UTC" } as any,
-    });
-    expect(result).toBeDefined();
-    if (result && "priceCents" in result) {
-      expect(result.priceCents).toBe(6000); // $60 not $100
-    }
+
+  it("keeps the last stated amount when the original price comes first", () => {
+    // Original price first, asking price second: the last amount is the asking one.
+    expect(priceOf("selling a desk, originally $100, selling $60")).toBe(6000);
   });
-  it("does not select original price with 'reduced from $100' pattern", () => {
-    const result = parseExchangeCommand("reduced from $100, yours for $65", {
-      age: 0,
-      source: "test",
-      defaultCity: { name: "Test", lat: 0, lng: 0, neighborhoods: [], timezone: "UTC" } as any,
-    });
-    expect(result).toBeDefined();
-    if (result && "priceCents" in result) {
-      expect(result.priceCents).toBe(6500); // $65 not $100
-    }
+
+  it("leaves a lone price unchanged", () => {
+    expect(priceOf("selling a desk for $250")).toBe(25000);
   });
 });
