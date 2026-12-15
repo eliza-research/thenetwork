@@ -35,7 +35,9 @@ function asNumber(value: unknown, fallback = 0): number {
 }
 
 function asStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0) : [];
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap((v) => { if (typeof v !== "string") return []; const s = v.trim(); const k = s.toLowerCase(); if (!s || seen.has(k)) return []; seen.add(k); return [s]; });
 }
 
 /**
