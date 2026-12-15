@@ -56,12 +56,12 @@ export const FULL_APP_SIM_SAFETY_TOKEN = "full-app-sim-safety-token-0123456789ab
 export const FULL_APP_SIM_REVIEWER_TOKEN = "full-app-sim-reviewer-token-0123456789abcdef";
 export const FULL_APP_SIM_HASH_KEY = "full-app-sim-platform-hash-key-32bytes";
 
-export const FULL_APP_SIM_APPS: readonly AppId[] = ["ntwrk", "slop", "peon", "friends"];
+export const FULL_APP_SIM_APPS: readonly AppId[] = Object.freeze(["ntwrk", "slop", "peon", "friends"] as const);
 export const ALL_TWENTY_NETWORKS: readonly string[] = FULL_APP_SIM_APPS.flatMap(app =>
   LAUNCH_CITIES.map(city => `${app}:${city}`),
 );
 
-export const CORE_TWIN_SERVICES: readonly TwinServiceName[] = [
+export const CORE_TWIN_SERVICES: readonly TwinServiceName[] = Object.freeze([
   "blooio",
   "twilio-verify",
   "turnstile",
@@ -77,7 +77,7 @@ export const CORE_TWIN_SERVICES: readonly TwinServiceName[] = [
   "webhooks-sink",
   "external-recs",
   "work-comms",
-];
+] as const);
 
 export class FullAppSimBrowser {
   readonly jar = new Map<string, string>();
