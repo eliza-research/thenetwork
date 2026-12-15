@@ -20,7 +20,7 @@ export type SegmentsProps = Omit<ComponentProps<typeof RadioGroupPrimitive.Root>
 export function Segments({ options, className, ...props }: SegmentsProps) {
   return (
     <RadioGroupPrimitive.Root orientation="horizontal" className={cn("inline-flex items-center gap-1 rounded-md border border-input bg-background p-0.5", className)} {...props} onClick={props.disabled ? undefined : props.onClick}>
-      {options.filter((option) => option.value.trim()).map((option) => (
+      {options.filter((option, place, all) => option.value.trim() && all.findIndex((other) => other.value === option.value) === place).map((option) => (
         <RadioGroupPrimitive.Item
           key={option.value}
           value={option.value}
