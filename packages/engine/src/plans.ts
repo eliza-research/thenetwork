@@ -569,7 +569,7 @@ export function planItem(plan: Plan, member: MemberId, o: { now: number; reviewS
   return {
     id: `${plan.id}:${member}`, memberId: member, kind: "plan_probe", category: plan.category, sourceProposalId: plan.id, others,
     involvesMember: true, effort: member === plan.hostId ? "contribute" : a.durationMin <= 90 ? "meet_short" : "meet_long",
-    enjoy: Math.max(0, Math.min(1, pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score)),
+    enjoy: Number.isFinite(pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score) ? Math.max(0, Math.min(1, pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score)) : 0,
     accept: o.accept !== undefined && Number.isFinite(o.accept) ? Math.max(0, Math.min(1, o.accept)) : att.acceptancePrior,
     urgency: { expiresAt: plan.probeDeadline, bestBy: plan.window.start },
     createdAt: o.now, reviewState: o.reviewState ?? "pending", key: `plan:${plan.id}`, stage: o.stage ?? "first",
