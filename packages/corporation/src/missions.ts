@@ -735,6 +735,13 @@ export class MissionsEngine {
       opts.explicitDaysElapsed !== undefined
         ? Math.trunc(opts.explicitDaysElapsed)
         : Math.floor(Math.max(0, this.clock.now() - proof.submittedAtMs) / DAY);
+    if (!Number.isSafeInteger(daysElapsed)) {
+      return {
+        ok: false,
+        code: "INVALID_DAYS_ELAPSED",
+        reason: `daysElapsed (${daysElapsed}) must be a finite integer.`,
+      };
+    }
 
     let current = this.promoterStates.get(proof.promoterId) ?? proof.state;
     if (!opts.retainedActive) {
