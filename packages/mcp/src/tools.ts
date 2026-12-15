@@ -735,10 +735,11 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       const seen = new Set<ContextInclude>();
       include = [];
       for (const item of a.include) {
-        if (typeof item !== "string" || !(CONTEXT_INCLUDES as readonly string[]).includes(item)) {
+        const inc = typeof item === "string" ? item.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[\s-]+/g, "_") : "";
+        if (!(CONTEXT_INCLUDES as readonly string[]).includes(inc)) {
           return { ok: false, message: "include values must be status, profile, looking_for or updates." };
         }
-        const v = item as ContextInclude;
+        const v = inc as ContextInclude;
         if (!seen.has(v)) { seen.add(v); include.push(v); }
       }
     }
