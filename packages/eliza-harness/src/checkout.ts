@@ -154,7 +154,7 @@ function mustRun(
 ): string {
   const res = runCommand(command, args, options);
   if (res.status !== 0) {
-    const detail = [res.stderr.trim(), res.stdout.trim()].filter(Boolean).join("\n");
+    const detail = [res.stderr.trim(), res.stdout.trim()].filter(Boolean).join("\n").replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/gi, "$1***@");
     const shown = args.map(arg => arg.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/gi, "$1***@"));
     throw new Error(
       `Command failed (exit ${res.status}): ${command} ${shown.join(" ")}${detail ? `\n${detail}` : ""}`,
