@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "PIPEDRIVE_API_TOKEN" || key === "CLOSE_API_KEY" || key === "COPPER_API_KEY" || key === "FRESHSALES_API_KEY" || key === "ZOHO_CRM_ACCESS_TOKEN"
     ) {
       continue;
     }
