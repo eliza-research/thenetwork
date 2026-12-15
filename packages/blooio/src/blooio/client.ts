@@ -216,7 +216,8 @@ export class BlooioClient {
   async listWebhooks(): Promise<Page<BlooioWebhook>> { return this.#get("/webhooks?limit=200"); }
   async listWebhookVersions(): Promise<unknown> { return this.#get("/webhooks/versions"); }
   async getMessageStatus(chatId: string, messageId: string): Promise<unknown> {
-    return this.#get(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/status`);
+    const seg = (s: string) => encodeURIComponent(s).replace(/\./g, "%2E");
+    return this.#get(`/chats/${seg(chatId)}/messages/${seg(messageId)}/status`);
   }
 
   // ---------------- Side-effecting endpoints (real sends; never called by tests against the live API) ----------------
