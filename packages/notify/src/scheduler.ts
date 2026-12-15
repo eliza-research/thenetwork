@@ -386,12 +386,13 @@ export class Notifier {
 
   /** A surface showed these subjects to the member: their inbox items are seen everywhere. */
   async shownSubjects(personId: string, surface: Surface, subjectIds: string[], now: number): Promise<string[]> {
-    await this.store.touch(personId, surface, now);
+    const person = typeof personId === "string" ? personId.trim() : personId;
+    await this.store.touch(person, surface, now);
     const wanted = new Set(subjectIds);
-    const ids = (await this.store.unseen(personId, now)).filter(i => wanted.has(i.subjectId)).map(i => i.id);
+    const ids = (await this.store.unseen(person, now)).filter(i => wanted.has(i.subjectId)).map(i => i.id);
     const read = stepAcknowledgement(acknowledgementInitial, { type: "selectShownSubjects", hasVisibleItems: ids.length > 0 });
     if (!canRecordInboxSeen(read)) return [];
-    const seen = await this.store.markSeen(personId, surface, now, ids);
+    const seen = await this.store.markSeen(person, surface, now, ids);
     return stepAcknowledgement(read, { type: "recordInboxSeen" }).phase === "InboxSeen" ? seen : [];
   }
 
