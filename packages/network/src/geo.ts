@@ -372,7 +372,7 @@ export function seedVenueToGeoVenue(v: VenueRecord): Venue {
 }
 
 export function venuesForCity(city: City): Venue[] {
-  if (city === "nyc") return VENUES.map(v => ({ ...v }));
+  if (city === "nyc") return VENUES.map(v => ({ ...v, tags: [...v.tags] }));
   return seedVenuesForCity(city).map(seedVenueToGeoVenue);
 }
 

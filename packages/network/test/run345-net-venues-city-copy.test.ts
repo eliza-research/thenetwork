@@ -9,5 +9,7 @@ describe("net-venues-city-copy", () => {
     expect(cityNeighborhoods("nyc")).toHaveLength(hoodCount);
     const row = venuesForCity("nyc")[0]!; const originalName = row.name; row.name = "mutated";
     expect(venuesForCity("nyc")[0]?.name).toBe(originalName);
+    const tagged = venuesForCity("nyc")[0]!; tagged.tags.push("polluted");
+    expect(venuesForCity("nyc")[0]?.tags).not.toContain("polluted");
   });
 });
