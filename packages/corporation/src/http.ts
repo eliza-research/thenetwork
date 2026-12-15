@@ -119,8 +119,8 @@ export function resolveCorpServiceBaseUrl(service: CorpServiceKey, explicitBaseU
 export function appendCorpQueryParams(path: string, reqOpts?: CorpRequestOptions): string {
   if (!reqOpts) return path;
   const params = new URLSearchParams();
-  if (reqOpts.limit !== undefined && Number.isFinite(reqOpts.limit)) {
-    params.set("limit", String(Math.max(1, Math.trunc(reqOpts.limit))));
+  if (reqOpts.limit !== undefined && Number.isFinite(reqOpts.limit) && reqOpts.limit >= 1) {
+    params.set("limit", String(Math.trunc(reqOpts.limit)));
   }
   if (reqOpts.cursor !== undefined && reqOpts.cursor.length > 0) {
     params.set("cursor", reqOpts.cursor);
