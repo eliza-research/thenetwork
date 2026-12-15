@@ -12,8 +12,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 import {
   BrowserAgentRunner,
+  type PlaywrightContextLike,
+  type PlaywrightModuleLike,
   loadPlaywrightModule,
   resolveChromiumExecutablePath,
   resolvePlaywrightModule,
@@ -56,16 +59,54 @@ function installChromiumWithFallback(): number {
 
 type Exercise = (task: { id?: string; title?: string; url: string; query: string; searchLabel?: string; searchName?: string }) => Promise<string>;
 type LocalServer = { origin: string; close(): Promise<void> };
+const practiceUpgrade = "Update vibestack-emulators to enable native browser practice.";
+
+function websiteRoot(): string {
+  const root = process.env.VIBESTACK_EMULATORS_DIR;
+  if (!root || !isAbsolute(root)) throw new Error("Set VIBESTACK_EMULATORS_DIR to the absolute path of a trusted vibestack-emulators checkout.");
+  return root;
+}
+
+async function openAgent(context: PlaywrightContextLike, viewport: { width: number; height: number }) {
+  const agent = await BrowserAgentRunner.launch({
+    browser: { newContext: async () => context, close: () => context.close() },
+    viewport,
+  });
+  return {
+    page: agent.page,
+    async perform(kind: "navigate" | "click" | "fill" | "select", target: string, text?: string) {
+      const control = { selector: target };
+      const response = kind === "navigate" ? await agent.browser_navigate(target)
+        : kind === "click" ? await agent.browser_click(control)
+        : kind === "fill" && typeof text === "string" ? await agent.browser_type(control, text)
+        : kind === "select" && typeof text === "string" ? await agent.browser_select_option(control, text)
+        : assert.fail("Unknown or incomplete practice action");
+      assert.equal(response.status, "ok");
+      const snapshot = await agent.browser_snapshot();
+      assert.equal(snapshot.status, "ready");
+      assert.equal(snapshot.httpStatus, 200);
+      assert.equal(agent.getStats().externalRequestsBlocked, 0);
+    },
+  };
+}
 
 // spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
 async function checkWebsites(playwrightModule: string, sites: string[]): Promise<void> {
-  const root = process.env.VIBESTACK_EMULATORS_DIR;
-  if (!root || !isAbsolute(root)) throw new Error("Set VIBESTACK_EMULATORS_DIR to the absolute path of a trusted vibestack-emulators checkout.");
+  const root = websiteRoot();
+  const browse = sites.includes("--browse");
   const client: {
     rehearseWebsiteTwins(options: { baseUrl: string; sites: string[]; exercise: Exercise }): Promise<string[]>;
+    practiceAgentCommand?(options: {
+      baseUrl: string; run?: string; sites: string[]; driver(): Promise<PlaywrightModuleLike & { openAgent: typeof openAgent }>;
+    }): Promise<{ data: { practice: { driver: string } } }>;
   } = await import(pathToFileURL(resolve(root, "qa/agent.mjs")).href);
+  const practice = browse ? client.practiceAgentCommand : undefined;
+  if (browse && (typeof practice !== "function" ||
+      (await import(pathToFileURL(resolve(root, "qa/practice.mjs")).href)).nativeActionVersion !== 1)) {
+    throw new Error(practiceUpgrade);
+  }
   const playwright = await loadPlaywrightModule(playwrightModule);
-  const browser = await playwright.chromium.launch({ headless: true });
+  const browser = browse ? undefined : await playwright.chromium.launch({ headless: true });
   let server: LocalServer | undefined;
   try {
     let baseUrl = process.env.VIBESTACK_TWINS_URL;
@@ -74,6 +115,17 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
         await import(pathToFileURL(resolve(root, "src/server.ts")).href);
       server = await service.startTwins({ port: 0 });
       baseUrl = server.origin;
+    }
+    if (practice) {
+      const { values, positionals } = parseArgs({
+        args: sites, allowPositionals: true, options: { browse: { type: "boolean" }, run: { type: "string" } },
+      });
+      const { data } = await practice({
+        baseUrl, sites: positionals, run: values.run, driver: async () => ({ chromium: playwright.chromium, openAgent }),
+      });
+      assert.equal(data.practice.driver, "native");
+      process.stdout.write(JSON.stringify({ ok: true, ...data }) + "\n");
+      return;
     }
     const verified = await client.rehearseWebsiteTwins({
       baseUrl, sites,
@@ -130,7 +182,7 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
     });
     process.stdout.write(JSON.stringify({ ok: true, verified }) + "\n");
   } finally {
-    await Promise.all([browser.close(), server?.close()]);
+    await Promise.all([browser?.close(), server?.close()]);
   }
 }
 
@@ -138,6 +190,15 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const autoInstall = args.includes("--install");
   const allBrowser = args.includes("--all-browser");
+  const mode = process.env.VIBESTACK_TWINS_PRACTICE;
+  if (args.includes("--browse")) {
+    if (!args.includes("--websites")) throw new Error("Use --browse with --websites.");
+    if (mode !== "read-only" && mode !== "approve-local") throw new Error("Set VIBESTACK_TWINS_PRACTICE to read-only or approve-local for one command.");
+    const root = websiteRoot();
+    if (!existsSync(resolve(root, "qa/agent.mjs")) || !existsSync(resolve(root, "qa/practice.mjs"))) throw new Error(practiceUpgrade);
+  } else if (mode !== undefined && args.includes("--websites")) {
+    throw new Error("Practice requires --websites --browse.");
+  }
   const extraVitestArgs = args.filter((a) => a !== "--install" && a !== "--all-browser" && a !== "--");
   const suites = allBrowser ? [...BROWSER_AGENT_TESTS, ...EXTRA_BROWSER_E2E_TESTS] : BROWSER_AGENT_TESTS;
 

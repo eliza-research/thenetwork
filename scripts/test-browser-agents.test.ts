@@ -1,0 +1,24 @@
+// spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+
+const script = join(import.meta.dirname, "test-browser-agents.ts");
+
+const refusals: [args: string[], mode: string | undefined, reason: string][] = [
+  [["--websites"], "approve-local", "Practice requires --websites --browse"],
+  [["--browse"], "approve-local", "Use --browse with --websites"],
+  [["--websites", "--browse"], undefined, "Set VIBESTACK_TWINS_PRACTICE"],
+  [["--websites", "--browse"], "yes", "Set VIBESTACK_TWINS_PRACTICE"],
+  [["--websites", "--browse"], "read-only", "Update vibestack-emulators"],
+];
+
+test.each(refusals)("refuse incomplete local browser practice %j with mode %s", (args, mode, reason) => {
+  const run = spawnSync(process.execPath, ["--import", "tsx", script, ...args, "craigslist"], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, VIBESTACK_EMULATORS_DIR: import.meta.dirname, VIBESTACK_TWINS_PRACTICE: mode },
+  });
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain(reason);
+  expect(run.stdout).not.toContain('"ok":true');
+});

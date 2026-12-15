@@ -149,6 +149,20 @@ from the accessibility tree. The check verifies
 the saved query and resets the run. It needs no model or provider account.
 The regular `test:browser-agents` suite still uses the built-in HTTP twins.
 
+To run the shared practice tasks, set the mode for one command and add
+`--browse`. The driver uses a fresh local simulation and resets it on exit.
+
+```bash
+VIBESTACK_TWINS_PRACTICE=read-only pnpm run test:browser-agents --websites --browse craigslist gmail
+VIBESTACK_TWINS_PRACTICE=approve-local pnpm run test:browser-agents --websites --browse --run example gmail gcal
+```
+
+`read-only` searches each selected site and checks for results.
+`approve-local` permits the listed task's final action in the simulation.
+If you attach a server, `--run` selects the run that supplies the site
+restrictions. A restricted site stays read-only. The attached run is unchanged.
+The command fails if the shared checkout lacks native action support.
+
 ## Deployment
 
 | Part | Where it runs |
