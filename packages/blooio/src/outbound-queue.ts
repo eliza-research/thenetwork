@@ -1066,6 +1066,7 @@ export class OutboundQueue {
    * finds the row failed_unknown (reconcileUnknown); a late final receipt still records or ends it.
    */
   async collectedReceipt(tx: SQL, ids: string[], outcome: TurnReceiptOutcome, at: number): Promise<void> {
+    if (!Number.isFinite(at)) throw new Error("collected receipt time must be finite");
     if (!ids.length) return;
     const status = receiptMessageStatus(outcome);
     const rows = await tx<{ id: string; status: string; line: string; to_address: string; kind: MessageKind; created_at: Date; sent_at: Date | null }[]>`select
