@@ -40,6 +40,7 @@ export const SOURCE_LABEL: Record<SourceKind, string> = {
   linkedin: "LinkedIn", x: "X", instagram: "Instagram", github: "GitHub", strava: "Strava", spotify: "Spotify",
   eventbrite: "Eventbrite", partiful: "Partiful", luma: "Luma", personal_website: "personal website",
 };
+Object.freeze(SOURCE_LABEL);
 
 /** What the member has told the agent in chat (subset of their PublicProfile), by tier. */
 export interface ChatCoverage {
