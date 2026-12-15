@@ -219,7 +219,7 @@ export function gigFilledTarget(body: string): string | undefined {
   return filled[1]?.trim() ?? "";
 }
 
-const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thanks"]);
+const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thanks", "a", "an"]);
 
 export function pickGigToClose(target: string, open: readonly GigPosting[]): GigPosting | undefined {
   const tokens = target.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(tok => tok.length >= 2 && !CLOSE_FILLER.has(tok));
