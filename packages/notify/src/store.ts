@@ -113,10 +113,11 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async markSeen(personId: string, surface: Surface, now: number, ids?: string[]) {
+    const person = typeof personId === "string" ? personId.trim() : personId;
     const wanted = ids ? new Set(ids) : undefined;
     const changed: string[] = [];
     for (const i of this.items.values()) {
-      if (i.personId !== personId || i.seenAt !== undefined || (wanted && !wanted.has(i.id))) continue;
+      if (i.personId !== person || i.seenAt !== undefined || (wanted && !wanted.has(i.id))) continue;
       i.seenAt = now;
       i.seenOn = surface;
       changed.push(i.id);
