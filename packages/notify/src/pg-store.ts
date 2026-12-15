@@ -103,7 +103,7 @@ export class PgNotifyStore implements NotifyStore {
   async unseen(personId: string, now: number) {
     const rows = await this.sql`
       select * from notify.inbox_items
-      where person_id = ${personId} and seen_at is null and (expires_at is null or expires_at > ${new Date(now)})
+      where person_id = ${typeof personId === "string" ? personId.trim() : personId} and seen_at is null and (expires_at is null or expires_at > ${new Date(now)})
       order by created_at, id`;
     return rows.map(item);
   }
