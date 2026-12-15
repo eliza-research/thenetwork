@@ -547,7 +547,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     const tagsParsed = parseTagList(a.tags, "tags", 20);
     if (!tagsParsed.ok) return tagsParsed;
-    const removeParsed = parseTagList(a.remove_tags, "remove_tags", 20);
+    const removeParsed = parseTagList(typeof a.remove_tags === "string" ? [a.remove_tags] : a.remove_tags, "remove_tags", 20);
     if (!removeParsed.ok) return removeParsed;
     let listingDraft: ListingDraftInput | undefined;
     if (a.listing !== undefined) {
