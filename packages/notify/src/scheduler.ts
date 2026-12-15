@@ -381,7 +381,7 @@ export class Notifier {
   async redeemSubjects(callerPersonId: string, surface: Surface, token: string, now: number): Promise<string[] | null> {
     await this.store.touch(callerPersonId, surface, now);
     const items = await this.redeem(token, callerPersonId, surface, now);
-    return items && items.map(i => i.subjectId);
+    return items && [...new Set(items.map(i => i.subjectId))];
   }
 
   /** A surface showed these subjects to the member: their inbox items are seen everywhere. */
