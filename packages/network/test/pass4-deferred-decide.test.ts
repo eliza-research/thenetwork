@@ -10,6 +10,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { parseFriendsPlanTimeReply } from "../src/friends-plan-time-choice.ts";
+import { quietWindowAt } from "../src/outreach.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, START } from "./mini.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
@@ -317,6 +318,17 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     expect(zoned.ok).toBe(true);
     expect(zoned.quietHours).toEqual([1, 10]);
     expect(w.net.exportState().members.find(m => m.id === "a")!.quietHours).toEqual([1, 10]);
+
+    // The stated zone is kept with the window, so the hours keep meaning
+    // 22:00-07:00 in that zone after the two zones' DST schedules diverge:
+    // set in February (22:00 London = 17:00 New York), the same window starts
+    // at 18:00 New York on 2026-03-15, when the US is on DST and the UK is not.
+    const london = w.net.setMemberAvailability("b", { quietHours: { start: "22:00", end: "07:00" }, timezone: "Europe/London" }, Date.UTC(2026, 1, 15, 17));
+    expect(london.ok).toBe(true);
+    expect(london.quietHours).toEqual([17, 2]);
+    expect(w.net.exportState().members.find(m => m.id === "b")!.quietHoursStated).toEqual({ hours: [22, 7], tz: "Europe/London" });
+    expect(quietWindowAt([22, 7], "Europe/London", "America/New_York", Date.UTC(2026, 1, 15, 17))).toEqual([17, 2]);
+    expect(quietWindowAt([22, 7], "Europe/London", "America/New_York", Date.UTC(2026, 2, 15, 17))).toEqual([18, 3]);
 
     const rl1 = w.net.setMemberRedLines("a", ["I'm strictly sober", "peanut allergy"], "merge");
     expect(rl1).toEqual({ ok: true, redLines: ["severe_allergen", "strict_sober"] });
