@@ -340,7 +340,11 @@ export function parsePosting(body: string): PostingDraft {
   roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ")
     .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ");
-  const seniorityText = levelText.replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal)\b/gi, " ");
+  // A level refused after it is named ("junior is too junior, senior", "junior? No, senior",
+  // "level 5 is too high, level 3") is not the seniority either.
+  const seniorityText = levelText
+    .replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal)\b/gi, " ")
+    .replace(/\b(?:(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal)(?:\s+level)?|level\s*[1-5])(?:\s+(?:is|are|was|were)\s+too\s+(?:junior|senior|low|high|much|little)\b|\?\s*no\b(?=\s*[,.;]|$|\s+(?:just|only)\b))/gi, " ");
   for (const [re, n] of SENIORITY) if (re.test(seniorityText)) { d.seniority = n; break; }
   const lvl = /\blevel\s*([1-5])\b/i.exec(seniorityText);
   if (lvl) d.seniority = Number(lvl[1]);
