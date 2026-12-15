@@ -144,7 +144,9 @@ function grantStillMatches(saved: Grant | undefined, expected: Grant): boolean {
 }
 
 function preparedTokensLive(write: TokenPairWrite, at: number): boolean {
-  return write.tokens[0].hash !== write.tokens[1].hash
+  const kinds = write.tokens.map(token => token.kind).sort();
+  return write.tokens.length === 2 && kinds[0] === "access" && kinds[1] === "refresh"
+    && new Set(write.tokens.map(token => token.hash)).size === 2
     && write.tokens.every(token => token.expiresAt > at && token.expiresAt <= write.grant.expiresAt);
 }
 
