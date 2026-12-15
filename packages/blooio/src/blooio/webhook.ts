@@ -212,7 +212,7 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
     return {
       kind: "message", channel: "blooio", messageId, eventId: undefined, from, to: str(b.internal_id) ?? null, chatId,
       isGroup: b.is_group === true || /^grp_/i.test(chatId), text, mediaUrls: media,
-      transport: toTransport(b.protocol) ?? "unknown", receivedAt: at,
+      transport: toTransport(b.protocol ?? b.transport) ?? "unknown", receivedAt: at,
     };
   }
   if (/^message\.(sent|delivered|read|failed|queued)$/.test(type) && messageId) {
