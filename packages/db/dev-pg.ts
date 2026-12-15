@@ -76,7 +76,9 @@ async function devPgUpUncached(): Promise<string> {
     return DEV_PG_URL;
   }
   if (ready !== 0) {
-    if (existsSync(join(DEV_PG_DIR, "PG_VERSION")) && lstatSync(join(DEV_PG_DIR, "PG_VERSION")).isSymbolicLink()) {
+    let pgVersionIsLink = false;
+    try { pgVersionIsLink = lstatSync(join(DEV_PG_DIR, "PG_VERSION")).isSymbolicLink(); } catch { pgVersionIsLink = false; }
+    if (pgVersionIsLink) {
       throw new Error(`${join(DEV_PG_DIR, "PG_VERSION")} is a symlink; remove it and re-run dev-pg up`);
     }
     if (!existsSync(join(DEV_PG_DIR, "PG_VERSION"))) {
