@@ -134,7 +134,7 @@ export function isOwnCalendarIcsUrl(url: string, domain: string): boolean {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
   if (parsed.username || parsed.password || parsed.port !== "") return false;
   const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
-  const expected = domain.trim().replace(/^\.+|\.+$/g, "").toLowerCase();
+  const expected = domain.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").split(/[/?#]/)[0]!.replace(/:\d+$/, "").replace(/^\.+|\.+$/g, "");
   if (!expected) return false;
   if (host !== expected && !host.endsWith(`.${expected}`)) return false;
   if (parsed.search || parsed.hash) return false;
