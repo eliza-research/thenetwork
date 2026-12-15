@@ -49,9 +49,11 @@ export function spawnProcessSync(argv: readonly string[], options: Omit<Options,
 }
 
 export function findExecutable(name: string): string | null {
-  const paths = basename(name) === name
-    ? (process.env.PATH ?? "").split(delimiter).map(part => join(part, name)) : [name];
-  const candidates = process.platform === "win32" && !extname(name)
+  const trimmed = typeof name === "string" ? name.trim() : "";
+  if (!trimmed) return null;
+  const paths = basename(trimmed) === trimmed
+    ? (process.env.PATH ?? "").split(delimiter).map(part => join(part, trimmed)) : [trimmed];
+  const candidates = process.platform === "win32" && !extname(trimmed)
     ? paths.flatMap(path => [path, `${path}.exe`]) : paths;
   for (const candidate of candidates) {
     try {
