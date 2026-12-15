@@ -36,7 +36,10 @@ export function timeZoneLabel(tz?: string): string {
   if (zone === "america/tijuana" || zone === "america/ensenada") return "Pacific time";
   if (zone === "america/menominee" || zone === "america/north_dakota/center" || zone === "america/north_dakota/new_salem" || zone === "america/north_dakota/beulah") return "Central time";
   if (zone === "america/shiprock") return "Mountain time";
-  if (zone === "america/indiana/indianapolis" || zone === "america/kentucky/louisville") return "Eastern time";
+  if (zone === "america/indiana/indianapolis" || zone === "america/kentucky/louisville" || zone === "america/indiana/winamac" || zone === "america/indiana/vevay" || zone === "america/indiana/marengo" || zone === "america/indiana/petersburg" || zone === "america/indiana/vincennes" || zone === "america/kentucky/monticello") return "Eastern time";
+  if (zone === "america/boise") return "Mountain time";
+  if (zone === "america/juneau" || zone === "america/sitka" || zone === "america/nome" || zone === "america/yakutat" || zone === "america/metlakatla") return "Alaska time";
+  if (zone === "america/indiana/tell_city" || zone === "america/indiana/knox") return "Central time";
   return `${raw} time`;
 }
 
