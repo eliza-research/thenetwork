@@ -140,6 +140,9 @@ function runCommand(
   if (result.error) {
     throw result.error;
   }
+  if (result.signal) {
+    throw new Error(`Command killed by ${result.signal}: ${command} ${args.join(" ")}`);
+  }
   return {
     status: result.status ?? 1,
     stdout: typeof result.stdout === "string" ? result.stdout : "",
