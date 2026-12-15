@@ -220,6 +220,7 @@ export class PgOAuthStore implements OAuthStore {
     return r ? grant(r) : undefined;
   }
   async attachGrantPerson(grantId: string, personId: string, expectedPhoneKey: string, at: number) {
+    if (!expectedPhoneKey.trim() || !personId.trim()) return false;
     return this.sql.begin(async tx => {
       const [g] = await tx`select id, phone_key, person_id, revoked_at, expires_at, cloud_authority from oauth.grants where id = ${grantId} for update`;
       if (!g || g.revoked_at !== null || ms(g.expires_at)! <= at || g.phone_key !== expectedPhoneKey) return false;
