@@ -225,7 +225,8 @@ function readDependencies(pkgJsonPath: string): Record<string, string> {
     dependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
   };
-  return { ...parsed.peerDependencies, ...parsed.dependencies };
+  const exactPeers = Object.fromEntries(Object.entries(parsed.peerDependencies ?? {}).filter(([, v]) => /^\d+\.\d+\.\d+(?:[-+].*)?$/.test(v)));
+  return { ...exactPeers, ...parsed.dependencies };
 }
 
 function assertRuntimeAlignment(at: ElizaCheckout): void {
