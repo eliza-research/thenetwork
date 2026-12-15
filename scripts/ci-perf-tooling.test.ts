@@ -147,4 +147,28 @@ describe("CI performance tooling", () => {
     const map = importClosure(["apps/observatory/web/map.ts"]);
     expect(map.has("packages/network/src/geo.ts")).toBe(true);
   });
+
+  test("ci-hash import closure resolves overlapping exports patterns by specificity, not order", () => {
+    const tree = mkdtempSync(join(tmpdir(), "ci-hash-exports-"));
+    try {
+      const write = (rel: string, text: string) => {
+        mkdirSync(dirname(join(tree, rel)), { recursive: true });
+        writeFileSync(join(tree, rel), text);
+      };
+      // The broad "./*" pattern is written first; Node still loads
+      // "thing/special/foo" through the narrower "./special/*".
+      write("packages/thing/package.json", JSON.stringify({
+        name: "thing",
+        exports: { "./*": "./src/*.ts", "./special/*": "./special/*.ts" },
+      }));
+      write("packages/thing/src/special/foo.ts", "export const decoy = 1;\n");
+      write("packages/thing/special/foo.ts", "export const real = 1;\n");
+      write("entry.ts", 'import { real } from "thing/special/foo";\nvoid real;\n');
+      const closure = importClosure(["entry.ts"], tree);
+      expect(closure.has("packages/thing/special/foo.ts")).toBe(true);
+      expect(closure.has("packages/thing/src/special/foo.ts")).toBe(false);
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
 });
