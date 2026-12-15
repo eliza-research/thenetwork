@@ -57,10 +57,11 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
 }
 
 export function cookieValue(header: string | null, name: string): string | undefined {
-  if (!name.trim()) return undefined;
+  const wanted = name.trim();
+  if (!wanted) return undefined;
   for (const part of (header ?? "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0 && part.slice(0, i).trim() === name) {
+    if (i > 0 && part.slice(0, i).trim() === wanted) {
       try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
     }
   }
