@@ -20,6 +20,7 @@ export function composeThreadText(items: readonly InboxItem[]): string {
 }
 
 export function composeText(items: InboxItem[], delivery: Delivery, token?: string, pageBase?: string): string {
+  if (!delivery || typeof delivery !== "object") throw new Error("compose needs a delivery decision");
   if (items.length === 0) throw new Error("nothing to compose");
   if (delivery.mode === "thread") return composeThreadText(items);
   if (!token) throw new Error("a link delivery needs a task token");
