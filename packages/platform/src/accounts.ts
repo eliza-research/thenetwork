@@ -313,8 +313,9 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   }
   if (b.about !== undefined) { const v = str(b.about, 1000); if (!v) return undefined; out.about = v; }
   if (b.domains !== undefined) {
-    if (!Array.isArray(b.domains) || b.domains.some(d => !isDomainId(d))) return undefined;
-    out.domains = [...new Set(b.domains as DomainId[])];
+    const domains = typeof b.domains === "string" ? [b.domains] : b.domains;
+    if (!Array.isArray(domains) || domains.some(d => !isDomainId(d))) return undefined;
+    out.domains = [...new Set(domains as DomainId[])];
   }
   if (b.attribution !== undefined) {
     const parsedAttr = parseAttribution(b.attribution);
