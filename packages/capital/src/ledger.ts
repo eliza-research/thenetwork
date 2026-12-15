@@ -108,7 +108,7 @@ export class CapitalLedger {
    */
   internalEntries(member: MemberId): readonly LedgerEntry[] {
     const m = this.members.get(member);
-    return m && !m.eligible ? [] : [...(this.byMember.get(member) ?? [])];
+    return !m || !m.eligible ? [] : [...(this.byMember.get(member) ?? [])];
   }
 
   /** All entries, for detection and audit. */
