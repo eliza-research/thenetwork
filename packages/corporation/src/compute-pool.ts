@@ -218,7 +218,7 @@ export class ComputePoolEngine {
   }
 
   getPayoutLedger(): readonly ComputePayoutEntry[] {
-    return this.payoutLedger;
+    return this.payoutLedger.map((entry) => ({ ...entry }));
   }
 
   getTotalPaidCents(): number {
