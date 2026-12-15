@@ -83,6 +83,12 @@ const REFUSED_OPENINGS = new RegExp(
   String.raw`\b(?:not|rather than|instead of)\s+(?:${LABELED_OPENING_COUNT.source}|${MULTIPLIED_OPENING_COUNT.source})`,
   "gi",
 );
+// A count refused after it is named ("2 openings is too many, 1 opening", "2 openings? No, 1
+// opening") is not the headcount either; the stated replacement count is read instead.
+const POSTPOSED_REFUSED_OPENINGS = new RegExp(
+  String.raw`(?:${LABELED_OPENING_COUNT.source}|${MULTIPLIED_OPENING_COUNT.source})(?:\s+(?:is|are|was|were)\s+too many\b|\?\s*no\b(?=\s*[,.;]|$|\s+(?:just|only)\b))`,
+  "gi",
+);
 const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(${SPELLED_COUNT}|${MULTIPLIER_COUNT}|\\d+)\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const NEW_GRAD = "(?:new|recent)[- ]grad(?:uate)?s?";
@@ -275,7 +281,7 @@ export function parsePosting(body: string): PostingDraft {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
   }
-  const counts = t.replace(REFUSED_OPENINGS, " ");
+  const counts = t.replace(REFUSED_OPENINGS, " ").replace(POSTPOSED_REFUSED_OPENINGS, " ");
   const labeled = [...counts.matchAll(new RegExp(LABELED_OPENING_COUNT.source, "gi"))].find(hit => {
     const before = counts.slice(0, hit.index);
     return !(/^people$/i.test(hit[2]!) && AUDIENCE_PEOPLE.test(before) && !SEEKING_PEOPLE.test(before));
