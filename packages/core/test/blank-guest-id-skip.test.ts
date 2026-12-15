@@ -40,4 +40,21 @@ describe("RSVP edges with no usable guest id are skipped", () => {
     const result = normalizeMeetupRsvpPoll(responseData);
     expect(result.rsvps.length).toBe(0);
   });
+  it("skips RSVP edges where both ids are whitespace-only", () => {
+    const responseData = {
+      data: {
+        event: {
+          id: "evt-3",
+          status: "upcoming",
+          rsvps: {
+            edges: [
+              { node: { id: "   ", member: { id: "\t ", name: "Dana" } } },
+            ],
+          },
+        },
+      },
+    };
+    const result = normalizeMeetupRsvpPoll(responseData);
+    expect(result.rsvps.length).toBe(0);
+  });
 });
