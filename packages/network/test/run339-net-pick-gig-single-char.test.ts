@@ -7,5 +7,6 @@ describe("net-pick-gig-single-char", () => {
     expect(pickGigToClose("x gig", open)).toBeUndefined();
     expect(pickGigToClose("the gig", open)).toBe(open[0]);
     expect(pickGigToClose("mover", open)).toBe(open[0]);
+    expect(pickGigToClose("\u00e9", open)).toBeUndefined(); expect(pickGigToClose("\u00df", open)).toBeUndefined();
   });
 });
