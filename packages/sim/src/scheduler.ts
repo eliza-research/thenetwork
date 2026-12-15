@@ -68,7 +68,7 @@ export class Scheduler {
   }
 
   on<T>(kind: string, handler: (ev: ScheduledEvent<T>) => void | Promise<void>) {
-    if (!kind || !kind.trim()) throw new Error("scheduler handler kind must be a non-blank string");
+    if (typeof kind !== "string" || !kind.trim()) throw new Error("scheduler handler kind must be a non-blank string");
     if (typeof handler !== "function") throw new Error(`scheduler handler for ${kind} must be a function`);
     this.handlers.set(kind, handler as any);
   }
