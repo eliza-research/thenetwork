@@ -362,9 +362,13 @@ export function parsePosting(body: string): PostingDraft {
     .filter(hit => hit.at >= 0)
     .sort((a, b) => a.at - b.at)[0];
   if (statedType) d.jobType = statedType.type;
+  const zoneName = String.raw`(?:america\/(?:new_york|chicago|denver|los_angeles)|(?:eastern|central|mountain|pacific)(?:\s+time)?|est|edt|cst|cdt|mst|mdt|pst|pdt|us[- ]?(?:et|ct|mt|pt)|utc|gmt|et|ct|mt|pt)`;
   const zoneText = t
     .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
-    .replace(/\b(?:utc|gmt)\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
+    .replace(/\b(?:utc|gmt)\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ")
+    // A zone the poster ruled out ("Eastern Time is not an option, Pacific Time",
+    // "not Eastern Time") is not the posting timezone.
+    .replace(new RegExp(String.raw`\b${zoneName}(?:\s+(?:working\s+)?hours?)?\s+(?:(?:is|are)\s+)?(?:not|isn't|aren't|no longer)\s+(?:an?\s+option|possible|available|allowed|offered)\b|\b${zoneName}(?:\s+(?:working\s+)?hours?)?\s+(?:won't|will not|doesn't|does not)\s+work\b|\b(?:not|no|never)\s+${zoneName}\b`, "gi"), " ");
   const abbreviation = /(?:^(?:yes[, ]+)?|\b(?:remote|hybrid)[,;( ]+|\b(?:hours?(?: in| are| is)?|time ?zone(?: is| are)?):? |\b\d{1,2}(?::\d\d(?: ?[ap]m)?| ?[ap]m) )(ET|CT|MT|PT)(?=$|[,.);])|\b(ET|CT|MT|PT) (?:working )?hours?\b/i.exec(zoneText);
   const bareZone = abbreviation?.[1] ?? abbreviation?.[2];
   if (/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i.test(zoneText) || bareZone === "ET") d.timezone = "America/New_York";
