@@ -129,8 +129,15 @@ export class MemoryHotCache implements HotCache {
     let delivered = 0;
     for (const sub of [...listeners]) {
       if (!listeners.has(sub)) continue;
-      sub.handler(message);
-      delivered += 1;
+      // One throwing subscriber must not starve the remaining listeners or
+      // fail the publisher: isolate it and count only successful deliveries,
+      // matching the receiver count a Redis-style publish reports.
+      try {
+        sub.handler(message);
+        delivered += 1;
+      } catch {
+        // Isolated subscriber failure; delivery to siblings continues.
+      }
     }
     return delivered;
   }
