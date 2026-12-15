@@ -394,6 +394,9 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
     inherit: true,
   });
 
+  if (!existsSync(path.join(at.root, "vibestack", "spec.ts"))) {
+    throw new Error(`Pinned Eliza spec generator is missing at ${path.join(at.root, "vibestack", "spec.ts")}; the checkout at ${at.root} is incomplete.`);
+  }
   if (!existsSync(path.join(at.root, "packages", "core", "gen"))) {
     mustRun(process.execPath, ["vibestack/spec.ts", "gen", "--owner", "core"], {
       cwd: at.root,
