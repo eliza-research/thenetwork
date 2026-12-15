@@ -8,6 +8,7 @@ import { assistantLink, updatePrompt } from "../src/links.ts";
 
 const out = process.argv[2] ?? "deeplink-test.html";
 const line = process.argv[3] ?? "+15555550100";
+if (!/^\+[1-9]\d{6,14}$/.test(line)) throw new Error(`line must be an E.164 number, got ${JSON.stringify(line)}`);
 const token = "T-7F3K9Q";
 const prompt = updatePrompt(token);
 const importPrompt = "Write a short profile of me for The Network. Use only what you know from our past chats.";
