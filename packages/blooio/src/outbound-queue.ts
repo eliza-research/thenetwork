@@ -1053,10 +1053,15 @@ export class OutboundQueue {
     const now = new Date(this.now);
     for (const i of items) {
       const to = normalizeAddress(i.to);
-      await tx`insert into platform.outbound ${tx({
+      const fp = fingerprint(to, i.text, [], i.kind, this.app, i.memberId, null, "UTC");
+      const wrote = await tx`insert into platform.outbound ${tx({
         id: i.id, app_id: this.app, ...(this.o.network ? { network_id: this.o.network } : {}), member_id: i.memberId, line: this.line, to_address: to, kind: i.kind, body: i.text, media_urls: tx.array([], "TEXT"),
-        fingerprint: fingerprint(to, i.text, [], i.kind, this.app, i.memberId, null, "UTC"), opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
-      })} on conflict (id) do nothing`;
+        fingerprint: fp, opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
+      })} on conflict (id) do nothing returning id`;
+      if (!wrote.length) {
+        const [old] = await tx`select fingerprint from platform.outbound where id = ${i.id}`;
+        if (old?.fingerprint !== fp) throw new IdempotencyConflictError(i.id);
+      }
     }
   }
 
