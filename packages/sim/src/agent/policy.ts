@@ -524,8 +524,8 @@ export { skillFirstPerson };
 /** "is going through X and doesn't..." -> "I'm going through X and don't..." */
 export function firstPerson(fact: string): string {
   return fact
-    .replace(/^is /, "I'm ").replace(/^has /, "I have ")
-    .replace(/\bdoesn't\b/g, "don't").replace(/\bavoids\b/g, "avoid").replace(/\blimits\b/g, "limits");
+    .replace(/^is /i, "I'm ").replace(/^has /i, "I have ")
+    .replace(/\bdoesn't\b/gi, "don't").replace(/\bhasn't\b/gi, "haven't").replace(/\bavoids\b/gi, "avoid").replace(/\blimits\b/gi, "limits");
 }
 
 export function styled(p: Persona, text: string, rng: Rng, positive = true): string {
