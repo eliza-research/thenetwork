@@ -24,8 +24,9 @@ export function composeText(items: InboxItem[], delivery: Delivery, token?: stri
   if (delivery.mode === "thread") return composeThreadText(items);
   if (!token) throw new Error("a link delivery needs a task token");
   if (delivery.mode === "deeplink") {
-    const url = assertSendableUrl(assistantLink(delivery.assistant, updatePrompt(token)));
-    return `${headline(items.length)} Tap to open it in ${ASSISTANT_LABEL[delivery.assistant]}, or reply "${threadUpdateCommand}".\n${url}`;
+    const assistant = delivery.assistant.trim().toLowerCase() as typeof delivery.assistant;
+    const url = assertSendableUrl(assistantLink(assistant, updatePrompt(token)));
+    return `${headline(items.length)} Tap to open it in ${ASSISTANT_LABEL[assistant]}, or reply "${threadUpdateCommand}".\n${url}`;
   }
   const url = assertSendableUrl(buttonPageLink(token, pageBase), pageBase ? [new URL(pageBase).hostname] : []);
   return `${headline(items.length)} Open it here, or reply "${threadUpdateCommand}".\n${url}`;
