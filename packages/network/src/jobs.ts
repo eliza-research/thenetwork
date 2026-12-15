@@ -423,7 +423,8 @@ export function postingsOf(snap: Pick<WorldSnapshot, "members" | "intents" | "fa
   for (const m of snap.members) {
     if (seatOwnerOf(m) !== managerId) continue;
     const i = snap.intents.find(x => x.memberId === m.id && (x.details ?? "").startsWith(JOB_INTENT));
-    const openings = Number(snap.facets.find(f => f.id === `${m.id}:openings`)?.tags.find(t => t.startsWith(T.openings))?.slice(T.openings.length) ?? 0);
+    const rawOpenings = Number(snap.facets.find(f => f.id === `${m.id}:openings`)?.tags.find(t => t.startsWith(T.openings))?.slice(T.openings.length) ?? 0);
+    const openings = Number.isSafeInteger(rawOpenings) && rawOpenings >= 0 ? rawOpenings : 0;
     out.push({ id: postingIdOf(m.id), seat: m.id, title: (i?.objective ?? "").replace(/^Hire:\s*/i, "") || "your job", active: i?.status === "active", openings });
   }
   return out.sort((a, b) => (a.id < b.id ? -1 : 1));
