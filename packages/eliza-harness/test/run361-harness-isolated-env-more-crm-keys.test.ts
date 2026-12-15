@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { isolatedEnv } from "../src/checkout.ts";
 
 describe("harness-isolated-env-more-crm-keys", () => {
   test("harness-isolated-env-more-crm-keys", () => {
-    { const source = readFileSync(new URL("../src/checkout.ts", import.meta.url), "utf8"); expect(source).toContain("PIPEDRIVE_API_TOKEN"); }
-    { expect(source).toContain("isolatedEnv"); }
+    for (const k of ["PIPEDRIVE_API_TOKEN", "CLOSE_API_KEY", "COPPER_API_KEY", "FRESHSALES_API_KEY", "ZOHO_CRM_ACCESS_TOKEN"]) process.env[k] = "secret"; process.env.RUN362_KEEP_ME = "keep";
+    const env = isolatedEnv();
+    for (const k of ["PIPEDRIVE_API_TOKEN", "CLOSE_API_KEY", "COPPER_API_KEY", "FRESHSALES_API_KEY", "ZOHO_CRM_ACCESS_TOKEN"]) expect(env[k]).toBeUndefined();
+    expect(env.RUN362_KEEP_ME).toBe("keep");
+    for (const k of ["PIPEDRIVE_API_TOKEN", "CLOSE_API_KEY", "COPPER_API_KEY", "FRESHSALES_API_KEY", "ZOHO_CRM_ACCESS_TOKEN"]) delete process.env[k]; delete process.env.RUN362_KEEP_ME;
   });
 });
