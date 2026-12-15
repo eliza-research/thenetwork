@@ -8,5 +8,6 @@ describe("net-standing-listline-nan-ends", () => {
     expect(STANDING_COPY.listLine(entry, true)).not.toContain("ends");
     const dated = { ...(entry as object), endsAt: Date.UTC(2026, 11, 20, 12) } as never;
     expect(STANDING_COPY.listLine(dated, true)).toContain("ends Dec 20");
+    const proto = { ...(entry as object), status: "toString", endsAt: null } as never; expect(STANDING_COPY.listLine(proto, false)).toContain("active"); expect(STANDING_COPY.listLine(proto, false)).not.toContain("function");
   });
 });
