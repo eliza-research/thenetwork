@@ -66,20 +66,27 @@ export type SendKind =
   | "relay";
 
 /** Agent-started asks that are not invites (one-question rule). */
-class LockedSendKinds extends Set<SendKind> {
-  constructor(values: Iterable<SendKind>) {
-    super();
-    for (const v of values) super.add(v);
-  }
-  add(): this { throw new Error("outreach kind sets are locked"); }
-  delete(): boolean { throw new Error("outreach kind sets are locked"); }
-  clear(): void { throw new Error("outreach kind sets are locked"); }
-}
-export const ASK_KINDS: ReadonlySet<SendKind> = new LockedSendKinds(["interview", "growth", "checkin", "worthwhile"]);
+const lockedSendKinds = (values: Iterable<SendKind>): ReadonlySet<SendKind> => {
+  const backing = new Set(values);
+  const locked = Object.freeze({
+    get size() { return backing.size; },
+    has: (v: SendKind) => backing.has(v),
+    forEach: (cb: (v: SendKind, v2: SendKind, s: ReadonlySet<SendKind>) => void, thisArg?: unknown) => backing.forEach(v => cb.call(thisArg, v, v, locked as unknown as ReadonlySet<SendKind>)),
+    entries: () => backing.entries(),
+    keys: () => backing.keys(),
+    values: () => backing.values(),
+    [Symbol.iterator]: () => backing[Symbol.iterator](),
+    add: (): never => { throw new Error("outreach kind sets are locked"); },
+    delete: (): never => { throw new Error("outreach kind sets are locked"); },
+    clear: (): never => { throw new Error("outreach kind sets are locked"); },
+  });
+  return locked as unknown as ReadonlySet<SendKind>;
+};
+export const ASK_KINDS: ReadonlySet<SendKind> = lockedSendKinds(["interview", "growth", "checkin", "worthwhile"]);
 /** Interruptions that wait for the member's send slot (initial invites are added by the send path). */
-export const SLOT_KINDS: ReadonlySet<SendKind> = new LockedSendKinds(["interview", "growth", "checkin", "reengage"]);
+export const SLOT_KINDS: ReadonlySet<SendKind> = lockedSendKinds(["interview", "growth", "checkin", "reengage"]);
 /** Never a direct reply, even when sent while handling the member's message. */
-export const NEVER_REPLY: ReadonlySet<SendKind> = new LockedSendKinds(["growth", "reengage", "checkin", "home_help_consent", "worthwhile"]);
+export const NEVER_REPLY: ReadonlySet<SendKind> = lockedSendKinds(["growth", "reengage", "checkin", "home_help_consent", "worthwhile"]);
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
 function fmtFor(tz: string): Intl.DateTimeFormat {
