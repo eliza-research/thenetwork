@@ -43,7 +43,9 @@ export function skillsConfig(env: Record<string, string | undefined> = process.e
   if (Object.keys(staging).length && env.MCP_URL && env.MCP_URL !== DEFAULT_MCP_URL) throw new Error("staging MCP_URL must use the configured site's /mcp endpoint");
   const BACKEND_ORIGIN = origin(env.BACKEND_ORIGIN || DEFAULT_BACKEND_ORIGIN, "BACKEND_ORIGIN");
   const MCP_URL = env.MCP_URL || DEFAULT_MCP_URL;
-  if (!MCP_URL.includes("{domain}")) throw new Error(`MCP_URL must contain {domain}: each site is its own MCP server (got ${MCP_URL})`);
+  if (!/^https?:\/\/{domain}(?=[.:/]|$)/.test(MCP_URL) || MCP_URL.indexOf("{domain}") !== MCP_URL.lastIndexOf("{domain}")) {
+    throw new Error(`MCP_URL must put {domain} at the start of the host: each site is its own MCP server (got ${MCP_URL})`);
+  }
   origin(MCP_URL.replaceAll("{domain}", "example.com"), "MCP_URL");
   const TEXT_LINE = env.TEXT_LINE || DEFAULT_TEXT_LINE;
   if (!/^\+[1-9]\d{7,14}$/.test(TEXT_LINE)) throw new Error(`TEXT_LINE must be an E.164 number (got ${TEXT_LINE})`);
