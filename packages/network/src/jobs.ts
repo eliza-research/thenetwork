@@ -124,7 +124,7 @@ export function normalizeWorkMode(text: string): string {
 }
 
 export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
-  if (/\bremote\b/i.test(modeText)) return "remote";
+  if (/\b(?:remote|distributed|home[- ]based|fully\s+virtual)\b/i.test(modeText)) return "remote";
   if (/\bhybrid\b/i.test(modeText)) return "hybrid";
   if (onsite.test(modeText)) return "onsite";
   if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
