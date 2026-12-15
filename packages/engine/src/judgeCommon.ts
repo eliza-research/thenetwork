@@ -244,7 +244,8 @@ export class ReplyFields {
   bool(key: string, err = key): void { if (typeof this.o[key] !== "boolean") this.errs.push(err); }
   /** Integer-ish score in [1,5] (undefined + error otherwise). */
   score(value: unknown, err: string): number | undefined {
-    const v = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
+    const frac = typeof value === "string" ? /^(\d+(?:\.\d+)?)\s*\/\s*5$/.exec(value.trim()) : null;
+    const v = typeof value === "number" ? value : frac ? Number(frac[1]) : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
     if (!Number.isFinite(v) || v < 1 || v > 5) { this.errs.push(err); return undefined; }
     return v;
   }
