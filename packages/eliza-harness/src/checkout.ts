@@ -184,8 +184,12 @@ function isolatedEnv(): NodeJS.ProcessEnv {
 
 function gitHead(root: string): string | undefined {
   if (!existsSync(path.join(root, ".git"))) return undefined;
-  const res = runCommand("git", ["rev-parse", "HEAD"], { cwd: root });
-  return res.status === 0 ? res.stdout.trim() : undefined;
+  try {
+    const res = runCommand("git", ["rev-parse", "HEAD"], { cwd: root });
+    return res.status === 0 ? res.stdout.trim() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function stampPath(root: string): string {
