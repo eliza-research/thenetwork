@@ -76,7 +76,9 @@ function dedupConcat(lists: readonly (readonly string[] | undefined)[]): string[
 function maxPositive(values: readonly (number | undefined)[]): number | undefined {
   let best: number | undefined;
   for (const value of values) {
-    if (value !== undefined) best = best === undefined ? value : Math.max(best, value);
+    // A non-finite or non-positive layer value is not a resource size: Math.max would
+    // otherwise let one NaN poison the merged memory/cpus, or keep a negative size.
+    if (value !== undefined && Number.isFinite(value) && value > 0) best = best === undefined ? value : Math.max(best, value);
   }
   return best;
 }
