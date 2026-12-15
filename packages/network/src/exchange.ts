@@ -260,10 +260,19 @@ function isFreeListing(text: string): boolean {
   return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !/\$\s*\d/.test(text) && !/\b(?:sell(?:ing)?|for\s+sale)\b/i.test(text));
 }
 
+const ASKING_PRICE_LEAD_RE = /\b(?:now|asking|ask|yours\s+for|selling\s+for|priced\s+at|price\s+is|only)\s*$/i;
+const ORIGINAL_PRICE_LEAD_RE = /\b(?:originally|original\s+price|retail(?:\s+price)?|was|paid|bought(?:\s+it)?\s+for|cost(?:\s+me)?)\s*(?:was\s+|is\s+)?$/i;
+
 function parsePriceCents(text: string): number | null {
   if (isFreeListing(text) && !PRICE_RE.test(text)) return 0;
-  const match = PRICE_RE.exec(text);
-  if (!match) return null;
+  const matches = [...text.matchAll(new RegExp(PRICE_RE.source, "gi"))];
+  if (!matches.length) return null;
+  // "originally $300, now $75" states two amounts; the listing price is the
+  // asking amount, never the original/retail price it is discounted from.
+  const lead = (match: RegExpMatchArray) => text.slice(Math.max(0, match.index - 40), match.index);
+  const match = matches.find(m => ASKING_PRICE_LEAD_RE.test(lead(m)))
+    ?? matches.find(m => !ORIGINAL_PRICE_LEAD_RE.test(lead(m)))
+    ?? matches[0]!;
   const raw = Number(match[1]!.replaceAll(",", ""));
   if (!Number.isFinite(raw) || raw < 0) return null;
   return Math.round(raw * (match[2] ? 100_000 : 100));
