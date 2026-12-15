@@ -367,7 +367,7 @@ export class CapitalLedger {
     for (let i = this.log.length - 1; i >= 0; i--) {
       const e = this.log[i]!;
       if (e.t < from) break;
-      if (e.sign !== 1 || !memberControlled(e)) continue;
+      if (e.sign !== 1 || !memberControlled(e) || this.reversed.has(e.id)) continue;
       if (e.member === member) for (const x of [...e.provenance.counterparts, ...e.provenance.confirmedBy]) ties.add(x);
       else if (e.provenance.confirmedBy.includes(member) || e.provenance.counterparts.includes(member)) ties.add(e.member);
     }
