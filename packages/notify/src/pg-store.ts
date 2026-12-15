@@ -173,10 +173,11 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async actOnDelivery(id: string, on: Surface, at: number) {
+    const wanted = typeof id === "string" ? id.trim() : id;
     const rows = await this.sql`
       with settled as (
         update notify.deliveries set outcome = 'acted', outcome_at = ${new Date(at)}
-        where delivery_id = ${id} and outcome is null returning delivery_id, person_id
+        where delivery_id = ${wanted} and outcome is null returning delivery_id, person_id
       ), counted as (
         insert into notify.surface_signals (person_id, surface, acted, last_used_at)
         select person_id, ${on}, 1, ${new Date(at)} from settled
