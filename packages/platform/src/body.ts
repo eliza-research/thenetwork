@@ -32,5 +32,10 @@ export async function readCapped(req: Pick<Request, "headers" | "body">, max: nu
 /** The body as UTF-8 text, at most `max` bytes. */
 export async function readCappedText(req: Pick<Request, "headers" | "body">, max: number): Promise<string | "too_large"> {
   const b = await readCapped(req, max);
-  return b === "too_large" ? b : new TextDecoder().decode(b);
+  if (b === "too_large") return b;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(b);
+  } catch {
+    return "too_large";
+  }
 }
