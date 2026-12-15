@@ -29,11 +29,11 @@ export function networkKindBits(c: { kind: string; generator?: string; lane?: st
 }
 
 /** Ask-before-proposing questions (was policy.ts ASK_QUESTIONS). */
-export const ASK_QUESTIONS = {
+export const ASK_QUESTIONS = Object.freeze({
   no_structured_want: "What would you most like to do or find in the next few weeks? Something specific, like an activity, a skill to learn or the kind of people you'd like to meet, helps me find the right person.",
   few_facets: "Tell me a bit more about you: two or three things you enjoy or are good at help me find people you'd actually like to meet.",
   romance_prefs: "Before I suggest anyone to date: who are you hoping to meet, and what age range feels right?",
-} as const;
+} as const);
 
 /** Generic activity phrase per lane for probes (was attention.ts GENERIC_ACTIVITY). */
 export const GENERIC_ACTIVITY: Record<Category, string> = Object.freeze({
