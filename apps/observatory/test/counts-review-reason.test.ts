@@ -31,8 +31,6 @@ describe("counts-only review shaping", () => {
   test("the judge hold reason does not reach counts-only roles, but the held state does", () => {
     for (const reason of ["minor_concern", "unsafe_text", "exchange_scam_risk"]) {
       const shaped = countsOpp(held(reason));
-      // Presence is what the counts panels use to tally held items; the reason
-      // itself (e.g. that a minor is involved) is safety detail.
       expect(shaped.review?.exceptionReason).toBeTruthy();
       expect(shaped.review?.exceptionReason).not.toBe(reason);
       expect(JSON.stringify(shaped)).not.toContain(reason);
