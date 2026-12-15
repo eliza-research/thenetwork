@@ -6,7 +6,7 @@
 //   node --import tsx --env-file-if-exists=.env packages/db/dev-pg.ts url     # print the connection URL
 import { findExecutable, spawnProcess } from "../core/src/runtime/process.ts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL } from "../core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, migrate, migrations } from "./migrate.ts";
@@ -76,6 +76,9 @@ async function devPgUpUncached(): Promise<string> {
     return DEV_PG_URL;
   }
   if (ready !== 0) {
+    if (existsSync(join(DEV_PG_DIR, "PG_VERSION")) && lstatSync(join(DEV_PG_DIR, "PG_VERSION")).isSymbolicLink()) {
+      throw new Error(`${join(DEV_PG_DIR, "PG_VERSION")} is a symlink; remove it and re-run dev-pg up`);
+    }
     if (!existsSync(join(DEV_PG_DIR, "PG_VERSION"))) {
       mkdirSync(DEV_PG_DIR, { recursive: true });
       const code = await sh([pgBin("initdb"), "-D", DEV_PG_DIR, "-U", DEV_PG_USER, "-A", "trust", "-E", "UTF8", "--no-locale"], true);
