@@ -41,7 +41,7 @@ export function Icon({ name, size, label, className, ...props }: IconProps) {
       className={cn(iconVariants({ size }), className)}
       {...props}
     >
-      <path d={glyphs[name]} />
+      <path d={glyphs[name] ?? glyphs[Object.keys(glyphs).find((key) => key.toLowerCase() === String(name).trim().toLowerCase()) as IconName]} />
     </svg>
   );
 }
