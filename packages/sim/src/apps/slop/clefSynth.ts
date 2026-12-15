@@ -106,11 +106,13 @@ export function synthLabels(s: SynthPhotos, o: { n: number; dim: Dim; seed: numb
 
 /** Clef answers that `clefFeatures` maps back to the row (for a fake Workers AI fetch). */
 export function synthAnswers(x: Record<string, number>): Record<string, ClefAnswer> {
+  const unit = (value: number | undefined, fallback: number) =>
+    value === undefined ? fallback : Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback;
   const out: Record<string, ClefAnswer> = {};
   for (const [id, q] of Object.entries(CLEF_QUESTIONS)) {
-    if (q.type === "noul") out[id] = { type: "noul", noul: x[id] ?? 0.5 };
-    else if (q.type === "score") out[id] = { type: "score", score: (x[id] ?? 0.5) * (q.criteria.length - 1), confidence: 0.8 };
-    else out[id] = { type: "choice", probabilities: Object.fromEntries(Object.keys(q.criteria).map(k => [k, x[`${id}=${k}`] ?? 0])) };
+    if (q.type === "noul") out[id] = { type: "noul", noul: unit(x[id], 0.5) };
+    else if (q.type === "score") out[id] = { type: "score", score: unit(x[id], 0.5) * (q.criteria.length - 1), confidence: 0.8 };
+    else out[id] = { type: "choice", probabilities: Object.fromEntries(Object.keys(q.criteria).map(k => [k, unit(x[`${id}=${k}`], 0)])) };
   }
   return out;
 }
