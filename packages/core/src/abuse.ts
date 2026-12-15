@@ -23,7 +23,7 @@ const coerciveLead = new RegExp(COERCIVE_LEAD + "$", "i");
 const harmfulTail = new RegExp("^" + HARMFUL_TAIL, "i");
 
 export function hasOrElseThreat(text: string, range?: { start: number; end: number }): boolean {
-  const unquoted = text.replace(QUOTED_SPAN, m => " ".repeat(m.length));
+  const unquoted = text.replace(/[\u200b-\u200d\ufeff]/g, " ").replace(QUOTED_SPAN, m => " ".repeat(m.length));
   for (const phrase of unquoted.matchAll(orElsePhrase)) {
     if (range && (phrase.index < range.start || phrase.index >= range.end)) continue;
     const lead = unquoted.slice(0, phrase.index);
