@@ -26,6 +26,9 @@ export const STRICT_SOBER_TOKENS: ReadonlySet<string> = new Set([
   "alcohol_free",
   "alcohol_boundary",
   "sobriety_wellness",
+  "teetotal",
+  "teetotaler",
+  "teetotaller",
   "dealbreaker:alcohol",
 ]);
 
@@ -88,17 +91,24 @@ export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
 export const WHEELCHAIR_TOKENS: ReadonlySet<string> = new Set([
   "wheelchair",
   "wheelchair_accessible",
+  "wheelchair_user",
+  "step_free",
+  "stepfree",
 ]);
 
 export const LOW_WALKING_TOKENS: ReadonlySet<string> = new Set([
   "low_walking",
   "mobility",
+  "mobility_aid",
+  "no_stairs",
   "no_hiking",
   ...WHEELCHAIR_TOKENS,
 ]);
 
 export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new Set([
   "smoke_free",
+  "non_smoking",
+  "nonsmoking",
   "no_smoking",
   "non_smoker",
   "slop:dealbreaker:smoker",
