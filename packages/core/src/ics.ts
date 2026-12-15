@@ -23,7 +23,7 @@ export class MeetupIcsLeakError extends Error {
   constructor(reasons: readonly string[]) {
     super(`Calendar invite blocked by leak check (${reasons.join(", ")})`);
     this.name = "MeetupIcsLeakError";
-    this.reasons = [...reasons];
+    this.reasons = Object.freeze([...reasons]);
   }
 }
 
