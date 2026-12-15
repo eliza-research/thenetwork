@@ -230,7 +230,7 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
       const { val, nextIdx } = takeValue(i, "--days", inline);
       i = nextIdx;
       const parsed = Number.parseInt(val, 10);
-      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 3650 || String(parsed) !== val.trim()) {
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 3650 || !/^\d+$/.test(val.trim())) {
         throw new Error(`Invalid --days value '${val}': expected integer in [1, 3650].`);
       }
       days = parsed;
