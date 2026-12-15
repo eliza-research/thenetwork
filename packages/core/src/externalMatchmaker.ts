@@ -268,7 +268,7 @@ export function consentStateToCoreCode(state: ExternalProspectConsentState): num
   }
 }
 
-const EXTENDED_TLDS = "com|date|party|help|biz|app|io|co|net|org|me|gg|ai|xyz|ly|gy|gl|gd|ee|ma|to|us|uk|ca";
+const EXTENDED_TLDS = "com|date|dating|singles|love|social|chat|link|site|online|club|dev|party|help|biz|app|io|co|net|org|me|gg|ai|xyz|ly|gy|gl|gd|ee|ma|to|us|uk|ca";
 const SPELLED_OR_SPACED_EXTENDED_DOT = new RegExp(
   `(?<=[a-z0-9])(?:\\s{0,3}(?:\\[\\s{0,2}\\.\\s{0,2}\\]|\\(\\s{0,2}\\.\\s{0,2}\\)|\\{\\s{0,2}\\.\\s{0,2}\\}|<\\s{0,2}\\.\\s{0,2}>)\\s{0,3}|[\\s([{<]+(?:dot|punto)[\\s)\\]}>]+|\\s+\\.\\s*)(?=(?:${EXTENDED_TLDS})\\b)`,
   "g"
