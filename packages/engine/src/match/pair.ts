@@ -22,11 +22,12 @@ export const sharesTag = (a: MatchProfile, b: MatchProfile): boolean =>
 interface TermValues { readonly complement: number; readonly affinity: number; readonly closeness: number; readonly pack: number }
 
 export function weightedTerms(weights: LaneWeights, hasTraits: boolean, hasPackValue: boolean, values: TermValues): UtilityTerm[] {
+  const finite = (n: number) => (Number.isFinite(n) ? n : 0);
   return [
-    { weight: weights.complement, value: values.complement },
-    { weight: weights.affinity, value: values.affinity },
-    { weight: hasTraits ? weights.closeness : 0, value: values.closeness },
-    { weight: hasPackValue ? weights.pack : 0, value: values.pack },
+    { weight: finite(weights.complement), value: finite(values.complement) },
+    { weight: finite(weights.affinity), value: finite(values.affinity) },
+    { weight: hasTraits ? finite(weights.closeness) : 0, value: finite(values.closeness) },
+    { weight: hasPackValue ? finite(weights.pack) : 0, value: finite(values.pack) },
   ];
 }
 
