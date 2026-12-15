@@ -20,7 +20,7 @@ export function isBlooioDisabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
   const raw = env.BLOOIO_DISABLED?.trim().toLowerCase();
-  return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
+  return raw === "1" || raw === "true" || raw === "yes" || raw === "on" || raw === "y" || raw === "t" || raw === "disabled" || raw === "disable";
 }
 
 function trimTrailingSlash(url: string): string {
