@@ -172,7 +172,12 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "GIT_SSL_NO_VERIFY" ||
+      key === "GIT_SSL_CAINFO" ||
+      key === "GIT_SSL_CAPATH" ||
+      key === "GIT_SSL_CERT" ||
+      key === "GIT_SSL_KEY"
     ) {
       continue;
     }
