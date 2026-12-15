@@ -434,6 +434,15 @@ test("inviteVouchEvidence reads best friends as a strong depth, negated as somew
   expect(inviteVouchEvidence("5 months, we aren't staunch buddies")).toEqual({ durationMonths: 5, depth: "somewhat" });
   expect(inviteVouchEvidence("5 years, wouldn't say we're staunch buddies")).toEqual({ durationMonths: 60, depth: "somewhat" });
   expect(inviteVouchEvidence("5 years, we are not staunch buddies")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, they're my staunch buddies")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, they’re my staunch buddies")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, we're staunch buddies' sister")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, we’re staunch buddies’ sister")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, they're my staunch buddies' sister")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, they’re my staunch buddies’ sister")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, they're his staunch buddies")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, they aren't my staunch buddies")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say they're my staunch buddies")).toEqual({ durationMonths: 5, depth: "somewhat" });
 });
 
 test("inviteVouchEvidence adds a second duration after and", () => {
