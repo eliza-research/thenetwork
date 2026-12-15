@@ -434,10 +434,15 @@ export function gigRateOk(wk: GigWorkerProfile, g: GigProfile): boolean {
   const direct = wk.floors[g.rateUnit];
   if (direct !== undefined) return g.rateMaxCents >= direct;
   const estHours = gigEstimatedHours(g);
-  const gigHourlyMax = toHourlyEquivalentCents(g.rateUnit, g.rateMaxCents, estHours);
+  // Compare exact hourly equivalents, not the rounded cents
+  // toHourlyEquivalentCents returns for display: rounding the gig's daily
+  // max up (40004/day -> 5001/h) let it pass a 5001/h worker floor it
+  // actually falls 4 cents/day short of. Cross-multiplying the
+  // cents-per-hour fractions keeps the comparison exact.
+  const divisor = (unit: GigRateUnit) => unit === "GigHourly" ? 1 : unit === "GigDaily" ? 8 : estHours;
   for (const unit of ["GigHourly", "GigDaily", "GigFixed"] as const) {
     const floor = wk.floors[unit];
-    if (floor !== undefined && gigHourlyMax < toHourlyEquivalentCents(unit, floor, estHours)) return false;
+    if (floor !== undefined && g.rateMaxCents * divisor(unit) < floor * divisor(g.rateUnit)) return false;
   }
   return true;
 }
