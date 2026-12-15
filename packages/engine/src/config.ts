@@ -379,7 +379,13 @@ export function resolveAttention(input: AttentionConfigInput = {}): AttentionCon
  */
 export function engineSupplyBudgets(att: AttentionConfig = DEFAULT_ATTENTION): EngineConfigInput {
   const out: Partial<Record<ParticipationState, { limit: number; periodDays: number }>> = {};
-  for (const st of Object.keys(att.caps) as ParticipationState[]) out[st] = { limit: att.caps[st].limit * Math.max(1, att.maxItems[st]), periodDays: att.caps[st].periodDays };
+  for (const st of Object.keys(att.caps) as ParticipationState[]) {
+    const cap = att.caps[st];
+    const limit = Number.isFinite(cap.limit) ? Math.max(0, Math.floor(cap.limit)) : 0;
+    const items = Number.isFinite(att.maxItems[st]) ? Math.max(1, Math.floor(att.maxItems[st])) : 1;
+    const periodDays = Number.isFinite(cap.periodDays) && cap.periodDays > 0 ? Math.floor(cap.periodDays) : 7;
+    out[st] = { limit: limit * items, periodDays };
+  }
   return { budgets: out };
 }
 function stableStringifyConfig(v: unknown): string {
