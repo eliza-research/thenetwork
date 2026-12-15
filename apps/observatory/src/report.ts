@@ -7,6 +7,7 @@
 //       [--network consent|stub] [--judge stand-in|hold-every-item]
 import { parseArgs } from "node:util";
 import { DAY } from "@thenetwork/core";
+import { countArg } from "./report-args.ts";
 import { scoreboard } from "./scoring.ts";
 import { GameSource } from "./sources/game.ts";
 
@@ -30,9 +31,18 @@ if (!a.seed?.trim() || !Number.isFinite(seed)) {
   console.error("--seed must be a finite number");
   process.exit(2);
 }
-const days = Number(a.days);
+const days = countArg(a.days);
+if (days === undefined) {
+  console.error("--days must be a finite number of days, zero or more");
+  process.exit(2);
+}
+const personas = countArg(a.personas, { integer: true });
+if (personas === undefined) {
+  console.error("--personas must be a whole number of personas, zero or more");
+  process.exit(2);
+}
 const g = new GameSource({
-  seed, days, engine, personas: Number(a.personas), pushMs: 3_600_000, tickMs: 3_600_000,
+  seed, days, engine, personas, pushMs: 3_600_000, tickMs: 3_600_000,
   network, judge,
 });
 const t0 = performance.now();
