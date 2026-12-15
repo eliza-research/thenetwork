@@ -64,6 +64,7 @@ export class Scheduler {
   private handlers = new Map<string, (ev: ScheduledEvent<any>) => void | Promise<void>>();
   processed = 0;
   constructor(readonly clock: SimClock, private opts: SchedulerOptions) {
+    if (!["discrete", "accelerated", "realtime"].includes(opts.mode)) throw new RangeError(`unknown scheduler mode: ${opts.mode}`);
     if (opts.mode === "accelerated" && opts.speed !== undefined) requirePositiveSimulationValue(opts.speed, "accelerated speed");
   }
 
