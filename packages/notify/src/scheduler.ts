@@ -358,6 +358,7 @@ export class Notifier {
    */
   async readUpdates(callerPersonId: string, surface: Surface, now: number, token?: string,
     opts: { app?: string; visible?: (items: InboxItem[]) => Promise<InboxItem[]>; withheld?: (items: InboxItem[]) => InboxItem[] } = {}): Promise<InboxItem[]> {
+    if (typeof callerPersonId === "string") callerPersonId = callerPersonId.trim();
     await this.store.touch(callerPersonId, surface, now);
     // A surface bound to one app (an MCP grant) never sees another app's items: cross-app privacy.
     let items = (await this.store.unseen(callerPersonId, now)).filter(i => appAllowsInboxItem(opts.app !== undefined, i.app === opts.app));
