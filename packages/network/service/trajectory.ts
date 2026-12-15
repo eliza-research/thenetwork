@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { Clock } from "../../core/src/clock.ts";
-import { setGlobalTrajectoryRecorder } from "../../core/src/llm.ts";
+import { getGlobalTrajectoryRecorder, setGlobalTrajectoryRecorder } from "../../core/src/llm.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   BufferedTrajectoryWriter,
@@ -118,7 +118,9 @@ export async function createTrajectorySystem(options: TrajectorySystemOptions): 
     async shutdown() {
       if (closed) return;
       closed = true;
-      if (registerGlobal) setGlobalTrajectoryRecorder(undefined);
+      // Only unregister our own recorder: a newer system may have replaced
+      // it, and shutting this one down must not silence that one.
+      if (registerGlobal && getGlobalTrajectoryRecorder() === recorder) setGlobalTrajectoryRecorder(undefined);
       await writer.shutdown();
     },
   };
