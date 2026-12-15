@@ -70,11 +70,11 @@ export function FunnelChart({
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden className="size-2 rounded-sm bg-chart-1" />
-            <span>{primaryLabel}</span>
+            <span>{primaryLabel.trim() || "Current"}</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden className="size-2 rounded-sm bg-chart-2" />
-            <span>{comparisonLabel}</span>
+            <span>{comparisonLabel.trim() || "Baseline"}</span>
           </span>
         </div>
       ) : null}
@@ -90,10 +90,10 @@ export function FunnelChart({
           const rowInner = (
             <>
               <div className="flex w-44 shrink-0 items-center justify-between gap-2">
-                <span className="truncate text-sm font-medium text-foreground">{step.label}</span>
-                {step.medianLatency ? (
+                <span className="truncate text-sm font-medium text-foreground">{step.label.trim() || "Stage"}</span>
+                {step.medianLatency?.trim() ? (
                   <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
-                    {step.medianLatency}
+                    {step.medianLatency.trim()}
                   </span>
                 ) : null}
               </div>
