@@ -48,7 +48,7 @@ export function parseScreenVerdict(raw: unknown, attending: string[]): ScreenVer
   const o = f.o;
   const reasoning = f.text("reasoning");
   const verdict = f.verdict(false);
-  const mp = f.prob("match_probability");
+  const mp = f.prob("match_probability", o.match_probability ?? o.matchProbability);
   f.bool("dealbreaker");
   const acc: Record<string, number> = {};
   for (const r of attending) { const p = f.prob(`accept_probability.${r}`, o.accept_probability?.[r]); if (p !== undefined) acc[r] = p; }
