@@ -82,7 +82,9 @@ async function devPgUpUncached(): Promise<string> {
       if (code !== 0) throw new Error("initdb failed");
     }
     const serverLog = join(DEV_PG_DIR, "server.log");
-    if (existsSync(serverLog) && lstatSync(serverLog).isSymbolicLink()) {
+    let serverLogIsLink = false;
+    try { serverLogIsLink = lstatSync(serverLog).isSymbolicLink(); } catch { serverLogIsLink = false; }
+    if (serverLogIsLink) {
       throw new Error(`${serverLog} is a symlink; remove it and re-run dev-pg up`);
     }
     const socketOption = process.platform === "win32" ? "" : " -k /tmp";
