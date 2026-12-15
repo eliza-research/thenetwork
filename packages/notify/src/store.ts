@@ -159,7 +159,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async capSendsSince(personId: string, since: number) {
-    return [...this.deliveries.values()].filter(d => d.personId === personId && d.countsTowardCap && d.sentAt >= since).map(d => d.sentAt).sort((a, b) => a - b);
+    const person = typeof personId === "string" ? personId.trim() : personId;
+    return [...this.deliveries.values()].filter(d => d.personId === person && d.countsTowardCap && d.sentAt >= since).map(d => d.sentAt).sort((a, b) => a - b);
   }
 
   async actOnDelivery(id: string, on: Surface, at: number) {
