@@ -749,8 +749,8 @@ function ranks(xs: readonly number[]): number[] {
 
 /** Spearman rank correlation; NaN with fewer than two points or no variance. */
 export function spearman(xs: readonly number[], ys: readonly number[]): number {
-  const n = Math.min(xs.length, ys.length);
-  return pearson(ranks(xs.slice(0, n)), ranks(ys.slice(0, n)));
+  const pairs = xs.slice(0, Math.min(xs.length, ys.length)).map((x, i) => [x, ys[i]!] as const).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+  return pearson(ranks(pairs.map(([x]) => x)), ranks(pairs.map(([, y]) => y)));
 }
 
 /**
