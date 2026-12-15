@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { deviceView, parseAppDirResponse } from "../src/device.ts";
+import { promptFor } from "../src/doc.ts";
 import { closeSimWorker, locateGenModule, simulateModule } from "../src/graph.ts";
 import { ensurePreview } from "../src/preview.ts";
 import {
@@ -347,5 +348,20 @@ describe('polyglot Studio model simulation (spec/index.md, "Story: Preview the a
     });
     expect(simStep.available).toBe(true);
     expect(simStep.state).toEqual({ balance: "115792089237316195423570985008687907853269984665640564039457584007913129639935" });
+  });
+});
+
+describe("promptFor limit", () => {
+  const manifest = { published: "", changes: [], regenerate: [], code: [], citations: [] };
+
+  it("never returns more than the limit, with or without a manifest", () => {
+    expect(promptFor(undefined, { check: "pnpm check" }, 10)).toHaveLength(10);
+    expect(promptFor(manifest, { check: "pnpm check" }, 10)).toHaveLength(10);
+  });
+
+  it("a negative or NaN limit allows no characters", () => {
+    expect(promptFor(undefined, { check: "pnpm check" }, -1)).toBe("");
+    expect(promptFor(manifest, { check: "pnpm check" }, -1)).toBe("");
+    expect(promptFor(manifest, { check: "pnpm check" }, Number.NaN)).toBe("");
   });
 });
