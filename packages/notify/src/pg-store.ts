@@ -78,6 +78,8 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async addDelivered(input: InboxItemInput, d: Parameters<NotifyStore["addDelivered"]>[1]) {
+    const deliveredPerson = typeof input.personId === "string" ? input.personId.trim() : input.personId;
+    input = { ...input, personId: deliveredPerson };
     return this.sql.begin(async tx => {
       const r = await this.insertItem(tx, input, d.sentAt, true);
       if (r.item.notifiedAt !== undefined) return r;
