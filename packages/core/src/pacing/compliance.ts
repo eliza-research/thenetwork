@@ -194,6 +194,7 @@ export function hasUnrenderedTemplateTokens(text: string): boolean {
 export function lintComplianceCopy(input: CopyLintInput): CopyLintResult {
   const violations: string[] = [];
   const combined = `${input.subject ?? ""}\n${input.text}`;
+  const channel = typeof input.channel === "string" ? input.channel.trim().toLowerCase() : "";
 
   if (!input.text.trim()) {
     violations.push("empty_body");
@@ -205,7 +206,7 @@ export function lintComplianceCopy(input: CopyLintInput): CopyLintResult {
     violations.push("prohibited_claim");
   }
 
-  if (input.channel === "email" && input.isCommercial !== false) {
+  if (channel === "email" && input.isCommercial !== false) {
     if (!POSTAL_ADDRESS_RE.test(input.text)) {
       violations.push("missing_postal_address");
     }
@@ -227,7 +228,7 @@ export function lintComplianceCopy(input: CopyLintInput): CopyLintResult {
     }
   }
 
-  if (input.channel === "sms" && input.isCommercial !== false) {
+  if (channel === "sms" && input.isCommercial !== false) {
     if (!/\bstop\b/i.test(input.text)) {
       violations.push("missing_sms_stop_disclosure");
     }
@@ -237,7 +238,7 @@ export function lintComplianceCopy(input: CopyLintInput): CopyLintResult {
     violations.push("missing_ai_disclosure");
   }
 
-  if (input.channel === "creator" && input.isCommercial !== false) {
+  if (channel === "creator" && input.isCommercial !== false) {
     if (!FTC_TAG_RE.test(combined)) {
       violations.push("missing_ftc_disclosure");
     }
