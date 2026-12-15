@@ -15,6 +15,7 @@ export function simulationSeeds(value: string | undefined, commaList = false): n
   const selections = commaList ? (value ?? "").split(",") : [value ?? ""];
   const seeds: number[] = [];
   for (const selection of selections) {
+    if (commaList && !selection.trim()) continue;
     const pair = SEED_RANGE.exec(selection.trim());
     const first = simulationNumber(pair?.[1] ?? selection);
     const last = pair ? simulationNumber(pair[2]) : first;
