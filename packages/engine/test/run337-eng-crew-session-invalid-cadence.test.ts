@@ -7,5 +7,6 @@ describe("eng-crew-session-invalid-cadence", () => {
     expect(crewSessionPlan({} as never, crew, 100000, undefined)).toBeNull();
     expect(crewSessionPlan({} as never, { ...(crew as object), cadenceDays: NaN } as never, 100000, undefined)).toBeNull();
     expect(crewSessionPlan({} as never, { ...(crew as object), cadenceDays: 7 } as never, NaN, undefined)).toBeNull();
+    expect(crewSessionPlan({} as never, { ...(crew as object), cadenceDays: 5e-324 } as never, 100000, undefined)).toBeNull(); expect(crewSessionPlan({} as never, { ...(crew as object), cadenceDays: 1e-9 } as never, 100000, undefined)).toBeNull();
   });
 });
