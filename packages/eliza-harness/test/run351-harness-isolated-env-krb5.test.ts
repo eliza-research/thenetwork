@@ -8,5 +8,6 @@ describe("harness-isolated-env-krb5", () => {
     expect(source).toContain("isolatedEnv");
     expect(source).toContain("KRB5_CONFIG");
     expect(source).toContain("KRB5_KTNAME");
+    expect(source).toContain("KRB5_CLIENT_KTNAME");
   });
 });

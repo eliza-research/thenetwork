@@ -173,7 +173,7 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
-      key === "KRB5CCNAME" || key === "KRB5_CONFIG" || key === "KRB5_KTNAME"
+      key === "KRB5CCNAME" || key === "KRB5_CONFIG" || key === "KRB5_KTNAME" || key === "KRB5_CLIENT_KTNAME"
     ) {
       continue;
     }
