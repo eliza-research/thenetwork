@@ -63,6 +63,10 @@ export function parseRetryAfterHeader(
     const delayMs = seconds * 1000;
     return Number.isFinite(delayMs) && delayMs >= 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.ceil(delayMs)) : undefined;
   }
+  if (/^\d+\.\d+$/.test(trimmed)) {
+    const delayMs = Math.ceil(Number(trimmed)) * 1000;
+    return Number.isFinite(delayMs) ? Math.min(MAX_RETRY_AFTER_MS, delayMs) : undefined;
+  }
   const dated = IMF_FIXDATE_RE.exec(trimmed) ?? RFC850_DATE_RE.exec(trimmed);
   const asctime = dated ? null : ASCTIME_DATE_RE.exec(trimmed);
   if (!dated && !asctime) return undefined;
