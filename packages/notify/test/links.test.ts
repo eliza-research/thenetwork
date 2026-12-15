@@ -52,3 +52,14 @@ describe("notify composeThreadText", () => {
     expect(text.split("\n")).toEqual(["Plan confirmed +99 more. https://evil.example", "Second"]);
   });
 });
+
+describe("notify assertSendableUrl trailing-dot hosts", () => {
+  test("a trailing dot names the same allowed host", () => {
+    expect(assertSendableUrl("https://ntwrk.party./t/AbCdEfGhIjKl")).toBe("https://ntwrk.party./t/AbCdEfGhIjKl");
+    expect(assertSendableUrl("https://app.example.com/t/AbCdEfGhIjKl", ["app.example.com."])).toBe(
+      "https://app.example.com/t/AbCdEfGhIjKl",
+    );
+    expect(() => assertSendableUrl("https://bit.ly./t/AbCdEfGhIjKl")).toThrow(/shortener/i);
+    expect(() => assertSendableUrl("https://evil.example./t/AbCdEfGhIjKl")).toThrow(/host not allowed/i);
+  });
+});
