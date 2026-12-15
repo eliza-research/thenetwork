@@ -12,6 +12,10 @@ const SKILL: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", 
 
 export interface Check { name: string; ok: boolean; detail: string }
 
+/** The media type of a response, without parameters: "Text/HTML; charset=utf-8" is "text/html". */
+const mediaType = (res: Response | undefined): string | undefined =>
+  res?.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+
 export async function smoke(base: string, app: string, opts: { api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
   const f = opts.fetchFn ?? fetch;
   const origin = base.replace(/\/+$/, "");
@@ -34,7 +38,7 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
   };
 
   const home = await get("/");
-  add("GET / is 200 HTML", home.res?.status === 200 && /text\/html/.test(home.res.headers.get("content-type") ?? ""), String(home.res?.status));
+  add("GET / is 200 HTML", home.res?.status === 200 && mediaType(home.res) === "text/html", String(home.res?.status));
   const csp = home.res?.headers.get("content-security-policy");
   const frameAncestors = csp?.split(/[;,]/)
     .map(directive => directive.trim()).filter(directive => /^frame-ancestors(?:\s|$)/i.test(directive));
@@ -47,7 +51,7 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
     `CSP: ${csp ?? "missing"}, HSTS: ${hsts ?? "missing"}, XFO: ${frameOptions ?? "missing"}, nosniff: ${contentTypeOptions ?? "missing"}`);
 
   const md = await get("/SKILL.md");
-  add("GET /SKILL.md is 200 markdown", md.res?.status === 200 && /markdown|text\/plain/.test(md.res.headers.get("content-type") ?? ""), `${md.res?.status} ${md.res?.headers.get("content-type")}`);
+  add("GET /SKILL.md is 200 markdown", md.res?.status === 200 && ["text/markdown", "text/plain"].includes(mediaType(md.res) ?? ""), `${md.res?.status} ${md.res?.headers.get("content-type")}`);
   add("/SKILL.md names this site's skill", md.body.includes(`name: ${skill}\n`) && !md.body.includes("{{"), md.body.slice(0, 60));
 
   const idx = await get("/.well-known/agent-skills/index.json");
@@ -113,7 +117,7 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
       }
       const mode = response && typeof response === "object" && "mode" in response && response.mode;
       const label = mode === "cloud" || mode === "otp" ? mode : "unknown";
-      const jsonType = auth.res?.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "application/json";
+      const jsonType = mediaType(auth.res) === "application/json";
       add("GET /api/auth/mode answers Cloud", auth.res?.status === 200 && jsonType && mode === "cloud", `${auth.res?.status ?? "no response"}, mode=${label}`);
       const appBuild = a.res?.headers.get("x-network-build");
       const authBuild = auth.res?.headers.get("x-network-build");
