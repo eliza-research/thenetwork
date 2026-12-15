@@ -59,7 +59,7 @@ export function clefFeatureRow(questions: Record<string, ClefQuestion>, answers:
   const confs: number[] = [];
   for (const [id, q] of Object.entries(questions)) {
     const a = answers[id];
-    if (confidenceOf(id) && Number.isFinite(Number(a?.confidence))) confs.push(clamp01(Number(a!.confidence)));
+    if (confidenceOf(id) && typeof a?.confidence === "number" && Number.isFinite(a.confidence)) confs.push(clamp01(a.confidence));
     if (q.type === "noul") { x[id] = clamp01(Number(a?.noul ?? 0.5)); continue; }
     if (q.type === "score") {
       let s = Number(a?.score);
