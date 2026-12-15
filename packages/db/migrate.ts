@@ -129,8 +129,8 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  const channelBinding = parsedUrl?.searchParams.get("channel_binding");
-  if (channelBinding !== undefined && channelBinding !== null && channelBinding !== "require") {
+  const channelBindings = [...(parsedUrl?.searchParams.entries() ?? [])].filter(([name]) => name.toLowerCase() === "channel_binding").map(([, value]) => value);
+  if (channelBindings.some(value => value !== "require")) {
     throw new Error("database url must require channel binding when it names it");
   }
   const list = migrations();
