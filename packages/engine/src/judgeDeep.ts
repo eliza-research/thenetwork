@@ -73,7 +73,8 @@ export function parseDeepVerdict(raw: unknown, attending: string[]): DeepVerdict
     const t = String(o.would_thank_us?.[r] ?? "unsure").toLowerCase();
     thank[r] = t === "yes" || t === "no" ? t : "unsure";
   }
-  const q = o.question_to_ask && typeof o.question_to_ask === "object" ? { ref: str(o.question_to_ask.ref, 12), question: str(o.question_to_ask.question, 400) } : undefined;
+  const qRaw = o.question_to_ask ?? o.questionToAsk;
+  const q = qRaw && typeof qRaw === "object" ? { ref: str(qRaw.ref, 12), question: str(qRaw.question, 400) } : undefined;
   const why: Record<string, string> = {};
   for (const r of attending) why[r] = typeof o.member_why === "object" && o.member_why ? str(o.member_why[r], 600) : "";
   return {
