@@ -272,7 +272,7 @@ const jsDay = (ts: number, tz: string) => (localParts(ts, tz).weekday + 1) % 7;
  * Overnight hours (local) in which a member aged 13-17 is never messaged, on any day, whatever
  * their own quiet hours say (engine-attention-plans-6). School nights extend it to cfg.minors.quietHours.
  */
-export const MINOR_OVERNIGHT: [number, number] = [22, 7];
+export const MINOR_OVERNIGHT: [number, number] = Object.freeze([22, 7]) as [number, number];
 
 /** Member quiet hours, plus 20:00-08:00 local on school nights for members aged 13-17 (D9) and MINOR_OVERNIGHT every night. */
 export function inMemberQuietHours(m: Pick<MemberAttention, "tz" | "quietHours" | "age">, t: number, cfg: AttentionConfig = DEFAULT_ATTENTION): boolean {
