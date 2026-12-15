@@ -17,7 +17,7 @@ export function scanSpec(text: string): { text: string; kind: LineKind }[] {
     }
     if (fence) return { text, kind: fence.quint ? "quint" : "fenced" };
     if (marker && (marker[1][0] === "~" || !marker[2].includes("`"))) {
-      fence = { mark: marker[1], quint: marker[2].trim().split(/\s+/)[0] === "quint" };
+      fence = { mark: marker[1], quint: marker[2].trim().split(/\s+/)[0]?.toLowerCase() === "quint" };
       return { text, kind: fence.quint ? "open quint" : "open" };
     }
     return { text, kind: text.startsWith("## ") ? "story" : text.startsWith("### ") ? "rule" : "prose" };
