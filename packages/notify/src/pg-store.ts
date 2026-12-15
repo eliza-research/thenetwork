@@ -101,6 +101,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async unseen(personId: string, now: number) {
+    if (!Number.isFinite(now)) return [];
     const rows = await this.sql`
       select * from notify.inbox_items
       where person_id = ${personId} and seen_at is null and (expires_at is null or expires_at > ${new Date(now)})
@@ -109,6 +110,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async peopleWithPending(now: number) {
+    if (!Number.isFinite(now)) return [];
     const rows = await this.sql`
       select distinct person_id from notify.inbox_items
       where seen_at is null and notified_at is null and (expires_at is null or expires_at > ${new Date(now)})
