@@ -68,7 +68,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "review_completed":
       return need(str(e.member), "member") ?? need(typeof e.items === "number" && Number.isInteger(e.items) && e.items >= 0, "items must be an integer, 0 or more");
     case "fraud_confirmed":
-      return need(ids(e.members) && (e.members as unknown[]).length > 1, "members must list at least two member ids");
+      return need(ids(e.members) && new Set(e.members as string[]).size > 1, "members must list at least two distinct member ids");
     case "declined":
       return need(str(e.member), "member") ?? need(e.planId === undefined || str(e.planId), "planId");
     case "state_changed":
