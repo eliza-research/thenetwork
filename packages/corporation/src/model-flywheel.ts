@@ -118,7 +118,13 @@ export function verifySigstoreProvenance(
   if (!isValidSha256Hex(expectedSha256)) return false;
   if (bundle.rekorLogId.trim().length < 8) return false;
   const issuer = bundle.certificateIssuer.trim();
-  if (!issuer.startsWith("https://") || issuer.includes("#") || issuer.includes("?")) return false;
+  let issuerUrl: URL;
+  try {
+    issuerUrl = new URL(issuer);
+  } catch {
+    return false;
+  }
+  if (issuerUrl.protocol !== "https:" || issuerUrl.username || issuerUrl.password || issuerUrl.search || issuerUrl.hash || !issuerUrl.hostname.includes(".") || /[\s\\]/.test(issuer)) return false;
   if (bundle.signature.trim().length < 16) return false;
   return bundle.subjectDigestSha256.trim().toLowerCase() === expectedSha256.trim().toLowerCase();
 }
