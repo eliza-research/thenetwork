@@ -148,7 +148,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const byProvider = new Map<string, { voucher: MemberId; provider: MemberId; invitees: Set<MemberId> }>();
   for (const e of recent) {
     if (e.category !== "vouch") continue;
-    const providers = [...new Set(e.provenance.confirmedBy.filter(p => p && p.trim()))];
+    const providers = [...new Set(e.provenance.confirmedBy.map(p => typeof p === "string" ? p.trim() : p).filter(p => p))];
     if (providers.length && providers.every(p => mutual(p, e.member))) {
       add({ kind: "vouch_ring", members: [e.member, ...e.provenance.counterparts, ...providers], t: now, evidence: { providers: providers.length } });
     }
