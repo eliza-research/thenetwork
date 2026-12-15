@@ -131,6 +131,9 @@ function runCommand(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
+  if (command.includes("\0") || args.some((arg) => arg.includes("\0"))) {
+    throw new Error(`Command argument contains a NUL character: ${command}`);
+  }
   const result = spawnSync(command, args, {
     cwd: options.cwd,
     env: options.env,
