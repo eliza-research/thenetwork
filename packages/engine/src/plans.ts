@@ -206,7 +206,7 @@ export function teenPlanWindowAllowed(slot: TimeSlot, tz: string): boolean {
 }
 
 export const planRoster = (plan: Pick<Plan, "invited" | "alternates" | "hostId">): MemberId[] =>
-  [...new Set([...plan.invited, ...plan.alternates, ...(plan.hostId ? [plan.hostId] : [])])];
+  [...new Set([...plan.invited, ...plan.alternates, ...(plan.hostId ? [plan.hostId] : [])].map(id => id.trim()).filter(Boolean))] as MemberId[];
 
 export function teenPlanReason(w: World, plan: Pick<Plan, "invited" | "alternates" | "hostId" | "activityId" | "eventId" | "category" | "window" | "city" | "venueId">, venueOf: VenueAges, windows: readonly TimeSlot[] = []): "underage" | null {
   const roster = planRoster(plan);
