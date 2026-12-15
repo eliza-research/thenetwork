@@ -69,12 +69,13 @@ export function HeatmapGrid({
   const metric = metrics.find((m) => m.key === metricKey) ?? metrics[0];
   const format = metric.format ?? defaultFormat;
 
+  const clean = (v: number | undefined) => (Number.isFinite(v) ? Math.max(0, v!) : 0);
   let maxVal = 0;
   let peak = { day: 0, hour: 0, value: 0 };
   for (let d = 0; d < dayLabels.length; d++) {
     const row = metric.values[d] ?? [];
     for (let h = 0; h < 24; h++) {
-      const val = row[h] ?? 0;
+      const val = clean(row[h]);
       if (val > maxVal) {
         maxVal = val;
         peak = { day: d, hour: h, value: val };
@@ -91,7 +92,7 @@ export function HeatmapGrid({
     ? {
         day: inspected.day,
         hour: inspected.hour,
-        value: metric.values[inspected.day]?.[inspected.hour] ?? 0,
+        value: clean(metric.values[inspected.day]?.[inspected.hour]),
       }
     : peak;
 
@@ -135,7 +136,7 @@ export function HeatmapGrid({
                 {day}
               </span>
               {hours.map((hourIndex) => {
-                const value = row[hourIndex] ?? 0;
+                const value = clean(row[hourIndex]);
                 const ratio = maxVal > 0 ? value / maxVal : 0;
                 const isActive = inspected?.day === dayIndex && inspected?.hour === hourIndex;
                 return (
