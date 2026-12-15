@@ -184,7 +184,8 @@ export { DEFAULT_ENJOY_BY_CATEGORY, DEFAULT_ENJOY_KNOTS } from "./packs/network/
 export function knotCalibrator(knots: [number, number][] = DEFAULT_ENJOY_KNOTS, byCategory: Partial<Record<Category, [number, number][]>> = DEFAULT_ENJOY_BY_CATEGORY): Calibrator {
   return (score, category) => interpolate(byCategory[category] ?? knots, score);
 }
-export function interpolate(knots: [number, number][], x: number): number {
+export function interpolate(knotsIn: [number, number][], x: number): number {
+  const knots = knotsIn.filter(([kx, ky]) => Number.isFinite(kx) && Number.isFinite(ky));
   if (!knots.length) return x;
   if (Number.isNaN(x)) return knots[0]![1];
   if (x <= knots[0]![0]) return knots[0]![1];
