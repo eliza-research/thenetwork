@@ -31,9 +31,9 @@ const reasons: Readonly<Record<BlockReason, string>> = {
 export function BlockedStep({ reason, messages, homeLabel, homeHref = "/", ...props }: BlockedStepProps) {
   return (
     <StepFrame title="We can't add you" {...props}>
-      <p className="text-foreground">{messages?.[reason] ?? reasons[reason]}</p>
+      <p className="text-foreground">{messages?.[reason]?.trim() ? messages[reason] : reasons[reason]}</p>
       <p>
-        <Link href={homeHref}>{homeLabel}</Link>
+        <Link href={typeof homeHref === "string" && homeHref.trim() ? homeHref.trim() : "/"}>{typeof homeLabel === "string" && homeLabel.trim() ? homeLabel : "Back home"}</Link>
       </p>
     </StepFrame>
   );
