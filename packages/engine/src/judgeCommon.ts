@@ -346,7 +346,7 @@ function leakReasons(text: string, privateVocab: Set<string>, extraForbidden: st
   const reasons = new Set<string>();
   if (/canary/i.test(text) || CANARY_TOKEN_ONE.test(text) || textVariants(text).some(v => /canary/.test(v))) reasons.add("canary");
   for (const t of tokenize(text)) if (privateVocab.has(t)) { reasons.add(`private_vocabulary:${labelHash(t)}`); break; }
-  const forbidden = extraForbidden.filter(Boolean);
+  const forbidden = extraForbidden.filter((f): f is string => typeof f === "string" && f.length > 0);
   if (forbidden.some(f => text.toLowerCase().includes(f.toLowerCase()))) reasons.add("forbidden_phrase");
   if (/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/.test(text) || /\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/.test(text)) reasons.add("contact");
   const core = forbidden.length ? new LeakGuard({ privateVocab: [...privateVocab], exact: forbidden }).check(text) : vocabGuard(privateVocab).check(text);
