@@ -32,11 +32,13 @@ export type AuthCodeViewProps = Omit<AuthShellProps, "title" | "chrome" | "child
  * @model spec/authorizationPages.md
  */
 export function AuthCodeView({ rid, last4, fieldError = "NoFieldError", ...props }: AuthCodeViewProps) {
+  const digits = last4.replace(/\D/g, "");
+  const shown = digits.length >= 4 ? `••• ${digits.slice(-4)}` : "your phone";
   const offers = offersFor("CodeView");
   return (
     <AuthShell title="Enter your code" chrome={chromeFor("CodeView")} {...props}>
       <div className="flex flex-col gap-1">
-        <p>Sent to ••• {last4}.</p>
+        <p>Sent to {shown}.</p>
         {fieldError === "CodeResent" ? (
           <p role="status" className="text-sm text-muted-foreground">
             We sent a new code.
