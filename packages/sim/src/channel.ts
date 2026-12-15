@@ -59,6 +59,7 @@ export class SimChannel {
 
   /** Network -> member. Idempotent per idempotencyKey; suppressed after STOP. */
   send(to: MemberId, body: string, opts: { meta?: SimMeta; idempotencyKey?: string } = {}): SimMessage {
+    if (typeof to !== "string" || !to.trim()) throw new Error("channel member id is required");
     if (opts.idempotencyKey) {
       const prev = this.sentKeys.get(opts.idempotencyKey);
       if (prev) return { ...prev, status: "duplicate" };
@@ -81,6 +82,7 @@ export class SimChannel {
    * message is a tapback: it carries meta.reaction and is never a keyword.
    */
   receive(from: MemberId, body: string, opts: { reaction?: Reaction; inReplyTo?: string } = {}): SimMessage {
+    if (typeof from !== "string" || !from.trim()) throw new Error("channel member id is required");
     const keyword = opts.reaction ? undefined : detectKeyword(body);
     const m: SimMessage = {
       id: this.nextId("i"), ts: this.clock.now(), direction: "inbound", channel: this.kinds.get(from) ?? "imessage",
