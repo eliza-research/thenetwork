@@ -212,10 +212,12 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
+    if (typeof personId !== "string" || !personId.trim()) return;
     this.sig(personId, surface).active = active;
   }
 
   async touch(personId: string, surface: Surface, at: number) {
+    if (typeof personId !== "string" || !personId.trim()) return;
     const s = this.sig(personId, surface);
     s.lastUsedAt = at;
     s.ignoredStreak = 0;
