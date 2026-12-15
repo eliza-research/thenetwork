@@ -55,7 +55,12 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   // first token can itself be a contact detail ("maya@example.com Smith").
   // Scrub it like any other free text before showing it unrevealed.
   const shown = scrubText(first!, false);
-  return last ? `${shown} ${last[0]!.toUpperCase()}.` : shown;
+  // The initial is the last token's first code point, not its first
+  // UTF-16 code unit: an astral first character (an emoji surname
+  // token) indexed by [0] is a lone surrogate, which renders as a
+  // replacement glyph and is not well-formed text.
+  const initial = last ? [...last][0]! : "";
+  return last ? `${shown} ${initial.toUpperCase()}.` : shown;
 }
 
 export function scrubText(text: string, reveal: boolean): string {
