@@ -22,7 +22,7 @@ export function fetchWithHost(input: string | URL | Request, init?: RequestInit)
       const raw = incoming.rawHeaders;
       for (let i = 0; i < raw.length; i += 2) headers.append(raw[i]!, raw[i + 1]!);
       const status = incoming.statusCode!;
-      const noBody = request.method === "HEAD" || status === 204 || status === 205 || status === 304;
+      const noBody = request.method === "HEAD" || status === 101 || status === 103 || status === 204 || status === 205 || status === 304;
       const body = noBody ? null : Readable.toWeb(incoming) as ReadableStream<Uint8Array<ArrayBuffer>>;
       if (noBody) incoming.resume();
       resolve(new Response(body, { status, headers }));
