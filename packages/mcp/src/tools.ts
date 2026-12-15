@@ -558,6 +558,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       if (badKeys.length) return { ok: false, message: `listing does not take ${badKeys.map(k => `"${k.slice(0, 40)}"`).join(", ")}.` };
       if (typeof l.side !== "string" || !(EXCHANGE_SIDES as readonly string[]).includes(l.side)) return { ok: false, message: "listing.side must be offering or seeking." };
       if (typeof l.category !== "string" || !(EXCHANGE_CATEGORIES as readonly string[]).includes(l.category)) return { ok: false, message: "listing.category must be housing, items, services, rentals or community_adult." };
+      if (typeof l.mode === "string") l.mode = l.mode.trim().toLowerCase().replace(/[\s-]+/g, "_");
       if (typeof l.mode !== "string" || !(EXCHANGE_MODES as readonly string[]).includes(l.mode)) return { ok: false, message: "listing.mode must be free, swap, paid_in_person, split_cost or iso." };
       const title = typeof l.title === "string" ? l.title.trim() : "";
       const summary = typeof l.summary === "string" ? l.summary.trim() : "";
