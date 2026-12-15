@@ -148,6 +148,8 @@ describe("dating onboarding directional and floor/limit age bounds", () => {
     expect(extractSlopProfile(["I'm 30 and I have lived here give or take 5 years"]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile(["I'm 30, people my age are annoying"]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile(["I'm 30, my coworker is the same age as me"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 30, my coworkers are around my age"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 30, my friends are my age or so"]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "no one should ever be within 5 years of my age" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "nobody is allowed to be within 5 years of my age" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "nobody should ever be my age" + tail]).ageRange?.value).toBeUndefined();
