@@ -170,13 +170,14 @@ export function ianaUtcOffsetHours(tz: string): number | undefined {
 }
 
 export function timezoneOk(c: CandidateProfile, j: JobProfile, maxTzDiffHours = 3): boolean {
+  const maxDiff = Number.isFinite(maxTzDiffHours) && maxTzDiffHours >= 0 ? maxTzDiffHours : 3;
   if (j.mode !== "remote" || !j.timezone || c.timezones.size === 0) return true;
   if (c.timezones.has(j.timezone)) return true;
   const jobOffset = ianaUtcOffsetHours(j.timezone);
   if (jobOffset === undefined) return false;
   for (const tz of c.timezones) {
     const candOffset = ianaUtcOffsetHours(tz);
-    if (candOffset !== undefined && Math.abs(candOffset - jobOffset) <= maxTzDiffHours) return true;
+    if (candOffset !== undefined && Math.abs(candOffset - jobOffset) <= maxDiff) return true;
   }
   return false;
 }
