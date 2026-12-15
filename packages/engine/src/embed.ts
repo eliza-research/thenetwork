@@ -22,6 +22,7 @@ function foldText(text: string): string {
 }
 
 function stemWord(w: string): string {
+  if (w === "canoes" || w === "oboes") return w.slice(0, -1);
   if (w.length > 5 && w.endsWith("oes")) return w.slice(0, -2);
   return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 }
