@@ -9,7 +9,7 @@ import { APP_IDS, PAGES_PROJECT, type AppId } from "../packages/platform/src/app
 import { runCli } from "../scripts/live-test/cli.ts";
 import { loadState, readCaseLog, saveState } from "../scripts/live-test/state.ts";
 import type { EnvMap } from "../scripts/live-test/types.ts";
-import { smoke } from "./smoke.ts";
+import { parseSmokeArgs, smoke } from "./smoke.ts";
 
 const STAGING_ORIGINS = Object.fromEntries(APP_IDS.map(app => [app, `https://${PAGES_PROJECT[app]}-fixture.pages.dev`]));
 
@@ -223,4 +223,18 @@ test("opt-in Cloud smoke requires Cloud mode and the same backend build on each 
   } finally {
     await server.close();
   }
+});
+
+test("smoke CLI arguments reject an unrecognized flag instead of silently skipping its checks", () => {
+  expect(parseSmokeArgs(["https://ntwrk.party", "ntwrk"])).toEqual({
+    base: "https://ntwrk.party", app: "ntwrk", api: false, cloudAuth: false,
+  });
+  expect(parseSmokeArgs(["https://ntwrk.party", "ntwrk", "--api", "--cloud-auth"])).toEqual({
+    base: "https://ntwrk.party", app: "ntwrk", api: true, cloudAuth: true,
+  });
+  // A typo'd flag must be a usage error, not a passing run without the API/auth checks.
+  expect(parseSmokeArgs(["https://ntwrk.party", "ntwrk", "--apii"])).toBeUndefined();
+  expect(parseSmokeArgs(["https://ntwrk.party", "ntwrk", "--cloud-aut"])).toBeUndefined();
+  expect(parseSmokeArgs(["https://ntwrk.party", "ntwrk", "extra"])).toBeUndefined();
+  expect(parseSmokeArgs(["https://ntwrk.party"])).toBeUndefined();
 });
