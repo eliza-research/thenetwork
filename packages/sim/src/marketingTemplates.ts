@@ -530,8 +530,8 @@ export function renderMarketingTemplate(
   const stream = rng ?? new Rng(hash32("mkt-tpl", req.platform, req.role, req.sentiment, req.seedKey));
   const city = CITY_DISPLAY[req.city?.toLowerCase() ?? "nyc"] ?? req.city ?? "NYC";
   const lane = LANE_LABEL[req.desireLane ?? "friends_belonging"];
-  const venue = req.venueName ?? "Neighborhood Roasters";
-  const brand = req.brandName ?? "The Network";
+  const venue = req.venueName?.trim() || "Neighborhood Roasters";
+  const brand = req.brandName?.trim() || "The Network";
   const refSuffix = stream.int(100, 999);
   const refHandle = req.handle ? `@${req.handle.replace(/^@/, "")}_pal` : `@friend_${refSuffix}`;
 
