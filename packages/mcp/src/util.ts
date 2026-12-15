@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readCappedText } from "@thenetwork/platform/src/body.ts";
 
 export const sha256hex = (s: string) => createHash("sha256").update(s).digest("hex");
-export const randomToken = (prefix = "") => prefix + randomBytes(32).toString("base64url");
+export const randomToken = (prefix = "") => (/^[A-Za-z0-9_-]*$/.test(prefix) ? prefix : "") + randomBytes(32).toString("base64url");
 export const randomId = () => randomBytes(16).toString("base64url");
 
 export function safeEqual(a: string, b: string): boolean {
