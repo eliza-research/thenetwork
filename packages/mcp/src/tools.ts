@@ -534,6 +534,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     const firstName = typeof a.firstName === "string" ? a.firstName.trim() : "";
     if (!/^[\p{L}][\p{L}\p{M}'’-]{0,49}$/u.test(firstName) || contactOrCode(firstName) || (a.homeCity !== undefined && !isCity(a.homeCity))) return { ok: false, message: "Use only the approved first name and a supported home city." };
     let domains: DomainId[] | undefined;
+    if (typeof a.domains === "string") a.domains = [a.domains];
     if (a.domains !== undefined) {
       if (!Array.isArray(a.domains) || a.domains.some(x => !isDomainId(x))) return { ok: false, message: "domains must be an array of valid relationship domains." };
       domains = [...new Set(a.domains as DomainId[])];
