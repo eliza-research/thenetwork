@@ -38,8 +38,15 @@ function connection(handle: Driver): SQL {
 /** Open a PostgreSQL pool for the shared tagged-template queries. */
 function open(input: string | ConnectionOptions): SQL {
   const onnotice = () => {};
-  if (typeof input === "string") return connection(postgres(input, { onnotice }));
+  if (typeof input === "string") {
+    if (!input.trim()) throw new Error("postgres url must not be blank");
+    return connection(postgres(input, { onnotice }));
+  }
   const { url, idleTimeout, connectionTimeout, ...options } = input;
+  if (url !== undefined && !url.trim()) throw new Error("postgres url must not be blank");
+  for (const [name, value] of [["idleTimeout", idleTimeout], ["connectionTimeout", connectionTimeout]] as const) {
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) throw new Error(`postgres ${name} must be a finite non-negative number`);
+  }
   const settings = {
     onnotice,
     ...options,
