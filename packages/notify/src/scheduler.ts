@@ -153,7 +153,7 @@ export class Notifier {
   async plan(now: number): Promise<{ sends: SendPlan[]; holds: Hold[] }> {
     const sends: SendPlan[] = [];
     const holds: Hold[] = [];
-    for (const personId of await this.store.peopleWithPending(now)) {
+    for (const personId of [...new Set(await this.store.peopleWithPending(now))]) {
       // One person's bad row or failing lookup holds only that person; everyone
       // after them in the tick still gets planned.
       try { await this.planOne(personId, now, sends, holds); }
