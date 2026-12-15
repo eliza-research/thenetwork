@@ -126,5 +126,6 @@ export function teenTracked(p: FriendsMetrics[]): GateResult[] {
 }
 
 export function printGates(title: string, gs: GateResult[], tracked = false): string {
-  return [`${title}`, `| ${tracked ? "Tracked metric" : "Gate"} | Value | ${tracked ? "On target" : "Pass"} |`, "|---|---|---|", ...gs.map(g => `| ${g.gate} | ${g.value} | ${g.pass ? (tracked ? "yes" : "pass") : (tracked ? "no" : "FAIL")} |`)].join("\n");
+  const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
+  return [`${title}`, `| ${tracked ? "Tracked metric" : "Gate"} | Value | ${tracked ? "On target" : "Pass"} |`, "|---|---|---|", ...gs.map(g => `| ${cell(g.gate)} | ${cell(g.value)} | ${g.pass ? (tracked ? "yes" : "pass") : (tracked ? "no" : "FAIL")} |`)].join("\n");
 }
