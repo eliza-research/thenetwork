@@ -184,6 +184,8 @@ export class DemandMiner {
     changedPathsByTopic?: Readonly<Record<string, readonly string[]>>;
     alternativesByTopic?: Readonly<Record<string, readonly AlternativeDesign[]>>;
   }): DemandMiningReport {
+    const quarter = input.quarter.trim();
+    if (!quarter) throw new Error("demand mining quarter is required");
     const nowMs = this.clock.now();
     const groups = new Map<string, { topic: string; city: string; signals: RawDemandSignal[] }>();
 
@@ -288,7 +290,7 @@ export class DemandMiner {
       const alternativeDesigns =
         rawAlts.length >= minAlternativeDesigns ? rawAlts : buildDefaultAlternatives(group.topic);
 
-      const memoId = `memo_${input.quarter}_${++this.memoSeq}`;
+      const memoId = `memo_${quarter}_${++this.memoSeq}`;
       const clustered = this.engine.clusterDemand({
         proposalId: memoId,
         topic: group.topic,
@@ -340,7 +342,7 @@ export class DemandMiner {
     );
 
     return {
-      quarter: input.quarter,
+      quarter,
       generatedAtMs: nowMs,
       proposals,
       dropped,
