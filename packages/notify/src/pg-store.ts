@@ -240,7 +240,7 @@ export class PgNotifyStore implements NotifyStore {
 
   async setActive(personId: string, surface: Surface, active: boolean) {
     await this.sql`
-      insert into notify.surface_signals (person_id, surface, active) values (${personId}, ${surface}, ${active})
+      insert into notify.surface_signals (person_id, surface, active) values (${typeof personId === "string" ? personId.trim() : personId}, ${surface}, ${active})
       on conflict (person_id, surface) do update set active = excluded.active`;
   }
 
