@@ -11,4 +11,10 @@ describe("Turnstile hostname allowlist", () => {
   test("a different host still fails", async () => {
     await expect(verifier("evil.example").verify("tok", "1.2.3.4", ["Example.COM."], "otp")).resolves.toBe(false);
   });
+  test("an oversized siteverify body fails closed instead of being buffered whole", async () => {
+    const big = new CloudflareTurnstile("secret",
+      (async () => Response.json({ success: true, hostname: "example.com", action: "otp", padding: "x".repeat(64 * 1024) })) as never,
+      3000, "https://verify.example/siteverify");
+    await expect(big.verify("tok", "1.2.3.4", ["example.com"], "otp")).resolves.toBe(false);
+  });
 });
