@@ -239,6 +239,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
+    if (typeof active !== "boolean") throw new Error("surface active flag must be a boolean");
     await this.sql`
       insert into notify.surface_signals (person_id, surface, active) values (${personId}, ${surface}, ${active})
       on conflict (person_id, surface) do update set active = excluded.active`;
