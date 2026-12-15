@@ -58,7 +58,7 @@ export function parseScreenVerdict(raw: unknown, attending: string[]): ScreenVer
   return {
     pass: 1, reasoning, citedFacts: f.citedFacts(), dealbreaker: o.dealbreaker,
     dealbreakerReason: str(o.dealbreaker_reason, 300) || undefined, verdict: verdict!, matchProbability: mp!,
-    acceptProbability: acc, memberWhy: str(o.member_why ?? o.why, 600),
+    acceptProbability: acc, memberWhy: str(o.member_why ?? o.memberWhy ?? o.why, 600),
     reasoningFirst,
   };
 }
