@@ -18,7 +18,8 @@ export type SubjectLinkProps = Omit<ComponentProps<"button">, "onClick" | "type"
  * @model spec/consoleNavigation.md
  */
 export function SubjectLink({ subject, onOpen, className, ...props }: SubjectLinkProps) {
-  if ((props.children == null || props.children === "") && !props["aria-label"] && !props["aria-labelledby"]) return null;
+  const named = (typeof props.children === "string" ? props.children.trim() !== "" : props.children != null && props.children !== "") || (typeof props["aria-label"] === "string" ? props["aria-label"].trim() !== "" : !!props["aria-label"]) || !!props["aria-labelledby"];
+  if (!named) return null;
   return (
     <Link asChild variant="quiet" className={cn(linkStyle, className)}>
       <button
