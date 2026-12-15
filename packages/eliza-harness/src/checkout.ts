@@ -15,6 +15,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 export interface ElizaLock {
   remote: string;
@@ -116,7 +117,9 @@ export function checkout(): ElizaCheckout {
     rawRemote !== undefined && rawRemote.trim() !== ""
       ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
-  if (!isRemoteUrl(remote) && !/^[^/@]+@[^/:]+:/.test(remote) && existsSync(remote) && !statSync(remote).isDirectory()) {
+  let localPath = remote;
+  try { if (/^file:/i.test(remote)) localPath = fileURLToPath(remote); } catch { localPath = remote; }
+  if (!isRemoteUrl(remote) && !/^[^/@]+@[^/:]+:/.test(remote) && existsSync(localPath) && !statSync(localPath).isDirectory()) {
     throw new Error(`checkout source is not a directory: ${remote}`);
   }
   return {
