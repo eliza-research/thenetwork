@@ -286,8 +286,9 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   const firstName = str(b.firstName, 50);
   if (!firstName || !joinAgeFieldsValid(b.birthdate !== undefined, b.age !== undefined)) return undefined;
   if (b.birthdate !== undefined && (typeof b.birthdate !== "string" || !ISO_BIRTH_DATE.test(b.birthdate))) return undefined;
-  if (b.age !== undefined && (!validAge(b.age) || !Number.isInteger(b.age))) return undefined;
-  const reading = typeof b.birthdate === "string" ? { birthDate: Number(b.birthdate.replace(/-/g, "")) } : { age: b.age as number };
+  const ageValue = typeof b.age === "string" && /^\d{1,3}$/.test(b.age.trim()) ? Number(b.age.trim()) : b.age;
+  if (b.age !== undefined && (!validAge(ageValue) || !Number.isInteger(ageValue))) return undefined;
+  const reading = typeof b.birthdate === "string" ? { birthDate: Number(b.birthdate.replace(/-/g, "")) } : { age: ageValue as number };
   if (!b.consent || typeof b.consent !== "object" || Array.isArray(b.consent)) return undefined;
   const c = b.consent as Record<string, unknown>;
   const wording = str(c.wording, 2000), version = str(c.version, 40);
