@@ -57,10 +57,11 @@ export function selectFallbackChannel(
   const unavailable = plain(opts.unavailable);
   const available = opts.available !== undefined ? plain(opts.available) : null;
   const usable = (ch: Channel): boolean => !unavailable.has(ch) && (available === null || available.has(ch));
-  if (usable(preferred)) return preferred;
+  const wanted = (typeof preferred === "string" ? preferred.trim().toLowerCase() : preferred) as Channel;
+  if (usable(wanted)) return wanted;
   const order = opts.fallbackOrder ?? DEFAULT_CHANNEL_FALLBACK_ORDER;
   for (const candidate of order) {
-    if (candidate !== preferred && usable(candidate)) return candidate;
+    if (candidate !== wanted && usable(candidate)) return candidate;
   }
   return null;
 }
