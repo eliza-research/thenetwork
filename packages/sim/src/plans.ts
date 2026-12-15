@@ -53,9 +53,9 @@ export const resolvePlanOptions = (o: boolean | PlanAgentOptions | undefined): R
 /** The engine activity named by `text`: its id, its label, or a label it contains. */
 export function resolveActivity(text: string | undefined): ActivityType | undefined {
   if (!text) return undefined;
-  const t = text.toLowerCase().trim();
-  return activityById.get(t) ?? ACTIVITIES.find(a => a.label.toLowerCase() === t)
-    ?? ACTIVITIES.find(a => t.includes(a.label.toLowerCase()) || t.includes(a.id.replace(/_/g, " ")));
+  const t = text.toLowerCase().trim().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  return activityById.get(t.replace(/ /g, "_")) ?? ACTIVITIES.find(a => a.label.toLowerCase().replace(/[_-]+/g, " ") === t)
+    ?? ACTIVITIES.find(a => t.includes(a.label.toLowerCase().replace(/[_-]+/g, " ")) || t.includes(a.id.replace(/_/g, " ")));
 }
 
 /** Hidden liking of an activity (harness hiddenLike): 1 a held interest or skill; 0.8 a held want it serves; 0.35 a liked family; else 0.1. */
