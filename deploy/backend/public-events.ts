@@ -16,17 +16,34 @@ export function createPublicEventRefresh(o: { sql: SQL; clock: Clock; request?: 
     try {
       const [held] = await lease<{ locked: boolean }[]>`select pg_try_advisory_lock(hashtext('thenetwork-public-events-refresh')) as locked`;
       if (!held?.locked) return { kind: "lease_held" };
+      let outcome: PublicEventRefresh | undefined;
+      let failure: unknown;
+      let failed = false;
       try {
         const [last] = await lease<{ checked_at: Date | null }[]>`select max(checked_at) as checked_at from network.public_event_imports`;
         const asOf = o.clock.now();
         const checkedAt = last?.checked_at ? last.checked_at.getTime() : undefined;
-        if (!publicEventRefreshDue(checkedAt !== undefined, checkedAt ?? 0, attemptedAt !== undefined, attemptedAt ?? 0, asOf)) return { kind: "not_due" };
-        attemptedAt = asOf;
-        const scan = await importPublicEvents(o.sql, o.clock, o.request, o.env);
-        return { kind: "scanned", ...scan };
-      } finally {
-        await lease`select pg_advisory_unlock(hashtext('thenetwork-public-events-refresh'))`;
+        if (!publicEventRefreshDue(checkedAt !== undefined, checkedAt ?? 0, attemptedAt !== undefined, attemptedAt ?? 0, asOf)) {
+          outcome = { kind: "not_due" };
+        } else {
+          attemptedAt = asOf;
+          const scan = await importPublicEvents(o.sql, o.clock, o.request, o.env);
+          outcome = { kind: "scanned", ...scan };
+        }
+      } catch (error) {
+        failed = true;
+        failure = error;
       }
+      try {
+        await lease`select pg_advisory_unlock(hashtext('thenetwork-public-events-refresh'))`;
+      } catch (unlockError) {
+        // A failed unlock must not replace the scan failure that explains
+        // why this refresh did not happen; it only surfaces on its own
+        // when the refresh itself completed.
+        if (!failed) throw unlockError;
+      }
+      if (failed) throw failure;
+      return outcome!;
     } finally {
       lease.release();
     }
