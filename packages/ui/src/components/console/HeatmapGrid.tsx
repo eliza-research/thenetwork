@@ -65,8 +65,10 @@ export function HeatmapGrid({
     );
   }
 
-  const metricKey = activeMetric ?? (metrics.some((m) => m.key === selectedKey) ? selectedKey : metrics[0].key);
-  const metric = metrics.find((m) => m.key === metricKey) ?? metrics[0];
+  const shownMetrics = [...new Map(metrics.map((m) => [m.key, m])).values()];
+  const shownDays = dayLabels.map((day, i) => day.trim() || defaultDays[i % defaultDays.length]!);
+  const metricKey = activeMetric ?? (shownMetrics.some((m) => m.key === selectedKey) ? selectedKey : shownMetrics[0]!.key);
+  const metric = shownMetrics.find((m) => m.key === metricKey) ?? shownMetrics[0]!;
   const format = metric.format ?? defaultFormat;
 
   let maxVal = 0;
@@ -98,20 +100,20 @@ export function HeatmapGrid({
   return (
     <div className={cn("flex flex-col gap-3 rounded-md border border-border bg-card p-4 text-card-foreground", className)} {...props}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {metrics.length > 1 ? (
+        {shownMetrics.length > 1 ? (
           <Segments
             aria-label="Heatmap metric"
             value={metric.key}
             onValueChange={handleMetric}
-            options={metrics.map((item) => ({ value: item.key, label: item.label }))}
+            options={shownMetrics.map((item) => ({ value: item.key, label: item.label.trim() || item.key }))}
           />
         ) : (
-          <span className="text-sm font-medium text-foreground">{metric.label}</span>
+          <span className="text-sm font-medium text-foreground">{metric.label.trim() || metric.key}</span>
         )}
         <div aria-live="polite" className="flex items-center gap-2 rounded-sm bg-muted/60 px-2.5 py-1 text-xs tabular-nums">
           <span className="text-muted-foreground">{inspected ? "Cell" : "Peak"}</span>
           <span className="font-medium text-foreground">
-            {dayLabels[activeCell.day] ?? ""} {padHour(activeCell.hour)}
+            {shownDays[activeCell.day] ?? ""} {padHour(activeCell.hour)}
           </span>
           <span className="font-semibold text-chart-1">{format(activeCell.value)}</span>
         </div>
@@ -127,7 +129,7 @@ export function HeatmapGrid({
           ))}
         </div>
 
-        {dayLabels.map((day, dayIndex) => {
+        {shownDays.map((day, dayIndex) => {
           const row = metric.values[dayIndex] ?? [];
           return (
             <div key={day} role="row" className="grid grid-cols-[2.5rem_repeat(24,minmax(0.75rem,1fr))] items-center gap-0.5">
