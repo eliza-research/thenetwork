@@ -172,7 +172,14 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "GIT_EDITOR" ||
+      key === "GIT_SEQUENCE_EDITOR" ||
+      key === "GIT_PAGER" ||
+      key === "GIT_MERGE_AUTOEDIT" ||
+      key === "EDITOR" ||
+      key === "VISUAL" ||
+      key === "PAGER"
     ) {
       continue;
     }
