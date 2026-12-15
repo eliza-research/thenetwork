@@ -162,6 +162,7 @@ export function verifyAgeAssuranceSignature(
 }
 
 export function ageBandFromBirthDate(birthDate: string, asOfMs: number): VerifiedAgeBand | null {
+  if (!Number.isFinite(asOfMs)) return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate.trim());
   if (!m) return null;
   const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
