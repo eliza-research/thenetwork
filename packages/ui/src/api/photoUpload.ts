@@ -30,10 +30,11 @@ export function photoTokenWellFormed(token: string): boolean {
  * @model spec/photoUploadPage.md
  */
 export function batchOf(files: readonly File[]): PhotoBatch {
+  const sizeOf = (file: File) => (Number.isFinite(file.size) && file.size > 0 ? file.size : 0);
   return {
     count: files.length,
-    largestBytes: files.reduce((largest, file) => Math.max(largest, file.size), 0),
-    totalBytes: files.reduce((total, file) => total + file.size, 0),
+    largestBytes: files.reduce((largest, file) => Math.max(largest, sizeOf(file)), 0),
+    totalBytes: files.reduce((total, file) => total + sizeOf(file), 0),
     typesOk: files.every((file) => allowedTypes.includes(file.type)),
   };
 }
