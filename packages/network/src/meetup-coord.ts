@@ -44,7 +44,8 @@ export const noShowPingDeliveryPrefix = "meetup-no-show:";
 export const noShowPingText = "Quick check: are you still able to make it? Let me know so I can update everyone.";
 
 export function noShowPingDeliveryKey(meetupId: string, memberId: MemberId, revision = 0): string {
-  return `${noShowPingDeliveryPrefix}${encodeURIComponent(meetupId)}:${encodeURIComponent(memberId)}:${revision}`;
+  const rev = Number.isFinite(revision) && revision > 0 ? Math.trunc(revision) : 0;
+  return `${noShowPingDeliveryPrefix}${encodeURIComponent(meetupId.trim())}:${encodeURIComponent(memberId.trim())}:${rev}`;
 }
 
 export function deferredNoShowPingKey(meetup: MeetupCoordRecord, memberId: MemberId, revision: number, nowMs: number): string | undefined {
