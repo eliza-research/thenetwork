@@ -159,7 +159,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       channel: str(d.channel_type)?.toLowerCase() === "twilio" ? "twilio" : "blooio",
       eventId,
       providerMessageId,
-      chatId: str(d.chat_id),
+      chatId: str(d.chat_id) ?? str(d.chat_guid),
       status: toStatus(type.slice("message.".length)),
       transport: toTransport(d.protocol),
       errorCode: str(err.code),
