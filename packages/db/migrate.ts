@@ -129,11 +129,11 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   if (typeof url === "string") {
     const bare = url.split("#")[0]!;
-    let decoded = bare;
-    try { decoded = decodeURIComponent(bare); } catch { decoded = bare; }
     let parsed = false;
     try { parsed = new URL(bare).searchParams.has("load_balance_hosts"); } catch { parsed = false; }
-    if (parsed || /[?;&]load_balance_hosts=/.test(decoded)) throw new Error("migrate database url must not carry a load_balance_hosts parameter");
+    const query = bare.includes("?") ? bare.slice(bare.indexOf("?") + 1) : "";
+    const named = query.split(/[&;]/).some(seg => { const name = seg.split("=")[0] ?? ""; let d = name; try { d = decodeURIComponent(name); } catch { d = name; } return d === "load_balance_hosts"; });
+    if (parsed || named) throw new Error("migrate database url must not carry a load_balance_hosts parameter");
   }
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
