@@ -211,7 +211,11 @@ export function itemValue(item: AttentionItem, prefs: Pick<CadencePrefs, "catego
 
 /** A(M) = 1 + Σ e_i (1 - Ê_i): the buzz in the pocket plus effort weighted by the chance it is wasted. */
 export function attentionCost(items: readonly Pick<AttentionItem, "effort" | "enjoy">[], cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  return 1 + items.reduce((s, i) => s + cfg.effortCost[i.effort] * (1 - Math.max(0, Math.min(1, i.enjoy))), 0);
+  return 1 + items.reduce((s, i) => {
+    const effort = cfg.effortCost[i.effort];
+    const enjoy = Number.isFinite(i.enjoy) ? Math.max(0, Math.min(1, i.enjoy)) : 0;
+    return s + (Number.isFinite(effort) ? effort : 0) * (1 - enjoy);
+  }, 0);
 }
 
 /** λ_m = λ_state x (1 + used/cap)^2 x r_m. Infinity when the cap is 0 or the state is paused. */
