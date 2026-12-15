@@ -195,8 +195,9 @@ export function normalizeComposePool(pool: ComposeOptions["pool"]): ComposeOptio
   const byId = new Map<MemberId, number>();
   for (const p of pool) {
     const affinity = Number.isFinite(p.affinity) ? Math.max(0, Math.min(1, p.affinity)) : 0;
-    const prev = byId.get(p.id);
-    if (prev === undefined || affinity > prev) byId.set(p.id, affinity);
+    const id = p.id.trim() || p.id;
+    const prev = byId.get(id);
+    if (prev === undefined || affinity > prev) byId.set(id, affinity);
   }
   return [...byId].map(([id, affinity]) => ({ id, affinity }));
 }
