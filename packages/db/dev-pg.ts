@@ -102,6 +102,7 @@ async function devPgUpUncached(): Promise<string> {
  * platform schemas and the ledger first.
  */
 export async function applySchema(url: string, opts: { reset?: boolean; lockTimeout?: string } = {}) {
+  if (typeof url !== "string" || !url.trim()) throw new Error("applySchema needs a database url");
   await migrate(url, opts);
 }
 
