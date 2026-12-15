@@ -37,10 +37,12 @@ export function TokenPrompt({
   ...props
 }: TokenPromptProps) {
   const headingId = useId();
+  const submitText = submitLabel.trim() ? submitLabel : "Use";
+  const fieldLabel = inputLabel.trim() ? inputLabel : "Observatory token";
   return (
     <form
       aria-labelledby={title ? headingId : undefined}
-      aria-label={title ? undefined : inputLabel}
+      aria-label={title ? undefined : fieldLabel}
       className={cn("flex flex-col gap-3", className)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -54,9 +56,9 @@ export function TokenPrompt({
         </h2>
       ) : null}
       <div className="flex gap-2">
-        <Input type="password" autoFocus autoComplete="off" placeholder={placeholder} aria-label={inputLabel} value={value} onChange={(event) => onValueChange(event.target.value)} />
+        <Input type="password" autoFocus autoComplete="off" placeholder={placeholder} aria-label={fieldLabel} value={value} onChange={(event) => onValueChange(event.target.value)} />
         <Button type="submit" disabled={!canSubmit}>
-          {submitLabel}
+          {submitText}
         </Button>
       </div>
     </form>
