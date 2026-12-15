@@ -153,6 +153,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
+        if (/\balter\s+(?:role|user)\b[^;]*\bsuperuser\b/i.test(texts[i])) throw new Error(`migration ${m.id} makes a role superuser and is refused before connecting`);
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
