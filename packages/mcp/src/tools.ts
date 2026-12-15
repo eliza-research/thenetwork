@@ -780,7 +780,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         return { ok: false, message: "feedback requires exactly recId and action." };
       }
       const recId = typeof fb.recId === "string" ? fb.recId.trim() : "";
-      const action = typeof fb.action === "string" ? fb.action.trim() : "";
+      const action = typeof fb.action === "string" ? fb.action.trim().toLowerCase().replace(/[\s-]+/g, "_") : "";
       if (!recId || recId.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(recId) || contactOrCode(recId)) {
         return { ok: false, message: "feedback.recId must be a valid recommendation id." };
       }
