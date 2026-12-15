@@ -9,5 +9,6 @@ describe("net-hire-blank-company", () => {
     expect(readHireEvidence(records("   "), { id: seatIdOf("post-1"), manager: "mgr1" as never }, "cand1" as never, now, false).verified).toBe(false);
     expect(readHireEvidence(records("acme"), { id: seatIdOf("post-1"), manager: "mgr1" as never }, "cand1" as never, now, false).verified).toBe(true);
     expect(readHireEvidence(records("ACME"), { id: seatIdOf("post-1"), manager: "mgr1" as never }, "cand1" as never, now, false).verified).toBe(true);
+    expect(readHireEvidence(records("\u200B"), { id: seatIdOf("post-1"), manager: "mgr1" as never }, "cand1" as never, now, false).verified).toBe(false);
   });
 });
