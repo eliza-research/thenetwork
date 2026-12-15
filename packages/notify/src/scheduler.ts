@@ -201,7 +201,7 @@ export class Notifier {
     const singleApp = !!app && items.every(item => item.app === app);
     let assistants: Assistant[] = [];
     if (singleApp && this.assistantUpdatesLookup) {
-      try { assistants = (await this.assistantUpdatesLookup(personId, app)).filter(isAssistant); }
+      try { assistants = (await this.assistantUpdatesLookup(personId, app)).map(s => (typeof s === "string" ? s.trim().toLowerCase() : s) as Surface).filter(isAssistant); }
       catch { /* The verified member can still get the digest in their text thread. */ }
     }
     return assistantDigestCanLink(singleApp, assistants.length > 0) ? assistants : [];
