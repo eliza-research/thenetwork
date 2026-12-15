@@ -274,8 +274,8 @@ export class CapitalLedger {
         const evidence = capitalAttendanceEvidence(ev.verifiedBy.length > 0, ev.verifiedBy.some(v => v !== "counterpart"));
         if (evidence === "AttendanceUnverified") break;
         // Only eligible adult members count as counterparts or confirmers (capital-9).
-        const counterparts = uniq(ev.counterparts.filter(x => x !== ev.member && this.isEligible(x)));
-        const confirmedBy = uniq((ev.confirmers ?? (ev.verifiedBy.includes("counterpart") ? counterparts : [])).filter(x => x !== ev.member && this.isEligible(x)));
+        const counterparts = uniq(ev.counterparts.filter(x => x !== ev.member && this.isEligible(x) && !this.members.get(x)?.removed));
+        const confirmedBy = uniq((ev.confirmers ?? (ev.verifiedBy.includes("counterpart") ? counterparts : [])).filter(x => x !== ev.member && this.isEligible(x) && !this.members.get(x)?.removed));
         // Verified only by counterparts, and none of them counts: nobody verified it.
         if (!acceptsCapitalAttendanceProof(evidence, confirmedBy.length > 0)) break;
         const e = this.credit(ev.member, "attendance", c.credit.attendance, ev, counterparts, confirmedBy, "attended",
