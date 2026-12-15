@@ -52,10 +52,10 @@ export interface PlantedSpec {
   dimensions?: number;
 }
 
-export const PLANTED_DEFAULTS = {
-  circleSize: [3, 6] as const, topicsPerCircle: 4, interestsPerMember: [3, 5] as const,
+export const PLANTED_DEFAULTS = Object.freeze({
+  circleSize: Object.freeze([3, 6] as const), topicsPerCircle: 4, interestsPerMember: Object.freeze([3, 5] as const),
   purity: 0.8, unplantedShare: 0.1, standingSpread: 4, dimensions: 1,
-};
+});
 
 /** One member as the latent layer sees it. Only eligible members join circles. */
 export interface PlantedSeat { id: MemberId; market: string; eligible: boolean }
@@ -146,7 +146,7 @@ export function plantLatent(spec: PlantedSpec, seats: readonly PlantedSeat[], vo
 // Engine-only planted world
 
 /** Relationship lanes (spec/matchLane.md names). Hire, Mentor and Invest are two-sided. */
-export const PLANTED_LANES = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"] as const;
+export const PLANTED_LANES = Object.freeze(["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"] as const);
 export type PlantedLane = (typeof PLANTED_LANES)[number];
 export type PlantedSide = "Peer" | "Offering" | "Seeking";
 export type PlantedCity = Exclude<City, "la">;
@@ -286,9 +286,9 @@ export interface PlantedUtilityParams {
   /** Standing gap (after the lane offset) that costs nothing, and the cost per point above it. */
   freeGap: number; gapPenaltyPerPoint: number;
 }
-export const PLANTED_UTILITY: PlantedUtilityParams = { interestWeight: 1, exchangeWeight: 1, sameCircleBonus: 200, freeGap: 5, gapPenaltyPerPoint: 10 };
+export const PLANTED_UTILITY: PlantedUtilityParams = Object.freeze({ interestWeight: 1, exchangeWeight: 1, sameCircleBonus: 200, freeGap: 5, gapPenaltyPerPoint: 10 });
 
-export const PLANTED_WORLDS = ["planted", "zipf", "dense", "graded", "one-segment", "one-tag", "ties"] as const;
+export const PLANTED_WORLDS = Object.freeze(["planted", "zipf", "dense", "graded", "one-segment", "one-tag", "ties"] as const);
 export type PlantedWorld = (typeof PLANTED_WORLDS)[number];
 const ZIPF_VOCABULARY = 200, ZIPF_EXPONENT = 1, TAIL_ALPHA = 1.5, TAIL_MINIMUM = 2;
 const DENSE_TAGS = 42, DENSE_SHARE = 0.19;
