@@ -27,8 +27,9 @@ export type CodeStepProps = Omit<ComponentProps<"section">, "children" | "title"
  * The join step where a person types the code from the text.
  * @model spec/browserJoin.md
  */
-export function CodeStep({ phoneShown, code, onCodeChange, loading = false, error, resent = false, onSubmitCode, onResend, onChangeNumber, ...props }: CodeStepProps) {
+export function CodeStep({ phoneShown, code, onCodeChange, loading = false, error: rawError, resent = false, onSubmitCode, onResend, onChangeNumber, ...props }: CodeStepProps) {
   const errorId = useId();
+  const error = typeof rawError === "string" && rawError.trim() ? rawError : undefined;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!loading) onSubmitCode();
