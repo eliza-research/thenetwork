@@ -27,7 +27,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function asString(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value.trim() : fallback;
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed || fallback;
 }
 
 function asNumber(value: unknown, fallback = 0): number {
