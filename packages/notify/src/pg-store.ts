@@ -239,12 +239,14 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
+    if (!personId?.trim() || !["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"].includes(surface)) return;
     await this.sql`
       insert into notify.surface_signals (person_id, surface, active) values (${personId}, ${surface}, ${active})
       on conflict (person_id, surface) do update set active = excluded.active`;
   }
 
   async touch(personId: string, surface: Surface, at: number) {
+    if (!personId?.trim() || !["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"].includes(surface)) return;
     await this.sql`
       insert into notify.surface_signals (person_id, surface, last_used_at) values (${personId}, ${surface}, ${new Date(at)})
       on conflict (person_id, surface) do update set last_used_at = excluded.last_used_at, ignored_streak = 0`;
