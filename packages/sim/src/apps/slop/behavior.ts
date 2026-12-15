@@ -63,7 +63,7 @@ export class SlopBehavior {
     if (!statedOk) return r.bool(0.9);
     // Photo already seen in the probe: only the part of the impression the photo did not show is
     // still a surprise at the reveal (1 - rho^2 of it, rho = corr(photo impression, attraction)).
-    const left = photoNoiseSd === undefined ? 1 : 1 - 1 / (1 + photoNoiseSd ** 2);
+    const left = photoNoiseSd === undefined || !Number.isFinite(photoNoiseSd) ? 1 : 1 - 1 / (1 + photoNoiseSd ** 2);
     return r.bool(this.oracle.backoutProb(this.oracle.p(a), this.oracle.p(b)) * left);
   }
 
