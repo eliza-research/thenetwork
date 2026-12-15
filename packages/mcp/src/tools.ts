@@ -644,6 +644,10 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.quietHours !== undefined) {
       if (!a.quietHours || typeof a.quietHours !== "object" || Array.isArray(a.quietHours)) return { ok: false, message: "quietHours must be an object with start and end (HH:MM)." };
       const qh = a.quietHours as Record<string, unknown>;
+      for (const k of ["start", "end"]) {
+        const m = typeof qh[k] === "string" ? /^(\d{1,2}):([0-5]\d)\s*([AaPp])[Mm]$/.exec((qh[k] as string).trim()) : null;
+        if (m) qh[k] = `${String((Number(m[1]) % 12) + (m[3]!.toLowerCase() === "p" ? 12 : 0)).padStart(2, "0")}:${m[2]}`;
+      }
       const qk = Object.keys(qh);
       if (qk.length !== 2 || !qk.includes("start") || !qk.includes("end")
         || typeof qh.start !== "string" || typeof qh.end !== "string"
