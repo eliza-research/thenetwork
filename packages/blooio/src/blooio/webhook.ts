@@ -161,7 +161,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       providerMessageId,
       chatId: str(d.chat_id),
       status: toStatus(type.slice("message.".length)),
-      transport: toTransport(d.protocol),
+      transport: toTransport(d.protocol ?? d.transport),
       errorCode: str(err.code),
       errorMessage: str(err.message),
       at,
