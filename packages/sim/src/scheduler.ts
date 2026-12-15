@@ -67,7 +67,11 @@ export class Scheduler {
     if (opts.mode === "accelerated" && opts.speed !== undefined) requirePositiveSimulationValue(opts.speed, "accelerated speed");
   }
 
-  on<T>(kind: string, handler: (ev: ScheduledEvent<T>) => void | Promise<void>) { this.handlers.set(kind, handler as any); }
+  on<T>(kind: string, handler: (ev: ScheduledEvent<T>) => void | Promise<void>) {
+    if (!kind || !kind.trim()) throw new Error("scheduler handler kind must be a non-blank string");
+    if (typeof handler !== "function") throw new Error(`scheduler handler for ${kind} must be a function`);
+    this.handlers.set(kind, handler as any);
+  }
   at<T>(t: number, kind: string, data: T) { return this.queue.push(Math.max(t, this.clock.now()), kind, data); }
   after<T>(ms: number, kind: string, data: T) { return this.at(this.clock.now() + ms, kind, data); }
 
