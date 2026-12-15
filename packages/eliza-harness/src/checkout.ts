@@ -173,7 +173,12 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       plainKey === "pnpm_package_name" ||
       plainKey.startsWith("npm_lifecycle_") ||
       plainKey.startsWith("npm_package_") ||
-      plainKey.startsWith("npm_config_")
+      plainKey.startsWith("npm_config_") ||
+      plainKey === "npm_execpath" ||
+      plainKey === "npm_node_execpath" ||
+      plainKey === "npm_command" ||
+      plainKey === "pwd" ||
+      plainKey === "oldpwd"
     ) {
       continue;
     }
