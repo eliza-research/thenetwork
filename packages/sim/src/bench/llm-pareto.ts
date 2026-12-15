@@ -166,6 +166,7 @@ export async function runLlmParetoBenchmark(
   sizes: readonly number[] = [150, 300],
   seeds: readonly number[] = [1, 2],
 ): Promise<LlmParetoReport> {
+  if (!sizes.length || !seeds.length) throw new Error("llm pareto benchmark needs at least one size and one seed");
   const comparisons: ParetoComparison[] = [];
   for (const n of sizes) {
     for (const seed of seeds) {
