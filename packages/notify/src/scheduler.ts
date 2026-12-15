@@ -120,6 +120,7 @@ export class Notifier {
   private assistantUpdatesLookup?: AssistantUpdatesLookup;
 
   constructor(readonly store: NotifyStore, private readonly directory: RecipientDirectory, cfg: Partial<SchedulerConfig> = {}) {
+    if (!directory || typeof directory.get !== "function") throw new Error("notifier needs a recipient directory with a get function");
     this.cfg = { ...DEFAULT_CONFIG, ...cfg };
   }
 
