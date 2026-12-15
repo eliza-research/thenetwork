@@ -52,12 +52,12 @@ const STAMP_FILE = "ready.json";
 const LOCK_GRACE_MS = 5_000;
 const LOCK_POLL_MS = 5_000;
 const LOCK_STALE_MS = 3_600_000;
-const ALIGNED_DEPS = ["effect", "vibelang-runtime"] as const;
-const PREPARED_PACKAGES = ["@elizaos/core", "@elizaos/plugin-network"] as const;
-const PACKAGE_DIRS = [
-  { name: "@elizaos/core", rel: "packages/core" },
-  { name: "@elizaos/plugin-network", rel: "packages/plugin-network" },
-] as const;
+const ALIGNED_DEPS = Object.freeze(["effect", "vibelang-runtime"] as const);
+const PREPARED_PACKAGES = Object.freeze(["@elizaos/core", "@elizaos/plugin-network"] as const);
+const PACKAGE_DIRS = Object.freeze([
+  Object.freeze({ name: "@elizaos/core", rel: "packages/core" }),
+  Object.freeze({ name: "@elizaos/plugin-network", rel: "packages/plugin-network" }),
+] as const);
 
 function pnpmCommand(): string {
   return process.platform === "win32" ? "pnpm.cmd" : "pnpm";
