@@ -19,7 +19,8 @@ export function queuePolicy<R extends { id: string }>(
 ) {
   return async (row: R, agentInitiated: boolean): Promise<RecipientCheck> => {
     if (row.id.startsWith("ntf_") && !(await notifier.stillNeeded(row.id, clock.now()))) return { ok: false, reason: "notification_obsolete" };
-    return next ? next(row, agentInitiated) : { ok: true };
+    if (!next) return { ok: true };
+    try { return await next(row, agentInitiated); } catch { return { ok: false, reason: "recipient_check_error" }; }
   };
 }
 
