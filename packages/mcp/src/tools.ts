@@ -654,7 +654,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     }
     if (a.timezone !== undefined) {
       const tz = typeof a.timezone === "string" ? a.timezone.trim() : "";
-      let validTz = !!tz && tz.length <= 64 && /^[A-Za-z0-9_/+ -]+$/.test(tz) && !contactOrCode(tz);
+      let validTz = !!tz && tz.length <= 64 && /^[A-Za-z][A-Za-z0-9_/+ -]*$/.test(tz) && !contactOrCode(tz);
       if (validTz) {
         try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); } catch { validTz = false; }
       }
