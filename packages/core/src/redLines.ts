@@ -26,6 +26,11 @@ export const STRICT_SOBER_TOKENS: ReadonlySet<string> = new Set([
   "alcohol_free",
   "alcohol_boundary",
   "sobriety_wellness",
+  "teetotal",
+  "teetotaller",
+  "teetotaler",
+  "no_drinking",
+  "alcohol_abstinent",
   "dealbreaker:alcohol",
 ]);
 
