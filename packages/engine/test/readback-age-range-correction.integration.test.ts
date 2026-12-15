@@ -74,6 +74,16 @@ describe("dating onboarding negated pair ranges with an attached bound flip to t
     expect(extractSlopProfile([base + "must not ever be 40 to 99 or younger" + tail]).ageRange?.value).toBeUndefined();
   });
 
+  it("composes two negated ranges and tightens a range stated before the exclusion", () => {
+    expect(extractSlopProfile([base + "must not ever be 25 to 30 or younger and must not ever be 60 to 70 or older" + tail]).ageRange?.value).toEqual([31, 59]);
+    expect(extractSlopProfile([base + "must not ever be 25 to 30 or older and must not ever be 40 to 50 or older" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "20 to 40, must not ever be 25 to 30 or older" + tail]).ageRange?.value).toEqual([20, 24]);
+    expect(extractSlopProfile([base + "must not ever be 25 to 30 or older, 20 to 40" + tail]).ageRange?.value).toEqual([20, 24]);
+    expect(extractSlopProfile([base + "30 to 40, must not ever be 25 to 30 or older" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "25 to 30, must not ever be 18 to 30 or older" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "late 20s to 35, must not ever be 25 to 30 or older" + tail]).ageRange?.value).toBeUndefined();
+  });
+
   it("keeps plain and positive ranges reading as before", () => {
     expect(extractSlopProfile([base + "25 to 30" + tail]).ageRange?.value).toEqual([25, 30]);
     expect(extractSlopProfile([base + "must be 25 to 30" + tail]).ageRange?.value).toEqual([25, 30]);

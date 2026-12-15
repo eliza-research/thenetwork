@@ -519,12 +519,15 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
     const flipBounds: { side: "lo" | "hi"; v: number; m: RegExpExecArray }[] = [];
-    let excludedTailEnd = -1;
+    const excludedTailEnds: number[] = [];
     const recordExcludedTail = (chainStart: number, tail: { side: "lo" | "hi"; end: number }, loEx: number, hiEx: number): void => {
-      excludedTailEnd = tail.end;
+      excludedTailEnds.push(tail.end);
       const m = { index: chainStart, 0: s.text.slice(chainStart, tail.end), input: s.text, groups: undefined } as unknown as RegExpExecArray;
-      if (tail.side === "hi" && loEx > 18) flipBounds.push({ side: "hi", v: loEx - 1, m });
-      if (tail.side === "lo" && hiEx < 99) flipBounds.push({ side: "lo", v: hiEx + 1, m });
+      // Record the flipped bound even at the edges (loEx - 1 = 17, hiEx + 1 = 100):
+      // an exclusion covering every age then empties the merge below instead of
+      // leaving an earlier stated range standing.
+      if (tail.side === "hi") flipBounds.push({ side: "hi", v: loEx - 1, m });
+      if (tail.side === "lo") flipBounds.push({ side: "lo", v: hiEx + 1, m });
     };
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
       if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
@@ -541,6 +544,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const tail = chainStart === undefined ? undefined : excludedRangeTail(s.text, m.index + m[0].length);
       if (chainStart !== undefined && tail) {
         recordExcludedTail(chainStart, tail, lo, hi);
+        if (range && range.start >= s.start && range.start <= s.start + tail.end && range.end >= s.start + chainStart) range = undefined;
         continue;
       }
       if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
@@ -606,17 +610,36 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
     let flipOk = false;
-    if (excludedTailEnd >= 0) {
-      if (lo && lo.m.index + lo.m[0].length === excludedTailEnd) lo = undefined;
-      if (hi && hi.m.index + hi.m[0].length === excludedTailEnd) hi = undefined;
+    let flipEmptiedRange = false;
+    if (excludedTailEnds.length) {
+      // Clear every plain bound an excluded tail produced, not only the last
+      // tail's: with two negated ranges the earlier tail's bound (a "30 or
+      // younger" ceiling beside a later "70 or older" floor) otherwise
+      // survives into the merge and empties a range the exclusions keep.
+      if (lo && excludedTailEnds.includes(lo.m.index + lo.m[0].length)) lo = undefined;
+      if (hi && excludedTailEnds.includes(hi.m.index + hi.m[0].length)) hi = undefined;
       for (const f of flipBounds) {
         flipOk = true;
         if (f.side === "hi") hi = { v: hi ? Math.min(hi.v, f.v) : f.v, m: f.m };
         else lo = { v: lo ? Math.max(lo.v, f.v) : f.v, m: f.m };
       }
+      // A stated exclusion tightens a range stated earlier in the same
+      // sentence instead of being suppressed by it: "20 to 40, must not ever
+      // be 25 to 30 or older" keeps [20,24], and an exclusion that empties
+      // the stated range leaves no range rather than falling back to the
+      // flipped side alone.
+      if (range && range.start >= s.start && range.end <= s.start + s.text.length) {
+        let [rl, rh] = range.value;
+        for (const f of flipBounds) {
+          if (f.side === "hi") rh = Math.min(rh, f.v);
+          else rl = Math.max(rl, f.v);
+        }
+        if (rl <= rh) range = { ...range, value: [rl, rh] };
+        else { range = undefined; flipEmptiedRange = true; }
+      }
     }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
-    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk || flipOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
+    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk || flipOk) && !flipEmptiedRange && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
