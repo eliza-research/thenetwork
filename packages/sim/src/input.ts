@@ -12,7 +12,8 @@ const RANGE_BOUND = "(?:[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?|0(?:x[0
 const SEED_RANGE = new RegExp("^(" + RANGE_BOUND + ")\\s*-\\s*(" + RANGE_BOUND + ")$", "i");
 
 export function simulationSeeds(value: string | undefined, commaList = false): number[] {
-  const selections = (commaList ? (value ?? "").split(",") : [value ?? ""]).filter(s => s.trim() !== "");
+  const parts = commaList ? (value ?? "").split(",") : [value ?? ""];
+  const selections = parts.filter((s, i) => s.trim() !== "" || (i > 0 && i < parts.length - 1));
   if (!selections.length) throw new RangeError("--seeds must select finite numbers or ascending ranges, up to 10,000 seeds.");
   const seeds: number[] = [];
   for (const selection of selections) {
