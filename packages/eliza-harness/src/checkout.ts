@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "MAILGUN_API_KEY" || key === "RESEND_API_KEY" || key === "POSTMARK_SERVER_TOKEN" || key === "SPARKPOST_API_KEY"
     ) {
       continue;
     }
