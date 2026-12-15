@@ -1481,7 +1481,7 @@ export const CITIES: Record<LaunchCity, CitySpec> = {
   miami: MIAMI_SPEC,
 };
 
-export const CITY_IDS: readonly LaunchCity[] = ["sf", "nyc", "la", "chicago", "miami"];
+export const CITY_IDS: readonly LaunchCity[] = Object.freeze(["sf", "nyc", "la", "chicago", "miami"] as const);
 const BUILTIN_CITY_ID_SET: ReadonlySet<string> = new Set<string>(CITY_IDS);
 
 function getCityIndex(id: CityId): CityIndex | undefined {
