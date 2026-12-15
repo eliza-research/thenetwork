@@ -28,7 +28,12 @@ export const SOURCE_KINDS: readonly ActiveSourceKind[] = [
   "eventbrite", "partiful", "luma", "personal_website", "ai_memory",
 ];
 /** Sources a minor may connect (single-player help only; never social, Gmail or location-revealing). */
-export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = new Set(["google_calendar", "spotify", "github"]);
+export const MINOR_ALLOWED_SOURCES: ReadonlySet<ActiveSourceKind> = (() => {
+  const sources = new Set<ActiveSourceKind>(["google_calendar", "spotify", "github"]);
+  const refuse = () => { throw new Error("minor-allowed sources are fixed"); };
+  Object.defineProperties(sources, { add: { value: refuse }, delete: { value: refuse }, clear: { value: refuse } });
+  return Object.freeze(sources);
+})();
 /** Public profiles the Network may look for (with consent) for the member themselves. */
 export const DISCOVERABLE_SOURCES: readonly ActiveSourceKind[] = ["linkedin", "instagram", "github", "strava", "x", "personal_website"];
 const DEFAULT_LINK: Record<ActiveSourceKind, SourceLink> = {
