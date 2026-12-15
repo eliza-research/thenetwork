@@ -104,8 +104,8 @@ export function parseBrand(value: unknown): Brand | undefined {
   const headlineTail = textField(value, "headlineTail");
   const skillName = textField(value, "skillName");
   if (app === undefined || joinMode === undefined || accent === undefined || logo === undefined) return undefined;
-  if (name === undefined || domain === undefined || keyword === undefined || skillName === undefined) return undefined;
-  if (headlineLead === undefined || headlineMark === undefined || headlineTail === undefined) return undefined;
+  if (!name?.trim() || !domain?.trim() || !keyword?.trim() || !skillName?.trim()) return undefined;
+  if (!headlineLead?.trim() || !headlineMark?.trim() || !headlineTail?.trim()) return undefined;
   return { app, name, domain, keyword, joinMode, accent, logo, headlineLead, headlineMark, headlineTail, skillName };
 }
 
