@@ -116,6 +116,9 @@ export function checkout(): ElizaCheckout {
     rawRemote !== undefined && rawRemote.trim() !== ""
       ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
+  if (path.basename(root).endsWith(".building")) {
+    throw new Error(`NETWORK_ELIZA_DIR must not name a building lock directory: ${root}`);
+  }
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
