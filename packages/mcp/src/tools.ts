@@ -45,7 +45,8 @@ export const connectorTool: Record<ToolName, ConnectorTool> = {
 };
 const oauthScope: Record<ConnectorScope, Scope | null> = { NoScope: null, MembershipRead: "membership:read", ProfileWrite: "profile:write", ProfileRead: "profile:read", PhotosUse: "photos:use" };
 /** The OAuth scope that each tool needs, from the generated `scopeFor` (spec/connectorTools.md, "Public tools need no sign-in"). */
-export const TOOL_SCOPE = Object.fromEntries(TOOL_NAMES.map(t => [t, oauthScope[scopeFor(connectorTool[t])]])) as Record<ToolName, Scope | null>;
+Object.freeze(connectorTool);
+export const TOOL_SCOPE = Object.freeze(Object.fromEntries(TOOL_NAMES.map(t => [t, oauthScope[scopeFor(connectorTool[t])]]))) as Record<ToolName, Scope | null>;
 
 export const tokenCovers = (tool: ToolName, scopes: readonly Scope[]): boolean =>
   grantCovers(connectorTool[tool], scopes.includes("membership:read"), scopes.includes("profile:write"), scopes.includes("profile:read"), scopes.includes("photos:use"));
