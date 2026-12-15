@@ -212,7 +212,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
-    this.sig(personId, surface).active = active;
+    if (typeof personId !== "string" || !personId.trim()) return;
+    this.sig(personId.trim(), surface).active = active;
   }
 
   async touch(personId: string, surface: Surface, at: number) {
