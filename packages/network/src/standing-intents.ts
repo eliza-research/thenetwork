@@ -117,7 +117,7 @@ const standingDate = (ms: number, tz = "America/New_York") => {
 const quoted = (summaries: readonly string[]) => summaries.map(s => `“${s}”`).join(", ");
 const LINE_STATUS: Record<StandingStatus, string> = { active: "active", paused: "paused", waiting_on_you: "waiting on you", open: "open" };
 
-export const STANDING_COPY = {
+export const STANDING_COPY = Object.freeze({
   listHeader: (app: string, page: number, pages: number) => `What you're looking for in ${app} (${page}/${pages})`,
   listLine: (e: StandingEntry, endsSoon: boolean, tz?: string) =>
     `${e.number}. ${e.summary} · ${LINE_STATUS[e.status]}${e.inProgress ? " · introduction in progress" : ""}${endsSoon && e.endsAt !== null ? ` · ends ${standingDate(e.endsAt, tz)}` : ""} · ${e.ref}`,
@@ -148,4 +148,4 @@ export const STANDING_COPY = {
   agentPaused: (summary: string, app: string, inProgress: boolean) =>
     `Your assistant paused “${summary}” in ${app}. No new searches for it. Reply UNDO to turn it back on.${inProgress ? " An introduction already in progress continues. Reply CLOSE to close that too." : ""}`,
   agentResumed: (summary: string, app: string) => `Your assistant turned “${summary}” back on in ${app}. Reply UNDO to pause it again.`,
-};
+});
