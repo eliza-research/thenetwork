@@ -93,7 +93,7 @@ function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}
     ...(o.inlineScript ? [o.inlineScript.hash] : []),
   ];
   const scriptSrc = scriptTokens.length > 0 ? ` ${scriptTokens.join(" ")}` : " 'none'";
-  const targets = (o.formTargets ?? []).filter(t => t.length > 0 && !/[;,\s\u0000-\u001f\u007f]/.test(t));
+  const targets = (o.formTargets ?? []).filter(t => t.length > 0 && !/[;,\s\u0000-\u001f\u007f'"`]/.test(t));
   const csp = [
     "default-src 'none'", `style-src ${styleSource}`, "font-src 'self'", "img-src 'self' data:", `script-src${scriptSrc}`, `frame-src${ts || " 'none'"}`,
     `connect-src 'self'${ts}`, `form-action 'self'${targets.map(t => ` ${t}`).join("")}`, "base-uri 'none'", "frame-ancestors 'none'",
