@@ -14,7 +14,10 @@ export function headline(n: number): string {
 
 export function composeThreadText(items: readonly InboxItem[]): string {
   if (!Array.isArray(items)) throw new Error("thread composition needs an item list");
-  const lines = items.slice(0, MAX_THREAD_LINES).map(i => i.summary.replace(/\s+/g, " ").trim());
+  const lines = items.slice(0, MAX_THREAD_LINES).map(i => {
+    if (!i || typeof i.summary !== "string") throw new Error("thread composition needs items with summaries");
+    return i.summary.replace(/\s+/g, " ").trim();
+  });
   const more = items.length - lines.length;
   if (more > 0) lines.push(`+${more} more. ${UPDATE_REPLY}`);
   return lines.join("\n");
