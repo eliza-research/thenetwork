@@ -113,8 +113,8 @@ function build(w: World): Cache {
   const now = w.now;
   const facetsBy = new Map<MemberId, Facet[]>();
   for (const f of w.input.facets) {
-    if (f.validTo !== undefined && f.validTo < now) continue;
-    if (f.validFrom !== undefined && f.validFrom > now) continue;
+    if (f.validTo !== undefined && !(f.validTo >= now)) continue;
+    if (f.validFrom !== undefined && !(f.validFrom <= now)) continue;
     if (!readable(f)) continue;
     const id = w.canonical(f.memberId);
     if (!w.get(id)) continue;
