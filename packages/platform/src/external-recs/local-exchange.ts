@@ -214,7 +214,9 @@ export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchan
   } catch {
     return rawUrl;
   }
-  const host = parsed.hostname.toLowerCase();
+  const rawHost = parsed.hostname.toLowerCase();
+  const host = ["streeteasy.com", "zillow.com", "hotpads.com", "spareroom.com", "furnishedfinder.com", "leasebreak.com", "peerspace.com", "craigslist.org", "facebook.com", "offerup.com", "taskrabbit.com", "thumbtack.com", "upwork.com"]
+    .find(d => rawHost === d || rawHost.endsWith(`.${d}`)) ?? "";
   const hood = normalizeNeighborhoodSlug(params.city, params.neighborhood);
   const maxDollars = normalizeBudgetDollars(params.maxBudgetCents);
   const terms = sanitizeSearchTerms(params.publicTags ?? []);
