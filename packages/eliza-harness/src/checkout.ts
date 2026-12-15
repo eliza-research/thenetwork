@@ -352,6 +352,9 @@ function isRemoteUrl(source: string): boolean {
 }
 
 async function buildBase(at: ElizaCheckout): Promise<void> {
+  if (existsSync(path.join(at.root, ".git")) && runCommand("git", ["rev-parse", "--git-dir"], { cwd: at.root }).status !== 0) {
+    throw new Error(`${path.join(at.root, ".git")} is not a git directory; remove ${at.root} and re-run prepare`);
+  }
   if (!existsSync(path.join(at.root, ".git"))) {
     rmSync(at.root, { recursive: true, force: true });
     mkdirSync(path.dirname(at.root), { recursive: true });
