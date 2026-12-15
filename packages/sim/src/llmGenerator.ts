@@ -40,7 +40,7 @@ Facts (must stay consistent):
     { attempts: 3, maxTokens: 1200, temperature: 0.9, grow: SIM_JSON_GROW },
   );
   const scrub = (s: string | undefined) => {
-    let t = String(s ?? "").trim();
+    let t = typeof s === "string" ? s.trim() : "";
     if (h.privateDisclosure) t = t.split(h.privateDisclosure.canary).join("");
     return t;
   };
