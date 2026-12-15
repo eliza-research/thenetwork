@@ -176,7 +176,7 @@ export type RecipientWindowKey = (line: string, recipient: string) => string;
 
 export function recipientWindowHasher(secret: string): RecipientWindowKey {
   return (line, recipient) => createHmac("sha256", secret)
-    .update(JSON.stringify(["outbound-recipient-window", line, recipient])).digest("hex");
+    .update(JSON.stringify(["outbound-recipient-window", line.trim(), recipient.trim()])).digest("hex");
 }
 
 export interface QueueOptions {
