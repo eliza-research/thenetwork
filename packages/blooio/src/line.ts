@@ -8,8 +8,12 @@ import { toE164 } from "./phone.ts";
 export const NETWORK_LINE = "+18087881821";
 
 export function resolveSenderLine(env: Record<string, string | undefined> = process.env): string | undefined {
-  const a = env.BLOOIO_FROM?.trim() || undefined;
-  const b = env.BLOOIO_FROM_NUMBER?.trim() || undefined;
+  const rawA = env.BLOOIO_FROM;
+  const rawB = env.BLOOIO_FROM_NUMBER;
+  if (rawA !== undefined && typeof rawA !== "string") throw new Error("BLOOIO_FROM is not a valid E.164 phone number");
+  if (rawB !== undefined && typeof rawB !== "string") throw new Error("BLOOIO_FROM_NUMBER is not a valid E.164 phone number");
+  const a = rawA?.trim() || undefined;
+  const b = rawB?.trim() || undefined;
   const na = a ? toE164(a) : undefined;
   const nb = b ? toE164(b) : undefined;
   if (a && !na) throw new Error("BLOOIO_FROM is not a valid E.164 phone number");
