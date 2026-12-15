@@ -127,6 +127,13 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
+  let parsedUrl: URL | undefined;
+  try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
+  const dangerous = new Set(["sslcert", "sslrootcert", "sslpassword", "sslcrl", "service", "servicefile", "passfile", "hostaddr", "dbname", "user", "password", "options", "replication"]);
+  for (const name of parsedUrl?.searchParams.keys() ?? []) {
+    const plain = name.toLowerCase();
+    if (name !== plain && dangerous.has(plain)) throw new Error(`database url must not carry a ${plain} parameter`);
+  }
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
