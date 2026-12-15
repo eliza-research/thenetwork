@@ -46,6 +46,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "safety_flag":
       return need(str(e.member), "member") ?? need(bool(e.serious), "serious");
     case "member_removed":
+      if (typeof e.reason === "string") e.reason = e.reason.trim().toLowerCase().replace(/[\s-]+/g, "_");
       return need(str(e.member), "member") ?? need(REMOVAL.has(e.reason as string), "reason");
     case "abuse_confirmed":
       return need(str(e.member), "member") ?? need(ABUSE.has(e.kind as string), "kind");
