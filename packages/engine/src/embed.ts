@@ -22,7 +22,7 @@ function foldText(text: string): string {
 }
 
 function stemWord(w: string): string {
-  return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
+  return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is") ? w.slice(0, -1) : w;
 }
 
 export function tokenize(text: string): string[] {
