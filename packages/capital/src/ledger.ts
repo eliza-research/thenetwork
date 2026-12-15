@@ -91,6 +91,7 @@ export class CapitalLedger {
       if (viewer.member !== member) throw new Error("NC entries are private to the member");
     } else {
       if (!viewer.reason) throw new Error("staff reads need a reason");
+      if (viewer.role !== "audit" && viewer.role !== "reviewer") throw new Error("staff reads need an audit or reviewer role");
       const r: StaffRead = { t: Number.isFinite(this.lastT) ? this.lastT : 0, staff: viewer.staff, role: viewer.role, reason: viewer.reason, member };
       this.store?.appendRead(r);
       this.staffReads.push(r);
