@@ -126,8 +126,9 @@ export class Trust {
 
   /** Clean time pays the score down one point per two weeks (never below zero), as a recorded decay event. */
   decay(now: number) {
+    if (!Number.isFinite(now)) return;
     for (const [id, r] of this.recs) {
-      if (r.lastDecay === undefined) { r.lastDecay = now; continue; }
+      if (r.lastDecay === undefined || !Number.isFinite(r.lastDecay)) { r.lastDecay = now; continue; }
       const steps = Math.floor((now - r.lastDecay) / (trustDecayDays * DAY));
       if (steps <= 0) continue;
       r.lastDecay += steps * trustDecayDays * DAY;
