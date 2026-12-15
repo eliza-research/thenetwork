@@ -97,7 +97,7 @@ export function partnerSide(lane: MatchLane, side: LaneSide): LaneSide {
   }
 }
 
-export const blockKey = (lane: MatchLane, side: LaneSide, market: City): string => `${lane}\u0000${side}\u0000${market}`;
+export const blockKey = (lane: MatchLane, side: LaneSide, market: City): string => JSON.stringify([lane, side, market]);
 export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export function wholeNumber(value: number, what: string): number {
