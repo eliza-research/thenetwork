@@ -11,7 +11,7 @@ import type { Assistant, InboxItem, InboxItemInput, Surface } from "./types.ts";
 export const WEEK_MS = 7 * 24 * 3600_000;
 
 export const dedupeKey = (i: Pick<InboxItemInput, "personId" | "app" | "eventType" | "subjectId">) =>
-  [i.personId, i.app, i.eventType, i.subjectId].join("|");
+  [i.personId.trim(), i.app, i.eventType, i.subjectId].join("|");
 
 export interface DigestAssistantLink {
   app: string;
@@ -85,6 +85,7 @@ export class MemoryNotifyStore implements NotifyStore {
   private seq = 0;
 
   async addItem(input: InboxItemInput, now: number) {
+    input = { ...input, personId: input.personId.trim() };
     const key = dedupeKey(input);
     const existing = this.byKey.get(key);
     if (existing) return { item: { ...this.items.get(existing)! }, created: false };
@@ -114,6 +115,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async markSeen(personId: string, surface: Surface, now: number, ids?: string[]) {
+    personId = personId.trim();
     const wanted = ids ? new Set(ids) : undefined;
     const changed: string[] = [];
     for (const i of this.items.values()) {
@@ -150,7 +152,7 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async addDelivered(input: InboxItemInput, d: Parameters<NotifyStore["addDelivered"]>[1]) {
     const r = await this.addItem(input, d.sentAt);
-    if (r.item.notifiedAt === undefined && !this.deliveries.has(d.deliveryId)) this.insertDelivery({ ...d, personId: input.personId, itemIds: [r.item.id] });
+    if (r.item.notifiedAt === undefined && !this.deliveries.has(d.deliveryId)) this.insertDelivery({ ...d, personId: r.item.personId, itemIds: [r.item.id] });
     return r;
   }
 
@@ -160,7 +162,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async capSendsSince(personId: string, since: number) {
-    return [...this.deliveries.values()].filter(d => d.personId === personId && d.countsTowardCap && d.sentAt >= since).map(d => d.sentAt).sort((a, b) => a - b);
+    return [...this.deliveries.values()].filter(d => d.personId === personId.trim() && d.countsTowardCap && d.sentAt >= since).map(d => d.sentAt).sort((a, b) => a - b);
   }
 
   async actOnDelivery(id: string, on: Surface, at: number) {
@@ -171,7 +173,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async pendingDeliveries(personId: string) {
-    return [...this.deliveries.values()].filter(d => d.personId === personId && !d.outcome).map(copyDelivery);
+    return [...this.deliveries.values()].filter(d => d.personId === personId.trim() && !d.outcome).map(copyDelivery);
   }
 
   async expireDeliveries(before: number, at: number) {
@@ -201,6 +203,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   private sig(personId: string, surface: Surface) {
+    personId = personId.trim();
     let m = this.sigs.get(personId);
     if (!m) this.sigs.set(personId, (m = new Map()));
     let s = m.get(surface);
@@ -209,7 +212,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async signals(personId: string) {
-    return [...(this.sigs.get(personId)?.values() ?? [])].map(s => ({ ...s }));
+    return [...(this.sigs.get(personId.trim())?.values() ?? [])].map(s => ({ ...s }));
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
