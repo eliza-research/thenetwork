@@ -103,7 +103,7 @@ export interface ClefCallOptions {
 export interface ClefRequest { state: string; questions: Record<string, ClefQuestion>; images?: string[] }
 
 export async function clefRun(o: ClefCallOptions, req: ClefRequest, signal?: AbortSignal): Promise<ClefResult> {
-  if (!o.token || !o.accountId) throw new ClefError("Clef needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
+  if (!o.token?.trim() || !o.accountId?.trim()) throw new ClefError("Clef needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
   const model = o.model ?? "clef";
   const url = `${o.baseUrl ?? WORKERS_AI_BASE}/accounts/${encodeURIComponent(o.accountId)}/ai/run/${CLEF_MODEL_IDS[model]}`;
   const body = { model, state: req.state, questions: req.questions, ...(req.images?.length ? { images: req.images } : {}) };
@@ -151,7 +151,7 @@ export class WorkersAIClefRater implements AppearanceRater {
   readonly id: string;
   private readonly w: ClefWeights;
   constructor(private o: ClefRaterOptions) {
-    if (!o.token || !o.accountId) throw new ClefError("WorkersAIClefRater needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
+    if (!o.token?.trim() || !o.accountId?.trim()) throw new ClefError("WorkersAIClefRater needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
     this.w = validateClefWeights(o.weights ?? DEFAULT_CLEF_WEIGHTS);
     this.id = `clef-${o.model ?? "clef"}-${this.w.version}`;
   }
