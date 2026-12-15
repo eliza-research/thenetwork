@@ -176,7 +176,8 @@ export class BlooioClient {
     this.#fetch = opts.fetch ?? ((i, init) => fetch(i, init));
     this.#clock = opts.clock ?? REAL_CLOCK;
     const env = opts.env ?? process.env;
-    this.baseUrl = (opts.baseUrl ?? resolveDevLoopbackUrl(env.BLOOIO_API_BASE, BLOOIO_API_BASE, env)).replace(/\/$/, "");
+    this.baseUrl = (opts.baseUrl ?? resolveDevLoopbackUrl(env.BLOOIO_API_BASE, BLOOIO_API_BASE, env)).trim().replace(/\/+$/, "");
+    try { const parsed = new URL(this.baseUrl); if (parsed.username || parsed.password) throw new Error("BlooioClient baseUrl must not carry credentials"); } catch (e) { if (e instanceof Error && e.message.includes("credentials")) throw e; }
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.requireKnownSendStatus = opts.requireKnownSendStatus ?? false;
   }
