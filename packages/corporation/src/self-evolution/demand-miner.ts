@@ -104,7 +104,7 @@ const YOUTH_SAFETY_RE = /\b(?:teen|minor|school|campus|high\s*school|underage|yo
 
 export function assessRegulatoryFootprint(topic: string, summaries: readonly string[]): RegulatoryFootprint {
   const combined = `${topic} ${summaries.join(" ")}`;
-  const fairHousingRisk = FAIR_HOUSING_RE.test(combined);
+  const fairHousingRisk = FAIR_HOUSING_RE.test(combined.replace(/\bmulti[-\s]?tenants?\b/gi, " "));
   const licensingRisk = LICENSING_RE.test(combined);
   const insuranceLiabilityRisk = INSURANCE_RE.test(combined);
   const youthSafetyRisk = YOUTH_SAFETY_RE.test(combined);
