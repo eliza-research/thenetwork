@@ -120,7 +120,7 @@ export class CapitalLedger {
   /** Sum of entry amounts up to and including `at`. Internal only: never shown to anyone. */
   balance(member: MemberId, at = Infinity): number {
     let s = 0;
-    for (const e of this.byMember.get(member) ?? []) if (e.t <= at) s += e.amount;
+    for (const e of this.byMember.get(typeof member === "string" ? member.trim() : member) ?? []) if (e.t <= at) s += e.amount;
     return s;
   }
 
