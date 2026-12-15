@@ -26,9 +26,13 @@ export function hiddenFree(p: Persona, t: number, seed: number | string, city: C
   const draw = (tag: string) => new Rng(hash32(seed, "avail", tag, p.id, key)).next();
   if (draw("shock") < 0.15) return false;
   const weekend = d === 0 || d === 6;
-  if (h >= 17) return freeEvenings.includes(d) || (weekend && draw("weekend-evening") < 0.3);
-  if (!weekend) return !busyBlocks.some(([a, b]) => h < b && h + 2 > a) && draw("weekday-day") < 0.5;
-  return draw(h < 12 ? "weekend-am" : "weekend-pm") < 0.6;
+  const eveningFree = () => freeEvenings.includes(d) || (weekend && draw("weekend-evening") < 0.3);
+  if (h >= 17) return eveningFree();
+  // A 2-hour slot starting before 17:00 can still run into the evening (16:00-18:00):
+  // its evening hour needs a free evening too, not only the daytime draw.
+  const eveningOk = h + 2 <= 17 || eveningFree();
+  if (!weekend) return eveningOk && !busyBlocks.some(([a, b]) => h < b && h + 2 > a) && draw("weekday-day") < 0.5;
+  return eveningOk && draw(h < 12 ? "weekend-am" : "weekend-pm") < 0.6;
 }
 
 /** Something that knows where a persona is (Oracle.presentIn). */
