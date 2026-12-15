@@ -64,7 +64,7 @@ export function GatheringPanel({ view, formShown, rows, venues, saving = false, 
           <GatheringDraftForm venues={venues} disabled={saving} onCreate={onCreate} />
         </Disclosure>
       ) : null}
-      {error ? <Alert variant="destructive">{error}</Alert> : null}
+      {typeof error === "string" && error.trim() ? <Alert variant="destructive">{error}</Alert> : null}
       <StatusRow view={view} empty="No gatherings yet.">
         <DataTable columns={columns}>
           {rows.map((row) => {
