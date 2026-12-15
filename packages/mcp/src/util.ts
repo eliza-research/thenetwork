@@ -6,6 +6,7 @@ export const randomToken = (prefix = "") => prefix + randomBytes(32).toString("b
 export const randomId = () => randomBytes(16).toString("base64url");
 
 export function safeEqual(a: string, b: string): boolean {
+  if (typeof a !== "string" || typeof b !== "string") return false;
   const x = Buffer.from(a), y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 }
