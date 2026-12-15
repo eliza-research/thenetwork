@@ -51,7 +51,7 @@ const readSignupForm = (req: Request) => readForm(req, { repeatableField: "domai
 
 
 /** Redirect hosts of OpenAI clients (ChatGPT, Codex). A client that returns there is on the OpenAI surface. */
-export const OPENAI_REDIRECT_HOSTS = ["chatgpt.com", "chat.openai.com", "platform.openai.com", "openai.com"];
+export const OPENAI_REDIRECT_HOSTS: readonly string[] = Object.freeze(["chatgpt.com", "chat.openai.com", "platform.openai.com", "openai.com"]);
 
 export interface McpHandlerOptions {
   platform: PlatformHooks;
