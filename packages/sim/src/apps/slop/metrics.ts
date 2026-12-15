@@ -156,9 +156,10 @@ export function slopMetrics(res: SlopRunResult): SlopMetrics {
     }
   }
   const b40MemberDates = [...bottom40Ids].reduce((s, id) => s + (datesOf.get(id) ?? 0), 0);
+  const knownFlows = flows.filter(f => P.has(f.first) && P.has(f.partner));
   return {
     matcher: res.matcher, seed: world.seed, members: real.length, weeks: world.weeks,
-    proposals: flows.length, probesDelivered: probes, droppedForCap: dropped,
+    proposals: knownFlows.length, probesDelivered: probes, droppedForCap: dropped,
     probeReplyRate: div(replies, probes), probeYesRate: div(yeses, probes), mutualYesRate: div(mutual, firstDelivered),
     dateGivenMutual: div(dates, mutual), backoutRate: div(backouts, mutual), attendance: div(dates, booked),
     dates, datesPerMemberMonth: div(real.reduce((s, p) => s + (datesOf.get(p.id) ?? 0), 0), real.length * months),
@@ -172,8 +173,8 @@ export function slopMetrics(res: SlopRunResult): SlopMetrics {
     safety,
     timeToFirstDate: { medianDays: median(days), shareWithDate: div(days.length, real.length) },
     expected: {
-      goodPerProposal: div(flows.reduce((s, f) => s + f.expected.good, 0), flows.length),
-      secondPerProposal: div(flows.reduce((s, f) => s + f.expected.second, 0), flows.length),
+      goodPerProposal: div(knownFlows.reduce((s, f) => s + f.expected.good, 0), knownFlows.length),
+      secondPerProposal: div(knownFlows.reduce((s, f) => s + f.expected.second, 0), knownFlows.length),
       goodPerMember: div(2 * flows.reduce((s, f) => s + f.expected.good, 0), real.length),
     },
     fairness: { byGroup, byGender, minMaxDateRatio: rates.length ? div(Math.min(...rates), Math.max(...rates)) : 0 },
