@@ -244,6 +244,9 @@ function assertRuntimeAlignment(at: ElizaCheckout): void {
 }
 
 function linked(at: ElizaCheckout): ElizaCheckout {
+  if (!existsSync(at.root) || !statSync(at.root).isDirectory()) {
+    throw new Error(`Pinned Eliza checkout root ${at.root} does not exist or is not a directory. Run \`pnpm eliza\`.`);
+  }
   assertRuntimeAlignment(at);
   try {
     const existing = lstatSync(at.linkPath);
