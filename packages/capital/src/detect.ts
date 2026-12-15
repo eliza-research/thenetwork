@@ -76,12 +76,12 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const staged = [...stagedPairs.values()].filter(p => p.plans.size >= d.stagedRepeat);
   const stagedAttendance = new Set<string>();
   for (const p of staged) for (const planId of p.plans) {
-    stagedAttendance.add(`${p.a}|${planId}`);
-    stagedAttendance.add(`${p.b}|${planId}`);
+    stagedAttendance.add(JSON.stringify([p.a, planId]));
+    stagedAttendance.add(JSON.stringify([p.b, planId]));
   }
   const ringRelevant = (m: MemberId, confirmed: LedgerEntry[], singleConfirmer: boolean) => singleConfirmer
     ? confirmed.filter(e => e.category !== "attendance")
-    : confirmed.filter(e => e.category !== "attendance" || !stagedAttendance.has(`${m}|${e.provenance.planId ?? e.provenance.eventId}`));
+    : confirmed.filter(e => e.category !== "attendance" || !stagedAttendance.has(JSON.stringify([m, e.provenance.planId ?? e.provenance.eventId])));
 
   // reciprocal_ring
   for (const m of byMember.keys()) {
