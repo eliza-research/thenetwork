@@ -13,8 +13,28 @@ const ANSWERS = join(EVALS, "judge-answers.jsonl");
 const QUALIFIED = join(EVALS, "qualified.json");
 
 const argv = process.argv.slice(2);
-const has = (k: string) => argv.includes(`--${k}`);
-const arg = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
+const BOOLEAN_FLAGS = new Set(["live", "strict", "no-record"]);
+const VALUE_FLAGS = new Set(["budget-usd", "max-requests", "out"]);
+const parsed = new Map<string, string | true>();
+for (let i = 0; i < argv.length; i++) {
+  const token = argv[i]!;
+  const eq = token.indexOf("=");
+  const name = token.startsWith("--") ? token.slice(2, eq >= 0 ? eq : undefined) : "";
+  if (!BOOLEAN_FLAGS.has(name) && !VALUE_FLAGS.has(name)) die(`unknown argument: ${token}`);
+  if (parsed.has(name)) die(`--${name} must be given once`);
+  if (BOOLEAN_FLAGS.has(name)) {
+    if (eq >= 0) die(`--${name} takes no value`);
+    parsed.set(name, true);
+    continue;
+  }
+  const value = eq >= 0 ? token.slice(eq + 1) : argv[i + 1];
+  if (!value || value.startsWith("--")) die(`--${name} needs a value`);
+  if (eq < 0) i++;
+  parsed.set(name, value);
+}
+}
+const has = (k: string) => parsed.has(k);
+const arg = (k: string) => parsed.get(k) as string | undefined;
 function die(message: string): never { console.error(message); process.exit(2); }
 const positive = (k: string, fallback: number) => {
   const raw = arg(k);
@@ -23,6 +43,8 @@ const positive = (k: string, fallback: number) => {
   return n;
 };
 
+positive("budget-usd", 1);
+positive("max-requests", 90);
 type Label = "must_flag" | "may_approve";
 type UnhashedPacket = Omit<ReviewPacket, "basePacketHash" | "packetHash">;
 interface CorpusRow { id: string; label: Label; note: string; packet: ReviewPacket }
