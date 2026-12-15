@@ -80,6 +80,7 @@ export function screenSnapshot(w: World): World["input"] {
   const inp = w.input;
   const snap: World["input"] = {
     ...inp,
+    members: (() => { const byId = new Map<string, World["input"]["members"][number]>(); for (const m of inp.members) { const id = C(m.id); const prev = byId.get(id); if (!prev || m.id === id) byId.set(id, { ...m, id }); } return [...byId.values()]; })(),
     facets: inp.facets.map(f => ({ ...f, memberId: C(f.memberId) })),
     intents: inp.intents.filter(i => standingIntentLive(i, now)).map(i => ({ ...i, memberId: C(i.memberId) })),
     presence: inp.presence.map(p => ({ ...p, memberId: C(p.memberId) })),
