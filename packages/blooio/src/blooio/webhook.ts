@@ -229,8 +229,8 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
 export function dedupeKeysFor(ev: ChannelEvent): string[] {
   const keys: string[] = [];
   if (ev.eventId) keys.push(`evt:${ev.eventId}`);
-  if (ev.kind === "message") keys.push(`msg:${ev.channel}:${ev.messageId}`);
-  if (ev.kind === "status") keys.push(`st:${ev.channel}:${ev.providerMessageId}:${ev.status}`);
+  if (ev.kind === "message") keys.push(`msg:${encodeURIComponent(ev.channel)}:${encodeURIComponent(ev.messageId)}`);
+  if (ev.kind === "status") keys.push(`st:${encodeURIComponent(ev.channel)}:${encodeURIComponent(ev.providerMessageId)}:${encodeURIComponent(ev.status)}`);
   if (ev.kind === "reaction") keys.push(`rx:${ev.chatId}:${ev.from}:${ev.targetMessageId ?? ""}:${ev.reaction}:${ev.at}`);
   if (ev.kind === "typing") keys.push(`ty:${ev.chatId}:${ev.from}:${ev.state}:${ev.at}`);
   return keys;
