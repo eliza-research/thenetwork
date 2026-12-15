@@ -36,18 +36,19 @@ export async function photoRaterFromEnv(
 ): Promise<{ rater?: AppearanceRater; status: RaterStatus; weights?: string; detail?: string }> {
   if (!cloudflareAiToken(env) || !env.CLOUDFLARE_ACCOUNT_ID?.trim()) return { status: "off_env", detail: "CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID are required" };
   let w: ClefWeights = DEFAULT_CLEF_WEIGHTS;
-  if (env.CLEF_WEIGHTS_PATH) {
+  const weightsPath = env.CLEF_WEIGHTS_PATH?.trim() || undefined;
+  if (weightsPath) {
     try {
-      const raw = JSON.parse(await (o.readFile ?? (p => fileAt(p).text()))(env.CLEF_WEIGHTS_PATH)) as ClefWeights & { provenance?: unknown };
+      const raw = JSON.parse(await (o.readFile ?? (p => fileAt(p).text()))(weightsPath)) as ClefWeights & { provenance?: unknown };
       if (typeof raw.version !== "string" || !raw.version.trim()) return { status: "refused_weights", detail: "the weights file has no version" };
       const prov = raw.provenance as { fitter?: unknown; fittedAt?: unknown } | undefined;
-      if (raw.placeholder !== false || !prov || typeof prov !== "object" || typeof prov.fitter !== "string" || typeof prov.fittedAt !== "string")
+      if (raw.placeholder !== false || !prov || typeof prov !== "object" || typeof prov.fitter !== "string" || !prov.fitter.trim() || typeof prov.fittedAt !== "string" || !prov.fittedAt.trim())
         return { status: "refused_weights", detail: `weights ${raw.version} carry no provenance (fitter, fittedAt) or are a placeholder` };
       w = validateClefWeights(raw);
     } catch (e) { return { status: "refused_weights", detail: (e as Error).message }; }
   }
   const rater = withRetry(makeClefRaterFromEnv(env, { weights: w, ...(o.fetch ? { fetch: o.fetch } : {}) }), { attempts: 3, ...(o.sleep ? { sleep: o.sleep } : {}), ...(o.log ? { log: o.log } : {}) });
-  return env.CLEF_WEIGHTS_PATH
+  return weightsPath
     ? { rater, status: "on", weights: w.version }
     : { rater, status: "on_placeholder", weights: w.version, detail: "placeholder Clef weights (no CLEF_WEIGHTS_PATH): they ship until fitted weights pass the P2 decision rule" };
 }
