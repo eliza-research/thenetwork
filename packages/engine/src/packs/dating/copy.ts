@@ -53,7 +53,7 @@ export const SLOP_PROBE_PHOTO_LINE = "I've attached a photo they chose to share;
  * resolves; at most one). With an empty list the text is unchanged.
  */
 export function slopProbeMessage(probe: { text: string }, photos: readonly { id: string }[] = []): { text: string; photos: string[] } {
-  const ids = photos.slice(0, 1).map(p => p.id);
+  const ids = photos.map(p => p.id.trim()).filter(Boolean).slice(0, 1);
   if (!ids.length) return { text: probe.text, photos: [] };
   const at = probe.text.indexOf(" Want me to check");
   const text = at >= 0 ? `${probe.text.slice(0, at)} ${SLOP_PROBE_PHOTO_LINE}${probe.text.slice(at)}` : `${probe.text} ${SLOP_PROBE_PHOTO_LINE}`;
