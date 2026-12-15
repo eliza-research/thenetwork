@@ -85,6 +85,7 @@ export class MemoryNotifyStore implements NotifyStore {
   private seq = 0;
 
   async addItem(input: InboxItemInput, now: number) {
+    if (!Number.isFinite(now) || (input.expiresAt !== undefined && !Number.isFinite(input.expiresAt))) throw new Error("inbox item needs a finite creation time");
     const key = dedupeKey(input);
     const existing = this.byKey.get(key);
     if (existing) return { item: { ...this.items.get(existing)! }, created: false };
