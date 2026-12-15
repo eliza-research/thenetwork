@@ -101,6 +101,8 @@ const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
   { label: "fcc_opt_me_out", re: /\b(?:please\s+)?opt\s+me\s+out(?:\s+of\s+(?:everything|all|texts?|messages?))?\b/i },
   { label: "fcc_stop_contacting", re: /\b(?:please\s+)?stop\s+(?:contacting|messaging|texting|reaching\s+out\s+to)\s+me\b/i },
   { label: "fcc_wrong_number_stop", re: /\bwrong\s+number\b.*\b(?:stop|do\s+not|don't|dont|remove)\b/i },
+  { label: "fcc_cease_communication", re: /\bcease\s+(?:all\s+)?(?:communication|contact|messaging|texting)(?:\s+with\s+me)?\b/i },
+  { label: "fcc_delete_my_number", re: /\bdelete\s+my\s+(?:number|contact)(?:\s+from\s+(?:this|your|the)\s+(?:list|system|records?))?\b/i },
 ];
 
 /**
