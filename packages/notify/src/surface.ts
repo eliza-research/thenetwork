@@ -69,6 +69,7 @@ export function hasActiveLocalAgent(signals: readonly SurfaceSignal[], now: numb
 }
 
 export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], now: number): Delivery {
+  if (!prefs || typeof prefs !== "object" || typeof prefs.channel !== "string") throw new Error("delivery prefs need a channel");
   const bySurface = new Map(signals.map(s => [s.surface, s]));
   const assistants = signals.filter(s => isAssistant(s.surface) && usable(s)).map(s => s.surface as Assistant);
   const deliver = (reason: string, assistant?: Assistant): Delivery => {
