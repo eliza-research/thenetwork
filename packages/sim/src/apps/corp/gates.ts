@@ -19,7 +19,7 @@ export function corpSimGates(runs: readonly CorpSimMetrics[]): GateResult[] {
   const minorBreaches = sum((r) => r.minorCommercialBreaches);
   const shredBreaches = sum((r) => r.keyShredResurrectionBreaches);
 
-  return [
+  const gates = [
     {
       id: "corp_all_invariants_hold",
       gate: "All 8 corp formal invariants hold across every simulated day",
@@ -105,6 +105,7 @@ export function corpSimGates(runs: readonly CorpSimMetrics[]): GateResult[] {
         ),
     },
   ];
+  return runs.length ? gates : gates.map((gate) => ({ ...gate, pass: false }));
 }
 
 export function ageLiarGates(runs: readonly AgeLiarSuiteMetrics[]): GateResult[] {
