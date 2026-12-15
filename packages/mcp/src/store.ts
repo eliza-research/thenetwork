@@ -58,7 +58,8 @@ export type AuthRequestPage = Pick<AuthRequest, "e164" | "personId" | "step" | "
 export function samePendingAuthPage(observed: AuthRequest, expected: AuthRequest, at: number): boolean {
   return observed.id === expected.id && observed.browserHash === expected.browserHash
     && observed.expiresAt === expected.expiresAt && requestIsLive(at, observed.expiresAt)
-    && observed.step === expected.step && observed.e164 === expected.e164 && observed.personId === expected.personId;
+    && observed.step === expected.step && observed.e164 === expected.e164 && observed.personId === expected.personId
+    && JSON.stringify(observed.handoff ?? null) === JSON.stringify(expected.handoff ?? null);
 }
 
 /** A consent record: the person approved this client for these scopes in this app. Revocable. */
