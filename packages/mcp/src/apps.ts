@@ -97,6 +97,7 @@ export const devHostMap = (): Record<string, McpAppId> =>
   Object.fromEntries(MCP_APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]]));
 
 export function mcpPath(host: McpAppId, app: McpAppId, surface: Surface): string | undefined {
+  if (surface !== "full" && surface !== "openai") return undefined;
   if (!hostBindsApp(connectorApp[host], connectorApp[app])) return undefined;
   const key = app === host ? connectorApp.ntwrk : connectorApp[app];
   return surface === "openai" ? appOpenAiEndpointPath(key) : appEndpointPath(key);
