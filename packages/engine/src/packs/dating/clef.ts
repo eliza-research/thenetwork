@@ -105,10 +105,10 @@ export interface ClefRequest { state: string; questions: Record<string, ClefQues
 export async function clefRun(o: ClefCallOptions, req: ClefRequest, signal?: AbortSignal): Promise<ClefResult> {
   if (!o.token?.trim() || !o.accountId?.trim()) throw new ClefError("Clef needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
   const model = o.model ?? "clef";
-  const url = `${o.baseUrl ?? WORKERS_AI_BASE}/accounts/${encodeURIComponent(o.accountId)}/ai/run/${CLEF_MODEL_IDS[model]}`;
+  const url = `${o.baseUrl ?? WORKERS_AI_BASE}/accounts/${encodeURIComponent(o.accountId.trim())}/ai/run/${CLEF_MODEL_IDS[model]}`;
   const body = { model, state: req.state, questions: req.questions, ...(req.images?.length ? { images: req.images } : {}) };
   const f = o.fetch ?? (globalThis.fetch as unknown as ClefFetch);
-  const res = await f(url, { method: "POST", headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error", ...(signal ? { signal } : {}) });
+  const res = await f(url, { method: "POST", headers: { Authorization: `Bearer ${o.token.trim()}`, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error", ...(signal ? { signal } : {}) });
   const j = (await res.json().catch(() => ({}))) as { success?: boolean; result?: ClefResult; errors?: { message?: string }[] };
   if (!res.ok || j.success === false || !j.result?.answers) throw new ClefError(`Workers AI ${res.status}: ${j.errors?.map(e => e.message).join("; ") || "no answers"}`, res.status);
   return j.result;
