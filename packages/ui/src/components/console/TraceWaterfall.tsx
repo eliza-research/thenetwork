@@ -52,7 +52,7 @@ const SHREDDED_TOKEN = "[crypto-shredded]";
 const formatMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
 const formatUsd = (usd: number) => `$${usd.toFixed(4)}`;
 
-function orderSpans(spans: TraceSpan[]): OrderedSpan[] {
+export function orderSpans(spans: TraceSpan[]): OrderedSpan[] {
   const byId = new Map(spans.map((span) => [span.id, span]));
   const children = new Map<string | null, TraceSpan[]>();
   for (const span of spans) {
@@ -65,11 +65,14 @@ function orderSpans(spans: TraceSpan[]): OrderedSpan[] {
     list.sort((a, b) => a.startMs - b.startMs);
   }
   const result: OrderedSpan[] = [];
-  const visited = new Set<string>();
+  // Track visited spans by identity, not id: two spans sharing an id are
+  // still two spans, and keying on id silently dropped the second one
+  // (and its tokens/cost) from the waterfall and the header count.
+  const visited = new Set<TraceSpan>();
   const walk = (parentId: string | null, depth: number) => {
     for (const span of children.get(parentId) ?? []) {
-      if (visited.has(span.id)) continue;
-      visited.add(span.id);
+      if (visited.has(span)) continue;
+      visited.add(span);
       const kids = children.get(span.id) ?? [];
       result.push({ span, depth, hasChildren: kids.length > 0 });
       walk(span.id, depth + 1);
@@ -77,7 +80,7 @@ function orderSpans(spans: TraceSpan[]): OrderedSpan[] {
   };
   walk(null, 0);
   for (const span of spans) {
-    if (!visited.has(span.id)) {
+    if (!visited.has(span)) {
       result.push({ span, depth: 0, hasChildren: false });
     }
   }
@@ -162,14 +165,14 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div role="list" aria-label="Trace spans" className="flex flex-col gap-1">
-          {ordered.map(({ span, depth }) => {
+          {ordered.map(({ span, depth }, index) => {
             const meta = statusMeta[span.status];
             const leftPct = ((span.startMs - minStart) / totalDuration) * 100;
             const widthPct = Math.max(1.5, (Math.max(0, span.durationMs) / totalDuration) * 100);
             const active = span.id === selectedSpan.id;
 
             return (
-              <div key={span.id} role="listitem">
+              <div key={`${span.id}#${index}`} role="listitem">
                 <button
                   type="button"
                   aria-current={active ? "true" : undefined}
