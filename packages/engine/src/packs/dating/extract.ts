@@ -579,8 +579,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     }
     if ((!range || range.end <= s.start) && (!rel || rel.start < s.start)) {
       for (const m of all(ANY_AGE_RX, s.text)) {
-        if (negated(s.text, m.index, 2)) continue;
-        if (/^\s*(?:is|are)\s+(?:not|n't)\b/.test(s.text.slice(m.index + m[0].length))) continue;
+        if (negated(s.text, m.index, 4)) continue;
+        if (/^\s*(?:isn'?t|aren'?t|(?:is|are)\s+(?:not|n't))\b/.test(s.text.slice(m.index + m[0].length))) continue;
         range = cand([18, 99] as [number, number], s, m, 0.9);
       }
       if (asked === "ageRange") {

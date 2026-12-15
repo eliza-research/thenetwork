@@ -81,6 +81,10 @@ describe("dating onboarding explicit any-age ranges", () => {
   it("does not read a refused or non-age any as an age range", () => {
     expect(extractSlopProfile([{ text: "not any age", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([{ text: "any age is not fine", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "any age isn't fine", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "any ages aren't fine", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "i'm not looking for any age" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "any age isn't fine" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "gender doesn't matter" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "anywhere in the city" + tail]).ageRange?.value).toBeUndefined();
   });
