@@ -111,6 +111,7 @@ export function trajectoryExportAllowed(input: TrajectoryExportPolicyInput): boo
   if (input.payloadState === "redacted" || input.payloadState === "shredded") return false;
   const specSource = SOURCE_TO_SPEC[input.source];
   const specDomain = DOMAIN_TO_SPEC[input.domain];
+  if (!specSource || !specDomain) return false;
   return trainingSourceAllowed(specSource) && dataDomainExportAllowed(specDomain);
 }
 
