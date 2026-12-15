@@ -475,7 +475,7 @@ function checkExternalUrl(
   const host = parsed.hostname.toLowerCase();
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) return { ok: false, reason: "ip_literal_url" };
   if (SHORTENER_HOSTS.has(host)) return { ok: false, reason: "url_shortener_blocked" };
-  if (quarantinedDomains?.has(host)) return { ok: false, reason: "quarantined_domain" };
+  if (quarantinedDomains && [...quarantinedDomains].some((d) => { const q = typeof d === "string" ? d.trim().toLowerCase().replace(/\.+$/, "") : ""; return q !== "" && (host === q || host.endsWith(`.${q}`)); })) return { ok: false, reason: "quarantined_domain" };
   const hostRules = ALLOWED_EXTERNAL_RULES.filter(rule => rule.host.test(host));
   if (hostRules.length === 0) return { ok: false, reason: "unallowlisted_host" };
   if (!hostRules.some(rule => !rule.pathPrefix || (rule.pathPrefix.test(parsed.pathname) && rule.pathPrefix.test(decodedPath)))) {
