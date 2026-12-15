@@ -422,7 +422,7 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
   const stampDir = path.join(at.root, STAMP_DIR);
   mkdirSync(stampDir, { recursive: true });
   const stamp: ReadyStamp = { commit: at.commit, packages: [...PREPARED_PACKAGES] };
-  const tmpStamp = path.join(stampDir, `ready.tmp.${process.pid}.json`);
+  const tmpStamp = path.join(stampDir, `ready.tmp.${process.pid}.${randomBytes(6).toString("hex")}.json`);
   writeFileSync(tmpStamp, `${JSON.stringify(stamp, null, 2)}\n`, "utf8");
   renameSync(tmpStamp, stampPath(at.root));
 }
