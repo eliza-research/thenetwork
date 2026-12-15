@@ -67,7 +67,7 @@ const EFFORT_TIER = { Baseline: 0, First: 1, Second: 2, Highest: 3 } as const;
 
 export function effortTier(balance: number, cfg: CapitalConfig = DEFAULT_CAPITAL): EffortTier {
   const [a, b, c] = cfg.levers.effortThresholds;
-  return EFFORT_TIER[capitalEffortBand(balance, a, b, c)];
+  return Number.isNaN(balance) ? 0 : EFFORT_TIER[capitalEffortBand(balance, a, b, c)];
 }
 
 export function effortOverlay(entries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): EffortOverlay {
