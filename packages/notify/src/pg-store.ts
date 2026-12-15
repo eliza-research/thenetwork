@@ -66,6 +66,8 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   private async insertItem(db: SQL, input: InboxItemInput, now: number, lock: boolean) {
+    const itemPerson = typeof input.personId === "string" ? input.personId.trim() : input.personId;
+    input = { ...input, personId: itemPerson };
     const key = dedupeKey(input);
     const inserted = await db`
       insert into notify.inbox_items (dedupe_key, person_id, app_id, event_type, subject_id, urgency, summary, created_at, expires_at)
