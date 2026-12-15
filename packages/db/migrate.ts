@@ -129,7 +129,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  if (parsedUrl?.hostname.includes(",")) throw new Error("database url must not name a multi-host list");
+  if (!parsedUrl || parsedUrl.hostname.includes(",") || [...parsedUrl.searchParams.keys()].some(k => ["host", "hostaddr"].includes(k.toLowerCase()))) throw new Error("database url must not name a multi-host list");
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
