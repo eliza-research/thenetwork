@@ -1376,6 +1376,8 @@ export async function recordExternalEventRsvp(
   if (!rsvp.guestExternalId || !rsvp.guestExternalId.trim()) {
     return { ok: false, approved: false, status: "declined", reason: "missing_guest_id" };
   }
+  // Trim once so a padded id from a direct caller keys the same row the normalized feed produces.
+  const guestExternalId = rsvp.guestExternalId.trim();
   const screeningAnswer = (rsvp.screeningAnswer ?? "").trim().slice(0, 500);
   const injection = screeningAnswer ? detectExternalPromptInjection(screeningAnswer) : null;
   const statedAge =
@@ -1415,7 +1417,7 @@ export async function recordExternalEventRsvp(
     const [existing] = await tx<{ status: ExternalEventRsvpDbStatus; reviewed: boolean; confirmed: boolean }[]>`
       select status, luma_reviewed_at is not null as reviewed, luma_confirmed_at is not null as confirmed
       from platform.external_event_rsvps
-      where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
+      where event_id = ${rsvp.eventId} and guest_external_id = ${guestExternalId}
         and (luma_reviewed_at is not null or status in ('approved', 'declined', 'attended', 'no_show', 'cancelled')
           or (${lumaDecline} and status in ('pending_approval', 'waitlist')))
     `;
@@ -1427,7 +1429,7 @@ export async function recordExternalEventRsvp(
       const [saved] = await tx`
         update platform.external_event_rsvps
         set status = 'declined', updated_at = coalesce(${updatedAt}::timestamptz, now())
-        where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
+        where event_id = ${rsvp.eventId} and guest_external_id = ${guestExternalId}
           and status in ('pending_approval', 'waitlist')
         returning id
       `;
@@ -1441,7 +1443,7 @@ export async function recordExternalEventRsvp(
       from platform.external_event_rsvps
       where event_id = ${rsvp.eventId}
         and (status = 'approved' or luma_reviewed_at is not null)
-        and guest_external_id <> ${rsvp.guestExternalId}
+        and guest_external_id <> ${guestExternalId}
     `;
     const finalStatus = refused ? "declined"
       : rsvp.providerStatus === "waitlist" || Number(count?.n ?? 0) >= Number(event.approved_external_cap)
@@ -1453,7 +1455,7 @@ export async function recordExternalEventRsvp(
         id, event_id, platform, guest_external_id, first_name, stated_age,
         screening_answer, status, updated_at
       ) values (
-        ${rsvpId}, ${rsvp.eventId}, ${rsvp.platform}, ${rsvp.guestExternalId},
+        ${rsvpId}, ${rsvp.eventId}, ${rsvp.platform}, ${guestExternalId},
         ${(rsvp.firstName ?? "").slice(0, 80)}, ${statedAge}, ${screeningAnswer},
         ${finalStatus}, coalesce(${updatedAt}::timestamptz, now())
       )
