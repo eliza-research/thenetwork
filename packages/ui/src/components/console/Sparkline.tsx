@@ -79,7 +79,7 @@ export function Sparkline({ points, target, tone = "chart-1", showArea = true, l
   return (
     <svg
       role={decorative ? undefined : "img"}
-      aria-label={decorative ? undefined : label}
+      aria-label={decorative ? undefined : label.trim() || "Trend sparkline"}
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       className={cn("h-8 w-full overflow-visible", className)}
