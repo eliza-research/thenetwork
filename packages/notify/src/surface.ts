@@ -83,12 +83,12 @@ export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], n
     if (isLocalAgentSurface(explicit)) {
       const sig = bySurface.get(explicit);
       if (!sig?.active) return deliver("explicit_not_connected");
-      return sig.ignoredStreak >= MAX_IGNORED_STREAK ? deliver("explicit_link_unused") : deliver("explicit_local_agent");
+      return !(sig.ignoredStreak < MAX_IGNORED_STREAK) ? deliver("explicit_link_unused") : deliver("explicit_local_agent");
     }
     if (!isAssistant(explicit)) return deliver("explicit_thread");
     const sig = bySurface.get(explicit);
     if (!sig?.active) return deliver("explicit_not_connected");
-    return sig.ignoredStreak >= MAX_IGNORED_STREAK ? deliver("explicit_link_unused") : deliver("explicit", explicit);
+    return !(sig.ignoredStreak < MAX_IGNORED_STREAK) ? deliver("explicit_link_unused") : deliver("explicit", explicit);
   }
 
   const channelSig = bySurface.get(prefs.channel);
