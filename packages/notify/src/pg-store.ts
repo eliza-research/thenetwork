@@ -165,10 +165,11 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async capSendsSince(personId: string, since: number) {
-    if (!Number.isFinite(since)) throw new Error("capSendsSince needs a finite since time");
+    const sinceDate = new Date(since);
+    if (!Number.isFinite(sinceDate.getTime())) throw new Error("capSendsSince needs a finite since time");
     const rows = await this.sql`
       select sent_at from notify.deliveries
-      where person_id = ${personId} and counts_toward_cap and sent_at >= ${new Date(since)}
+      where person_id = ${personId} and counts_toward_cap and sent_at >= ${sinceDate}
       order by sent_at`;
     return rows.map((r: Row) => ms(r.sent_at)!);
   }
