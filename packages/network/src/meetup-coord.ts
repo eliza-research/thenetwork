@@ -313,7 +313,7 @@ export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = 
   for (const last of lastNames) {
     const clean = last.trim();
     if (clean.length < 2) continue;
-    out = out.replace(new RegExp(`(?<![\\p{L}\\p{M}])${escapeRegex(clean)}(?![\\p{L}\\p{M}])`, "giu"), "");
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${escapeRegex(clean)}(?![\\p{L}\\p{M}\\p{N}_])`, "giu"), "");
   }
   return out.replace(/\s+/g, " ").trim().slice(0, 80);
 }
