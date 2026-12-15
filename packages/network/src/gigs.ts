@@ -364,7 +364,10 @@ export function parseGigPosting(body: string): GigPostingDraft {
     const hits: { a: string; at: number }[] = [];
     for (const hit of lower.matchAll(new RegExp(` ${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s'-]|$)`, "g"))) {
       const at = hit.index;
-      if (!/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+      const refusedBefore = /\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(lower.slice(0, at + 1));
+      // An area ruled out after its name ("Brooklyn is not an option, Queens") is not the gig area.
+      const refusedAfter = /^\s+(?:(?:is\s+(?:not|never|no\s+longer)|isn't)\s+(?:(?:an?|the)\s+(?:option|location|site|area|place)|possible|available|allowed)|(?:won't|will\s+not)\s+(?:work|be\s+(?:possible|available|allowed|an?\s+option))|(?:does\s+not|doesn't)\s+work)\b/.test(lower.slice(at + 1 + a.length));
+      if (!refusedBefore && !refusedAfter) hits.push({ a, at });
     }
     return hits;
   }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
