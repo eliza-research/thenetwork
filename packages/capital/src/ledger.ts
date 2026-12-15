@@ -183,7 +183,6 @@ export class CapitalLedger {
         const m = this.members.get(ev.member);
         if (!m || !m.vouchedBy) break;
         if (ev.t - m.joinedAt > c.vouch.valueWindowDays * DAY) break;
-        if (m.valueInWindow) break;
         // Value only counts toward the vouch when an eligible adult member other than the voucher
         // provided it: a voucher cannot manufacture their invitee's value. Nor can the voucher's
         // close circle: providers tied to the voucher by member-controlled credits (help, needs,
@@ -197,8 +196,12 @@ export class CapitalLedger {
         const verified = (ev.verifiedBy ?? []).some(v => v !== "counterpart");
         if (!others.length || (!confirmed.length && !verified)) break;
         if (!vouchValueCounts(m.eligible, this.isEligible(m.vouchedBy), m.removed, this.members.get(m.vouchedBy)?.removed ?? false)) break;
-        m.valueInWindow = true;
-        m.valueProviders = confirmed;
+        // spec/capitalLedger.md: a later creditable value can complete the vouch once eligibility
+        // returns; keep the first counted value's providers as provenance.
+        if (!m.valueInWindow) {
+          m.valueInWindow = true;
+          m.valueProviders = confirmed;
+        }
         this.tryVouchCredit(ev, ev.member, out);
         break;
       }
