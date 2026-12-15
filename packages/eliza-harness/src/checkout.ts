@@ -172,7 +172,11 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "XDG_CONFIG_HOME" ||
+      key === "XDG_CACHE_HOME" ||
+      key === "XDG_DATA_HOME" ||
+      key === "XDG_STATE_HOME"
     ) {
       continue;
     }
