@@ -278,6 +278,7 @@ function isPidAlive(pid: number): boolean {
 
 function readLockOwner(ownerFile: string): LockOwner | undefined {
   try {
+    if (!lstatSync(ownerFile).isFile()) return undefined;
     const parsed = JSON.parse(readFileSync(ownerFile, "utf8")) as Record<string, unknown>;
     if (
       typeof parsed.pid !== "number" ||
