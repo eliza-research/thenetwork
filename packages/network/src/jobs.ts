@@ -152,7 +152,10 @@ function payRange(text: string): [number, number] | undefined {
   for (const hit of hits) {
     const amounts = [hit[1]!, hit[2]!];
     if (!amounts.some(amount => /[$k]/i.test(amount))) continue;
-    if (NON_YEARLY_PAY_LEAD.test(text.slice(0, hit.index)) || NON_YEARLY_PAY_TAIL.test(text.slice(hit.index + hit[0].length))) continue;
+    const tail = text.slice(hit.index + hit[0].length);
+    // A range refused after it is named ("$100k-$120k won't work, $150k-$170k") is not the pay.
+    if (/^\s+(?:(?:won't|will not|doesn't|does not)\s+work|(?:is\s+(?:not|never|no longer)|isn't)\s+(?:an?\s+option|possible|available))\b/i.test(tail)) continue;
+    if (NON_YEARLY_PAY_LEAD.test(text.slice(0, hit.index)) || NON_YEARLY_PAY_TAIL.test(tail)) continue;
     const sharedK = amounts.some(amount => /k$/i.test(amount.trim()));
     const values = amounts.map(amount => Number(amount.replace(/[$,\sk]/gi, "")));
     const fullDollarHigh = values[1]! >= 10_000 && !/[+/−-]$/.test(text.slice(0, hit.index));
