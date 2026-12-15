@@ -330,7 +330,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
         return existing;
       }
     }
-    const recordedAtMs = Number.isFinite(input.atMs) ? input.atMs! : this.clock.now();
+    const recordedAtMs = Number.isFinite(input.atMs) && input.atMs! >= 0 && input.atMs! <= 8640000000000000 ? input.atMs! : this.clock.now();
     const personIdHash = input.personId ? hashConsentField(input.personId) : undefined;
     const phoneHash = hashPhoneIdentifier(input.phone);
     const ipHash = input.ipAddress ? hashConsentField(input.ipAddress) : undefined;
@@ -520,7 +520,7 @@ export class PgTcpaConsentStore implements TcpaConsentStore {
         return record;
       }
     }
-    const recordedAtMs = Number.isFinite(input.atMs) ? input.atMs! : this.clock.now();
+    const recordedAtMs = Number.isFinite(input.atMs) && input.atMs! >= 0 && input.atMs! <= 8640000000000000 ? input.atMs! : this.clock.now();
     const personIdHash = input.personId ? hashConsentField(input.personId) : null;
     const phoneHash = hashPhoneIdentifier(input.phone);
     const ipHash = input.ipAddress ? hashConsentField(input.ipAddress) : null;
