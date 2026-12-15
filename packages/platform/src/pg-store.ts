@@ -82,8 +82,10 @@ async function attachPersonIn(tx: SQL, e164: string, personId: string, joiningSe
 export const ageFloorColumns = (db: SQL) => db`f.lowest_age as floor_lowest_age, f.at as floor_at, f.birth_lower as floor_birth_lower,
   f.birth_upper as floor_birth_upper, f.birth_youngest as floor_birth_youngest`;
 
-const readingsOf = (lower: unknown, upper: unknown, youngest: unknown): BirthReadings | null =>
-  upper === null || upper === undefined ? null : { lower: Number(lower), upper: Number(upper), youngest: Number(youngest) };
+const readingsOf = (lower: unknown, upper: unknown, youngest: unknown): BirthReadings | null => {
+  const values = [lower, upper, youngest].map(v => typeof v === "string" && v.trim() !== "" ? Number(v) : typeof v === "number" ? v : NaN);
+  return values.every(Number.isFinite) ? { lower: values[0]!, upper: values[1]!, youngest: values[2]! } : null;
+};
 
 const birthOf = (r: Row): BirthRecord | null => {
   const readings = readingsOf(r.birth_lower, r.birth_upper, r.birth_youngest);
