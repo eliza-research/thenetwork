@@ -264,7 +264,7 @@ export interface ExternalUrlRule {
   readonly pathPrefix?: RegExp;
 }
 
-export const ALLOWED_EXTERNAL_RULES: readonly ExternalUrlRule[] = [
+export const ALLOWED_EXTERNAL_RULES: readonly ExternalUrlRule[] = Object.freeze([
   // Local Exchange & Pareto Craigslist Alternatives (strictly path-locked)
   {
     host: /^(?:(?:www|m)\.)?facebook\.com$/i,
@@ -407,9 +407,9 @@ export const ALLOWED_EXTERNAL_RULES: readonly ExternalUrlRule[] = [
   { host: /^(?:www\.)?miamidade\.gov$/i },
   // Hermetic Test Fixture Host
   { host: /^example\.test$/i },
-];
+]);
 
-export const ALLOWED_EXTERNAL_HOSTS: readonly RegExp[] = ALLOWED_EXTERNAL_RULES.map(r => r.host);
+export const ALLOWED_EXTERNAL_HOSTS: readonly RegExp[] = Object.freeze(ALLOWED_EXTERNAL_RULES.map(r => r.host));
 
 const SHORTENER_HOSTS = new Set([
   "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "rb.gy", "is.gd", "shorturl.at",
