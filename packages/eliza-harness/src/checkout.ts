@@ -419,6 +419,7 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
     throw new Error(`Pinned Eliza build finished without expected dist outputs in ${at.root}`);
   }
 
+  assertRuntimeAlignment(at);
   const stampDir = path.join(at.root, STAMP_DIR);
   mkdirSync(stampDir, { recursive: true });
   const stamp: ReadyStamp = { commit: at.commit, packages: [...PREPARED_PACKAGES] };
