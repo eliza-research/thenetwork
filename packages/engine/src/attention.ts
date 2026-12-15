@@ -220,7 +220,9 @@ export function shadowPrice(m: Pick<MemberAttention, "state" | "age" | "newcomer
   let base = cfg.lambda[m.state];
   if (isMinor(m.age)) base = Math.max(cfg.lambda.normal, base); // 1.7: members 13-17 price like Normal (0.25), or stricter
   else if (m.newcomer && (m.state === "open" || m.state === "normal" || m.state === "receiving")) base = Math.min(base, cfg.newcomer.lambda);
-  return base * Math.pow(1 + used / cap, 2) * r;
+  const safeUsed = Number.isFinite(used) ? Math.max(0, used) : 0;
+  const safeR = Number.isFinite(r) ? Math.max(0, r) : 1;
+  return base * Math.pow(1 + safeUsed / cap, 2) * safeR;
 }
 
 /** U(M) = Σ V_i − λ A(M). */
