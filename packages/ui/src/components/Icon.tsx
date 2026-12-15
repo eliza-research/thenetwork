@@ -27,6 +27,7 @@ export type IconProps = Omit<ComponentProps<"svg">, "children"> &
 
 /** One line glyph in the current text color, such as the chevron of a part that opens or the cross of a close button. */
 export function Icon({ name, size, label, className, ...props }: IconProps) {
+  if (!Object.hasOwn(glyphs, name)) return null;
   return (
     <svg
       role={label ? "img" : undefined}
