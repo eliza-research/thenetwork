@@ -25,8 +25,9 @@ const ALLOWED_HOSTS = new Set(["chatgpt.com", "claude.ai", "grok.com", "ntwrk.pa
 const SHORTENERS = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|buff\.ly|rebrand\.ly|cutt\.ly|shorturl\.at)$/i;
 
 export function updatePrompt(token: string): string {
-  if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
-  const p = updatePromptLead + token;
+  const clean = typeof token === "string" ? token.replace(/[\u2010-\u2015\u2212]/g, "-") : token;
+  if (!TOKEN_PATTERN.test(clean)) throw new Error("not a task token");
+  const p = updatePromptLead + clean;
   if (p.length > MAX_PROMPT_CHARS) throw new Error("prompt too long");
   return p;
 }
@@ -36,8 +37,9 @@ export function assistantLink(a: Assistant, prompt: string): string {
 }
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {
-  if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
-  return base.replace(/\/$/, "") + updateHandoffPrefix + token;
+  const clean = typeof token === "string" ? token.replace(/[\u2010-\u2015\u2212]/g, "-") : token;
+  if (!TOKEN_PATTERN.test(clean)) throw new Error("not a task token");
+  return base.replace(/\/$/, "") + updateHandoffPrefix + clean;
 }
 
 /** Throws unless the URL is https, on an allowed host, not a shortener, and fits one SMS segment. */
