@@ -365,7 +365,7 @@ export class MemoryOAuthStore implements OAuthStore {
   async getGrant(id: string) { return copy(this.grants.get(id)); }
   async attachGrantPerson(grantId: string, personId: string, expectedPhoneKey: string, at: number) {
     const g = this.grants.get(grantId);
-    if (!g || g.revokedAt !== null || g.expiresAt <= at || g.phoneKey !== expectedPhoneKey) return false;
+    if (!expectedPhoneKey.trim() || !g || g.revokedAt !== null || g.expiresAt <= at || g.phoneKey !== expectedPhoneKey) return false;
     if (g.personId === personId) return true;
     if (g.personId !== null) return false;
     if (g.id.startsWith("grant_cloud_") || g.cloudAuthority != null) return false;
