@@ -58,7 +58,7 @@ export function makeRadiusGeo(o: SlopPackOptions): GeoModel {
     },
     /** Same coarse cell (activation cost). */
     sharesArea(w: World, ids: MemberId[], market: City | undefined): boolean {
-      if (!market || ids.length < 2) return false;
+      if (!market || new Set(ids).size < 2) return false;
       const P = prof(w);
       const cells = ids.map(id => { const p = P.get(id); return p ? cellIn(p, market)?.id : undefined; });
       return !!cells[0] && cells.every(c => c === cells[0]);
