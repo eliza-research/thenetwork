@@ -41,7 +41,7 @@ const openKindOf = (answer: StepAnswer): ViewOpenKind => {
   if (status === 403 && code === "other_device") return "OpenOtherDevice";
   if (status === 410 && code === "link_expired") return "OpenGone";
   if (status === 404 && code === "link_unavailable") return "OpenReplaced";
-  if (status === 502 || status === 503) return "OpenUnreachable";
+  if (status === 502 || status === 503 || status === 504) return "OpenUnreachable";
   return "OpenFailed";
 };
 
@@ -77,7 +77,7 @@ const imageKindOf = (status: number, code: string): ViewImageAnswer => {
   if (status === 404 && code === "link_unavailable") return "ImageReplaced";
   if (status === 410 && code === "link_expired") return "ImageGone";
   if (status === 403 && code === "other_device") return "ImageOtherDevice";
-  if (status === 502 || status === 503) return "ImageUnreachable";
+  if (status === 502 || status === 503 || status === 504) return "ImageUnreachable";
   return "ImageFailed";
 };
 
@@ -120,7 +120,7 @@ const reportOf = (answer: StepAnswer): ViewReportAnswer => {
   if (status === 410 && code === "link_expired") return "ReportGone";
   if (status === 404 && code === "link_unavailable") return "ReportReplaced";
   if (status === 403 && code === "other_device") return "ReportOtherDevice";
-  if (status === 502 || status === 503) return "ReportUnreachable";
+  if (status === 502 || status === 503 || status === 504) return "ReportUnreachable";
   return "ReportFailed";
 };
 
