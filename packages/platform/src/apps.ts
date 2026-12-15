@@ -304,7 +304,7 @@ export function stagingSiteOrigins(env: Record<string, string | undefined> = pro
     if (!isAppId(id) || typeof rawOrigin !== "string") throw new Error("STAGING_SITE_ORIGINS must map known apps to HTTPS origins");
     let u: URL;
     try { u = new URL(rawOrigin); } catch { throw new Error("STAGING_SITE_ORIGINS needs exact HTTPS origins"); }
-    if (u.protocol !== "https:" || rawOrigin !== u.origin || u.username || u.password || u.hostname.includes("*") || u.hostname.endsWith(".") || canonical.has(u.hostname) || hosts.has(u.hostname)) throw new Error("STAGING_SITE_ORIGINS needs unique, non-production, exact HTTPS origins");
+    if (u.protocol !== "https:" || rawOrigin !== u.origin || u.username || u.password || u.hostname.includes("*") || u.hostname.endsWith(".") || u.hostname === "localhost" || u.hostname.endsWith(".localhost") || u.hostname.endsWith(".local") || /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname.startsWith("[") || canonical.has(u.hostname) || hosts.has(u.hostname)) throw new Error("STAGING_SITE_ORIGINS needs unique, non-production, exact HTTPS origins");
     hosts.add(u.hostname); out[id] = u.origin;
   }
   return out;
