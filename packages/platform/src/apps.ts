@@ -297,7 +297,7 @@ export function stagingSiteOrigins(env: Record<string, string | undefined> = pro
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("STAGING_SITE_ORIGINS must be a JSON object");
   const entries = Object.entries(value);
   if (!entries.length) return {};
-  if (env.PLATFORM_ENV !== "staging" || env.DEPLOY_TARGET === "production") throw new Error("STAGING_SITE_ORIGINS is for explicit staging only");
+  if (env.PLATFORM_ENV?.trim().toLowerCase() !== "staging" || env.DEPLOY_TARGET?.trim().toLowerCase() === "production") throw new Error("STAGING_SITE_ORIGINS is for explicit staging only");
   const out: Partial<Record<AppId, string>> = {}, hosts = new Set<string>();
   const canonical = new Set(APP_IDS.flatMap(id => [APPS[id].domain, `www.${APPS[id].domain}`, `${PAGES_PROJECT[id]}.pages.dev`]));
   for (const [id, rawOrigin] of entries) {
