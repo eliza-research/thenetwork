@@ -66,14 +66,16 @@ jobs:
           persist-credentials: false
       - name: Find the develop head that the last started push run tested
         # A newer push replaces a waiting run, so compare against the last run that started, not this push's parent.
+        # status=completed keeps replaced (cancelled) waiting runs from crowding that run out of the page,
+        # and only a success/failure conclusion means the suites ran to a verdict (not startup_failure/timed_out).
         id: base
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
         run: |
-          started="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/vibespec.yml/runs?branch=develop&event=push&per_page=30" \
-            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"in_progress\" or .status == \"completed\") and .conclusion != \"cancelled\")][0].head_sha // empty")" || started=""
+          started="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/vibespec.yml/runs?branch=develop&event=push&status=completed&per_page=30" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\"))][0].head_sha // empty")" || started=""
           echo "before=${started:-$BEFORE}" >> "$GITHUB_OUTPUT"
       - name: Classify Vibestack changes
         id: filter
