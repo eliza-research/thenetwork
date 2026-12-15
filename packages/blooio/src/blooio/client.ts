@@ -226,7 +226,8 @@ export class BlooioClient {
    * Always sends an Idempotency-Key: Blooio returns the original result (HTTP 200) for a replayed key and 409 if the body differs.
    */
   async send(req: SendRequest): Promise<SendReceipt> {
-    if (!req.idempotencyKey) throw new ChannelSendError("idempotencyKey is required", "invalid");
+    const idempotencyKey = req.idempotencyKey?.trim();
+    if (!idempotencyKey) throw new ChannelSendError("idempotencyKey is required", "invalid");
     const chatId = req.to.startsWith("chat:") ? req.to.slice(5) : null;
     const body: Record<string, unknown> = {};
     if (req.text) body.text = req.text;
@@ -244,7 +245,7 @@ export class BlooioClient {
     try {
       res = await this.#fetch(url, {
         method: "POST",
-        headers: this.#headers({ "Content-Type": "application/json", "Idempotency-Key": req.idempotencyKey }),
+        headers: this.#headers({ "Content-Type": "application/json", "Idempotency-Key": idempotencyKey }),
         body: JSON.stringify(body),
         redirect: "error",
         signal: AbortSignal.timeout(this.timeoutMs),
