@@ -111,8 +111,11 @@ export function extractCofounderDetails(body: string): CofounderDetails {
     else role ??= statedCofounderRole(clause);
   }
   let commitment: CofounderCommitment | undefined;
-  if (/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(affirmed)) commitment = "full_time";
-  else if (/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?|weekends?[\s-]?only)\b/i.test(affirmed)) commitment = "nights_and_weekends";
+  const fullAt = affirmed.search(/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i);
+  const partAt = affirmed.search(/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?|weekends?[\s-]?only)\b/i);
+  if (partAt !== -1 && (fullAt === -1 || partAt < fullAt)) commitment = "nights_and_weekends";
+  else if (fullAt !== -1) commitment = "full_time";
+  else if (partAt !== -1) commitment = "nights_and_weekends";
   else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(affirmed)) commitment = "exploring";
 
   let stage: CofounderStage | undefined;
