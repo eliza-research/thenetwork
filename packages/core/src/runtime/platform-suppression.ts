@@ -2,6 +2,7 @@ import type { SQL } from "./postgres.ts";
 
 export async function lockPlatformSuppression(tx: SQL, phoneHash: string): Promise<void> {
   if (typeof phoneHash !== "string" || !phoneHash.trim()) throw new Error("platform suppression needs a phone hash");
+  phoneHash = phoneHash.trim();
   await tx`select pg_advisory_xact_lock(hashtextextended(${`platform-suppression:${phoneHash}`}, 0))`;
 }
 
@@ -18,6 +19,7 @@ export async function hasPendingPlatformStopQueue(tx: SQL): Promise<boolean> {
 
 export async function discardPendingPlatformStop(tx: SQL, phoneHash: string): Promise<void> {
   if (typeof phoneHash !== "string" || !phoneHash.trim()) throw new Error("platform suppression needs a phone hash");
+  phoneHash = phoneHash.trim();
   if (await hasPendingPlatformStopQueue(tx)) {
     await tx`delete from marketing.pending_platform_stops where phone_hash = ${phoneHash}`;
   }
