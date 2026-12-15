@@ -322,7 +322,7 @@ export class MemoryOAuthStore implements OAuthStore {
   async getAuthRequest(id: string) { return copy(this.requests.get(id)); }
   async updateAuthRequest(id: string, patch: Partial<Pick<AuthRequest, "e164" | "personId" | "step">>) {
     const r = this.requests.get(id);
-    if (r) this.requests.set(id, { ...r, ...patch, e164: patch.e164?.trim() ? patch.e164 : r.e164, personId: patch.personId?.trim() ? patch.personId : patch.personId === null ? null : r.personId });
+    if (r) this.requests.set(id, { ...r, ...patch, e164: patch.e164?.trim() ? patch.e164.trim() : r.e164, personId: patch.personId?.trim() ? patch.personId.trim() : patch.personId === null ? null : r.personId });
   }
   async advanceAuthRequest(previous: AuthRequest, next: AuthRequestPage, now: () => number) {
     const saved = this.requests.get(previous.id);
