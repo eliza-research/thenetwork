@@ -7,4 +7,9 @@ describe("eng-supply-budgets-corrupt", () => {
     expect(budgets.normal).toEqual({ limit: 2, periodDays: 7 });
     expect(budgets.paused).toEqual({ limit: 0, periodDays: 7 });
   });
+  test("run350 follow-up", () => {
+    const budgets = engineSupplyBudgets({ caps: { normal: { limit: 2, periodDays: 0.5 } }, maxItems: { normal: 1 } } as never).budgets as Record<string, { limit: number; periodDays: number }>;
+    expect(budgets.normal).toEqual({ limit: 2, periodDays: 1 });
+  });
 });
+

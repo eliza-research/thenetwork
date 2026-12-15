@@ -383,7 +383,7 @@ export function engineSupplyBudgets(att: AttentionConfig = DEFAULT_ATTENTION): E
     const cap = att.caps[st];
     const limit = Number.isFinite(cap.limit) ? Math.max(0, Math.floor(cap.limit)) : 0;
     const items = Number.isFinite(att.maxItems[st]) ? Math.max(1, Math.floor(att.maxItems[st])) : 1;
-    const periodDays = Number.isFinite(cap.periodDays) && cap.periodDays > 0 ? Math.floor(cap.periodDays) : 7;
+    const periodDays = Number.isFinite(cap.periodDays) && cap.periodDays > 0 ? Math.max(1, Math.floor(cap.periodDays)) : 7;
     out[st] = { limit: limit * items, periodDays };
   }
   return { budgets: out };
