@@ -122,5 +122,5 @@ export function photoScreenFromEnv(env: Record<string, string | undefined>, o: O
 }
 
 export function simulatedPhotoScreen(decide: (image: PhotoScreenImage, app: AppId) => PhotoScreenResult): PhotoScreen {
-  return { id: "screen:simulated", screen: async (image, app) => decide(image, app) };
+  return { id: "screen:simulated", screen: async (image, app) => (image.bytes.byteLength > ratingMaxBytes ? { kind: "unusable" } : decide(image, app)) };
 }
