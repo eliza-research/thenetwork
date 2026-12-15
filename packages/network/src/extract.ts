@@ -375,7 +375,8 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const age = typeof ageRaw === "string" && /^\d{1,3}$/.test(ageRaw.trim()) ? Number(ageRaw.trim()) : ageRaw;
   if (age !== null && age !== undefined && (typeof age !== "number" || !Number.isInteger(age) || age < 1 || age > 120)) throw new Error("bad_age");
   const spendTier = r.spendTier;
-  if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
+  const spendTierNorm = typeof spendTier === "string" ? spendTier.trim().toLowerCase() : spendTier;
+  if (spendTierNorm !== null && spendTierNorm !== undefined && (typeof spendTierNorm !== "string" || !SPEND_TIER_SET.has(spendTierNorm))) {
     throw new Error("bad_spend_tier");
   }
   const datingGoal = typeof r.datingGoal === "string"
@@ -406,7 +407,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     ...(targetCity ? { targetCity } : {}),
     ...(typeof age === "number" ? { selfAge: age } : {}),
     ...(redLines.length ? { redLines } : {}),
-    ...(typeof spendTier === "string" ? { spendTier } : {}),
+    ...(typeof spendTierNorm === "string" ? { spendTier: spendTierNorm } : {}),
     ...(transitions.length ? { transitions } : {}),
     ...(guilds.length ? { guilds } : {}),
     ...(work ? { work } : {}),
