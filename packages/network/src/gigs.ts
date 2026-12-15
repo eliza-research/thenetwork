@@ -102,7 +102,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
-  [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
+  [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|(?:guitar|piano|violin|viola|cello|drums?|bass|keyboard|flute|clarinet|saxophone|trumpet|voice|vocal|singing|music)\s+lessons?|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
   [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread(?:er|ers|ing)?|bookkeep(?:er|ers|ing)?|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
   [/\bpainters?\b/i, "labor_moving"],
