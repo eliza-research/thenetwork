@@ -532,13 +532,15 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   if (name === "prepare_signup") {
     if (!signupDraftRequestAllowed(host.id, a.app !== undefined, a.app === host.id)) return { ok: false, message: "This draft is not available for that app." };
     const firstName = typeof a.firstName === "string" ? a.firstName.trim() : "";
-    if (!/^[\p{L}][\p{L}\p{M}'’-]{0,49}$/u.test(firstName) || contactOrCode(firstName) || (a.homeCity !== undefined && !isCity(a.homeCity))) return { ok: false, message: "Use only the approved first name and a supported home city." };
+    const homeCityRaw = typeof a.homeCity === "string" ? a.homeCity.trim().toLowerCase().replace(/\s+/g, " ") : a.homeCity;
+    const homeCity = ({ "new york": "nyc", "new york city": "nyc", "san francisco": "sf", "los angeles": "la" } as Record<string, string>)[homeCityRaw as string] ?? homeCityRaw;
+    if (!/^[\p{L}][\p{L}\p{M}'’-]{0,49}$/u.test(firstName) || contactOrCode(firstName) || (a.homeCity !== undefined && !isCity(homeCity))) return { ok: false, message: "Use only the approved first name and a supported home city." };
     let domains: DomainId[] | undefined;
     if (a.domains !== undefined) {
       if (!Array.isArray(a.domains) || a.domains.some(x => !isDomainId(x))) return { ok: false, message: "domains must be an array of valid relationship domains." };
       domains = [...new Set(a.domains as DomainId[])];
     }
-    return { ok: true, app: host.id, draft: { firstName, ...(isCity(a.homeCity) ? { homeCity: a.homeCity } : {}), ...(domains !== undefined ? { domains } : {}) } };
+    return { ok: true, app: host.id, draft: { firstName, ...(isCity(homeCity) ? { homeCity } : {}), ...(domains !== undefined ? { domains } : {}) } };
   }
   if (name === "submit_profile") {
     const about = typeof a.about === "string" ? a.about.trim() : "";
