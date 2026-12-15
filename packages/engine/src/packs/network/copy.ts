@@ -43,7 +43,7 @@ export const GENERIC_ACTIVITY: Record<Category, string> = {
 
 /** The anonymous consent-first probe (was the `frame` closure of attention.ts buildProbe). */
 export function networkProbeText(ctx: { lane: string; kind: string; when: string; othersCount: number; contributor: boolean; mutual?: string }, activity: string, a?: string, ar?: string): string {
-  const clean = (v?: string) => v?.trim() ?? "";
+  const clean = (v?: string) => { const t = v?.trim() ?? ""; return /[\p{L}\p{N}]/u.test(t) ? t : ""; };
   const when = clean(ctx.when) || "soon";
   const mutual = clean(ctx.mutual);
   activity = clean(activity) || "meeting up";
