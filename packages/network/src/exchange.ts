@@ -636,5 +636,6 @@ export function exchangeStatusLabel(status: ExchangeItemStatus): string {
     case "closed": return "closed";
     case "expired": return "expired";
     case "removed_safety": return "removed";
+    default: return "closed";
   }
 }
