@@ -43,7 +43,7 @@ export function slopJudgeContext(w: World, c: Candidate, o: SlopPackOptions): { 
   const pa = P.get(a), pb = P.get(b);
   if (c.participants.length !== 2 || !pa || !pb) return { context: { error: "not a dating pair" }, refs: {} };
   const mm = mutualMarkets(pa, pb, o, w.pack.geo.markets(w.cfg));
-  const shared = sorted(pa.shareableInterests.filter(t => pb.shareableInterests.includes(t)));
+  const shared = sorted([...new Set(pa.shareableInterests.filter(t => pb.shareableInterests.includes(t)))]);
   return {
     refs: { P1: a, P2: b },
     context: {
