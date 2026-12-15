@@ -416,7 +416,7 @@ export function factAgeDays(f: FacetProvenance, now: number): number | undefined
 /** True for an unconfirmed inferred/observed fact with confidence below HYPOTHESIS_CONFIDENCE. */
 export function isHypothesis(f: FacetProvenance): boolean {
   const b = basisOf(f);
-  return (b === "inferred" || b === "observed") && f.confidence < HYPOTHESIS_CONFIDENCE;
+  return (b === "inferred" || b === "observed") && !(f.confidence >= HYPOTHESIS_CONFIDENCE);
 }
 
 /** Compact evidence tag for one-line fact lists (pass 1 v3): "[stated, conf 1, 3d]" / "[inferred via gmail, conf 0.55, 12d, HYPOTHESIS]". */
