@@ -317,7 +317,7 @@ export function parseCompensationCents(text: string): number | undefined {
     const high = parseDollarToken(rangeMatch[4]!, suffix2);
     const firstUnit = compensationUnit(rangeMatch[3]);
     const secondUnit = compensationUnit(rangeMatch[6]);
-    if (low !== undefined && high !== undefined && high >= low && (!firstUnit || !secondUnit || firstUnit === secondUnit)) {
+    if (low !== undefined && high !== undefined && (!firstUnit || !secondUnit || firstUnit === secondUnit)) {
       midpointDollars = (low + high) / 2;
       unit = secondUnit || firstUnit;
       impliedK = Boolean(suffix1 || suffix2);
