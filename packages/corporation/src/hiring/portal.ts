@@ -268,7 +268,14 @@ export async function handleNtwrkWorkPortalRequest(
 
   // POST /compliance/ll144-audit — record annual independent bias audit samples
   if (sub === "/compliance/ll144-audit" && method === "POST") {
-    const samples = Array.isArray(body.samples) ? (body.samples as GroupSelectionSample[]) : [];
+    const rawSamples = Array.isArray(body.samples) ? body.samples : [];
+    if (rawSamples.some((sample) => !isObject(sample) || typeof sample.groupLabel !== "string")) {
+      return {
+        status: 400,
+        body: { ok: false, code: "INVALID_LL144_AUDIT", error: "each demographic selection sample must be an object with a groupLabel." },
+      };
+    }
+    const samples = rawSamples as GroupSelectionSample[];
     const res = engine.recordLl144AuditFromSamples({
       auditorName: asString(body.auditorName, "Independent Bias Auditor"),
       samples,
