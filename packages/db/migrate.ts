@@ -129,8 +129,8 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  const gssMode = parsedUrl?.searchParams.get("gssencmode");
-  if (gssMode === "prefer" || gssMode === "allow") {
+  const gssModes = [...(parsedUrl?.searchParams.entries() ?? [])].filter(([name]) => name.toLowerCase() === "gssencmode").map(([, value]) => value.toLowerCase());
+  if (gssModes.some(mode => mode === "prefer" || mode === "allow" || mode === "disable")) {
     throw new Error("database url gssencmode must not fall back to plain");
   }
   const list = migrations();
