@@ -512,7 +512,7 @@ export function rescheduleNoticeCurrent(
   roster: readonly MemberId[], member: MemberId, id: string, now: number, viableSlot: boolean,
 ): boolean {
   const { meetingAt, reschedule: draft } = booking;
-  const revision = booking.scheduleRevision ?? 0;
+  const revision = Number.isSafeInteger(booking.scheduleRevision) && (booking.scheduleRevision ?? 0) > 0 ? booking.scheduleRevision! : 0;
   if (!booking.current || meetingAt === undefined || meetingAt <= now || !roster.includes(member)) return false;
   if (id === rescheduleUpdateKey(booking.id, revision, member)) return revision > 0;
   return !!draft && id === rescheduleOfferKey(draft, member) && draft.offered.includes(member) && !draft.accepted.includes(member)
