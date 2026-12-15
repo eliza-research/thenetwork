@@ -27,7 +27,7 @@ export function PromptCopy({ prompt, copy, canCopy = false, onCopy, promptRef, c
       <code ref={promptRef} className="min-w-0 flex-1 px-2 pb-1.5 font-mono text-sm break-all text-foreground select-all sm:p-0 sm:py-2">
         {prompt}
       </code>
-      {canCopy && typeof prompt === "string" && prompt.trim() !== "" && (
+      {canCopy && typeof prompt === "string" && prompt.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim() !== "" && (
         <Button size="lg" className="h-11 min-w-20 shrink-0 rounded-lg text-base font-semibold" onClick={onCopy}>
           {copyLabel(copy)}
         </Button>
