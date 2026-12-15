@@ -588,7 +588,7 @@ export function styled(p: Persona, text: string, rng: Rng, positive = true): str
   return t;
 }
 
-const ORDINALS = ["first", "second", "third", "fourth"];
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 
 /**
  * Words for a time answer (PolicyDecision.timeAnswer), in the forms a Network must parse: a day
