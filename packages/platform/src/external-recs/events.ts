@@ -996,6 +996,7 @@ const AFTER_DARK_TEXT_RE = /\b(?:night|evening|late|7\s*pm|8\s*pm|9\s*pm|10\s*pm
 export function inferSinglesActivityKind(text: string): string {
   const lower = text.toLowerCase();
   if (/\b(?:wine\s*bar|wine\s+tasting)\b/.test(lower)) return "wine_bar";
+  if (/\b(?:zero[\s-]?proof|alcohol[\s-]?free|non[\s-]?alcoholic|mocktail|sober)\b/.test(lower)) return "coffee";
   if (/\b(?:cocktail|mixology|speakeasy)\b/.test(lower)) return "cocktail";
   if (/\b(?:brewery|craft\s+beer|taproom|beer\s+garden)\b/.test(lower)) return "brewery";
   if (/\b(?:bar\s+crawl|pub\s+crawl|happy\s+hour|drinks\s+mixer|open\s+bar|dive\s+bar)\b/.test(lower)) return "drinks";
