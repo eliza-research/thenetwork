@@ -188,6 +188,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async pendingDeliveries(personId: string) {
+    if (typeof personId !== "string" || !personId.trim()) return [];
     const rows = await this.sql`select * from notify.deliveries where person_id = ${personId} and outcome is null order by sent_at`;
     return rows.map(delivery);
   }
