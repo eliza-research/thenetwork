@@ -1,4 +1,4 @@
-export const NETWORK_APP_IDS = ["ntwrk", "slop", "peon", "friends"] as const;
+export const NETWORK_APP_IDS = Object.freeze(["ntwrk", "slop", "peon", "friends"] as const);
 export type NetworkAppId = (typeof NETWORK_APP_IDS)[number];
 export type NetworkTransport = "imessage" | "sms" | "rcs" | "unknown";
 
