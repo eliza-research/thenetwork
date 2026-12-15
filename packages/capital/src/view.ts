@@ -23,7 +23,7 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   const helped = new Set(kept.filter(e => e.category === "help").flatMap(e => e.provenance.counterparts)).size;
   if (helped) parts.push(`you've helped ${n(helped, "a member", "members")}`);
 
-  const needs = kept.filter(e => e.category === "needs_answered").length;
+  const needs = new Set(kept.filter(e => e.category === "needs_answered").map(e => e.provenance.eventId)).size;
   if (needs) parts.push(`you answered ${n(needs, "one of the Network's asks", "of the Network's asks")}`);
 
   const byLabel = new Map<string, { label: string; k: number }>();
