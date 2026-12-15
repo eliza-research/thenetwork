@@ -224,8 +224,8 @@ export const PRESETS: Record<string, [string, object][]> = {
     ["random + photos sd 1", { $baseline: "random", $world: { photos: 1 } }],
   ],
 };
-export const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
-export const se = (xs: number[]) => { const m = mean(xs); return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, xs.length - 1) / Math.max(1, xs.length)); };
+export const mean = (xs: number[]) => { const ys = xs.filter(Number.isFinite); return ys.reduce((a, b) => a + b, 0) / Math.max(1, ys.length); };
+export const se = (xs: number[]) => { const ys = xs.filter(Number.isFinite); const m = mean(ys); return Math.sqrt(ys.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, ys.length - 1) / Math.max(1, ys.length)); };
 const harms = (m: SlopMetrics) => Object.values(m.safety.harms).reduce((a, b) => a + (b ?? 0), 0);
 
 /**
