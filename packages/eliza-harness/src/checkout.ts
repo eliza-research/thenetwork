@@ -168,6 +168,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
     if (value === undefined) continue;
     if (
       key === "INIT_CWD" ||
+      key === "PWD" ||
+      key === "OLDPWD" ||
       key === "PNPM_SCRIPT_SRC_DIR" ||
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
