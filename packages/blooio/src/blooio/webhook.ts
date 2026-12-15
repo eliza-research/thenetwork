@@ -203,7 +203,7 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
   const messageId = str(b.message_id);
   const at = toMs(num(b.received_at) ?? num(b.timestamp), nowMs);
   if (type === "message.received") {
-    const from = str(b.sender) ?? str(b.external_id);
+    const from = str(b.sender) ?? str(b.from_number) ?? str(b.from) ?? str(b.external_id);
     if (!messageId || !from) return { kind: "ignored", type, reason: "missing message id or sender" };
     const chatId = str(b.chat_id) ?? from;
     const text = typeof b.text === "string" ? b.text : "";
