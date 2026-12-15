@@ -156,7 +156,7 @@ export function label(f: Facet | undefined): string | undefined {
  * strongest and the weakest. Peaks at strength 0.5.
  */
 export function warmPathValue(strength: number): number {
-  const s = Number.isFinite(strength) ? Math.max(0, Math.min(1, strength)) : 0;
+  const s = Number.isNaN(strength) ? 0 : Math.max(0, Math.min(1, strength));
   return 0.3 + 0.7 * 4 * s * (1 - s);
 }
 
