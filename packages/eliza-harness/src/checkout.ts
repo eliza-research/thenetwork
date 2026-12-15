@@ -132,6 +132,7 @@ function runCommand(
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
   const result = spawnSync(command, args, {
+    shell: process.platform === "win32" && command.endsWith(".cmd"),
     cwd: options.cwd,
     env: options.env,
     encoding: "utf8",
