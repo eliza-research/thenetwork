@@ -17,6 +17,7 @@ export class ObjectStore {
   }
 
   async write(key: string, value: string | Uint8Array | Blob, options?: { type?: string }) {
+    if (typeof key !== "string" || !key.trim()) throw new Error("object store key is required");
     const content = value instanceof Blob ? nodeReadable(value.stream()) : value;
     const length = value instanceof Blob ? value.size : typeof value === "string" ? Buffer.byteLength(value) : value.byteLength;
     const params = { Bucket: this.bucket, Key: key, Body: content, ContentType: options?.type, ContentLength: length };
@@ -26,6 +27,7 @@ export class ObjectStore {
   }
 
   async delete(key: string) {
+    if (typeof key !== "string" || !key.trim()) throw new Error("object store key is required");
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
