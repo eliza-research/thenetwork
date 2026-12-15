@@ -66,6 +66,7 @@ export const balanceOf = (entries: readonly LedgerEntry[], at = Infinity) =>
 const EFFORT_TIER = { Baseline: 0, First: 1, Second: 2, Highest: 3 } as const;
 
 export function effortTier(balance: number, cfg: CapitalConfig = DEFAULT_CAPITAL): EffortTier {
+  if (!Number.isFinite(balance)) return 0;
   const [a, b, c] = cfg.levers.effortThresholds;
   return EFFORT_TIER[capitalEffortBand(balance, a, b, c)];
 }
