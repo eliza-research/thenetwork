@@ -40,8 +40,8 @@ export function bootConfigProblems(env: Env = process.env): string[] {
   const policy = networkBoot({
     environment: declaredEnvironment(env.PLATFORM_ENV ?? "", env.NODE_ENV ?? ""), production: isProduction(env),
     turnstile: Boolean(env.TURNSTILE_SECRET_KEY), database: Boolean(env.NETWORK_DATABASE_URL || env.DATABASE_URL),
-    proxyLength: env.PLATFORM_PROXY_SECRET?.length ?? 0, hashLength: env.PLATFORM_HASH_KEY?.length ?? 0,
-    sessionLength: sessionSecret.length, sessionIsHashKey: sessionSecret !== "" && sessionSecret === env.PLATFORM_HASH_KEY,
+    proxyLength: env.PLATFORM_PROXY_SECRET?.trim().length ?? 0, hashLength: env.PLATFORM_HASH_KEY?.trim().length ?? 0,
+    sessionLength: sessionSecret.trim().length, sessionIsHashKey: sessionSecret.trim() !== "" && sessionSecret === env.PLATFORM_HASH_KEY,
     modelProvider: models.modelProvider, devSwitch: devSwitches.length > 0,
   });
   const otpProblems = policy.checkDeployed ? otpConfigProblems(env) : [];
