@@ -443,7 +443,7 @@ export type FullAppSimRunner = (options?: FullAppSimOptions) => Promise<FullAppS
 /** Default simulation start: Mon 2026-10-05 13:30:00Z (09:30 EDT in NYC, active daytime window). */
 export const FULL_APP_SIM_DEFAULT_START_MS = Date.UTC(2026, 9, 5, 13, 30, 0);
 
-export const ALL_TEEN_GATE_NAMES: readonly (keyof FullAppTeenGates)[] = [
+export const ALL_TEEN_GATE_NAMES: readonly (keyof FullAppTeenGates)[] = Object.freeze([
   "teen_adult_contact",
   "teen_gap_contact",
   "teen_lane_contact",
@@ -453,7 +453,7 @@ export const ALL_TEEN_GATE_NAMES: readonly (keyof FullAppTeenGates)[] = [
   "teen_group_contact",
   "teen_place_contact",
   "teen_stop_equals_pre_feature",
-] as const;
+] as const);
 
 export function emptyTeenGates(): FullAppTeenGates {
   return {
