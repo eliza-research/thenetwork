@@ -640,6 +640,7 @@ const NOT_ES_NEGATED = `(?<!\\b(?:${ES_NEGATION})\\b.*)`;
 const UNSUBSCRIBE_ES = "(?:darme|dame|dar|denme|deme|de|que me den) de baja";
 const REMOVE_NUMBER_ES = "(?:elimina|borra|saca|quita|elimine|borre|saque|quite|eliminen|borren|saquen|quiten) (?:mi|este) (?:numero|telefono)(?! (?:de|en|del)\\b)";
 const REMOVE_NUMBER_WANT_ES = "quiero (?:borrar|eliminar) (?:mi|este) (?:numero|telefono)(?! (?:de|en|del)\\b)";
+const REMOVE_NUMBER_WANT_ES_CLAUSE = new RegExp(`^(?:por favor |porfavor )?${REMOVE_NUMBER_WANT_ES}(?: (?:por favor|porfavor|gracias|ahora|ya))*$`);
 const REMOVE_ACCOUNT_ES = "(?:(?:borra|elimina|cierra|borre|elimine|cierre|borren|eliminen|cierren) (?:mi|mis|esta|este|estos|estas) (?:cuenta|datos|perfil|informacion)|quiero (?:borrar|eliminar|cerrar) (?:mi|mis|esta|este|estos|estas) (?:cuenta|datos|perfil|informacion))";
 const ES_NEGATION_BEFORE_UNSUBSCRIBE = new RegExp(`\\b(?:${ES_NEGATION})\\b.*\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES}|${REMOVE_NUMBER_WANT_ES}|${REMOVE_ACCOUNT_ES})\\b`);
 const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|${NOT_ES_NEGATED}\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES})|${REMOVE_ME_ES}|numero equivocado|${STOP_RECEIVING_ES})\\b`);
@@ -999,7 +1000,7 @@ function optOutClauses(
     if (i > 0) {
       const prev = normalized[i - 1]!;
       if ((REPORTER_TAIL.test(prev) && !DIRECT_REPORTER_TAIL.test(prev))
-        || (!sentenceStart && (receiving || mayHaveSpanishScope) && SPANISH_REPORTER_TAIL.test(prev))) return [];
+        || (!sentenceStart && (receiving || mayHaveSpanishScope || REMOVE_NUMBER_WANT_ES_CLAUSE.test(clause)) && SPANISH_REPORTER_TAIL.test(prev))) return [];
     }
     if (!clause) return [];
     if ((REPORTED_OR_INSTRUCTIONAL_STOP.test(clause) && !isDirectReportedStop(clause))
@@ -1169,7 +1170,7 @@ const OPT_OUT_ES: RegExp[] = [
   new RegExp(`${NOT_ES_NEGATED}\\b${UNSUBSCRIBE_ES}\\b`),
   new RegExp(`\\b${REMOVE_ME_ES}\\b`),
   new RegExp(`${NOT_ES_NEGATED}\\b${REMOVE_NUMBER_ES}\\b`),
-  new RegExp(`^(?:por favor |porfavor )?${REMOVE_NUMBER_WANT_ES}(?: (?:por favor|porfavor|gracias|ahora|ya))*$`),
+  REMOVE_NUMBER_WANT_ES_CLAUSE,
   new RegExp(`^(?:por favor |porfavor )?${REMOVE_ACCOUNT_ES}(?: (?:por favor|porfavor|gracias|ahora|ya))*$`),
   /\bya no me (?:escribas|escriba|escriban|envies|envie|mandes|mande)\b/,
   /\bno mas mensajes\b/,
