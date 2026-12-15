@@ -27,6 +27,7 @@ export function composeText(items: InboxItem[], delivery: Delivery, token?: stri
     const url = assertSendableUrl(assistantLink(delivery.assistant, updatePrompt(token)));
     return `${headline(items.length)} Tap to open it in ${ASSISTANT_LABEL[delivery.assistant]}, or reply "${threadUpdateCommand}".\n${url}`;
   }
-  const url = assertSendableUrl(buttonPageLink(token, pageBase), pageBase ? [new URL(pageBase).hostname] : []);
+  const base = typeof pageBase === "string" ? pageBase.trim() : pageBase;
+  const url = assertSendableUrl(buttonPageLink(token, base || undefined), base ? [new URL(base).hostname] : []);
   return `${headline(items.length)} Open it here, or reply "${threadUpdateCommand}".\n${url}`;
 }
