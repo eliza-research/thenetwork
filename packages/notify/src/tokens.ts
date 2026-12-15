@@ -31,6 +31,7 @@ export function newToken(rand: (max: number) => number = randomInt): string {
 
 /** Pull a token out of free text the assistant passes along ("update T-7F3K9Q please"). */
 export function findToken(text: string): string | undefined {
-  const m = text.toUpperCase().match(/(?<![A-Z0-9])T-[2-9A-HJKMNP-TV-Z]{6}(?![A-Z0-9])/);
+  const plain = String(text).replace(/%2d/gi, "-");
+  const m = plain.toUpperCase().match(/(?<![A-Z0-9])T-[2-9A-HJKMNP-TV-Z]{6}(?![A-Z0-9])/);
   return m?.[0];
 }
