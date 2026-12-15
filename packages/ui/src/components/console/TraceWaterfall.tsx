@@ -117,7 +117,18 @@ function PayloadBlock({ title, value }: { title: string; value: unknown }) {
 
 /** Hierarchical trace waterfall with proportional duration bars, token/cost readouts, status marks, and span payload inspector. */
 export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "No spans recorded.", className, ...props }: TraceWaterfallProps) {
-  const ordered = orderSpans(spans);
+  // One corrupt span must not poison the whole waterfall: a NaN start made
+  // minStart/totalDuration NaN, so every bar position and the header totals
+  // rendered as NaN even for the healthy spans. Non-finite timing and
+  // accounting fields read as zero, like a missing value.
+  const clean = spans.map((span) => ({
+    ...span,
+    startMs: Number.isFinite(span.startMs) ? span.startMs : 0,
+    durationMs: Number.isFinite(span.durationMs) && span.durationMs > 0 ? span.durationMs : 0,
+    tokens: span.tokens !== undefined && Number.isFinite(span.tokens) && span.tokens > 0 ? span.tokens : undefined,
+    costUsd: span.costUsd !== undefined && Number.isFinite(span.costUsd) && span.costUsd > 0 ? span.costUsd : undefined,
+  }));
+  const ordered = orderSpans(clean);
   const [internalId, setInternalId] = useState<string | null>(ordered[0]?.span.id ?? null);
 
   if (!ordered.length) {
