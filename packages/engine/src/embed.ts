@@ -132,12 +132,14 @@ export function localEmbed(text: string, dim = EMBED_DIM): number[] {
 
 export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
   const n = a.length < b.length ? a.length : b.length;
-  let scale = 0;
-  for (let i = 0; i < n; i++) scale = Math.max(scale, Math.abs(a[i]!), Math.abs(b[i]!));
-  if (!Number.isFinite(scale)) return 0;
-  if (scale > 1e150 || (scale > 0 && scale < 1e-150)) {
-    const sa = Array.from({ length: n }, (_, i) => a[i]! / scale);
-    const sb = Array.from({ length: n }, (_, i) => b[i]! / scale);
+  let scaleA = 0;
+  let scaleB = 0;
+  for (let i = 0; i < n; i++) { scaleA = Math.max(scaleA, Math.abs(a[i]!)); scaleB = Math.max(scaleB, Math.abs(b[i]!)); }
+  if (!Number.isFinite(scaleA) || !Number.isFinite(scaleB)) return 0;
+  const extreme = (s: number) => s > 1e150 || (s > 0 && s < 1e-150);
+  if (extreme(scaleA) || extreme(scaleB)) {
+    const sa = Array.from({ length: n }, (_, i) => (scaleA > 0 ? a[i]! / scaleA : 0));
+    const sb = Array.from({ length: n }, (_, i) => (scaleB > 0 ? b[i]! / scaleB : 0));
     return cosine(sa, sb);
   }
   let dot = 0;
