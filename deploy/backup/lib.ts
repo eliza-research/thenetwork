@@ -233,7 +233,7 @@ export async function assertBucketPrivate(o: { prefix: string; env?: Record<stri
 export function sameServer(a: { host: string; port: string }, b: { host: string; port: string }): boolean {
   const norm = (h: string) => {
     const x = h.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-    if (x === "localhost") return x;
+    if (x === "localhost" || x.endsWith(".localhost")) return "localhost";
     const v4 = (s: string) => {
       const o = s.split(".");
       return o.length === 4 && o.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255) ? o.map(p => Number(p)) : null;
