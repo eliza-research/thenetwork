@@ -46,6 +46,13 @@ describe("check-verdict gate", () => {
     expect(runVerdict([lying]).status).toBe(1);
   });
 
+  test("a stray stage line with a non-string detail does not crash the gate", () => {
+    const stray = '{"stage":"tests","ok":true,"summary":"stray","detail":123}';
+    const { status, stdout } = runVerdict([stray, passing]);
+    expect(status).toBe(0);
+    expect(stdout).toContain(stray);
+  });
+
   test("a stray empty results line cannot erase a failing verdict", () => {
     expect(runVerdict([failing, '{"ok":true,"results":[]}']).status).toBe(1);
   });
