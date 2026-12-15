@@ -227,8 +227,8 @@ export function locationOk(c: CandidateProfile, j: JobProfile): boolean {
   if (!j.mode) return false;
   if (j.mode === "remote") return c.modes.has("remote") && timezoneOk(c, j);
   if (!c.modes.has(j.mode)) return false;
-  const area = j.area?.trim().toLowerCase();
-  return c.market === j.market && !!area && [...c.areas].some(a => a.trim().toLowerCase() === area);
+  const area = j.area?.trim().toLowerCase().replace(/\s+/g, " ");
+  return c.market === j.market && !!area && [...c.areas].some(a => a.trim().toLowerCase().replace(/\s+/g, " ") === area);
 }
 
 export const PEON_PAIR_RULES: readonly PairRule[] = [
