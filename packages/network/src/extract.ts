@@ -372,7 +372,8 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const ageRaw = r.selfAge;
   // The model may emit the age as a digit string ("34"); that is the same age, not a reason
   // to discard the whole reply (a stated minor age in string form must not be lost).
-  const age = typeof ageRaw === "string" && /^\d{1,3}$/.test(ageRaw.trim()) ? Number(ageRaw.trim()) : ageRaw;
+  const ageMatch = typeof ageRaw === "string" ? /^(\d{1,3})(?:\s*(?:years? old|yrs? old|yo))?$/i.exec(ageRaw.trim()) : null;
+  const age = ageMatch ? Number(ageMatch[1]) : ageRaw;
   if (age !== null && age !== undefined && (typeof age !== "number" || !Number.isInteger(age) || age < 1 || age > 120)) throw new Error("bad_age");
   const spendTier = r.spendTier;
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
