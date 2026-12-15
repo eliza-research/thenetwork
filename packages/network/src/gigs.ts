@@ -538,7 +538,7 @@ export function gigFromFacts(intent: Intent, facets: readonly Facet[]): GigPosti
     category,
     rateUnit,
     rateMinCents: Number.isFinite(rateMinCents) ? Math.max(0, Math.floor(rateMinCents)) : 0,
-    rateMaxCents: Number.isFinite(rateMaxCents) ? Math.max(Number.isFinite(rateMinCents) ? Math.max(0, Math.floor(rateMinCents)) : 0, Math.floor(rateMaxCents)) : 0,
+    rateMaxCents: Number.isFinite(rateMaxCents) ? Math.max(Number.isFinite(rateMinCents) ? Math.max(0, Math.floor(rateMinCents)) : 0, Math.floor(rateMaxCents)) : Number.isFinite(rateMinCents) ? Math.max(0, Math.floor(rateMinCents)) : 0,
     mode: (["onsite", "hybrid", "remote"].includes(one(T.mode) ?? "") ? one(T.mode) : "onsite") as BusinessMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),

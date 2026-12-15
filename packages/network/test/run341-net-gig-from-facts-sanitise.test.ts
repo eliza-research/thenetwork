@@ -8,5 +8,7 @@ describe("net-gig-from-facts-sanitise", () => {
     const gig = gigFromFacts(intent, [facet]);
     expect(gig.mode).toBe("onsite"); expect(gig.slots).toBe(1); expect(gig.skills).toEqual(["packing"]);
     expect(gig.rateMinCents).toBeGreaterThanOrEqual(0); expect(gig.rateMaxCents).toBeGreaterThanOrEqual(gig.rateMinCents);
+    const nonFiniteMax = gigFromFacts(intent, [{ ...facet, tags: ["peon:posting:g1", "peon:gig_rate:hourly:500-Infinity"] } as never]);
+    expect(nonFiniteMax.rateMinCents).toBe(500); expect(nonFiniteMax.rateMaxCents).toBe(500);
   });
 });
