@@ -162,7 +162,7 @@ export function generatePeonPopulation(o: PeonGenOptions): PeonPopulation {
   requireSimulationCount(jobsPerCity, "Peon jobs per city", 0);
   const candidates: Candidate[] = [], companies: Company[] = [], jobs: Job[] = [];
   const sealed = new Map<MemberId, Sealed>();
-  const cities: readonly City[] = o.cities && o.cities.length > 0 ? o.cities : ["nyc", "sf"];
+  const cities: readonly City[] = o.cities && o.cities.length > 0 ? [...new Set(o.cities)] : ["nyc", "sf"];
   // Planted: minor and fake flags come from a per-candidate fork, so eligibility is known before the
   // candidate loop. The default path keeps its shared stream unchanged.
   const flags = o.planted ? new Map(cities.flatMap(market => [...Array(perCity).keys()].map(i => {
