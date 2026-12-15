@@ -40,7 +40,7 @@ import {
   type ConnectionOntologyType,
 } from "./vocabulary.ts";
 
-export const MATCH_LANES: readonly MatchLane[] = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"];
+export const MATCH_LANES: readonly MatchLane[] = Object.freeze(["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"] as MatchLane[]);
 const SIDES: readonly LaneSide[] = ["Peer", "Offering", "Seeking"];
 
 interface LaneRole { readonly lane: MatchLane; readonly side: LaneSide }
