@@ -15,6 +15,7 @@ type Options = {
 };
 
 export function spawnProcess(argv: readonly string[], options: Options = {}) {
+  if (!argv.length || typeof argv[0] !== "string" || !argv[0].trim()) throw new Error("spawnProcess needs a command to run");
   const { cwd, env, stdin, stdout = "pipe", stderr = "pipe" } = options;
   const input = stdin instanceof Blob ? stdin : undefined;
   const io: SpawnOptions["stdio"] = [input ? "pipe" : (stdin as StandardIO | undefined) ?? "ignore", stdout, stderr];
@@ -35,6 +36,7 @@ export function spawnProcess(argv: readonly string[], options: Options = {}) {
 }
 
 export function spawnProcessSync(argv: readonly string[], options: Omit<Options, "stdin"> & { stdin?: StandardIO } = {}) {
+  if (!argv.length || typeof argv[0] !== "string" || !argv[0].trim()) throw new Error("spawnProcess needs a command to run");
   const result = spawnSync(argv[0]!, argv.slice(1), {
     cwd: options.cwd,
     env: options.env,
