@@ -504,7 +504,9 @@ export const venueSwapUpdateKey = (oppId: string, revision: number, memberId: Me
 export const bookedUpdateKey = (key: string): boolean => key.startsWith(RESCHEDULE_QUEUE_PREFIX) || key.startsWith(VENUE_SWAP_PREFIX);
 
 export function sameRescheduleRoster(left: readonly MemberId[], right: readonly MemberId[]): boolean {
-  return left.length === right.length && left.every((member, index) => member === right[index]);
+  const a = [...new Set(left.map(id => id.trim()).filter(Boolean))].sort();
+  const b = [...new Set(right.map(id => id.trim()).filter(Boolean))].sort();
+  return a.length === b.length && a.every((member, index) => member === b[index]);
 }
 
 export function rescheduleNoticeCurrent(
