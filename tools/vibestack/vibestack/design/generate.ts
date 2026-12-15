@@ -59,7 +59,9 @@ export const themeCss = (tokens: Tokens) =>
     block(":focus-visible", [`outline: ${focus(tokens).width} solid var(--ring);`, `outline-offset: ${focus(tokens).offset};`], "  ")}}\n`
 
 const [start, end] = ["<!-- tokens:start -->", "<!-- tokens:end -->"]
-const cell = (value: string) => value.replace(/\r?\n|\r/g, " ").replaceAll("|", "\\|")
+// Backslashes first: a value holding `\|` would otherwise reach the table as `\\|`, which Markdown
+// reads as an escaped backslash followed by a cell delimiter, splitting the row into an extra column.
+const cell = (value: string) => value.replace(/\\/g, "\\\\").replace(/\r?\n|\r/g, " ").replaceAll("|", "\\|")
 const table = (head: string[], rows: string[][]) =>
   [head, head.map(() => "---"), ...rows].map((row) => `| ${row.map(cell).join(" | ")} |`).join("\n")
 
