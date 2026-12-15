@@ -229,9 +229,10 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
 export function dedupeKeysFor(ev: ChannelEvent): string[] {
   const keys: string[] = [];
   if (ev.eventId) keys.push(`evt:${ev.eventId}`);
-  if (ev.kind === "message") keys.push(`msg:${encodeURIComponent(ev.channel)}:${encodeURIComponent(ev.messageId)}`);
-  if (ev.kind === "status") keys.push(`st:${encodeURIComponent(ev.channel)}:${encodeURIComponent(ev.providerMessageId)}:${encodeURIComponent(ev.status)}`);
-  if (ev.kind === "reaction") keys.push(`rx:${ev.chatId}:${ev.from}:${ev.targetMessageId ?? ""}:${ev.reaction}:${ev.at}`);
-  if (ev.kind === "typing") keys.push(`ty:${ev.chatId}:${ev.from}:${ev.state}:${ev.at}`);
+  const enc = (s: unknown) => String(s).replace(/%/g, "%25").replace(/:/g, "%3A");
+  if (ev.kind === "message") keys.push(`msg:${enc(ev.channel)}:${enc(ev.messageId)}`);
+  if (ev.kind === "status") keys.push(`st:${enc(ev.channel)}:${enc(ev.providerMessageId)}:${enc(ev.status)}`);
+  if (ev.kind === "reaction") keys.push(`rx:${enc(ev.chatId)}:${enc(ev.from)}:${enc(ev.targetMessageId ?? "")}:${enc(ev.reaction)}:${enc(ev.at)}`);
+  if (ev.kind === "typing") keys.push(`ty:${enc(ev.chatId)}:${enc(ev.from)}:${enc(ev.state)}:${enc(ev.at)}`);
   return keys;
 }
