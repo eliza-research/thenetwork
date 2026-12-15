@@ -34,8 +34,9 @@ export function buildAdultCsrGraph(
   blocked: ReadonlySet<string>,
   minors: ReadonlySet<MemberId>,
 ): CsrAdultGraph {
+  const seenIds = new Set<MemberId>();
   const adults = [...members]
-    .filter(m => !minors.has(m.id) && canBeMatched(m.age))
+    .filter(m => !minors.has(m.id) && canBeMatched(m.age) && !seenIds.has(m.id) && seenIds.add(m.id))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const V = adults.length;
