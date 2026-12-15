@@ -189,6 +189,7 @@ export class DemandMiner {
 
     for (const sig of input.signals) {
       const topic = sig.topic.trim();
+      if (!topic) continue;
       const city = sig.city.trim().toLowerCase() || "global";
       const key = `${city}::${topic.toLowerCase()}`;
       const existing = groups.get(key);
