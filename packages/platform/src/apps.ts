@@ -329,12 +329,12 @@ export const DEV_HOST_MAP: Record<string, AppId> = {
 
 export function appForHost(host: string | null | undefined, map: Record<string, AppId> = DEFAULT_HOST_MAP): AppId | undefined {
   if (!host) return undefined;
-  const key = host.trim().toLowerCase().replace(/\.$/, "");
+  const key = host.trim().toLowerCase().replace(/\.+$/, "");
   if (Object.hasOwn(map, key)) return map[key];
-  // Host headers carry the port when non-default (and often :443 behind a proxy);
-  // production map keys are bare hostnames. Exact keys above keep dev localhost:port distinct.
-  const bare = key.replace(/:\d+$/, "").replace(/\.$/, "");
-  return bare !== key && Object.hasOwn(map, bare) ? map[bare] : undefined;
+  const ported = /^(.*):(\d+)$/.exec(key);
+  if (!ported || Number(ported[2]) < 1 || Number(ported[2]) > 65535) return undefined;
+  const bare = ported[1]!.replace(/\.+$/, "");
+  return Object.hasOwn(map, bare) ? map[bare] : undefined;
 }
 
 /** Public facts about an app (GET /api/app): the join keyword, the ages and the opt-in wording the site must show. */
