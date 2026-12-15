@@ -216,7 +216,9 @@ export function parseMunicipalOpenDataRows(
 
     const rawCategories = typeof row.categories === "string"
       ? row.categories.split(/[|,]/).map(s => s.trim().toLowerCase()).filter(Boolean)
-      : [];
+      : Array.isArray(row.categories)
+        ? row.categories.filter((s): s is string => typeof s === "string").map(s => s.trim().toLowerCase()).filter(Boolean)
+        : [];
     const minAge = listedEventMinimumAge({ title, description: summary, venue, tags: rawCategories });
     const isAllAgesSafe = minAge === 0 && !ALCOHOL_OR_NIGHTLIFE_RE.test(combined) && venue.length > 0;
     const url = resolveMunicipalLink(row.link ?? row.url ?? row.event_url, city);
