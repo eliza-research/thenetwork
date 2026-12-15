@@ -656,6 +656,7 @@ export class World {
 /** Per member: invites answered yes / all invites resolved (yes, no, or expired unanswered). */
 export function responseHistory(interactions: InteractionRecord[], now: number): Map<MemberId, { yes: number; n: number }> {
   const out = new Map<MemberId, { yes: number; n: number }>();
+  if (!Number.isFinite(now)) return out;
   const bump = (id: MemberId, yes: boolean) => { const a = out.get(id) ?? { yes: 0, n: 0 }; a.n++; if (yes) a.yes++; out.set(id, a); };
   for (const r of interactions) {
     if (!Number.isFinite(r.at) || r.at > now) continue;

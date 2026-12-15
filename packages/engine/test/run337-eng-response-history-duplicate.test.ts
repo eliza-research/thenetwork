@@ -9,5 +9,6 @@ describe("eng-response-history-duplicate", () => {
     expect(out.get("b" as never)).toEqual({ yes: 0, n: 1 });
     expect(out.get("c" as never)).toEqual({ yes: 0, n: 1 });
     expect(out.has("d" as never)).toBe(false);
+    expect(responseHistory(rows, NaN).size).toBe(0);
   });
 });
