@@ -74,9 +74,10 @@ export function venueBookingLink(
     const query = norm(bookingOrVenueName);
     if (!query) return undefined;
     const matches = (venue: { name: string; id: string }) => norm(venue.name) === query || norm(venue.id) === query;
-    const nyc = !recipientOrCity || recipientOrCity === "nyc" ? VENUES.find(matches) : undefined;
+    const city = recipientOrCity?.trim().toLowerCase() as CityId | undefined;
+    const nyc = !city || city === "nyc" ? VENUES.find(matches) : undefined;
     if (nyc?.bookingUrl) return nyc.bookingUrl;
-    return seedBookingUrl(matches, recipientOrCity);
+    return seedBookingUrl(matches, city);
   }
   const booking = bookingOrVenueName;
   if (booking.publicEventRevision || booking.plan?.eventId || booking.seat) return;
