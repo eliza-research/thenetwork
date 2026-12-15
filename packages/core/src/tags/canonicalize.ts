@@ -110,6 +110,7 @@ const CURATED_ALIASES: readonly [string, AliasTarget][] = [
   ["housemate", { tagId: "housing_type:roommate" }],
   ["roommates", { tagId: "housing_type:roommate" }],
   ["sublease", { tagId: "housing_type:sublet" }],
+  ["short term lease", { tagId: "housing_type:short_term" }],
   ["subletting", { tagId: "housing_type:sublet", defaultPolarity: "offers" }],
   ["co living", { tagId: "housing_type:coliving" }],
   ["in unit laundry", { tagId: "housing_type:laundry_in_unit" }],
