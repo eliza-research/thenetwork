@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "ANDROID_SDK_ROOT" || key === "ANDROID_HOME" || key === "FASTLANE_PASSWORD" || key === "MATCH_PASSWORD" || key === "PUB_CACHE"
     ) {
       continue;
     }
