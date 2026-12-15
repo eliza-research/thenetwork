@@ -148,6 +148,8 @@ export class BountiedAdultQaLoop {
   }
 
   submitSpecQaReceipt(proposalId: string, receipt: Omit<SpecQaReceipt, "completedAtMs">): { ok: true; receipt: SpecQaReceipt } | { ok: false; code: string; reason: string } {
+    proposalId = proposalId.trim();
+    if (!proposalId) return { ok: false, code: "QA_RECEIPT_MALFORMED", reason: "proposalId is required." };
     if (!this.recruitedTesters.has(receipt.testerId)) {
       return {
         ok: false,
@@ -183,7 +185,7 @@ export class BountiedAdultQaLoop {
   }
 
   getReceipts(proposalId: string): readonly SpecQaReceipt[] {
-    return (this.receiptsByProposal.get(proposalId) ?? []).map((r) => ({
+    return (this.receiptsByProposal.get(proposalId.trim()) ?? []).map((r) => ({
       ...r,
       defects: r.defects.map((d) => ({ ...d })),
     }));
@@ -194,7 +196,7 @@ export class BountiedAdultQaLoop {
    * to address critical QA defects, forcing fresh `spec:qa` re-verification across all stories.
    */
   resetReceiptsForRetest(proposalId: string): void {
-    this.receiptsByProposal.delete(proposalId);
+    this.receiptsByProposal.delete(proposalId.trim());
   }
 
   /**
@@ -203,6 +205,7 @@ export class BountiedAdultQaLoop {
    * with verified 18+ testers, Stripe Connect USD fiat, and 0 critical UX/safety defects.
    */
   verifyAndRecordQaGate(proposalId: string, requiredStoryIds: readonly string[]): QaGateEvaluationResult {
+    proposalId = proposalId.trim();
     const receipts = this.receiptsByProposal.get(proposalId) ?? [];
     if (receipts.length === 0) {
       return {
