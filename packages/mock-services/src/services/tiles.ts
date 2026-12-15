@@ -74,7 +74,16 @@ export function handleTilesRequest(
     "accept-ranges": "bytes",
     etag,
   };
-  if (req.headers.get("if-none-match")?.trim() === etag) {
+  // If-None-Match is a list of entity tags (or "*"), compared weakly:
+  // W/"..." and a matching entry anywhere in the list both mean 304.
+  const ifNoneMatch = req.headers.get("if-none-match");
+  const notModified =
+    ifNoneMatch !== null &&
+    ifNoneMatch
+      .split(",")
+      .map((tag) => tag.trim().replace(/^W\//, ""))
+      .some((tag) => tag === "*" || tag === etag);
+  if (notModified) {
     return {
       service: "tiles",
       response: new Response(null, { status: 304, headers: baseHeaders }),
