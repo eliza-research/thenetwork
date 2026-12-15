@@ -222,7 +222,23 @@ export function ready(at: ElizaCheckout): boolean {
 
 function readDependencies(pkgJsonPath: string): Record<string, string> {
   const raw = readFileSync(pkgJsonPath, "utf8");
-  if ((raw.match(/"dependencies"\s*:/g) ?? []).length > 1) {
+  const topKeys: string[] = [];
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < raw.length) { if (raw[j] === "\\") j += 2; else if (raw[j] === '"') break; else j++; }
+      if (depth === 1) {
+        let k = j + 1;
+        while (k < raw.length && /\s/.test(raw[k]!)) k++;
+        if (raw[k] === ":") { try { topKeys.push(JSON.parse(raw.slice(i, j + 1)) as string); } catch { /* malformed key: JSON.parse below reports it */ } }
+      }
+      i = j;
+    } else if (ch === "{" || ch === "[") depth++;
+    else if (ch === "}" || ch === "]") depth--;
+  }
+  if (topKeys.filter((k) => k === "dependencies").length > 1) {
     throw new Error(`${pkgJsonPath}: duplicate "dependencies" key`);
   }
   const parsed = JSON.parse(raw) as {
