@@ -223,7 +223,7 @@ export function attendanceAbsences(text: string): { self: boolean; other: boolea
 
 const ARRIVAL_LEAD = /^i (?:came|showed up|was there)(?:[,.]\s*|\s+)(?:but\s+)?/i;
 const NOBODY_ARRIVED = /^(?:nobody|no one) (?:came|showed up|turned up)$/i;
-const ABSENT_COUNTERPART = /^(.+?) (?:flaked(?: out)?(?: on (?:me|us))?|bailed on (?:me|us))$/i;
+const ABSENT_COUNTERPART = /^(.+?) (?:flaked(?: out)?(?: on (?:me|us))?|bailed on (?:me|us)|never (?:showed(?: up)?|arrived|came)|didn'?t (?:show(?: up)?|arrive|come))$/i;
 const DIRECT_COUNTERPART = /^(?:he|she|they|my date|the person i met)$/i;
 
 /** Read a direct absence statement in a receipt-backed check-in about one accepted counterpart. */
