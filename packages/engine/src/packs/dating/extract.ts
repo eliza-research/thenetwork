@@ -580,7 +580,10 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
         continue;
       }
       if (negated(s.text, m.index, 2)) continue;
-      const pairWiden = waivedDecadeBefore(s.text, m.index) ? undefined : attachedDecadeTail(s.text, m.index + m[0].length);
+      // A waived pair states no constraint: record nothing, and keep the
+      // decade loop from reading the pair's second half as a wanted range.
+      if (waivedDecadeBefore(s.text, m.index)) { skipDecadeUntil = m.index + m[0].length; continue; }
+      const pairWiden = attachedDecadeTail(s.text, m.index + m[0].length);
       range = cand([pairWiden?.side === "lo" ? 18 : Math.max(18, a[0]), pairWiden?.side === "hi" ? 99 : b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -600,7 +603,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       }
       if (negated(s.text, m.index, 2)) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
-      const decadeWiden = waivedDecadeBefore(s.text, m.index) ? undefined : attachedDecadeTail(s.text, m.index + m[0].length);
+      if (waivedDecadeBefore(s.text, m.index)) continue;
+      const decadeWiden = attachedDecadeTail(s.text, m.index + m[0].length);
       range = cand([decadeWiden?.side === "lo" ? 18 : Math.max(18, a[0]), decadeWiden?.side === "hi" ? 99 : b[1]] as [number, number], s, m, 0.85);
     }
     // "30-something" / "thirty-something" name the same decade as "30s"; only
@@ -617,7 +621,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
         continue;
       }
       if (negated(s.text, m.index, 2)) continue;
-      const somethingWiden = waivedDecadeBefore(s.text, m.index) ? undefined : attachedDecadeTail(s.text, m.index + m[0].length);
+      if (waivedDecadeBefore(s.text, m.index)) continue;
+      const somethingWiden = attachedDecadeTail(s.text, m.index + m[0].length);
       if (somethingWiden) range = cand([somethingWiden.side === "lo" ? 18 : Math.max(18, d), somethingWiden.side === "hi" ? 99 : d + 9] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
@@ -635,7 +640,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
         continue;
       }
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
-      const numDecadeWiden = waivedDecadeBefore(s.text, m.index) ? undefined : attachedDecadeTail(s.text, m.index + m[0].length);
+      if (waivedDecadeBefore(s.text, m.index)) continue;
+      const numDecadeWiden = attachedDecadeTail(s.text, m.index + m[0].length);
       range = cand([numDecadeWiden?.side === "lo" ? 18 : Math.max(18, v[0]!), numDecadeWiden?.side === "hi" ? 99 : v[1]!] as [number, number], s, m, 0.85);
     }
     if (!range) for (const m of all(/(?<![\d.$])(?:around|about|roughly|approximately|approx\.?|close to)\s+(\d{2})\b|(?<![\d.$])(\d{2})\s*(?:ish|or so)\b/, s.text)) {

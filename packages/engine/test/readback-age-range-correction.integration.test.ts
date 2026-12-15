@@ -103,6 +103,17 @@ describe("dating onboarding decade age-range attached tails", () => {
     expect(extractSlopProfile([base + "20 to 40, don't want anyone in their 30s onwards" + tail]).ageRange?.value).toEqual([20, 29]);
   });
 
+  it("records no age constraint for a waived decade requirement", () => {
+    expect(extractSlopProfile([base + "nobody has to be in their 30s onwards" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be in their 30s or even older" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be in their thirties onwards" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be in their early to late 30s onwards" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be 25 to early 30s onwards" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "don't have to date anyone in their 30s onwards" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "nobody has to be in their 30s onwards", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "25 to 35, nobody has to be in their 30s onwards" + tail]).ageRange?.value).toEqual([25, 35]);
+  });
+
   it("keeps plain decades, relative tails, and self-decade statements unchanged", () => {
     expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
     expect(extractSlopProfile([base + "in their 30s or even older than me" + tail]).ageRange?.value).toEqual([30, 39]);
