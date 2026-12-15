@@ -37,7 +37,10 @@ export class Rng {
   int(min: number, maxInclusive: number): number {
     return min + Math.floor(this.next() * (maxInclusive - min + 1));
   }
-  range(min: number, max: number): number { return min + this.next() * (max - min); }
+  range(min: number, max: number): number {
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max < min) throw new RangeError(`Rng.range bounds must be finite and ordered, got ${min}..${max}`);
+    return min + this.next() * (max - min);
+  }
   pick<T>(arr: readonly T[]): T {
     if (!arr.length) throw new Error("pick from empty array");
     return arr[Math.floor(this.next() * arr.length)]!;
