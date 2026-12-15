@@ -131,8 +131,8 @@ describe("friendship venue spend preference vs travel limit", () => {
   });
 
   test("a reachable free venue still wins over a reachable paid venue", () => {
-    const week = weekWith([venue("near-paid", "SoHo", 2), venue("near-free", "SoHo", 0)]);
+    const week = weekWith([venue("a-paid", "SoHo", 2), venue("z-free", "SoHo", 0)]);
     expect(week.plans.length).toBeGreaterThan(0);
-    expect(week.plans[0]!.venueId).toBe("near-free");
+    expect(week.plans[0]!.venueId).toBe("z-free");
   });
 });
