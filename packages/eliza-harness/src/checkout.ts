@@ -164,8 +164,12 @@ function mustRun(
 
 function isolatedEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
+  const seenKeys = new Set<string>();
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
+    const plainKey = process.platform === "win32" ? key.toLowerCase() : key;
+    if (seenKeys.has(plainKey)) continue;
+    seenKeys.add(plainKey);
     if (
       key === "INIT_CWD" ||
       key === "PNPM_SCRIPT_SRC_DIR" ||
