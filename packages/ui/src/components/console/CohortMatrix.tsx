@@ -68,6 +68,8 @@ export function CohortMatrix({
     );
   }
 
+  const shownColumns = [...new Set(columns.map((column) => column.trim()).filter(Boolean))];
+  const shownRows = [...new Map(rows.map((row) => [row.key, row])).values()];
   const maxLift = drivers?.length ? Math.max(1, ...drivers.map((item) => Math.abs(item.liftPct))) : 1;
 
   return (
@@ -82,7 +84,7 @@ export function CohortMatrix({
               <th scope="col" className="px-2 py-1 text-right font-medium">
                 n
               </th>
-              {columns.map((column) => (
+              {shownColumns.map((column) => (
                 <th key={column} scope="col" className="px-2 py-1 text-center font-medium">
                   {column}
                 </th>
@@ -90,7 +92,7 @@ export function CohortMatrix({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {shownRows.map((row) => {
               const masked = row.size < minCohortSize;
               return (
                 <tr key={row.key}>
@@ -100,7 +102,7 @@ export function CohortMatrix({
                   <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
                     {masked ? `<${minCohortSize}` : row.size.toLocaleString("en-US")}
                   </td>
-                  {columns.map((column, colIndex) => {
+                  {shownColumns.map((column) => { const colIndex = columns.indexOf(column);
                     const value = row.retention[colIndex] ?? null;
                     if (value === null) {
                       return <td key={column} aria-label={`${row.label} ${column} not yet elapsed`} className="rounded-sm bg-transparent px-2 py-1.5" />;
