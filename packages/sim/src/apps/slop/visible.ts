@@ -47,13 +47,14 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
     }
     const wants = has("slop:wants:"), self = has("slop:self:");
     const interestFacets = (byMember.get(m.id) ?? []).filter(f => f.kind === "interest");
+    const maxMiles = has("slop:max_miles:").map(Number).find(v => Number.isFinite(v) && v > 0);
     out.set(m.id, {
       id: m.id, name: m.name, age: m.age, matchable: canBeMatched(m.age) && m.prefs.romanceOptIn, paused: m.state === "paused",
       homeZip: zip, homeCity: (zipInfo.get(zip)?.city ?? m.homeCity) as SlopCity,
       matchGender: has("romance:is:")[0] as MatchGender | undefined, seeks: has("romance:seeks:") as MatchGender[],
       dating: datingStatementOf(datingFactsOf(tags.map(x => x.t))),
       ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
-      scope, maxMiles: Number.isFinite(Number(has("slop:max_miles:")[0])) && Number(has("slop:max_miles:")[0]) > 0 ? Number(has("slop:max_miles:")[0]) : undefined,
+      scope, maxMiles,
       goal: has("slop:goal:")[0] as Goal | undefined, values,
       dealbreakers: has("slop:dealbreaker:") as Dealbreaker[],
       interests: interestFacets.map(f => f.tags[0]!), shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!),
