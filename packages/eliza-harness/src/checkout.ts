@@ -235,6 +235,9 @@ function assertRuntimeAlignment(at: ElizaCheckout): void {
   for (const dep of ALIGNED_DEPS) {
     const elizaVersion = elizaDeps[dep];
     const localVersion = localDeps[dep];
+    if (elizaVersion?.startsWith("catalog:") || localVersion?.startsWith("catalog:")) {
+      throw new Error(`Version mismatch for "${dep}": a catalog: reference cannot pin the aligned runtime; write the resolved version in both package.json files.`);
+    }
     if (!elizaVersion || !localVersion || elizaVersion !== localVersion) {
       throw new Error(
         `Version mismatch for "${dep}": pinned Eliza plugin-network has "${elizaVersion ?? "missing"}", @thenetwork/core has "${localVersion ?? "missing"}". Move both together.`,
