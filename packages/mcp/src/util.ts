@@ -37,7 +37,7 @@ export async function readForm(req: Request, options?: { repeatableField: string
   // RFC 6749 3.1 / 3.2: a parameter must not appear more than once.
   const seen = new Set<string>();
   for (const key of form.keys()) {
-    if (key === options?.repeatableField) continue;
+    if (options?.repeatableField && key === options.repeatableField) continue;
     if (seen.has(key)) return undefined;
     seen.add(key);
   }
