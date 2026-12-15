@@ -58,7 +58,7 @@ export function deferredNoShowPingKey(meetup: MeetupCoordRecord, memberId: Membe
 }
 
 export function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
-  if (allMet) return "closed";
+  if (allMet || !Number.isFinite(nowMs) || !Number.isFinite(startMs)) return "closed";
   const deltaMin = Math.floor((nowMs - startMs) / MINUTE);
   if (deltaMin >= PRE_BRIEF_WIDE_START_MIN && deltaMin < -75) return "pre_brief";
   return meetupPhase(deltaMin) as MeetupPhase;
