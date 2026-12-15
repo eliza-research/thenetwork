@@ -188,7 +188,7 @@ for (const [tokens, bit] of [
 }
 
 function tokenBits(raw: string): number {
-  const low = raw.trim().toLowerCase().replace(/[\s.-]+/g, "_");
+  const low = raw.trim().toLowerCase().replace(/[\s.-]+/g, "_").replace(/^_+|_+$/g, "");
   if (!low) return 0;
   let bits = RED_LINE_TOKEN_BITS.get(low) ?? 0;
   const colon = low.lastIndexOf(":");
