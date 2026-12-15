@@ -427,6 +427,13 @@ test("inviteVouchEvidence reads best friends as a strong depth, negated as somew
   expect(inviteVouchEvidence("5 months, they're his best friends")).toBeUndefined();
   expect(inviteVouchEvidence("5 months, they're my best friends' sister")).toBeUndefined();
   expect(inviteVouchEvidence("5 months, met once, my best friend’s sister")).toEqual({ durationMonths: 5, depth: "met_once" });
+  expect(inviteVouchEvidence("5 years, we're firm pals")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, we’re firm pals")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("2 years, they are firm pals")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("5 years, we've been firm pals")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 months, we aren't firm pals")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, wouldn't say we're firm pals")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, we are not firm pals")).toEqual({ durationMonths: 60, depth: "somewhat" });
 });
 
 test("inviteVouchEvidence adds a second duration after and", () => {
