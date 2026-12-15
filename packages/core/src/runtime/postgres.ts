@@ -21,7 +21,7 @@ function connection(handle: Driver): SQL {
   return new Proxy(handle, {
     get(target, property, receiver) {
       if (property === "array") {
-        return (values: readonly unknown[], element: ArrayElement) => target.typed(values, element === "int8" ? 1016 : 1009);
+        return (values: readonly unknown[], element: ArrayElement) => { if (element !== "TEXT" && element !== "text" && element !== "int8") throw new Error(`unknown postgres array element type ${String(element)}`); return target.typed(values, element === "int8" ? 1016 : 1009); };
       }
       if (property === "begin" && "begin" in target) {
         return <T>(action: (transaction: SQL) => T | Promise<T>) => target.begin(tx => action(connection(tx)));
