@@ -61,6 +61,7 @@ export function buildAdultCsrGraph(
       const v = idToIdx.get(iv);
       if (v === undefined || u >= v) continue;
       if (blocked.has(canonicalPairKey(iu, iv))) continue;
+      if (!Number.isFinite(strength) || strength <= 0) continue;
       addUndirected(u, v, Math.max(0.1, Math.min(1, strength)));
     }
   }
