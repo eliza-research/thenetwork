@@ -216,7 +216,8 @@ export class DemandMiner {
           continue;
         }
         piiHitCount += countSignalPiiMatches([sig.topic, sig.anonymizedSummary]);
-        if (sig.memberId.trim()) uniqueAdults.add(sig.memberId.trim());
+        const memberKey = sig.memberId.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim();
+        if (memberKey) uniqueAdults.add(memberKey);
         summaries.push(sig.anonymizedSummary);
         const monthlyValue = sig.estimatedMonthlyValueUsd ?? 12;
         totalMonthlyValueUsd += Number.isFinite(monthlyValue) ? Math.max(0, monthlyValue) : 0;

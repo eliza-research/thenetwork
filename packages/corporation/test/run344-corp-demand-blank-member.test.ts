@@ -9,5 +9,8 @@ describe("corp-demand-blank-member", () => {
     const report = miner.mineQuarterlyDemand({ quarter: "2026Q1", signals } as never);
     expect(report.proposals).toHaveLength(0);
     expect(report.dropped[0]?.uniqueAdultCount).toBe(24);
+    const report2 = miner.mineQuarterlyDemand({ quarter: "2026Q1", signals: [...Array.from({ length: 24 }, (_, i) => sig(`m${i}`)), sig("\u200B"), sig("\u2060")] } as never);
+    expect(report2.proposals).toHaveLength(0);
+    expect(report2.dropped[0]?.uniqueAdultCount).toBe(24);
   });
 });
