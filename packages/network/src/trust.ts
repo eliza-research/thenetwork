@@ -45,7 +45,7 @@ export class Trust {
   }
   level(id: MemberId): TrustLevel { return this.recs.get(id)?.level ?? "ok"; }
   ok(id: MemberId) { return this.level(id) === "ok"; }
-  all() { return this.recs; }
+  all() { return new Map(this.recs); }
   /** Delete everything held about a member (an under-13 decline keeps nothing), including the reports they made. */
   forget(id: MemberId) {
     this.recs.delete(id);
