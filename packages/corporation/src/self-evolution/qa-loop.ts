@@ -155,7 +155,7 @@ export class BountiedAdultQaLoop {
         reason: `Tester '${receipt.testerId}' has not passed adult QA recruitment checks.`,
       };
     }
-    if (!receipt.receiptId.trim() || !receipt.browserAgentTraceDigest.trim()) {
+    if (!proposalId.trim() || !receipt.storyId.trim() || !receipt.receiptId.trim() || !receipt.browserAgentTraceDigest.trim()) {
       return {
         ok: false,
         code: "QA_RECEIPT_MALFORMED",
