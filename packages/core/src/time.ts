@@ -25,6 +25,7 @@ const dynamicCityTimezones = new Map<string, string>([
 
 /** Register or update an IANA timezone for a city id (synced by registerCity). */
 export function registerCityTimezone(city: string, tz: string): void {
+  if (typeof city !== "string" || typeof tz !== "string") return;
   const key = city.trim().toLowerCase();
   const zone = tz.trim();
   if (!key || !zone) return;
