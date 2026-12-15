@@ -23,11 +23,12 @@ const REPO = resolve(import.meta.dirname, "../..");
 export const MIGRATIONS_DIR = join(import.meta.dirname, "migrations");
 export const DEV_PG_PORT = Number(process.env.OBSERVATORY_PG_PORT?.trim() || 54339);
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const isLoopbackHost = (host: string) => LOOPBACK.has(host) || host.endsWith(".localhost") || host === "0.0.0.0";
 
 /** Old and new schemas share the role catalog. Coordinate dev schema changes in one database. */
 export async function withDevMigrationLock<T>(url: string, action: () => Promise<T>): Promise<T> {
   const coordinator = new URL(url);
-  if (!LOOPBACK.has(coordinator.hostname) || Number(coordinator.port) !== DEV_PG_PORT) return action();
+  if (!isLoopbackHost(coordinator.hostname) || Number(coordinator.port) !== DEV_PG_PORT) return action();
   coordinator.pathname = "/postgres";
   const admin = new SQL({ url: coordinator.href, max: 1 });
   try {
@@ -187,7 +188,7 @@ async function runCli(): Promise<void> {
     console.error("refusing to migrate malformed database URL");
     process.exit(1);
   }
-  if (!LOOPBACK.has(host)) {
+  if (!isLoopbackHost(host)) {
     console.error(`refusing to migrate non-local database ${host}`);
     process.exit(1);
   }
