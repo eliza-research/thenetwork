@@ -123,6 +123,50 @@ const BLOCK_ALIASES: Readonly<Record<string, string>> = {
 };
 const resolveBlockName = (name: string): string => BLOCK_ALIASES[name] ?? name;
 const argv = process.argv.slice(2);
+
+// Refuse a mistyped or malformed argument instead of passing without it: a
+// `--with-capita` typo must not silently drop the capital block, and an
+// empty `--max-cost-usd=` must not fall back to the default cap.
+const BOOLEAN_FLAGS = new Set(["quick", "llm", "transcripts", "with-capital", "nightly", "cache", "cache-write-only"]);
+const REPEATABLE_FLAGS = new Set(["only", "skip"]);
+const VALUE_FLAGS = new Set(["matching-pack", "matching-phase", "max-cost-usd", "max-requests", "sim-worker", "cache-dir", "json", "jobs"]);
+{
+  const seen = new Set<string>();
+  const refuse = (message: string): never => {
+    console.error(message);
+    process.exit(2);
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--") continue;
+    const eq = arg.startsWith("--") ? arg.indexOf("=", 2) : -1;
+    const name = arg.startsWith("--") ? arg.slice(2, eq === -1 ? undefined : eq) : "";
+    const inline = eq === -1 ? undefined : arg.slice(eq + 1);
+    if (BOOLEAN_FLAGS.has(name)) {
+      if (inline !== undefined) refuse("--" + name + " takes no value.");
+      if (seen.has(name)) refuse("--" + name + " must not repeat.");
+      seen.add(name);
+      continue;
+    }
+    if (REPEATABLE_FLAGS.has(name) || VALUE_FLAGS.has(name)) {
+      if (!REPEATABLE_FLAGS.has(name) && seen.has(name)) refuse("--" + name + " must not repeat.");
+      seen.add(name);
+      if (inline !== undefined) {
+        if (inline === "") refuse("--" + name + " requires a value.");
+        continue;
+      }
+      const next = argv[i + 1];
+      if (name === "jobs") {
+        if (next !== undefined && !next.startsWith("-")) i++;
+        continue;
+      }
+      if (next === undefined || next === "" || next.startsWith("--")) refuse("--" + name + " requires a value.");
+      i++;
+      continue;
+    }
+    refuse("unknown argument: " + arg);
+  }
+}
 const values = (k: string) => argv.flatMap((x, i) => (x === `--${k}` ? (argv[i + 1] ?? "").split(",") : x.startsWith(`--${k}=`) ? x.slice(k.length + 3).split(",") : []));
 const only = [...new Set(values("only").map(name => resolveBlockName(name.trim())))];
 const skip = [...new Set(values("skip").map(name => resolveBlockName(name.trim())))];
@@ -156,6 +200,10 @@ const parsePosNum = (flag: string): number | undefined => {
 };
 const maxCostUsd = parsePosNum("max-cost-usd");
 const maxRequests = parsePosNum("max-requests");
+if (maxRequests !== undefined && !Number.isInteger(maxRequests)) {
+  console.error("--max-requests must be a positive integer.");
+  process.exit(2);
+}
 const workerOut = values("sim-worker").find(Boolean);
 const cacheWriteOnly = argv.includes("--cache-write-only");
 const useCache = argv.includes("--cache") || cacheWriteOnly || Boolean(process.env.SIM_CACHE_DIR);
