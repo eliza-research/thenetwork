@@ -47,8 +47,8 @@ export function migrations(): Migration[] {
   let files: string[];
   try {
     files = readdirSync(MIGRATIONS_DIR);
-  } catch {
-    throw new Error(`migrations directory ${MIGRATIONS_DIR} cannot be read`);
+  } catch (err) {
+    throw new Error(`migrations directory ${MIGRATIONS_DIR} cannot be read`, { cause: err });
   }
   checkMigrationFileNames(files);
   const numbered = files
