@@ -214,8 +214,18 @@ export const OPENAI_PRICES: Record<string, { input: number; cachedInput: number;
 export const FRONTIER_REVIEW_MODELS: ReadonlySet<string> = (() => {
   const models = new Set(["gpt-6-luna", "gpt-6.1-sol"]);
   const refuse = () => { throw new Error("frontier review models are fixed"); };
-  Object.defineProperties(models, { add: { value: refuse }, delete: { value: refuse }, clear: { value: refuse } });
-  return Object.freeze(models);
+  return Object.freeze({
+    has: (model: string) => models.has(model),
+    get size() { return models.size; },
+    forEach: (cb: (value: string, value2: string, set: ReadonlySet<string>) => void, thisArg?: unknown) => models.forEach((v) => cb.call(thisArg, v, v, FRONTIER_REVIEW_MODELS)),
+    entries: () => models.entries(),
+    keys: () => models.keys(),
+    values: () => models.values(),
+    [Symbol.iterator]: () => models[Symbol.iterator](),
+    add: refuse,
+    delete: refuse,
+    clear: refuse,
+  }) as ReadonlySet<string>;
 })();
 
 export function isFrontierReviewModel(model: string | undefined | null): boolean {
