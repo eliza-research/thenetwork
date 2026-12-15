@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { migrationCreatesObject } from "../migrate.ts";
 
 describe("db-migration-create-collation", () => {
   test("db-migration-create-collation", () => {
-    { const source = readFileSync(new URL("../migrate.ts", import.meta.url), "utf8"); expect(source).toContain("creates a collation"); }
-    { expect(source).toContain("migrate"); }
+    expect(migrationCreatesObject("CREATE COLLATION x", "collation")).toBe(true);
+    expect(migrationCreatesObject("CREATE/**/COLLATION x", "collation")).toBe(true);
+    expect(migrationCreatesObject("-- create collation docs\nselect 1;", "collation")).toBe(false);
+    expect(migrationCreatesObject("select 'create collation';", "collation")).toBe(false);
   });
 });
