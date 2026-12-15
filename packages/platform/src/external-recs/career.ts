@@ -260,7 +260,9 @@ export function extractCareerTags(
 ): string[] {
   const text = parts
     .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
-    .join(" ");
+    .join(" ")
+    .replace(/\b(?:not|never|no)\s+(?:remote|hybrid)\b/gi, " ")
+    .replace(/\b(?:remote|hybrid)\s+(?:is\s+)?(?:unavailable|not\s+(?:available|possible|offered))\b/gi, " ");
   const out = new Set<string>();
   if (text) {
     for (const rec of extractTagsDeterministic(text, { lane, isMinor: false, maxTags: 8 }).tags) {
