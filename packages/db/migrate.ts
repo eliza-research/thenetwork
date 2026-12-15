@@ -15,7 +15,7 @@
 // numbered file in migrations/, never in a baseline.
 import { fileAt } from "../core/src/runtime/files.ts";
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL, lockDatabaseMigrations } from "../core/src/runtime/postgres.ts";
 
@@ -51,7 +51,7 @@ export function migrations(): Migration[] {
     .sort()
     .map(f => ({ id: f.replace(/\.sql$/, ""), file: join(MIGRATIONS_DIR, f), repeatable: false }));
   checkNumbers(numbered.map(m => m.id));
-  return [
+  const list = [
     { id: "0001_network_schema", file: join(import.meta.dirname, "schema.sql"), repeatable: true },
     { id: "0002_network_state", file: join(REPO, "packages", "network", "db", "network-state.sql"), repeatable: true },
     ...numbered,
@@ -62,6 +62,12 @@ export function migrations(): Migration[] {
     { id: "9002_notify_schema", file: join(REPO, "packages", "notify", "db", "schema.sql"), repeatable: true },
     { id: "9003_notify_retention", file: join(REPO, "packages", "notify", "db", "retention.sql"), repeatable: false },
   ];
+  for (const m of [list[0]!, list[1]!, ...list.slice(-3)]) {
+    let regular = false;
+    try { regular = lstatSync(m.file).isFile(); } catch { regular = false; }
+    if (!regular) throw new Error(`migrations: baseline ${m.id} at ${m.file} is not a regular file`);
+  }
+  return list;
 }
 
 /** Reserved numbers: the baselines and the repeatable schemas outside migrations/. */
