@@ -49,8 +49,9 @@ const statusMeta: Record<TraceSpanStatus, { tone: StatusTone; label: string; bar
 
 const SHREDDED_TOKEN = "[crypto-shredded]";
 
-const formatMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
-const formatUsd = (usd: number) => `$${usd.toFixed(4)}`;
+const formatMs = (ms: number) => (!Number.isFinite(ms) || ms < 0 ? "0ms" : ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
+const formatUsd = (usd: number) => `$${(Number.isFinite(usd) && usd > 0 ? usd : 0).toFixed(4)}`;
+const finiteOr = (value: number | undefined) => (value !== undefined && Number.isFinite(value) && value > 0 ? value : 0);
 
 function orderSpans(spans: TraceSpan[]): OrderedSpan[] {
   const byId = new Map(spans.map((span) => [span.id, span]));
@@ -131,18 +132,18 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
   const activeId = selectedSpanId ?? (ordered.some((entry) => entry.span.id === internalId) ? internalId : ordered[0].span.id);
   const selectedSpan = ordered.find((entry) => entry.span.id === activeId)?.span ?? ordered[0].span;
 
-  const minStart = Math.min(...ordered.map((entry) => entry.span.startMs));
-  const maxEnd = Math.max(...ordered.map((entry) => entry.span.startMs + Math.max(0, entry.span.durationMs)));
+  const minStart = Math.min(...ordered.map((entry) => finiteOr(entry.span.startMs)));
+  const maxEnd = Math.max(...ordered.map((entry) => finiteOr(entry.span.startMs) + finiteOr(entry.span.durationMs)));
   const totalDuration = Math.max(1, maxEnd - minStart);
-  const totalTokens = ordered.reduce((acc, entry) => acc + (entry.span.tokens ?? 0), 0);
-  const totalCost = ordered.reduce((acc, entry) => acc + (entry.span.costUsd ?? 0), 0);
+  const totalTokens = ordered.reduce((acc, entry) => acc + finiteOr(entry.span.tokens), 0);
+  const totalCost = ordered.reduce((acc, entry) => acc + finiteOr(entry.span.costUsd), 0);
 
   const handleSelect = (span: TraceSpan) => {
     setInternalId(span.id);
     onSelectSpan?.(span);
   };
 
-  const selectedStatus = statusMeta[selectedSpan.status];
+  const selectedStatus = statusMeta[selectedSpan.status] ?? statusMeta.flagged;
 
   return (
     <div className={cn("flex flex-col gap-3 rounded-md border border-border bg-card p-4 text-card-foreground", className)} {...props}>
@@ -163,9 +164,9 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div role="list" aria-label="Trace spans" className="flex flex-col gap-1">
           {ordered.map(({ span, depth }) => {
-            const meta = statusMeta[span.status];
-            const leftPct = ((span.startMs - minStart) / totalDuration) * 100;
-            const widthPct = Math.max(1.5, (Math.max(0, span.durationMs) / totalDuration) * 100);
+            const meta = statusMeta[span.status] ?? statusMeta.flagged;
+            const leftPct = ((finiteOr(span.startMs) - minStart) / totalDuration) * 100;
+            const widthPct = Math.max(1.5, (finiteOr(span.durationMs) / totalDuration) * 100);
             const active = span.id === selectedSpan.id;
 
             return (
