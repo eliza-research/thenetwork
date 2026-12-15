@@ -100,7 +100,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
-  [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
+  [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor|(?:plumbing|carpentry|electrical)\s+(?:services?|work|help|repairs?))\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
   [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread(?:er|ers|ing)?|bookkeep(?:er|ers|ing)?|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
@@ -143,7 +143,7 @@ export interface NaturalGigIntent {
 }
 
 const NATURAL_GIG_SEEKER_RE = /\b(?:(?:i\s+)?(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+|(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|today|tomorrow)|(?:looking\s+for|need|want|find)\s+(?:me\s+)?(?:a\s+|an\s+|some\s+)?(?:paid\s+|side\s+|freelance\s+|local\s+)?gigs?\b|gig\s+work\b)/i;
-const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b|(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?)\b|available\s+for\s+(?:freelance|paid\s+gigs?|local\s+gigs?|portraits?|headshots?|photography|moving\s+help|handyman|tutoring)\b)/i;
+const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b|(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?|(?:plumbing|carpentry|electrical|painting)\s+(?:services?|work))\b|available\s+for\s+(?:freelance|paid\s+gigs?|local\s+gigs?|portraits?|headshots?|photography|moving\s+help|handyman|tutoring|(?:plumbing|carpentry|electrical|painting)\s+(?:services?|work))\b)/i;
 
 /**
  * Parse natural-language gig seeking ("I need to make $500 this weekend") or service offering
