@@ -271,9 +271,9 @@ export function detectAnomalies(
   series: readonly TimeSeriesPoint[],
   options: { metric: string; alpha?: number; zThreshold?: number; minWindow?: number },
 ): AnomalyAlert[] {
-  const alpha = options.alpha ?? 0.3;
-  const zThreshold = options.zThreshold ?? 3.0;
-  const minWindow = Math.max(3, options.minWindow ?? 5);
+  const alpha = Number.isFinite(options.alpha) ? Math.min(1, Math.max(0, options.alpha!)) : 0.3;
+  const zThreshold = Number.isFinite(options.zThreshold) && options.zThreshold! > 0 ? options.zThreshold! : 3.0;
+  const minWindow = Number.isFinite(options.minWindow) ? Math.max(3, Math.floor(options.minWindow!)) : 5;
   if (series.length <= minWindow) return [];
 
   const sorted = [...series].sort((a, b) => a.ts - b.ts);
