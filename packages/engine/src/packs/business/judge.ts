@@ -112,7 +112,7 @@ export function gigJudgeContext(w: World, c: Candidate): { context: object; refs
 
 export function cofounderJudgeContext(w: World, c: Candidate): { context: object; refs: Record<string, MemberId> } {
   const [a, b] = c.participants;
-  if (!a || !b) return { context: { error: "not a cofounder intro" }, refs: {} };
+  if (c.participants.length !== 2 || !a || !b || a === b) return { context: { error: "not a cofounder intro" }, refs: {} };
   const sideOf = (id: MemberId) => {
     const facts = businessCofounderFactsOf(w, id);
     const tags = peonCofounderTags(w, id);
