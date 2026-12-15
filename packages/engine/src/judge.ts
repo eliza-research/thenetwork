@@ -59,7 +59,7 @@ export function parseVerdict(raw: unknown, refs: Record<string, MemberId>): Judg
   f.bool("dealbreaker", "dealbreaker must be boolean");
   const reasoning = f.text("reasoning", "reasoning must be a non-empty string (written before the verdict)");
   const verdict = f.verdict(false, `verdict must be "yes" or "no" (got ${JSON.stringify(o.verdict)})`) as "yes" | "no" | undefined;
-  const mp = f.prob("match_probability", o.match_probability, "match_probability must be a probability 0-1");
+  const mp = f.prob("match_probability", o.match_probability ?? o.matchProbability, "match_probability must be a probability 0-1");
   const why: Record<MemberId, string> = {};
   const whyObj = o.why && typeof o.why === "object" && !Array.isArray(o.why) ? o.why as Record<string, unknown> : undefined;
   // A "no" verdict needs no member-facing text (it will never be shown).
