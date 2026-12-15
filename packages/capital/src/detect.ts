@@ -153,6 +153,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
       add({ kind: "vouch_ring", members: [e.member, ...e.provenance.counterparts, ...providers], t: now, evidence: { providers: providers.length } });
     }
     for (const p of providers) {
+      if (p === e.member) continue;
       const k = `${e.member}|${p}`;
       const x = byProvider.get(k) ?? { voucher: e.member, provider: p, invitees: new Set<MemberId>() };
       e.provenance.counterparts.forEach(i => x.invitees.add(i));
