@@ -301,6 +301,7 @@ export class OutboundQueue {
   private readonly instance: string;
 
   constructor(o: QueueOptions) {
+    if (o.threadSize !== undefined && (!Number.isInteger(o.threadSize) || o.threadSize < 0)) throw new Error("outbound queue threadSize must be a non-negative integer");
     this.o = o;
     this.line = normalizeAddress(o.line);
     this.app = o.app;
