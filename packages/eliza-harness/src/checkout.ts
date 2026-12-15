@@ -282,7 +282,8 @@ function readLockOwner(ownerFile: string): LockOwner | undefined {
     if (
       typeof parsed.pid !== "number" ||
       typeof parsed.token !== "string" ||
-      typeof parsed.startedAt !== "number"
+      typeof parsed.startedAt !== "number" ||
+      parsed.startedAt > Date.now() + LOCK_GRACE_MS
     ) {
       return undefined;
     }
