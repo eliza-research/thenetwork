@@ -167,7 +167,7 @@ export class PgNotifyStore implements NotifyStore {
   async capSendsSince(personId: string, since: number) {
     const rows = await this.sql`
       select sent_at from notify.deliveries
-      where person_id = ${personId} and counts_toward_cap and sent_at >= ${new Date(since)}
+      where person_id = ${typeof personId === "string" ? personId.trim() : personId} and counts_toward_cap and sent_at >= ${new Date(since)}
       order by sent_at`;
     return rows.map((r: Row) => ms(r.sent_at)!);
   }
