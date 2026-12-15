@@ -89,7 +89,7 @@ export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id"
   const leave = readAppLeaveName(text);
   if (!leave) return undefined;
   return Object.values(apps).find(a => leave.name === a.id || appLeaveNamesDomain(leave, a.domain)
-    || leave.name === a.name.toLowerCase().replace(/^the /, ""))?.id;
+    || leave.name === a.name.trim().toLowerCase().replace(/\s+/g, " ").replace(/^the /, ""))?.id;
 }
 
 /** The consent event and the reply for a keyword received on an app's line. HELP writes no event. */
