@@ -187,7 +187,8 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
   working = working.replace(/^\/+/, "");
 
   const stack: string[] = [];
-  for (const seg of working.split("/")) {
+  for (const rawSeg of working.split("/")) {
+    const seg = rawSeg.replace(/[. ]+$/, "");
     if (!seg || seg === ".") continue;
     if (seg === "..") {
       if (stack.length === 0) {
