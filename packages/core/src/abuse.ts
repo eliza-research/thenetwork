@@ -24,10 +24,10 @@ const harmfulTail = new RegExp("^" + HARMFUL_TAIL, "i");
 
 export function hasOrElseThreat(text: string, range?: { start: number; end: number }): boolean {
   if (typeof text !== "string") return false;
-  if (range && (!Number.isFinite(range.start) || !Number.isFinite(range.end) || range.end < range.start)) return false;
+  const scanRange = range && Number.isFinite(range.start) && Number.isFinite(range.end) && range.end >= range.start ? range : undefined;
   const unquoted = text.replace(QUOTED_SPAN, m => " ".repeat(m.length));
   for (const phrase of unquoted.matchAll(orElsePhrase)) {
-    if (range && (phrase.index < range.start || phrase.index >= range.end)) continue;
+    if (scanRange && (phrase.index < scanRange.start || phrase.index >= scanRange.end)) continue;
     const lead = unquoted.slice(0, phrase.index);
     const tail = unquoted.slice(phrase.index + phrase[0].length);
     const terminal = endTerminalTail.test(tail) || (midTerminalTail.test(tail) && coerciveLead.test(lead));
