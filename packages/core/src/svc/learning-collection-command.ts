@@ -19,7 +19,7 @@ export interface NetworkCollectionSelection extends Omit<NetworkCollectionScope,
 }
 export const NETWORK_COLLECTION_MAX_WINDOW_MS = 31 * 86_400_000;
 export const NETWORK_COLLECTION_RETENTION_MS = 86_400_000;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Date.parse alone normalizes impossible dates. Check the wall clock before applying its explicit offset. */
 function absoluteTime(text: string): number | undefined {
