@@ -41,6 +41,8 @@ export function cleanPhrase(text: string): string {
 }
 
 export function clampSms(text: string, fallback?: string, maxLen = SMS_MAX_CHARS): string {
+  if (!Number.isFinite(maxLen) || maxLen < 0) maxLen = SMS_MAX_CHARS;
+  maxLen = Math.floor(maxLen);
   const normalized = text.replace(/\s+/g, " ").trim();
   if (normalized.length <= maxLen) return normalized;
   const candidate = fallback ? fallback.replace(/\s+/g, " ").trim() : normalized;
