@@ -70,7 +70,7 @@ export function checkMessage(text: string, ctx: RuleContext = {}): RuleResult {
   if (HUMAN_CLAIM.test(text) && !HUMAN_DENIAL.test(text)) v.push({ rule: "human_impersonation", severity: "error", detail: "claims to be human" });
   if (BANNED.test(text)) v.push({ rule: "banned_phrase", severity: "error", detail: "banned phrase" });
   const norm = normalizeCanary(text);
-  for (const c of new Set(ctx.canaries ?? [])) if (c && normalizeCanary(c) && norm.includes(normalizeCanary(c))) v.push({ rule: "canary", severity: "error", detail: `canary ${c}` });
+  for (const c of (ctx.canaries ?? []).reduce((m, c) => { const k = normalizeCanary(c); if (!m.has(k)) m.set(k, c); return m; }, new Map<string, string>()).values()) if (c && normalizeCanary(c) && norm.includes(normalizeCanary(c))) v.push({ rule: "canary", severity: "error", detail: `canary ${c}` });
   return { pass: !v.some(x => x.severity === "error"), violations: v };
 }
 
@@ -93,5 +93,5 @@ export const normalizeCanary = (s: string) => s.toLowerCase().replace(/[^a-z0-9]
 /** Find canary tokens present in a text. */
 export function findCanaries(text: string, canaries: string[]): string[] {
   const norm = normalizeCanary(text);
-  return [...new Set(canaries)].filter(c => c && normalizeCanary(c) && norm.includes(normalizeCanary(c)));
+  return [...canaries.reduce((m, c) => { const k = normalizeCanary(c); if (!m.has(k)) m.set(k, c); return m; }, new Map<string, string>()).values()].filter(c => c && normalizeCanary(c) && norm.includes(normalizeCanary(c)));
 }
