@@ -505,13 +505,13 @@ export function pinProblems(options: PinCheckOptions = {}): string[] {
     problems.push(`Pinned Eliza HEAD (${head ?? "unknown"}) does not match eliza.lock.json (${lock.commit})`);
   }
 
-  const status = runCommand("git", ["status", "--porcelain"], { cwd: at.root });
+  const status = runCommand("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: at.root });
   if (status.status !== 0) {
     problems.push(`git status failed in ${at.root}: ${status.stderr.trim()}`);
   } else {
     const dirty = status.stdout
       .split(/\r?\n/)
-      .filter((line) => line.length > 0 && !/^\?\? \.thenetwork\//.test(line));
+      .filter((line) => line.length > 0 && !/^\?\? \.thenetwork\/ready\.json$/.test(line));
     if (dirty.length > 0) {
       problems.push(
         `Pinned Eliza checkout at ${at.root} is dirty (never edit .eliza; land changes upstream and repin):\n${dirty.join("\n")}`,
