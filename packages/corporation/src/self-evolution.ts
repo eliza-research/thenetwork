@@ -264,6 +264,10 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === ".github" ||
     lower.startsWith(".github/workflows/") ||
     lower.startsWith(".github/") ||
+    lower === "wrangler.toml" ||
+    lower.endsWith("/wrangler.toml") ||
+    lower === "fly.toml" ||
+    lower.endsWith("/fly.toml") ||
     lower === "pnpm-lock.yaml" ||
     lower.endsWith("/pnpm-lock.yaml") ||
     lower === "package-lock.json" ||
