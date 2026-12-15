@@ -507,7 +507,7 @@ export function pinProblems(options: PinCheckOptions = {}): string[] {
 
   const status = runCommand("git", ["status", "--porcelain"], { cwd: at.root });
   if (status.status !== 0) {
-    problems.push(`git status failed in ${at.root}: ${status.stderr.trim()}`);
+    problems.push(`git status failed in ${at.root}: ${status.stderr.trim().slice(0, 4000)}`);
   } else {
     const dirty = status.stdout
       .split(/\r?\n/)
@@ -527,7 +527,7 @@ export function pinProblems(options: PinCheckOptions = {}): string[] {
     if (!isAncestor()) {
       const fetched = runCommand("git", ["fetch", "--quiet", "origin", "develop"], { cwd: at.root });
       if (fetched.status !== 0) {
-        problems.push(`Could not fetch origin develop in ${at.root}: ${fetched.stderr.trim()}`);
+        problems.push(`Could not fetch origin develop in ${at.root}: ${fetched.stderr.trim().slice(0, 4000)}`);
       } else if (!isAncestor()) {
         problems.push(`Pinned Eliza commit ${lock.commit} is not reachable from origin/develop`);
       }
