@@ -102,7 +102,7 @@ export function readHireEvidence(records: Records, seat: HireSeat, candidate: Me
   const goal = searches.length === 1 && candidateTags.some(tag => stripBusinessTag(tag, "entity") === "candidate") ? searches[0] : undefined;
   const employerFacts = facts.filter(fact => fact.memberId === postingOwner);
   const employerTags = employerFacts.filter(matchable).flatMap(fact => fact.tags);
-  const companies = ordered(employerTags.map(tag => stripBusinessTag(tag, "company")).filter((v): v is string => v !== undefined));
+  const companies = ordered(employerTags.map(tag => stripBusinessTag(tag, "company")?.trim()).filter((v): v is string => v !== undefined && v !== ""));
   const company = companies.length === 1 ? companies[0] : undefined;
   const hasPostingTag = (fact: Facet) => fact.tags.some(tag => stripBusinessTag(tag, "posting") === postingId);
   const approvedTerms = employerFacts.filter(fact => matchable(fact) && hasPostingTag(fact))
