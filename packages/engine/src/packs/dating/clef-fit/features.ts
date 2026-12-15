@@ -40,7 +40,7 @@ export function planExtraction(photos: readonly { id: string; bytes: number; sha
     const subject: RatingSubject = { age: Number(m.age), ageVerified: m.ageVerified === true };
     if (m.ageVerified !== true || !canRatePhotos(subject)) { skipped["not a verified adult"].push(p.id); continue; }
     if (o.flagged?.has(p.id)) { skipped["flagged by a rater"].push(p.id); continue; }
-    if (p.bytes > 4 * 1024 * 1024) { skipped["over 4 MiB"].push(p.id); continue; }
+    if (!Number.isFinite(p.bytes) || p.bytes < 0 || p.bytes > 4 * 1024 * 1024) { skipped["over 4 MiB"].push(p.id); continue; }
     const c = o.cache?.get(p.id);
     if (c && c.model === o.model && (!p.sha256 || c.sha256 === p.sha256)) { skipped.cached.push(p.id); continue; }
     todo.push({ id: p.id, subject, bytes: p.bytes });
