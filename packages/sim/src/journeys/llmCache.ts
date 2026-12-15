@@ -50,6 +50,7 @@ export interface JourneyLLMCacheOptions {
 }
 
 function canonicalJson(v: unknown): string {
+  if (typeof v === "number" && !Number.isFinite(v)) return JSON.stringify(String(v));
   if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
   const o = v as Record<string, unknown>;
