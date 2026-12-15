@@ -86,6 +86,8 @@ const HOME_CITY_ALIASES: Record<string, City> = {
   "the big apple": "nyc",
   "magic city": "miami",
   "fog city": "sf",
+  "the magic city": "miami",
+  "the fog city": "sf",
 };
 
 /** Only an explicitly named city/region, never a ZIP or inferred neighborhood. */
