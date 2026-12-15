@@ -146,7 +146,7 @@ export class HierarchicalGcraLimiter {
   evaluate(specs: readonly GcraLimitSpec[], cost = 1): GcraDecision {
     const nowMs = this.clock.now();
     this.reconcileClock(nowMs);
-    const pending: Record<string, number> = {};
+    const pending: Record<string, number> = Object.create(null);
     let maxRetryAfterMs = 0;
     let blockedLevel: GcraLevel | undefined;
     let blockedKey: string | undefined;
