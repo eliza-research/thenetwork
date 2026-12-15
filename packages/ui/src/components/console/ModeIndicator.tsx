@@ -42,7 +42,7 @@ export function ModeIndicator({
       <svg role="img" aria-label={real ? realLabel : simulatedLabel} viewBox="0 0 16 16" className="size-4">
         {real ? <path d="M3 3h10v10H3Z" fill="currentColor" /> : <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 2" />}
       </svg>
-      <span className="text-foreground">{label}</span>
+      <span className="text-foreground">{label.trim() ? label : real ? realLabel : simulatedLabel}</span>
       {connected ? null : <StatusMark tone="warn" label={reconnectingLabel} />}
     </div>
   );
