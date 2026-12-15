@@ -283,7 +283,7 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   if (!body || typeof body !== "object") return undefined;
   const b = body as Record<string, unknown>;
   const str = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.trim().length <= max ? v.trim() : undefined);
-  const firstName = str(b.firstName, 50);
+  const firstName = str(b.firstName ?? b.first_name, 50);
   if (!firstName || !joinAgeFieldsValid(b.birthdate !== undefined, b.age !== undefined)) return undefined;
   if (b.birthdate !== undefined && (typeof b.birthdate !== "string" || !ISO_BIRTH_DATE.test(b.birthdate))) return undefined;
   if (b.age !== undefined && (!validAge(b.age) || !Number.isInteger(b.age))) return undefined;
