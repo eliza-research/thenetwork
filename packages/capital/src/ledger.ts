@@ -310,7 +310,7 @@ export class CapitalLedger {
       case "organized": {
         const source = `organized|${ev.organizer}|${ev.planId}`;
         if (!organizingCapitalSourceOpen(ev.publicVenue, this.credited.has(source))) break;
-        const attendees = uniq(ev.attendees.filter(a => a !== ev.organizer && this.isEligible(a)));
+        const attendees = uniq(ev.attendees.filter(a => a !== ev.organizer && this.isEligible(a) && !this.members.get(a)?.removed));
         if (!organizingCapitalQuorum(attendees.length, c.organizing.minAttendees)) break;
         if (this.credit(ev.organizer, "organizing", c.credit.organizing, ev, attendees, [],
           ev.recurring ? "led a recurring crew session" : "organized a plan", out, { planId: ev.planId, label: ev.label })) this.credited.add(source);
