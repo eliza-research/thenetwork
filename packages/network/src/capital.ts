@@ -62,7 +62,8 @@ export function capitalWiring(ledger = new CapitalLedger(), o: { reader?: boolea
 
 /** The committed log in replay order: event time, then the kind priority of spec/contributionHistory.md. */
 export function sortCapitalEventsForReplay(events: readonly CapitalEvent[]): CapitalEvent[] {
-  return [...events].sort((a, b) => a.t - b.t || contributionEventReplayPriority(a.type) - contributionEventReplayPriority(b.type));
+  const at = (t: number) => Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
+  return [...events].sort((a, b) => at(a.t) - at(b.t) || contributionEventReplayPriority(a.type) - contributionEventReplayPriority(b.type));
 }
 
 /**
