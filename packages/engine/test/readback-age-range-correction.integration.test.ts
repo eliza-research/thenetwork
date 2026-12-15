@@ -48,3 +48,37 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding negated decade age-range tails", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads a negated decade with an older or younger tail as the side it keeps", () => {
+    expect(extractSlopProfile([base + "must not ever be in their 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "must not ever be in their 30s or younger" + tail]).ageRange?.value).toEqual([40, 99]);
+    expect(extractSlopProfile([base + "nobody in their 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "must not ever be in their thirties or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([{ text: "must not ever be in their 30s or older", asked: "ageRange" }]).ageRange?.value).toEqual([18, 29]);
+    expect(readBack(extractSlopProfile([base + "must not ever be in their 30s or younger" + tail]))).toContain("40+");
+    expect(readBack(extractSlopProfile([base + "must not ever be in their 30s or older" + tail]))).toContain("up to 29");
+  });
+
+  it("reads a negated decade pair or decade range tail as the side it keeps", () => {
+    expect(extractSlopProfile([base + "must not ever be in their early to late 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "must not ever be in their early to late 30s or younger" + tail]).ageRange?.value).toEqual([40, 99]);
+    expect(extractSlopProfile([base + "must not ever be in their late 20s to mid 30s or older" + tail]).ageRange?.value).toEqual([18, 25]);
+    expect(extractSlopProfile([base + "must not ever be in their late 20s to mid 30s or younger" + tail]).ageRange?.value).toEqual([37, 99]);
+  });
+
+  it("keeps a real bound stated beside a negated decade tail and tightens an earlier range", () => {
+    expect(extractSlopProfile([base + "must not ever be in their 30s or older but at least 20" + tail]).ageRange?.value).toEqual([20, 29]);
+    expect(extractSlopProfile([base + "must not ever be in their 30s or younger but 50 max" + tail]).ageRange?.value).toEqual([40, 50]);
+    expect(extractSlopProfile([base + "20 to 40, must not ever be in their 30s or older" + tail]).ageRange?.value).toEqual([20, 29]);
+  });
+
+  it("keeps positive and plain decade ranges reading as before", () => {
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "early to late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "25 to 30" + tail]).ageRange?.value).toEqual([25, 30]);
+  });
+});
