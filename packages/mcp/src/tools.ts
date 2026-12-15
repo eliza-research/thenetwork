@@ -595,7 +595,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       if ((l.mode === "free" || l.mode === "swap") && priceCents !== undefined && priceCents !== null && priceCents > 0) {
         return { ok: false, message: "listing.priceCents must be 0 for free or swap listings." };
       }
-      const listingTags = parseTagList(l.tags, "listing.tags", 10);
+      const listingTags = parseTagList(typeof l.tags === "string" ? [l.tags] : l.tags, "listing.tags", 10);
       if (!listingTags.ok) return listingTags;
       listingDraft = {
         side: l.side as ExchangeSide,
