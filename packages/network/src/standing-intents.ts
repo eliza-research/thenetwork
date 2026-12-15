@@ -10,7 +10,7 @@ export function canonicalStandingReference(supplied: string): string {
   const trimmed = supplied.trim().toUpperCase();
   // Spacing around the hyphen or grouped code letters ("INT - ABCD EFGH IJKL") is the same reference.
   const upper = /^I(?:NT)?\s*-/.test(trimmed)
-    ? trimmed.replace(/^(INT|I)\s*-\s*/, "$1-").replace(/\s+/g, "")
+    ? trimmed.replace(/^(INT|I)\s*-\s*/, "$1-").replace(/^((?:INT|I)-)(.*)$/, (_m, prefix: string, code: string) => prefix + code.replace(/[\s-]+/g, ""))
     : trimmed;
   // Only an exact legacy reference (I- plus 12 hex digits) is re-encoded;
   // anything else is left unchanged so it resolves as unknown_ref rather
