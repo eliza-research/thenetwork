@@ -51,7 +51,7 @@ export function MeterBars({ rows, max, format = plain, ranked = true, limit = 12
             <span aria-hidden className="h-2 min-w-8 flex-1 overflow-hidden rounded-sm bg-muted">
               <span className={cn("block size-full origin-left", fill[row.tone ?? defaultTone])} style={{ transform: `scaleX(${share})` }} />
             </span>
-            <span className="w-14 shrink-0 text-right tabular-nums">{format(row.value)}</span>
+            <span className="w-14 shrink-0 text-right tabular-nums">{format(Number.isFinite(row.value) ? row.value : 0)}</span>
           </>
         );
         return (
