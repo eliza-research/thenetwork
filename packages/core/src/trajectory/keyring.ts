@@ -75,6 +75,7 @@ export function unwrapDek(wrapped: Buffer, kek: Buffer, personId: string): Buffe
 }
 
 export function encryptTrajectoryPayload(payload: Record<string, unknown>, key: Buffer, dekRef: string): string {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("trajectory payload must be a record");
   const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
   return aesGcmEncrypt(plaintext, key, Buffer.from(dekRef, "utf8")).toString("base64url");
 }
