@@ -73,7 +73,7 @@ export function verifyBlooioSignature(
   return { ok: false, reason: "mismatch" };
 }
 
-export const MEDIA_HOST_ALLOWLIST = ["blooio.com", "backend.blooio.com", "api.blooio.com", "media.blooio.com"];
+export const MEDIA_HOST_ALLOWLIST: readonly string[] = Object.freeze(["blooio.com", "backend.blooio.com", "api.blooio.com", "media.blooio.com"]);
 export function isAllowedMediaUrl(value: string, env: DevLoopbackEnv = process.env): boolean {
   try {
     const u = new URL(value);
