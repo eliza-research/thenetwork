@@ -20,8 +20,10 @@ export interface AppTag { tag: string; kind: Facet["kind"]; scope: Facet["scope"
 
 /** The same private dating facts feed discovery and the final queued claim. */
 export function appTagFacet(memberId: MemberId, tag: AppTag): Facet {
-  return { id: `${memberId}:app:${tag.tag}`, memberId, kind: tag.kind, value: tag.tag, tags: [tag.tag], scope: tag.scope, provenance: "said",
-    confidence: 0.9, validFrom: tag.at, source: "chat", observedAt: tag.at, inferred: false, confirmedByMember: true };
+  const value = tag.tag.trim();
+  const at = Number.isFinite(tag.at) ? tag.at : 0;
+  return { id: `${memberId}:app:${value}`, memberId, kind: tag.kind, value, tags: [value], scope: tag.scope, provenance: "said",
+    confidence: 0.9, validFrom: at, source: "chat", observedAt: at, inferred: false, confirmedByMember: true };
 }
 
 /**
