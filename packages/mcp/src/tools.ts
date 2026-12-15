@@ -621,6 +621,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   if (name === "set_availability") {
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     const availability: SetAvailabilityInput = {};
+    if (typeof a.days === "string") a.days = [a.days];
     if (a.days !== undefined) {
       if (!Array.isArray(a.days) || a.days.length === 0 || a.days.length > 7) return { ok: false, message: "days must list 1 to 7 day names." };
       const days: string[] = [];
