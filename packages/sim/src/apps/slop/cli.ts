@@ -10,7 +10,8 @@ import { runSlopWorld } from "./world.ts";
 const arg = (k: string, d?: string) => { const i = process.argv.indexOf(`--${k}`); return i >= 0 ? process.argv[i + 1]! : d; };
 const seeds = simulationSeeds(arg("seeds", "1-8"));
 const perCity = Number(arg("per-city", "300")), weeks = Number(arg("weeks", "4"));
-const only = (arg("only", "random,greedy,oracle")!).split(",") as (keyof typeof BASELINES)[];
+const only = [...new Set((arg("only", "random,greedy,oracle")!).split(",").map(name => name.trim().toLowerCase()).filter(Boolean))] as (keyof typeof BASELINES)[];
+if (!only.length || only.some(name => !Object.hasOwn(BASELINES, name))) throw new Error(`--only must name slop baselines (${Object.keys(BASELINES).join(", ")}), got: ${only.join(", ") || "(empty)"}`);
 
 const all: Record<string, SlopMetrics[]> = {};
 for (const name of only) {
