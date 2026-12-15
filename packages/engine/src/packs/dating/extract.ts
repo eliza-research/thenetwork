@@ -485,6 +485,17 @@ const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|through|thru|â
 const RANGE_CTX = /\b(?:their|his|her|range|ages?|aged|looking|lookin|into|date|dating|seeking|prefer|want|anyone|someone|somebody|people|folks|guys|girls|women|men|ladies|dudes|between|from|around|older|younger|nb|enbies|partner|ideally|preferably)\b/;
 const AFFIRMED_DECADE_PREFIX = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:in\s+their\s+|around\s+)?$/;
 const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you|only)\b)/;
+// A negated requirement states no age constraint at all: "nobody has to be 25 to
+// 30" and "doesn't have to be over 40" allow every age, unlike a negated bound
+// ("nobody is over 40"), which flips to the side it keeps. The subject forms
+// (nobody / no one / none + has to / needs to / got to / required to) and the
+// modal forms with "between" intervening read as the very constraint they waive,
+// so every range-reading loop skips a match whose preceding text ends with one
+// of these chains, allowing the "no" of "no younger than", an "aged" /
+// "between" / "in their" filler, and one compound fragment ("25 to early 30s",
+// "over 40 and under 50") between the chain and the match it waives.
+const REQ_NEG_BEFORE = /\b(?:(?:no one|nobody|noone|none(?: of (?:them|us|you))?)(?:'s)?\s+(?:has to be|have to be|needs to be|need to be|has got to be|got to be|gotta be|is required to be|are required to be|required to be)|(?:doesn'?t|does not|don'?t|do not|didn'?t|did not) (?:have|need) to be|(?:isn'?t|aren'?t|wasn'?t|weren'?t|not|never) required to be|need(?: not|n'?t) be|no need to be)(?:\s+aged)?(?:\s+between)?(?:\s+in (?:their|his|her))?(?:\s+no)?(?:\s+(?:(?:\d{2}|early|mid|late)(?:\s+(?:to|through|thru|and)\s+|\s*-\s*)|(?:over|under|above|below|older than|younger than|at least|at most|up to|no younger than|no older than)\s+\d{2}\s+(?:and|or)\s+))?\s*$/;
+const reqNegBefore = (s: string, at: number): boolean => REQ_NEG_BEFORE.test(s.slice(0, at));
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
@@ -499,7 +510,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|â€“|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
       if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
       if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
-      if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (reqNegBefore(s.text, m.index) || (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index)))) continue;
       let lo = Number(m[1]), hi = Number(m[2]);
       if (hi < lo) {
         if (asked !== "ageRange") continue;
@@ -521,7 +532,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
-      if (negated(s.text, m.index, 2)) continue;
+      if (negated(s.text, m.index, 2) || reqNegBefore(s.text, m.index)) continue;
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -530,7 +541,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
-      if (negated(s.text, m.index, 2)) continue;
+      if (negated(s.text, m.index, 2) || reqNegBefore(s.text, m.index)) continue;
       const a = decadeBounds(m[1], decadeOf(m[2]!));
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
@@ -540,7 +551,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     // A number and a decade: "25 to early 30s", "late 20s to 35".
     for (const m of all(NUM_DECADE_RX, s.text)) {
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
-      if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      if (negated(s.text, m.index, 2) || reqNegBefore(s.text, m.index) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
@@ -554,14 +565,14 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
       if (cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index))) continue;
       if (!isBare && !RANGE_CTX.test(s.text)) continue;
-      if (negated(s.text, m.index, 2)) continue;
+      if (negated(s.text, m.index, 2) || reqNegBefore(s.text, m.index)) continue;
       range = cand([Math.max(18, v - 3), Math.min(99, v + 3)] as [number, number], s, m, 0.8);
     }
     let lo: { v: number; m: RegExpExecArray } | undefined, hi: { v: number; m: RegExpExecArray } | undefined;
-    for (const m of all(/(?<![\d.$])(\d{2})\s*(?:\+|and (?:up|older|over|above)|or older)(?![\d])/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[1]), m };
-    for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
-    for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
-    for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    for (const m of all(/(?<![\d.$])(\d{2})\s*(?:\+|and (?:up|older|over|above)|or older)(?![\d])/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length)) && !reqNegBefore(s.text, m.index)) lo = { v: Number(m[1]), m };
+    for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length)) && !reqNegBefore(s.text, m.index)) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
+    for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length)) && !reqNegBefore(s.text, m.index)) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
+    for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) if (!reqNegBefore(s.text, m.index)) hi = { v: Number(m[1]), m };
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
