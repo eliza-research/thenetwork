@@ -120,10 +120,12 @@ export function exchangeCategoryMatchesSubCategory(
   category: string,
   subCategory: string,
 ): boolean {
-  const subCategories = Object.hasOwn(EXCHANGE_SUB_CATEGORIES_BY_CATEGORY, category)
-    ? EXCHANGE_SUB_CATEGORIES_BY_CATEGORY[category]
+  const plainCategory = typeof category === "string" ? category.trim().toLowerCase() : category;
+  const plainSub = typeof subCategory === "string" ? subCategory.trim().toLowerCase() : subCategory;
+  const subCategories = Object.hasOwn(EXCHANGE_SUB_CATEGORIES_BY_CATEGORY, plainCategory)
+    ? EXCHANGE_SUB_CATEGORIES_BY_CATEGORY[plainCategory]
     : undefined;
-  return subCategories?.has(subCategory) ?? false;
+  return subCategories?.has(plainSub) ?? false;
 }
 
 export const EXCHANGE_HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<string, number>> = {
