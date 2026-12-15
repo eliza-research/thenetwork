@@ -2,7 +2,7 @@
 // events it accepted, so the store keeps only those events (append-only) plus the staff-read audit
 // trail. On start, `new CapitalLedger(cfg, { store })` replays the log and then appends every newly
 // accepted event before it changes any state. Replay is idempotent: duplicate ids are skipped.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, truncateSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import type { StaffRead } from "./ledger.ts";
 import type { CapitalEvent } from "./types.ts";
@@ -25,8 +25,8 @@ export class MemoryCapitalStore implements CapitalStore {
 }
 
 /**
- * Append-only JSON Lines file: one `{"event": ...}` or `{"read": ...}` per line, written with a
- * synchronous append so a line is on disk before the ledger changes. A torn last line (a crash
+ * Append-only JSON Lines file: one `{"event": ...}` or `{"read": ...}` per line, appended and
+ * fsynced so a line is on disk before the ledger changes. A torn last line (a crash
  * during the append) is cut off on load: that event was never applied. Any other bad line throws.
  */
 export class JsonlCapitalStore implements CapitalStore {
@@ -67,6 +67,21 @@ export class JsonlCapitalStore implements CapitalStore {
 
   private append(rec: object) {
     mkdirSync(dirname(this.path), { recursive: true });
-    appendFileSync(this.path, `${JSON.stringify(rec)}\n`);
+    // appendFileSync only reaches the OS page cache: a power loss after it returns would drop an
+    // event the ledger has already applied. Write the whole line, then fsync before returning
+    // (and fsync the directory when this append creates the file, so its entry survives too).
+    const existed = existsSync(this.path);
+    const fd = openSync(this.path, "a");
+    try {
+      const buf = Buffer.from(`${JSON.stringify(rec)}\n`, "utf8");
+      for (let at = 0; at < buf.length;) at += writeSync(fd, buf, at, buf.length - at);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    if (!existed) {
+      const dirFd = openSync(dirname(this.path), "r");
+      try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
+    }
   }
 }
