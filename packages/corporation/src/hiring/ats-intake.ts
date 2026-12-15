@@ -152,7 +152,7 @@ export class SanctionedAtsIntakeAdapter {
         .filter((t) => t.trim().toLowerCase().startsWith("skill:"))
         .map((t) => t.trim().slice("skill:".length).trim().toLowerCase())
         .filter(Boolean))];
-      const deptTag = tags.find((t) => t.trim().toLowerCase().startsWith("job_type:"))?.trim().slice("job_type:".length).trim() || "engineering";
+      const deptTag = tags.map((t) => t.trim()).filter((t) => t.toLowerCase().startsWith("job_type:")).map((t) => t.slice("job_type:".length).trim()).find(Boolean) || "engineering";
       const compCents = cand.priceCents ?? 0;
 
       return {

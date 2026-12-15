@@ -8,5 +8,8 @@ describe("corp-ats-blank-skill-dept", () => {
     const res: any = await adapter.syncBoard({ system: "greenhouse", slug: "acme", city: "nyc", tags: ["skill:", "skill: TypeScript ", "skill:typescript", "job_type:"] } as never);
     expect(res.ok).toBe(true);
     expect(res.roles[0].department).toBe("engineering");
+    expect(res.roles[0].requiredSkills).toEqual(["typescript"]);
+    const res2: any = await adapter.syncBoard({ system: "greenhouse", slug: "acme", city: "nyc", tags: ["job_type:", "job_type:design"] } as never);
+    expect(res2.roles[0].department).toBe("design");
   });
 });
