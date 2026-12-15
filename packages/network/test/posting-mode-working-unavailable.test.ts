@@ -8,6 +8,10 @@ test("a mode refused as unavailable working or a work arrangement is not read as
     "remote working is not available",
     "remote work arrangement unavailable",
     "remote work arrangement is not available",
+    "remote work arrangements unavailable",
+    "remote work arrangements are not available",
+    "remote working arrangements unavailable",
+    "remote working arrangements are not available",
   ]) {
     expect(parsePosting("Hiring a data analyst, $90k-$120k, " + phrase + ", in Brooklyn").mode, phrase).toBe("onsite");
     expect(parseGigPosting("Need a designer, $50/hr, " + phrase + ", in Brooklyn").mode, phrase).toBe("onsite");
