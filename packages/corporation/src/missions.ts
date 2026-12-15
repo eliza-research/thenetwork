@@ -112,7 +112,7 @@ export function isCaliforniaCity(city: string): boolean {
   const normalized = city.trim().toLowerCase();
   if (!normalized) return false;
   if (CALIFORNIA_CITY_CODES.has(normalized)) return true;
-  return /,\s*ca\b|\bcalifornia\b|\bcalif\.?\b/.test(normalized);
+  return /,\s*ca\b|\bcalifornia\b|\bcalif\.?\b|(?:^|[\s,])ca(?:\s+\d{5}(?:-\d{4})?)?$/.test(normalized);
 }
 
 export interface PhoneCarrierLookupResult {
