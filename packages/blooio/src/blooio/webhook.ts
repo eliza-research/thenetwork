@@ -210,7 +210,7 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
     const media = mediaUrls(b.attachments, env);
     if (!text.trim() && media.length === 0) return { kind: "ignored", type, reason: "empty message" };
     return {
-      kind: "message", channel: "blooio", messageId, eventId: undefined, from, to: str(b.internal_id) ?? null, chatId,
+      kind: "message", channel: "blooio", messageId, eventId: undefined, from, to: str(b.recipient) ?? str(b.to) ?? str(b.internal_id) ?? null, chatId,
       isGroup: b.is_group === true || /^grp_/i.test(chatId), text, mediaUrls: media,
       transport: toTransport(b.protocol) ?? "unknown", receivedAt: at,
     };
