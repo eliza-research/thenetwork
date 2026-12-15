@@ -253,7 +253,7 @@ export function parseApprovedRelayPhotos(
       p.bytes <= 0 ||
       p.bytes > RELAY_PHOTO_MAX_BYTES ||
       typeof p.contentType !== "string" ||
-      !["image/jpeg", "image/png", "image/webp"].includes(p.contentType)
+      !["image/jpeg", "image/png", "image/webp"].includes(p.contentType.split(";")[0]!.trim().toLowerCase())
     )
       return undefined;
     if (
@@ -275,7 +275,7 @@ export function parseApprovedRelayPhotos(
       photoId: p.photoId,
       sha256: p.sha256,
       bytes: p.bytes,
-      contentType: p.contentType as ApprovedRelayPhoto["contentType"],
+      contentType: (p.contentType as string).split(";")[0]!.trim().toLowerCase() as ApprovedRelayPhoto["contentType"],
       consentId: p.consentId as string,
       consentedAt: p.consentedAt,
       reviewId: p.reviewId as string,
