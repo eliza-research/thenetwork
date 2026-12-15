@@ -165,6 +165,8 @@ function understandCacheSet(llm: LLM, key: string, value: Understood): void {
 }
 
 export function excerptForUnderstand(body: string, maxChars = MAX_UNDERSTAND_CHARS): string {
+  if (!Number.isFinite(maxChars) || maxChars < 1) maxChars = MAX_UNDERSTAND_CHARS;
+  maxChars = Math.floor(maxChars);
   const trimmed = body.trim();
   if (trimmed.length <= maxChars) return trimmed;
   const divider = "\n...\n";
