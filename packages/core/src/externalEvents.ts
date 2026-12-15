@@ -238,16 +238,16 @@ export function checkInviteExternalEventAttendee(input: InviteExternalEventAtten
 
 function screeningPromptAction(interest: string): string {
   const lower = interest.toLowerCase();
-  if (/\b(?:tcg|pokemon|mtg|magic|board|chess|game|games|tabletop|d&d|dnd|tennis|pickleball|basketball|volleyball|soccer|mahjong|poker|bridge|trivia)\b/.test(lower)) {
+  if (/\b(?:tcg|pokemon|mtg|magic|board|chess|game|games|gaming|tabletop|d&d|dnd|tennis|pickleball|basketball|volleyball|soccer|mahjong|poker|bridge|trivia|badminton|bowling|golf|pool|darts)\b/.test(lower)) {
     return "play or chat about";
   }
-  if (/\b(?:hik|walk|run|climb|boulder|cycl|bik|trail|park|kayak|sail|surf|yoga|swim|outdoor)\b/.test(lower)) {
+  if (/\b(?:hik|walk|run|climb|boulder|cycl|bik|trail|park|kayak|sail|surf|yoga|swim|outdoor|garden|danc|sing|fish|camp|skateboard|roller|pilates|gym|workout|run\s*club)\w*\b/.test(lower)) {
     return "explore or try";
   }
   if (/\b(?:cook|bak|food|coffee|tea|din(?:e|ing)|restaurant|tasting|brunch|ramen|taco|pastry|espresso)\b/.test(lower)) {
     return "make, taste, or chat about";
   }
-  if (/\b(?:book|read|writ|poetry|film|movie|cinema|art|museum|gallery|photo|music|jazz|concert|ceramic|pottery|paint|knit|craft|theat(?:er|re))\b/.test(lower)) {
+  if (/\b(?:book|read|writ|poetry|film|movie|cinema|art|museum|gallery|photo|music|jazz|concert|ceramic|pottery|paint|knit|craft|theat(?:er|re)|language|meditat|anime|comic|tarot|philosophy|history|science|tech|coding|startup)\w*\b/.test(lower)) {
     return "explore or discuss";
   }
   return "explore or chat about";
