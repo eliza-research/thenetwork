@@ -225,7 +225,7 @@ export class MemoryNotifyStore implements NotifyStore {
     delivery.outcome = outcome;
     delivery.outcomeAt = at;
     const s = this.sig(delivery.personId, surface);
-    if (outcome === "acted") { s.acted++; s.ignoredStreak = 0; s.lastUsedAt = at; }
+    if (outcome === "acted") { s.acted++; s.ignoredStreak = 0; s.lastUsedAt = Math.max(s.lastUsedAt ?? at, at); }
     else { s.ignored++; s.ignoredStreak++; }
   }
 }
