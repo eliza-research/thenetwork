@@ -16,7 +16,7 @@ export function StepFrame({ title, className, children, loading = false, onClick
   return (
     <section className={cn("flex flex-col gap-4", className)} onClick={loading ? undefined : onClick} {...props}>
       <h1 tabIndex={-1} className="text-2xl font-semibold text-foreground outline-none">
-        {title}
+        {typeof title === "string" && !title.trim() ? "Step" : title}
       </h1>
       {children}
     </section>
