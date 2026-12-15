@@ -466,6 +466,30 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(pipelineEvents[1]!.visitHash).not.toBe(pipelineEvents[0]!.visitHash);
   });
 
+  test("one failing telemetry sink does not block the other sinks", async () => {
+    const aePoints: unknown[] = [];
+    let aeAttempts = 0;
+    const pipelineEvents: Record<string, unknown>[] = [];
+    let sinkCalls = 0;
+    const { env } = setup({
+      ANALYTICS_ENGINE: { writeDataPoint(pt) { if (aeAttempts++ === 0) throw new Error("analytics unavailable"); aePoints.push(pt); } },
+      TELEMETRY_PIPELINE: { send(evts) { pipelineEvents.push(...evts); return Promise.reject(new Error("pipeline unavailable")); } },
+      TELEMETRY_SINK_URL: "https://sink.example.test/telemetry",
+    });
+    const sinkFetch = (async () => { sinkCalls++; return new Response(null, { status: 204 }); }) as unknown as typeof fetch;
+    const makeReq = () => new Request("https://slop.date/_t", { method: "POST", headers: { origin: "https://slop.date", "sec-fetch-site": "same-origin" }, body: JSON.stringify({ event: "page_view", path: "/" }) });
+    for (let i = 0; i < 2; i++) {
+      const pending: Promise<unknown>[] = [];
+      const ctx: ExecutionContextLike = { waitUntil(p) { pending.push(p); } };
+      const res = await handle(makeReq(), env, sinkFetch, () => NOW, ctx);
+      await Promise.all(pending);
+      expect(res.status).toBe(204);
+    }
+    expect(pipelineEvents).toHaveLength(2);
+    expect(sinkCalls).toBe(2);
+    expect(aePoints).toHaveLength(1);
+  });
+
   test("/_t enforces same-origin, 2KB limit, method, and zero-PII schema", async () => {
     const { run } = setup();
     expect((await run("/_t", { method: "GET" })).status).toBe(405);
