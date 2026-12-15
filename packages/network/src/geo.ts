@@ -227,7 +227,7 @@ export function meetingSpot(
   city: City = "nyc",
   opts?: MeetingSpotOptions,
 ): { venue: Venue; minutes: Record<string, number>; worst: number } | undefined {
-  const want = new Set([...(category ? TAG_HINTS[category] ?? [] : []), ...tags.flatMap(t => TAG_HINTS[t] ?? [t])]);
+  const want = new Set([...(category ? TAG_HINTS[category] ?? [] : []), ...tags.flatMap(t => { const k = t.trim().toLowerCase(); return TAG_HINTS[k] ?? [k]; })]);
   if (city !== "nyc" || opts?.venues) {
     const rawPool = (opts?.venues ? opts.venues.filter(v => v.city === city) : seedVenuesForCity(city)).filter(v => {
       if (v.status !== "active" || !v.public) return false;
