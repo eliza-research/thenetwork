@@ -85,10 +85,12 @@ const HOME_CITY_ALIASES: Record<string, City> = {
 /** Only an explicitly named city/region, never a ZIP or inferred neighborhood. */
 export function homeCityOf(value: unknown): City | undefined {
   if (typeof value !== "string") return undefined;
-  const city = value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!]+$/, "").replace(/,\s*[a-z]{2}\.?$/, "").replace(/[.!]+$/, "");
+  const raw = value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+  const city = raw.replace(/[.!]+$/, "").replace(/,\s*[a-z]{2}\.?$/, "").replace(/[.!]+$/, "");
+  const dotted = raw.replace(/!+$/, "").replace(/,\s*[a-z]{2}\.?$/, "");
   if (!city) return undefined;
   if (isCity(city) && LAUNCH_CITIES.includes(city)) return city;
-  const aliased = Object.hasOwn(HOME_CITY_ALIASES, city) ? HOME_CITY_ALIASES[city] : undefined;
+  const aliased = (Object.hasOwn(HOME_CITY_ALIASES, city) ? HOME_CITY_ALIASES[city] : undefined) ?? (Object.hasOwn(HOME_CITY_ALIASES, dotted) ? HOME_CITY_ALIASES[dotted] : undefined);
   if (aliased) return aliased;
   const resolved = resolveCity(city);
   return isCity(resolved) ? resolved : undefined;
