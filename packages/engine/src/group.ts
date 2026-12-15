@@ -116,9 +116,10 @@ function circleLimits(lane: MatchLane, minimum: number, maximum: number): Circle
   return { minimum, maximum: Math.min(maximum, limits.circleMaximum), pairFloor: limits.circlePairFloor, parityBand: limits.rules.parityBand };
 }
 
-export function poolCircles(graph: PoolGraph, forced: readonly MemberId[], minimum: number, maximum: number,
+export function poolCircles(graph: PoolGraph, forcedInput: readonly MemberId[], minimum: number, maximum: number,
   rankCircle?: (circle: GroupCircle) => number | undefined): GroupCircle[] {
   if (!formsGroups(graph.lane)) return [];
+  const forced = [...new Set(forcedInput)];
   const limits = circleLimits(graph.lane, minimum, maximum);
   const forcedProfiles = forced.flatMap(id => { const p = graph.profiles.get(id); return p ? [p] : []; });
   if (forcedProfiles.length !== forced.length) return [];
