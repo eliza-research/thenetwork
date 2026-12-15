@@ -259,7 +259,7 @@ export function readOpeningCount(text: string): number {
   const numeric = /^\d{1,3}(?:,\d{3})+$/.test(quantity) ? quantity.replaceAll(",", "") : quantity;
   const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
     ? words.reduce((sum, word) => word === "hundred" ? sum * 100 : sum + WORDS[word]!, 0)
-    : Number(numeric);
+    : /^\d+$/.test(numeric) ? Number(numeric) : NaN;
   const openings = dozen ? count * 12 + (extraHalf ? 6 : 0) : count;
   return Number.isSafeInteger(openings) && openings > 0 ? openings : 0;
 }
