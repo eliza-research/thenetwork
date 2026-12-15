@@ -154,7 +154,8 @@ function mustRun(
 ): string {
   const res = runCommand(command, args, options);
   if (res.status !== 0) {
-    const detail = [res.stderr.trim(), res.stdout.trim()].filter(Boolean).join("\n");
+    const rawDetail = [res.stderr.trim(), res.stdout.trim()].filter(Boolean).join("\n");
+    const detail = rawDetail.length > 4000 ? rawDetail.slice(0, 4000) : rawDetail;
     throw new Error(
       `Command failed (exit ${res.status}): ${command} ${args.join(" ")}${detail ? `\n${detail}` : ""}`,
     );
