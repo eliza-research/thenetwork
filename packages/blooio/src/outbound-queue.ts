@@ -317,7 +317,7 @@ export class OutboundQueue {
     for (const i of items) {
       const to = normalizeAddress(i.to);
       const media = i.mediaUrls ?? [];
-      if (media.length > 10 || media.some(u => { try { const p = new URL(u); return p.protocol !== "https:" || !p.hostname || !!p.username || !!p.password; } catch { return true; } })) throw new Error(`outbound ${i.id}: attachments must be at most 10 https links`);
+      if (media.length > 10 || media.some(u => { if (/\s/.test(u)) return true; try { const p = new URL(u); return p.protocol !== "https:" || !p.hostname || !!p.username || !!p.password; } catch { return true; } })) throw new Error(`outbound ${i.id}: attachments must be at most 10 https links`);
       const agent = isAgentInitiated(i.kind);
       const timed = agent && i.kind !== "safety";
       const zone = resolveTimeZone(i.timeZone, i.city);
