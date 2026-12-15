@@ -139,7 +139,8 @@ export function isBusinessTagExact(tag: string, key: BusinessTagKey): boolean {
 }
 
 export function isBusinessProxyTag(tag: string): boolean {
-  return tag.startsWith(BT.proxy) || tag.startsWith(T.proxy);
+  const t = tag.trim().toLowerCase();
+  return t.startsWith(BT.proxy) || t.startsWith(T.proxy);
 }
 
 const BUSINESS_FIREWALL_BLOCKED_PREFIXES = [
