@@ -34,7 +34,7 @@ export function selectFallbackChannel(
   opts: FallbackChannelSelectorOptions = {},
 ): DeliveryChannel | null {
   const unavailable = new Set<DeliveryChannel>(opts.unavailable ?? []);
-  const available = opts.available !== undefined ? new Set<DeliveryChannel>(opts.available) : null;
+  const available = opts.available !== undefined ? new Set<DeliveryChannel>(typeof opts.available === "string" ? [opts.available] : opts.available) : null;
   const usable = (ch: DeliveryChannel): boolean => !unavailable.has(ch) && (available === null || available.has(ch));
   if (usable(preferred)) return preferred;
   const order = opts.fallbackOrder ?? DEFAULT_FALLBACK_CHANNELS;
