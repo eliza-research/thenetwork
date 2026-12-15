@@ -117,6 +117,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async markSeen(personId: string, surface: Surface, now: number, ids?: string[]) {
+    if (!["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"].includes(surface)) return [];
     const rows = ids
       ? await this.sql`
           update notify.inbox_items set seen_at = ${new Date(now)}, seen_on = ${surface}
