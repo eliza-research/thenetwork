@@ -130,6 +130,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   recordDelivery(d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    if (typeof d.deliveryId === "string") d = { ...d, deliveryId: d.deliveryId.trim() };
     return this.sql.begin(tx => this.recordDeliveryIn(tx, d, weeklyCap));
   }
 
