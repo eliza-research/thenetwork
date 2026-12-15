@@ -59,10 +59,10 @@ export function AuthMessageView({ view, text, retryHref, ...props }: AuthMessage
   const consents = view === "SignInFirstView" || view === "RetryLaterView";
   const retryLink = consents ? consentsOffersFor(view).retryLink : offersFor(view).retryLink;
   const chrome = consents ? consentsChromeFor(view) : chromeFor(view);
-  const href = retryHref?.startsWith("/") && !retryHref.startsWith("//") ? retryHref : undefined;
+  const href = retryHref?.startsWith("/") && !retryHref.startsWith("//") && !retryHref.startsWith("/\\") ? retryHref.trim() : undefined;
   return (
     <AuthShell title={copy[view].title} chrome={chrome} {...props}>
-      <p>{text ?? copy[view].line}</p>
+      <p>{text?.trim() ? text : copy[view].line}</p>
       {retryLink && href ? (
         <Link href={href} className="self-start">
           Try again
