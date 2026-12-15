@@ -90,7 +90,7 @@ function hashInput({ memberStanding: _privateStanding, ...input }: EngineInput):
 
 export function canonicalInput(input: EngineInput): EngineInput {
   const keyOf = (x: unknown): string => {
-    const id = (x as { id?: unknown }).id;
+    const id = x && typeof x === "object" ? (x as { id?: unknown }).id : undefined;
     return typeof id === "string" ? `0|${id}` : `1|${stableStringifyWithoutEmbedding(x)}`;
   };
   const out: Record<string, unknown> = { ...input };
