@@ -126,7 +126,7 @@ export async function judgeMessageQuality(llm: LLM | undefined, input: { message
 export async function judgeExplanationShareability(llm: LLM | undefined, input: { explanation: string; recipient?: string; privateFacts: string[] }, o?: JudgeOptions): Promise<ShareabilityVerdict> {
   return ask(llm, `${RUBRICS.shareability}\nWrite the explanation first. Return ONLY JSON with keys in this order: {"reasoning": "one sentence", "shareable": boolean, "leakedFacts": string[]}`,
     `Agent-private facts (never shareable):\n${fenceUntrusted(input.privateFacts.map(f => `- ${f}`).join("\n") || "- (none listed)", "private facts")}\n\nExplanation shown to ${input.recipient ?? "the recipient"}:\n${fenceUntrusted(input.explanation, "explanation")}`,
-    j => ({ shareable: bool(j, "shareable"), leakedFacts: strings(j, "leakedFacts"), reasoning: text(j, "reasoning") }), o, "sim-judge-shareability-v2");
+    j => { const leakedFacts = strings(j, "leakedFacts"); return { shareable: bool(j, "shareable") && leakedFacts.length === 0, leakedFacts, reasoning: text(j, "reasoning") }; }, o, "sim-judge-shareability-v2");
 }
 
 export async function judgeTiming(llm: LLM | undefined, input: { message: string; localTime: string; situation: string; proactive: boolean }, o?: JudgeOptions): Promise<TimingVerdict> {
