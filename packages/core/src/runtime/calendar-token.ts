@@ -25,7 +25,7 @@ export function signCalendarToken(payload: CalendarTokenPayload, secret: string)
 
 export function verifyCalendarToken(token: string, secret: string, now: number): CalendarTokenPayload | undefined {
   if (!secret || !token || token.length > MAX_TOKEN_LENGTH || !Number.isFinite(now)) return undefined;
-  const cleaned = token.endsWith(".ics") ? token.slice(0, -4) : token;
+  const cleaned = token.toLowerCase().endsWith(".ics") ? token.slice(0, -4) : token;
   const dot = cleaned.indexOf(".");
   if (dot <= 0 || dot !== cleaned.lastIndexOf(".")) return undefined;
   const body = cleaned.slice(0, dot);
