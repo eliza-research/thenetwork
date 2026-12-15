@@ -760,7 +760,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   if (name === "my_photos" || name === "photo_request") {
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     if (name === "my_photos") return { ok: true, app: host.id };
-    const words = typeof a.words === "string" ? a.words.normalize("NFKC").replace(/\s+/g, " ").trim() : "";
+    const words = typeof a.words === "string" ? a.words.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim() : "";
     if (words.length < 1 || words.length > PHOTO_WORDS_MAX) return { ok: false, message: `words must be 1 to ${PHOTO_WORDS_MAX} characters: the person's own words.` };
     if (contactOrCode(withoutPhotoNumbers(words))) return { ok: false, message: "Leave out phone numbers, codes and email addresses." };
     return { ok: true, app: host.id, words };
