@@ -1124,7 +1124,8 @@ export class MissionsEngine {
    * Uses tracked empirical reward rates when available (falling back to prior `rewardRate`),
    * and avoids arms whose STOP rate breaches 10% once n >= 20.
    */
-  selectBanditArm(arms: readonly { armId: string; rewardRate?: number }[], exploreProb = 0.15): string {
+  selectBanditArm(inputArms: readonly { armId: string; rewardRate?: number }[], exploreProb = 0.15): string {
+    const arms = inputArms.map((a) => ({ ...a, armId: a.armId.trim() })).filter((a) => a.armId);
     if (arms.length === 0) throw new Error("selectBanditArm requires at least one arm");
     const eligible = arms.filter((a) => {
       const tracked = this.banditArms.get(a.armId);
@@ -1163,6 +1164,9 @@ export class MissionsEngine {
     armId: string;
     amountCents: number;
   }): MissionsResult<{ boost: BanditBoostRecord; dailyBoostSpentCents: number; totalBoostSpentCents: number }> {
+    const armId = input.armId.trim();
+    if (!armId) return { ok: false, code: "INVALID_ARM_ID", reason: "Micro-boost requires a non-blank armId." };
+    input = { ...input, armId };
     const amount = Math.trunc(input.amountCents);
     if (!Number.isFinite(amount) || amount <= 0) {
       return { ok: false, code: "INVALID_AMOUNT", reason: "Micro-boost amountCents must be positive." };
