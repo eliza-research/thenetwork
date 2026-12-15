@@ -3,6 +3,13 @@
 //   REQUIRE_PG=1 node --import tsx --env-file-if-exists=.env scripts/require-pg.ts
 const HELPERS = ["../apps/observatory/test/pg.ts", "../packages/platform/test/pg.ts"];
 
+/** True when REQUIRE_PG asks for the guard. Only an explicit off spelling disables it:
+ * a padded or differently-cased "true" must not silently skip the Postgres check. */
+export function requirePgEnabled(value: string | undefined = process.env.REQUIRE_PG): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return normalized !== undefined && normalized !== "" && normalized !== "0" && normalized !== "false" && normalized !== "no" && normalized !== "off";
+}
+
 export async function missingPg(helpers = HELPERS): Promise<string[]> {
   const missing: string[] = [];
   for (const h of helpers) {
@@ -13,8 +20,8 @@ export async function missingPg(helpers = HELPERS): Promise<string[]> {
 }
 
 if (import.meta.main) {
-  if (process.env.REQUIRE_PG !== "1") {
-    console.log("REQUIRE_PG is not 1: nothing to check");
+  if (!requirePgEnabled()) {
+    console.log("REQUIRE_PG is not set: nothing to check");
     process.exit(0);
   }
   const missing = await missingPg();
