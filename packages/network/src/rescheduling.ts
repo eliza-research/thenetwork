@@ -29,7 +29,7 @@ export function localBookingStart(at: number, tz: string = NY): string {
 
 const meetingStartFormats = new Map<string, Intl.DateTimeFormat>();
 export const describeBookingStart = (at: number, tz: string = NY): string => {
-  if (!Number.isFinite(at)) return "";
+  if (!Number.isFinite(at) || Math.abs(at) > 8.64e15) return "";
   let fmt = meetingStartFormats.get(tz);
   if (!fmt) {
     try {
@@ -37,7 +37,7 @@ export const describeBookingStart = (at: number, tz: string = NY): string => {
         timeZone: tz, weekday: "long", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
       });
     } catch {
-      return describeBookingStart(at, NY);
+      return "";
     }
     meetingStartFormats.set(tz, fmt);
   }
