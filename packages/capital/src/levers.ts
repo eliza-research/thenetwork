@@ -60,8 +60,10 @@ function uniqueEntries(entries: readonly LedgerEntry[]): LedgerEntry[] {
   return out;
 }
 
-export const balanceOf = (entries: readonly LedgerEntry[], at = Infinity) =>
-  uniqueEntries(entries).reduce((s, e) => (e.t <= (Number.isNaN(at) ? Infinity : at) && Number.isFinite(e.amount) ? s + e.amount : s), 0);
+export const balanceOf = (entries: readonly LedgerEntry[], at = Infinity) => {
+  if (Number.isNaN(at)) throw new Error("balanceOf requires a finite or infinite as-of time");
+  return uniqueEntries(entries).reduce((s, e) => (e.t <= at && Number.isFinite(e.amount) ? s + e.amount : s), 0);
+};
 
 const EFFORT_TIER = { Baseline: 0, First: 1, Second: 2, Highest: 3 } as const;
 
