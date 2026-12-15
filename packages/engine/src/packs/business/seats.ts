@@ -56,6 +56,7 @@ export function businessSeats<S extends SnapshotLike>(snap: S): S {
         ...owner, id, state: normalJobSeatUsesOpenBudget(owner.state) ? "open" : owner.state,
         age: 18, joinedAt: p.createdAt, seatOwner: owner.id,
       } as Member);
+      byId.set(id, members[members.length - 1]!);
       // The seat stands in for its owner in the pack gates, so the owner's
       // reliability, quality, and vampire entries apply to the seat too.
       if (reliability && reliability[owner.id] !== undefined) reliability[id] = reliability[owner.id];
