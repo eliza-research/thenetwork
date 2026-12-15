@@ -488,6 +488,8 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+const ANY_AGE_RX = /\b(?:any ages?|all ages|ages? (?:doesn'?t|does not|dont|don'?t|do not) (?:really )?matter|no age (?:preference|limits?)|no (?:max|maximum|min|minimum) age|no preference (?:on|for|about) age|age is just a number)\b/;
+const ANY_AGE_BARE_RX = /^\s*(?:any(?:one|body)?|any ages?|all ages|doesn'?t matter|does not matter|no preference|either way|no age (?:preference|limits?))\s*[?!.]*\s*$/;
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -574,6 +576,17 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     if (asked === "ageRange" && !range) {
       const m = /^\s*(\d{2})\s+(\d{2})\s*$/.exec(s.text);
       if (m && Number(m[2]) >= Number(m[1]) && Number(m[2]) >= 18) range = cand([Math.max(18, Number(m[1])), Number(m[2])] as [number, number], s, m, 0.9);
+    }
+    if ((!range || range.end <= s.start) && (!rel || rel.start < s.start)) {
+      for (const m of all(ANY_AGE_RX, s.text)) {
+        if (negated(s.text, m.index, 2)) continue;
+        if (/^\s*(?:is|are)\s+(?:not|n't)\b/.test(s.text.slice(m.index + m[0].length))) continue;
+        range = cand([18, 99] as [number, number], s, m, 0.9);
+      }
+      if (asked === "ageRange") {
+        const m = ANY_AGE_BARE_RX.exec(s.text);
+        if (m) range = cand([18, 99] as [number, number], s, m, 0.9);
+      }
     }
   }
   if (rel && !range && selfAge !== undefined && selfAge >= 18) range = { ...rel, value: [Math.max(18, selfAge - rel.value), selfAge + rel.value], conf: 0.8 };
