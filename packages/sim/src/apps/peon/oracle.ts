@@ -15,7 +15,7 @@ import type { MemberId } from "@thenetwork/core";
 import { hash32 } from "@thenetwork/core";
 import type { Candidate, Company, Job, PeonPopulation, Sealed } from "./persona.ts";
 
-export const ORACLE_PARAMS = {
+export const ORACLE_PARAMS = Object.freeze({
   interest0: -0.6, interestPay: 2.2, interestFam: 0.9, interestMode: 0.7, interestAppeal: 0.45, noRange: -1.0,
   employer0: -1.0, employerCov: 4.0, employerSen: 0.8,
   showUp: 0.92,
@@ -23,7 +23,7 @@ export const ORACLE_PARAMS = {
   accept0: -0.5, acceptPay: 3.0, acceptMode: 0.5, acceptAppeal: 0.3,
   retain0: 2.0, retainQ: 1.1, retainPay: 1.5, retainMode: 0.6,
   discriminate: 0.85,
-};
+});
 
 const sig = (x: number) => 1 / (1 + Math.exp(-x));
 /** Seeded uniform in [0, 1) keyed by parts. */
