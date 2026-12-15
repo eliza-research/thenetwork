@@ -171,7 +171,7 @@ export class BlooioClient {
   private readonly requireKnownSendStatus: boolean;
 
   constructor(opts: BlooioClientOptions) {
-    if (!opts.apiKey) throw new Error("BlooioClient requires an apiKey");
+    if (!opts.apiKey?.trim() || /[\u0000-\u001f\u007f]/.test(opts.apiKey)) throw new Error("BlooioClient requires an apiKey");
     this.#apiKey = opts.apiKey;
     this.#fetch = opts.fetch ?? ((i, init) => fetch(i, init));
     this.#clock = opts.clock ?? REAL_CLOCK;
