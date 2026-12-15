@@ -48,3 +48,55 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding verb-negated decade age-range tails", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads a verb-excluded decade tail as the side it keeps", () => {
+    expect(extractSlopProfile([base + "don't want anyone in their 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "don't want anyone in their 30s or younger" + tail]).ageRange?.value).toEqual([40, 99]);
+    expect(extractSlopProfile([base + "won't date anyone in their 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "never date anyone in their thirties or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "not into men in their 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "no guys in their 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "never anyone in their 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "anyone except men in their 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([{ text: "don't want anyone in their 30s or older", asked: "ageRange" }]).ageRange?.value).toEqual([18, 29]);
+    expect(readBack(extractSlopProfile([base + "don't want anyone in their 30s or younger" + tail]))).toContain("40+");
+    expect(readBack(extractSlopProfile([base + "don't want anyone in their 30s or older" + tail]))).toContain("up to 29");
+  });
+
+  it("reads a verb-excluded decade pair, decade range, or number-to-decade tail as the side it keeps", () => {
+    expect(extractSlopProfile([base + "don't want anyone in their early to late 30s or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "don't want anyone in their late 20s to mid 30s or younger" + tail]).ageRange?.value).toEqual([37, 99]);
+    expect(extractSlopProfile([base + "don't want anyone in their 30s to 40s or younger" + tail]).ageRange?.value).toEqual([50, 99]);
+    expect(extractSlopProfile([base + "don't want anyone 25 to early 30s or older" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "don't want anyone late 20s to 35 or older" + tail]).ageRange?.value).toEqual([18, 25]);
+    expect(extractSlopProfile([base + "don't want anyone late 20s to 35 or younger" + tail]).ageRange?.value).toEqual([36, 99]);
+  });
+
+  it("reads an excluded 30-something tail as the side it keeps", () => {
+    expect(extractSlopProfile([base + "don't want anyone 30-something or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "must not ever be 30-something or older" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "nobody's thirty-something or younger" + tail]).ageRange?.value).toEqual([40, 99]);
+  });
+
+  it("keeps a real bound stated beside a verb-excluded decade tail and tightens an earlier range", () => {
+    expect(extractSlopProfile([base + "don't want anyone in their 30s or older but at least 20" + tail]).ageRange?.value).toEqual([20, 29]);
+    expect(extractSlopProfile([base + "don't want anyone in their 20s or younger but 50 max" + tail]).ageRange?.value).toEqual([30, 50]);
+    expect(extractSlopProfile([base + "20 to 40, don't want anyone in their 30s or older" + tail]).ageRange?.value).toEqual([20, 29]);
+  });
+
+  it("reads a plain verb-excluded decade as no age range", () => {
+    expect(extractSlopProfile([base + "don't want anyone in their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "don't want anyone in their early to late 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "don't want anyone in their 90s or younger" + tail]).ageRange?.value).toBeUndefined();
+  });
+
+  it("keeps positive and plain decade ranges reading as before", () => {
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "early to late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "25 to 30" + tail]).ageRange?.value).toEqual([25, 30]);
+  });
+});
