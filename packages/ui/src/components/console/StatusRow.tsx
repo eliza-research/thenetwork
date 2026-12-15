@@ -32,11 +32,11 @@ export function StatusRow({ view, error, empty = "Nothing to show.", unavailable
     ) : view === "PanelForbidden" ? (
       "Your role cannot see this."
     ) : view === "PanelUnavailable" ? (
-      unavailable
+      (typeof unavailable === "string" && !unavailable.trim() ? "Not available here." : unavailable)
     ) : view === "PanelFailed" ? (
-      (error ?? "The read failed.")
+      (error?.trim() ? error : "The read failed.")
     ) : (
-      empty
+      (typeof empty === "string" && !empty.trim() ? "Nothing to show." : empty)
     );
   return (
     <div role={view === "PanelFailed" ? "alert" : undefined} className={cn("py-2 text-sm", view === "PanelFailed" ? "text-destructive" : "text-muted-foreground", className)} {...props}>
