@@ -17,6 +17,7 @@ import { localParts } from "../time.ts";
  * (seed, persona, local date, daypart), so the same slot is always free or always busy.
  */
 export function hiddenFree(p: Persona, t: number, seed: number | string, city: City = p.homeCity): boolean {
+  if (!Number.isFinite(t)) return false;
   const lp = localParts(t, city);
   const h = lp.hour + lp.minute / 60, d = lp.weekday;
   const { wake, sleep, busyBlocks, freeEvenings } = p.routine;
