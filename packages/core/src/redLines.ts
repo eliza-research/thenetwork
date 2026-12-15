@@ -109,16 +109,24 @@ export const LOW_NOISE_TOKENS: ReadonlySet<string> = new Set([
   "low_noise",
   "quiet_only",
   "hearing_accessible",
+  "quiet_venue",
+  "noise_sensitive",
+  "sensory_friendly",
 ]);
 
 export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new Set([
   "daytime_only",
   "daytime",
   "no_after_dark",
+  "early_only",
+  "no_nightlife",
+  "daytime_preferred",
 ]);
 
 export const WOMEN_ONLY_TOKENS: ReadonlySet<string> = new Set([
   "women_only",
+  "ladies_only",
+  "girls_only",
 ]);
 
 export const ALL_AGES_TOKENS: ReadonlySet<string> = new Set([
