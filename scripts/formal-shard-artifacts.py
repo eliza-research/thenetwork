@@ -79,17 +79,35 @@ def restore(source, shard_index=2, shard_count=2):
     print(f"Verified {len(actions)} current-attempt shard {shard_index}/{shard_count} receipts and imported {len(missing)} new ones")
 
 
-args = sys.argv[1:]
-shard_index, shard_count = 2, 2
-if "--shard" in args:
-    idx = args.index("--shard")
-    shard_index = int(args[idx + 1])
-    shard_count = int(args[idx + 2])
-    del args[idx : idx + 3]
+USAGE = "Usage: formal-shard-artifacts.py [--shard INDEX COUNT] (stage DESTINATION [BEFORE] | restore SOURCE)"
 
-if args[0] == "stage":
-    stage(Path(args[1]), Path(args[2]) if len(args) > 2 else None, shard_index, shard_count)
-elif args[0] == "restore":
-    restore(Path(args[1]), shard_index, shard_count)
-else:
-    raise ValueError("Expected stage or restore")
+
+def parse_args(argv):
+    args = list(argv)
+    shard_index, shard_count = 2, 2
+    if "--shard" in args:
+        idx = args.index("--shard")
+        try:
+            shard_index = int(args[idx + 1])
+            shard_count = int(args[idx + 2])
+        except (IndexError, ValueError):
+            raise ValueError(USAGE) from None
+        del args[idx : idx + 3]
+    # A shard outside 1..COUNT names no assignment the generator produced,
+    # and extra or missing operands were silently ignored or crashed with
+    # IndexError instead of saying what was expected.
+    if not 1 <= shard_index <= shard_count:
+        raise ValueError(USAGE)
+    if args[:1] == ["stage"] and len(args) in (2, 3):
+        return ("stage", Path(args[1]), Path(args[2]) if len(args) == 3 else None, shard_index, shard_count)
+    if args[:1] == ["restore"] and len(args) == 2:
+        return ("restore", Path(args[1]), None, shard_index, shard_count)
+    raise ValueError(USAGE)
+
+
+if __name__ == "__main__":
+    command, target, before, shard_index, shard_count = parse_args(sys.argv[1:])
+    if command == "stage":
+        stage(target, before, shard_index, shard_count)
+    else:
+        restore(target, shard_index, shard_count)
