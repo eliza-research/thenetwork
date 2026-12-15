@@ -8,4 +8,8 @@ describe("bloo-queue-max-attempts-invalid", () => {
     expect(() => mkQ({ maxAttempts: Number.NaN })).toThrow("maxAttempts");
     expect(mkQ({ maxAttempts: 6 }).app).toBe("ntwrk");
   });
+  test("run351 follow-up", () => {
+    expect(() => mkQ({ maxAttempts: 2.5 })).toThrow("maxAttempts");
+    expect(mkQ({ maxAttempts: 1 }).app).toBe("ntwrk");
+  });
 });
