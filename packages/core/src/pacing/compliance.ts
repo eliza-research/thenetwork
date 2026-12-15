@@ -434,8 +434,9 @@ export function versionedContactHmac(
 ): string | null {
   const normalized = normalizeContactValue(kind, raw, platform);
   if (!normalized || !key.version.trim() || !key.secret.trim()) return null;
+  const normalizedKind = typeof kind === "string" ? kind.trim().toLowerCase() : "";
   const digest = createHmac("sha256", key.secret)
-    .update(`${kind}:${normalized}`)
+    .update(`${normalizedKind}:${normalized}`)
     .digest("hex");
   return `${key.version.trim()}:${digest}`;
 }
@@ -486,7 +487,7 @@ export class SuppressionSync {
     if (!hash) return null;
     const record: SuppressionRecord = {
       hash,
-      kind: input.kind,
+      kind: (typeof input.kind === "string" ? input.kind.trim().toLowerCase() : input.kind) as ContactKind,
       scope: input.scope,
       reason: input.reason,
       source: input.source,
