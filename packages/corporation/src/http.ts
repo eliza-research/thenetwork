@@ -177,7 +177,20 @@ export async function corpRequest<T = Record<string, unknown>>(
   // The path is always relative to the configured base. An absolute or protocol-relative `path`
   // would otherwise carry this client's bearer token and session header to a host the caller of
   // this function chose, not the operator who configured the base URL.
-  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /%(?:2e|2f|5c)/i.test(path)) {
+  const pathOnly = path.split(/[?#]/, 1)[0]!;
+  let decodedPath = pathOnly;
+  let encodedEscape = /%(?:2e|2f|5c)/i.test(decodedPath);
+  for (let round = 0; round < 3 && !encodedEscape; round += 1) {
+    try {
+      const next = decodeURIComponent(decodedPath);
+      if (next === decodedPath) break;
+      decodedPath = next;
+    } catch {
+      break;
+    }
+    encodedEscape = /%(?:2e|2f|5c)/i.test(decodedPath);
+  }
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || encodedEscape) {
     throw new Error("corpRequest path must be a base-relative path starting with a single '/'.");
   }
   const url = `${base}${fullPath}`;
