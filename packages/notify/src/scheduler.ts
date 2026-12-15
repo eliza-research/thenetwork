@@ -115,6 +115,8 @@ export const deliveryIdFor = (personId: string, itemIds: string[]) =>
   `ntf_${createHash("sha256").update(personId + "\n" + [...itemIds].sort().join(",")).digest("hex").slice(0, 20)}`;
 const digestBodyHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
+const KNOWN_SURFACES: Record<Surface, true> = { imessage: true, sms: true, rcs: true, whatsapp: true, telegram: true, mcp: true, chatgpt: true, claude: true, grok: true, local_agent: true, web: true };
+
 export class Notifier {
   readonly cfg: SchedulerConfig;
   private assistantUpdatesLookup?: AssistantUpdatesLookup;
@@ -386,7 +388,7 @@ export class Notifier {
 
   /** A surface showed these subjects to the member: their inbox items are seen everywhere. */
   async shownSubjects(personId: string, surface: Surface, subjectIds: string[], now: number): Promise<string[]> {
-    if (!["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp", "chatgpt", "claude", "grok", "local_agent", "web"].includes(surface)) return [];
+    if (!KNOWN_SURFACES[surface]) return [];
     await this.store.touch(personId, surface, now);
     const wanted = new Set(subjectIds);
     const ids = (await this.store.unseen(personId, now)).filter(i => wanted.has(i.subjectId)).map(i => i.id);
