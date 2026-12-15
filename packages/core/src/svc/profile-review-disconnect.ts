@@ -14,7 +14,7 @@ export interface ProfileReviewDisconnectProof extends ProfileReviewDisconnectReq
 }
 export interface ProfileReviewDisconnectProofRequest { request: ProfileReviewDisconnectRequest; requestSha256: string }
 const keys = ["version", "operation", "app", "personId", "memberId", "connectionId", "revokedEventId", "requestNonce"];
-const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(v);
+const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(v);
 const bounded = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_:.-]{1,128}$/u.test(v);
 export function parseProfileReviewDisconnectRequest(value: unknown): ProfileReviewDisconnectRequest | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
