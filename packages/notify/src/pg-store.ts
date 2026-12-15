@@ -51,6 +51,7 @@ export class PgNotifyStore implements NotifyStore {
   readonly sql: SQL;
   private readonly owned: boolean;
   constructor(db: string | SQL) {
+    if (typeof db !== "string" && (!db || typeof db !== "object")) throw new Error("PgNotifyStore needs a database url or sql client");
     this.owned = typeof db === "string";
     this.sql = typeof db === "string" ? new SQL({ url: db, max: 4 }) : db;
   }
