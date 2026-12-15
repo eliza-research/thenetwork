@@ -71,7 +71,7 @@ export function parseDeepVerdict(raw: unknown, attending: string[]): DeepVerdict
   const thank: Record<string, "yes" | "no" | "unsure"> = {};
   for (const r of attending) {
     const t = String(o.would_thank_us?.[r] ?? "unsure").toLowerCase();
-    thank[r] = t === "yes" || t === "no" ? t : "unsure";
+    thank[r] = t === "yes" || t === "yeah" || t === "yep" ? "yes" : t === "no" || t === "nope" || t === "nah" ? "no" : "unsure";
   }
   const q = o.question_to_ask && typeof o.question_to_ask === "object" ? { ref: str(o.question_to_ask.ref, 12), question: str(o.question_to_ask.question, 400) } : undefined;
   const why: Record<string, string> = {};
