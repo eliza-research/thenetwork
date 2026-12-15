@@ -131,15 +131,15 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
     }
     case "late_cancel_4h":
       return { ...before, strikes: strikes + lateCancel4hStrikes, completedSinceLastNoShow: 0,
-        lateCancels4h: (before.lateCancels4h ?? 0) + 1 };
+        lateCancels4h: Math.round(count(before.lateCancels4h)) + 1 };
     case "late_cancel_24h":
       return { ...before, strikes: strikes + lateCancel24hStrikes, completedSinceLastNoShow: 0,
-        lateCancels24h: (before.lateCancels24h ?? 0) + 1 };
+        lateCancels24h: Math.round(count(before.lateCancels24h)) + 1 };
     case "late_arrival":
       return { ...before, strikes: strikes + rescheduleChurnStrikes, completedSinceLastNoShow: 0,
-        lateArrivals: (before.lateArrivals ?? 0) + 1 };
+        lateArrivals: Math.round(count(before.lateArrivals)) + 1 };
     case "ghost_after_yes":
       return { ...before, strikes: strikes + lateCancel4hStrikes, completedSinceLastNoShow: 0,
-        ghostAfterYes: (before.ghostAfterYes ?? 0) + 1 };
+        ghostAfterYes: Math.round(count(before.ghostAfterYes)) + 1 };
   }
 }
