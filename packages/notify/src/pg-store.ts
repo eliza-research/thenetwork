@@ -210,9 +210,11 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async insertToken(t: TaskToken) {
+    const token = typeof t.token === "string" ? t.token.trim().toUpperCase() : "";
+    if (!/^T-[2-9A-HJKMNP-TV-Z]{6}$/.test(token) || token === "T-ZZZZZZ") return false;
     const rows = await this.sql`
       insert into notify.task_tokens (token, person_id, item_ids, issued_at, expires_at)
-      values (${t.token}, ${t.personId}, ${this.sql.array(numIds(t.itemIds), "int8")}, ${new Date(t.issuedAt)}, ${new Date(t.expiresAt)})
+      values (${token}, ${t.personId}, ${this.sql.array(numIds(t.itemIds), "int8")}, ${new Date(t.issuedAt)}, ${new Date(t.expiresAt)})
       on conflict (token) do nothing returning token`;
     return rows.length > 0;
   }
