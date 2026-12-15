@@ -48,10 +48,25 @@ function redactForReport(text: string): string {
     .replace(/\+?\d[\d\s().-]{8,14}\d/g, "[redacted-phone]");
 }
 
+function redactedSummary(summary: JourneySimSummary): JourneySimSummary {
+  return {
+    ...summary,
+    ...(summary.llmSkippedReason ? { llmSkippedReason: redactForReport(summary.llmSkippedReason) } : {}),
+    outcomes: summary.outcomes.map((o) => ({
+      ...o,
+      title: redactForReport(o.title),
+      summary: redactForReport(o.summary),
+      checks: o.checks.map((c) => ({ ...c, detail: redactForReport(c.detail) })),
+      transcript: o.transcript.map((turn) => ({ ...turn, text: redactForReport(turn.text) })),
+    })),
+  };
+}
+
 export function formatJourneyMarkdownReport(
-  summary: JourneySimSummary,
+  input: JourneySimSummary,
   meta: JourneyReportMeta,
 ): string {
+  const summary = redactedSummary(input);
   const [lo, hi] = wilson95(summary.passedJourneys, summary.totalJourneys);
   const t = summary.telemetry;
   const localCacheTotal = t.llmCacheHits + t.llmCacheMisses;
@@ -159,6 +174,11 @@ export async function writeJourneyReport(
   const md = formatJourneyMarkdownReport(summary, meta);
   const jsonPath = outMdPath.endsWith(".md") ? `${outMdPath.slice(0, -3)}.json` : `${outMdPath}.json`;
   await writePath(outMdPath, md);
-  await writePath(jsonPath, JSON.stringify({ meta, summary }, null, 2));
+  const safeMeta = {
+    command: redactForReport(meta.command),
+    ...(meta.model ? { model: redactForReport(meta.model) } : {}),
+    ...(meta.requestSettings ? { requestSettings: redactForReport(meta.requestSettings) } : {}),
+  };
+  await writePath(jsonPath, JSON.stringify({ meta: safeMeta, summary: redactedSummary(summary) }, null, 2));
   return { mdPath: outMdPath, jsonPath };
 }
