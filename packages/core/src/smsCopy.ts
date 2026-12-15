@@ -27,12 +27,12 @@ export function timeZoneLabel(tz?: string): string {
   const zone = raw.toLowerCase();
   if (zone === "utc") return "UTC";
   if (zone === "america/los_angeles" || zone === "america/vancouver") return "Pacific time";
-  if (zone === "america/chicago" || zone === "america/winnipeg") return "Central time";
-  if (zone === "america/denver" || zone === "america/edmonton") return "Mountain time";
+  if (zone === "america/chicago" || zone === "america/winnipeg" || zone === "america/north_dakota/center" || zone === "america/north_dakota/new_salem" || zone === "america/north_dakota/beulah") return "Central time";
+  if (zone === "america/denver" || zone === "america/edmonton" || zone === "america/boise") return "Mountain time";
   if (zone === "america/phoenix") return "Arizona time";
   if (zone === "america/anchorage") return "Alaska time";
   if (zone === "pacific/honolulu") return "Hawaii time";
-  if (zone === "america/new_york" || zone === "america/detroit" || zone === "america/toronto") return "Eastern time";
+  if (zone === "america/new_york" || zone === "america/detroit" || zone === "america/toronto" || zone === "america/indiana/indianapolis" || zone === "america/kentucky/louisville" || zone === "america/kentucky/monticello") return "Eastern time";
   return `${raw} time`;
 }
 
