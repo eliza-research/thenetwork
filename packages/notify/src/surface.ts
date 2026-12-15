@@ -47,7 +47,7 @@ function usedRecently(lastUsedAt: number | undefined, now: number, windowMs: num
 }
 
 export function score(s: SurfaceSignal, now: number): number {
-  if (!s || typeof s !== "object") return 0;
+  if (!s || typeof s !== "object" || !Number.isFinite(s.acted) || !Number.isFinite(s.ignored)) return 0;
   return deliverySurfaceScore(s.acted, s.ignored, usedRecently(s.lastUsedAt, now, RECENT_MS), s.active);
 }
 
