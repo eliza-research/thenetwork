@@ -261,7 +261,7 @@ export function extractCareerTags(
   const text = parts
     .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
     .join(" ")
-    .replace(/\b(?:not|never|no)\s+(?:remote|hybrid)\b/gi, " ")
+    .replace(/\b(?:not|never|no)\s+(?:fully\s+)?(?:remote|hybrid)(?:\s+(?:or|and)\s+(?:fully\s+)?(?:remote|hybrid))*\b/gi, " ")
     .replace(/\b(?:remote|hybrid)\s+(?:is\s+)?(?:unavailable|not\s+(?:available|possible|offered))\b/gi, " ");
   const out = new Set<string>();
   if (text) {
