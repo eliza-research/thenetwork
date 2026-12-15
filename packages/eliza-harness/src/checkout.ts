@@ -194,7 +194,11 @@ function stampPath(root: string): string {
 
 function readStamp(root: string): ReadyStamp | undefined {
   const file = stampPath(root);
-  if (!existsSync(file)) return undefined;
+  try {
+    if (!lstatSync(file).isFile()) return undefined;
+  } catch {
+    return undefined;
+  }
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
     if (typeof parsed.commit !== "string" || !Array.isArray(parsed.packages)) return undefined;
