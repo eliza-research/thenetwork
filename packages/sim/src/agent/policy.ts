@@ -25,10 +25,10 @@ export { freeFor, hiddenFree, pickTimes, timeConflict, UNAVAILABLE_NO_SHOW } fro
 /** Infer the type of a Network message from its text (used when no SimMeta is attached). */
 export function classifyMessage(body: string): MessageType {
   const t = body.toLowerCase();
-  if (/how (was|did|'d)\b.*\b(go|it|meet|dinner|coffee)|how did it go|worth a text|any feedback/.test(t)) return "feedback_request";
-  if (/\b(reminder|today at|tonight at|see you|heads up for)\b/.test(t)) return "reminder";
-  if (/\b(intro|introduc|want to meet|like to meet|want me to connect|join (a|us|them)|interested in joining|would you be up for|want in)\b/.test(t)) return "proposal";
-  if (/\b(does .* work|what time|when are you free|which (day|time)|how about .* (at|on)|confirmed for)\b/.test(t)) return "scheduling";
+  if (/how (was|did|'d)\b.*\b(go|it|meet|dinner|coffee)|how did it go|worth a text|any feedback|rate your (evening|night|meetup|experience)|how was your (evening|night)/.test(t)) return "feedback_request";
+  if (/\b(reminder|today at|tonight at|see you|heads up for|save the date|don'?t forget|mark your calendar)\b/.test(t)) return "reminder";
+  if (/\b(intro|introduc|want to meet|like to meet|want me to connect|join (a|us|them)|interested in joining|would you be up for|want in|you(?:'re| are) invited|invitation|rsvp|come (to|join) (a|the|us))\b/.test(t)) return "proposal";
+  if (/\b(does .* work|what time|when are you free|which (day|time)|how about .* (at|on)|confirmed for|what(?:'s| is) your availability|when works|what days work)\b/.test(t)) return "scheduling";
   if (/^from [a-z]+:/.test(t)) return "relay";
   if (/\?\s*$/.test(t.trim()) || /\?/.test(t)) return "question";
   return "info";
