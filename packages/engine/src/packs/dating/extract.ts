@@ -498,6 +498,11 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
   // negated() window cannot see past "in their", so check the subject directly.
   const subjectNegBefore = (text: string, at: number): boolean =>
     /(?:\b(?:no one|nobody|noone|none)(?:\s+(?:must|should|shall|can|could|will|would|may|might))?\s+(?:(?:be|is|are)\s+)?(?:in\s+(?:their|his|her)\s*)?)$/.test(text.slice(0, at));
+  // A long subject negation ("no one should ever be within 5 years of my age", "nobody is
+  // allowed to be older than me") still negates the phrase it introduces, past the short
+  // subject window; check the subject chain directly.
+  const longSubjectBefore = (text: string, at: number): boolean =>
+    /\b(?:no one|nobody|noone|none)(?:\s+(?:must|should|shall|can|could|will|would|may|might))?(?:\s+ever)?(?:\s+(?:be|is|are))?(?:\s+allowed\s+to\s+be)?\s*$/.test(text.slice(0, at));
   // A decade tail ("30s or older", "20s or younger") widens the decade on that side.
   const decadeMod = (text: string, m: RegExpExecArray): "up" | "down" | undefined => {
     const tail = text.slice(m.index + m[0].length);
@@ -605,7 +610,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const ME_TAIL = "(?:me|i am|i'm)";
       const MODAL_BE = "(?:(?:must|should|shall|can|could|will|would|may|might) (?:not|never) be|can't be|cannot be|can not be|shouldn't be|mustn't be|won't be|couldn't be|wouldn't be|shan't be|not be|never be|isn't|aren't|wasn't|weren't|ought (?:not|never) (?:to )?be|oughtn't (?:to )?be)";
       const REL_NUM = `(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|${NUM_WORD_RX})`;
-      const dirPlain = (m: RegExpExecArray): boolean => !negated(s.text, m.index, 5) && !/\b(?:no one|nobody|noone|none)(?: (?:be|is|are))?\s*$/.test(s.text.slice(0, m.index)) && !/(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?\s*(?:years?|yrs?)\s*$/.test(s.text.slice(0, m.index));
+      const dirPlain = (m: RegExpExecArray): boolean => !negated(s.text, m.index, 5) && !longSubjectBefore(s.text, m.index) && !/(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?\s*(?:years?|yrs?)\s*$/.test(s.text.slice(0, m.index));
       for (const m of all(new RegExp(`\\b${MODAL_BE} older than ${ME_TAIL}\\b`), s.text)) setHi(selfAge, m);
       for (const m of all(new RegExp(`\\b${MODAL_BE} younger than ${ME_TAIL}\\b`), s.text)) setLo(selfAge, m);
       for (const m of all(new RegExp(`\\b${MODAL_BE} my (?:own )?age or (?:older|up|over|above|more)\\b`), s.text)) setHi(selfAge - 1, m);
@@ -632,8 +637,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       for (const m of all(new RegExp(`\\bat least ${REL_NUM}\\s*(?:years?|yrs?) younger than ${ME_TAIL}\\b`), s.text)) if (dirPlain(m)) setHi(selfAge - readNumericPhrase(m[1]!), m);
       for (const m of all(new RegExp(`\\bmore than ${REL_NUM}\\s*(?:years?|yrs?) older than ${ME_TAIL}\\b`), s.text)) if (dirPlain(m)) setLo(selfAge + readNumericPhrase(m[1]!) + 1, m);
       for (const m of all(new RegExp(`\\bmore than ${REL_NUM}\\s*(?:years?|yrs?) younger than ${ME_TAIL}\\b`), s.text)) if (dirPlain(m)) setHi(selfAge - readNumericPhrase(m[1]!) - 1, m);
-      for (const m of all(new RegExp(`\\b(?:no more than|not more than|at most|up to|within) ${REL_NUM}\\s*(?:years?|yrs?) older than ${ME_TAIL}\\b`), s.text)) { setLo(selfAge, m); setHi(selfAge + readNumericPhrase(m[1]!), m); }
-      for (const m of all(new RegExp(`\\b(?:no more than|not more than|at most|up to|within) ${REL_NUM}\\s*(?:years?|yrs?) younger than ${ME_TAIL}\\b`), s.text)) { setHi(selfAge, m); setLo(selfAge - readNumericPhrase(m[1]!), m); }
+      for (const m of all(new RegExp(`\\b(?:no more than|not more than|at most|up to|within) ${REL_NUM}\\s*(?:years?|yrs?) older than ${ME_TAIL}\\b`), s.text)) if (!negated(s.text, m.index, 5) && !longSubjectBefore(s.text, m.index)) { setLo(selfAge, m); setHi(selfAge + readNumericPhrase(m[1]!), m); }
+      for (const m of all(new RegExp(`\\b(?:no more than|not more than|at most|up to|within) ${REL_NUM}\\s*(?:years?|yrs?) younger than ${ME_TAIL}\\b`), s.text)) if (!negated(s.text, m.index, 5) && !longSubjectBefore(s.text, m.index)) { setHi(selfAge, m); setLo(selfAge - readNumericPhrase(m[1]!), m); }
       for (const m of all(new RegExp(`\\b${REL_NUM}\\s*(?:or more|\\+)\\s*(?:years?|yrs?) older than ${ME_TAIL}\\b`), s.text)) if (dirPlain(m)) setLo(selfAge + readNumericPhrase(m[1]!), m);
       for (const m of all(new RegExp(`\\b${REL_NUM}\\s*(?:or more|\\+)\\s*(?:years?|yrs?) younger than ${ME_TAIL}\\b`), s.text)) if (dirPlain(m)) setHi(selfAge - readNumericPhrase(m[1]!), m);
     }
@@ -644,13 +649,17 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
     }
-    const relNegated = (idx: number): boolean => (negated(s.text, idx, 4) || /\b(?:none|no one|nobody|noone)\s*$/.test(s.text.slice(0, idx))) && !/(?:more than|at most|up to)\s*$/.test(s.text.slice(0, idx));
+    const relNegated = (idx: number): boolean => (negated(s.text, idx, 4) || longSubjectBefore(s.text, idx)) && !/(?:more than|at most|up to)\s*$/.test(s.text.slice(0, idx));
     const REL_NUM = `(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|${NUM_WORD_RX})`;
     for (const m of all(new RegExp(`(?:\\+/-|plus or minus|give or take|within)?\\s*${REL_NUM}\\s*(?:years?|yrs?)\\s*(?:either way|either side|on either side|older or younger|younger or older|of my age|up or down|\\+/-|of me|in either direction|give or take)`), s.text)) if (!relNegated(m.index)) rel = cand(readNumericPhrase(m[1]!), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) if (!relNegated(m.index)) rel = cand(3, s, m, 0.75);
-    for (const m of all(new RegExp(`(?:\\+/-|\\bplus or minus|\\bgive or take)\\s*${REL_NUM}\\s*(?:years?|yrs?)\\b`), s.text)) if (!relNegated(m.index) && !/^\s*(?:of experience|experience|sober|ago|in the field)\b/.test(s.text.slice(m.index + m[0].length))) rel = cand(readNumericPhrase(m[1]!), s, m, 0.8);
-    for (const m of all(/\b(?:within\s+)?(a few|few|a couple|couple)\s+(?:years?|yrs?)\s+(?:of my age|older or younger|younger or older|either way|either side)\b/, s.text)) if (!relNegated(m.index)) rel = cand(/few/.test(m[1]!) ? 3 : 2, s, m, 0.75);
-    for (const m of all(/\bmy (?:own )?age(?!\s+(?:or|and)\s+(?:older|younger|up|over|above|under|below|more|less)\b)|\bsame age as (?:me|i am|i'm)\b/, s.text)) if (!rel && !negated(s.text, m.index, 8) && !/\b(?:none|no one|nobody|noone)\s*$/.test(s.text.slice(0, m.index)) && !/(?:exactly|precisely)\s*$/.test(s.text.slice(0, m.index))) rel = cand(3, s, m, 0.75);
+    // The bare relative forms (tail-less give-or-take, a few years, bare my-age) need a
+    // seeking context: a mere mention ("my sister is my age", "lived here give or take
+    // 5 years") states no partner age range.
+    const seekOk = isBare || /\b(?:looking|lookin|seeking|want|prefer|date|dating|into|anyone|someone|somebody|partner|ideally|preferably|lf)\b/.test(s.text) || s.text.trim().split(/\s+/).length <= 4;
+    for (const m of all(new RegExp(`(?:\\+/-|\\bplus or minus|\\bgive or take)\\s*${REL_NUM}\\s*(?:years?|yrs?)\\b`), s.text)) if (seekOk && !relNegated(m.index) && !/^\s*(?:of experience|experience|sober|ago|in the field)\b/.test(s.text.slice(m.index + m[0].length))) rel = cand(readNumericPhrase(m[1]!), s, m, 0.8);
+    for (const m of all(/\b(?:within\s+)?(a few|few|a couple|couple)\s+(?:years?|yrs?)\s+(?:of my age|older or younger|younger or older|either way|either side)\b/, s.text)) if (seekOk && !relNegated(m.index)) rel = cand(/few/.test(m[1]!) ? 3 : 2, s, m, 0.75);
+    for (const m of all(/\bmy (?:own )?age(?!\s+(?:or|and)\s+(?:older|younger|up|over|above|under|below|more|less)\b)|\bsame age as (?:me|i am|i'm)\b/, s.text)) if (seekOk && !rel && !negated(s.text, m.index, 8) && !relNegated(m.index) && !/\b(?:no one|nobody|noone|none)(?:\s+(?:must|should|shall|can|could|will|would|may|might))?(?:\s+ever)?(?:\s+(?:be|is|are))?(?:\s+allowed\s+to\s+be)?\s+(?:(?:within|around|about|roughly|close to)\s+)?(?:(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|a few|few|a couple|couple)\s+(?:years?|yrs?)\s+(?:of\s+)?)?$/.test(s.text.slice(0, m.index)) && !/(?:exactly|precisely)\s*$/.test(s.text.slice(0, m.index))) rel = cand(3, s, m, 0.75);
     if (asked === "ageRange" && !range) {
       const m = /^\s*(\d{2})\s+(\d{2})\s*$/.exec(s.text);
       if (m && Number(m[2]) >= Number(m[1]) && Number(m[2]) >= 18) range = cand([Math.max(18, Number(m[1])), Number(m[2])] as [number, number], s, m, 0.9);

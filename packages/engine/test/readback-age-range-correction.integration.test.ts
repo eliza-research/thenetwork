@@ -142,4 +142,17 @@ describe("dating onboarding directional and floor/limit age bounds", () => {
     expect(extractSlopProfile([base + "same age as me" + tail]).ageRange?.value).toEqual([27, 33]);
     expect(extractSlopProfile([base + "not within 5 years of my age" + tail]).ageRange?.value).toBeUndefined();
   });
+
+  it("reads no range from a mere age mention or a long subject negation", () => {
+    expect(extractSlopProfile(["I'm 30, my sister is my age"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 30 and I have lived here give or take 5 years"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 30, people my age are annoying"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 30, my coworker is the same age as me"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "no one should ever be within 5 years of my age" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody is allowed to be within 5 years of my age" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody should ever be my age" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "no one should ever be within a few years of my age" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "must not be at most 5 years older than me" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody is allowed to be older than me" + tail]).ageRange?.value).toBeUndefined();
+  });
 });
