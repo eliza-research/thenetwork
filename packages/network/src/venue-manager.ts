@@ -216,8 +216,9 @@ export class VenueManager {
     this.defaultSeedMode = opts.seedVenues === undefined;
     const seeds = opts.seedVenues ?? ALL_SEED_VENUES;
     for (const v of seeds) {
-      if (v.public === true && v.id.trim() !== "" && !this.catalog.has(v.id)) {
-        this.catalog.set(v.id, cloneVenue(v));
+      const id = v.id.trim();
+      if (v.public === true && id !== "" && !this.catalog.has(id)) {
+        this.catalog.set(id, { ...cloneVenue(v), id });
       }
     }
   }
