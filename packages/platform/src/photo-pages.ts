@@ -27,8 +27,18 @@ interface PhotoPagesOptions {
 }
 
 const HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } as const;
-export const privateJson = (status: number, body: unknown, extra: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { ...extra, "content-type": "application/json; charset=utf-8", ...HEADERS } });
+export const privateJson = (status: number, body: unknown, extra: Record<string, string> = {}) => {
+  const seen = new WeakSet<object>();
+  const text = JSON.stringify(body, (_key, value: unknown) => {
+    if (typeof value === "bigint") return value.toString();
+    if (value && typeof value === "object") {
+      if (seen.has(value)) return "[circular]";
+      seen.add(value);
+    }
+    return value;
+  }) ?? "null";
+  return new Response(text, { status, headers: { ...extra, "content-type": "application/json; charset=utf-8", ...HEADERS } });
+};
 const fail = (status: number, error: string) => privateJson(status, { ok: false, error });
 const exactKeys = (b: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []) =>
   required.every(k => k in b) && Object.keys(b).every(k => required.includes(k) || optional.includes(k));
