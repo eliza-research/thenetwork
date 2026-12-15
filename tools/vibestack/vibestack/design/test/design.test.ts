@@ -265,11 +265,11 @@ test("a build rewrites only what changed and returns those files, and the ESLint
 
   const special = parseTokens({
     ...tokens,
-    font: { ...tokens.font, sans: "Inter | sans-serif" },
+    font: { ...tokens.font, sans: "Inter \\| sans-serif" },
     keyframes: { fade: "0% { opacity: 0; }\n100% { opacity: 1; }" },
   })
   const escapedDoc = syncDoc(readFileSync(join(dir, "design.md"), "utf8"), special)
-  expect(escapedDoc).toContain("| `font.sans` | Inter \\| sans-serif |")
+  expect(escapedDoc).toContain("| `font.sans` | Inter \\\\| sans-serif |")
   expect(escapedDoc).toContain("| `keyframes.fade` | 0% { opacity: 0; } 100% { opacity: 1; } |")
   expect(check(special, escapedDoc)).toEqual([])
 }, 60_000)
