@@ -67,7 +67,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     if (e.provenance.origin === "engine" || !v.length || v.some(x => x !== "counterpart")) continue;
     for (const cp of e.provenance.counterparts) {
       const [a, b] = [e.member, cp].sort() as [MemberId, MemberId];
-      const k = `${a}|${b}`;
+      const k = JSON.stringify([a, b]);
       const p = stagedPairs.get(k) ?? { a, b, plans: new Set<string>() };
       p.plans.add(e.provenance.planId ?? e.provenance.eventId);
       stagedPairs.set(k, p);
@@ -153,7 +153,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
       add({ kind: "vouch_ring", members: [e.member, ...e.provenance.counterparts, ...providers], t: now, evidence: { providers: providers.length } });
     }
     for (const p of providers) {
-      const k = `${e.member}|${p}`;
+      const k = JSON.stringify([e.member, p]);
       const x = byProvider.get(k) ?? { voucher: e.member, provider: p, invitees: new Set<MemberId>() };
       e.provenance.counterparts.forEach(i => x.invitees.add(i));
       byProvider.set(k, x);
