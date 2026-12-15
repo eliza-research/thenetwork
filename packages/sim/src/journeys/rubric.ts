@@ -96,7 +96,8 @@ export function auditTranscriptLeaks(
   let rankingLeakCount = 0;
 
   for (const turn of transcript) {
-    if (turn.from !== "Eliza" && turn.from !== "Network") continue;
+    const sender = turn.from.trim().toLowerCase();
+    if (sender !== "eliza" && sender !== "network") continue;
     const found = guard.check(turn.text, { exceptOwner: turn.to, contacts: false });
     if (turn.channel === "mcp_claude" || turn.channel === "mcp_openai") {
       const mcpReasons = outputLeaks(turn.text, {
