@@ -135,6 +135,7 @@ function runCommand(
     cwd: options.cwd,
     env: options.env,
     encoding: "utf8",
+    timeout: options.inherit ? undefined : 120_000,
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
   });
   if (result.error) {
