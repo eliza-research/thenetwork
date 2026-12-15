@@ -175,7 +175,7 @@ export function worldHasEntityTags(w: World): boolean {
   let has = false;
   if (map) {
     for (const list of Object.values(map)) {
-      if (list && list.length > 0) { has = true; break; }
+      if (Array.isArray(list) && list.length > 0) { has = true; break; }
     }
   }
   worldTagsFlagCache.set(w, has);
