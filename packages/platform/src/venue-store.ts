@@ -247,7 +247,7 @@ function computeDefaultGroupScore(v: VenueRecord): number {
 
 export function venueProviderIds(venue: VenueRecord): Pick<VenueRecord, "googlePlaceId" | "yelpId"> {
   const legacyId = venue.googlePlaceId || venue.yelpId ? undefined : venue.externalPlaceId;
-  const source = venue.source?.trim().toLowerCase();
+  const source = typeof venue.source === "string" ? venue.source.trim().toLowerCase() : undefined;
   return {
     googlePlaceId: venue.googlePlaceId ?? (source === "google_places" || source === "places_api" ? legacyId : undefined),
     yelpId: venue.yelpId ?? (source === "listing" ? legacyId : undefined),
