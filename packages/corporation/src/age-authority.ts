@@ -550,7 +550,7 @@ export class AgeAuthority {
         resolution,
       };
     }
-    if (resolution.effectiveAge < minAge) {
+    if (!Number.isInteger(minAge) || minAge < ADULT_AGE || resolution.effectiveAge < minAge) {
       return {
         ok: false,
         code: "AGE_FLOOR_NOT_MET",
