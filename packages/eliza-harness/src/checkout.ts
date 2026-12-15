@@ -366,7 +366,7 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
     mustRun("git", cloneArgs, { inherit: true });
   } else {
     const currentRemote = runCommand("git", ["remote", "get-url", "origin"], { cwd: at.root });
-    if (currentRemote.status === 0 && currentRemote.stdout.trim().split(/\r?\n/)[0] !== at.remote) {
+    if (currentRemote.status === 0 && !currentRemote.stdout.trim().split(/\r?\n/).map(u => u.trim()).includes(at.remote)) {
       mustRun("git", ["remote", "set-url", "origin", "--", at.remote], { cwd: at.root });
     }
   }
