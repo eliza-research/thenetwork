@@ -44,6 +44,7 @@ export function parseProfileReviewSourceRequest(value: unknown): ProfileReviewSo
     || (c.source !== "gmail" && c.source !== "google_calendar")
     || !Number.isSafeInteger(c.windowStart) || !Number.isSafeInteger(c.windowEnd)
     || (c.windowStart as number) < 0 || (c.windowStart as number) >= (c.windowEnd as number)
+    || (c.windowEnd as number) - (c.windowStart as number) > 31 * 86_400_000
     || typeof c.timezone !== "string" || c.timezone.length > 100 || typeof c.retainOnDisconnect !== "boolean"
     || !Array.isArray(c.allowedKinds) || !c.allowedKinds.length || c.allowedKinds.length > 3
     || new Set(c.allowedKinds).size !== c.allowedKinds.length
