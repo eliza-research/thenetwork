@@ -305,15 +305,16 @@ async function acquireLock(lockDir: string, ownerFile: string): Promise<void> {
       return;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      let ageMs = 0;
+      let rawAgeMs = 0;
       try {
-        ageMs = Date.now() - statSync(lockDir).mtimeMs;
+        rawAgeMs = Date.now() - statSync(lockDir).mtimeMs;
       } catch {
         continue;
       }
+      const ageMs = Math.max(0, rawAgeMs);
       const owner = readLockOwner(ownerFile);
       const expired = ageMs > LOCK_STALE_MS;
-      const deadOwner = ageMs >= LOCK_GRACE_MS && (!owner || !isPidAlive(owner.pid));
+      const deadOwner = (rawAgeMs < 0 || ageMs >= LOCK_GRACE_MS) && (!owner || !isPidAlive(owner.pid));
       if (expired || deadOwner) {
         rmSync(lockDir, { recursive: true, force: true });
         continue;
