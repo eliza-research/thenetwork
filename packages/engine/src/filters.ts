@@ -56,7 +56,7 @@ export function isMinor(w: World, id: MemberId): boolean {
   return !!mi && isMinorAge(mi.m.age);
 }
 export function involvedMembers(c: Pick<Candidate, "participants" | "alternates" | "via">): MemberId[] {
-  return [...c.participants, ...(c.alternates ?? []), ...(c.via ? [c.via] : [])];
+  return [...new Set([...c.participants, ...(c.alternates ?? []), ...(c.via ? [c.via] : [])])];
 }
 
 const packAppOf = (w: World): string =>
