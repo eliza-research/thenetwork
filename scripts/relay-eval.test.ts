@@ -95,3 +95,26 @@ test("relay-eval fit writes no weights from an incomplete tuning set, and fits a
     rmSync(fixture, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("relay-eval refuses unknown, repeated and valueless arguments instead of using defaults", async () => {
+  const root = join(import.meta.dirname, "..");
+  const env = { PATH: process.env.PATH, PLATFORM_ENV: "dev" };
+  const bad: string[][] = [
+    ["--budge-usd", "0"],
+    ["--budget-usd"],
+    ["--budget-usd="],
+    ["fit", "--out"],
+    ["--cache"],
+    ["rules", "--json"],
+    ["--budget-usd", "5", "--budget-usd=0"],
+    ["--live=true"],
+    ["fit", "extra"],
+  ];
+  for (const args of bad) {
+    const r = await runNode(["--import", "tsx", "scripts/relay-eval.ts", ...args], root, env);
+    expect(r.status, `${args.join(" ")}\n${r.stdout}\n${r.stderr}`).toBe(2);
+  }
+  const equals = await runNode(["--import", "tsx", "scripts/relay-eval.ts", "--budget-usd=0"], root, env);
+  expect(equals.status, `${equals.stdout}\n${equals.stderr}`).toBe(0);
+  expect(equals.stdout).toContain("missing answers:");
+}, 60_000);

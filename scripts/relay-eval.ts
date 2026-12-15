@@ -35,10 +35,37 @@ import { relayItem, relayItemAsync } from "../packages/engine/src/relay.ts";
 import { appearanceLeak } from "../packages/engine/src/packs/slop/appearance.ts";
 
 const argv = process.argv.slice(2);
-const cmd = argv[0] && !argv[0].startsWith("--") ? argv[0] : "eval";
-const arg = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const has = (k: string) => argv.includes(`--${k}`);
 function die(msg: string, code = 2): never { console.error(msg); process.exit(code); }
+const VALUE_FLAGS = new Set(["model", "cache", "weights", "budget-usd", "concurrency", "timeout-ms", "max-false-block", "l2", "mode", "out", "file", "json"]);
+const BOOLEAN_FLAGS = new Set(["live", "max-false-hold"]);
+const values = new Map<string, string>();
+const booleans = new Set<string>();
+let cmd = "eval";
+for (let i = 0; i < argv.length; i++) {
+  const token = argv[i]!;
+  if (!token.startsWith("--")) {
+    if (i !== 0) die(`unknown argument: ${token}; usage: see scripts/relay-eval.ts`);
+    cmd = token;
+    continue;
+  }
+  const eq = token.indexOf("=");
+  const name = eq >= 0 ? token.slice(2, eq) : token.slice(2);
+  const inline = eq >= 0 ? token.slice(eq + 1) : undefined;
+  if (BOOLEAN_FLAGS.has(name)) {
+    if (inline !== undefined) die(`--${name} takes no value`);
+    if (booleans.has(name)) die(`--${name} given more than once`);
+    booleans.add(name);
+  } else if (VALUE_FLAGS.has(name)) {
+    if (values.has(name)) die(`--${name} given more than once`);
+    const value = inline ?? argv[++i];
+    if (!value || (inline === undefined && value.startsWith("--"))) die(`--${name} needs a value`);
+    values.set(name, value);
+  } else {
+    die(`unknown argument: --${name}; usage: see scripts/relay-eval.ts`);
+  }
+}
+const arg = (k: string) => values.get(k);
+const has = (k: string) => booleans.has(k);
 const num = (k: string, d: number) => { const v = arg(k); if (v === undefined) return d; const n = Number(v); if (!Number.isFinite(n)) die(`--${k} must be a number`); return n; };
 const usd = (x: number) => `$${x < 0.01 ? x.toFixed(4) : x.toFixed(2)}`;
 
