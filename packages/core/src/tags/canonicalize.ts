@@ -328,7 +328,7 @@ export function canonicalizeTagInput(
 const LEGACY_BARE_FACETS: ReadonlySet<TagFacetSlug> = new Set(["interest", "skill", "event_type"]);
 
 export function projectLegacySlug(tagId: string): string | null {
-  const node = TAG_BY_ID.get(tagId);
+  const node = TAG_BY_ID.get(typeof tagId === "string" ? tagId.trim() : tagId);
   if (!node || !LEGACY_BARE_FACETS.has(node.facet)) return null;
   return node.slug;
 }
