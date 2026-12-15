@@ -434,7 +434,7 @@ const REQUEST_FOR_OTHER = "(?:"
   + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
   + ")\\s+";
 const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}(?!')`;
-export const SAFETY_RISK_PATTERNS: readonly string[] = [
+export const SAFETY_RISK_PATTERNS: readonly string[] = Object.freeze([
   // Care, transport or time alone with someone's child; a child's age may be written as digits or
   // words ("my 6 year old", "my 8yo", "15 y/o", "twelve-year-old").
   `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|take care of|stay with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+(?!(?:parents?|mothers?|fathers?|moms?|dads?)\\b)\\w+){0,3}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}(?:(?:young|little|small)\\s+)?${CHILD}`,
@@ -458,7 +458,7 @@ export const SAFETY_RISK_PATTERNS: readonly string[] = [
   // Medical escort / care.
   "\\b(ride|rides|lift|drive|take me|go with me|come with me|accompany me)\\b(\\W+\\w+){0,4}?\\W+(clinic|hospital|surgery|procedure|chemo|chemotherapy|dialysis)\\b",
   "\\bafter (my|the) (procedure|surgery|operation)\\b",
-];
+]);
 /** Home entry (F14), on top of config.homeEntryTerms: rooms, dwellings with a possessive, and in-home jobs. */
 export const HOME_ENTRY_PATTERNS: readonly string[] = [
   "\\b(home|house|apartment|apt|condo|walk-?up|bedroom|living room|kitchen|bathroom|basement|attic|garage|backyard)\\b",
