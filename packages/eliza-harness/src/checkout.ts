@@ -227,6 +227,9 @@ function readDependencies(pkgJsonPath: string): Record<string, string> {
   } catch (error) {
     throw new Error(`Cannot read dependencies from ${pkgJsonPath}: ${error instanceof Error ? error.message : String(error)}`);
   }
+  if (!parsed || typeof parsed !== "object" || (parsed.dependencies !== undefined && (typeof parsed.dependencies !== "object" || parsed.dependencies === null || Array.isArray(parsed.dependencies)))) {
+    throw new Error(`Cannot read dependencies from ${pkgJsonPath}: not a dependencies record`);
+  }
   return parsed.dependencies ?? {};
 }
 
