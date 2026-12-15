@@ -8,4 +8,12 @@ describe("bloo-queue-ttl-invalid", () => {
     expect(() => mkQ({ unknownTtlMs: Number.POSITIVE_INFINITY })).toThrow("unknownTtlMs");
     expect(mkQ({ ttlMs: 86400000 }).app).toBe("ntwrk");
   });
+  test("run351 follow-up", () => {
+    for (const k of ["ttlMs", "ttlProactiveMs", "unknownTtlMs", "collectedUnknownTtlMs"]) {
+      for (const v of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(() => mkQ({ [k]: v })).toThrow(k);
+      }
+      expect(mkQ({ [k]: 1000 }).app).toBe("ntwrk");
+    }
+  });
 });
