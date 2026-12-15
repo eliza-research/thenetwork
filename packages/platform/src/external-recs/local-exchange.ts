@@ -154,7 +154,7 @@ function sanitizeSearchTerms(publicTags: readonly string[]): string {
 }
 
 function resolveTaskRabbitServiceSlug(publicTags: readonly string[]): string {
-  const joined = publicTags.join(" ").toLowerCase();
+  const joined = publicTags.filter(t => !/^(?:not|no|never)[_-]/i.test(t.trim())).join(" ").toLowerCase();
   if (joined.includes("furniture_assembly") || joined.includes("assembly")) return "furniture-assembly";
   if (joined.includes("moving")) return "help-moving";
   if (joined.includes("house_cleaning") || joined.includes("cleaning")) return "cleaning";
@@ -165,7 +165,7 @@ function resolveTaskRabbitServiceSlug(publicTags: readonly string[]): string {
 }
 
 function resolveThumbtackCategorySlug(publicTags: readonly string[]): string {
-  const joined = publicTags.join(" ").toLowerCase();
+  const joined = publicTags.filter(t => !/^(?:not|no|never)[_-]/i.test(t.trim())).join(" ").toLowerCase();
   if (joined.includes("electrical")) return "electricians";
   if (joined.includes("plumbing")) return "plumbers";
   if (joined.includes("house_cleaning") || joined.includes("cleaning")) return "house-cleaning";
