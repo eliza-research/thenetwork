@@ -595,7 +595,7 @@ export function computeBurtBrokerage(
         const sq = totalOfQ.get(q) ?? 0;
         if (sq <= 0) continue;
         const wqj = positive.get(q)?.get(j) ?? 0;
-        if (wqj > 0) indirect += piq * (wqj / sq);
+        if (Number.isFinite(wqj) && wqj > 0) indirect += piq * (wqj / sq);
       }
       const sum = pij + indirect;
       constraint += sum * sum;
