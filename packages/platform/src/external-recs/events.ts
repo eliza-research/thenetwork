@@ -64,7 +64,7 @@ export function extractJsonLdEvents(html: string): Array<Record<string, unknown>
         }
         const rawType = obj["@type"];
         const types = typeof rawType === "string" ? [rawType] : Array.isArray(rawType) ? rawType : [];
-        if (types.some(t => typeof t === "string" && /Event$/i.test(t)) && typeof obj.name === "string") {
+        if (types.some(t => typeof t === "string" && /Event$/i.test(t)) && typeof obj.name === "string" && obj.name.trim().length > 0) {
           out.push(obj);
         }
       }
