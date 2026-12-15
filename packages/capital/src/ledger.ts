@@ -124,7 +124,7 @@ export class CapitalLedger {
     return s;
   }
 
-  isEligible(member: MemberId): boolean { return this.members.get(member)?.eligible ?? false; }
+  isEligible(member: MemberId): boolean { return this.members.get(typeof member === "string" ? member.trim() : member)?.eligible ?? false; }
 
   /** Events this ledger refused, in order. The service should log each one and a harness should fail on any. */
   rejected(): readonly Rejection[] { return this.rejects.map(r => ({ ...r })); }
