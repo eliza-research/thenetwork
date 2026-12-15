@@ -86,7 +86,7 @@ const closedKind = (answer: StepAnswer): "timed_out" | "unavailable" | "other_ph
   if (status === 410 && code === "link_expired") return "timed_out";
   if (status === 404 && code === "link_unavailable") return "unavailable";
   if (status === 403 && code === "other_device") return "other_phone";
-  if (status === 502 || status === 503) return "unreachable";
+  if (status === 502 || status === 503 || status === 504) return "unreachable";
   return undefined;
 };
 
