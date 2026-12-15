@@ -742,6 +742,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         if (!seen.has(v)) { seen.add(v); include.push(v); }
       }
     }
+    if (typeof a.update_token === "string") a.update_token = a.update_token.trim().toUpperCase().replace(/^T_/, "T-");
     if (a.update_token !== undefined && (typeof a.update_token !== "string" || !UPDATE_TOKEN.test(a.update_token.trim().toUpperCase())))
       return { ok: false, message: "update_token must look like T-7F3K9Q." };
     return {
