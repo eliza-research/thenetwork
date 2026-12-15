@@ -587,6 +587,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         neighborhood = nb;
       }
       let priceCents: number | null | undefined;
+      if (typeof l.priceCents === "string" && /^\d+$/.test(l.priceCents.trim())) l.priceCents = Number(l.priceCents.trim());
       if (l.priceCents !== undefined) {
         if (l.priceCents === null) priceCents = null;
         else if (typeof l.priceCents === "number" && Number.isInteger(l.priceCents) && l.priceCents >= 0 && l.priceCents <= 100_000_000) priceCents = l.priceCents;
