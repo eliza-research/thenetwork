@@ -19,8 +19,9 @@ import type { EngineInput } from "@thenetwork/engine";
 export interface AppTag { tag: string; kind: Facet["kind"]; scope: Facet["scope"]; at: number }
 
 /** The same private dating facts feed discovery and the final queued claim. */
-export function appTagFacet(memberId: MemberId, tag: AppTag): Facet {
+export function appTagFacet(memberId: MemberId, tag: AppTag): Facet | undefined {
   const value = tag.tag.trim();
+  if (!value) return undefined;
   const at = Number.isFinite(tag.at) ? tag.at : 0;
   return { id: `${memberId}:app:${value}`, memberId, kind: tag.kind, value, tags: [value], scope: tag.scope, provenance: "said",
     confidence: 0.9, validFrom: at, source: "chat", observedAt: at, inferred: false, confirmedByMember: true };

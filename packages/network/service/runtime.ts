@@ -811,7 +811,7 @@ export class NetworkRuntime {
         state: effectiveParticipation(m as Parameters<typeof effectiveParticipation>[0], now).state,
         joinedAt: m.joined_at?.getTime() ?? 0, unansweredProactive: m.unanswered_proactive })),
       facets: [...facets.map(facetOf), ...state.members.filter(m => opp.participants.includes(m.id))
-        .flatMap(m => (m.appTags ?? []).map(tag => appTagFacet(m.id, tag)))],
+        .flatMap(m => (m.appTags ?? []).flatMap(tag => { const facet = appTagFacet(m.id, tag); return facet ? [facet] : []; }))],
       presence: presence.map(presenceOf), intents: [], recentProposals: [],
       edges: blocks.map(e => ({ from: e.from_id, to: e.to_id, type: "blocked", strength: 1, explicit: true, createdAt: e.created_at.getTime() })),
       recentAsks: state.asks, feedback: state.feedback, interactions: state.interactions,
