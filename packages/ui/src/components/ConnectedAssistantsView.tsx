@@ -76,11 +76,11 @@ export function ConnectedAssistantsView({
         <ul className="flex flex-col gap-4">
           {grants.map((grant, index) => {
             const encodedUnnamed = grant.clientName?.startsWith(UNNAMED_HUB_APP_PREFIX) ?? false;
-            const named = grant.clientName !== null && !encodedUnnamed;
+            const named = grant.clientName !== null && grant.clientName.trim() !== "" && !encodedUnnamed;
             const card = grantCard(named);
             const appLabel = encodedUnnamed ? grant.clientName!.slice(UNNAMED_HUB_APP_PREFIX.length) : grant.appLabel;
             const assistantLabel = card.assistant === "NamedByItself" && named ? grant.clientName! : "An unnamed assistant";
-            const displayLabel = appLabel ? `${assistantLabel} (${appLabel})` : assistantLabel;
+            const displayLabel = appLabel?.trim() ? `${assistantLabel} (${appLabel.trim()})` : assistantLabel;
             const confirming = offers.confirmRemove && grant.id === confirmingGrantId;
             const assistantId = `${nameId}-${index}`;
             return (
