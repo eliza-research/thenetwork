@@ -15,7 +15,9 @@ export function friendsPlanProbeDeliveryKey(oppId: string, revision: number, mem
 }
 
 export function validFriendsPlanTimeWindows(windows: readonly FriendsPlanWindow[]): boolean {
-  return windows.every(exactTimes) && friendPlanReviewedWindowsValid([...windows]);
+  return windows.every(exactTimes)
+    && new Set(windows.map(w => `${w.start}:${w.end}`)).size === windows.length
+    && friendPlanReviewedWindowsValid([...windows]);
 }
 
 export function friendsPlanOfferedWindows(reviewed: readonly FriendsPlanWindow[], firstPicks?: readonly FriendsPlanWindow[],
