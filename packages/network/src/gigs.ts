@@ -222,10 +222,10 @@ export function gigFilledTarget(body: string): string | undefined {
 const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thanks"]);
 
 export function pickGigToClose(target: string, open: readonly GigPosting[]): GigPosting | undefined {
-  const tokens = target.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(tok => tok.length >= 1 && !CLOSE_FILLER.has(tok));
+  const tokens = target.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(tok => tok.length >= 1 && !CLOSE_FILLER.has(tok));
   if (!tokens.length) return open.length === 1 ? open[0] : undefined;
   const matches = open.filter(g => {
-    const titleTokens = new Set(g.title.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+    const titleTokens = new Set(g.title.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
     return tokens.every(tok => titleTokens.has(tok));
   });
   return matches.length === 1 ? matches[0] : undefined;
