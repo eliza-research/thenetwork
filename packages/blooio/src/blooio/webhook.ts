@@ -181,7 +181,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (type === "typing.started" || type === "typing.stopped") {
     const contact = isPlainObject(d.contact) ? d.contact : {};
     const from = str(d.sender) ?? str(contact.identifier);
-    const chatId = str(d.chat_id);
+    const chatId = str(d.chat_id) ?? str(d.chat_guid);
     if (!from || !chatId) return { kind: "ignored", eventId, type, reason: "incomplete typing event" };
     return { kind: "typing", channel: "blooio", eventId, chatId, from, state: type === "typing.started" ? "started" : "stopped", at };
   }
