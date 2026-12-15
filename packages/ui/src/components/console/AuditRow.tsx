@@ -9,13 +9,13 @@ import { DataCell, type DataColumn } from "./DataTable.tsx";
 import { StatusMark } from "./StatusMark.tsx";
 
 /** The columns of the audit log, for `DataTable`. */
-export const auditColumns: DataColumn[] = [
-  { key: "at", label: "When" },
-  { key: "actor", label: "Who" },
-  { key: "action", label: "Action" },
-  { key: "target", label: "Target" },
-  { key: "result", label: "Result" },
-];
+export const auditColumns: DataColumn[] = Object.freeze([
+  Object.freeze({ key: "at", label: "When" }),
+  Object.freeze({ key: "actor", label: "Who" }),
+  Object.freeze({ key: "action", label: "Action" }),
+  Object.freeze({ key: "target", label: "Target" }),
+  Object.freeze({ key: "result", label: "Result" }),
+]) as DataColumn[];
 
 export type AuditRowProps = Omit<ComponentProps<"tr">, "children"> & {
   /** When the staff member read or acted. */
