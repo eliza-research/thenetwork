@@ -63,13 +63,15 @@ export function Select({
 }
 
 /** One option of a `Select`. */
-export function SelectItem({ className, children, ...props }: SelectItemProps) {
+export function SelectItem({ className, children, value, ...props }: SelectItemProps) {
+  if (children == null || children === false || (typeof children === "string" && !children.trim())) children = value;
   return (
     <SelectPrimitive.Item
       className={cn(
         "relative flex cursor-default items-center rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent data-highlighted:text-accent-foreground",
         className,
       )}
+      value={value}
       {...props}
     >
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
