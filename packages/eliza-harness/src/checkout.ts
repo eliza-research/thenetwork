@@ -65,6 +65,9 @@ function pnpmCommand(): string {
 
 function findRepoRoot(startDir = import.meta.dirname): string {
   let current = path.resolve(startDir);
+  try {
+    if (statSync(current).isFile()) current = path.dirname(current);
+  } catch {}
   for (;;) {
     if (existsSync(path.join(current, LOCK_FILE))) return current;
     const parent = path.dirname(current);
