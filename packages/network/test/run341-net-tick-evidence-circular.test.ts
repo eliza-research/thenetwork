@@ -9,5 +9,11 @@ describe("net-tick-evidence-circular", () => {
     const step = preparedEngine({ request: { key: "k", input, config: {}, deps: {} }, result } as never);
     const out = await step({ key: "k", input, config: {}, deps: {} } as never);
     expect(out.proposals).toEqual([]);
+    const dated = { ...input, facets: [{ id: "a", when: new Date(0), n: 10n }] };
+    const plain = { ...input, facets: [{ id: "a", when: {}, n: 10n }] };
+    const datedResult = { proposals: [{ participants: ["a"], alternates: [] }], asks: [], runLog: { exposureDebt: {}, emptyStates: [] } };
+    const datedStep = preparedEngine({ request: { key: "k", input: dated, config: {}, deps: {} }, result: datedResult } as never);
+    expect((await datedStep({ key: "k", input: dated, config: {}, deps: {} } as never)).proposals).toHaveLength(1);
+    expect((await datedStep({ key: "k", input: plain, config: {}, deps: {} } as never)).proposals).toEqual([]);
   });
 });

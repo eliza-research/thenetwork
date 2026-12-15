@@ -34,10 +34,15 @@ function evidence(input: EngineInput, ids: ReadonlySet<string>): { shared: strin
   };
   const textOf = (value: unknown): string => {
     const encode = (x: unknown, seen: Set<object>): string => {
+      if (typeof x === "bigint") return `#bigint:${x}`;
+      if (typeof x === "number" && !Number.isFinite(x)) return `#${x}`;
       if (x === null || typeof x !== "object") return JSON.stringify(x) ?? `#${typeof x}`;
+      if (x instanceof Date) return `#date:${x.getTime()}`;
       if (seen.has(x)) return "#circular";
       seen.add(x);
       const out = Array.isArray(x) ? `[${x.map(e => encode(e, seen)).join(",")}]`
+        : x instanceof Map ? `#map{${[...x].map(([k, v]) => `${encode(k, seen)}:${encode(v, seen)}`).sort().join(",")}}`
+        : x instanceof Set ? `#set{${[...x].map(e => encode(e, seen)).sort().join(",")}}`
         : `{${Object.keys(x as Record<string, unknown>).sort().map(k => `${JSON.stringify(k)}:${encode((x as Record<string, unknown>)[k], seen)}`).join(",")}}`;
       seen.delete(x);
       return out;
