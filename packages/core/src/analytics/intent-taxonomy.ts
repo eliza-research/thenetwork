@@ -270,10 +270,12 @@ export function resolveDesireLane(input: {
     }
     if (best) return best.id;
   }
-  if (input.category === "romance" || input.appId === "slop") return "soulmate_dating";
-  if (input.category === "professional" || input.appId === "peon") return "money_work";
-  if (input.appId === "friends") return "ideal_friends";
-  if (input.category === "events" || input.appId === "ntwrk") return "elite_serendipity";
+  const category = typeof input.category === "string" ? input.category.trim().toLowerCase() : "";
+  const appId = typeof input.appId === "string" ? input.appId.trim().toLowerCase() : "";
+  if (category === "romance" || appId === "slop") return "soulmate_dating";
+  if (category === "professional" || appId === "peon") return "money_work";
+  if (appId === "friends") return "ideal_friends";
+  if (category === "events" || appId === "ntwrk") return "elite_serendipity";
   return "ideal_friends";
 }
 
