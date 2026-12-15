@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "BUGSNAG_API_KEY" || key === "ROLLBAR_ACCESS_TOKEN" || key === "HONEYBADGER_API_KEY" || key === "AXIOM_TOKEN" || key === "LOGTAIL_SOURCE_TOKEN"
     ) {
       continue;
     }
