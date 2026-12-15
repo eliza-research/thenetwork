@@ -482,6 +482,11 @@ const DECADE = `(?:(early|mid|late)[\\s-]*)?(${DECADE_TOKEN})`;
 const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|through|thru|–|and)\\s*(early|mid|late)\\s+(${DECADE_TOKEN})(?![a-z])`);
 const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–)\\s*${DECADE})?(?![a-z])`);
 const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|through|thru|–)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|through|thru|–)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
+const SOMETHING_TOKEN = "(?:(\\d0|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\\s-]something)";
+const SOMETHING_END = `(?:(early|mid|late)[\\s-]*)?${SOMETHING_TOKEN}`;
+const SPAN_SEP = "\\s*(?:-|to|through|thru|–|and|or)\\s*";
+const NUM_SOMETHING_RX = new RegExp(`(?<![\\d.$])(\\d{2})${SPAN_SEP}${SOMETHING_END}(?![a-z])|\\b${SOMETHING_END}${SPAN_SEP}(\\d{2})(?![\\d']|\\s*s\\b|[\\s-]something\\b)|\\b${DECADE}${SPAN_SEP}${SOMETHING_END}(?![a-z])|\\b${SOMETHING_END}${SPAN_SEP}${DECADE}(?![a-z])|\\b${SOMETHING_END}${SPAN_SEP}${SOMETHING_END}(?![a-z])`);
+const somethingBounds = (tok: string, part: string | undefined): [number, number] => decadeBounds(part, /^\d/.test(tok) ? Number(tok) : wordNum(tok));
 const RANGE_CTX = /\b(?:their|his|her|range|ages?|aged|looking|lookin|into|date|dating|seeking|prefer|want|anyone|someone|somebody|people|folks|guys|girls|women|men|ladies|dudes|between|from|around|older|younger|nb|enbies|partner|ideally|preferably)\b/;
 const AFFIRMED_DECADE_PREFIX = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:in\s+their\s+|around\s+)?$/;
 const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you|only)\b)/;
@@ -536,6 +541,20 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
+    }
+    // A span with a something-decade endpoint: "25 to thirty-something", "thirty-something to early 40s".
+    for (const m of all(NUM_SOMETHING_RX, s.text)) {
+      if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
+      if (/\band\b/.test(m[0]) && (m[1] || m[6]) && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      const v: [number, number] = m[1] ? [Number(m[1]), somethingBounds(m[3]!, m[2])[1]]
+        : m[6] ? [somethingBounds(m[5]!, m[4])[0], Number(m[6])]
+        : m[8] ? [decadeBounds(m[7], decadeOf(m[8]))[0], somethingBounds(m[10]!, m[9])[1]]
+        : m[12] ? [somethingBounds(m[12], m[11])[0], decadeBounds(m[13], decadeOf(m[14]!))[1]]
+        : [somethingBounds(m[16]!, m[15])[0], somethingBounds(m[18]!, m[17])[1]];
+      if (v[1] < v[0] || v[1] < 18 || v[1] > 99) continue;
+      if (range && s.start + m.index + m[0].length <= range.start) continue;
+      range = cand([Math.max(18, v[0]), v[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
     for (const m of all(NUM_DECADE_RX, s.text)) {
