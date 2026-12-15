@@ -29,6 +29,7 @@ export function nextLocalHour(t: number, city: City | string, hour: number): num
 }
 
 export function fmtLocal(t: number, city: City | string): string {
+  if (!Number.isFinite(t)) return "";
   const p = localParts(t, city);
   const d = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][p.weekday];
   return `${d} ${p.month}/${p.day} ${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
