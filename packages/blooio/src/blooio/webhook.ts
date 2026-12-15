@@ -189,7 +189,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (type.startsWith("safety.")) {
     return {
       kind: "safety", channel: "blooio", eventId, type,
-      action: str(d.action), previousAction: str(d.previous_action),
+      action: str(d.action) ?? (typeof d.action === "number" && Number.isFinite(d.action) ? String(d.action) : undefined), previousAction: str(d.previous_action) ?? (typeof d.previous_action === "number" && Number.isFinite(d.previous_action) ? String(d.previous_action) : undefined),
       reasons: isPlainObject(d.reasons) ? d.reasons : undefined,
       line: str(d.phone_number) ?? str(d.channel_address), at,
     };
