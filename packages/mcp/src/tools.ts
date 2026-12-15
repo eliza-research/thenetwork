@@ -435,9 +435,11 @@ export function contactOrCode(text: string): boolean {
     for (const m of s.matchAll(/\+?[\d(][\d\s().-]*\d/g)) {
       const run = m[0];
       const digits = run.replace(/\D/g, "").length;
-      if (digits >= 7) return true;
       const head = s.slice(0, m.index!);
       const tail = s.slice(m.index! + run.length);
+      const yearRange = /^((?:19|20)\d{2})-((?:19|20)\d{2})$/.exec(run);
+      if (yearRange && Number(yearRange[1]) <= Number(yearRange[2]) && !VERIFICATION_CODE_LABEL.test(head) && !VERIFICATION_CODE_SUFFIX.test(tail)) continue;
+      if (digits >= 7) return true;
       if (/^\(?\d{5}\)?$/.test(run) && text.includes(run)) {
         if (VERIFICATION_CODE_LABEL.test(head) || VERIFICATION_CODE_SUFFIX.test(tail)) return true;
         continue;
