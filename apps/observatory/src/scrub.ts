@@ -36,6 +36,7 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
 /** The leak guard's contact patterns (core guard.ts), made global and case-blind for masking. */
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${MASK_LABEL[name] ?? name}]` }));
 const CANARY_REF = /\(ref [^)]+\)/g;
+const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 const SEPARATOR = "(?:[ \\t\\u00a0]*(?:[-.]|\\r\\n?|\\n)[ \\t\\u00a0]*|[ \\t\\u00a0]+)";
 const OVERLAPPING_MASKS = [
@@ -55,7 +56,8 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   // first token can itself be a contact detail ("maya@example.com Smith").
   // Scrub it like any other free text before showing it unrevealed.
   const shown = scrubText(first!, false);
-  return last ? `${shown} ${last[0]!.toUpperCase()}.` : shown;
+  const initial = last ? graphemeSegmenter.segment(last)[Symbol.iterator]().next().value?.segment : undefined;
+  return initial ? `${shown} ${initial.toUpperCase()}.` : shown;
 }
 
 export function scrubText(text: string, reveal: boolean): string {
