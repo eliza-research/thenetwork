@@ -452,13 +452,22 @@ export async function handleCorpTreasuryRequest(
     if (idem.hit) return idem.hit;
 
     const memberId = strField(body, "memberId").trim();
-    const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
+    // Same fail-closed age read as the transfer gate above: an age that is present but not a
+    // number (a string "12", null) is not an adult default, and any isMinor other than an
+    // explicit false counts as a minor flag.
+    const hasExplicitAge = body.memberAge !== undefined;
+    const memberAge =
+      hasExplicitAge && typeof body.memberAge === "number"
+        ? body.memberAge
+        : hasExplicitAge
+          ? Number.NaN
+          : ADULT_AGE;
     if (!memberId) {
       const errBody = { ok: false, code: "MEMBER_REQUIRED", error: "memberId is required." };
       idem.save(400, errBody);
       return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
     }
-    if (body.isMinor === true || memberAge < ADULT_AGE) {
+    if ((body.isMinor !== undefined && body.isMinor !== false) || !Number.isFinite(memberAge) || memberAge < ADULT_AGE) {
       const reason = "Digital Member Assembly voting is strictly 1-adult-1-vote; minors cannot vote.";
       st.rejectedAttempts.push({ code: "MINOR_VOTE_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_VOTE_PROHIBITED", error: reason };
