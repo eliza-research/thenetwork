@@ -116,6 +116,9 @@ export function checkout(): ElizaCheckout {
     rawRemote !== undefined && rawRemote.trim() !== ""
       ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
+  if (!isRemoteUrl(remote) && !/^[^/@]+@[^/:]+:/.test(remote) && existsSync(remote) && !statSync(remote).isDirectory()) {
+    throw new Error(`checkout source is not a directory: ${remote}`);
+  }
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
