@@ -23,6 +23,8 @@ export const PUBLIC_VENUE: Record<string, { venue: string; minutes: number }> = 
   comedy: { venue: "a comedy club", minutes: 90 }, climbing: { venue: "a climbing gym", minutes: 90 }, cooking_class: { venue: "a cooking class", minutes: 120 },
   hike: { venue: "a popular trailhead (daytime)", minutes: 120 },
 };
+for (const entry of Object.values(PUBLIC_VENUE)) Object.freeze(entry);
+Object.freeze(PUBLIC_VENUE);
 
 export interface PlanVenueContext {
   city?: LaunchCity;
