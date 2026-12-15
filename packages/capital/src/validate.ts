@@ -41,7 +41,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "member_activated": case "data_shared": case "help_asked":
       return need(str(e.member), "member");
     case "value_received":
-      return need(str(e.member), "member") ?? need(ids(e.with), "with must be member ids") ?? need(optIds(e.confirmedBy), "confirmedBy")
+      return need(str(e.member), "member") ?? need(ids(e.with) && (e.with as unknown[]).length > 0, "with must be member ids") ?? need(optIds(e.confirmedBy), "confirmedBy")
         ?? need(e.verifiedBy === undefined || verif(e.verifiedBy), "verifiedBy");
     case "safety_flag":
       return need(str(e.member), "member") ?? need(bool(e.serious), "serious");
