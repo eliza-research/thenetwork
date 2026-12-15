@@ -57,7 +57,17 @@ function installChromiumWithFallback(): number {
   return corepackRes.status ?? pnpmRes.status ?? 1;
 }
 
-type Exercise = (task: { id?: string; title?: string; url: string; query: string; searchLabel?: string; searchName?: string }) => Promise<string>;
+type WebsiteResult = {
+  title: string;
+  item: string;
+  role: "button" | "link";
+  operation: "selectItem" | "readMessage";
+  story: "Find and select" | "Exchange messages";
+};
+type ExerciseTask = {
+  id?: string; title?: string; url: string; query: string; searchLabel?: string; searchName?: string; result?: WebsiteResult;
+};
+type Exercise = (task: ExerciseTask) => Promise<string>;
 type LocalServer = { origin: string; close(): Promise<void> };
 const practiceUpgrade = "Update vibestack-emulators to enable native browser practice.";
 
@@ -95,7 +105,8 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
   const root = websiteRoot();
   const browse = sites.includes("--browse");
   const client: {
-    rehearseWebsiteTwins(options: { baseUrl: string; sites: string[]; exercise: Exercise }): Promise<string[]>;
+    resultActionVersion?: number;
+    rehearseWebsiteTwins(options: { baseUrl: string; sites: string[]; exercise: Exercise; exerciseResult?: Exercise }): Promise<string[]>;
     practiceAgentCommand?(options: {
       baseUrl: string; run?: string; sites: string[]; driver(): Promise<PlaywrightModuleLike & { openAgent: typeof openAgent }>;
     }): Promise<{ data: { practice: { driver: string } } }>;
@@ -127,9 +138,15 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
       process.stdout.write(JSON.stringify({ ok: true, ...data }) + "\n");
       return;
     }
-    const verified = await client.rehearseWebsiteTwins({
+    const results = client.resultActionVersion === 1;
+    const validControl = results
+      ? (await import(pathToFileURL(resolve(root, "qa/practice-actions.mjs")).href)).validControl
+      : undefined;
+    if (results) assert.equal(typeof validControl, "function");
+    const opened: string[] = [];
+    const options = {
       baseUrl, sites,
-      async exercise({ id, url, query, searchLabel = "Search", searchName }) {
+      async exercise({ id, url, query, searchLabel = "Search", searchName, result: hit }: ExerciseTask) {
         const agent = await BrowserAgentRunner.launch({ browser });
         try {
           assert.equal((await agent.browser_navigate(url)).status, "ok");
@@ -172,6 +189,31 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
             return document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value;
           }, resultField);
           assert.equal(persisted, query, `${id} reopened search results`);
+          if (hit) {
+            assert.ok(results && id && hit.item && hit.title);
+            const thread = id === "gmail";
+            const role = id === "craigslist" ? "link" : "button";
+            assert.equal(hit.role, role);
+            assert.equal(hit.operation, thread ? "readMessage" : "selectItem");
+            assert.equal(hit.story, thread ? "Exchange messages" : "Find and select");
+            assert.equal(agent.page.url(), url);
+            const target = { name: hit.title, exact: true };
+            const control = agent.page.getByRole(role, target);
+            assert.equal(await control.count(), 1, id + " accessible result");
+            const version = await agent.page.locator('form[role="search"] [name="version"]').getAttribute("value");
+            assert.ok(version && "evaluate" in control && typeof control.evaluate === "function");
+            assert.equal(await control.evaluate(validControl, { id: hit.operation, story: hit.story, item: hit.item, version }), true,
+              id + " scoped result form");
+            assert.equal((await agent.browser_click({ role, ...target })).status, "ok");
+            const detail = await agent.browser_snapshot();
+            assert.equal(detail.status, "ready");
+            assert.equal(detail.httpStatus, 200);
+            assert.equal(detail.url, url);
+            const heading = agent.page.getByRole("heading", { name: hit.title, exact: true });
+            assert.equal(await heading.count(), 1, id + " result heading");
+            assert.equal((await heading.textContent())?.trim(), hit.title);
+            opened.push(id);
+          }
           assert.equal(agent.getStats().externalRequestsBlocked, 0);
           const result = snapshot.ariaTree.match(/^[ \t]*- status: (?:(?:No|\d+) results for “([^”\n]+)”|([^\n]+) \d+)$/mu);
           return result?.[1] ?? result?.[2] ?? "";
@@ -179,8 +221,10 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
           await agent.close();
         }
       },
-    });
-    process.stdout.write(JSON.stringify({ ok: true, verified }) + "\n");
+    };
+    const verified = await client.rehearseWebsiteTwins(results ? { ...options, exerciseResult: options.exercise } : options);
+    if (results) assert.deepEqual(opened, verified, "Expected a detail visit for each verified website");
+    process.stdout.write(JSON.stringify({ ok: true, verified, ...(results ? { opened } : {}) }) + "\n");
   } finally {
     await Promise.all([browser?.close(), server?.close()]);
   }
