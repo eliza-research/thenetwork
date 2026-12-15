@@ -604,8 +604,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
         const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
         return !(cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index)));
       };
+      // An exact number states an age only when what follows it can follow an age
+      // (end of the reply, a conjunction, an age unit, or a profile adjective); a
+      // count noun ("exactly 30 photos") states no partner age.
+      const EXACT_TAIL_OK = /^\s*(?:$|[,!?:)\/&]|but\b|so\b|and\b|or\b|lol\b|lmao\b|haha\b|btw\b|tho\b|here\b|please\b|thanks\b|thank you\b|turning\b|years?\b|yrs?\b|yo\b|y\/o\b|f\b|m\b|nb\b|female\b|male\b|woman\b|man\b|guy\b|girl\b|gal\b|dude\b|looking\b|lookin\b|lf\b|from\b|in\b|living\b|with\b|straight\b|gay\b|bi\b|queer\b|single\b|trans\b|nonbinary\b|\(|-(?!\s*\d))/;
       const exactNumOk = (m: RegExpExecArray, tail: string): boolean =>
-        !negated(s.text, m.index, 4) && !RANGE_UNIT_AFTER.test(tail) && !/^\s*(?:-|to|–)\s*\d/.test(tail) && !/^-something/.test(tail) && !/^\s*(?:people|persons|men|women|guys|girls|folks|times)\b/.test(tail) && copOk(m);
+        !negated(s.text, m.index, 4) && !RANGE_UNIT_AFTER.test(tail) && !/^\s*(?:-|to|–)\s*\d/.test(tail) && !/^-something/.test(tail) && EXACT_TAIL_OK.test(tail) && copOk(m);
       for (const m of all(new RegExp(`(?<![\\d.$])\\b(?:exactly|precisely|only)\\s+(\\d{2}|${NUM_WORD_RX})\\b`), s.text)) if (exactNumOk(m, s.text.slice(m.index + m[0].length))) setExact(readNumericPhrase(m[1]!), m);
       for (const m of all(new RegExp(`(?<![\\d.$])(\\d{2}|${NUM_WORD_RX})\\s+(?:exactly|precisely)\\b`), s.text)) if (exactNumOk(m, s.text.slice(m.index + m[0].length))) setExact(readNumericPhrase(m[1]!), m);
     }

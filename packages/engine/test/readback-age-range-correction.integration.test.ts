@@ -74,6 +74,13 @@ describe("dating onboarding exact ages and negated qualified age gaps", () => {
     expect(extractSlopProfile(["looking for men exactly 25 to 40"]).ageRange?.value).toEqual([25, 40]);
     expect(extractSlopProfile(["looking for men exactly 30 miles"]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile(["I'm exactly 30"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["exactly 30 photos"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men exactly 30 photos"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["exactly thirty photos"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["exactly 30 dogs"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["exactly 30 messages"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["looking for men exactly 30+"]).ageRange?.value).toEqual([30, 99]);
+    expect(extractSlopProfile(["looking for men exactly 30 single"]).ageRange?.value).toEqual([30, 30]);
   });
 
   it("flips negated qualified gaps and long subject directions", () => {
