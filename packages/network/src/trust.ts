@@ -100,7 +100,7 @@ export class Trust {
    * counts once. Three strangers blocked in 14 days is block abuse (the blocker is flagged).
    */
   block(from: MemberId, now: number, o: { target?: MemberId; met?: boolean } = {}) {
-    if (o.met) return;
+    if (o.met || !Number.isFinite(now)) return;
     const r = this.get(from);
     r.blockedStrangers ??= new Set();
     if (o.target !== undefined) { if (r.blockedStrangers.has(o.target)) return; r.blockedStrangers.add(o.target); }
