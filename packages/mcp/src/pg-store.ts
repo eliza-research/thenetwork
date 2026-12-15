@@ -193,6 +193,7 @@ export class PgOAuthStore implements OAuthStore {
     });
   }
   async claimAuthRequestBrowser(id: string, browserHash: string, at: number) {
+    if (!browserHash.trim()) return undefined;
     return this.sql.begin(async tx => {
       const [row] = await tx`update oauth.auth_requests set browser_hash = ${browserHash}
         where id = ${id} and browser_hash = '' and expires_at > ${ts(at)} returning *`;
