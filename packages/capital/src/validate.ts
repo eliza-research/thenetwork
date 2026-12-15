@@ -32,6 +32,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
   const e = ev as Record<string, unknown>;
   if (!str(e.id)) return "id must be a non-empty string";
   if (!num(e.t)) return "t must be a finite number";
+  if (typeof e.type === "string") e.type = e.type.trim().toLowerCase().replace(/[\s-]+/g, "_");
   const need = (ok: boolean, what: string) => (ok ? undefined : what);
   switch (e.type as CapitalEvent["type"]) {
     case "member_joined":
