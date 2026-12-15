@@ -112,7 +112,7 @@ export class CapitalLedger {
   }
 
   /** All entries, for detection and audit. */
-  all(): readonly LedgerEntry[] { return [...this.log]; }
+  all(): readonly LedgerEntry[] { return this.log.map(e => structuredClone(e)); }
 
   /** Audit trail of staff reads (a copy: callers cannot erase it). Reads return copies so the ledger's own lists cannot be changed. */
   audit(): readonly StaffRead[] { return this.staffReads.map(r => ({ ...r })); }
