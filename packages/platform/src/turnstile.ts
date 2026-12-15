@@ -58,7 +58,7 @@ export class DevTurnstileBypass implements TurnstileVerifier {
 
 /** True when PLATFORM_DEV_BYPASS_TURNSTILE=1 is requested in declared dev. Refused outside dev. */
 export function devTurnstileBypassFromEnv(env: Env = process.env): boolean {
-  const raw = env.PLATFORM_DEV_BYPASS_TURNSTILE;
+  const raw = env.PLATFORM_DEV_BYPASS_TURNSTILE?.trim();
   if (!raw) return false;
   if (raw !== "1") throw new Error('PLATFORM_DEV_BYPASS_TURNSTILE must be "1" or unset');
   if (!devShortcutsAllowed(env)) throw new Error("PLATFORM_DEV_BYPASS_TURNSTILE is refused in production and outside PLATFORM_ENV=dev");
