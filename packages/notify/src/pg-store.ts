@@ -130,6 +130,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   recordDelivery(d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    if (!Array.isArray(d.itemIds)) return Promise.resolve(false);
     return this.sql.begin(tx => this.recordDeliveryIn(tx, d, weeklyCap));
   }
 
