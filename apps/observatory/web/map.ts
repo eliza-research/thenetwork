@@ -21,7 +21,7 @@ export function resolveTileUrl(envTileUrl?: string): string {
     typeof document !== "undefined"
       ? document.querySelector<HTMLMetaElement>('meta[name="observatory-tile-url"]')?.content?.trim()
       : undefined;
-  return configured || metaUrl || envTileUrl || "/api/tiles/{z}/{x}/{y}.svg";
+  return configured || metaUrl || envTileUrl?.trim() || "/api/tiles/{z}/{x}/{y}.svg";
 }
 
 export function isDarkTheme(): boolean {
