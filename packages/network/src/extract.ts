@@ -338,7 +338,8 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
   const list = (k: string, vocab: Set<string>): string[] => {
-    const v = r[k] ?? [];
+    const rawList = r[k] ?? [];
+    const v = typeof rawList === "string" ? [rawList] : rawList;
     if (!isStrList(v)) throw new Error(`bad_list:${k}`);
     // The model may respell a vocab id's case, padding, or separator ("Strict Sober",
     // "low-noise", "Relocated City"); that is the same id, not a reason to discard the reply.
