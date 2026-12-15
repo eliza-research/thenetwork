@@ -51,7 +51,11 @@ export interface TextSize { size: string; leading?: string; tracking?: string }
 /** The only way a proposed change enters: a token's dotted path, its new value and why. */
 interface TokenChange { path: string; value: string; reason: string }
 
-const text: [RegExp, string] = [/\S/, "a value"]
+// A text token is written into generated CSS as one declaration value, so it must not carry the
+// characters that would end that declaration or its block (`;`, `{`, `}`), open a comment, or break
+// the line: `shadow.x = "none; --background: red"` would otherwise override another token, and a
+// `}` would close :root and let the rest of the value stand as rules of its own.
+const text: [RegExp, string] = [/^(?![\s\S]*(?:\/\*|\*\/))(?=[\s\S]*\S)[^;{}<>\u0000-\u001f\u007f]+$/, "a value with no ; { } < >, comment or control characters"]
 const length: [RegExp, string] = [/^\d*\.?\d+(?:rem|px)$/, "a length in rem or px"]
 const leading: [RegExp, string] = [/^\d*\.?\d+(?:rem|px)?$/, "a line height: a number, or a length in rem or px"]
 const tracking: [RegExp, string] = [/^(?:0|-?\d*\.?\d+em)$/, "a letter spacing in em"]
