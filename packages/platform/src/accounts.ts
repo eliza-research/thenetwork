@@ -257,7 +257,7 @@ const ATTRIBUTION_EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const ATTRIBUTION_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
 const attributionPiiLike = (value: string): boolean =>
   ATTRIBUTION_EMAIL_RE.test(value) || (value.match(ATTRIBUTION_DIGIT_RUN_RE) ?? []).some(run => run.replace(/\D/g, "").length >= 10);
-const SAFE_LANDING_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,127}$/;
+const SAFE_LANDING_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,127}(?:\?[A-Za-z0-9._~=&%+-]{0,127})?$/;
 
 export function parseAttribution(raw: unknown): SignupAttribution | undefined | "invalid" {
   if (raw === undefined || raw === null) return undefined;
