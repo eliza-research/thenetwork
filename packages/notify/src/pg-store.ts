@@ -218,7 +218,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async getToken(token: string) {
-    const [r] = await this.sql`select * from notify.task_tokens where token = ${token}`;
+    const [r] = await this.sql`select * from notify.task_tokens where token = ${typeof token === "string" ? token.trim().toUpperCase() : token}`;
     if (!r) return undefined;
     const t: TaskToken = { token: r.token, personId: r.person_id, itemIds: bigintArray(r.item_ids).map(toId), issuedAt: ms(r.issued_at)!, expiresAt: ms(r.expires_at)! };
     if (r.redeemed_at) { t.redeemedAt = ms(r.redeemed_at); t.redeemedOn = r.redeemed_on; }
@@ -226,7 +226,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async markTokenRedeemed(token: string, surface: Surface, at: number) {
-    await this.sql`update notify.task_tokens set redeemed_at = ${new Date(at)}, redeemed_on = ${surface} where token = ${token} and redeemed_at is null`;
+    await this.sql`update notify.task_tokens set redeemed_at = ${new Date(at)}, redeemed_on = ${surface} where token = ${typeof token === "string" ? token.trim().toUpperCase() : token} and redeemed_at is null`;
   }
 
   async signals(personId: string): Promise<SurfaceSignal[]> {
