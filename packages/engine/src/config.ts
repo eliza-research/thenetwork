@@ -419,7 +419,7 @@ export type EngineConfigInput = DeepPartial<EngineConfig>;
 function merge<T>(base: T, over: any): T {
   if (over === undefined) return base;
   if (Array.isArray(base) || typeof base !== "object" || base === null) return over as T;
-  if (over === null || typeof over !== "object") return { ...base };
+  if (over === null || typeof over !== "object" || Array.isArray(over)) return { ...base };
   const out: any = { ...base };
   for (const k of Object.keys(over)) out[k] = merge((base as any)[k], over[k]);
   return out;
