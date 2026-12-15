@@ -88,7 +88,7 @@ export function defaultCadence(state: ParticipationState, cfg: AttentionConfig =
  * argument) can raise frequency, and capFor() still clamps that to the state cap.
  */
 export function applyLearnedCadence(explicit: CadencePrefs, learned: Partial<CadencePrefs>): CadencePrefs {
-  const out: CadencePrefs = { ...explicit, categoryWeight: { ...explicit.categoryWeight } };
+  const out: CadencePrefs = { ...explicit, digestDays: [...explicit.digestDays], categoryWeight: { ...explicit.categoryWeight } };
   if (learned.digestDays) {
     const kept = explicit.digestDays.filter(d => learned.digestDays!.includes(d));
     out.digestDays = kept.length ? kept : explicit.digestDays.slice(0, 1);
