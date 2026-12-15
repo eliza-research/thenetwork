@@ -141,6 +141,7 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   check("levers.reach.perSessions", c.levers.reach.perSessions, n => int(n) && n > 0, "an integer > 0");
   check("levers.vouch.perGood", c.levers.vouch.perGood, n => int(n) && n > 0, "an integer > 0");
   check("levers.vouch.perLost", c.levers.vouch.perLost, n => int(n) && n > 0, "an integer > 0");
+  check("levers.vouch.periodDays", c.levers.vouch.periodDays, n => int(n) && n > 0, "an integer > 0");
   return bad;
 }
 
