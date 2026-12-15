@@ -5,12 +5,12 @@ import { hasBusinessTagPrefix, isBusinessGigDetails, isBusinessJobDetails, isBus
 
 export const SEAT_PREFIX = "job:";
 export const seatIdOf = (postingId: string): MemberId => `${SEAT_PREFIX}${postingId}`;
-export const isSeatId = (id: MemberId): boolean => id.startsWith(SEAT_PREFIX);
+export const isSeatId = (id: MemberId): boolean => id.startsWith(SEAT_PREFIX) && id.slice(SEAT_PREFIX.length).trim().length > 0;
 export const postingIdOf = (seat: MemberId): string => seat.slice(SEAT_PREFIX.length);
 
 export const GIG_SEAT_PREFIX = "gig:";
 export const gigSeatIdOf = (gigId: string): MemberId => `${GIG_SEAT_PREFIX}${gigId}`;
-export const isGigSeatId = (id: MemberId): boolean => id.startsWith(GIG_SEAT_PREFIX);
+export const isGigSeatId = (id: MemberId): boolean => id.startsWith(GIG_SEAT_PREFIX) && id.slice(GIG_SEAT_PREFIX.length).trim().length > 0;
 export const gigPostingIdOf = (seat: MemberId): string => seat.slice(GIG_SEAT_PREFIX.length);
 export const isAnyBusinessSeatId = (id: MemberId): boolean => isSeatId(id) || isGigSeatId(id);
 
