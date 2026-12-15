@@ -41,7 +41,7 @@ export class SimChannel {
     this.rng = new Rng(`channel:${opts.seed ?? 0}`);
   }
 
-  register(memberId: MemberId, kind: ChannelKind = "imessage") { this.kinds.set(memberId, kind); }
+  register(memberId: MemberId, kind: ChannelKind = "imessage") { this.kinds.set(memberId, kind === "sms" || kind === "imessage" ? kind : "imessage"); }
   isOptedOut(memberId: MemberId) { return this.optedOut.has(memberId); }
 
   /** Subscribe to messages delivered to member phones (the persona side). */
