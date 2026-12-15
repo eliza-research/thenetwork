@@ -10,9 +10,17 @@ export {
   isDomainId, isFriendshipDomain, toDomainId, type AppId, type DomainId,
 };
 
+/** A stated work-intro channel: "NoChannel" (or its stored "no_channel" spelling), a blank, and
+ * a null from the database all say there is no channel, so none of them makes a domain business. */
+export function hasWorkIntroChannel(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const channel = value.trim().toLowerCase().replace(/_/g, "");
+  return channel !== "" && channel !== "nochannel";
+}
+
 export function inferDomain(input: { app?: string; category?: string; generator?: string; workIntroChannel?: unknown }): DomainId {
   if (input.app === "slop" || input.category === "romance" || /^(?:slop_|dating_)/i.test(input.generator ?? "")) return "dating";
-  if (input.app === "peon" || input.category === "professional" || input.workIntroChannel !== undefined || /^(?:peon_|work_|business_)/i.test(input.generator ?? "")) return "business";
+  if (input.app === "peon" || input.category === "professional" || hasWorkIntroChannel(input.workIntroChannel) || /^(?:peon_|work_|business_)/i.test(input.generator ?? "")) return "business";
   return "friendship";
 }
 
