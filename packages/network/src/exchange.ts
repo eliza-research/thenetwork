@@ -163,7 +163,7 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
     return exact ? { ok: true, item: exact } : { ok: false, reason: "not_found" };
   }
   if (cmd.index !== undefined) {
-    const picked = items[cmd.index - 1];
+    const picked = Number.isInteger(cmd.index) && cmd.index >= 1 ? items[cmd.index - 1] : undefined;
     return picked ? { ok: true, item: picked } : { ok: false, reason: "not_found" };
   }
   const fold = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
