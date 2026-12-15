@@ -1548,7 +1548,7 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
 const BARE_YES_CORE = new Set(["yes", "yeah", "yep", "yup", "ya", "yea", "definitely", "absolutely", "sure"]);
 const BARE_YES_WORDS = new Set([...BARE_YES_CORE, "please", "for", "of", "course", "count", "me", "in", "i", "would", "thanks", "thank", "you", "so", "much", "a", "lot"]);
 const BARE_NO_CORE = new Set(["no", "nope", "nah"]);
-const BARE_NO_WORDS = new Set([...BARE_NO_CORE, "thanks", "thank", "you", "please", "sorry"]);
+const BARE_NO_WORDS = new Set([...BARE_NO_CORE, "thanks", "thank", "you", "please", "sorry", "so", "much", "a", "lot"]);
 
 /** A whole reply that is only a yes or a no ("Yes", "Not really", "Yes please"): an answer to a yes-or-no question, not an acknowledgement. */
 export function bareYesNoAnswer(body: string): "yes" | "no" | undefined {
