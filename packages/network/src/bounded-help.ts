@@ -4,7 +4,7 @@ import {
 } from "../../core/src/generated/boundedHelp.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { AppId } from "../../platform/src/apps.ts";
-import { NEIGHBORHOOD } from "./geo.ts";
+import { canonicalNeighborhood } from "./geo.ts";
 
 export interface HomeHelpDraft {
   task: HomeHelpTask;
@@ -54,10 +54,11 @@ const hasDraftFields = (value: object): value is Record<(typeof DRAFT_FIELDS)[nu
 export function parseHomeHelpDraft(value: unknown): HomeHelpDraft | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value) || !hasDraftFields(value)) return;
   const { task, area, alternative, effortMinutes, startsAt, endsAt, expiresAt } = value;
-  if (!isTask(task) || typeof area !== "string" || !NEIGHBORHOOD.has(area) || !isAlternative(alternative)
+  const canonicalArea = typeof area === "string" ? canonicalNeighborhood(area)?.name : undefined;
+  if (!isTask(task) || !canonicalArea || !isAlternative(alternative)
     || typeof effortMinutes !== "number" || !Number.isSafeInteger(effortMinutes) || effortMinutes <= 0 || effortMinutes > 2_147_483_647
     || !validTime(startsAt) || !validTime(endsAt) || !validTime(expiresAt)) return;
-  return { task, area, alternative, effortMinutes, startsAt, endsAt, expiresAt };
+  return { task, area: canonicalArea, alternative, effortMinutes, startsAt, endsAt, expiresAt };
 }
 
 function exactRoster(input: unknown, owner: string): string[] | undefined {
