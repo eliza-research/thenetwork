@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "TURBO_TOKEN" || key === "NX_CLOUD_ACCESS_TOKEN" || key === "DENO_AUTH_TOKENS" || key === "DENO_DIR" || key === "PLAYWRIGHT_BROWSERS_PATH"
     ) {
       continue;
     }
