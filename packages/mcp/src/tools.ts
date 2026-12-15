@@ -435,7 +435,7 @@ export function contactOrCode(text: string): boolean {
     for (const m of s.matchAll(/\+?[\d(][\d\s().-]*\d/g)) {
       const run = m[0];
       const digits = run.replace(/\D/g, "").length;
-      if (digits >= 7 && !/^\d{5}-\d{4}$/.test(run)) return true;
+      if (digits >= 7 && !/^\(?\d{5}\s*-\s*\d{4}\)?$/.test(run)) return true;
       const head = s.slice(0, m.index!);
       const tail = s.slice(m.index! + run.length);
       if (/^\(?\d{5}\)?$/.test(run) && text.includes(run)) {
