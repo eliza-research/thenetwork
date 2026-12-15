@@ -19,7 +19,10 @@ export function toE164(raw: string): string | null {
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
   const plus = s.startsWith("+") || s.startsWith("00");
-  const body = s.replace(/^(\+|00)(\s*(?:33|44)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
+  // Countries whose domestic trunk prefix is 0 write it parenthesised after the country code
+  // ("+49 (0)30 ..."); that 0 is not part of the international number. Italy (+39) is absent on
+  // purpose: its leading 0 is significant, as is any 0 after +1.
+  const body = s.replace(/^(\+|00)(\s*(?:353|355|358|359|373|374|380|381|382|383|385|386|387|389|421|880|886|971|972|977|27|31|32|33|40|41|43|44|46|48|49|61|62|63|64|66|81|82|84|86|90|91|92|94|98)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
