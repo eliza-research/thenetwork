@@ -31,6 +31,7 @@ export type ConsoleShellProps = Omit<ComponentProps<"div">, "children"> & {
  */
 export function ConsoleShell({ view, topBar, filterBar, stage, inspector, drawer, page, loading, overlay, className, ...props }: ConsoleShellProps) {
   const workspace = view === "WorkspaceView";
+  const shownLoading = typeof loading === "string" && !loading.trim() ? undefined : loading;
   return (
     <div className={cn("flex h-dvh flex-col bg-background font-sans text-foreground", className)} {...props}>
       {topBar}
@@ -41,7 +42,7 @@ export function ConsoleShell({ view, topBar, filterBar, stage, inspector, drawer
         </div>
         {workspace ? <aside className="flex max-h-full flex-col gap-4 overflow-y-auto border-t border-border p-4 md:w-96 md:shrink-0 md:border-t-0 md:border-l">{inspector}</aside> : null}
         {view === "LoadingView" ? (
-          <div className="flex flex-1 items-center justify-center">{loading ?? <Spinner label="Loading" />}</div>
+          <div className="flex flex-1 items-center justify-center">{shownLoading ?? <Spinner label="Loading" />}</div>
         ) : null}
         {!workspace && view !== "LoadingView" ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{page}</div> : null}
       </main>
