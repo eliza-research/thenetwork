@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { migrationCreatesObject } from "../migrate.ts";
 
 describe("db-migration-create-conversion", () => {
   test("db-migration-create-conversion", () => {
-    { const source = readFileSync(new URL("../migrate.ts", import.meta.url), "utf8"); expect(source).toContain("creates a conversion"); }
-    { expect(source).toContain("migrate"); }
+    expect(migrationCreatesObject("CREATE CONVERSION x", "conversion")).toBe(true);
+    expect(migrationCreatesObject("CREATE/**/CONVERSION x", "conversion")).toBe(true);
+    expect(migrationCreatesObject("-- create conversion docs\nselect 1;", "conversion")).toBe(false);
+    expect(migrationCreatesObject("select 'create conversion';", "conversion")).toBe(false);
   });
 });
