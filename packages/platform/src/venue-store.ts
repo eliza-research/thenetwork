@@ -82,7 +82,7 @@ export function venueStatusToDb(status: VenueStatus): string {
 }
 
 export function venueStatusFromDb(raw: unknown): VenueStatus {
-  const key = String(raw ?? "active");
+  const key = String(raw ?? "active").trim().toLowerCase().replace(/[\s-]+/g, "_");
   return STATUS_FROM_DB[key] ?? "active";
 }
 
@@ -91,7 +91,7 @@ export function noiseLevelToDb(noise: NoiseLevel): string {
 }
 
 export function noiseLevelFromDb(raw: unknown): NoiseLevel {
-  const key = String(raw ?? "conversational");
+  const key = String(raw ?? "conversational").trim().toLowerCase();
   return NOISE_FROM_DB[key] ?? "conversational";
 }
 
