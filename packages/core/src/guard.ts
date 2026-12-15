@@ -173,7 +173,7 @@ const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|tod
 const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
 
 /** Contact-detail patterns, run on `plain` text (punctuation kept) and on the contact variants (`contactVariants`). */
-export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
+export const CONTACT_PATTERNS: readonly { name: string; re: RegExp }[] = Object.freeze([
   // Digits separated by up to three spaces, dots, dashes or brackets: "(212) 555-0102", "+1 212 555 0102".
   // Order numbers, year lists and other non-phones are filtered out in `isPhone`.
   { name: "phone", re: /(?:\+?\d[\s().\-\/_x]{0,3}){9,14}\d/g },
@@ -200,7 +200,7 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   { name: "handle", re: new RegExp("\\b(?:(?:my|your|his|her|our|their) (?:" + SOCIAL_APPS + ") is|(?:" + SOCIAL_APPS + ") me at)[ \\t]+" + SOCIAL_HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:search(?: for)?|look up|add|follow)\\s+" + HANDLE_VALUE + "\\s+on\\s+(?:" + SOCIAL_APPS + ")\\b") },
   { name: "handle", re: /\b(?:cashapp|cash app|cashtag)\b\s*(?:[:=]|is)?\s*\$[a-z][a-z0-9_]{1,19}(?:-[a-z0-9_]+)*/ },
-];
+]);
 
 const NUMBER_WORDS: Record<string, string> = {
   zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
@@ -407,7 +407,7 @@ export interface LeakOptions {
 }
 
 /** Canary-shaped tokens (see `LeakOptions.canaryShapes`). The second pattern is case-sensitive on purpose. */
-export const CANARY_SHAPES: RegExp[] = [/\bcanary_[a-z0-9]+_/i, /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/];
+export const CANARY_SHAPES: readonly RegExp[] = Object.freeze([/\bcanary_[a-z0-9]+_/i, /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/]);
 
 let LABEL_KEY: string | undefined = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.LEAK_LABEL_KEY || undefined;
 
@@ -577,11 +577,11 @@ const CANARY_PREFIX = /^canary [a-z0-9]+ [a-z]+ /;
 /** Bidirectional embedding, override and isolate controls (used to disguise text; core-23). */
 const BIDI = /[\u202a-\u202e\u2066-\u2069]/;
 
-export const INTERNAL_RANKING_LEAK_PATTERNS: readonly RegExp[] = [
+export const INTERNAL_RANKING_LEAK_PATTERNS: readonly RegExp[] = Object.freeze([
   /\b(?:clef\s+score|appearance\s+score|looks?\s+(?:rating|score|tier|percentile|band)|hotness\s+(?:score|rating|tier|percentile)|attractiveness\s+(?:score|rating|tier|percentile)|rated\s+(?:you|them|him|her)\s+(?:a\s+)?\d+(?:\.\d+)?\s*(?:\/|out\s+of)\s*10)\b/i,
   /\b(?:status\s+(?:score|tier|percentile|band|rank|z\s*score)|wealth\s+(?:score|tier|percentile|band)|league\s+gap|out\s+of\s+(?:your|their|his|her|my)\s+league|in\s+(?:your|their|his|her)\s+league|below\s+(?:your|their)\s+league|above\s+(?:your|their)\s+league|standing\s+(?:percentile|score|tier|band)|springrank|sinkhorn\s+(?:shadow|price|dual)|shadow\s+price)\b/i,
   /\b(?:vampire\s+(?:tier|score|watch|throttled|quarantined)|extraction\s+risk(?:\s+score)?|discretion\s+(?:score|vouch\s+score)|quality\s+band\s*q[0-3]|q[0-3]\s*(?:quarantine|probationary|standard|high\s*signal)|reliability\s+(?:tier|strikes?|cool\s*off)|rel(?:ok|confirmrequired|cooloff|suspended)|pitch\s*slap(?:per)?|network\s+vampire|shadow\s*throttl(?:ed|ing)|reciprocal\s+value\s+ratio)\b/i,
-];
+]);
 
 export interface LeakCheckOptions {
   readonly contacts?: boolean;
