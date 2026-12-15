@@ -21,7 +21,7 @@ export interface AppTag { tag: string; kind: Facet["kind"]; scope: Facet["scope"
 /** The same private dating facts feed discovery and the final queued claim. */
 export function appTagFacet(memberId: MemberId, tag: AppTag): Facet {
   const kind = ["interest", "skill", "offer", "desire", "fact", "trait", "preference", "boundary"].includes(tag.kind) ? tag.kind : "fact";
-  const scope = ["shareable", "matchable", "agent_private", "opportunity_specific"].includes(tag.scope) ? tag.scope : "matchable";
+  const scope = ["shareable", "matchable", "agent_private", "opportunity_specific"].includes(tag.scope) ? tag.scope : "agent_private";
   const at = Number.isFinite(tag.at) && tag.at >= 0 ? tag.at : 0;
   return { id: `${memberId}:app:${tag.tag}`, memberId, kind, value: tag.tag, tags: [tag.tag], scope, provenance: "said",
     confidence: 0.9, validFrom: at, source: "chat", observedAt: at, inferred: false, confirmedByMember: true };
