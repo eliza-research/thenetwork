@@ -10,15 +10,24 @@ import { assertUnchanged, formalFiles, prepareProject, root } from "./vibestack.
 const weights: Record<string, number> = JSON.parse(readFileSync(join(import.meta.dirname, "formal-shard-weights.json"), "utf8"));
 const weight = (spec: Spec) => weights[spec.name] ?? 8;
 
-function shardOf(specs: Spec[], index: number, count: number): Spec[] {
+// A recorded weight of zero (an instant spec), a negative entry or a
+// non-finite one must not attract every spec to the first bin: the shard
+// guard below promises `count` nonempty shards whenever there are at least
+// `count` specs, and an empty shard exits 0 having precomputed nothing.
+const cleanWeight = (value: number): number => (Number.isFinite(value) && value > 0 ? value : 0);
+
+export function shardOf(specs: Spec[], index: number, count: number, weightOf: (spec: Spec) => number = weight): Spec[] {
   const bins = Array.from({ length: count }, () => ({ seconds: 0, specs: [] as Spec[] }));
-  const ordered = [...specs].sort((a, b) => weight(b) - weight(a) || a.name.localeCompare(b.name, "en"));
+  const ordered = [...specs].sort((a, b) => cleanWeight(weightOf(b)) - cleanWeight(weightOf(a)) || a.name.localeCompare(b.name, "en"));
   for (const spec of ordered) {
-    const lane = bins.reduce((least, bin) => bin.seconds < least.seconds ? bin : least);
-    lane.seconds += weight(spec);
+    // Ties on estimated seconds go to the bin holding fewer specs, so
+    // zero-weight specs still spread across every shard.
+    const lane = bins.reduce((least, bin) =>
+      bin.seconds < least.seconds || (bin.seconds === least.seconds && bin.specs.length < least.specs.length) ? bin : least);
+    lane.seconds += cleanWeight(weightOf(spec));
     lane.specs.push(spec);
   }
-  return bins[index - 1].specs;
+  return bins[index - 1]!.specs;
 }
 
 async function main([indexArg, countArg, ...flags]: string[]): Promise<number> {
@@ -68,9 +77,11 @@ async function main([indexArg, countArg, ...flags]: string[]): Promise<number> {
   }
 }
 
-try {
-  process.exitCode = await main(process.argv.slice(2));
-} catch (error) {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    process.exitCode = await main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
 }
