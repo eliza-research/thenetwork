@@ -14,8 +14,8 @@ export function UpdateHandoffView({ brand, buttons }: UpdateHandoffViewProps) {
       <div className="flex max-w-sm flex-col gap-6 pt-8">
         <h1 className="text-3xl font-semibold tracking-tight">Open your update</h1>
         <div className="grid gap-3">
-          {buttons.map(({ href, label }) => (
-            <Button key={label} asChild size="lg" variant="outline" className="h-12 justify-start">
+          {[...new Map(buttons.filter(b => b.href?.trim() && b.label?.trim()).map(b => [`${b.href.trim()}|${b.label.trim()}`, { href: b.href.trim(), label: b.label.trim() }])).values()].map(({ href, label }) => (
+            <Button key={`${href}|${label}`} asChild size="lg" variant="outline" className="h-12 justify-start">
               <a href={href} rel="noreferrer">{label}</a>
             </Button>
           ))}
