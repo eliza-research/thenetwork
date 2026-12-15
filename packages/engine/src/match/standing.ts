@@ -14,7 +14,7 @@ export function standingKey({ memberId, lane, side }: StandingMembership): strin
 
 /** A scoped, opaque source identity suitable for storage and for removal of a profile fact. */
 export function standingEvidenceKey(app: AppId, memberId: MemberId, lane: MatchLane, side: LaneSide, sourceId: string): string {
-  return sha256(JSON.stringify(["member-standing-evidence", app, memberId, lane, side, sourceId]));
+  return sha256(JSON.stringify(["member-standing-evidence", app, memberId, lane, side, sourceId.trim()]));
 }
 
 function previousObservations(rows: readonly MemberStandingRow[]): Map<string, MemberStandingRow> {
