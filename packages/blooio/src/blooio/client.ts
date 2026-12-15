@@ -208,7 +208,11 @@ export class BlooioClient {
   }
 
   // ---------------- Read-only endpoints (safe for verification) ----------------
-  async getMe(): Promise<BlooioMe> { return (await this.#get<{ data: BlooioMe }>("/me")).data; }
+  async getMe(): Promise<BlooioMe> {
+    const data = (await this.#get<{ data: BlooioMe }>("/me")).data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new BlooioApiError("Blooio GET /me returned no data object", 200);
+    return data;
+  }
   async listNumbers(): Promise<BlooioLine[]> { return (await this.#get<{ data: BlooioLine[] }>("/me/numbers")).data; }
   async listChannels(): Promise<Page<BlooioChannel>> { return this.#get("/channels?limit=200"); }
   async getChannelCapabilities(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/capabilities`); }
