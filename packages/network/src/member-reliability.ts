@@ -24,7 +24,7 @@ const count = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(
 const roundedCount = (v: number | undefined): number => Math.round(count(v));
 
 function rawStrikes(evidence: ReliabilityEvidence) {
-  const noShows = count(evidence.noShows);
+  const noShows = roundedCount(evidence.noShows);
   const absent = noShows <= 0 ? 0
     : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const counted = absent + roundedCount(evidence.lateCancels4h) * lateCancel4hStrikes
