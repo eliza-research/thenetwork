@@ -75,7 +75,8 @@ export function parseDeepVerdict(raw: unknown, attending: string[]): DeepVerdict
   }
   const q = o.question_to_ask && typeof o.question_to_ask === "object" ? { ref: str(o.question_to_ask.ref, 12), question: str(o.question_to_ask.question, 400) } : undefined;
   const why: Record<string, string> = {};
-  for (const r of attending) why[r] = typeof o.member_why === "object" && o.member_why ? str(o.member_why[r], 600) : "";
+  const whySource = o.member_why ?? o.memberWhy;
+  for (const r of attending) why[r] = typeof whySource === "object" && whySource ? str(whySource[r], 600) : "";
   return {
     pass: 3, evidenceReview: str(o.evidence_review), steelmanFor, steelmanAgainst, rubric, wouldThankUs: thank,
     reasoning, citedFacts: f.citedFacts(), verdict: verdict!,
