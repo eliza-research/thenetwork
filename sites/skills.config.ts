@@ -28,7 +28,8 @@ function origin(v: string, name: string): string {
   } catch {
     throw new Error(`${name} must be an absolute URL (got ${JSON.stringify(v)})`);
   }
-  if (u.protocol !== "https:" && u.hostname !== "127.0.0.1" && u.hostname !== "localhost") throw new Error(`${name} must use https (got ${v})`);
+  const loopback = u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && loopback)) throw new Error(`${name} must use https, or http on loopback (got ${v})`);
   return v.replace(/\/+$/, "");
 }
 
