@@ -173,7 +173,7 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
-      key === "LC_ALL" || key === "LANG" || key === "FORCE_COLOR" || key === "CLICOLOR_FORCE"
+      key.startsWith("LC_") || key === "LANG" || key === "LANGUAGE" || key === "FORCE_COLOR" || key === "CLICOLOR" || key === "CLICOLOR_FORCE" || key === "NO_COLOR"
     ) {
       continue;
     }
