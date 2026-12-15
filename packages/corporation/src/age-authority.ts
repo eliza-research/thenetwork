@@ -19,7 +19,7 @@ export interface UtcDateParts {
  * Avoids wall-clock date constructors completely while staying 100% Clock-deterministic.
  */
 export function utcDatePartsFromMs(ms: number): UtcDateParts {
-  const finiteMs = Number.isFinite(ms) ? Math.trunc(ms) : 0;
+  const finiteMs = Number.isFinite(ms) ? Math.floor(ms) : 0;
   const totalSeconds = Math.floor(finiteMs / 1000);
   const msPart = ((finiteMs % 1000) + 1000) % 1000;
   const dayNumber = Math.floor(totalSeconds / 86_400);
