@@ -301,6 +301,7 @@ export class OutboundQueue {
   private readonly instance: string;
 
   constructor(o: QueueOptions) {
+    if (o.drainBatchLimit !== undefined && (!Number.isInteger(o.drainBatchLimit) || o.drainBatchLimit < 1)) throw new Error("outbound queue drainBatchLimit must be a positive integer");
     this.o = o;
     this.line = normalizeAddress(o.line);
     this.app = o.app;
