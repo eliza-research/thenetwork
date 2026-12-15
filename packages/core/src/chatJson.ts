@@ -122,7 +122,7 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
     after(attempt, true);
     return { ok: true, value, attempts: run.attemptsStarted };
   }
-  if (run.phase === "Exhausted") return { ok: false, error, attempts, stopped: false };
+  if (run.phase === "Exhausted") return { ok: false, error, attempts: run.attemptsStarted, stopped: false };
   return { ok: false, error, attempts: run.attemptsStarted, stopped: true };
 }
 
