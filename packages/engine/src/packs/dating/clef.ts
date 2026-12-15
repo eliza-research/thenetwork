@@ -105,6 +105,7 @@ export interface ClefRequest { state: string; questions: Record<string, ClefQues
 export async function clefRun(o: ClefCallOptions, req: ClefRequest, signal?: AbortSignal): Promise<ClefResult> {
   if (!o.token || !o.accountId) throw new ClefError("Clef needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
   const model = o.model ?? "clef";
+  if (!Object.hasOwn(CLEF_MODEL_IDS, model)) throw new ClefError(`unknown Clef model: ${String(model)}`);
   const url = `${o.baseUrl ?? WORKERS_AI_BASE}/accounts/${encodeURIComponent(o.accountId)}/ai/run/${CLEF_MODEL_IDS[model]}`;
   const body = { model, state: req.state, questions: req.questions, ...(req.images?.length ? { images: req.images } : {}) };
   const f = o.fetch ?? (globalThis.fetch as unknown as ClefFetch);
