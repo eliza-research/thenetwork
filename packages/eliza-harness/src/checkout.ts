@@ -85,6 +85,9 @@ function assertSafeGitArg(value: string, label: string): string {
 
 export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const filePath = path.join(repoRoot, LOCK_FILE);
+  if (statSync(filePath).size > 65_536) {
+    throw new Error(`${filePath}: lock file is too large to be an eliza lock`);
+  }
   const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
   const remote = parsed.remote;
   const branch = parsed.branch;
