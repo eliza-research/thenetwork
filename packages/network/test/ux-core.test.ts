@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId } from "@thenetwork/core";
+import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId, type RawExternalCandidate } from "@thenetwork/core";
+import { CompositeExternalRecProvider, type ExternalRecProvider } from "../../platform/src/external-recs/index.ts";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { gigProblem, parseGigPosting, type GigPosting } from "../src/gigs.ts";
 import { parsePosting } from "../src/jobs.ts";
@@ -536,5 +537,114 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       status: "active", createdAt: now, updatedAt: now,
     };
     expect(gigProblem(g, now)).toBe("gig_rate_invalid");
+  });
+
+  test("replying \"more\" keeps redLines, excludedEmployers, maxBudgetCents, and memberNeighborhood filters", async () => {
+    const clock = new SimClock(START_MS);
+    const pacing = {
+      complianceMode: "official_api_opt_in" as const,
+      cacheTtlMs: HOUR,
+      staleWhileRevalidateMs: HOUR,
+      providerLimitPerHour: 1000,
+      cityLimitPerHour: 1000,
+      burst: 100,
+      maxConcurrency: 10,
+      maxResponseBytes: 1_000_000,
+      timeoutMs: 5000,
+    };
+    const event = (id: string, title: string, venue: string, priceCents: number, adult = false): RawExternalCandidate => ({
+      id, provider: "meetup", domain: "friendship", kind: "ExtPublicEvent",
+      title, summary: title, venue, url: `https://www.meetup.com/nyc-books/events/${id}/`,
+      tags: ["books"], priceCents, vettedAllAges: !adult, startsAt: START_MS + 24 * HOUR,
+    });
+    const job = (id: string, employer: string): RawExternalCandidate => ({
+      id, provider: "public_ats", domain: "business", kind: "ExtJobOrGig",
+      title: `Staff Backend Engineer at ${employer}`, summary: "TypeScript backend role in NYC.",
+      venue: employer, url: `https://boards.greenhouse.io/example/jobs/${id}`,
+      tags: ["backend"], vettedAllAges: false,
+    });
+    const providers: ExternalRecProvider[] = [
+      {
+        id: "meetup", supportedDomains: ["friendship"], supportedKinds: ["ExtPublicEvent"],
+        allowsMinors: false, pacing, isConfigured: () => true,
+        fetchCandidates: async () => ({
+          ok: true, provider: "meetup", status: 200,
+          candidates: [
+            event("evt_coffee", "Sunday Morning Coffee & Book Swap", "Central Library Courtyard", 0),
+            event("evt_bar_free", "Craft Cocktail Bar & Wine Tasting Crawl", "The Whiskey Lounge", 0, true),
+            event("evt_paid", "Paid Rare Books Exhibition", "Central Library", 5000),
+            event("evt_tea", "Afternoon Tea & Poetry Reading", "Central Library Courtyard", 0),
+          ],
+        }),
+      },
+      {
+        id: "public_ats", supportedDomains: ["business"], supportedKinds: ["ExtJobOrGig"],
+        allowsMinors: false, pacing, isConfigured: () => true,
+        fetchCandidates: async () => ({
+          ok: true, provider: "public_ats", status: 200,
+          candidates: [job("job_beta", "Beta Labs"), job("job_acme", "Acme Corp"), job("job_gamma", "Gamma Inc")],
+        }),
+      },
+    ];
+    const composite = new CompositeExternalRecProvider({
+      clock, providers, allowLiveNetwork: true, env: { PLATFORM_ENV: "dev" },
+    });
+    const queryOpts: Array<Record<string, unknown>> = [];
+    const origQuery = composite.query.bind(composite);
+    composite.query = async (opts) => {
+      queryOpts.push(opts as unknown as Record<string, unknown>);
+      return origQuery(opts);
+    };
+    const orch = new ExternalFallbackOrchestrator({ clock, provider: composite, env: { PLATFORM_ENV: "dev" } });
+    const more = parseFallbackSmsCommand("more")!;
+
+    // Strict-sober, free-only member: page 1 is the safe free event, and "more"
+    // must not surface the free cocktail bar (redLines) or the paid event (budget).
+    const filters = {
+      redLines: { strictSober: true, nonDrinker: true },
+      maxBudgetCents: 0,
+      memberNeighborhood: "williamsburg",
+    };
+    const page1 = await orch.fetchRecommendations(null, {
+      appId: "friends", memberId: "m-sober" as MemberId, memberAge: 29, city: "nyc",
+      domain: "friendship", kind: "ExtPublicEvent", candidateTags: ["books"], ...filters,
+      inNetworkCount: 0, hoursWaited: 48, memberRequested: true, limit: 1,
+    });
+    expect(page1.recs).toHaveLength(1);
+    expect(["evt_coffee", "evt_tea"]).toContain(page1.recs[0]!.id);
+    const page2 = await orch.handleSmsCommand(null, {
+      appId: "friends", memberId: "m-sober" as MemberId, memberAge: 29, command: more, ...filters,
+    });
+    expect(page2?.body).toContain(page1.recs[0]!.id === "evt_coffee" ? "Afternoon Tea" : "Coffee & Book Swap");
+    expect(page2?.body).not.toContain("Cocktail");
+    expect(page2?.body).not.toContain("Paid Rare Books");
+    expect(queryOpts.at(-1)).toMatchObject(filters);
+
+    // Peon member who excluded their current employer: "more" must not surface it.
+    const jobPage1 = await orch.fetchRecommendations(null, {
+      appId: "peon", memberId: "m-peon" as MemberId, memberAge: 31, city: "nyc",
+      domain: "business", kind: "ExtJobOrGig", candidateTags: ["backend"],
+      excludedEmployers: ["Acme Corp"],
+      inNetworkCount: 0, hoursWaited: 48, memberRequested: true, limit: 1,
+    });
+    expect(jobPage1.recs.map(r => r.id)).toEqual(["job_beta"]);
+    const jobPage2 = await orch.handleSmsCommand(null, {
+      appId: "peon", memberId: "m-peon" as MemberId, memberAge: 31, command: more,
+      excludedEmployers: ["Acme Corp"],
+    });
+    expect(jobPage2?.body).toContain("Gamma Inc");
+    expect(jobPage2?.body).not.toContain("Acme Corp");
+    expect(queryOpts.at(-1)).toMatchObject({ excludedEmployers: ["Acme Corp"] });
+
+    // Control: a member with no filters still sees the unfiltered next page.
+    await orch.fetchRecommendations(null, {
+      appId: "friends", memberId: "m-open" as MemberId, memberAge: 29, city: "nyc",
+      domain: "friendship", kind: "ExtPublicEvent", candidateTags: ["books"],
+      inNetworkCount: 0, hoursWaited: 48, memberRequested: true, limit: 1,
+    });
+    const openPage2 = await orch.handleSmsCommand(null, {
+      appId: "friends", memberId: "m-open" as MemberId, memberAge: 29, command: more,
+    });
+    expect(openPage2?.body).toContain("Cocktail");
   });
 });
