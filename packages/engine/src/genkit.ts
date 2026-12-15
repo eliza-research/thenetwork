@@ -36,7 +36,8 @@ export function makeCandidate(p: CandidateFields): Candidate {
 }
 
 export function countExclusion(ctx: GenCtx, r: FilterReason) {
-  ctx.memberExclusions[r] = (ctx.memberExclusions[r] ?? 0) + 1;
+  const current = Object.hasOwn(ctx.memberExclusions, r) ? ctx.memberExclusions[r]! : 0;
+  Object.defineProperty(ctx.memberExclusions, r, { value: current + 1, writable: true, enumerable: true, configurable: true });
 }
 
 /** The best partners of one profile: the bounded, memoized search of the match core. */
