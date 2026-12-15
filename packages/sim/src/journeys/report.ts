@@ -118,7 +118,7 @@ export function formatJourneyMarkdownReport(
   );
   for (const o of summary.outcomes) {
     lines.push(
-      `| ${o.id} | ${o.category} | ${o.channel} | ${o.pass ? "PASS" : "FAIL"} | ${o.leakCount} | ${o.summary.replace(/\|/g, "/")} |`,
+      `| ${o.id} | ${o.category} | ${o.channel} | ${o.pass ? "PASS" : "FAIL"} | ${o.leakCount} | ${o.summary.replace(/\s*\n\s*/g, " ").replace(/\|/g, "/")} |`,
     );
   }
 
