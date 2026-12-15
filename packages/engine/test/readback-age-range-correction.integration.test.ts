@@ -48,3 +48,42 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding exact ages and negated qualified age gaps", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads an explicitly exact age gap as the single age it states", () => {
+    expect(extractSlopProfile([base + "exactly 5 years older than me" + tail]).ageRange?.value).toEqual([35, 35]);
+    expect(extractSlopProfile([base + "5 years older than me exactly" + tail]).ageRange?.value).toEqual([35, 35]);
+    expect(extractSlopProfile([base + "exactly five years younger than me" + tail]).ageRange?.value).toEqual([25, 25]);
+    expect(extractSlopProfile([base + "exactly my age" + tail]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile([base + "my exact age" + tail]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile([base + "exactly the same age as me" + tail]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile([base + "exactly 5 years older than me but under 40" + tail]).ageRange?.value).toEqual([35, 35]);
+    expect(extractSlopProfile([base + "5 years older than me" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "not exactly 5 years older than me" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "must not be exactly 5 years older than me" + tail]).ageRange?.value).toBeUndefined();
+  });
+
+  it("reads an explicitly exact numeric age as the single age it states", () => {
+    expect(extractSlopProfile(["looking for men exactly 30"]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile(["looking for men only 30"]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile(["looking for men exactly thirty"]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile(["looking for men someone who is exactly 30"]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile(["looking for men exactly 25 to 40"]).ageRange?.value).toEqual([25, 40]);
+    expect(extractSlopProfile(["looking for men exactly 30 miles"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm exactly 30"]).ageRange?.value).toBeUndefined();
+  });
+
+  it("flips negated qualified gaps and long subject directions", () => {
+    expect(extractSlopProfile([base + "must not be at least 5 years older than me" + tail]).ageRange?.value).toEqual([18, 34]);
+    expect(extractSlopProfile([base + "can't be at least 5 years younger than me" + tail]).ageRange?.value).toEqual([26, 99]);
+    expect(extractSlopProfile([base + "should not be more than 5 years older than me" + tail]).ageRange?.value).toEqual([18, 35]);
+    expect(extractSlopProfile([base + "no one at least 5 years older than me" + tail]).ageRange?.value).toEqual([18, 34]);
+    expect(extractSlopProfile([base + "nobody more than 5 years older than me" + tail]).ageRange?.value).toEqual([18, 35]);
+    expect(extractSlopProfile([base + "no one should ever be older than me" + tail]).ageRange?.value).toEqual([18, 30]);
+    expect(extractSlopProfile([base + "nobody is allowed to be younger than me" + tail]).ageRange?.value).toEqual([30, 99]);
+    expect(extractSlopProfile([base + "no one should ever be within 5 years of my age" + tail]).ageRange?.value).toBeUndefined();
+  });
+});
