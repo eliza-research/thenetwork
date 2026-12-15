@@ -70,7 +70,7 @@ export function memberInvitationReviewId(key: string, app: AppId, inviterMemberI
   return `mir_${keyedHash(key, JSON.stringify(["member_invitation_review", app, inviterMemberId, requestId])).slice(0, 32)}`;
 }
 
-export const isMemberInvitationReviewId = (value: string): boolean => value.length === 36 && /^mir_[0-9a-f]{32}$/.test(value);
+export const isMemberInvitationReviewId = (value: string): boolean => value.length === 36 && /^mir_[0-9a-f]{32}$/i.test(value);
 
 interface ReviewRow {
   id: string;
