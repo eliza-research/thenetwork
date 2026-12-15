@@ -34,7 +34,7 @@ const EXCHANGE_ENTITY_PREFIX = "ex:";
 const EXCHANGE_TAG_BONUS_CAP = 140;
 
 export function isExchangeEntityId(entityId: string): boolean {
-  return entityId.startsWith(EXCHANGE_ENTITY_PREFIX);
+  return parseExchangeEntityId(entityId) !== null;
 }
 
 export function exchangeEntityId(itemId: string, role: "offer" | "seek"): string {
