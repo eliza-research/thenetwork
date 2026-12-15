@@ -436,10 +436,14 @@ export const countsAgainstCap = (items: readonly Pick<AttentionItem, "kind">[], 
 
 const MINOR_SAFE = (it: AttentionItem, cfg: AttentionConfig) => cfg.minors.allowedKinds.includes(it.kind) && it.others.length === 0 && !it.involvesMember;
 
+// A non-finite expiry (a NaN probe deadline, an infinite partner-probe window) never
+// compares as expired, so the item would be sendable forever: fail closed.
+const itemExpired = (it: AttentionItem, now: number) => !Number.isFinite(it.urgency.expiresAt) || it.urgency.expiresAt <= now;
+
 /** Why an item may not go to this member at all right now (null = eligible). */
 export function itemGate(m: MemberAttention, it: AttentionItem, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION, pack: AppPack = networkPack): string | null {
   if (it.memberId !== m.memberId) return "wrong_member";
-  if (it.urgency.expiresAt <= now) return "expired";
+  if (itemExpired(it, now)) return "expired";
   if (it.reviewState === "rejected") return "review_rejected";
   if (it.involvesMember && it.reviewState !== "approved") return "awaiting_review";
   if (isMinor(m.age) && !MINOR_SAFE(it, cfg) && !(it.teenFriendAllowed === true && it.others.length > 0)) return "minor_restricted";
@@ -654,7 +658,7 @@ export function addToHold(queue: readonly HeldItem[], item: AttentionItem, prefs
   o: { reason?: HoldReason; dismissed?: ReadonlyMap<string, number>; cfg?: AttentionConfig } = {}): HoldResult {
   const cfg = o.cfg ?? DEFAULT_ATTENTION;
   const q = [...queue];
-  if (item.urgency.expiresAt <= now) return { queue: q, added: false, evicted: [], reason: "expired" };
+  if (itemExpired(item, now)) return { queue: q, added: false, evicted: [], reason: "expired" };
   if ((o.dismissed?.get(item.key) ?? -Infinity) > now) return { queue: q, added: false, evicted: [], reason: "dismissed" };
   const held: HeldItem = { ...item, heldReason: o.reason ?? "digest_wait", heldAt: now, revalidateAt: now + cfg.hold.revalidateHours * HOUR };
   const evicted: HeldItem[] = [];
@@ -693,7 +697,7 @@ export function revalidateHold(queue: readonly HeldItem[], now: number, eligible
   const kept: HeldItem[] = [], dropped: { item: HeldItem; reason: string }[] = [];
   for (const it of queue) {
     let reason: string | null = null;
-    if (it.urgency.expiresAt <= now) reason = "expired";
+    if (itemExpired(it, now)) reason = "expired";
     else if (it.reviewState === "rejected") reason = "review_rejected";
     if (!reason && eligible) {
       // The send-time check is about meeting people: "underage" does not apply to an item that involves
