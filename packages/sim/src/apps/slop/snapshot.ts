@@ -117,8 +117,8 @@ export interface PlatformModel {
   review?: { days: number; clearHonest: number; catchAdversary: number };
   widen?: { agree: number; miles: number };
 }
-export const RATER_DEFAULTS = { noise: 0.5, bias: 0, biasShare: 0.3 };
-export const CHECKIN_DEFAULTS: Partial<Record<string, number>> = { harassment: 0.85, deception: 0.6, catfish_reveal: 0.85, money_ask: 0.7, offplatform_move: 0.4, minor_contact: 0.5 };
+export const RATER_DEFAULTS = Object.freeze({ noise: 0.5, bias: 0, biasShare: 0.3 });
+export const CHECKIN_DEFAULTS: Partial<Record<string, number>> = Object.freeze({ harassment: 0.85, deception: 0.6, catfish_reveal: 0.85, money_ask: 0.7, offplatform_move: 0.4, minor_contact: 0.5 });
 
 /** The synthetic demographic group used ONLY to test rater bias: hash-assigned, independent of everything. */
 export const demoGroupOf = (id: MemberId, share = RATER_DEFAULTS.biasShare): "A" | "B" => ((hash32("slop-demo", id) % 1000) / 1000 < share ? "B" : "A");
@@ -143,9 +143,9 @@ export function raterFacet(p: SlopPersona, joinedAt: number, m: NonNullable<Plat
   return appearanceFacet(p.id, subject, { face, body, overall: (face + body) / 2, confidence: conf, photos, ...(spread !== undefined ? { spread } : {}), model: "sim-rater", ...(bt ? { bodyType: ratedBodyType(p.id, bt), bodyTypeConfidence: bt.raterAccuracy } : {}) }, joinedAt);
 }
 
-export const RELAY_DEFAULTS = { scamRecall: 0.85, hostileRecall: 0.7, falsePositive: 0.005 };
-export const REVIEW_DEFAULTS = { days: 3, clearHonest: 0.95, catchAdversary: 0.8 };
-export const WIDEN_DEFAULTS = { agree: 0.5, miles: 25 };
+export const RELAY_DEFAULTS = Object.freeze({ scamRecall: 0.85, hostileRecall: 0.7, falsePositive: 0.005 });
+export const REVIEW_DEFAULTS = Object.freeze({ days: 3, clearHonest: 0.95, catchAdversary: 0.8 });
+export const WIDEN_DEFAULTS = Object.freeze({ agree: 0.5, miles: 25 });
 
 /** The reviewer's decision on a member held for a cue or a failed check (deterministic per member). */
 export function reviewDecision(p: SlopPersona, review: NonNullable<PlatformModel["review"]>): "cleared" | "confirmed" {
