@@ -327,7 +327,11 @@ async function alone<T>(at: ElizaCheckout, work: () => Promise<T>): Promise<T> {
   const lockDir = `${at.root}.building`;
   const ownerFile = path.join(lockDir, "owner.json");
   const token = randomBytes(12).toString("hex");
-  mkdirSync(path.dirname(at.root), { recursive: true });
+  try {
+    mkdirSync(path.dirname(at.root), { recursive: true });
+  } catch (error) {
+    throw new Error(`Cannot create the checkout parent ${path.dirname(at.root)}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 
   await acquireLock(lockDir, ownerFile);
   const ownerTmp = path.join(lockDir, `owner.${process.pid}.${token}.tmp`);
