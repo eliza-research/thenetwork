@@ -155,8 +155,9 @@ function mustRun(
   const res = runCommand(command, args, options);
   if (res.status !== 0) {
     const detail = [res.stderr.trim(), res.stdout.trim()].filter(Boolean).join("\n");
+    const shown = [command, ...args].join(" ").replace(/[\r\n]+/g, " ");
     throw new Error(
-      `Command failed (exit ${res.status}): ${command} ${args.join(" ")}${detail ? `\n${detail}` : ""}`,
+      `Command failed (exit ${res.status}): ${shown}${detail ? `\n${detail}` : ""}`,
     );
   }
   return res.stdout;
