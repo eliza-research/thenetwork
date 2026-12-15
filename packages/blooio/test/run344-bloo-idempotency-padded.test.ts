@@ -8,5 +8,8 @@ describe("bloo-idempotency-padded", () => {
     const client = new BlooioClient({ apiKey: "k", fetch: fetchFn } as never);
     await client.send({ to: "+15551111111", text: "hi", idempotencyKey: " key-1 " });
     expect(seen).toBe("key-1");
+    await client.send({ to: "+15551111111", text: "hi", idempotencyKey: "\u200Bkey-1\u200B" });
+    expect(seen).toBe("key-1");
+    await expect(client.send({ to: "+15551111111", text: "hi", idempotencyKey: "\u200B\u2060" })).rejects.toThrow(/idempotencyKey is required/);
   });
 });
