@@ -301,6 +301,10 @@ export class OutboundQueue {
   private readonly instance: string;
 
   constructor(o: QueueOptions) {
+    for (const k of ["replyWindowMs", "reengageAfterMs", "threadWindowMs", "quietSpreadWindowMs"] as const) {
+      const v = o[k];
+      if (v !== undefined && (!Number.isFinite(v) || v < 0)) throw new Error(`outbound queue ${k} must be a non-negative number`);
+    }
     this.o = o;
     this.line = normalizeAddress(o.line);
     this.app = o.app;
