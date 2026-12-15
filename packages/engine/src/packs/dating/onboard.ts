@@ -32,7 +32,7 @@ export function readBackFacts(p: SlopOnboarding): ReadBackFact[] {
   if (ok(p.gender)) out.push({ field: "gender", text: p.gender!.value === "nonbinary" ? "you're nonbinary" : `you're a ${p.gender!.value}` });
   const seeks = seeksAnswerOf(p);
   if (ok(p.seeks) && seeks) {
-    const s = seeks;
+    const s = [...new Set(seeks)];
     const who = s.length === 3 ? "people of any gender" : list(s.map(g => PLURAL[g]));
     out.push({ field: "seeks", text: `looking for ${who}` });
   }
