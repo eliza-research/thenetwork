@@ -18,6 +18,7 @@ const BIG = ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"];
 
 /** Min over boroughs with >= `minN` real members (mean n over seeds) of mean V14(borough) / mean V14. */
 export function boroughRatio(p: FriendsMetrics[], minN: number): { min: number; worst: string; worstSeed: number } {
+  if (!Number.isFinite(minN) || minN < 0) return { min: NaN, worst: "", worstSeed: NaN };
   const perSeed = p.flatMap(m => {
     if (!Number.isFinite(m.v14) || m.v14 <= 0) return [];
     return BIG.flatMap(b => {
