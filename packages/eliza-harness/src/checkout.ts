@@ -131,9 +131,10 @@ function runCommand(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
+  const baseEnv = options.env ?? process.env;
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    env: { ...(options.env ?? process.env), GIT_TERMINAL_PROMPT: "0" },
+    env: { ...baseEnv, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: baseEnv.GIT_SSH_COMMAND ? `${baseEnv.GIT_SSH_COMMAND} -o BatchMode=yes` : "ssh -o BatchMode=yes" },
     encoding: "utf8",
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
   });
