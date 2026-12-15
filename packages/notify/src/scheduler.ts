@@ -294,6 +294,7 @@ export class Notifier {
 
   /** Only the exact URL authored for this queued body is eligible for the contact leak exception. */
   async queuedDigestHandoffUrl(id: string, text: string): Promise<string | undefined> {
+    if (typeof id !== "string" || typeof text !== "string") return;
     const record = await this.store.getDelivery(id);
     const link = record?.assistantLink;
     if (!link || link.bodyHash !== digestBodyHash(text)) return;
