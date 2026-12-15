@@ -161,6 +161,7 @@ export function nextOnboardingPrompt(p: SlopOnboarding, skip: readonly string[] 
 }
 
 export function markAsked(p: SlopOnboarding, reason: string): SlopOnboarding {
+  if (!Object.hasOwn(SLOP_ONBOARD_QUESTIONS, reason) && reason !== readbackReason) return p;
   return { ...p, askCounts: { ...p.askCounts, [reason]: countAfterPrompt(p.askCounts[reason] ?? 0) } };
 }
 
