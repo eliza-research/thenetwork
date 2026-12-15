@@ -305,7 +305,7 @@ function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean)
 
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
-  const rangeRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
+  const rangeRe = new RegExp(String.raw`(?:\$|USD\s*)\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}\s*(?:-|–|—|to)\s*(?:\$|USD\s*)?\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
   const rangeMatch = rangeRe.exec(text);
   let midpointDollars: number | undefined;
   let unit = "";
@@ -323,7 +323,7 @@ export function parseCompensationCents(text: string): number | undefined {
       impliedK = Boolean(suffix1 || suffix2);
     }
   } else {
-    const singleRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
+    const singleRe = new RegExp(String.raw`(?:\$|USD\s*)\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
     const singleMatch = singleRe.exec(text);
     if (singleMatch) {
       const suffix = singleMatch[2]?.toLowerCase();
