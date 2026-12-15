@@ -18,7 +18,7 @@ const CALIFORNIA_CITIES = new Set(["sf", "san francisco", "la", "los angeles", "
 
 /** "San Francisco, CA", "San  Francisco", "S.F." and "Fresno, California" are all California. */
 function isCaliforniaQaCity(city: string): boolean {
-  const norm = city.trim().toLowerCase().replace(/\./g, "").replace(/\s+/g, " ");
+  const norm = city.trim().toLowerCase().replace(/\./g, "").replace(/\s+\d{5}(-\d{4})?$/, "").replace(/\s+/g, " ");
   const suffix = /(?:,\s*|\s+)(ca|california)$/.exec(norm);
   if (suffix) return true;
   return CALIFORNIA_CITIES.has(norm.replace(/,$/, ""));
