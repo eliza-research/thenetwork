@@ -66,7 +66,7 @@ export function parseVerdict(raw: unknown, refs: Record<string, MemberId>): Judg
   if (!whyObj && verdict !== "no") f.errs.push("why must be an object keyed by participant ref");
   for (const ref of Object.keys(refs)) {
     const t = whyObj?.[ref];
-    if (typeof t === "string" && t.trim()) why[refs[ref]!] = [...t.trim()].slice(0, 400).join("");
+    if (typeof t === "string" && t.trim()) why[refs[ref]!] = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t.trim())].slice(0, 400).map(s => s.segment).join("");
     else if (whyObj && verdict !== "no") f.errs.push(`why.${ref} missing`);
   }
   const reasoningFirst = f.reasoningFirst();
