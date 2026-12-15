@@ -103,7 +103,7 @@ export function HeldItemCard({
             </Button>
           ) : null}
           {photoSrc ? <img src={photoSrc} alt="Photo selected by the sender for this matched recipient" className="max-h-64 self-start rounded-md border border-border" onLoad={onPhotoShown} onError={onPhotoFailed} /> : null}
-          {photoError ? (
+          {typeof photoError === "string" && photoError.trim() ? (
             <p role="alert" className="text-destructive">
               {photoError}
             </p>
