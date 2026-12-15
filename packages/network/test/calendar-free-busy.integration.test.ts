@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import { attention } from "@thenetwork/engine";
+import { attention, type plans } from "@thenetwork/engine";
 import { calendarSchedulingPurpose, calendarSource } from "../../core/src/generated/calendarFreeBusy.ts";
 import { readCalendarFreeBusy, type CalendarFreeBusyScope } from "../../core/src/calendar-free-busy.ts";
 import { Mini, START } from "./mini.ts";
@@ -199,4 +199,38 @@ test.each(["neither works this week sorry", "Neither.", "Thursday 7pm works.", "
   expect(world.to("b").find(message => message.meta.probe?.key === oppId)?.meta.timeOptions).toBeUndefined();
   await world.say("b", "Yes.");
   expect(world.meetings).toMatchObject([{ proposalId: oppId, participants: ids, at: Date.UTC(2026, 9, 10, 15) }]);
+});
+
+test("a plan invitation on a tick uses calendar evidence observed after the tick time was taken", async () => {
+  // spec/calendarFreeBusy.md, "A known busy interval excludes the slot and incomplete coverage cannot make it free"
+  const ids = ["m0", "m1", "m2"];
+  let busy: attention.TimeSlot | undefined;
+  const world: Mini = new Mini(ids.map((id, i) => ({
+    id, name: ["Ada Lane", "Bev Stone", "Cyd Marsh"][i]!, age: 30, area: "Greenpoint",
+    interests: ["climbing", "hiking"], skills: ["belaying"], quietHours: [12, 14] as [number, number],
+    wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }],
+  })), { plans: true, growth: false, inlineJudge: holdEveryItem.inline, calendarFreeBusy: scope => {
+    if (!busy || scope.memberId !== "m0") return;
+    const { grant, observation } = authorized(scope);
+    return { grant, observation: { ...observation, observedAt: world.clock.now(), busy: [busy] } };
+  } });
+  await world.onboard(...ids);
+  await world.say("m0", "CALENDAR");
+  const window = { start: START + 6 * DAY, end: START + 6 * DAY + 2 * HOUR };
+  const plan: plans.Plan = {
+    id: "tick-calendar-climb", city: "nyc", activityId: "bouldering", place: { name: "Brooklyn Boulders", area: "Gowanus" },
+    window, invited: ids, alternates: [], partner: false, size: { min: 3, target: 3, max: 3 },
+    quorum: 3, probeDeadline: START + 4 * DAY, score: 0.6, u: {}, familiar: {}, createdAt: START, category: "hobby",
+  };
+  (world.net as unknown as { submitPlan(plan: plans.Plan, now: number): void }).submitPlan(plan, world.clock.now());
+  await world.net.tick(world.clock.now());
+  const item = world.net.reviewQueue()[0]!;
+  expect(world.net.review(item.oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
+  expect(world.sent.filter(sent => sent.meta.type === "plan_probe")).toEqual([]);
+  busy = window;
+  world.clock.set(START + HOUR + 100);
+  await world.net.tick(START + HOUR);
+  expect(world.sent.filter(sent => sent.meta.type === "plan_probe" && sent.to === "m0")).toEqual([]);
+  const opp = world.net.exportState().opps.find(entry => entry.id === item.oppId)!;
+  expect(opp.planRun?.answers.m0).toBe("no");
 });
