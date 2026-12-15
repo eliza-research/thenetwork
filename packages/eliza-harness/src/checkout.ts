@@ -221,6 +221,7 @@ export function ready(at: ElizaCheckout): boolean {
 }
 
 function readDependencies(pkgJsonPath: string): Record<string, string> {
+  if (typeof pkgJsonPath !== "string" || !pkgJsonPath.trim()) throw new Error("readDependencies needs a package.json path");
   const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
     dependencies?: Record<string, string>;
   };
