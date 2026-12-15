@@ -89,6 +89,7 @@ const CURATED_ALIASES: readonly [string, AliasTarget][] = [
   ["commercial cofounder", { tagId: "job_type:gtm_cofounder" }],
   ["freelance", { tagId: "gig_type:freelance_project" }],
   ["side gig", { tagId: "gig_type:one_off_task" }],
+  ["mover", { tagId: "service_type:moving_help" }],
   ["movers", { tagId: "service_type:moving_help" }],
   ["ikea assembly", { tagId: "service_type:furniture_assembly" }],
   ["dog walker", { tagId: "service_type:dog_walking" }],
