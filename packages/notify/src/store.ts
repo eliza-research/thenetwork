@@ -159,6 +159,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async capSendsSince(personId: string, since: number) {
+    if (!Number.isFinite(since)) throw new Error("capSendsSince needs a finite since time");
     return [...this.deliveries.values()].filter(d => d.personId === personId && d.countsTowardCap && d.sentAt >= since).map(d => d.sentAt).sort((a, b) => a - b);
   }
 
