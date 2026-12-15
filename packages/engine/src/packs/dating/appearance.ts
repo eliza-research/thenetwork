@@ -174,8 +174,8 @@ export function photoReadinessDiagnostic(
   opts: { minPhotos?: number; oneAdultGate?: number } = {},
 ): PhotoReadinessDiagnostic | null {
   if (!canRatePhotos(subject) || !subject || !aestheticReadAllowed(true, subject.age, ADULT_AGE)) return null;
-  const minPhotos = Math.max(1, opts.minPhotos ?? 2);
-  const oneAdultGate = opts.oneAdultGate ?? 0.65;
+  const minPhotos = Number.isFinite(opts.minPhotos) ? Math.max(1, Math.floor(opts.minPhotos!)) : 2;
+  const oneAdultGate = Number.isFinite(opts.oneAdultGate) && opts.oneAdultGate! >= 0 && opts.oneAdultGate! <= 1 ? opts.oneAdultGate! : 0.65;
   const codes: PhotoReadinessCode[] = [];
   if (!featureRows.length) {
     return { ready: false, usablePhotoCount: 0, codes: ["add_more_photos"], scope: "agent_private" };
