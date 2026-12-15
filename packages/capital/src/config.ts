@@ -108,8 +108,8 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
     if (typeof x !== "number" || !Number.isFinite(x) || !ok(x)) bad.push(`${path} must be ${what} (got ${String(x)})`);
   };
   const nonNeg = (n: number) => n >= 0, pos = (n: number) => n > 0, int = (n: number) => Number.isInteger(n);
-  for (const [k, v] of Object.entries(c.credit)) check(`credit.${k}`, v, nonNeg, "a number >= 0");
-  for (const [k, v] of Object.entries(c.penalty)) check(`penalty.${k}`, v, nonNeg, "a number >= 0");
+  for (const [k, v] of Object.entries(c.credit)) { if (!["vouch", "attendance", "feedback", "help", "organizing", "needs_answered", "review"].includes(k)) bad.push(`credit.${k} is not a known credit category`); check(`credit.${k}`, v, nonNeg, "a number >= 0"); }
+  for (const [k, v] of Object.entries(c.penalty)) { if (!["vouchStake", "noShow", "ghosting", "abuse", "fraud"].includes(k)) bad.push(`penalty.${k} is not a known penalty`); check(`penalty.${k}`, v, nonNeg, "a number >= 0"); }
   check("vouch.valueWindowDays", c.vouch.valueWindowDays, pos, "> 0");
   check("vouch.stakeWindowDays", c.vouch.stakeWindowDays, pos, "> 0");
   check("flake.cancelCutoffHours", c.flake.cancelCutoffHours, nonNeg, ">= 0");
