@@ -15,6 +15,7 @@ export function CardTitle({ className, ...props }: CardTitleProps) {
 }
 
 /** The actions of a `Card`, in a row at its end. */
-export function CardFooter({ className, ...props }: CardProps) {
-  return <div className={cn("flex items-center justify-end gap-2", className)} {...props} />;
+export function CardFooter({ className, children, ...props }: CardProps) {
+  if (children == null || children === false || (typeof children === "string" && !children.trim())) return null;
+  return <div className={cn("flex items-center justify-end gap-2", className)} {...props}>{children}</div>;
 }
