@@ -61,7 +61,9 @@ function sameProvider(entry: { llm?: LLM; cacheId?: string }, llm?: LLM): boolea
 
 export class JudgeCache<V = JudgeVerdict> {
   private readonly entries = new Map<string, { verdict: V; at: number; llm?: LLM; cacheId?: string }>();
-  constructor(public ttlMs: number, public readonly maxEntries = DEFAULT_JUDGE_CACHE_MAX_ENTRIES) {}
+  constructor(public ttlMs: number, public readonly maxEntries = DEFAULT_JUDGE_CACHE_MAX_ENTRIES) {
+    this.maxEntries = Number.isFinite(maxEntries) ? Math.max(0, Math.floor(maxEntries)) : DEFAULT_JUDGE_CACHE_MAX_ENTRIES;
+  }
   get(key: string, now: number, llm?: LLM): V | undefined {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
