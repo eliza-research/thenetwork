@@ -18,10 +18,11 @@ export function toE164(raw: string): string | null {
   if (!s || s.includes("@") || /^chat:/i.test(s)) return null;
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
-  const plus = s.startsWith("+") || s.startsWith("00");
+  const plus = s.startsWith("+") || s.startsWith("00") || s.startsWith("011");
   const body = s.replace(/^(\+|00)(\s*(?:33|44)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
+  if (s.startsWith("011")) digits = digits.slice(3);
   if (!digits) return null;
   let out: string;
   if (plus) out = `+${digits}`;
