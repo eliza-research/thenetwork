@@ -54,6 +54,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "plan_confirmed": case "plan_cancelled": case "plan_no_show": case "plan_ghosted": case "feedback_given":
       return need(str(e.member), "member") ?? need(str(e.planId), "planId");
     case "plan_attended":
+      if (Array.isArray(e.counterparts)) e.counterparts = e.counterparts.map(x => (typeof x === "string" ? x.trim() : x));
       return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
         ?? need(ORIGINS.has(e.origin as string), "origin") ?? need(bool(e.publicVenue), "publicVenue") ?? need(optIds(e.confirmers), "confirmers");
     case "help_given":
