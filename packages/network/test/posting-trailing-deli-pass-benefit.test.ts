@@ -1,0 +1,29 @@
+import { expect, test } from "vitest";
+import { parsePosting } from "../src/jobs.ts";
+
+const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, hybrid in Brooklyn, must have SQL, ${tail}`);
+const onlySql = [{ skill: "sql", level: 2 }];
+
+test("a trailing clause is not a must-have skill", () => {
+  for (const tail of ["deli pass benefit", "deli pass benefit program", "deli pass provided benefit", "deli pass allowance benefit", "deli pass stipend benefit", "deli pass coverage benefit", "deli pass perk benefit program", "deli pass access benefit program", "deli pass benefit provided", "employee deli pass benefit", "deli pass benefit program provided", "deli pass benefits", "deli pass benefit included", "deli pass benefit package", "includes deli pass benefit", "free deli pass benefit", "deli pass benefit-program", "deli-pass benefit-program", "deli pass benefit plan", "deli pass benefit offered", "deli pass benefits program", "deli pass-benefit", "deli-pass benefit", "deli-pass-benefit", "deli pass-benefit program", "deli pass benefits package", "employee deli pass benefits", "deli pass benefits included", "deli-pass benefits", "deli pass benefits plan", "deli pass benefits offered", "includes deli pass benefits", "free deli pass benefits", "a deli pass benefit", "the deli pass benefit", "(deli pass benefit)", "deli pass benefit?", "deli pass benefit:", "deli pass benefits program provided", "deli\u2013pass benefit", "a deli pass benefits", "the deli pass benefits", "free deli pass benefits program", "includes deli pass benefit program", "free deli pass benefit program", "deli pass benefit available", "deli pass benefits available", "employee deli pass benefits program", "our deli pass benefit", "with deli pass benefit", "deli pass\u2013benefit", "deli pass benefit for employees", "deli pass benefits for employees", "deli pass benefit for all employees", "deli pass benefits for all employees", "deli pass benefit for staff", "deli pass benefits for staff", "deli pass benefit for all staff", "deli pass benefits for all staff", "deli\u2014pass benefit", "deli pass\u2014benefit", "deli\u2014pass benefits", "deli pass\u2014benefits", "deli\u2013pass benefits", "deli pass\u2013benefits", "deli pass-benefits", "deli-pass-benefits", "deli pass-benefits program", "deli-pass benefits program", "deli-pass benefit program", "deli-pass benefit plan", "deli-pass benefits plan", "deli pass benefit programs"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
+test("more trailing clause forms are not must-have skills", () => {
+  for (const tail of ["deli pass benefits programs", "deli pass benefits-program", "deli\u2013pass benefit program", "deli\u2014pass benefit program", "a deli pass benefit program", "the deli pass benefit program", "a deli pass benefits program", "deli\u2013pass\u2013benefit", "deli\u2013pass\u2013benefits", "deli\u2014pass\u2014benefit", "deli pass benefit for team", "deli pass benefits for team", "deli pass benefit for the team", "deli pass benefits for the team", "including deli pass benefit", "including deli pass benefits", "includes a deli pass benefit", "includes the deli pass benefit", "including a deli pass benefit", "including the deli pass benefit", "your deli pass benefit", "deli pass benefit packages", "deli pass benefit plans", "deli pass benefits packages", "deli pass benefits plans", "deli pass benefit for everyone", "deli pass benefits for everyone", "deli pass benefit for members", "deli pass benefit for workers", "deli\u2014pass\u2014benefits", "deli pass benefit for team members", "deli pass benefits for team members", "deli pass benefit for the team members", "deli pass benefits for the team members", "deli pass benefit for all team members", "deli pass benefit for colleagues", "deli pass benefits for colleagues", "deli pass benefit for teammates", "deli pass benefits for teammates", "deli pass benefits for workers", "deli pass benefit for all workers", "deli pass benefit for personnel", "deli pass benefits for personnel", "deli pass benefits for all workers", "deli pass benefits for all team members", "deli pass benefit for all colleagues", "deli pass benefits for all colleagues", "deli pass benefit for all teammates", "deli pass benefits for all teammates", "deli pass benefit for all personnel", "deli pass benefits for all personnel", "deli pass benefits for all members", "deli pass benefit for all members", "deli pass benefit program for employees", "deli pass benefits program for employees", "deli pass benefit plan for staff", "deli pass benefits plan for staff", "deli pass benefit program for staff", "deli pass benefit plan for employees", "deli pass benefits program for staff", "deli pass benefits plan for employees", "deli pass benefit for our staff", "deli pass benefits for our staff", "deli pass benefit for our team", "deli pass benefits for our team", "deli pass benefit for our employees", "employee deli pass benefit program", "employee deli pass benefit plan", "employees deli pass benefit program", "staff deli pass benefit program", "monthly deli pass benefit", "monthly deli pass benefits"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
+test("sentence-final punctuation and extra internal whitespace still filter", () => {
+  expect(post("deli pass benefit.").must).toEqual(onlySql);
+  expect(post("deli  pass benefit").must).toEqual(onlySql);
+});
+
+test("adjacent real skills survive", () => {
+  expect(post("catering operations").must).toEqual([...onlySql, { skill: "catering_operations", level: 2 }]);
+  expect(post("food service").must).toEqual([...onlySql, { skill: "food_service", level: 2 }]);
+  expect(post("operations management").must).toEqual([...onlySql, { skill: "operations_management", level: 2 }]);
+  expect(post("Python").must).toEqual([...onlySql, { skill: "python", level: 2 }]);
+});
