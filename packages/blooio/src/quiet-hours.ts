@@ -45,7 +45,7 @@ function fmt(tz: string): Intl.DateTimeFormat {
 
 /** Local minutes since midnight in `tz`. Throws RangeError for an invalid IANA zone. */
 export function localMinutes(ms: number, tz: string): number {
-  const parts = fmt(tz).formatToParts(new Date(ms));
+  const parts = fmt(tz.trim()).formatToParts(new Date(ms));
   const h = Number(parts.find((p) => p.type === "hour")?.value);
   const m = Number(parts.find((p) => p.type === "minute")?.value);
   return h * 60 + m;
