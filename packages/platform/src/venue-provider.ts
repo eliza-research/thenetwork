@@ -376,7 +376,7 @@ export function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: num
     const openMin = (p.open.hour ?? 0) * 60 + (p.open.minute ?? 0);
     let closeMin = p.close ? (p.close.hour ?? 0) * 60 + (p.close.minute ?? 0) : 24 * 60;
     if (p.close && ((p.close.day ?? 0) !== day || closeMin <= openMin)) closeMin += 1440;
-    out.push({ weekday, openMin, closeMin });
+    if (!out.some(s => s.weekday === weekday && s.openMin === openMin && s.closeMin === closeMin)) out.push({ weekday, openMin, closeMin });
   }
   return out;
 }
