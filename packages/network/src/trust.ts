@@ -83,6 +83,7 @@ export class Trust {
   }
 
   add(id: MemberId, now: number, kind: TrustEvent["kind"], points: number, by?: MemberId) {
+    if (!Number.isFinite(points) || !Number.isFinite(now)) return;
     const r = this.get(id);
     // Clean time starts again at each new signal (one point per 14 days with no new signal).
     if (points > 0) r.lastDecay = Math.max(r.lastDecay ?? now, now);   // the clean-time clock only moves forward
