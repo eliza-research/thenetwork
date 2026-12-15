@@ -484,7 +484,13 @@ export function pinProblems(options: PinCheckOptions = {}): string[] {
     problems.push(`eliza.lock.json commit must be a 40-char lowercase hex SHA, got "${lock.commit}"`);
   }
 
-  const at = checkout();
+  let at: ElizaCheckout;
+  try {
+    at = checkout();
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+    return problems;
+  }
   if (!ready(at)) {
     problems.push(`Pinned Eliza checkout (${at.commit.slice(0, 12)}) is not prepared at ${at.root}. Run \`pnpm eliza\`.`);
   }
