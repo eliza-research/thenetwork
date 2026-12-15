@@ -33,5 +33,6 @@ test("standard sponsorship refusal phrasings read as no sponsors", () => {
   expect(parsePosting(`${base}visa sponsorship cannot be provided`).sponsors).toBe(false);
   expect(parsePosting(`${base}sponsorship will not be provided`).sponsors).toBe(false);
   expect(parsePosting(`${base}candidates must be authorized to work without sponsorship`).sponsors).toBe(false);
+  expect(parsePosting(`${base}candidates must be authorized to work without H-1B sponsorship`).sponsors).toBe(false);
   expect(parsePosting(`${base}we sponsor H-1B visas`).sponsors).toBe(true);
 });
