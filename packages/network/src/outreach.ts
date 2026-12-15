@@ -66,11 +66,20 @@ export type SendKind =
   | "relay";
 
 /** Agent-started asks that are not invites (one-question rule). */
-export const ASK_KINDS: ReadonlySet<SendKind> = new Set<SendKind>(["interview", "growth", "checkin", "worthwhile"]);
+class LockedSendKinds extends Set<SendKind> {
+  constructor(values: Iterable<SendKind>) {
+    super();
+    for (const v of values) super.add(v);
+  }
+  add(): this { throw new Error("outreach kind sets are locked"); }
+  delete(): boolean { throw new Error("outreach kind sets are locked"); }
+  clear(): void { throw new Error("outreach kind sets are locked"); }
+}
+export const ASK_KINDS: ReadonlySet<SendKind> = new LockedSendKinds(["interview", "growth", "checkin", "worthwhile"]);
 /** Interruptions that wait for the member's send slot (initial invites are added by the send path). */
-export const SLOT_KINDS: ReadonlySet<SendKind> = new Set<SendKind>(["interview", "growth", "checkin", "reengage"]);
+export const SLOT_KINDS: ReadonlySet<SendKind> = new LockedSendKinds(["interview", "growth", "checkin", "reengage"]);
 /** Never a direct reply, even when sent while handling the member's message. */
-export const NEVER_REPLY: ReadonlySet<SendKind> = new Set<SendKind>(["growth", "reengage", "checkin", "home_help_consent", "worthwhile"]);
+export const NEVER_REPLY: ReadonlySet<SendKind> = new LockedSendKinds(["growth", "reengage", "checkin", "home_help_consent", "worthwhile"]);
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
 function fmtFor(tz: string): Intl.DateTimeFormat {
