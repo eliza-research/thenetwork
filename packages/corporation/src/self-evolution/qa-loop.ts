@@ -173,7 +173,7 @@ export class BountiedAdultQaLoop {
     const stored: SpecQaReceipt = {
       ...receipt,
       receiptId,
-      defects: receipt.defects.map((d) => ({ ...d })),
+      defects: receipt.defects.map((d) => ({ ...d, severity: String(d.severity).trim().toLowerCase() as QaDefectReport["severity"] })),
       completedAtMs: this.clock.now(),
     };
     const list = this.receiptsByProposal.get(proposalId) ?? [];
@@ -220,11 +220,11 @@ export class BountiedAdultQaLoop {
     for (const receipt of receipts) {
       testerIds.add(receipt.testerId);
       for (const defect of receipt.defects) {
-        if (defect.severity === "critical") {
+        if (String(defect.severity).trim().toLowerCase() === "critical") {
           criticalDefects.push(defect);
         }
       }
-      if (receipt.specQaPassed && receipt.defects.every((d) => d.severity !== "critical")) {
+      if (receipt.specQaPassed && receipt.defects.every((d) => String(d.severity).trim().toLowerCase() !== "critical")) {
         passedStories.add(receipt.storyId.trim());
       }
     }
