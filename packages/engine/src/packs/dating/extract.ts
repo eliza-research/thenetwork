@@ -537,6 +537,30 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
+    // "30-something" / "thirty-something" name the same decade as "30s", and a
+    // pre-bound ("past their thirty-something", "before their thirty-something")
+    // reads as the ages above or below it. The last age mention in the text
+    // wins: a something decade that ends before the current range's mention
+    // starts is an earlier mention and must not overwrite it.
+    for (const m of all(/\b(\d0|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\s-]something\b/, s.text)) {
+      const before = s.text.slice(Math.max(0, m.index - 12), m.index);
+      if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
+      const before32 = s.text.slice(Math.max(0, m.index - 32), m.index);
+      const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s+(?:a\s+|an\s+)?$/i.exec(before32);
+      if (cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before32.slice(0, cop.index))) continue;
+      const pre = /\b(?:well\s+)?(past|beyond|before|out of)\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length) && !pre) continue;
+      const d = /^\d/.test(m[1]!) ? Number(m[1]) : wordNum(m[1]!);
+      if (pre) {
+        if (negated(s.text, pre.index, 5)) continue;
+        const lo = pre[1] === "before" ? 18 : d + 10, hi = pre[1] === "before" ? d - 1 : 99;
+        if (lo <= 99 && hi >= 18 && !(range && s.start + m.index + m[0].length <= range.start)) range = cand([Math.max(18, lo), hi] as [number, number], s, m, 0.85);
+        continue;
+      }
+      if (negated(s.text, m.index, 2)) continue;
+      if (range && s.start + m.index + m[0].length <= range.start) continue;
+      range = cand([Math.max(18, d), d + 9] as [number, number], s, m, 0.85);
+    }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
     for (const m of all(NUM_DECADE_RX, s.text)) {
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
