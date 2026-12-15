@@ -164,7 +164,7 @@ export class WorkersAIClefRater implements AppearanceRater {
 
   async ask(image: { bytes: Uint8Array; contentType?: string }, signal?: AbortSignal): Promise<ClefResult> {
     if (image.bytes.byteLength > ratingMaxBytes) throw new ClefError("photo over Clef's 4 MiB limit: resize before rating");
-    const timeoutMs = this.o.timeoutMs ?? CLEF_PHOTO_TIMEOUT_MS;
+    const timeoutMs = Number.isFinite(this.o.timeoutMs) ? this.o.timeoutMs! : CLEF_PHOTO_TIMEOUT_MS;
     const effectiveSignal = signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined);
     return clefRun(
       { ...this.o, model: this.o.model ?? "clef" },
@@ -175,7 +175,7 @@ export class WorkersAIClefRater implements AppearanceRater {
 
   private async askWithRetry(image: { bytes: Uint8Array; contentType?: string }): Promise<ClefResult> {
     const maxRetries = Number.isFinite(this.o.retries) ? Math.max(0, Math.floor(this.o.retries!)) : CLEF_PHOTO_MAX_RETRIES;
-    const baseDelay = this.o.retryDelayMs ?? CLEF_PHOTO_RETRY_DELAY_MS;
+    const baseDelay = Number.isFinite(this.o.retryDelayMs) ? Math.max(0, this.o.retryDelayMs!) : CLEF_PHOTO_RETRY_DELAY_MS;
     let lastError: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
