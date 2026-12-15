@@ -239,7 +239,7 @@ export async function loadRelayRows(
 
 /** '<app>:<city>' -> the app and the city. A legacy id with no ':' ('nyc') is The Network's (ntwrk). */
 export function splitNetworkId(id: string): { app: string; city: string } {
-  const clean = id.trim();
+  const clean = id.replace(/[\u200b-\u200d\ufeff]/g, "").trim();
   const i = clean.indexOf(":");
   if (i < 0) return { app: "ntwrk", city: clean || "nyc" };
   const app = clean.slice(0, i).trim(), city = clean.slice(i + 1).trim();
