@@ -63,6 +63,7 @@ function parseNegationAwareTokens(text: string): ParsedToken[] {
       continue;
     }
     if (CLAUSE_BREAKERS.has(tok)) {
+      if (tok === "yet" && activeNegCue !== undefined) continue;
       activeNegCue = undefined;
       negBudget = 0;
       continue;
