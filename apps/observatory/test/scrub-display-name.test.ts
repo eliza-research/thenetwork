@@ -9,6 +9,11 @@ describe("displayName PII scrubbing", () => {
     expect(displayName("maya@example.com", false)).toBe("[email]");
   });
 
+  test("an astral last token keeps a whole initial, not a lone surrogate", () => {
+    expect(displayName("Maya \u{1F680}rocket", false)).toBe("Maya \u{1F680}.");
+    expect(displayName("Maya \u{1F680}rocket", false).isWellFormed()).toBe(true);
+  });
+
   test("ordinary names and the reveal path are unchanged", () => {
     expect(displayName("Maya Rose Chen", false)).toBe("Maya C.");
     expect(displayName("Maya", false)).toBe("Maya");
