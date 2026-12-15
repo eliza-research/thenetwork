@@ -20,7 +20,7 @@ export async function enrichPersona(p: Persona, llm: LLM): Promise<Persona> {
   const userPrompt = `City: ${p.homeCity === "sf" ? "San Francisco" : "New York City"}
 Facts (must stay consistent):
 - Name: ${p.name}; age they state: ${p.public.claimedAge}; gender: ${p.gender}; neighborhood: ${p.routine.homeArea}
-- Life situation archetype: ${p.archetype.replace("_", " ")}
+- Life situation archetype: ${p.archetype.replaceAll("_", " ")}
 - Interests they talk about: ${p.public.statedInterests.map(label).join(", ")}
 - Skills: ${p.public.statedSkills.map(s => SKILLS.find(x => x.tag === s)?.label ?? s).join(", ") || "none notable"}
 - Wants: ${p.public.statedIntents.map(i => i.text).join("; ") || "nothing specific"}
