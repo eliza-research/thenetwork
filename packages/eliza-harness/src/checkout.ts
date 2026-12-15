@@ -133,7 +133,7 @@ function runCommand(
 ): { status: number; stdout: string; stderr: string } {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    env: options.env,
+    env: { ...(options.env ?? process.env), GIT_TERMINAL_PROMPT: "0" },
     encoding: "utf8",
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
   });
