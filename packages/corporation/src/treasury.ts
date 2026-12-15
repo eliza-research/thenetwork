@@ -99,14 +99,14 @@ export type TreasuryAccountName =
   | "commons_payable_10pct"
   | "ap_payouts";
 
-export const LEDGER_ACCOUNT_NAMES: Readonly<Record<LedgerAccount, TreasuryAccountName>> = {
+export const LEDGER_ACCOUNT_NAMES: Readonly<Record<LedgerAccount, TreasuryAccountName>> = Object.freeze({
   CashOperating: "cash_operating",
   ArNet60: "ar_net60",
   StripeReserve: "stripe_reserve",
   TaxReserve26Pct: "tax_reserve_26pct",
   CommonsPayable10Pct: "commons_payable_10pct",
   ApPayouts: "ap_payouts",
-};
+});
 
 export interface TreasuryAccountBalances {
   cash_operating: number;
