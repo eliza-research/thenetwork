@@ -178,7 +178,18 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "RUBYOPT" ||
       key === "PERL5OPT" ||
       key === "JAVA_TOOL_OPTIONS" ||
-      key === "_JAVA_OPTIONS"
+      key === "_JAVA_OPTIONS" ||
+      key === "LD_PRELOAD" ||
+      key === "LD_AUDIT" ||
+      key === "DYLD_LIBRARY_PATH" ||
+      key === "DYLD_INSERT_LIBRARIES" ||
+      key === "DYLD_FALLBACK_LIBRARY_PATH" ||
+      key === "NODE_OPTIONS" ||
+      key === "PYTHONSTARTUP" ||
+      key === "PYTHONHOME" ||
+      key === "RUBYLIB" ||
+      key === "PERL5LIB" ||
+      key === "JDK_JAVA_OPTIONS"
     ) {
       continue;
     }
