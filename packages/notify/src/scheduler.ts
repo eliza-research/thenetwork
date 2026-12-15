@@ -379,8 +379,9 @@ export class Notifier {
 
   /** For a surface that lists its own items (the MCP connector): token to subject ids, or null. */
   async redeemSubjects(callerPersonId: string, surface: Surface, token: string, now: number): Promise<string[] | null> {
-    await this.store.touch(callerPersonId, surface, now);
-    const items = await this.redeem(token, callerPersonId, surface, now);
+    const person = typeof callerPersonId === "string" ? callerPersonId.trim() : callerPersonId;
+    await this.store.touch(person, surface, now);
+    const items = await this.redeem(token, person, surface, now);
     return items && items.map(i => i.subjectId);
   }
 
