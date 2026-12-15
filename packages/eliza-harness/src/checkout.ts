@@ -235,6 +235,9 @@ function assertRuntimeAlignment(at: ElizaCheckout): void {
   for (const dep of ALIGNED_DEPS) {
     const elizaVersion = elizaDeps[dep];
     const localVersion = localDeps[dep];
+    if ([elizaVersion, localVersion].some(v => v !== undefined && /^(file|link|portal):/.test(v))) {
+      throw new Error(`Version for "${dep}" uses a local path protocol ("${elizaVersion ?? "missing"}" / "${localVersion ?? "missing"}"); pin a published version so both sides can move together.`);
+    }
     if (!elizaVersion || !localVersion || elizaVersion !== localVersion) {
       throw new Error(
         `Version mismatch for "${dep}": pinned Eliza plugin-network has "${elizaVersion ?? "missing"}", @thenetwork/core has "${localVersion ?? "missing"}". Move both together.`,
