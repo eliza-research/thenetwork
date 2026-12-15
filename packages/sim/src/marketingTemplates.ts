@@ -529,7 +529,7 @@ export function renderMarketingTemplate(
 ): MarketingTemplateResponse {
   const stream = rng ?? new Rng(hash32("mkt-tpl", req.platform, req.role, req.sentiment, req.seedKey));
   const city = CITY_DISPLAY[req.city?.toLowerCase() ?? "nyc"] ?? req.city ?? "NYC";
-  const lane = LANE_LABEL[req.desireLane ?? "friends_belonging"];
+  const lane = LANE_LABEL[req.desireLane ?? "friends_belonging"] ?? LANE_LABEL.friends_belonging;
   const venue = req.venueName ?? "Neighborhood Roasters";
   const brand = req.brandName ?? "The Network";
   const refSuffix = stream.int(100, 999);
@@ -538,7 +538,7 @@ export function renderMarketingTemplate(
   let pool: readonly string[] | undefined;
   if (req.role === "vip") {
     const subtype = req.vipSubtype ?? "startup_founder";
-    pool = VIP_TEMPLATES[subtype][req.sentiment];
+    pool = VIP_TEMPLATES[subtype]?.[req.sentiment];
   } else if (req.role === "bd_venue") {
     pool = BD_VENUE_TEMPLATES[req.sentiment];
   } else if (req.role === "applicant" || req.role === "creator") {
@@ -556,7 +556,7 @@ export function renderMarketingTemplate(
     pool = SOCIAL_PLATFORM_TEMPLATES[req.platform][req.sentiment];
   }
 
-  const chosenPool = pool && pool.length > 0 ? pool : FALLBACK_TEMPLATES[req.sentiment];
+  const chosenPool = pool && pool.length > 0 ? pool : FALLBACK_TEMPLATES[req.sentiment] ?? FALLBACK_TEMPLATES.curious;
   const raw = stream.pick(chosenPool);
   const rendered = renderTokens(raw, {
     city,
