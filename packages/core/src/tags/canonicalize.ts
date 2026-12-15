@@ -99,6 +99,7 @@ const CURATED_ALIASES: readonly [string, AliasTarget][] = [
 
   // Housing
   ["studio apt", { tagId: "housing_type:studio" }],
+  ["short term lease", { tagId: "housing_type:short_term" }],
   ["1br", { tagId: "housing_type:1br" }],
   ["1 br", { tagId: "housing_type:1br" }],
   ["one bedroom", { tagId: "housing_type:1br" }],
