@@ -7,24 +7,24 @@ import type { SegmentOption } from "./Segments.tsx";
 import { StatusMark, type StatusTone } from "./StatusMark.tsx";
 
 /** The request segments for a `Segments` row, in order; filter the rows with the generated `requestShown(outcome, segment)`. */
-export const requestSegmentOptions: (SegmentOption & { value: RequestSegment })[] = [
-  { value: "OpenSegment", label: "Open" },
-  { value: "FulfilledSegment", label: "Fulfilled" },
-  { value: "NoneSegment", label: "None" },
-  { value: "AnsweredSegment", label: "Answered" },
-  { value: "AllSegment", label: "All" },
-];
+export const requestSegmentOptions: (SegmentOption & { value: RequestSegment })[] = Object.freeze([
+  Object.freeze({ value: "OpenSegment", label: "Open" }),
+  Object.freeze({ value: "FulfilledSegment", label: "Fulfilled" }),
+  Object.freeze({ value: "NoneSegment", label: "None" }),
+  Object.freeze({ value: "AnsweredSegment", label: "Answered" }),
+  Object.freeze({ value: "AllSegment", label: "All" }),
+]) as (SegmentOption & { value: RequestSegment })[];
 
 /** The columns of a request table, for `DataTable`. */
-export const requestColumns: DataColumn[] = [
-  { key: "opened", label: "Opened" },
-  { key: "member", label: "Member" },
-  { key: "asked", label: "Asked for" },
-  { key: "outcome", label: "Outcome" },
-  { key: "tries", label: "Tries", numeric: true },
-  { key: "age", label: "Age", numeric: true },
-  { key: "open", label: "Opportunity", hideLabel: true },
-];
+export const requestColumns: DataColumn[] = Object.freeze([
+  Object.freeze({ key: "opened", label: "Opened" }),
+  Object.freeze({ key: "member", label: "Member" }),
+  Object.freeze({ key: "asked", label: "Asked for" }),
+  Object.freeze({ key: "outcome", label: "Outcome" }),
+  Object.freeze({ key: "tries", label: "Tries", numeric: true }),
+  Object.freeze({ key: "age", label: "Age", numeric: true }),
+  Object.freeze({ key: "open", label: "Opportunity", hideLabel: true }),
+]) as DataColumn[];
 
 const outcomeTone: Record<RequestOutcome, StatusTone> = {
   ProbingOutcome: "neutral",
