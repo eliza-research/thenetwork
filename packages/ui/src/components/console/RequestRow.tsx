@@ -67,11 +67,11 @@ export function RequestRow({ opened, member, label, detail, outcome, outcomeLabe
       <DataCell muted>{opened}</DataCell>
       <DataCell>{member}</DataCell>
       <DataCell>
-        {label}
-        {detail ? <span className="text-muted-foreground"> · {detail}</span> : null}
+        {typeof label === "string" && label.trim() ? label : "request"}
+        {typeof detail === "string" && detail.trim() ? <span className="text-muted-foreground"> · {detail}</span> : null}
       </DataCell>
       <DataCell>
-        <StatusMark tone={outcomeTone[outcome]} label={outcomeLabel} showLabel />
+        <StatusMark tone={outcomeTone[outcome]} label={typeof outcomeLabel === "string" && outcomeLabel.trim() ? outcomeLabel : "unknown"} showLabel />
       </DataCell>
       <DataCell numeric>{tries}</DataCell>
       <DataCell numeric title={ageTitle}>
