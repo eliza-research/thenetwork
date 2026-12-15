@@ -197,7 +197,7 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
       }
       continue;
     }
-    stack.push(seg);
+    stack.push(seg.replace(/[. ]+$/, ""));
   }
 
   return { normalized: stack.join("/"), traversalEscape };
