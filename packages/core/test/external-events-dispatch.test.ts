@@ -514,4 +514,33 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     });
     expect(payloadErr).toEqual({ ok: false, status: 200, error: "meetup_cancel_event_error" });
   });
+
+  test("executeExternalEventRequest caps an oversized provider body instead of buffering it whole", async () => {
+    const req = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
+    let cancelled = false;
+    const chunk = new TextEncoder().encode("x".repeat(64 * 1024));
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"id":"evt_1","pad":"'));
+        for (let i = 0; i < 40; i++) controller.enqueue(chunk);
+        controller.enqueue(new TextEncoder().encode('"}'));
+        controller.close();
+      },
+      cancel() { cancelled = true; },
+    });
+    const oversized = await executeExternalEventRequest(req, {
+      fetchImpl: async () => new Response(body, { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    expect(cancelled).toBe(true);
+    expect(oversized.ok).toBe(true);
+    if (oversized.ok) {
+      expect(oversized.data.id).toBeUndefined();
+      expect(String(oversized.data.raw ?? "").length).toBeLessThanOrEqual(512);
+    }
+
+    const small = await executeExternalEventRequest(req, {
+      fetchImpl: async () => Response.json({ id: "evt_1" }),
+    });
+    expect(small).toEqual({ ok: true, status: 200, data: { id: "evt_1" } });
+  });
 });

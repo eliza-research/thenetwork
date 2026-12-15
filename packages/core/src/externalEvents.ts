@@ -1241,8 +1241,36 @@ function isAllowedExternalEventUrl(rawUrl: string, env: DevLoopbackEnv = process
   }
 }
 
+const EXTERNAL_EVENT_MAX_RESPONSE_BYTES = 1024 * 1024;
+
 async function parseJsonObject(res: Response): Promise<Record<string, unknown>> {
-  const raw = await res.text();
+  if (!res.body) return {};
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > EXTERNAL_EVENT_MAX_RESPONSE_BYTES) {
+    await res.body.cancel().catch(() => undefined);
+    return { raw: "" };
+  }
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > EXTERNAL_EVENT_MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      const prefix = new TextDecoder().decode(parts[0] ?? new Uint8Array());
+      return { raw: prefix.slice(0, 512) };
+    }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.byteLength;
+  }
+  const raw = new TextDecoder().decode(bytes);
   if (!raw.trim()) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
