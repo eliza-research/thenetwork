@@ -53,8 +53,8 @@ export function listedEventMinimumAge(
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
-  const spelledMin = /\b(?:twenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)|(?:no\s+one|nobody|none)\s+under\s+twenty[ -]one|under\s+twenty[ -]one\s+(?:will\s+)?(?:not|never)\s+(?:be\s+)?(?:admitted|allowed|permitted))\b/i.test(words) ? 21
-    : /\b(?:eighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)|(?:no\s+one|nobody|none)\s+under\s+eighteen|under\s+eighteen\s+(?:will\s+)?(?:not|never)\s+(?:be\s+)?(?:admitted|allowed|permitted))\b/i.test(words) ? 18 : 0;
+  const spelledMin = /\b(?:twenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)|(?:no\s+one|nobody|none)\s+under\s+twenty[ -]one(?!\s+(?:will\s+)?(?:not\s+|never\s+)?be\s+turned\s+away|\s+will\s+be\s+(?:welcomed|admitted))|under\s+twenty[ -]one\s+(?:will\s+)?(?:not|never)\s+(?:be\s+)?(?:admitted|allowed|permitted))\b/i.test(words) ? 21
+    : /\b(?:eighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)|(?:no\s+one|nobody|none)\s+under\s+eighteen(?!\s+(?:will\s+)?(?:not\s+|never\s+)?be\s+turned\s+away|\s+will\s+be\s+(?:welcomed|admitted))|under\s+eighteen\s+(?:will\s+)?(?:not|never)\s+(?:be\s+)?(?:admitted|allowed|permitted))\b/i.test(words) ? 18 : 0;
   const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
   return Math.max(cueMin, ...explicit, ...ranged);
 }
