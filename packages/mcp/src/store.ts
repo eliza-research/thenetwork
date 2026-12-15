@@ -447,6 +447,7 @@ export class MemoryOAuthStore implements OAuthStore {
   async auditRows(limit = 1000) { return this.rows.slice(-limit).map(r => ({ ...r })); }
 
   async hit(bucket: string, windowMs: number, at: number) {
+    if (!Number.isFinite(at) || at < 0) throw new Error("rate-limit hit time must be a finite non-negative time");
     const start = at - (at % windowMs);
     const cur = this.windows.get(bucket);
     if (!cur || cur.start !== start) { this.windows.set(bucket, { start, count: 1, windowMs }); return 1; }
