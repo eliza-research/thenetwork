@@ -24,11 +24,13 @@ export type AuthShellProps = Omit<ComponentProps<"div">, "title"> & {
  */
 export function AuthShell({ app, title, chrome = { brandMark: true, legalLinks: true }, homeHref, siteOrigin = "", className, children, ...props }: AuthShellProps) {
   const brand = brandFor(app);
+  const origin = typeof siteOrigin === "string" ? siteOrigin.trim().replace(/\/+$/, "") : "";
+  const home = typeof homeHref === "string" && homeHref.trim() ? homeHref.trim() : `${origin}/`;
   return (
     <div data-brand={brandIdFor[app]} className={cn("min-h-dvh bg-background font-sans text-foreground", className)} {...props}>
       <div className="mx-auto flex w-full max-w-md flex-col gap-12 px-4 py-10">
         {chrome.brandMark ? (
-          <Wordmark brand={brand} href={homeHref ?? `${siteOrigin}/`} className="self-start">
+          <Wordmark brand={brand} href={home} className="self-start">
             {brand.domain}
           </Wordmark>
         ) : null}
@@ -36,7 +38,7 @@ export function AuthShell({ app, title, chrome = { brandMark: true, legalLinks: 
           <h1 className="text-2xl font-semibold">{title}</h1>
           {children}
         </main>
-        {chrome.legalLinks ? <SiteFooter className="p-0" origin={siteOrigin} /> : null}
+        {chrome.legalLinks ? <SiteFooter className="p-0" origin={origin} /> : null}
       </div>
     </div>
   );
