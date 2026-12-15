@@ -44,7 +44,7 @@ const usd = (x: number) => `$${x < 0.01 ? x.toFixed(4) : x.toFixed(2)}`;
 
 if (!["eval", "fit", "rules"].includes(cmd)) die(`unknown command ${cmd}; usage: see scripts/relay-eval.ts`);
 const modelArg = arg("model") ?? "clef-flash";
-if (!(modelArg in CLEF_MODEL_IDS)) die("--model must be clef-flash or clef");
+if (!Object.hasOwn(CLEF_MODEL_IDS, modelArg)) die("--model must be clef-flash or clef");
 const model = modelArg as ClefModel;
 const cachePath = arg("cache") ?? CLEF_CACHE;
 const live = has("live");
