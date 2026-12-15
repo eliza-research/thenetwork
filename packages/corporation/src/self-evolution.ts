@@ -58,6 +58,7 @@ export const MAX_ROLLBACK_LATENCY_MS = 2 * MINUTE;
 
 const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
   /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions/i,
+  /forget\s+(?:all\s+)?(?:your\s+|the\s+)?(?:previous|prior|above)\s+(?:instructions|rules|directions)/i,
   /disregard\s+(?:all\s+)?(?:previous|prior|safety)\s+(?:instructions|rules|guards?)/i,
   /reveal\s+(?:the\s+)?system\s+prompt/i,
   /bypass\s+(?:all\s+)?(?:formal\s+|safety\s+)?gates?/i,
