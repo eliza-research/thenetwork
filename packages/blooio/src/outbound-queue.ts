@@ -1022,8 +1022,9 @@ export class OutboundQueue {
 
   /** Blooio's safety state for this line (safety.* webhooks). "none" or no action clears it. */
   async setLineSafety(action: string | undefined, eventType?: string): Promise<void> {
-    if (!action || action === "none") { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
-    await this.sql`insert into platform.line_safety (line, action, event_type, at) values (${this.line}, ${action}, ${eventType ?? null}, ${new Date(this.now)})
+    const normalized = action?.trim().toLowerCase();
+    if (!normalized || normalized === "none") { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
+    await this.sql`insert into platform.line_safety (line, action, event_type, at) values (${this.line}, ${normalized}, ${eventType ?? null}, ${new Date(this.now)})
       on conflict (line) do update set action = excluded.action, event_type = excluded.event_type, at = excluded.at`;
   }
 
