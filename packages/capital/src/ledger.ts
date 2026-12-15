@@ -34,6 +34,7 @@ interface MemberRec {
   removed: boolean;
   /** First confirmed abuse: the vouch stake window is measured to this time, not to the removal. */
   abuseAt?: number;
+  abusePenalized?: boolean;
 }
 interface PlanRec { accepted: boolean; startsAt: number; confirmed: boolean; resolved: boolean; attendedEntry?: LedgerEntry; feedback: boolean }
 interface HelpRec { helper: MemberId; recipient: MemberId; resolved: boolean }
@@ -225,9 +226,10 @@ export class CapitalLedger {
       }
       case "abuse_confirmed": {
         const m = this.members.get(ev.member);
-        if (m && m.abuseAt !== undefined) break;
-        if (m) m.abuseAt = ev.t;
+        if (!m || m.abusePenalized) break;
+        if (m.abuseAt === undefined) m.abuseAt = ev.t;
         if (!this.isEligible(ev.member)) break;
+        m.abusePenalized = true;
         this.penalize(ev.member, "abuse", c.penalty.abuse, ev, [], `confirmed ${ev.kind}`, out);
         break;
       }
