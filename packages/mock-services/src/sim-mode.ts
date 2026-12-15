@@ -45,6 +45,14 @@ export async function bootSimulationMode(opts: SimulationModeOptions = {}): Prom
 
   let r2Server: HttpServer | undefined;
   let cloudServer: HttpServer | undefined;
+  const prevEnv: Array<[string, string | undefined]> = [];
+  const restoreEnv = (): void => {
+    for (const [k, prev] of prevEnv) {
+      if (prev === undefined) delete process.env[k];
+      else process.env[k] = prev;
+    }
+    prevEnv.length = 0;
+  };
 
   try {
     if (opts.rootListeners !== false) {
@@ -96,7 +104,6 @@ export async function bootSimulationMode(opts: SimulationModeOptions = {}): Prom
       cloudOrigin,
     });
 
-    const prevEnv: Array<[string, string | undefined]> = [];
     if (opts.applyProcessEnv) {
       for (const [k, v] of Object.entries(env)) {
         prevEnv.push([k, process.env[k]]);
@@ -126,10 +133,7 @@ export async function bootSimulationMode(opts: SimulationModeOptions = {}): Prom
         if (stopped) return;
         stopped = true;
         installed.restore();
-        for (const [k, prev] of prevEnv) {
-          if (prev === undefined) delete process.env[k];
-          else process.env[k] = prev;
-        }
+        restoreEnv();
         await Promise.all([
           r2Server?.stop(force),
           cloudServer?.stop(force),
@@ -138,6 +142,8 @@ export async function bootSimulationMode(opts: SimulationModeOptions = {}): Prom
       },
     };
   } catch (err) {
+    // A failed boot must not leave the simulation env pointing at stopped servers.
+    restoreEnv();
     await Promise.all([r2Server?.stop(true), cloudServer?.stop(true), mock.stop(true)]);
     throw err;
   }
