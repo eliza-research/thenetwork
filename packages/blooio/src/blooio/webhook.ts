@@ -103,8 +103,9 @@ const toMs = (v: number | undefined, fallback: number): number =>
   v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v;
 
 function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
-  if (!Array.isArray(attachments)) return [];
-  return [...new Set(attachments
+  const list = Array.isArray(attachments) ? attachments : isPlainObject(attachments) ? [attachments] : [];
+  if (!list.length) return [];
+  return [...new Set(list
     .map((a) => (typeof a === "string" ? a.trim() : isPlainObject(a) ? str(a.url) : undefined))
     .filter((u): u is string => !!u && isAllowedMediaUrl(u, env)))];
 }
