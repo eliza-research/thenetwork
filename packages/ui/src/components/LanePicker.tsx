@@ -63,7 +63,7 @@ export function defaultLanesForApp(app: AppKey, availableLanes?: readonly Domain
 /** Filters a lane selection by age eligibility using the generated `domainAllowedForAge` rule. */
 export function filterLanesForAge(lanes: readonly DomainId[], age: number): DomainId[] {
   return [...new Set(lanes)].filter(
-    (domain) => ID_TO_MEMBER_DOMAIN[domain] !== undefined && domainAllowedForAge(ID_TO_MEMBER_DOMAIN[domain], age),
+    (domain) => Object.hasOwn(ID_TO_MEMBER_DOMAIN, domain) && domainAllowedForAge(ID_TO_MEMBER_DOMAIN[domain], age),
   );
 }
 
