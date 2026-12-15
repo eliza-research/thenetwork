@@ -333,7 +333,7 @@ async function alone<T>(at: ElizaCheckout, work: () => Promise<T>): Promise<T> {
   const ownerTmp = path.join(lockDir, `owner.${process.pid}.${token}.tmp`);
   try {
     const owner: LockOwner = { pid: process.pid, token, startedAt: Date.now() };
-    writeFileSync(ownerTmp, `${JSON.stringify(owner, null, 2)}\n`, "utf8");
+    writeFileSync(ownerTmp, `${JSON.stringify(owner, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
     renameSync(ownerTmp, ownerFile);
   } catch (error) {
     rmSync(lockDir, { recursive: true, force: true });
