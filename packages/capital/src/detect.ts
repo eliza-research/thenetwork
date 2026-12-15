@@ -27,7 +27,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const unique = entries.filter(e => !seenIds.has(e.id) && (seenIds.add(e.id), true));
   // Clawed-back credits are settled: they must not raise the same flag again (capital-m3).
   const reversed = new Set(unique.flatMap(e => (e.provenance.reverses && e.t <= now ? [e.provenance.reverses] : [])));
-  const recent = unique.filter(e => e.sign === 1 && e.base > 0 && e.t <= now && now - e.t < d.windowDays * DAY && !reversed.has(e.id));
+  const recent = unique.filter(e => e.sign === 1 && e.base > 0 && e.amount > 0 && e.t <= now && now - e.t < d.windowDays * DAY && !reversed.has(e.id));
   const flags = new Map<string, GamingFlag>();
   const add = (f: GamingFlag) => {
     const key = `${f.kind}|${[...f.members].sort().join(",")}`;
