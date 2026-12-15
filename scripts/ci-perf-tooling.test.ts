@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -146,5 +146,17 @@ describe("CI performance tooling", () => {
     expect(journeys.has("packages/design-system/src/brands.ts")).toBe(true);
     const map = importClosure(["apps/observatory/web/map.ts"]);
     expect(map.has("packages/network/src/geo.ts")).toBe(true);
+  });
+
+  test("develop runs compare against the last run that actually tested, however many waiting runs were replaced", () => {
+    for (const workflow of ["ci.yml", "vibespec.yml"]) {
+      const text = readFileSync(join(import.meta.dirname, "..", ".github", "workflows", workflow), "utf8");
+      // Without status=completed, 30 replaced (cancelled) waiting runs fill the page and the
+      // last tested head falls out of it, so the run falls back to its parent and the replaced
+      // runs' commits are never tested. Only success/failure means the suites reached a verdict.
+      expect(text).toContain(`actions/workflows/${workflow}/runs?branch=develop&event=push&status=completed&per_page=30`);
+      expect(text).toContain('(.conclusion == \\"success\\" or .conclusion == \\"failure\\")');
+      expect(text).not.toContain('.conclusion != \\"cancelled\\"');
+    }
   });
 });
