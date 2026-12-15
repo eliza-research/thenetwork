@@ -79,11 +79,11 @@ export function ProposeTray({
   return (
     <div className={cn("flex flex-col gap-3 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg", className)} {...props}>
       <ul aria-label="Picked members" className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {picks.map((pick) => (
+        {[...new Map(picks.map((pick) => [pick.id, pick])).values()].map((pick) => (
           <li key={pick.id} className="flex items-center gap-1">
-            {pick.name}
+            {pick.name.trim() ? pick.name : "Unnamed member"}
             {pick.minor ? <StatusMark tone="destructive" label="under 18" /> : pick.busy ? <StatusMark tone="warn" label="busy" /> : null}
-            <Button variant="ghost" size="icon" aria-label={`Remove ${pick.name}`} onClick={() => onRemove(pick.id)} className="size-5 rounded-sm text-muted-foreground">
+            <Button variant="ghost" size="icon" aria-label={`Remove ${pick.name.trim() ? pick.name : "Unnamed member"}`} onClick={() => onRemove(pick.id)} className="size-5 rounded-sm text-muted-foreground">
               <Icon name="close" size="sm" />
             </Button>
           </li>
@@ -93,7 +93,7 @@ export function ProposeTray({
       {formShown ? (
         <div className="flex flex-wrap items-center gap-2">
           <Select className="w-36" aria-label="Category" value={category} onValueChange={onCategoryChange}>
-            {categories.map((choice) => (
+            {[...new Set(categories.map((choice) => choice.trim()).filter(Boolean))].map((choice) => (
               <SelectItem key={choice} value={choice}>
                 {choice}
               </SelectItem>
