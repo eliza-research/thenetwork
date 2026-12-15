@@ -382,6 +382,8 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
     });
     if (fetchedCommit.status !== 0) {
       mustRun("git", ["fetch", "origin", at.branch], { cwd: at.root, inherit: true });
+      const fetched = runCommand("git", ["rev-parse", "--verify", "--quiet", `${at.commit}^{commit}`], { cwd: at.root }).status === 0;
+      if (!fetched) throw new Error(`Pinned Eliza commit ${at.commit} was not fetched from ${at.remote} on branch ${at.branch}; repin to a commit reachable from that branch.`);
     }
   }
 
