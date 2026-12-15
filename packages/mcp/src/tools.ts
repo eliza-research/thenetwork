@@ -753,7 +753,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   if (name === "list_looking_for" || changesLookingFor) {
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     if (!changesLookingFor) return { ok: true, app: host.id };
-    const ref = typeof a.ref === "string" ? a.ref.trim().toUpperCase() : "";
+    const ref = typeof a.ref === "string" ? a.ref.trim().toUpperCase().replace(/^(INT|EX|GIG|I)_/, "$1-") : "";
     if (!STANDING_INPUT_REF.test(ref)) return { ok: false, message: "ref must look like INT-DPJKAAMBLCNE, from list_looking_for." };
     return { ok: true, app: host.id, ref };
   }
