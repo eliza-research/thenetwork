@@ -27,5 +27,6 @@ export function extractiveGroupDrag(
   ownCeiling = 0.45,
   penalty = 0.18,
 ): number {
-  return groupSize >= 3 && maxOtherExtraction >= threshold && ownExtraction < ownCeiling ? penalty : 0;
+  const ceiling = Number.isFinite(ownCeiling) ? ownCeiling : 0.45;
+  return groupSize >= 3 && maxOtherExtraction >= threshold && ownExtraction < ceiling ? penalty : 0;
 }
