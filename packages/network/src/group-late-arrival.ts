@@ -45,7 +45,8 @@ const LATE_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|for
 const LATE_QUARTER_HOURS_RX = /(?<![\d.])\b(\d{1,3}(?:\.\d+)?)\s+and\s+(?:a\s+)?quarter(?=\s*(?:hours?|hrs?)\b)/gi;
 
 function normalizeLateArrivalWords(body: string): string {
-  return body.replace(/\bthree\s+quarters?\s+of\s+an?\s+hour\b/gi, "45 minutes")
+  return body.replace(/\bfew\s+(?=(?:min|mins|minutes?)\s+(?:late|behind)\b)/gi, "a few ")
+    .replace(/\bthree\s+quarters?\s+of\s+an?\s+hour\b/gi, "45 minutes")
     .replace(/\b(?:a\s+)?quarter\s+of\s+an?\s+hour\b/gi, "15 minutes")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
