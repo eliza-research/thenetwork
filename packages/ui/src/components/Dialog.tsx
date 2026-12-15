@@ -42,6 +42,7 @@ export function DialogContent({ closeLabel = "Close", className, children, ...pr
 }
 
 /** The dialog's heading and accessible name. */
-export function DialogTitle({ className, ...props }: DialogTitleProps) {
-  return <DialogPrimitive.Title className={cn("text-base leading-none font-semibold", className)} {...props} />;
+export function DialogTitle({ className, children, ...props }: DialogTitleProps) {
+  if (children == null || children === false || (typeof children === "string" && !children.trim())) children = "Dialog";
+  return <DialogPrimitive.Title className={cn("text-base leading-none font-semibold", className)} {...props}>{children}</DialogPrimitive.Title>;
 }
