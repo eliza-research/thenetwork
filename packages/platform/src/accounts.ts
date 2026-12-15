@@ -301,8 +301,8 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   const out: JoinInput = { firstName, ...reading, consent: { sms: true, ...(wording ? { wording } : {}), ...(version ? { version } : {}) } };
   if (b.neighborhood !== undefined) { const v = str(b.neighborhood, 80); if (!v) return undefined; out.neighborhood = v; }
   const coarseHome = homeCityOf(out.neighborhood);
-  const explicitHome = homeCityOf(b.homeCity);
-  if (b.homeCity !== undefined && (!explicitHome || (coarseHome && coarseHome !== explicitHome))) return undefined;
+  const explicitHome = homeCityOf(b.homeCity ?? b.home_city);
+  if ((b.homeCity ?? b.home_city) !== undefined && (!explicitHome || (coarseHome && coarseHome !== explicitHome))) return undefined;
   if (explicitHome || coarseHome) out.homeCity = explicitHome ?? coarseHome;
   if (b.zip !== undefined) { if (typeof b.zip !== "string" || !/^\d{5}$/.test(b.zip)) return undefined; out.zip = b.zip; }
   if (b.interests !== undefined) {
