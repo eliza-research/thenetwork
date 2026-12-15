@@ -108,6 +108,7 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
   public readonly fetchLog: SanitizedExternalQuery[] = [];
 
   constructor(opts: SimulatedExternalProviderOptions = {}) {
+    for (const key of ["supportedDomains", "supportedKinds", "pacing"] as const) Object.defineProperty(this, key, { writable: false });
     this.includeAdversarial = opts.includeAdversarial === true;
     this.simulateCaptchaBlock = opts.simulateCaptchaBlock === true;
     this.extraCandidates = opts.extraCandidates ?? [];
