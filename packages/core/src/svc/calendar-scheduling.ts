@@ -52,5 +52,7 @@ export function calendarReplyObservation(value: unknown, request: CalendarPreloa
 }
 
 export function calendarOwnerProof(owner: CalendarSchedulingOwner, requestSha256: string, now: number) {
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error("calendar owner proof needs a real time");
+  if (!/^[a-f0-9]{64}$/.test(requestSha256)) throw new Error("calendar owner proof needs a request digest");
   return { ...owner, purpose: calendarSchedulingPurpose, requestSha256, issuedAt: now, expiresAt: now + calendarAuthorityLifetimeMs };
 }
