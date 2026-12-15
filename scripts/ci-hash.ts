@@ -98,9 +98,16 @@ function exportTarget(exportsMap: Record<string, unknown> | undefined, key: stri
   };
   const direct = resolveValue(exportsMap[key], "");
   if (direct) return direct;
-  for (const [pattern, value] of Object.entries(exportsMap)) {
-    const starAt = pattern.indexOf("*");
-    if (starAt < 0) continue;
+  // Node resolves overlapping exports patterns by specificity, not by the
+  // order they are written in package.json: the longest prefix before the
+  // "*" wins, then the longest pattern. Taking the first match instead
+  // would hash the file a broad "./*" pattern names rather than the one
+  // the import actually loads through a narrower "./special/*".
+  const patterns = Object.entries(exportsMap)
+    .map(([pattern, value]) => ({ pattern, value, starAt: pattern.indexOf("*") }))
+    .filter(({ starAt }) => starAt >= 0)
+    .sort((a, b) => b.starAt - a.starAt || b.pattern.length - a.pattern.length);
+  for (const { pattern, value, starAt } of patterns) {
     const prefix = pattern.slice(0, starAt);
     const suffix = pattern.slice(starAt + 1);
     if (key.startsWith(prefix) && key.endsWith(suffix) && key.length >= prefix.length + suffix.length) {
