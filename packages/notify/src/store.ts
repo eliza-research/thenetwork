@@ -184,6 +184,7 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async insertToken(t: TaskToken) {
+    if (!Array.isArray(t.itemIds) || new Set(t.itemIds).size !== t.itemIds.length) return false;
     if (this.tokens.has(t.token)) return false;
     this.tokens.set(t.token, { ...t, itemIds: [...t.itemIds] });
     return true;
