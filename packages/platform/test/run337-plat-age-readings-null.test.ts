@@ -7,5 +7,6 @@ describe("plat-age-readings-null", () => {
     expect(ageStandingOf(row(null, null)).floor?.readings).toBeNull();
     expect(ageStandingOf(row("", "  ")).floor?.readings).toBeNull();
     expect(ageStandingOf(row(20040101, 20050101)).floor?.readings).toEqual({ lower: 20040101, upper: 20050101, youngest: 20050101 });
+    expect(ageStandingOf(row(20050101.5, 20050101)).floor?.readings).toBeNull(); expect(ageStandingOf(row("0x1312d00", 20050101)).floor?.readings).toBeNull(); expect(ageStandingOf(row(0, 20050101)).floor?.readings).toBeNull();
   });
 });
