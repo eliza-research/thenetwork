@@ -104,14 +104,19 @@ function mapYelpPrice(price?: string): VenuePriceTier {
   return 4;
 }
 
-function mapYelpCategory(categories: Array<{ alias?: string; title?: string }> = []): {
+function mapYelpCategory(categories: unknown): {
   category: VenueCategory;
   isBarOnly: boolean;
   isAlcoholCentric: boolean;
   alcoholOptional: boolean;
   ageMin: number;
 } {
-  const aliases = categories.map(c => (c.alias ?? "").toLowerCase());
+  // Provider payloads are untrusted JSON: a non-array categories field or a malformed
+  // entry must not throw and drop every other business in the same search response.
+  // Valid aliases still classify (a brewery beside a malformed entry stays ageMin 21).
+  const aliases = (Array.isArray(categories) ? categories : [])
+    .flatMap(c => (c && typeof c === "object" && typeof (c as { alias?: unknown }).alias === "string"
+      ? [(c as { alias: string }).alias.toLowerCase()] : []));
   if (aliases.some(a => a.includes("food_court") || a.includes("foodhall"))) {
     return { category: "food_hall", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
   }
@@ -335,14 +340,15 @@ function mapGoogleStatus(status?: string): VenueOpenStatusResult["status"] {
   }
 }
 
-function mapGoogleTypes(types: string[] = []): {
+function mapGoogleTypes(types: unknown): {
   category: VenueCategory;
   isBarOnly: boolean;
   isAlcoholCentric: boolean;
   alcoholOptional: boolean;
   ageMin: number;
 } {
-  const set = new Set(types.map(t => t.toLowerCase()));
+  const set = new Set((Array.isArray(types) ? types : [])
+    .flatMap(t => (typeof t === "string" ? [t.toLowerCase()] : [])));
   if (set.has("coffee_shop") || set.has("cafe")) return { category: "coffee_shop", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
   if (set.has("bakery")) return { category: "bakery_cafe", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
   if (set.has("book_store")) return { category: "bookstore_cafe", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
