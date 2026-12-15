@@ -120,7 +120,7 @@ const LINE_STATUS: Record<StandingStatus, string> = { active: "active", paused: 
 export const STANDING_COPY = {
   listHeader: (app: string, page: number, pages: number) => `What you're looking for in ${app} (${page}/${pages})`,
   listLine: (e: StandingEntry, endsSoon: boolean, tz?: string) =>
-    `${e.number}. ${e.summary} · ${Object.hasOwn(LINE_STATUS, e.status) ? LINE_STATUS[e.status] : "active"}${e.inProgress ? " · introduction in progress" : ""}${endsSoon && e.endsAt !== null && Number.isFinite(e.endsAt) ? ` · ends ${standingDate(e.endsAt, tz)}` : ""} · ${e.ref}`,
+    `${e.number}. ${e.summary} · ${Object.hasOwn(LINE_STATUS, e.status) ? LINE_STATUS[e.status] : "active"}${e.inProgress ? " · introduction in progress" : ""}${endsSoon && e.endsAt !== null && Number.isFinite(e.endsAt) && Math.abs(e.endsAt) <= 8.64e15 ? ` · ends ${standingDate(e.endsAt, tz)}` : ""} · ${e.ref}`,
   listFooter: (first: number, nextPage: number | undefined) =>
     `Reply PAUSE ${first}, RESUME ${first} or CLOSE ${first}.${nextPage ? ` For more, say “list my intents ${nextPage}”.` : ""}`,
   listEmpty: (app: string) => `Nothing is active for you in ${app} right now. Tell me what you'd like to find.`,
