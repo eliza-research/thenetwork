@@ -127,7 +127,7 @@ export function countSignalPiiMatches(texts: readonly string[]): number {
  */
 export function fenceUntrusted(label: string, payload: string): string {
   const safeLabel = label.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "untrusted";
-  const sanitized = payload
+  const sanitized = payload.replace(/[\u200b-\u200d\ufeff]/g, "")
     // Chat-template control tokens beyond the ChatML five: developer/tool/function roles,
     // end-of-text markers and Llama/Gemma turn markers must not survive inside the fence,
     // where a downstream template could read them as a role boundary.
