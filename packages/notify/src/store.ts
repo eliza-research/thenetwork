@@ -121,7 +121,7 @@ export class MemoryNotifyStore implements NotifyStore {
       i.seenOn = surface;
       changed.push(i.id);
     }
-    return changed;
+    return wanted ? [...wanted].filter(id => changed.includes(id)) : changed;
   }
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
