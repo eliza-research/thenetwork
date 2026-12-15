@@ -316,6 +316,7 @@ export class DemandExchangeEngine {
 
   registerMerchant(merchantId: string, name: string): MerchantExchangeRecord {
     merchantId = merchantId.trim();
+    if (!merchantId) throw new Error("registerMerchant requires a non-blank merchantId");
     name = name.trim();
     const existing = this.merchants.get(merchantId);
     if (existing) return this.cloneMerchant(existing);
@@ -352,7 +353,7 @@ export class DemandExchangeEngine {
   }
 
   getMerchant(merchantId: string): MerchantExchangeRecord | undefined {
-    const r = this.merchants.get(merchantId);
+    const r = this.merchants.get(merchantId.trim());
     return r ? this.cloneMerchant(r) : undefined;
   }
 
@@ -367,7 +368,8 @@ export class DemandExchangeEngine {
 
   listOffers(merchantId?: string): ManagedDemandOffer[] {
     const all = [...this.offers.values()];
-    return (merchantId ? all.filter((o) => o.merchantId === merchantId) : all).map((o) => this.cloneOffer(o));
+    const wanted = merchantId?.trim();
+    return (wanted ? all.filter((o) => o.merchantId === wanted) : all).map((o) => this.cloneOffer(o));
   }
 
   verifyInvariants(): boolean {

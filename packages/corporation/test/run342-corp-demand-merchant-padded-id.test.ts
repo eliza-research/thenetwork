@@ -8,5 +8,8 @@ describe("corp-demand-merchant-padded-id", () => {
     expect(rec.merchantId).toBe("m1");
     expect(rec.name).toBe("Acme");
     expect(engine.getMerchant("m1")?.name).toBe("Acme");
+    expect(engine.getMerchant(" m1 ")?.name).toBe("Acme");
+    expect(engine.listOffers(" m1 ")).toEqual([]);
+    expect(() => engine.registerMerchant("  ", "Blank")).toThrow("merchantId");
   });
 });
