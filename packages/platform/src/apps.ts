@@ -177,7 +177,7 @@ function brand(name: string, domain: string, agentName: string, what: string, mi
   };
 }
 
-export const APPS: Record<AppId, AppInfo> = {
+export const APPS: Record<AppId, AppInfo> = Object.freeze({
   ntwrk: {
     id: "ntwrk", name: "The Network", domain: "ntwrk.party", joinMode: "invite", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
     brand: brand("The Network", "ntwrk.party", "the Network's agent", "messages about people, plans, and events you asked for.", MIN_MEMBER_AGE),
@@ -198,7 +198,7 @@ export const APPS: Record<AppId, AppInfo> = {
     brand: brand("friends", "friends.help", "friends.help's planner", "friends and plans in your city that you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("friends.help", "questions about what I like to do, invitations to plans, plan details and reminders") },
   },
-};
+});
 
 /** The whole first message that names an app on the shared line ("slop", "slop.date", "join slop"). Data, so a line table can extend it. */
 export const APP_KEYWORDS: Record<AppId, readonly string[]> = Object.fromEntries(
