@@ -583,15 +583,42 @@ export class DemandExchangeEngine {
     merchantIdOrOfferId: string,
     offerId?: string,
   ): DemandExchangeResult<{ merchant: MerchantExchangeRecord; offer?: ManagedDemandOffer }> {
-    const resolvedOffer = offerId ? this.offers.get(offerId) : this.offers.get(merchantIdOrOfferId);
-    const merchant = resolvedOffer
-      ? this.merchants.get(resolvedOffer.merchantId)
-      : this.merchants.get(merchantIdOrOfferId);
-    if (!merchant) {
-      return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant/offer '${merchantIdOrOfferId}'.` };
+    let merchant: MerchantExchangeRecord | undefined;
+    let targetOffer: ManagedDemandOffer | undefined;
+
+    if (offerId !== undefined) {
+      merchant = this.merchants.get(merchantIdOrOfferId);
+      if (!merchant) {
+        return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${merchantIdOrOfferId}'.` };
+      }
+      targetOffer = this.offers.get(offerId);
+      if (!targetOffer) {
+        return {
+          ok: false,
+          code: "OFFER_NOT_FOUND",
+          reason: `Unknown demand offer '${offerId}'.`,
+          state: { ...merchant.state },
+        };
+      }
+      if (targetOffer.merchantId !== merchant.merchantId) {
+        return {
+          ok: false,
+          code: "OFFER_MERCHANT_MISMATCH",
+          reason: `Demand offer '${targetOffer.offerId}' does not belong to merchant '${merchant.merchantId}'.`,
+          state: { ...merchant.state },
+        };
+      }
+    } else {
+      const resolvedOffer = this.offers.get(merchantIdOrOfferId);
+      merchant = resolvedOffer
+        ? this.merchants.get(resolvedOffer.merchantId)
+        : this.merchants.get(merchantIdOrOfferId);
+      if (!merchant) {
+        return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant/offer '${merchantIdOrOfferId}'.` };
+      }
+      targetOffer = resolvedOffer ?? this.findLatestMerchantOffer(merchant.merchantId, "stage1_admitted");
     }
 
-    const targetOffer = resolvedOffer ?? this.findLatestMerchantOffer(merchant.merchantId, "stage1_admitted");
     const targetState = targetOffer ? targetOffer.state : merchant.state;
     const ev: DemandExchangeEvent = { type: "routeHoldoutOrganicOnly" };
 
