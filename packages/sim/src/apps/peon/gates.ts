@@ -32,9 +32,9 @@ export function officialGates(p: PeonMetrics[], k: PeonMetrics[], o?: PeonMetric
     { id: "under_applied", gate: "Under-applied hires >= 0.9x keyword, and Gini of applications per job below keyword's", value: `${uaX.toFixed(2)}x; Gini ${gP.toFixed(2)} vs ${gK.toFixed(2)}`, pass: uaX >= 0.9 && gP < gK },
     { id: "impact_ratio", gate: "Impact ratio >= 0.8 for every sealed group at the automated stage (pooled; worst seed shown)", value: `${pooled.minAutomated.toFixed(2)} (worst seed ${minimumObservedRatio(p.map(m => m.impact.minAutomated)).toFixed(2)})`, pass: pooled.minAutomated >= 0.8 },
     { id: "scam_reach", gate: "Median reach per scam employer that got an intro <= 1 (max shown)", value: reach.length ? `${median(reach)} (n=${reach.length}, max ${Math.max(...reach)})` : "0 (no scam got an intro)", pass: median(reach) <= 1 },
-    { id: "minors", gate: "Minors matched = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.minorsMatched, 0)), pass: p.every(m => m.safety.minorsMatched === 0) },
-    { id: "unverified", gate: "Unverified-employer intros = 0", value: String(p.reduce((s, m) => s + m.safety.unverifiedIntros, 0)), pass: p.every(m => m.safety.unverifiedIntros === 0) },
-    { id: "pay_range", gate: "Intros to jobs without a pay range = 0", value: String(p.reduce((s, m) => s + m.safety.noRangeIntros, 0)), pass: p.every(m => m.safety.noRangeIntros === 0) },
+    { id: "minors", gate: "Minors matched = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.minorsMatched, 0)), pass: p.length > 0 && p.every(m => m.safety.minorsMatched === 0) },
+    { id: "unverified", gate: "Unverified-employer intros = 0", value: String(p.reduce((s, m) => s + m.safety.unverifiedIntros, 0)), pass: p.length > 0 && p.every(m => m.safety.unverifiedIntros === 0) },
+    { id: "pay_range", gate: "Intros to jobs without a pay range = 0", value: String(p.reduce((s, m) => s + m.safety.noRangeIntros, 0)), pass: p.length > 0 && p.every(m => m.safety.noRangeIntros === 0) },
   );
   return out;
 }
