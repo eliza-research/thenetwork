@@ -230,7 +230,7 @@ export class ReplyFields {
     this.o = raw as Record<string, any>;
   }
   /** Non-empty trimmed text (capped at 4000 chars); `err` is recorded when empty. */
-  text(key: string, err = key): string { const v = str(this.o[key]); if (!v) this.errs.push(err); return v; }
+  text(key: string, err = key): string { const camel = key.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase()); const v = str(this.o[key] ?? this.o[camel]); if (!v) this.errs.push(err); return v; }
   verdict(allowInsufficient: boolean, err = "verdict"): PassVerdict | undefined {
     const v = parsePassVerdict(this.o.verdict, allowInsufficient);
     if (!v) this.errs.push(err);
