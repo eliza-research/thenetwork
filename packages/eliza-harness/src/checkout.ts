@@ -64,6 +64,9 @@ function pnpmCommand(): string {
 }
 
 function findRepoRoot(startDir = import.meta.dirname): string {
+  if (typeof startDir !== "string" || !startDir.trim()) {
+    throw new Error("findRepoRoot needs a start directory");
+  }
   let current = path.resolve(startDir);
   for (;;) {
     if (existsSync(path.join(current, LOCK_FILE))) return current;
