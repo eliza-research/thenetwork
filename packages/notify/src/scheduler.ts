@@ -360,7 +360,8 @@ export class Notifier {
     opts: { app?: string; visible?: (items: InboxItem[]) => Promise<InboxItem[]>; withheld?: (items: InboxItem[]) => InboxItem[] } = {}): Promise<InboxItem[]> {
     await this.store.touch(callerPersonId, surface, now);
     // A surface bound to one app (an MCP grant) never sees another app's items: cross-app privacy.
-    let items = (await this.store.unseen(callerPersonId, now)).filter(i => appAllowsInboxItem(opts.app !== undefined, i.app === opts.app));
+    const app = opts.app?.trim();
+    let items = (await this.store.unseen(callerPersonId, now)).filter(i => appAllowsInboxItem(app !== undefined, i.app === app));
     let read = stepAcknowledgement(acknowledgementInitial, { type: "selectInboxRead", withToken: !!token });
     if (read.phase === "AwaitingReadToken" && token) {
       const own = await this.redeem(token, callerPersonId, surface, now, opts.app);
