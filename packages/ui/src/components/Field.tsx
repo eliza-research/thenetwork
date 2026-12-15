@@ -18,6 +18,8 @@ export type FieldProps = Omit<ComponentProps<"div">, "children"> & {
 
 /** A control with its label, hint and error, wired together by ids so that a screen reader reads them as one. */
 export function Field({ label, description, error, controlId, className, children, ...props }: FieldProps) {
+  if (typeof description === "string" && !description.trim()) description = undefined;
+  if (typeof error === "string" && !error.trim()) error = undefined;
   const generatedId = useId();
   const id = controlId ?? generatedId;
   const labelId = `${id}-label`;
