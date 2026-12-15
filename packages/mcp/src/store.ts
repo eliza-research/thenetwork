@@ -376,6 +376,7 @@ export class MemoryOAuthStore implements OAuthStore {
     return [...this.grants.values()].filter(g => g.phoneKey === phoneKey && g.app === app && g.revokedAt === null && g.expiresAt > at).map(g => structuredClone(g));
   }
   async assistantGrants(personId: string, at: number, app?: McpAppId) {
+    if (!personId.trim()) return [];
     const candidates: AssistantGrantCandidate[] = [];
     for (const grant of this.grants.values()) {
       if (grant.personId !== personId || (app !== undefined && grant.app !== app) || grant.revokedAt !== null || grant.expiresAt <= at) continue;
