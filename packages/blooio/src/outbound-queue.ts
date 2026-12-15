@@ -301,6 +301,7 @@ export class OutboundQueue {
   private readonly instance: string;
 
   constructor(o: QueueOptions) {
+    if (o.maxAttempts !== undefined && (!Number.isFinite(o.maxAttempts) || o.maxAttempts < 1)) throw new Error("outbound queue maxAttempts must be a positive number");
     this.o = o;
     this.line = normalizeAddress(o.line);
     this.app = o.app;
