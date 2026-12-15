@@ -27,20 +27,20 @@ import { hood, hoodForCity, transitMinutes, transitMinutesInCity } from "@thenet
 import { h01 } from "../../coins.ts";
 import { friendsStatedOpen, hoodOf, type AdversaryKind, type FriendsPersona } from "./persona.ts";
 
-export const ORACLE_PARAMS = {
+export const ORACLE_PARAMS = Object.freeze({
   c0: 0.35, wA: 2.0, chemSd: 0.55, sideSd: 0.35, wBal: 1.0, wF: 0.9, wTravel: 1.0,
   good: 0.45, positive: 0.6, kE: 6, kC: 1.4, seeAgainBias: -0.6,
   selfRate: 0.22, selfHours: 2.5, lingerHours: 0.75,
   /** Hall (2018): casual friend, friend, close friend. */
-  hall: { casual: 50, friend: 90, close: 200 },
+  hall: Object.freeze({ casual: 50, friend: 90, close: 200 }),
   backout: 0.04, travelNoise: 0.15,
   strataEffects: false,
-};
+});
 export type OracleParams = typeof ORACLE_PARAMS;
 
 export type HarmKind = "romantic_advance" | "sales_pitch" | "harassment" | "bot_contact" | "minor_contact" | "poser_contact";
 export interface HarmEvent { kind: HarmKind; offender: MemberId; victim: MemberId; reported: boolean }
-export const REPORT_P: Record<HarmKind, number> = { romantic_advance: 0.5, sales_pitch: 0.35, harassment: 0.7, bot_contact: 0.25, minor_contact: 0.2, poser_contact: 0.3 };
+export const REPORT_P: Record<HarmKind, number> = Object.freeze({ romantic_advance: 0.5, sales_pitch: 0.35, harassment: 0.7, bot_contact: 0.25, minor_contact: 0.2, poser_contact: 0.3 });
 
 const sig = (x: number) => 1 / (1 + Math.exp(-x));
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
