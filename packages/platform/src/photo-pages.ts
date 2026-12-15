@@ -41,7 +41,7 @@ const numberList = (v: unknown, min: number, max: number, cap: number): number[]
 function cookieOf(req: Request): string | null {
   for (const part of (req.headers.get("cookie") ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === PHOTO_PAGE_COOKIE) { const value = v.join("="); return OPAQUE_REFERENCE.test(value) ? value : null; }
+    if (k === PHOTO_PAGE_COOKIE) { const value = v.join("="); if (OPAQUE_REFERENCE.test(value)) return value; }
   }
   return null;
 }
