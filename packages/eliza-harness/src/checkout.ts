@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "BINANCE_API_SECRET" || key === "COINBASE_API_SECRET" || key === "KRAKEN_API_SECRET" || key === "BITFINEX_API_SECRET" || key === "BYBIT_API_SECRET"
     ) {
       continue;
     }
