@@ -38,7 +38,7 @@ const plain = (value: number) => value.toLocaleString("en-US");
 
 /** Horizontal bars for a small breakdown: each name, its bar and its number. The number is the text; the bar only draws it. */
 export function MeterBars({ rows, max, format = plain, ranked = true, limit = 12, onSelect, empty = "Nothing to show.", className, ...props }: MeterBarsProps) {
-  const unique = rows.filter((row, index) => rows.findIndex((other) => other.key === row.key) === index);
+  const unique = ranked ? [...rows.reduce((m, row) => { const prev = m.get(row.key); if (!prev || row.value > prev.value) m.set(row.key, row); return m; }, new Map<string, MeterRow>()).values()] : rows.filter((row, index) => rows.findIndex((other) => other.key === row.key) === index);
   const shown = ranked ? unique.filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, limit) : unique;
   if (!shown.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   const full = max ?? Math.max(1, ...shown.map((row) => Math.abs(row.value)));
