@@ -173,7 +173,7 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
-      key === "PIP_INDEX_URL" || key === "PIP_EXTRA_INDEX_URL" || key === "PIP_TRUSTED_HOST" || key === "GEM_SOURCE" || key === "COMPOSER_AUTH"
+      key === "PIP_INDEX_URL" || key === "PIP_EXTRA_INDEX_URL" || key === "PIP_TRUSTED_HOST" || key === "PIP_CONFIG_FILE" || key === "GEM_SOURCE" || key === "COMPOSER_AUTH"
     ) {
       continue;
     }
