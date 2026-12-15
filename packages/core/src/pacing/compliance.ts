@@ -432,7 +432,7 @@ export function versionedContactHmac(
 ): string | null {
   const normalized = normalizeContactValue(kind, raw, platform);
   if (!normalized || !key.version.trim() || !key.secret.trim()) return null;
-  const digest = createHmac("sha256", key.secret)
+  const digest = createHmac("sha256", key.secret.trim())
     .update(`${kind}:${normalized}`)
     .digest("hex");
   return `${key.version.trim()}:${digest}`;
