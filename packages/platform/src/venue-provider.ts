@@ -1928,7 +1928,7 @@ export function buildVenueReservationDeepLink(
     }
     if (!resyCity || !isValidSlugSegment(venueSlug)) return undefined;
     builtUrl = new URL(`https://resy.com/cities/${resyCity}/${venueSlug}`);
-    if (input.startMs !== undefined && Number.isFinite(input.startMs)) {
+    if (input.startMs !== undefined && Number.isFinite(input.startMs) && Math.abs(input.startMs) <= 8640000000000000) {
       const tz = city ? timeZoneOf(city) : "America/New_York";
       const p = localParts(input.startMs, tz);
       builtUrl.searchParams.set("date", `${p.year}-${pad2(p.month)}-${pad2(p.day)}`);
@@ -1947,7 +1947,7 @@ export function buildVenueReservationDeepLink(
     if (seats !== undefined) {
       builtUrl.searchParams.set("covers", String(seats));
     }
-    if (input.startMs !== undefined && Number.isFinite(input.startMs)) {
+    if (input.startMs !== undefined && Number.isFinite(input.startMs) && Math.abs(input.startMs) <= 8640000000000000) {
       const tz = city ? timeZoneOf(city) : "America/New_York";
       const p = localParts(input.startMs, tz);
       builtUrl.searchParams.set("dateTime", `${p.year}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}`);
