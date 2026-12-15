@@ -70,6 +70,12 @@ describe("backup encryption and the bucket check", () => {
     expect(sameServer({ host: "db.example.com", port: "5433" }, { host: "db.example.com", port: "5432" })).toBe(false);
     expect(sameServer({ host: "other.example.com.", port: "5432" }, { host: "db.example.com", port: "5432" })).toBe(false);
     expect(sameServer({ host: "127.0.0.1", port: "5432" }, { host: "192.168.1.1", port: "5432" })).toBe(false);
+    // The unspecified addresses connect to this host (the runtime maps 0.0.0.0 -> 127.0.0.1 and
+    // :: -> ::1 the same way), so they are the loopback server, not a different one.
+    expect(sameServer({ host: "0.0.0.0", port: "5432" }, { host: "localhost", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "::", port: "5432" }, { host: "[::1]", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "::ffff:0.0.0.0", port: "5432" }, { host: "127.0.0.1", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "0.0.0.0", port: "5433" }, { host: "localhost", port: "5432" })).toBe(false);
   });
 
   test("pgEnv carries the libpq parameters of the URL, not only sslmode", () => {
