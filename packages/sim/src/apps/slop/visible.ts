@@ -56,11 +56,11 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
       scope, maxMiles: has("slop:max_miles:")[0] ? Number(has("slop:max_miles:")[0]) : undefined,
       goal: has("slop:goal:")[0] as Goal | undefined, values,
       dealbreakers: [...new Set(has("slop:dealbreaker:"))] as Dealbreaker[],
-      interests: interestFacets.map(f => f.tags[0]!), shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!),
+      interests: [...new Set(interestFacets.map(f => f.tags[0]!))], shareableInterests: [...new Set(interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!))],
       activities: [...new Set(has("slop:activity:"))] as DateActivity[], usuallyFree: [...new Set(has("slop:free:"))] as Slot[],
       wantsTraits: wants.length === TASTE_DIMS.length ? wants.map(num) : undefined,
       selfTraits: self.length === TASTE_DIMS.length ? self.map(num) : undefined,
-      safetySignals: tags.filter(x => x.t.startsWith("safety:")).map(x => x.t),
+      safetySignals: [...new Set(tags.filter(x => x.t.startsWith("safety:")).map(x => x.t))],
       visiting: s.presence.filter(p => p.memberId === m.id && p.type === "temporary" && (p.from ?? 0) <= s.now && s.now < (p.to ?? Infinity)).map(p => p.city as unknown as SlopCity),
     });
   }
