@@ -21,3 +21,4 @@ export function friendsArms(packOverride: Record<string, unknown> = {}): Record<
 }
 
 export const ARMS: Record<string, FriendsArm> = Object.freeze(friendsArms());
+for (const arm of Object.values(ARMS)) Object.freeze(arm);
