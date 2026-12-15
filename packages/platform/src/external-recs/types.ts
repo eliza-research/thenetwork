@@ -129,7 +129,7 @@ const CHALLENGE_MARKERS =
 
 export function looksLikeCaptchaOrBlock(status: number, bodySnippet: string): boolean {
   if (status === 403 || status === 429 || status === 451) return true;
-  if (status === 503 && CHALLENGE_MARKERS.test(bodySnippet.slice(0, 4096))) return true;
+  if (status >= 200 && status < 300) return false;
   return CHALLENGE_MARKERS.test(bodySnippet.slice(0, 4096));
 }
 
