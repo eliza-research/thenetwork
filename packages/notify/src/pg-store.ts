@@ -155,7 +155,7 @@ export class PgNotifyStore implements NotifyStore {
     if (!ins.length) return false;
     await tx`
       update notify.inbox_items set notified_at = ${sentAt}, delivery_id = ${d.deliveryId}
-      where id = any(${ids}) and notified_at is null`;
+      where id = any(${ids}) and person_id = ${d.personId} and notified_at is null`;
     return true;
   }
 
