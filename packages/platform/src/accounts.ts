@@ -98,12 +98,13 @@ export interface HomeInput { homeCity: City; neighborhood?: string }
 
 /** An own-home edit cannot carry another member's identity or unrelated profile fields. */
 export function parseHome(body: Record<string, unknown>): HomeInput | undefined {
-  if (Object.keys(body).some(k => !["homeCity", "neighborhood"].includes(k))) return undefined;
+  if (Object.keys(body).some(k => !["homeCity", "neighborhood", "neighbourhood"].includes(k))) return undefined;
   const homeCity = homeCityOf(body.homeCity);
   if (!homeCity) return undefined;
-  if (body.neighborhood === undefined) return { homeCity };
-  if (typeof body.neighborhood !== "string" || !body.neighborhood.trim() || body.neighborhood.trim().length > 80) return undefined;
-  const neighborhood = body.neighborhood.trim(), coarse = homeCityOf(neighborhood);
+  const neighborhoodRaw = body.neighborhood ?? body.neighbourhood;
+  if (neighborhoodRaw === undefined) return { homeCity };
+  if (typeof neighborhoodRaw !== "string" || !neighborhoodRaw.trim() || neighborhoodRaw.trim().length > 80) return undefined;
+  const neighborhood = neighborhoodRaw.trim(), coarse = homeCityOf(neighborhood);
   return coarse && coarse !== homeCity ? undefined : { homeCity, neighborhood };
 }
 
