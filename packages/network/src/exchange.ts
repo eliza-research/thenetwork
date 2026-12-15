@@ -260,9 +260,15 @@ function isFreeListing(text: string): boolean {
   return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !/\$\s*\d/.test(text) && !/\b(?:sell(?:ing)?|for\s+sale)\b/i.test(text));
 }
 
+/** Cues that mark an amount as the asking price rather than the original price being discounted from. */
+const ASKING_PRICE_CUE = /\b(?:now|asking|only|just|reduced|sale|yours?\s+for|selling\s+for|going\s+for|priced\s+at)\b[^$]{0,24}$/i;
+
 function parsePriceCents(text: string): number | null {
   if (isFreeListing(text) && !PRICE_RE.test(text)) return 0;
-  const match = PRICE_RE.exec(text);
+  const all = [...text.matchAll(new RegExp(PRICE_RE.source, "gi"))];
+  // With several stated amounts the asking one is the listing price; a lone price is unchanged.
+  const asking = all.find(m => ASKING_PRICE_CUE.test(text.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0)));
+  const match = asking ?? all[all.length - 1] ?? null;
   if (!match) return null;
   const raw = Number(match[1]!.replaceAll(",", ""));
   if (!Number.isFinite(raw) || raw < 0) return null;
