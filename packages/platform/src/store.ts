@@ -657,6 +657,7 @@ export class MemoryPeopleStore implements PeopleStore {
   }
 
   async hitAll<T>(buckets: readonly RateBucket[], at: number, decide: (seen: RateBucketRead[]) => { count: boolean; value: T }): Promise<T> {
+    buckets = [...new Map(buckets.map(b => [`${b.key}|${b.windowMs}`, b])).values()];
     const seen = buckets.map(b => {
       const cur = this.limits.get(b.key), windowStart = at - (at % b.windowMs);
       return { used: cur && cur.windowStart === windowStart ? cur.count : 0, prevAt: cur?.lastAt ?? null };
