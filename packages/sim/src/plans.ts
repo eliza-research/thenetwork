@@ -72,7 +72,8 @@ export function activityLike(p: Persona, activity: string | undefined): number {
   const a = resolveActivity(activity);
   if (a) return hiddenLike(p, a);
   const t = (activity ?? "").toLowerCase();
-  const named = p.hidden.interests.some(tag => t.includes(tag.replace(/_/g, " ")) || t.includes((INTERESTS.find(i => i.tag === tag)?.label ?? "\u0000").toLowerCase()));
+  const phraseIn = (phrase: string) => phrase !== "" && ` ${t.split(/[^a-z0-9]+/).filter(Boolean).join(" ")} `.includes(` ${phrase} `);
+  const named = p.hidden.interests.some(tag => phraseIn(tag.replace(/_/g, " ")) || phraseIn((INTERESTS.find(i => i.tag === tag)?.label ?? "").toLowerCase()));
   return named ? 1 : 0.1;
 }
 
