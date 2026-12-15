@@ -109,7 +109,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
     case "confirmed_no_show":
       return {
         ...before,
-        noShows: (before.noShows ?? 0) + 1,
+        noShows: Math.round(count(before.noShows)) + 1,
         strikes: before.provisionalNoShow
           ? strikes
           : strikes + (priorNoShowStrikes(before) >= firstNoShowStrikes ? repeatNoShowStrikes : firstNoShowStrikes),
@@ -125,7 +125,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
       return { ...before, strikes: reduced, provisionalNoShow: false };
     }
     case "clean_attendance": {
-      const clean = before.completedSinceLastNoShow + 1;
+      const clean = Math.round(count(before.completedSinceLastNoShow)) + 1;
       return { ...before, strikes, completedSinceLastNoShow: clean,
         provisionalNoShow: clean < relCleanAttendancesPerDecay && !!before.provisionalNoShow };
     }
