@@ -54,7 +54,7 @@ function installChromiumWithFallback(): number {
   return corepackRes.status ?? pnpmRes.status ?? 1;
 }
 
-type Exercise = (task: { id?: string; title?: string; url: string; query: string; searchLabel?: string }) => Promise<string>;
+type Exercise = (task: { id?: string; title?: string; url: string; query: string; searchLabel?: string; searchName?: string }) => Promise<string>;
 type LocalServer = { origin: string; close(): Promise<void> };
 
 // spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
@@ -77,21 +77,49 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
     }
     const verified = await client.rehearseWebsiteTwins({
       baseUrl, sites,
-      async exercise({ url, query, searchLabel = "Search" }) {
+      async exercise({ id, url, query, searchLabel = "Search", searchName }) {
         const agent = await BrowserAgentRunner.launch({ browser });
         try {
           assert.equal((await agent.browser_navigate(url)).status, "ok");
-          const field = `form[role="search"] :is(input,textarea)[aria-label=${JSON.stringify(searchLabel)}]`;
+          const owner = id === "uber" ? "ride-search" : id === "taskrabbit" ? "tr-search" : id === "youtube" ? "yt-search" : undefined;
+          const region = id === "youtube" ? 'yt-searchbox[role="search"]' : 'div[role="search"]';
+          const separate = owner !== undefined && await agent.page.locator(`${region} form#${owner}`).count() === 1;
+          const scope = separate ? region : 'form[role="search"]';
+          const name = searchName ? `[name=${JSON.stringify(searchName)}]` : "";
+          const control = `:is(input,textarea)${name}[aria-label=${JSON.stringify(searchLabel)}]`;
+          const field = `${scope} ${control}`;
+          assert.equal(await agent.page.locator(field).count(), 1, `${id} landing field`);
           assert.equal((await agent.browser_type({ selector: field }, query)).status, "ok");
-          const submit = 'form[role="search"] >> role=button[name="Search"s]';
+          const submit = `${scope} >> role=button[name="Search"s]`;
           const button = agent.page.locator(submit);
-          assert.equal(await button.count(), 1);
+          assert.equal(await button.count(), 1, `${id} search button`);
           assert.equal(await button.getAttribute("data-story"), 'spec/index.md, "Story: Find and select"');
           assert.equal(await button.getAttribute("data-quint"), "search");
+          if (separate) {
+            assert.equal(await button.getAttribute("form"), owner);
+            if (id !== "youtube") assert.equal(await agent.page.locator(field).getAttribute("form"), owner);
+            assert.ok(await agent.page.evaluate((selector) => {
+              if (typeof selector !== "string") return false;
+              const input = document.querySelector<HTMLInputElement>(selector);
+              const form = input?.form;
+              const button = input?.closest('div[role="search"],yt-searchbox[role="search"]')
+                ?.querySelector<HTMLButtonElement>('button[data-quint="search"]');
+              return !!input && !!form && form.method === "post" && form.action === location.href &&
+                form.elements.namedItem(input.name) === input && button?.form === form;
+            }, field));
+          }
           assert.equal((await agent.browser_click({ selector: submit })).status, "ok");
           const snapshot = await agent.browser_snapshot();
           assert.equal(snapshot.status, "ready");
           assert.equal(new URL(snapshot.url).origin, new URL(url).origin);
+          assert.equal((await agent.browser_navigate(snapshot.url)).status, "ok");
+          const resultField = `form[role="search"] ${control}`;
+          assert.equal(await agent.page.locator(resultField).count(), 1, `${id} results field`);
+          const persisted = await agent.page.evaluate((selector) => {
+            if (typeof selector !== "string") return undefined;
+            return document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value;
+          }, resultField);
+          assert.equal(persisted, query, `${id} reopened search results`);
           assert.equal(agent.getStats().externalRequestsBlocked, 0);
           const result = snapshot.ariaTree.match(/^[ \t]*- status: (?:(?:No|\d+) results for “([^”\n]+)”|([^\n]+) \d+)$/mu);
           return result?.[1] ?? result?.[2] ?? "";
