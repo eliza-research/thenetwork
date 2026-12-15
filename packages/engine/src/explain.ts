@@ -88,7 +88,7 @@ export function privateVocabulary(w: World, ids: MemberId[]): Set<string> {
     for (const t of mv.sensitive) sensitive.add(t);
   }
   for (const t of [...priv]) if (shareable.has(t) || t.length < 4) priv.delete(t);
-  for (const t of w.pack.explain.publicWords ?? []) priv.delete(t);
+  for (const t of w.pack.explain.publicWords ?? []) priv.delete(t.trim().toLowerCase());
   for (const t of sensitive) priv.add(t);
   return priv;
 }
