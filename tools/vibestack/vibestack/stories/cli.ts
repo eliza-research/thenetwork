@@ -8,7 +8,8 @@ enableCompileCache();
 const { generator, listener } = await import("./emit.ts");
 
 const argv = process.argv.slice(2);
-if (argv[0] !== "gen") {
+const flags = argv.slice(1);
+if (argv[0] !== "gen" || flags.some((flag) => flag !== "--watch" && flag !== "--check") || new Set(flags).size !== flags.length) {
   console.error("usage: stories gen [--watch] [--check]");
   process.exit(2);
 }
