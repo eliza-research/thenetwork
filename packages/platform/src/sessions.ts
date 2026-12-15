@@ -27,7 +27,7 @@ export const tokenHash = (token: string, secret: string) => createHmac("sha256",
 
 /** Opaque view marker for the verified app, phone and person. A marker never authenticates a session. */
 export const signupAccountView = (app: AppId, phoneKey: string, personId: string | null) =>
-  createHash("sha256").update(JSON.stringify(["signup-view/v2", app, phoneKey, personId])).digest("hex");
+  createHash("sha256").update(JSON.stringify(["signup-view/v2", app, phoneKey.trim(), personId?.trim() || null])).digest("hex");
 
 export class SessionService {
   constructor(private readonly store: PeopleStore, private readonly opts: { secret: string; phoneHash: (e164: string) => string; now?: () => number; ttlMs?: number; rotateMs?: number; maxMs?: number }) {}
