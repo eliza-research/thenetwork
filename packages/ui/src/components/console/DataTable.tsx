@@ -31,12 +31,12 @@ export type DataTableProps = ComponentProps<"table"> & {
 export function DataTable({ columns, caption, empty, className, children, ...props }: DataTableProps) {
   return (
     <Table className={className} {...props}>
-      {caption ? <TableCaption>{caption}</TableCaption> : null}
+      {typeof caption === "string" ? (caption.trim() ? <TableCaption>{caption.trim()}</TableCaption> : null) : caption ? <TableCaption>{caption}</TableCaption> : null}
       <TableHeader>
         <TableRow>
-          {columns.map((column) => (
-            <TableHead key={column.key} title={column.title} className={cn(column.numeric && "text-right")}>
-              {column.hideLabel ? <VisuallyHidden>{column.label}</VisuallyHidden> : column.label}
+          {[...new Map(columns.map((column) => [column.key, column])).values()].map((column) => (
+            <TableHead key={column.key} title={column.title?.trim() || undefined} className={cn(column.numeric && "text-right")}>
+              {column.hideLabel ? <VisuallyHidden>{column.label.trim() || column.key}</VisuallyHidden> : column.label.trim() || column.key}
             </TableHead>
           ))}
         </TableRow>
