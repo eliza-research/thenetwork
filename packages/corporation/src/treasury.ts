@@ -431,7 +431,7 @@ export class TreasuryEngine {
    * (`cash_operating`, `ar_net60`, `stripe_reserve`, `tax_reserve_26pct`, `commons_payable_10pct`, `ap_payouts`).
    */
   postDoubleEntry(input: PostDoubleEntryInput): TreasuryResult<{ accounts: TreasuryAccountBalances }> {
-    const entryCents = Math.trunc(input.entryCents);
+    const entryCents = Number.isSafeInteger(input.entryCents) ? input.entryCents : Number.NaN;
     if (!Number.isSafeInteger(entryCents) || entryCents <= 0 || input.fromAccount === input.toAccount) {
       const code = input.fromAccount === input.toAccount ? "SAME_ACCOUNT_TRANSFER" : "INVALID_ENTRY_AMOUNT";
       const reason =
