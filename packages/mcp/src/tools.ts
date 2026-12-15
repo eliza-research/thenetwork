@@ -775,6 +775,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         return { ok: false, message: "feedback must be an object with recId and action." };
       }
       const fb = a.feedback as Record<string, unknown>;
+      if (fb.recId === undefined && fb.rec_id !== undefined) { fb.recId = fb.rec_id; delete fb.rec_id; }
       const fbKeys = Object.keys(fb);
       if (fbKeys.length !== 2 || !fbKeys.includes("recId") || !fbKeys.includes("action")) {
         return { ok: false, message: "feedback requires exactly recId and action." };
