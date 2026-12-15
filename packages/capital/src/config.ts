@@ -125,6 +125,7 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   check("antiGaming.periodCap", ag.periodCap, nonNeg, ">= 0");
   const d = c.detection;
   check("detection.windowDays", d.windowDays, pos, "> 0");
+  if (Number.isFinite(d.windowDays) && Number.isFinite(ag.pairWindowDays) && d.windowDays < ag.pairWindowDays) bad.push("detection.windowDays must not be shorter than antiGaming.pairWindowDays");
   check("detection.ringMinCredits", d.ringMinCredits, n => int(n) && n >= 1, "an integer >= 1");
   check("detection.ringShare", d.ringShare, n => n >= 0 && n <= 1, "in [0, 1]");
   check("detection.ringMaxSize", d.ringMaxSize, n => int(n) && n >= 1, "an integer >= 1");
