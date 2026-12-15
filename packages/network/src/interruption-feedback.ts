@@ -17,7 +17,7 @@ export function interruptionFeedbackCode(app: string, memberId: string, opportun
 }
 
 export function interruptionFeedbackKey(app: string, memberId: string, opportunityId: string): string {
-  return `${interruptionFeedbackPrefix}${interruptionFeedbackCode(app, memberId, opportunityId)}:${memberId}`;
+  return `${interruptionFeedbackPrefix}${interruptionFeedbackCode(app, memberId, opportunityId)}:${encodeURIComponent(memberId)}`;
 }
 
 export function interruptionFeedbackAnswer(line: string): { worthwhile: boolean; app: string; code: string } | undefined {
