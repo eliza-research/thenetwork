@@ -37,7 +37,7 @@ export function parseNetworkDelegation(value: unknown, expected: NetworkLoginTar
   if (Object.keys(x).sort().join() !== "agentId,app,audience,callback,e164,expiresAt,issuedAt,organizationId,origin,realm,resource,stewardUserId,userId,version"
     || x.version !== 1 || !parseNetworkTarget(expected) || Object.entries(expected).some(([k,v]) => x[k] !== v)
     || !uuid(x.userId) || !uuid(x.organizationId) || typeof x.stewardUserId !== "string" || !x.stewardUserId.trim() || x.stewardUserId.length > 256
-    || typeof x.e164 !== "string" || !/^\+[1-9]\d{6,14}$/u.test(x.e164) || typeof x.agentId !== "string" || !/^personal:[0-9a-f-]{36}$/iu.test(x.agentId)
+    || typeof x.e164 !== "string" || !/^\+[1-9]\d{6,14}$/u.test(x.e164) || typeof x.agentId !== "string" || !x.agentId.startsWith("personal:") || !uuid(x.agentId.slice(9))
     || !Number.isSafeInteger(now) || !Number.isSafeInteger(x.issuedAt) || !Number.isSafeInteger(x.expiresAt)
     || !cloudIdentityTimesValid((x.issuedAt as number)*1000, x.expiresAt as number, now)) return undefined;
   return value as NetworkDelegation;
