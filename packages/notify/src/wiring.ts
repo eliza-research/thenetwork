@@ -18,6 +18,8 @@ export function queuePolicy<R extends { id: string }>(
   next?: (row: R, agentInitiated: boolean) => RecipientCheck | Promise<RecipientCheck>,
 ) {
   if (next !== undefined && typeof next !== "function") throw new Error("queuePolicy next must be a function");
+  if (typeof notifier?.stillNeeded !== "function") throw new Error("queuePolicy notifier must provide stillNeeded");
+  if (typeof clock?.now !== "function") throw new Error("queuePolicy clock must provide now");
   return async (row: R, agentInitiated: boolean): Promise<RecipientCheck> => {
     if (row.id.startsWith("ntf_") && !(await notifier.stillNeeded(row.id, clock.now()))) return { ok: false, reason: "notification_obsolete" };
     return next ? next(row, agentInitiated) : { ok: true };
