@@ -81,11 +81,11 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     if (page !== undefined) return { kind: "ListIntents", page };
   }
   if (/^(?:what am i looking for|what'?s active)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
-  const change = /^(pause|close|resume|unpause|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d{0,2})[.!]?$/i.exec(body);
+  const change = /^(pause|close|resume|unpause|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|#?[1-9]\d{0,2})[.!]?$/i.exec(body);
   if (change) {
     const kind = CHANGE_VERBS[change[1]!.toLowerCase() as keyof typeof CHANGE_VERBS];
     const named = change[2]!;
-    return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
+    return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named.replace(/^#/, "")) } };
   }
   const ordinalChange = new RegExp(`^(pause|close|resume|keep) (?:the )?(${ORDINAL_TOKEN})(?: one| intent)?[.!]?$`, "i").exec(body);
   if (ordinalChange) {
