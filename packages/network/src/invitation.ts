@@ -156,7 +156,7 @@ export function inviteReviewReference(value: string | undefined): string | undef
 }
 
 export function inviteReviewCommand(text: string): string | undefined {
-  return /^(?:please\s+)?check invite (mir_[0-9a-f]{32})(?:\s*,\s*please|\s+please|\s+thanks?|\s+thank you)?[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
+  return /^(?:please\s+)?check invite (mir_[0-9a-f]{32})(?:\s*,\s*(?:please|thanks?|thank you)|\s+please|\s+thanks?|\s+thank you)?[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
 }
 
 /** The one exact review token the contact scan may omit from the issuer's private reply. */
