@@ -87,7 +87,7 @@ export function objectivesFor(text: string, details?: string, category?: string)
 }
 
 export function connectionTypeForObjective(id: string): ConnectionOntologyType {
-  return objectiveById.get(id)?.connectionType ?? "friendship";
+  return objectiveById.get(id.trim().toLowerCase())?.connectionType ?? "friendship";
 }
 
 export function connectionTypeForIntent(i: { objective: string; details?: string; category: string }): ConnectionOntologyType {
