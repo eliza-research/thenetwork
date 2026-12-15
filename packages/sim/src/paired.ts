@@ -25,8 +25,10 @@ export function paired(a: readonly number[], b: readonly number[]): Paired {
 const f = (x: number, d = 3) => (Number.isFinite(x) ? Number(x.toFixed(d)).toString() : "-");
 
 export function meanInterval(xs: readonly number[], unit = "seed"): string {
-  const n = xs.length, m = mean(xs), se = n > 1 ? sdOf(xs) / Math.sqrt(n) : NaN, t = tq(T975, 1.96, n - 1);
-  return `${f(m, 2)} per ${unit} (95% CI ${f(m - t * se, 2)} to ${f(m + t * se, 2)}, n ${n} ${unit}s)`;
+  const finite = xs.filter(Number.isFinite);
+  const name = typeof unit === "string" && unit.trim() ? unit.trim() : "seed";
+  const n = finite.length, m = mean(finite), se = n > 1 ? sdOf(finite) / Math.sqrt(n) : NaN, t = tq(T975, 1.96, n - 1);
+  return `${f(m, 2)} per ${name} (95% CI ${f(m - t * se, 2)} to ${f(m + t * se, 2)}, n ${n} ${name}s)`;
 }
 
 export function pairedLine(a: readonly number[], b: readonly number[], d = 3): string {
