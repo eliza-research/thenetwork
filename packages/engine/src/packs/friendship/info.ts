@@ -44,8 +44,8 @@ function friendStatementOf(gender: string | undefined, openGender: string | unde
 export const VERIFY_PASS = "pass";
 export const verifyTag = (r: "passed" | "failed" | "pending" | "pass" | "fail") => (r === "passed" || r === "pass" ? "pass" : r === "failed" || r === "fail" ? "fail" : "pending");
 export function friendshipStaffVerified(tags: readonly string[]): boolean {
-  return tags.find(t => t.startsWith(FT.age)) === `${FT.age}${VERIFY_PASS}`
-    && tags.find(t => t.startsWith(FT.liveness)) === `${FT.liveness}${VERIFY_PASS}`;
+  return tags.some(t => t.trim().toLowerCase() === `${FT.age}${VERIFY_PASS}`)
+    && tags.some(t => t.trim().toLowerCase() === `${FT.liveness}${VERIFY_PASS}`);
 }
 export const friendsStaffVerified = friendshipStaffVerified;
 
