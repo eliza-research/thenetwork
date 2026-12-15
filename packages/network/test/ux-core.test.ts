@@ -428,6 +428,17 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parsed.rateMinCents).toBe(7500);
     expect(parsed.skills).toEqual(expect.arrayContaining(["react", "typescript", "figma"]));
   });
+  test("parseGigPosting reads a gig title named after post/create a gig", () => {
+    const tutor = parseGigPosting("post a gig for a tutor, $50/hr in Brooklyn, headshots provided");
+    expect(tutor.title).toBe("tutor");
+    expect(tutor.category).toBe("tutoring");
+    expect(parseGigPosting("post a new gig for a mural painter, $200/day in Queens").title).toBe("mural painter");
+    expect(parseGigPosting("create a gig for a tutor, $50/hr in Brooklyn").title).toBe("tutor");
+    expect(parseGigPosting("post a gig: tutor, $50/hr in Brooklyn").title).toBe("tutor");
+    expect(parseGigPosting("gig posting: mural painter, $200/day in Queens").title).toBe("mural painter");
+    expect(parseGigPosting("post a gig in Brooklyn, $50/hr").title).toBeUndefined();
+    expect(parseGigPosting("post a gig for $50/hr in Brooklyn").title).toBeUndefined();
+  });
   test("parseExchangeCommand reads a six-digit price in full instead of dropping it", () => {
     const priceOf = (text: string) => {
       const parsed = parseExchangeCommand(text, { age: 29, source: "thread", defaultCity: "nyc" });
