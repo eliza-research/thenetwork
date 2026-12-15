@@ -120,6 +120,9 @@ export function detectFccRevocation(text: string): FccRevocationMatch {
     return { revoked: true, kind: "fcc_natural_phrase", reason: "core_opt_out_phrase" };
   }
   const timeBounded = TIME_BOUND_RE.test(trimmed);
+  if (/\b(?:don'?t|do not|never|please don'?t)\s+(?:leave me alone|remove me|take me off|opt me out)\b/i.test(trimmed)) {
+    return { revoked: false, kind: "none", reason: "negated_phrase" };
+  }
   for (const { label, re } of FCC_REASONABLE_MEANS_PHRASES) {
     if (re.test(trimmed)) {
       if (refusalStopsLine(true, timeBounded)) {
