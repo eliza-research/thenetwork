@@ -384,12 +384,13 @@ export function cityNeighborhoods(city: City): Neighborhood[] {
 }
 
 export function allNeighborhoods(): Neighborhood[] {
-  const seen = new Set(NEIGHBORHOODS.map(n => n.name));
+  const keyOf = (n: Neighborhood) => `${n.name}|${n.lat}|${n.lng}`;
+  const seen = new Set(NEIGHBORHOODS.map(keyOf));
   const out = [...NEIGHBORHOODS];
   for (const city of CITY_IDS) {
     if (city === "nyc") continue;
     for (const n of cityNeighborhoods(city)) {
-      if (!seen.has(n.name)) { seen.add(n.name); out.push(n); }
+      if (!seen.has(keyOf(n))) { seen.add(keyOf(n)); out.push(n); }
     }
   }
   return out;
