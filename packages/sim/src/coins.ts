@@ -13,6 +13,9 @@ export class Coins {
   private readonly next = new Map<string, number>();
 
   key(meaning: string, instance: string): string {
+    if (typeof meaning !== "string" || !meaning.trim() || typeof instance !== "string" || !instance.trim()) {
+      throw new Error("coin key needs a meaning and an instance");
+    }
     const id = `${meaning}\u0000${instance}`;
     const known = this.byInstance.get(id);
     if (known !== undefined) return known;
