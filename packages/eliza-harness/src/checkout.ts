@@ -99,7 +99,7 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
     throw new Error(`${filePath}: "commit" must be a 40-char lowercase hex SHA`);
   }
   return {
-    remote: assertSafeGitArg(remote, `${filePath} "remote"`),
+    remote: (() => { const r = assertSafeGitArg(remote, `${filePath} "remote"`); if (/^(?:http|git):\/\//i.test(r)) throw new Error(`${filePath}: "remote" must not use a plaintext http or git scheme`); return r; })(),
     branch: assertSafeGitArg(branch, `${filePath} "branch"`),
     commit: commit.trim(),
   };
