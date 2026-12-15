@@ -305,6 +305,7 @@ function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean)
 
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
+  text = text.replace(/\b(\d[\d,]*(?:\.\d+)?[kKmM])\s+usd\b/gi, "$$$1").replace(/\busd\s*(\d[\d,]*(?:\.\d+)?[kKmM])\b/gi, "$$$1");
   const rangeRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
   const rangeMatch = rangeRe.exec(text);
   let midpointDollars: number | undefined;
