@@ -686,10 +686,11 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     const seen = new Set<string>();
     const redLines: string[] = [];
     for (const item of a.redLines) {
-      if (typeof item !== "string" || !(CANONICAL_RED_LINES as readonly string[]).includes(item)) {
+      const tag = typeof item === "string" ? item.trim().replace(/-/g, "_") : "";
+      if (!(CANONICAL_RED_LINES as readonly string[]).includes(tag)) {
         return { ok: false, message: `Unknown red-line tag. Allowed: ${CANONICAL_RED_LINES.join(", ")}.` };
       }
-      if (!seen.has(item)) { seen.add(item); redLines.push(item); }
+      if (!seen.has(tag)) { seen.add(tag); redLines.push(tag); }
     }
     return { ok: true, app: host.id, redLines: { redLines, mode } };
   }
