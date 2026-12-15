@@ -66,7 +66,10 @@ function pnpmCommand(): string {
 function findRepoRoot(startDir = import.meta.dirname): string {
   let current = path.resolve(startDir);
   for (;;) {
-    if (existsSync(path.join(current, LOCK_FILE))) return current;
+    const candidate = path.join(current, LOCK_FILE);
+    try {
+      if (statSync(candidate).isFile()) return current;
+    } catch {}
     const parent = path.dirname(current);
     if (parent === current) {
       throw new Error(`Could not locate ${LOCK_FILE} above ${startDir}`);
