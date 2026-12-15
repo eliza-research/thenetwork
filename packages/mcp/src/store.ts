@@ -395,6 +395,7 @@ export class MemoryOAuthStore implements OAuthStore {
     }
   }
   async revokeGrant(id: string, at: number, owner?: BrowserGrantRemoval) {
+    if (!owner && !Number.isFinite(at)) return false;
     const g = this.grants.get(id);
     if (owner) {
       at = owner.now();
