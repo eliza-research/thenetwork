@@ -211,8 +211,14 @@ export class BlooioClient {
   async getMe(): Promise<BlooioMe> { return (await this.#get<{ data: BlooioMe }>("/me")).data; }
   async listNumbers(): Promise<BlooioLine[]> { return (await this.#get<{ data: BlooioLine[] }>("/me/numbers")).data; }
   async listChannels(): Promise<Page<BlooioChannel>> { return this.#get("/channels?limit=200"); }
-  async getChannelCapabilities(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/capabilities`); }
-  async getChannelSettings(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/settings`); }
+  async getChannelCapabilities(line: string): Promise<unknown> {
+    if (!line.trim()) throw new Error("channel line is required");
+    return this.#get(`/channels/${encodeURIComponent(line.trim())}/capabilities`);
+  }
+  async getChannelSettings(line: string): Promise<unknown> {
+    if (!line.trim()) throw new Error("channel line is required");
+    return this.#get(`/channels/${encodeURIComponent(line.trim())}/settings`);
+  }
   async listWebhooks(): Promise<Page<BlooioWebhook>> { return this.#get("/webhooks?limit=200"); }
   async listWebhookVersions(): Promise<unknown> { return this.#get("/webhooks/versions"); }
   async getMessageStatus(chatId: string, messageId: string): Promise<unknown> {
