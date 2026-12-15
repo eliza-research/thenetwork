@@ -138,9 +138,9 @@ export class BlooioAdapter implements ChannelAdapter {
     };
   }
 
-  startTyping(chatId: string) { return this.client.startTyping(chatId); }
-  stopTyping(chatId: string) { return this.client.stopTyping(chatId); }
-  markRead(chatId: string) { return this.client.markRead(chatId); }
+  startTyping(chatId: string) { return this.client.startTyping(chatId.trim()); }
+  stopTyping(chatId: string) { return this.client.stopTyping(chatId.trim()); }
+  markRead(chatId: string) { return this.client.markRead(chatId.trim()); }
 }
 
 function maskDestination(to: string): string {
