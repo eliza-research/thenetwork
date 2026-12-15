@@ -371,7 +371,8 @@ export class Notifier {
       }
     }
     if (!canRecordInboxSeen(read)) return [];
-    const visible = opts.visible ? await opts.visible(items) : items;
+    const shown = opts.visible ? await opts.visible(items) : items;
+    const visible = Array.isArray(shown) ? shown : items;
     const kept = new Set((opts.withheld?.(items) ?? []).map(i => i.id));
     const seen = new Set(await this.store.markSeen(callerPersonId, surface, now, items.filter(i => !kept.has(i.id)).map(i => i.id)));
     return stepAcknowledgement(read, { type: "recordInboxSeen" }).phase === "InboxSeen" ? visible.filter(i => seen.has(i.id)) : [];
