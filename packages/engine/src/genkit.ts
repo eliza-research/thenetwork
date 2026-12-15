@@ -27,11 +27,11 @@ export type CandidateFields = Omit<Candidate, "key" | "alternates" | "exploratio
 export type MatchedFields = Omit<CandidateFields, "participants" | "lane" | "entities" | "fit" | "benefit">;
 
 export function makeCandidate(p: CandidateFields): Candidate {
-  const parts = [...p.participants];
+  const parts = [...new Set(p.participants)];
   return {
     key: `${p.generator}:${p.kind}:${p.anchor?.id ?? "-"}:${[...parts].sort().join(",")}`,
     alternates: [], exploration: false, safetyClass: "low", timeSensitive: false, riskText: p.objective,
-    warm: 0, channels: new Set(), ...p,
+    warm: 0, channels: new Set(), ...p, participants: parts,
   } as Candidate;
 }
 
