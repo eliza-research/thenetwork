@@ -990,7 +990,7 @@ export const PAUSE_PATH = "Reply STOP anytime to opt out.";
 export function withPausePath(body: string): string {
   const text = body.trim();
   if (!text) return PAUSE_PATH;
-  return /\breply stop\b|\bstop to opt out\b|\bopt[- ]out\b/i.test(text) ? body : `${text}${/\n/.test(text) ? "\n" : " "}${PAUSE_PATH}`;
+  return /\breply stop\b|\bstop to opt out\b|\bopt[- ]out\b/i.test(text) ? text : `${text}${/\n/.test(text) ? "\n" : " "}${PAUSE_PATH}`;
 }
 
 export function digestText(lines: string[]): string {
