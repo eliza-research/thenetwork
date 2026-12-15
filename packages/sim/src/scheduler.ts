@@ -68,7 +68,7 @@ export class Scheduler {
   }
 
   on<T>(kind: string, handler: (ev: ScheduledEvent<T>) => void | Promise<void>) { this.handlers.set(kind, handler as any); }
-  at<T>(t: number, kind: string, data: T) { return this.queue.push(Math.max(t, this.clock.now()), kind, data); }
+  at<T>(t: number, kind: string, data: T) { if (!Number.isFinite(t)) throw new RangeError("scheduled event time must be finite"); return this.queue.push(Math.max(t, this.clock.now()), kind, data); }
   after<T>(ms: number, kind: string, data: T) { return this.at(this.clock.now() + ms, kind, data); }
 
   /** Run events until the queue is empty or the next event is past `until`. */
