@@ -208,7 +208,8 @@ export class MemoryNotifyStore implements NotifyStore {
   }
 
   async signals(personId: string) {
-    return [...(this.sigs.get(personId)?.values() ?? [])].map(s => ({ ...s }));
+    const person = typeof personId === "string" ? personId.trim() : personId;
+    return [...(this.sigs.get(person)?.values() ?? [])].map(s => ({ ...s }));
   }
 
   async setActive(personId: string, surface: Surface, active: boolean) {
