@@ -564,9 +564,12 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
 // Re-engagement (D6) and the Blooio streak (1.9)
 
 /** Logistics inside an accepted item may go out while outboundSinceInbound <= 2 (1.9). */
-export const canSendLogistics = (c: Conversation, cfg: AttentionConfig = DEFAULT_ATTENTION) => c.outboundSinceInbound <= cfg.blooio.logisticsMaxOutstanding;
+const wholeCount = (n: number) => Number.isInteger(n) && n >= 0;
+export const canSendLogistics = (c: Conversation, cfg: AttentionConfig = DEFAULT_ATTENTION) =>
+  wholeCount(c.outboundSinceInbound) && wholeCount(cfg.blooio.logisticsMaxOutstanding) && c.outboundSinceInbound <= cfg.blooio.logisticsMaxOutstanding;
 /** A new interruption needs outboundSinceInbound <= 1, which keeps Blooio's third slot free. */
-export const canInterrupt = (c: Conversation, cfg: AttentionConfig = DEFAULT_ATTENTION) => c.outboundSinceInbound <= cfg.blooio.interruptMaxOutstanding;
+export const canInterrupt = (c: Conversation, cfg: AttentionConfig = DEFAULT_ATTENTION) =>
+  wholeCount(c.outboundSinceInbound) && wholeCount(cfg.blooio.interruptMaxOutstanding) && c.outboundSinceInbound <= cfg.blooio.interruptMaxOutstanding;
 
 export function quantile(xs: number[], q: number): number {
   // Out-of-range q indexed past the sorted array (undefined arithmetic -> NaN), and one
