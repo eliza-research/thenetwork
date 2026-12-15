@@ -315,6 +315,8 @@ export class DemandExchangeEngine {
   }
 
   registerMerchant(merchantId: string, name: string): MerchantExchangeRecord {
+    merchantId = merchantId.trim();
+    name = name.trim();
     const existing = this.merchants.get(merchantId);
     if (existing) return this.cloneMerchant(existing);
     const nowMs = this.clock.now();
