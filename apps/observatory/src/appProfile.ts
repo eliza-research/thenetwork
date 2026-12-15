@@ -11,6 +11,7 @@
 //    (zip, graduation year, gaps: peon:proxy:*) are never shown.
 import { canBeMatched, type Facet } from "@thenetwork/core";
 import type { AppProfile360, BusinessProfile360, DatingPrefs, DatingProfile360, MemberDetail } from "./types.ts";
+import { hasWorkIntroChannel } from "./apps.ts";
 
 /** A score or rating of a person by its name (older rows and other raters). */
 const SCORE = /(^|[:_.])(desirability|attractiveness|attractive|attraction|hotness|looks|beauty|rating|ratings|elo|score|scores)([:_.=]|$)/i;
@@ -103,7 +104,7 @@ export function hasBusinessData(d: MemberDetail): boolean {
   return d.member.domains?.includes("business") === true
     || d.facets.some(f => !isScoreFacet(f) && f.tags.some(t => t.startsWith("peon:") && !t.startsWith("peon:proxy:")))
     || d.intents.some(i => i.category === "professional" || i.details === "peon:job" || /^hire:/i.test(i.objective))
-    || d.opportunities.some(o => o.domain === "business" || o.category === "professional" || o.workIntroChannel !== undefined);
+    || d.opportunities.some(o => o.domain === "business" || o.category === "professional" || hasWorkIntroChannel(o.workIntroChannel));
 }
 
 export function datingProfile(d: MemberDetail, revealed: boolean, app: "slop" | "ntwrk" = "slop"): DatingProfile360 {
@@ -132,7 +133,7 @@ export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon")
     }]
     : after(t, "peon:family:").map(family => ({ family, ...(num("peon:seniority:") !== undefined ? { seniority: num("peon:seniority:") } : {}), ...(after(t, "peon:mode:").length ? { mode: after(t, "peon:mode:").join("/") } : {}) }));
   const appsOpps = d.opportunities.filter(o =>
-    o.source !== "shadow" && (app === "peon" || o.domain === "business" || o.category === "professional" || o.workIntroChannel !== undefined),
+    o.source !== "shadow" && (app === "peon" || o.domain === "business" || o.category === "professional" || hasWorkIntroChannel(o.workIntroChannel)),
   );
   return {
     app, entity: entity === "job" || entity === "candidate" ? entity : "unknown", roles,
