@@ -327,9 +327,9 @@ export class TemplateEntropyGuard {
     readonly maxNearDuplicates?: number;
   }) {
     this.clock = opts.clock;
-    this.windowMs = Math.max(1000, opts.windowMs ?? 86_400_000);
-    this.maxHammingDistance = Math.max(0, Math.min(64, opts.maxHammingDistance ?? 3));
-    this.maxNearDuplicates = Math.max(1, opts.maxNearDuplicates ?? 25);
+    this.windowMs = Number.isFinite(opts.windowMs) ? Math.max(1000, opts.windowMs!) : 86_400_000;
+    this.maxHammingDistance = Number.isFinite(opts.maxHammingDistance) ? Math.max(0, Math.min(64, opts.maxHammingDistance!)) : 3;
+    this.maxNearDuplicates = Number.isFinite(opts.maxNearDuplicates) ? Math.max(1, Math.floor(opts.maxNearDuplicates!)) : 25;
   }
 
   checkAndRecord(scopeKey: string, text: string): EntropyCheckResult {
