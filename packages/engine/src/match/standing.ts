@@ -9,7 +9,7 @@ type StandingMembership = Pick<MemberStandingRow, "memberId" | "lane" | "side">;
 
 /** One position per member, lane and side, including a synthetic job seat's own member id. */
 export function standingKey({ memberId, lane, side }: StandingMembership): string {
-  return JSON.stringify([memberId, lane, side]);
+  return JSON.stringify([memberId.trim(), lane, side]);
 }
 
 /** A scoped, opaque source identity suitable for storage and for removal of a profile fact. */
