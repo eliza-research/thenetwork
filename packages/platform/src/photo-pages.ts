@@ -28,12 +28,13 @@ interface PhotoPagesOptions {
 
 const HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } as const;
 export const privateJson = (status: number, body: unknown, extra: Record<string, string> = {}) => {
-  const seen = new WeakSet<object>();
-  const text = JSON.stringify(body, (_key, value: unknown) => {
+  const stack: object[] = [];
+  const text = JSON.stringify(body, function (_key: string, value: unknown) {
     if (typeof value === "bigint") return value.toString();
     if (value && typeof value === "object") {
-      if (seen.has(value)) return "[circular]";
-      seen.add(value);
+      while (stack.length && stack[stack.length - 1] !== this) stack.pop();
+      if (stack.includes(value)) return "[circular]";
+      stack.push(value);
     }
     return value;
   }) ?? "null";
