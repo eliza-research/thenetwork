@@ -631,6 +631,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       }
       availability.days = days;
     }
+    if (typeof a.windows === "string") a.windows = [a.windows];
     if (a.windows !== undefined) {
       if (!Array.isArray(a.windows) || a.windows.length === 0 || a.windows.length > 10) return { ok: false, message: "windows must list 1 to 10 time windows." };
       const windows: string[] = [];
