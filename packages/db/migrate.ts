@@ -129,7 +129,8 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  if (parsedUrl?.searchParams.has("sslnegotiation")) throw new Error("database url must not carry a sslnegotiation parameter");
+  const paramKeys = parsedUrl ? [...parsedUrl.searchParams.keys()].map(k => k.toLowerCase()) : [];
+  if (paramKeys.includes("sslnegotiation") || (!parsedUrl && new RegExp(`(^|[\\s;])sslnegotiation\\s*=`, "i").test(url))) throw new Error("database url must not carry a sslnegotiation parameter");
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
