@@ -20,6 +20,21 @@ const configKey = (t: EngineRunSummary["top"][number]) => [...t.participants].so
 export function runDiff(a: EngineRunSummary, b: EngineRunSummary): RunDiff {
   const head = (r: EngineRunSummary) => ({ id: r.id, at: r.at, ...(r.city ? { city: r.city } : {}), engineVersion: r.engineVersion, proposals: r.proposals });
   const ka = new Set(a.top.map(configKey)), kb = new Set(b.top.map(configKey));
+  // A configuration is its participant set, and one run's top list can
+  // hold the same set twice (found by two generators). The diff is
+  // over configurations, so each set counts once: a duplicate row
+  // must not inflate kept, or list the same added/removed
+  // configuration twice.
+  const once = (top: EngineRunSummary["top"]) => {
+    const seen = new Set<string>();
+    return top.filter(t => {
+      const key = configKey(t);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const aTop = once(a.top), bTop = once(b.top);
   return {
     a: head(a), b: head(b),
     funnel: diffRecord(a.funnel, b.funnel),
@@ -28,9 +43,9 @@ export function runDiff(a: EngineRunSummary, b: EngineRunSummary): RunDiff {
     rejectedBy: diffRecord(a.rejectedBy, b.rejectedBy),
     fairness: diffRecord(a.fairness as unknown as Record<string, number>, b.fairness as unknown as Record<string, number>),
     top: {
-      added: b.top.filter(t => !ka.has(configKey(t))),
-      removed: a.top.filter(t => !kb.has(configKey(t))),
-      kept: b.top.filter(t => ka.has(configKey(t))).length,
+      added: bTop.filter(t => !ka.has(configKey(t))),
+      removed: aTop.filter(t => !kb.has(configKey(t))),
+      kept: bTop.filter(t => ka.has(configKey(t))).length,
     },
   };
 }
