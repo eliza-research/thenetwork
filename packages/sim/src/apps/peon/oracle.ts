@@ -75,7 +75,10 @@ export class PeonOracle {
   /** Must-have coverage as the employer reads it from the candidate's claims. */
   claimedCoverage(c: Candidate, j: Job): number {
     if (!j.must.length) return 1;
-    return j.must.reduce((s, m) => s + Math.max(0, Math.min(1, 1 - Math.max(0, m.min - (c.stated.skills[m.skill] ?? 0)) / 2)), 0) / j.must.length;
+    const hardest = new Map<string, number>();
+    for (const m of j.must) hardest.set(m.skill, Math.max(hardest.get(m.skill) ?? -Infinity, m.min));
+    const must = [...hardest].map(([skill, min]) => ({ skill, min }));
+    return must.reduce((s, m) => s + Math.max(0, Math.min(1, 1 - Math.max(0, m.min - (c.stated.skills[m.skill] ?? 0)) / 2)), 0) / must.length;
   }
   /** How strong the application looks on paper (claimed must-have coverage, stated seniority fit): the employer's ranking. */
   onPaper(c: Candidate, j: Job): number { return this.claimedCoverage(c, j) - 0.2 * Math.abs(c.stated.seniority - j.seniority); }
