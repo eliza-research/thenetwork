@@ -123,7 +123,7 @@ export const STANDING_COPY = {
     `${e.number}. ${e.summary} · ${LINE_STATUS[e.status]}${e.inProgress ? " · introduction in progress" : ""}${endsSoon && e.endsAt !== null ? ` · ends ${standingDate(e.endsAt, tz)}` : ""} · ${e.ref}`,
   listFooter: (first: number, nextPage: number | undefined) =>
     `Reply PAUSE ${first}, RESUME ${first} or CLOSE ${first}.${nextPage ? ` For more, say “list my intents ${nextPage}”.` : ""}`,
-  listEmpty: (app: string) => `Nothing is active for you in ${app} right now. Tell me what you'd like to find.`,
+  listEmpty: (app: string) => `Nothing is active for you in ${app.trim() || "the Network"} right now. Tell me what you'd like to find.`,
   listPages: (pages: number) => `${!(Number.isInteger(pages) && pages > 1) ? "There is 1 page." : `There are ${pages} pages.`} Say “what am I looking for” to start.`,
   closed: (summaries: readonly string[]) =>
     `Closed: ${quoted(summaries)}. Reply UNDO within 24 hours to keep ${summaries.length > 1 ? "them" : "it"}.`,

@@ -7,5 +7,7 @@ describe("net-standing-copy-page-counts", () => {
     expect(STANDING_COPY.listPages(Number.NaN)).toContain("There is 1 page.");
     expect(STANDING_COPY.listHeader("friends", 2, 3)).toBe("What you're looking for in friends (2/3)");
     expect(STANDING_COPY.listPages(3)).toContain("There are 3 pages.");
+    expect(STANDING_COPY.listEmpty(" ")).toContain("in the Network right now");
+    expect(STANDING_COPY.listEmpty("friends")).toContain("in friends right now");
   });
 });
