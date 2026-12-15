@@ -129,7 +129,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   let parsedUrl: URL | undefined;
   try { parsedUrl = new URL(url); } catch { parsedUrl = undefined; }
-  if (parsedUrl?.searchParams.has("tcp_user_timeout")) throw new Error("database url must not carry a tcp_user_timeout parameter");
+  if ([...(parsedUrl?.searchParams.keys() ?? [])].some(name => name.toLowerCase() === "tcp_user_timeout")) throw new Error("database url must not carry a tcp_user_timeout parameter");
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
