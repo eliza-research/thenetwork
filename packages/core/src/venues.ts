@@ -423,17 +423,28 @@ export function isVenueOpenAt(
   const minuteOfDay = resolvedParts.hour * 60 + resolvedParts.minute;
   const prevWeekday = (resolvedParts.weekday + 6) % 7;
 
+  const startMinuteMs = Math.floor(startMs / MINUTE) * MINUTE;
+  const startOffset = Date.UTC(resolvedParts.year, resolvedParts.month - 1, resolvedParts.day, resolvedParts.hour, resolvedParts.minute) - startMinuteMs;
+  const elapsedRemaining = (wallRem: number, baseDayOffset: number, closeMin: number): number => {
+    const probeMs = startMinuteMs + wallRem * MINUTE;
+    const probe = localParts(probeMs, tz);
+    const probeOffset = Date.UTC(probe.year, probe.month - 1, probe.day, probe.hour, probe.minute) - probeMs;
+    if (probeOffset === startOffset) return wallRem;
+    const base = new Date(Date.UTC(resolvedParts.year, resolvedParts.month - 1, resolvedParts.day + baseDayOffset));
+    const closeMs = fromLocal(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), closeMin / 60, tz);
+    return Math.round((closeMs - startMinuteMs) / MINUTE);
+  };
   let bestRemaining = -1;
   for (const slot of venue.hours) {
     if (slot.weekday === resolvedParts.weekday) {
       if (minuteOfDay >= slot.openMin && minuteOfDay < slot.closeMin) {
-        const rem = slot.closeMin - minuteOfDay;
+        const rem = elapsedRemaining(slot.closeMin - minuteOfDay, 0, slot.closeMin);
         if (rem > bestRemaining) bestRemaining = rem;
       }
     } else if (slot.weekday === prevWeekday && slot.closeMin > 1440) {
       const shifted = minuteOfDay + 1440;
       if (shifted >= slot.openMin && shifted < slot.closeMin) {
-        const rem = slot.closeMin - shifted;
+        const rem = elapsedRemaining(slot.closeMin - shifted, -1, slot.closeMin);
         if (rem > bestRemaining) bestRemaining = rem;
       }
     }
