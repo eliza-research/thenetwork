@@ -446,7 +446,7 @@ export class MemoryOAuthStore implements OAuthStore {
   async audit(row: AuditRow) { this.rows.push({ ...row }); }
   async auditRows(limit = 1000) {
     const n = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 1000;
-    return this.rows.slice(this.rows.length - n).map(r => ({ ...r }));
+    return this.rows.slice(Math.max(0, this.rows.length - n)).map(r => ({ ...r }));
   }
 
   async hit(bucket: string, windowMs: number, at: number) {

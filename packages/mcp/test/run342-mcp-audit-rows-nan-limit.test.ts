@@ -8,5 +8,6 @@ describe("mcp-audit-rows-nan-limit", () => {
     expect(await store.auditRows(Number.NaN)).toHaveLength(3);
     expect(await store.auditRows(2)).toHaveLength(2);
     expect(await store.auditRows(0)).toHaveLength(0);
+    expect(await store.auditRows(10)).toHaveLength(3);
   });
 });
