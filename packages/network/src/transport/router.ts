@@ -185,7 +185,7 @@ export class MultiChannelTransportRouter {
   }
 
   getSenderPool(brand: BrandAppId): BrandSenderPool {
-    return this.senderPools[brand];
+    return { ...this.senderPools[brand] };
   }
 
   /**
