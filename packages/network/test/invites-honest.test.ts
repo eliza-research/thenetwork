@@ -428,6 +428,7 @@ test("inviteVouchEvidence reads best friends as a strong depth, negated as somew
   expect(inviteVouchEvidence("5 months, they're my best friends' sister")).toBeUndefined();
   expect(inviteVouchEvidence("5 months, met once, my best friend’s sister")).toEqual({ durationMonths: 5, depth: "met_once" });
   expect(inviteVouchEvidence("5 years, we're true pals")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, we’re true pals")).toEqual({ durationMonths: 60, depth: "well" });
   expect(inviteVouchEvidence("2 years, they are true pals")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("5 months, we aren't true pals")).toBeUndefined();
 });
