@@ -266,8 +266,9 @@ export function extractCareerTags(
     for (const rec of extractTagsDeterministic(text, { lane, isMinor: false, maxTags: 8 }).tags) {
       if (rec.polarity !== "avoids") out.add(rec.tagId);
     }
+    const affirmed = text.replace(/\b(?:not|no|never|non)[\s-]+[^,.;!?]*/gi, " ");
     for (const [pattern, tagId] of CAREER_ROLE_PATTERNS) {
-      if (pattern.test(text)) out.add(tagId);
+      if (pattern.test(affirmed)) out.add(tagId);
     }
   }
   if (out.size > 0) return [...out];
