@@ -100,7 +100,7 @@ export interface DemandMiningReport {
 const FAIR_HOUSING_RE = /\b(?:sublet|sublease|apartment|roommate|housing|lease|rental|landlord)\b/i;
 const LICENSING_RE = /\b(?:broker|escrow|alcohol|liquor|medical|legal|financial|securities|staffing|recruiting)\b/i;
 const INSURANCE_RE = /\b(?:boat|yacht|charter|maritime|ski|climb|skydiving|carpool|rideshare|firearm|combat)\b/i;
-const YOUTH_SAFETY_RE = /\b(?:teens?|teenagers?|minors?|schools?|campus(?:es)?|high\s*schools?|underage|youths?)\b/i;
+const YOUTH_SAFETY_RE = /\b(?:teens?|teenagers?|minors?|schools?|school\s*(?:children|kids)|campus(?:es)?|high\s*schools?|underage|under[-\s]?1[0-8]|youths?)\b/i;
 
 export function assessRegulatoryFootprint(topic: string, summaries: readonly string[]): RegulatoryFootprint {
   const combined = `${topic} ${summaries.join(" ")}`;
