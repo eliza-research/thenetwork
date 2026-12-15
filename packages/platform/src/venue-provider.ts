@@ -1900,7 +1900,7 @@ export function buildVenueReservationDeepLink(
   const venue = input.venue;
   const provider: ReservationDeepLinkProvider | undefined =
     input.provider ?? (venue?.resySlug ? "resy" : venue?.openTableSlug ? "opentable" : undefined);
-  if (!provider) return undefined;
+  if (provider !== "resy" && provider !== "opentable") return undefined;
 
   const rawSlug = (input.slug ?? (provider === "resy" ? venue?.resySlug : venue?.openTableSlug))?.trim();
   if (!rawSlug || rawSlug.includes("..") || rawSlug.includes("?") || rawSlug.includes("#") || rawSlug.includes("@") || rawSlug.includes("://") || /\s/.test(rawSlug)) {
