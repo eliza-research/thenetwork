@@ -480,12 +480,13 @@ export class SuppressionSync {
   }): SuppressionRecord | null {
     const primary = this.keys[0];
     if (!primary) return null;
+    const scope = (typeof input.scope === "string" ? input.scope.trim().toLowerCase() : input.scope) as SuppressionScope;
     const hash = versionedContactHmac(input.kind, input.value, primary, input.platform);
     if (!hash) return null;
     const record: SuppressionRecord = {
       hash,
       kind: input.kind,
-      scope: input.scope,
+      scope,
       reason: input.reason,
       source: input.source,
       isMinor: input.isMinor === true,
@@ -496,12 +497,12 @@ export class SuppressionSync {
       byScope = new Map<SuppressionScope, SuppressionRecord>();
       this.records.set(hash, byScope);
     }
-    const existing = byScope.get(input.scope);
+    const existing = byScope.get(scope);
     const merged: SuppressionRecord = {
       ...record,
       isMinor: existing?.isMinor === true || record.isMinor,
     };
-    byScope.set(input.scope, merged);
+    byScope.set(scope, merged);
     return merged;
   }
 
@@ -518,15 +519,16 @@ export class SuppressionSync {
     if (hashes.length === 0) {
       return { suppressed: true, failClosed: true };
     }
+    const scope = input.scope === undefined ? undefined : String(input.scope).trim().toLowerCase();
     for (const hash of hashes) {
       const byScope = this.records.get(hash);
       if (!byScope) continue;
       for (const record of byScope.values()) {
         if (
           record.isMinor ||
-          record.scope === "global" ||
-          input.scope === undefined ||
-          record.scope === input.scope
+          String(record.scope).trim().toLowerCase() === "global" ||
+          scope === undefined ||
+          String(record.scope).trim().toLowerCase() === scope
         ) {
           return { suppressed: true, failClosed: false, record };
         }
