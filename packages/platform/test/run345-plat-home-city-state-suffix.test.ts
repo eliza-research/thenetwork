@@ -10,5 +10,8 @@ describe("plat-home-city-state-suffix", () => {
     expect(homeCityOf("Miami, FL!")).toBe("miami");
     expect(homeCityOf("L.A.")).toBe("la");
     expect(homeCityOf("L.A., CA")).toBe("la");
+    expect(homeCityOf("Miami FL")).toBe("miami");
+    expect(homeCityOf("Miami, Florida")).toBe("miami");
+    expect(homeCityOf("Miami, FL?")).toBe("miami");
   });
 });

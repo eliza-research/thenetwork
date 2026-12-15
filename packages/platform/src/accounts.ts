@@ -86,11 +86,12 @@ const HOME_CITY_ALIASES: Record<string, City> = {
 export function homeCityOf(value: unknown): City | undefined {
   if (typeof value !== "string") return undefined;
   const raw = value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
-  const city = raw.replace(/[.!]+$/, "").replace(/,\s*[a-z]{2}\.?$/, "").replace(/[.!]+$/, "");
-  const dotted = raw.replace(/!+$/, "").replace(/,\s*[a-z]{2}\.?$/, "");
+  const punct = raw.replace(/[.!?]+$/, "");
+  const city = punct.replace(/(?:,\s*|\s+)(?:[a-z]{2}\.?|california|florida|illinois|new york)$/, "").replace(/[.!?]+$/, "");
+  const dotted = raw.replace(/[!?]+$/, "").replace(/(?:,\s*|\s+)(?:[a-z]{2}\.?|california|florida|illinois|new york)$/, "");
   if (!city) return undefined;
   if (isCity(city) && LAUNCH_CITIES.includes(city)) return city;
-  const aliased = (Object.hasOwn(HOME_CITY_ALIASES, city) ? HOME_CITY_ALIASES[city] : undefined) ?? (Object.hasOwn(HOME_CITY_ALIASES, dotted) ? HOME_CITY_ALIASES[dotted] : undefined);
+  const aliased = [city, dotted, punct].map(name => Object.hasOwn(HOME_CITY_ALIASES, name) ? HOME_CITY_ALIASES[name] : undefined).find(Boolean);
   if (aliased) return aliased;
   const resolved = resolveCity(city);
   return isCity(resolved) ? resolved : undefined;
