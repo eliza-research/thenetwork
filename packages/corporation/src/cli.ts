@@ -241,7 +241,7 @@ export function parseCliArgs(argv: readonly string[]): CorpDemoOptions | { help:
       const { val, nextIdx } = takeValue(i, "--seed", inline);
       i = nextIdx;
       const parsed = Number.parseInt(val, 10);
-      if (!Number.isFinite(parsed) || String(parsed) !== val.trim()) {
+      if (!Number.isFinite(parsed) || String(parsed) !== val.trim().replace(/^\+/, "")) {
         throw new Error(`Invalid --seed value '${val}': expected integer.`);
       }
       seed = parsed;
