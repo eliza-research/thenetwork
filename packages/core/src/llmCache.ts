@@ -210,6 +210,7 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
     },
 
     cacheStats(): LLMCacheStats {
+      pruneExpired(clock.now());
       return {
         hits,
         misses,
