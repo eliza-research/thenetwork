@@ -44,7 +44,12 @@ export async function withDevMigrationLock<T>(url: string, action: () => Promise
 export interface Migration { id: string; file: string; repeatable: boolean }
 
 export function migrations(): Migration[] {
-  const files = readdirSync(MIGRATIONS_DIR);
+  let files: string[];
+  try {
+    files = readdirSync(MIGRATIONS_DIR);
+  } catch {
+    throw new Error(`migrations directory ${MIGRATIONS_DIR} cannot be read`);
+  }
   checkMigrationFileNames(files);
   const numbered = files
     .filter(f => /^\d{4}_[a-z0-9_]+\.sql$/.test(f))
