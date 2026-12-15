@@ -486,7 +486,7 @@ function withoutPhotoNumbers(text: string): string {
   });
 }
 
-const QUIET_HOUR_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const QUIET_HOUR_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
 
 function formatAvailabilitySummary(input: SetAvailabilityInput): string {
   const parts: string[] = [];
@@ -650,7 +650,8 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         || !QUIET_HOUR_RE.test(qh.start) || !QUIET_HOUR_RE.test(qh.end)) {
         return { ok: false, message: "quietHours requires start and end in 24-hour HH:MM format." };
       }
-      availability.quietHours = { start: qh.start, end: qh.end };
+      const padHour = (v: string) => v.length === 4 ? `0${v}` : v;
+      availability.quietHours = { start: padHour(qh.start), end: padHour(qh.end) };
     }
     if (a.timezone !== undefined) {
       const tz = typeof a.timezone === "string" ? a.timezone.trim() : "";
