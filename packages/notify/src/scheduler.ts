@@ -81,6 +81,10 @@ function requireSummary(input: InboxItemInput): void {
   if (!input.summary.trim()) throw new Error("inbox item needs a summary");
 }
 
+function normalizeInput(input: InboxItemInput): InboxItemInput {
+  return { ...input, personId: input.personId.trim(), app: input.app.trim(), eventType: input.eventType.trim(), subjectId: input.subjectId.trim() };
+}
+
 export function parseSavedQuietHours(value: unknown): readonly [number, number] | undefined {
   return Array.isArray(value) && value.length === 2
     && value.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
@@ -131,7 +135,7 @@ export class Notifier {
   /** Producers (engine, plans, reminders) add items here. Deduped on (person, app, event, subject). */
   add(input: InboxItemInput, now: number) {
     requireSummary(input);
-    return this.store.addItem(input, now);
+    return this.store.addItem(normalizeInput(input), now);
   }
 
   /**
@@ -142,7 +146,7 @@ export class Notifier {
   async recordSent(input: InboxItemInput, d: { deliveryId: string; channel: Channel; countsTowardCap: boolean; sentAt: number }) {
     if (d.deliveryId.startsWith("ntf_")) throw new Error("ntf_ delivery ids belong to the scheduler");
     requireSummary(input);
-    return this.store.addDelivered(input, { deliveryId: d.deliveryId, target: d.channel, countsTowardCap: d.countsTowardCap, sentAt: d.sentAt });
+    return this.store.addDelivered(normalizeInput(input), { deliveryId: d.deliveryId, target: d.channel, countsTowardCap: d.countsTowardCap, sentAt: d.sentAt });
   }
 
   private dueAt(i: InboxItem): number {
