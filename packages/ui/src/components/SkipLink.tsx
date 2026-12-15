@@ -7,7 +7,8 @@ export type SkipLinkProps = ComponentProps<"a"> & {
 };
 
 /** The first element of a page in the tab order. It stays hidden until it has keyboard focus, then moves focus past the header to the main content. */
-export function SkipLink({ href = "#main", className, ...props }: SkipLinkProps) {
+export function SkipLink({ href = "#main", className, children, ...props }: SkipLinkProps) {
+  if (children == null || children === false || (typeof children === "string" && !children.trim())) children = "Skip to main content";
   return (
     <a
       href={href}
@@ -17,6 +18,8 @@ export function SkipLink({ href = "#main", className, ...props }: SkipLinkProps)
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </a>
   );
 }
