@@ -104,6 +104,8 @@ const CALIFORNIA_CITY_CODES = new Set([
   "berkeley",
   "palo alto",
   "santa monica",
+  "sf bay area",
+  "bay area",
   "ca",
   "california",
 ]);
