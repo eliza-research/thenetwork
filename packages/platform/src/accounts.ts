@@ -332,8 +332,10 @@ export function parseJoin(body: unknown): JoinInput | undefined {
  */
 // spec/siteEnrollment.md, "The approved profile reaches onboarding and its stated age counts"
 export function joinProfileText(input: Pick<JoinInput, "about" | "neighborhood" | "zip">): string | undefined {
-  if (!input.about) return undefined;
-  return [input.about, input.neighborhood && `I live in ${input.neighborhood}.`, input.zip && `My zip is ${input.zip}.`].filter(Boolean).join("\n");
+  const about = input.about?.trim();
+  if (!about) return undefined;
+  const neighborhood = input.neighborhood?.trim(), zip = input.zip?.trim();
+  return [about, neighborhood && `I live in ${neighborhood}.`, zip && `My zip is ${zip}.`].filter(Boolean).join("\n");
 }
 
 export type EnrollmentReferral = ReferralJoin | SeedInvitationReferral;
