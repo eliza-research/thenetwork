@@ -333,7 +333,7 @@ export class MemoryOAuthStore implements OAuthStore {
   }
   async claimAuthRequestBrowser(id: string, browserHash: string, at: number) {
     const saved = this.requests.get(id);
-    if (!saved || saved.browserHash !== "" || saved.expiresAt <= at) return undefined;
+    if (!saved || saved.browserHash !== "" || !Number.isFinite(at) || saved.expiresAt <= at) return undefined;
     const bound: AuthRequest = { ...saved, browserHash };
     this.requests.set(id, bound);
     return structuredClone(bound);
