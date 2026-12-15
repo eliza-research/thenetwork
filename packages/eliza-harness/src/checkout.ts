@@ -511,7 +511,7 @@ export function pinProblems(options: PinCheckOptions = {}): string[] {
   } else {
     const dirty = status.stdout
       .split(/\r?\n/)
-      .filter((line) => line.length > 0 && !/^\?\? \.thenetwork\//.test(line));
+      .filter((line) => line.length > 0 && !/^\?\? "?\.thenetwork\//.test(line));
     if (dirty.length > 0) {
       problems.push(
         `Pinned Eliza checkout at ${at.root} is dirty (never edit .eliza; land changes upstream and repin):\n${dirty.join("\n")}`,
