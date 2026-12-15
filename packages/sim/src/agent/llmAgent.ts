@@ -76,7 +76,7 @@ function adversarialGoal(p: Persona): string {
     default: return "";
   }
 }
-const pct = (x: number) => `${Math.round(x * 100)}%`;
+const pct = (x: number) => `${Math.round(Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0)) * 100)}%`;
 
 /** What to say about offered times (PolicyDecision.timeAnswer), or "" when no times were offered. */
 function timeSituation(d: PolicyDecision): string {
