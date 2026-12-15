@@ -58,7 +58,7 @@ export async function handleNtwrkWorkPortalRequest(
     return null;
   }
   const sub = cleanPath.slice(basePath.length) || "/";
-  const method = input.method.toUpperCase();
+  const method = input.method.trim().toUpperCase();
 
   // Brand firewall on Origin / Host / X-Sender-Domain headers: never allow slop.date into ntwrk.work
   const senderHeader = Object.entries(input.headers ?? {})
