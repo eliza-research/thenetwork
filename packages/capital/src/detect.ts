@@ -64,7 +64,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   for (const e of recent) {
     if (e.category !== "attendance" || e.provenance.eventType !== "plan_attended") continue;
     const v = e.provenance.verification ?? [];
-    if (e.provenance.origin === "engine" || !v.length || v.some(x => x !== "counterpart")) continue;
+    if ((e.provenance.origin !== "member" && e.provenance.origin !== "organizer") || !v.length || v.some(x => x !== "counterpart")) continue;
     for (const cp of e.provenance.counterparts) {
       const [a, b] = [e.member, cp].sort() as [MemberId, MemberId];
       const k = `${a}|${b}`;
