@@ -91,7 +91,7 @@ export function classifyBaseModelLicense(rawLicense: string): BaseModelLicense {
 }
 
 export function classifyArtifactFormat(rawFormatOrPath: string): ArtifactFormat {
-  const norm = rawFormatOrPath.trim().toLowerCase();
+  const norm = rawFormatOrPath.trim().toLowerCase().split("#")[0]!;
   if (norm === "safetensors" || norm === "formatsafetensors") return "FormatSafetensors";
   if (norm.endsWith(".safetensors") && !norm.includes("..") && !norm.includes("\0") && norm.length > ".safetensors".length) {
     return "FormatSafetensors";
