@@ -7,7 +7,7 @@ function encodeReference(hex: string): string {
 }
 
 export function canonicalStandingReference(supplied: string): string {
-  const trimmed = supplied.trim().toUpperCase();
+  const trimmed = supplied.trim().toUpperCase().replace(/[.,;]+$/, "");
   // Spacing around the hyphen or grouped code letters ("INT - ABCD EFGH IJKL") is the same reference.
   const upper = /^I(?:NT)?\s*-/.test(trimmed)
     ? trimmed.replace(/^(INT|I)\s*-\s*/, "$1-").replace(/\s+/g, "")
