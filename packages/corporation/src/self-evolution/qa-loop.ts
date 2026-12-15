@@ -134,6 +134,14 @@ export class BountiedAdultQaLoop {
       };
     }
 
+    if (!tester.city.trim()) {
+      return {
+        ok: false,
+        code: "QA_CITY_REQUIRED",
+        reason: "QA tester city is required.",
+      };
+    }
+
     // 4. CA AB5 W-2 agency routing for California cities.
     if (isCaliforniaQaCity(tester.city) && !tester.caAb5W2AgencyEnrolled) {
       return {
