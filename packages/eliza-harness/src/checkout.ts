@@ -178,7 +178,7 @@ function isolatedEnv(): NodeJS.ProcessEnv {
     }
     env[key] = value;
   }
-  if (!env.PATH && !env.Path) env.PATH = "/usr/local/bin:/usr/bin:/bin";
+  if (!env.PATH?.trim() && !env.Path?.trim()) env.PATH = "/usr/local/bin:/usr/bin:/bin";
   env.CI = "1";
   return env;
 }
