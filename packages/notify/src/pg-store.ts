@@ -230,7 +230,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async signals(personId: string): Promise<SurfaceSignal[]> {
-    const rows = await this.sql`select * from notify.surface_signals where person_id = ${personId} order by surface`;
+    const rows = await this.sql`select * from notify.surface_signals where person_id = ${typeof personId === "string" ? personId.trim() : personId} order by surface`;
     return rows.map((r: Row) => {
       const s: SurfaceSignal = { surface: r.surface, active: r.active, acted: r.acted, ignored: r.ignored, ignoredStreak: r.ignored_streak };
       if (r.last_used_at) s.lastUsedAt = ms(r.last_used_at);
