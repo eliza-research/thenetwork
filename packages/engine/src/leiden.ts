@@ -61,8 +61,10 @@ export function buildAdultCsrGraph(
       const v = idToIdx.get(iv);
       if (v === undefined || u >= v) continue;
       if (blocked.has(canonicalPairKey(iu, iv))) continue;
-      if (!Number.isFinite(strength) || strength <= 0) continue;
-      addUndirected(u, v, Math.max(0.1, Math.min(1, strength)));
+      const reverse = positive.get(iv)?.get(iu);
+      const tie = Number.isFinite(strength) && strength > 0 ? strength : reverse;
+      if (tie === undefined || !Number.isFinite(tie) || tie <= 0) continue;
+      addUndirected(u, v, Math.max(0.1, Math.min(1, tie)));
     }
   }
 
