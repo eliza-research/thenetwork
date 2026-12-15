@@ -111,8 +111,10 @@ export interface SendPlan {
 export type HoldReason = "not_due" | "quiet_hours" | "weekly_cap" | "proactive_off" | "unknown_recipient" | "error";
 export interface Hold { personId: string; reason: HoldReason; until?: number }
 
-export const deliveryIdFor = (personId: string, itemIds: string[]) =>
-  `ntf_${createHash("sha256").update(personId + "\n" + [...itemIds].sort().join(",")).digest("hex").slice(0, 20)}`;
+export const deliveryIdFor = (personId: string, itemIds: string[]) => {
+  if (!Array.isArray(itemIds)) throw new Error("delivery id needs an item list");
+  return `ntf_${createHash("sha256").update(personId + "\n" + [...itemIds].sort().join(",")).digest("hex").slice(0, 20)}`;
+};
 const digestBodyHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 export class Notifier {
