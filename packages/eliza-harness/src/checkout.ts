@@ -154,7 +154,7 @@ function mustRun(
 ): string {
   const res = runCommand(command, args, options);
   if (res.status !== 0) {
-    const detail = [res.stderr.trim(), res.stdout.trim()].filter(Boolean).join("\n");
+    const detail = [res.stderr.trim(), res.stdout.trim()].map(s => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")).filter(Boolean).join("\n");
     throw new Error(
       `Command failed (exit ${res.status}): ${command} ${args.join(" ")}${detail ? `\n${detail}` : ""}`,
     );
