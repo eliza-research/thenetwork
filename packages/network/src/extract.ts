@@ -268,6 +268,7 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
   if (raw === null || raw === undefined) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("bad_work");
   const w = raw as Record<string, unknown>;
+  for (const k of Object.keys(w)) if (!["mode", "side", "role", "commitment", "stage", "remoteOk"].includes(k)) throw new Error(`unknown_work_key:${k}`);
   const out: UnderstoodWork = {};
   const mode = enumSpelling(w.mode);
   if (mode !== undefined && mode !== null) {
@@ -309,6 +310,7 @@ function validateExchange(raw: unknown): UnderstoodExchange | undefined {
   if (raw === null || raw === undefined) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("bad_exchange");
   const e = raw as Record<string, unknown>;
+  for (const k of Object.keys(e)) if (!["side", "category", "priceCents"].includes(k)) throw new Error(`unknown_exchange_key:${k}`);
   const out: UnderstoodExchange = {};
   const side = enumSpelling(e.side);
   if (side !== undefined && side !== null) {
