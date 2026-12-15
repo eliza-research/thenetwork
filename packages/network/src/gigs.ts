@@ -338,7 +338,11 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const roleText = roles.replace(GIG_SLOTS, hit => hit.replace(/handymen$/i, "handyman").replace(/waitresses$/i, "waitress").replace(/(?<!s)s$/i, ""));
   const primary = GIG_WAITER.test(roleText) ? REQUESTED_GIG_ROLE.exec(roleText) : undefined;
   const named = primary?.[1];
-  const titleHit = /(?:(?:(?:post(?:ing)?|create|creating)\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?\s+|gig(?:\s+post(?:ing)?)?\s*:\s*)(?:(?:a|an|the)\s+)?(?!(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)(?:\s|$|[,.;(])|(?:need|looking|seeking|hiring)\s)|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(roles.replace(GIG_REFUSED_MODE, ","));
+  const titleText = roles.replace(GIG_REFUSED_MODE, ",");
+  const titleTail = "([a-z][a-z0-9 /&+.-]{1,48}?)(?=\\s*(?:[,.;(]|$)|\\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\\b|\\$)";
+  const verbTitleHit = new RegExp(`(?:(?:need|looking\\s+for|seeking)\\s+(?:a|an|\\d+)\\s+|hiring\\s+(?:a\\s+)?freelance\\s+)${titleTail}`, "i").exec(titleText);
+  const postTitleHit = new RegExp(`(?:(?:post(?:ing)?|create|creating)\\s+(?:a\\s+)?(?:new\\s+)?gig(?:\\s+for)?\\s+|gig(?:\\s+post(?:ing)?)?\\s*:\\s*)(?:(?:a|an|the)\\s+)?(?!(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|tonight|this|me|my|mine|us|our)(?:\\s|$|[,.;(])|(?:need|looking|seeking|hiring)\\s)${titleTail}`, "i").exec(titleText);
+  const titleHit = verbTitleHit ?? postTitleHit;
   if (titleHit && titleHit[1]!.trim().length >= 2) d.title = titleHit[1]!.trim().toLowerCase();
   const titled = d.title
     ? CATEGORY_HINTS.map(([rx, cat]) => ({ cat, at: rx.exec(d.title!)?.index ?? -1 })).filter(hit => hit.at >= 0).sort((a, b) => a.at - b.at)[0]

@@ -438,6 +438,12 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseGigPosting("gig posting: mural painter, $200/day in Queens").title).toBe("mural painter");
     expect(parseGigPosting("post a gig in Brooklyn, $50/hr").title).toBeUndefined();
     expect(parseGigPosting("post a gig for $50/hr in Brooklyn").title).toBeUndefined();
+    expect(parseGigPosting("post a gig for me, I need a plumber in Brooklyn, $50/hr").title).toBe("plumber");
+    expect(parseGigPosting("create a gig for me, I need a plumber in Brooklyn, $50/hr").title).toBe("plumber");
+    expect(parseGigPosting("post a gig for my cafe, need a plumber in Brooklyn, $50/hr").title).toBe("plumber");
+    expect(parseGigPosting("post a gig for saturday, need a bartender in Brooklyn, $50/hr").title).toBe("bartender");
+    expect(parseGigPosting("post a gig tonight, need a bartender in Brooklyn, $50/hr").title).toBe("bartender");
+    expect(parseGigPosting("post a gig tonight, $50/hr in Brooklyn").title).toBeUndefined();
   });
   test("parseExchangeCommand reads a six-digit price in full instead of dropping it", () => {
     const priceOf = (text: string) => {
