@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "BAZEL_REMOTE_CACHE_TOKEN" || key === "GRADLE_ENTERPRISE_ACCESS_KEY" || key === "SCCACHE_BUCKET" || key === "CCACHE_DIR" || key === "BUILDKITE_AGENT_TOKEN"
     ) {
       continue;
     }
