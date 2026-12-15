@@ -78,16 +78,17 @@ export interface QueueSinkOptions<T> {
  * channel when the preferred channel is unavailable.
  */
 export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}) {
+  const options = opts ?? {};
   return {
     enqueue: (x: { idempotencyKey: string; channel: Channel; to: string; text: string; kind: "proactive" | "transactional"; timeZone: string; briefId: string }) => {
-      const unavailable = typeof opts.unavailableChannels === "function" ? opts.unavailableChannels() : opts.unavailableChannels;
-      const available = typeof opts.availableChannels === "function" ? opts.availableChannels() : opts.availableChannels;
+      const unavailable = typeof options.unavailableChannels === "function" ? options.unavailableChannels() : options.unavailableChannels;
+      const available = typeof options.availableChannels === "function" ? options.availableChannels() : options.availableChannels;
       const resolvedChannel = selectFallbackChannel(x.channel, {
         unavailable,
         available,
-        fallbackOrder: opts.fallbackOrder,
+        fallbackOrder: options.fallbackOrder,
       }) ?? x.channel;
-      const targetQueue = opts.channelQueues?.[resolvedChannel] ?? queue;
+      const targetQueue = options.channelQueues?.[resolvedChannel] ?? queue;
       return targetQueue.enqueue(targetQueue.sql, [
         {
           id: x.idempotencyKey,
