@@ -66,7 +66,7 @@ const LATE_ARRIVAL_COMPOUND_TAIL_RX = /^\s+(?:and\s+)?(?:(?:a\s+)?(quarter|half)
 /** Extract a bounded ETA in minutes from a direct late-arrival text, if present. */
 export function parseLateArrivalEtaMinutes(body: string): number | undefined {
   const text = normalizeLateArrivalWords(body.trim());
-  if (/-\s*\d/.test(text)) return undefined;
+  if (/(?<![\d.])[-\u2212]\s*\d+(?:\.\d+)?\s*(?:min|mins|minutes?|hours?|hrs?)\b/i.test(text)) return undefined;
   const m = LATE_ARRIVAL_ETA_RX.exec(text);
   if (!m) return undefined;
   const stated = m[1]!.toLowerCase();
