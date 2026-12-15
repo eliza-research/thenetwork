@@ -35,7 +35,7 @@ export const sixDigits = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
  * on invalid format, or when combined with a real OTP_PROVIDER.
  */
 export function devOtpCodeFromEnv(env: Env = process.env): string | undefined {
-  const raw = env.PLATFORM_DEV_OTP_CODE;
+  const raw = env.PLATFORM_DEV_OTP_CODE?.trim();
   if (!raw) return undefined;
   if (!devShortcutsAllowed(env)) throw new Error("PLATFORM_DEV_OTP_CODE is refused in production and outside PLATFORM_ENV=dev");
   if (!/^\d{6}$/.test(raw)) throw new Error("PLATFORM_DEV_OTP_CODE must be a 6-digit code");
