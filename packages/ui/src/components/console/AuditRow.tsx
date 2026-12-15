@@ -44,13 +44,13 @@ export function AuditRow({ at, actor, roles, action, target, ok, detail, detailT
   return (
     <TableRow {...props}>
       <DataCell muted>{at}</DataCell>
-      <DataCell title={roles}>{actor}</DataCell>
+      <DataCell title={typeof roles === "string" && roles.trim() ? roles : undefined}>{actor}</DataCell>
       <DataCell>{action}</DataCell>
       <DataCell>{target}</DataCell>
-      <DataCell title={detailTitle}>
+      <DataCell title={typeof detailTitle === "string" && detailTitle.trim() ? detailTitle : undefined}>
         <span className="flex flex-wrap items-center gap-1">
           <StatusMark tone={ok ? "ok" : "destructive"} label={ok ? "ok" : "refused"} showLabel />
-          {detail ? <span className="text-muted-foreground">{detail}</span> : null}
+          {typeof detail === "string" && detail.trim() ? <span className="text-muted-foreground">{detail}</span> : null}
         </span>
       </DataCell>
     </TableRow>
