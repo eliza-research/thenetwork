@@ -31,6 +31,7 @@ export function exchangeMetrics(run: ExchangeWorldRun): ExchangeMetrics {
   let reviewVerified = 0;
 
   for (const m of run.matchedPairs) {
+    if (m.aId === m.bId) continue;
     const pa = personaById.get(m.aId);
     const pb = personaById.get(m.bId);
     const ka = m.itemA ? itemKindById.get(m.itemA.id) : undefined;
@@ -45,7 +46,7 @@ export function exchangeMetrics(run: ExchangeWorldRun): ExchangeMetrics {
     if (m.reviewChecked && m.fhaChecked) reviewVerified++;
   }
 
-  const proposals = run.matchedPairs.length;
+  const proposals = run.matchedPairs.filter(m => m.aId !== m.bId).length;
   const reviewRequiredShare = proposals > 0 ? reviewVerified / proposals : 0;
   const mutualYesLift = run.randomCompatibleRate > 0
     ? run.packCompatibleRate / run.randomCompatibleRate
