@@ -9,5 +9,6 @@ describe("harness-isolated-env-docker-kube", () => {
     expect(source).toContain("DOCKER_CONTEXT");
     expect(source).toContain("KUBECONFIG");
     expect(source).toContain("HELM_");
+    expect(source).toContain("DOCKER_");
   });
 });
