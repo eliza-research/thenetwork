@@ -283,7 +283,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "deploy/canary-controller.ts" ||
     lower === "dockerfile" ||
     lower.endsWith("/dockerfile") ||
-    /(?:^|\/)dockerfile\.[^/]+$/.test(lower) ||
+    /(?:^|\/)dockerfile(?:\.(?:prod|production|dev|development|test|staging|ci|build|runtime|local|base))?$/.test(lower) ||
     lower.endsWith(".lock") ||
     lower.endsWith("lock.json")
   ) {
