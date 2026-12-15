@@ -131,8 +131,10 @@ function runCommand(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; inherit?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
-  if (options.cwd !== undefined && (!existsSync(options.cwd) || !statSync(options.cwd).isDirectory())) {
-    throw new Error(`Cannot run ${command}: working directory ${options.cwd} does not exist or is not a directory`);
+  if (options.cwd !== undefined) {
+    let cwdOk = false;
+    try { cwdOk = statSync(options.cwd).isDirectory(); } catch { cwdOk = false; }
+    if (!cwdOk) throw new Error(`Cannot run ${command}: working directory ${options.cwd} does not exist or is not a directory`);
   }
   const result = spawnSync(command, args, {
     cwd: options.cwd,
