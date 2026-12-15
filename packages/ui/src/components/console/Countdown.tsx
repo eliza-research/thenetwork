@@ -43,7 +43,7 @@ export function Countdown({ deadline, now, prefix = "", what = "Review deadline"
   const valid = Number.isFinite(deadline) && Number.isFinite(now) && Math.abs(deadline) <= 8_640_000_000_000_000;
   const text = countdownText(overdue || !valid, left);
   return (
-    <time dateTime={valid ? new Date(deadline).toISOString() : undefined} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
+    <time dateTime={valid ? new Date(deadline).toISOString() : undefined} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue || !valid, left)], className)} {...props}>
       {text === "CountdownOverdue" ? "overdue" : text === "CountdownDueNow" ? "Due now" : `${prefix}${formatDuration(left)}`}
     </time>
   );
