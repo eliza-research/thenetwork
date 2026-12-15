@@ -67,8 +67,8 @@ export function ReportCard({ report, expanded, onToggle, kind, name, urgent = fa
       summary={
         <>
           {urgent ? <StatusMark tone="destructive" label="urgent" title="Harassment, unsafe, scam or a minor: 1-hour target" /> : null}
-          <StatusMark tone={kind.tone} label={kind.label} showLabel />
-          <span className="font-medium">{name}</span>
+          <StatusMark tone={kind.tone} label={kind.label.trim() ? kind.label : "Report"} showLabel />
+          <span className="font-medium">{name.trim() ? name : "Unnamed member"}</span>
           {meta ? <span className="text-muted-foreground">{meta}</span> : null}
           {due ? <span className="ml-auto">{due}</span> : null}
         </>
@@ -86,7 +86,7 @@ export function ReportCard({ report, expanded, onToggle, kind, name, urgent = fa
             disabled={report.reportSending}
             onChange={(event) => onNoteChange(event.target.value)}
           />
-          {steps.map(({ step, enabled }) => (
+          {[...new Map(steps.map((choice) => [choice.step, choice])).values()].map(({ step, enabled }) => (
             <Button
               key={step}
               variant={step === "DismissStep" ? "ghost" : "outline"}
