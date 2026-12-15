@@ -19,6 +19,7 @@ const HELP_WORDS = new Set<string>(KEYWORDS.help);
 export { HELP_TEXT, STOP_CONFIRMATION };
 
 export function detectKeyword(body: string): Keyword | undefined {
+  if (typeof body !== "string") return undefined;
   const t = keywordKey(body);
   if (STOP_WORDS.has(t) || isDirectSharedLineStop(body)) return "STOP";
   if (START_WORDS.has(t)) return "START";
