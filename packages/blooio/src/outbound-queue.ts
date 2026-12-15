@@ -302,6 +302,7 @@ export class OutboundQueue {
 
   constructor(o: QueueOptions) {
     this.o = o;
+    if (o.leaseMs !== undefined && (!Number.isFinite(o.leaseMs) || o.leaseMs <= 0)) throw new Error("outbound queue leaseMs must be a positive number");
     this.line = normalizeAddress(o.line);
     this.app = o.app;
     this.instance = o.instance ?? `pid-${process.pid}`;
