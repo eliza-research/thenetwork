@@ -91,7 +91,7 @@ function parseNegationAwareTokens(text: string): ParsedToken[] {
 }
 
 export function localEmbed(text: string, dim = EMBED_DIM): number[] {
-  if (!Number.isSafeInteger(dim) || dim <= 0) return [];
+  if (!Number.isSafeInteger(dim) || dim <= 0 || dim > 8192) return [];
   const vec = new Float64Array(dim);
   const toks = parseNegationAwareTokens(text);
   for (let i = 0; i < toks.length; i++) {
