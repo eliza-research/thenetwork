@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "GEM_HOME" || key === "GEM_PATH" || key === "BUNDLE_GEMFILE" || key === "BUNDLE_PATH" || key === "RUBYLIB"
     ) {
       continue;
     }
