@@ -23,6 +23,7 @@ export function composeText(items: InboxItem[], delivery: Delivery, token?: stri
   if (items.length === 0) throw new Error("nothing to compose");
   if (delivery.mode === "thread") return composeThreadText(items);
   if (!token) throw new Error("a link delivery needs a task token");
+  if (delivery.mode === "button_page" && delivery.assistants.length === 0) throw new Error("a button page delivery needs an assistant");
   if (delivery.mode === "deeplink") {
     const url = assertSendableUrl(assistantLink(delivery.assistant, updatePrompt(token)));
     return `${headline(items.length)} Tap to open it in ${ASSISTANT_LABEL[delivery.assistant]}, or reply "${threadUpdateCommand}".\n${url}`;
