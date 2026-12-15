@@ -67,6 +67,7 @@ export type MemberInvitationReviewDecision = "approve" | "deny";
 export type MemberInvitationReviewStatus = "pending" | "approved" | "denied" | "released";
 
 export function memberInvitationReviewId(key: string, app: AppId, inviterMemberId: string, requestId: string): string {
+  if (!key.trim() || !inviterMemberId.trim() || !requestId.trim()) throw new Error("member invitation review id needs a key, inviter and request id");
   return `mir_${keyedHash(key, JSON.stringify(["member_invitation_review", app, inviterMemberId, requestId])).slice(0, 32)}`;
 }
 
