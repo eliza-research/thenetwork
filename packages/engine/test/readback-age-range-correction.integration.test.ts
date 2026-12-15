@@ -48,3 +48,44 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding negated bound-phrase age flips", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("flips subject- and modal-negated pre-number bounds to the side they keep", () => {
+    expect(extractSlopProfile([base + "nobody's max 40" + tail]).ageRange?.value).toEqual([41, 99]);
+    expect(extractSlopProfile([base + "nobody's minimum 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "nobody is up to 40" + tail]).ageRange?.value).toEqual([41, 99]);
+    expect(extractSlopProfile([base + "nobody's no younger than 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "must not ever be at most 40" + tail]).ageRange?.value).toEqual([41, 99]);
+    expect(extractSlopProfile([base + "must not ever be no older than 40" + tail]).ageRange?.value).toEqual([41, 99]);
+    expect(extractSlopProfile([base + "never ever be over 40" + tail]).ageRange?.value).toEqual([18, 40]);
+  });
+
+  it("flips subject- and modal-negated post-number bounds to the side they keep", () => {
+    expect(extractSlopProfile([base + "nobody's 25 and up" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "nobody's 40 or less" + tail]).ageRange?.value).toEqual([41, 99]);
+    expect(extractSlopProfile([base + "nobody's 25 upwards" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "nobody's 40 and under" + tail]).ageRange?.value).toEqual([41, 99]);
+    expect(extractSlopProfile([base + "must not ever be 25 or older" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "must not ever be 25+" + tail]).ageRange?.value).toEqual([18, 24]);
+  });
+
+  it("flips allowed, aged, and should-ever negated bounds, tightening against other bounds", () => {
+    expect(extractSlopProfile([base + "nobody's allowed to be under 25" + tail]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile([base + "nobody's aged 25 or younger" + tail]).ageRange?.value).toEqual([26, 99]);
+    expect(extractSlopProfile([base + "nobody's 25 years old or younger" + tail]).ageRange?.value).toEqual([26, 99]);
+    expect(extractSlopProfile([base + "nobody should ever be 25 or younger" + tail]).ageRange?.value).toEqual([26, 99]);
+    expect(extractSlopProfile([base + "no one's allowed to be over 40" + tail]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile([base + "nobody's older than 40 but at least 25" + tail]).ageRange?.value).toEqual([25, 40]);
+    expect(extractSlopProfile([base + "nobody's at least 25 but nobody's over 40" + tail]).ageRange?.value).toEqual([18, 24]);
+  });
+
+  it("keeps positive bounds and unit mentions reading as before", () => {
+    expect(extractSlopProfile([base + "at least 25" + tail]).ageRange?.value).toEqual([25, 99]);
+    expect(extractSlopProfile([base + "up to 40" + tail]).ageRange?.value).toEqual([18, 40]);
+    expect(extractSlopProfile([base + "must be over 40" + tail]).ageRange?.value).toEqual([41, 99]);
+    expect(extractSlopProfile([base + "nobody's max 40 miles" + tail]).ageRange?.value).toBeUndefined();
+  });
+});

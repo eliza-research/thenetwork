@@ -562,8 +562,46 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // A subject- or modal-negated bound flips to the side it keeps, whatever bound
+    // phrase states it ("nobody's max 40" floors at 41, "must not ever be 25 or
+    // older" caps at 24, "nobody's allowed to be under 25" floors at 25); the plain
+    // loops above read the excluded side (or nothing), so clear the bound they took
+    // from the same phrase and tighten against bounds from other phrases.
+    let flipOk = false;
+    {
+      const SUBJ = "(?:no one|nobody|noone|none(?:\\s+of them)?)(?:'s|\\s+(?:is|are|be)|\\s+(?:should|must|shall|can|could|will|would|may|might)(?:\\s+ever)?\\s+be)?(?:\\s+ever)?(?:\\s+allowed\\s+to\\s+be)?(?:\\s+aged)?";
+      const MODAL = "(?:(?:must|should|shall|can|could|will|would|may|might)\\s+(?:not|never)(?:\\s+ever)?\\s+be|can't(?:\\s+ever)?\\s+be|cannot(?:\\s+ever)?\\s+be|can not(?:\\s+ever)?\\s+be|shouldn't(?:\\s+ever)?\\s+be|mustn't(?:\\s+ever)?\\s+be|won't(?:\\s+ever)?\\s+be|couldn't(?:\\s+ever)?\\s+be|wouldn't(?:\\s+ever)?\\s+be|shan't(?:\\s+ever)?\\s+be|never(?:\\s+ever)?(?:\\s+be)?|not be|isn't|aren't|wasn't|weren't|ought\\s+(?:not|never)(?:\\s+ever)?\\s+(?:to\\s+)?be|oughtn't(?:\\s+ever)?\\s+(?:to\\s+)?be)(?:\\s+aged)?";
+      const CHAIN = `(?:${SUBJ}|${MODAL})`;
+      const endOf = (m: RegExpExecArray): number => m.index + m[0].length;
+      const flipLo = (v: number, m: RegExpExecArray): void => {
+        if (hi && endOf(hi.m) === endOf(m)) hi = undefined;
+        lo = lo && endOf(lo.m) !== endOf(m) ? { v: Math.max(lo.v, v), m } : { v, m };
+        flipOk = true;
+      };
+      const flipHi = (v: number, m: RegExpExecArray): void => {
+        if (lo && endOf(lo.m) === endOf(m)) lo = undefined;
+        hi = hi && endOf(hi.m) !== endOf(m) ? { v: Math.min(hi.v, v), m } : { v, m };
+        flipOk = true;
+      };
+      for (const m of all(new RegExp(`\\b${CHAIN}\\s+(at least|no younger than|minimum|min|over|older than|above|at most|up to|no older than|maximum|max|under|younger than|below)\\s+(\\d{2})\\b`), s.text)) {
+        if (RANGE_UNIT_AFTER.test(s.text.slice(endOf(m)))) continue;
+        const v = Number(m[2]), p = m[1]!;
+        if (/^(?:over|older than|above)$/.test(p)) flipHi(v, m);
+        else if (/^(?:at least|no younger than|minimum|min)$/.test(p)) flipHi(v - 1, m);
+        else if (/^(?:under|younger than|below)$/.test(p)) flipLo(v, m);
+        else flipLo(v + 1, m);
+      }
+      for (const m of all(new RegExp(`\\b${CHAIN}\\s+(\\d{2})\\s*(?:\\+|and\\s+(?:up|older|over|above)|or\\s+older|or\\s+more|upwards|(?:years?|yrs?)(?:\\s+old)?\\s+or\\s+older)(?![a-z0-9])`), s.text)) {
+        if (RANGE_UNIT_AFTER.test(s.text.slice(endOf(m)))) continue;
+        flipHi(Number(m[1]) - 1, m);
+      }
+      for (const m of all(new RegExp(`\\b${CHAIN}\\s+(\\d{2})\\s*(?:max|tops|at\\s+most|or\\s+younger|or\\s+less|and\\s+(?:under|younger)|(?:years?|yrs?)(?:\\s+old)?\\s+or\\s+younger)(?![a-z0-9])`), s.text)) {
+        if (RANGE_UNIT_AFTER.test(s.text.slice(endOf(m)))) continue;
+        flipLo(Number(m[1]) + 1, m);
+      }
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
-    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
+    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk || flipOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
