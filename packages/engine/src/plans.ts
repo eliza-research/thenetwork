@@ -846,7 +846,7 @@ export function detectCrews(history: readonly PlanOutcomeRecord[], existing: rea
   for (const [act, hs] of byAct) {
     const sorted = [...hs].sort((a, b) => a.at - b.at);
     for (let i = 0; i < sorted.length; i++) {
-      const pos = new Set(sorted[i]!.positive.filter(m => !inCrew.has(`${act}|${m}`)));
+      const pos = new Set(sorted[i]!.positive.filter(m => sorted[i]!.attended.includes(m) && !inCrew.has(`${act}|${m}`)));
       // Each candidate group carries the plan that confirms it: the single plan for a
       // minPlans=1/recurring-want seed, the later plan for a minPlans=2 pair.
       const groups: { members: MemberId[]; plan: PlanOutcomeRecord }[] = [];
