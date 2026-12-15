@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 
 describe("harness-owner-file-private-mode", () => {
   test("harness-owner-file-private-mode", () => {
-    { const source = readFileSync(new URL("../src/checkout.ts", import.meta.url), "utf8"); expect(source).toContain("mode: 0o600"); }
-    { expect(source).toContain("ownerTmp"); }
+    const source = readFileSync(new URL("../src/checkout.ts", import.meta.url), "utf8");
+    expect(source).toContain("mode: 0o600");
+    expect(source).toContain("ownerTmp");
   });
 });
