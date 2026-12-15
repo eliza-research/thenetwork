@@ -25,8 +25,9 @@ const ALLOWED_HOSTS = new Set(["chatgpt.com", "claude.ai", "grok.com", "ntwrk.pa
 const SHORTENERS = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|buff\.ly|rebrand\.ly|cutt\.ly|shorturl\.at)$/i;
 
 export function updatePrompt(token: string): string {
-  if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
-  const p = updatePromptLead + token;
+  const plain = typeof token === "string" ? token.replace(/[\u200b-\u200d\ufeff]/g, "") : token;
+  if (!TOKEN_PATTERN.test(plain)) throw new Error("not a task token");
+  const p = updatePromptLead + plain;
   if (p.length > MAX_PROMPT_CHARS) throw new Error("prompt too long");
   return p;
 }
