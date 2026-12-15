@@ -42,7 +42,7 @@ export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string 
 
 /** Throws unless the URL is https, on an allowed host, not a shortener, and fits one SMS segment. */
 export function assertSendableUrl(url: string, extraHosts: string[] = []): string {
-  if (/[\s\u0000-\u001f\u007f]/u.test(url)) throw new Error(`whitespace or control characters not allowed: ${JSON.stringify(url)}`);
+  if (/[\s\u0000-\u001f\u007f]/u.test(url) || /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(url)) throw new Error(`whitespace or control characters not allowed: ${JSON.stringify(url)}`);
   const u = new URL(url);
   if (u.protocol !== "https:") throw new Error(`not https: ${url}`);
   if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
