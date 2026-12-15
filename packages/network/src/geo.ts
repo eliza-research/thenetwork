@@ -197,7 +197,7 @@ export function travelMinutes(a: Neighborhood | Venue, b: Neighborhood | Venue):
   return Math.round(m);
 }
 
-const foldArea = (name: string) => name.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ").toLowerCase();
+const foldArea = (name: string) => name.trim().replace(/[‘’ʼ`´]/g, "'").replace(/-/g, " ").replace(/\s+/g, " ").toLowerCase();
 const NEIGHBORHOOD_BY_FOLDED = new Map(NEIGHBORHOODS.map(n => [foldArea(n.name), n]));
 
 export function canonicalNeighborhood(name: string | undefined): Neighborhood | undefined {
