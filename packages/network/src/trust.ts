@@ -61,7 +61,7 @@ export class Trust {
    */
   lift(id: MemberId, now: number): boolean {
     const r = this.recs.get(id);
-    if (!r || r.level !== "hold") return false;
+    if (!r || r.level !== "hold" || !Number.isFinite(now)) return false;
     const e: TrustEvent = { at: now, kind: "hold_lifted", points: -r.score };
     r.events.push(e);
     this.onEvent?.(id, e);
