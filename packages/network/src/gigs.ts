@@ -122,6 +122,12 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
+const GIG_SKILL_WORD = String.raw`(?:react|typescript|python|figma|shopify|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)?|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?)`;
+const GIG_REFUSED_SKILL_BEFORE = new RegExp(
+  String.raw`\b(?:no need for|no|not|never|without|don't need|do not need|doesn't need|does not need)(?:\s+(?:a|an|any))?(?:\s*$|\s+${GIG_SKILL_WORD}(?:\s+(?:or|nor|and)\s+${GIG_SKILL_WORD})*\s+(?:or|nor|and)\s+(?:(?:a|an|any)\s+)?$)`,
+  "i",
+);
+
 const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
 const COUNTED_GIG_ROLE = "(?:freelance\\s+)?(?:photographers?|videographers?|movers?|bartenders?|tutors?|designers?|developers?|handym(?:an|en)|djs?|event\\s+staff|assistants?|servers?|waiters?|waitress(?:es)?|waitstaff|editors?|cleaners?|painters?|writers?|carpenters?|electricians?|plumbers?)";
 const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\\n]*\\?)|new\\s+gig\\b(?![^.!?\\n]*\\?)|gig\\s+post(?:ing)?\\s*:(?![^.!?\\n]*\\?)|(?:(?:i|we)\\s+(?:am\\s+|are\\s+)?|(?:i'm|we're)\\s+)?(?:need|looking\\s+for|seeking)\\s+(?:an?\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|waiter|waitress|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)|\\d+\\s+${COUNTED_GIG_ROLE})\\b(?![^.!?\\n]*\\?)|hiring\\s+(?:a\\s+)?freelance\\b(?![^.!?\\n]*\\?)))`, "i");
@@ -409,7 +415,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     const wanted = [...roleText.matchAll(new RegExp(rx.source, "gi"))].some(hit => {
       const before = roleText.slice(0, hit.index);
       const after = roleText.slice(hit.index + hit[0].length);
-      return !/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*$/i.test(before)
+      return !GIG_REFUSED_SKILL_BEFORE.test(before)
         && !/^\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b/i.test(after);
     });
     if (wanted && !skills.includes(sk)) skills.push(sk);
