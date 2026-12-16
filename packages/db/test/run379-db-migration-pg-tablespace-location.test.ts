@@ -20,5 +20,10 @@ describe("db-migration-pg-tablespace-location", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_tablespace_location(1)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call pg_tablespace_location().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions pg_tablespace_location() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_tablespace_location()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_tablespace_location(1); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_tablespace_location/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_tablespace_location(1); END $body$", "0007_sample")).toThrow(/calls pg_tablespace_location/);
   });
 });
