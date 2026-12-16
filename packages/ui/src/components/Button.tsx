@@ -29,10 +29,22 @@ export type ButtonProps = ComponentProps<"button"> &
     asChild?: boolean;
   };
 
+/** The variant as shown: `danger`/`default` aliases map onto the canonical names, case/whitespace-insensitively. */
+export function normalizedButtonVariant(variant: ButtonProps["variant"] | string): ButtonProps["variant"] {
+  const key = typeof variant === "string" ? variant.trim().toLowerCase() : variant;
+  return (key === "danger" ? "destructive" : key === "default" ? "primary" : key) as ButtonProps["variant"];
+}
+
+/** The size as shown: `large`/`small`/`medium` aliases map onto the canonical names, case/whitespace-insensitively. */
+export function normalizedButtonSize(size: ButtonProps["size"] | string): ButtonProps["size"] {
+  const key = typeof size === "string" ? size.trim().toLowerCase() : size;
+  return (key === "large" ? "lg" : key === "small" ? "sm" : key === "medium" ? "md" : key) as ButtonProps["size"];
+}
+
 /** An action a person can take. Give one without text, such as an icon, an `aria-label`. */
 export function Button({ variant, size, loading = false, asChild = false, type = "button", disabled, className, children, ...props }: ButtonProps) {
-  const normalizedVariant = (variant as string) === "danger" ? "destructive" : (variant as string) === "default" ? "primary" : variant;
-  const normalizedSize = (size as string) === "large" ? "lg" : (size as string) === "small" ? "sm" : (size as string) === "medium" ? "md" : size;
+  const normalizedVariant = normalizedButtonVariant(variant);
+  const normalizedSize = normalizedButtonSize(size);
   const Comp = asChild ? Slot : "button";
   const off = disabled || loading;
   const refuse = (event: MouseEvent) => {
