@@ -173,7 +173,11 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 
 const GIG_WAITER = /\bwait(?:ers?|ress(?:es)?|staff)\b/i;
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
-const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN}\b`, "gi");
+// A refused role list refuses every item in it: "no 2 movers or 3
+// bartenders" must not leave the bartenders behind to be read as the
+// gig's slots, the same coordinated-negation rule the area and
+// turnaround readers already apply.
+const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN}(?:\s+(?:or|nor|and)\s+(?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN})*\b`, "gi");
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
 const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
@@ -569,3 +573,4 @@ export const GIG_COPY = {
   posterProbe: (title: string, skillsSummary: string) =>
     `Someone opted in for your ${title} gig. ${skillsSummary} Want an intro? Reply yes or no. You get their name only if you say yes.`,
 };
+
