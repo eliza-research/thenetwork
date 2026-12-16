@@ -119,8 +119,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
-  [/\b(?:adobe\s+after\s+effects|after\s+effects\s+(?:editor|editing|artist|designer|animator|animation|motion|video|project|template))\b/i, "after-effects"],
-  [/\b(?:final\s+cut\s+(?:pro|editor))\b/i, "final-cut"],
+  [/\b(?:adobe\s+after\s+effects|after\s+effects\s+(?:editor|editing|artist|designer|animator|animation|motion|video|project|template))\b/i, "after_effects"],
+  [/\b(?:final\s+cut\s+(?:pro|editor))\b/i, "final_cut"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
