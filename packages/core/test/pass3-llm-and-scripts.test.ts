@@ -661,6 +661,20 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(parseExternalProspectReply("are you a bot or a scam?").intent).toBe("skepticism");
     expect(parseExternalProspectReply("can you send a photo or instagram?").intent).toBe("photo_or_social_ask");
     expect(parseExternalProspectReply("what about you, take you out instead?").intent).toBe("romantic_redirect");
+    for (const s of ["yes I'm 35, but are you a b\u043Et?", "is this a sc4m?", "are you a b o t", "are you a i", "\uFF41\uFF52\uFF45 \uFF59\uFF4F\uFF55 \uFF41 \uFF42\uFF4F\uFF54"]) {
+      expect(parseExternalProspectReply(s).intent, s).toBe("skepticism");
+    }
+    for (const s of ["yes I'm 35, send a ph\u043Eto and your inst\u0430gram", "send a p1c", "what's her numb\u0435r", "send a p h o t o", "what's her i g"]) {
+      expect(parseExternalProspectReply(s).intent, s).toBe("photo_or_social_ask");
+    }
+    for (const s of ["yes, are you s\u0456ngle?", "take y0u out instead", "what about y\u043Eu", "are you s i n g l e"]) {
+      expect(parseExternalProspectReply(s).intent, s).toBe("romantic_redirect");
+    }
+    expect(parseExternalProspectReply("yes I'm 35, Saturday works for me").intent).toBe("accept");
+    expect(parseExternalProspectReply("what does he do for work?").intent).toBe("unclear");
+    expect(parseExternalProspectReply("meet me at the cafe on Saturday").intent).toBe("unclear");
+    expect(parseExternalProspectReply("I sent a photo to my sister, yes Saturday works").intent).toBe("accept");
+    expect(parseExternalProspectReply("the botanical garden sounds lovely, yes").intent).toBe("accept");
     expect(parseExternalProspectReply("I'm afraid not").intent).toBe("decline");
     expect(parseExternalProspectReply("no thanks").intent).toBe("decline");
     expect(parseExternalProspectReply("otro día por favor").intent).toBe("counter");

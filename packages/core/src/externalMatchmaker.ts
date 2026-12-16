@@ -1248,6 +1248,17 @@ function extractUsPhoneE164(text: string): string | undefined {
   return `+1${m[1]}${m[2]}${m[3]}`;
 }
 
+function matchesProspectIntent(re: RegExp, text: string): boolean {
+  for (const v of textVariants(text)) {
+    if (re.test(v)) return true;
+    const collapsed = v.replace(/(^|\s)((?:[a-z] )+[a-z])(?=\s|$|[,.:;!?])/g, (_m, pre: string, run: string) => pre + run.replace(/ /g, ""));
+    if (re.test(collapsed)) return true;
+    const afterArticle = v.replace(/(^|\s)(a|i) ((?:[a-z] )+[a-z])(?=\s|$|[,.:;!?])/g, (_m, pre: string, article: string, run: string) => `${pre}${article} ${run.replace(/ /g, "")}`);
+    if (re.test(afterArticle)) return true;
+  }
+  return false;
+}
+
 /** Parse a free-text reply from an external dating/friends prospect with fail-closed safety priority. */
 export function parseExternalProspectReply(
   text: string,
@@ -1310,7 +1321,7 @@ export function parseExternalProspectReply(
   const phoneE164 = extractUsPhoneE164(raw);
   const reply = parseReply(raw);
 
-  if (PROSPECT_SKEPTICISM_RE.test(raw)) {
+  if (matchesProspectIntent(PROSPECT_SKEPTICISM_RE, raw)) {
     return {
       intent: "skepticism",
       answer: reply.answer,
@@ -1324,7 +1335,7 @@ export function parseExternalProspectReply(
     };
   }
 
-  if (PROSPECT_PHOTO_OR_SOCIAL_RE.test(raw)) {
+  if (matchesProspectIntent(PROSPECT_PHOTO_OR_SOCIAL_RE, raw)) {
     return {
       intent: "photo_or_social_ask",
       answer: reply.answer,
@@ -1338,7 +1349,7 @@ export function parseExternalProspectReply(
     };
   }
 
-  if (PROSPECT_ROMANTIC_REDIRECT_RE.test(raw)) {
+  if (matchesProspectIntent(PROSPECT_ROMANTIC_REDIRECT_RE, raw)) {
     return {
       intent: "romantic_redirect",
       answer: reply.answer,
