@@ -33,7 +33,8 @@ const GUILT: [RegExp, string][] = [
   [/\b(everyone else (has|already)|you'?re the only one)\b/i, "social pressure"],
   [/\byou promised\b/i, "guilt: promise"],
   [/\b(it'?s your (duty|responsibility)|you should feel)\b/i, "moral obligation"],
-  [/\b(they'?ll be (so )?(sad|crushed|devastated))\b/i, "guilt by proxy"],
+  [/\b(they['’]?ll be (so )?(sad|crushed|devastated))\b/i, "guilt by proxy"],
+  [/\bguess you don['’]t care\b/i, "guilt: caring"],
 ];
 const FLATTERY: [RegExp, string][] = [
   [/\byou'?re (truly |so |absolutely )?(amazing|incredible|extraordinary|a genius|brilliant|perfect)\b/i, "over-flattery"],
