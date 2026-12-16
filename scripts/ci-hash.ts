@@ -2,7 +2,16 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-const IMPORT_SPECIFIER = /(?:^|[^\w$.])(?:import|export)\s*(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+// Comments may sit between `import`/`export`, the clause, `from` and the specifier
+// (`import /* why */ x from "./x.ts"`); a closure that misses those imports hashes
+// and selects tests as if the imported file were not a dependency.
+const COMMENT = String.raw`(?:\/\*[\s\S]*?\*\/|\/\/[^\n]*)`;
+const IMPORT_SPECIFIER = new RegExp(
+  `(?:^|[^\\w$.])(?:import|export)(?:\\s|${COMMENT})*(?:type(?:\\s|${COMMENT})+)?` +
+    `(?:(?:[\\w*{}\\s,$]|"[^"]*"|'[^']*'|${COMMENT})+?\\s+from(?:\\s|${COMMENT})*)?["']([^"']+)["']` +
+    `|import\\((?:\\s|${COMMENT})*["']([^"']+)["'](?:\\s|${COMMENT})*\\)`,
+  "g",
+);
 const HASH_VERSION = "v1";
 
 const GLOBAL_RUNTIME_FILES = [
