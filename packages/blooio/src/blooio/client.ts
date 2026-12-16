@@ -155,7 +155,8 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
 
 const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);
 export function toTransport(p: unknown): Transport | undefined {
-  return typeof p === "string" && TRANSPORTS.has(p) ? (p as Transport) : undefined;
+  const v = typeof p === "string" ? p.trim().toLowerCase() : "";
+  return TRANSPORTS.has(v) ? (v as Transport) : undefined;
 }
 const STATUSES = new Set(["queued", "sent", "delivered", "read", "failed"]);
 export function toStatus(s: unknown, fallback: DeliveryStatus = "queued"): DeliveryStatus {
