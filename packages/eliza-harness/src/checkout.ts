@@ -173,7 +173,7 @@ export function isolatedEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Pro
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
-      key === "TOWBOOK_API_KEY" || key === "OMADI_API_KEY" || key === "DISPATCH_ANYWHERE_API_KEY" || key === "BEACON_TOWING_API_KEY" || key === "TOWSPECS_API_KEY"
+      key.endsWith("_API_KEY")
     ) {
       continue;
     }
