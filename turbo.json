@@ -83,6 +83,11 @@
         "!sites/**/dist/**",
         "scripts/sites-dev.ts",
         "packages/**/*.ts",
+        "packages/**/*.tsx",
+        "packages/design-system/**/*.json",
+        "apps/site/**/*.{ts,tsx}",
+        "deploy/router.ts",
+        "plugins/build.ts",
         "sites/tsconfig.json"
       ],
       "outputs": [".cache/typecheck/sites.tsbuildinfo"]
@@ -94,7 +99,9 @@
         "apps/observatory/db/**/*.ts",
         "apps/observatory/test/**/*.{ts,tsx}",
         "apps/observatory/tsconfig.json",
-        "packages/**/*.ts"
+        "packages/**/*.ts",
+        "packages/**/*.tsx",
+        "scripts/synthetic/**/*.ts"
       ],
       "outputs": [".cache/typecheck/observatory.tsbuildinfo"]
     },
