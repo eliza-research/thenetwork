@@ -16,4 +16,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("yugabytedb clusters not required").skills).toBeUndefined();
   expect(gig("declined singlestore tables").category).toBeUndefined();
   expect(gig("declined singlestore tables").skills).toBeUndefined();
+  expect(gig("yugabytedb clusters are not required").category).toBeUndefined();
+  expect(gig("yugabytedb clusters are not required").skills).toBeUndefined();
+  expect(gig("singlestore tables are not required").category).toBeUndefined();
+  expect(gig("singlestore tables are not required").skills).toBeUndefined();
+  expect(gig("declined the singlestore tables").category).toBeUndefined();
+  expect(gig("declined the singlestore tables").skills).toBeUndefined();
 });
