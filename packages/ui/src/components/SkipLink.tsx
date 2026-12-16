@@ -8,9 +8,10 @@ export type SkipLinkProps = ComponentProps<"a"> & {
 
 /** The first element of a page in the tab order. It stays hidden until it has keyboard focus, then moves focus past the header to the main content. */
 export function SkipLink({ href = "#main", className, ...props }: SkipLinkProps) {
+  const shownHref = href.trim() || "#main";
   return (
     <a
-      href={href}
+      href={shownHref}
       className={cn(
         focusRing,
         "sr-only rounded-md bg-background px-4 py-2 text-sm font-medium text-foreground shadow-lg focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50",
