@@ -18,7 +18,7 @@ export function cityTzLabel(city?: string | null): string {
   const key = city?.trim().toLowerCase();
   if (!key || key === "nyc" || key === "new york" || key === "new york city") return "New York time";
   const spelled: Record<string, string> = { "san francisco": "sf", "los angeles": "la" };
-  return timeZoneLabel(cityTimezone(spelled[key] ?? key));
+  return timeZoneLabel(cityTimezone(Object.hasOwn(spelled, key) ? spelled[key]! : key));
 }
 
 export function timeZoneLabel(tz?: string): string {
