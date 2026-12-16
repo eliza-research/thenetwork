@@ -14,7 +14,7 @@ import { SelfEvolutionEngine, type ManagedEvolutionProposal } from "../self-evol
  */
 
 export const QA_W9_THRESHOLD_CENTS = 50_000; // $500 YTD
-const CALIFORNIA_CITIES = new Set(["sf", "san francisco", "la", "los angeles", "san diego", "san jose", "oakland"]);
+const CALIFORNIA_CITIES = new Set(["sf", "san francisco", "la", "los angeles", "san diego", "san jose", "oakland", "sacramento", "fresno", "long beach", "bakersfield", "riverside", "stockton", "irvine", "santa ana", "anaheim"]);
 
 /** "San Francisco, CA", "San  Francisco", "S.F." and "Fresno, California" are all California. */
 function isCaliforniaQaCity(city: string): boolean {
