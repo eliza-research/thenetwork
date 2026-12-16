@@ -162,7 +162,16 @@ export async function handleYcRequest(
 
   const introActionMatch = /^\/(?:v1\/)?intros\/([^/]+)\/(accept|decline)$/.exec(sub);
   if (introActionMatch && method === "POST") {
-    const introId = decodeURIComponent(introActionMatch[1]!);
+    let introId: string;
+    try {
+      introId = decodeURIComponent(introActionMatch[1]!);
+    } catch {
+      // A malformed percent-encoding names no intro; answer like an unknown id.
+      return {
+        service: "yc",
+        response: jsonResponse({ ok: false, error: "intro_not_found", introId: introActionMatch[1]! }, 404),
+      };
+    }
     const verb = introActionMatch[2]!;
     const intro = l2.ycIntros.get(introId);
     if (!intro) {
