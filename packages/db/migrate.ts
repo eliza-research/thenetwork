@@ -123,6 +123,10 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
+export function assertMigrationTextAllowed(text: string, id: string): void {
+  if (/\bdrop\s+foreign\s+table\b/i.test(text)) throw new Error(`migration ${id} drops a foreign table and is refused before connecting`);
+}
+
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
@@ -153,6 +157,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
+        assertMigrationTextAllowed(texts[i], m.id);
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
