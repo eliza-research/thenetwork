@@ -123,9 +123,30 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
-function stripSqlCommentsAndStrings(text: string): string {
+function stripSqlCommentsAndStrings(text: string, inlineLiterals = false): string {
   let out = "";
   let i = 0;
+  let formatArgsSeen = 0;
+  const scansLiterals = (body: string): boolean => inlineLiterals || /(?<![A-Za-z0-9_])execute\s+(?:\(\s*)?(?!format\s*\(|['"$])[A-Za-z_]/i.test(body);
+  const inlineFormatArg = (body: string): boolean => {
+    const at = out.toLowerCase().lastIndexOf("format(");
+    if (at === -1 || !/,\s*$/.test(out)) return false;
+    if (!inlineLiterals && !/(?<![A-Za-z0-9_])execute\s*$/i.test(out.slice(0, at))) return false;
+    formatArgsSeen++;
+    const rest = out.slice(at);
+    let match: RegExpExecArray | null = null;
+    const positional = /%(\d+)\$([IsL])/g;
+    let candidate: RegExpExecArray | null;
+    while ((candidate = positional.exec(rest)) !== null) {
+      if (Number(candidate[1]) === formatArgsSeen) { match = candidate; break; }
+    }
+    if (!match) match = /%([IsL])/.exec(rest);
+    if (!match) return false;
+    const kind = match[2] ?? match[1];
+    const value = kind === "L" ? "''" : stripSqlCommentsAndStrings(body, inlineLiterals).replace(/;/g, " ");
+    out = out.slice(0, at) + rest.slice(0, match.index) + value + rest.slice(match.index + match[0].length) + " ";
+    return true;
+  };
   while (i < text.length) {
     const two = text.slice(i, i + 2);
     if (two === "--") {
@@ -153,7 +174,9 @@ function stripSqlCommentsAndStrings(text: string): string {
       const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
       const joined = /\|\|\s*$/.test(out);
       if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
-      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
+      if (/format\s*\(\s*$/i.test(out)) formatArgsSeen = 0;
+      if (!executable && inlineFormatArg(body)) continue;
+      out += executable || inlineLiterals ? (joined ? stripSqlCommentsAndStrings(body, scansLiterals(body)) : " " + stripSqlCommentsAndStrings(body, scansLiterals(body)) + " ") : " ";
       continue;
     }
     if (text[i] === '"') {
@@ -188,7 +211,10 @@ function stripSqlCommentsAndStrings(text: string): string {
       const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
       const joined = /\|\|\s*$/.test(out);
       if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
-      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
+      if (/format\s*\(\s*$/i.test(out)) formatArgsSeen = 0;
+      if (inlineFormatArg(body)) continue;
+      const inlined = stripSqlCommentsAndStrings(body, scansLiterals(body)).replace(/;/g, " ");
+      out += executable || inlineLiterals ? (joined ? inlined : " " + inlined + " ") : " ";
       continue;
     }
     out += text[i];
