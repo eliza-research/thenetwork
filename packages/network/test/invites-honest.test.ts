@@ -672,3 +672,80 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads every through-hard-times phrasing as well depth, negated as somewhat", () => {
+  const well = (durationMonths: number) => ({ durationMonths, depth: "well" as const });
+  const somewhat = (durationMonths: number) => ({ durationMonths, depth: "somewhat" as const });
+  for (const [input, expected] of [
+    ["known her 5 years, she's been with me through thick and thin", well(60)],
+    ["known her 5 years, we've been through thick and thin", well(60)],
+    ["known her 5 years, we've been through a lot together", well(60)],
+    ["known him 5 years, we have gone through so much together", well(60)],
+    ["known her 5 years, we've been through everything together", well(60)],
+    ["known her 5 years, we've been through hell and back together", well(60)],
+    ["known her 5 years, we've been through hard times together", well(60)],
+    ["known her 5 years, we've been through a lot", well(60)],
+    ["known her 5 years, she stood by me", well(60)],
+    ["known him 5 years, he always stands by me", well(60)],
+    ["known her 5 years, she stuck by me", well(60)],
+    ["known her 5 years, she stayed by my side", well(60)],
+    ["known her 5 years, we stand by each other", well(60)],
+    ["known her 5 years, she stuck with me through my darkest days", well(60)],
+    ["known her 5 years, she's always by my side", well(60)],
+    ["known her 5 years, she never left my side", well(60)],
+    ["known her 5 years, she was by my side through the toughest times", well(60)],
+    ["known her 5 years, she was with me through hard times", well(60)],
+    ["known her 5 years, she's seen me at my worst", well(60)],
+    ["known him 5 years, he saw me through my darkest days", well(60)],
+    ["known her 5 years, she helped me through a rough patch", well(60)],
+    ["known her 5 years, she supported me through difficult times", well(60)],
+    ["known him 5 years, he got me through the hardest years", well(60)],
+    ["known her 5 years, she carried me through it all", well(60)],
+    ["known her 5 years, she was there through my darkest days", well(60)],
+    ["known her 5 years, she's been there for me through tough times", well(60)],
+    ["known her 5 years, we weathered hard times together", well(60)],
+    ["known her 5 years, we've been through ups and downs together", well(60)],
+    ["known her 5 years, through our ups and downs", well(60)],
+    ["known her 5 years, she's with me in good times and bad", well(60)],
+    ["known her 5 years, through good times and the bad", well(60)],
+    ["known her 5 years, she never gave up on me", well(60)],
+    ["known him 5 years, he never turned his back on me", well(60)],
+    ["known her 5 years, she never abandoned me", well(60)],
+    ["known her 5 years, she’s stood by me through thick and thin", well(60)],
+    ["known her 5 months, we haven't been through thick and thin", somewhat(5)],
+    ["known her 5 months, she never stood by me", somewhat(5)],
+    ["known her 5 months, she didn't stand by me", somewhat(5)],
+    ["known her 5 months, she hasn't seen me at my worst", somewhat(5)],
+    ["known her 5 months, she never helped me through hard times", somewhat(5)],
+    ["known her 5 months, she wasn't by my side through tough times", somewhat(5)],
+    ["known her 5 years, wouldn't say we've been through a lot together", somewhat(60)],
+    ["known her 5 months, hardly stood by me", somewhat(5)],
+    ["known her 5 months, we haven't been through ups and downs together", somewhat(5)],
+    ["known her 5 months, she did not stick by me", somewhat(5)],
+  ] as const) {
+    expect(inviteVouchEvidence(input)).toEqual(expected);
+  }
+  // Standing by me in a queue or at a bus stop, going through hard times
+  // alone, being helped through a door, weathering a storm on a boat,
+  // giving up on me and plain friendship state no depth.
+  for (const input of [
+    "known her 5 years, we're friends",
+    "known her 5 years",
+    "known her 5 years, she stood by me in line at the coffee shop",
+    "known her 5 years, she stood by me at the bus stop",
+    "known her 5 years, I went through hard times",
+    "known her 5 years, she helped me through the door",
+    "known her 5 years, she saw me at my desk",
+    "known her 5 years, we weathered a storm together on the boat",
+    "known her 5 years, she gave up on me",
+    "known her 5 years, she turned her back on me",
+    "known her 5 years, she left my side",
+    "known her 5 years, we had ups and downs at work",
+  ]) {
+    expect(inviteVouchEvidence(input)).toBeUndefined();
+  }
+  expect(inviteVouchEvidence("known her 5 years, we're best friends")).toEqual(well(60));
+  expect(inviteVouchEvidence("known her 5 years, I know her well")).toEqual(well(60));
+  expect(inviteVouchEvidence("known her 5 months, I know her somewhat")).toEqual(somewhat(5));
+  expect(inviteVouchEvidence("known her 5 years, we met once")).toEqual({ durationMonths: 60, depth: "met_once" });
+});
