@@ -174,10 +174,11 @@ function stripSqlCommentsAndStrings(text: string): string {
 }
 
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  const match = /\bdrop\s+(aggregate|rule|collation)\b/i.exec(stripSqlCommentsAndStrings(text));
+  const match = /\bdrop\s+(aggregate|rule|collation|cast|operator|event\s+trigger|publication|subscription|tablespace|(?:procedural\s+)?language|foreign\s+table)\b/i.exec(stripSqlCommentsAndStrings(text));
   if (match) {
-    const kind = match[1].toLowerCase();
-    throw new Error(`migration ${id} drops ${kind === "aggregate" ? "an" : "a"} ${kind} and is refused before connecting`);
+    const found = match[1].toLowerCase().replace(/\s+/g, " ");
+    const kind = found === "language" ? "procedural language" : found;
+    throw new Error(`migration ${id} drops ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind} and is refused before connecting`);
   }
 }
 
