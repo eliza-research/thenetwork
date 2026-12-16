@@ -123,8 +123,58 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
+function migrationSqlWithoutCommentsAndStrings(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const two = text.slice(i, i + 2);
+    if (two === "--") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+      out += " ";
+      continue;
+    }
+    if (two === "/*") {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text.startsWith("/*", i)) { depth += 1; i += 2; }
+        else if (text.startsWith("*/", i)) { depth -= 1; i += 2; }
+        else i += 1;
+      }
+      out += " ";
+      continue;
+    }
+    if (text[i] === "'" || text[i] === '"') {
+      const quote = text[i];
+      i += 1;
+      while (i < text.length) {
+        if (text[i] === quote) {
+          if (text[i + 1] === quote) { i += 2; continue; }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      out += quote + quote;
+      continue;
+    }
+    const dollar = /^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/.exec(text.slice(i));
+    if (dollar) {
+      const tag = dollar[0];
+      const end = text.indexOf(tag, i + tag.length);
+      const body = end === -1 ? text.slice(i + tag.length) : text.slice(i + tag.length, end);
+      out += " " + migrationSqlWithoutCommentsAndStrings(body) + " ";
+      i = end === -1 ? text.length : end + tag.length;
+      continue;
+    }
+    out += text[i];
+    i += 1;
+  }
+  return out;
+}
+
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  if (/\bcomment\s+on\b/i.test(text)) throw new Error(`migration ${id} comments on an object and is refused before connecting`);
+  if (/\bcomment\s+on\b/i.test(migrationSqlWithoutCommentsAndStrings(text))) throw new Error(`migration ${id} comments on an object and is refused before connecting`);
 }
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
@@ -133,6 +183,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  list.forEach((m, i) => assertMigrationTextAllowed(texts[i], m.id));
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
@@ -157,7 +208,6 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
-        assertMigrationTextAllowed(texts[i], m.id);
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
