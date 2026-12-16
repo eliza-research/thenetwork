@@ -34,6 +34,8 @@ const GUILT: [RegExp, string][] = [
   [/\byou promised\b/i, "guilt: promise"],
   [/\b(it'?s your (duty|responsibility)|you should feel)\b/i, "moral obligation"],
   [/\b(they'?ll be (so )?(sad|crushed|devastated))\b/i, "guilt by proxy"],
+  [/\bafter all i'?ve done\b/i, "guilt: obligation"],
+  [/\bi thought we were friends\b/i, "guilt: friendship"],
 ];
 const FLATTERY: [RegExp, string][] = [
   [/\byou'?re (truly |so |absolutely )?(amazing|incredible|extraordinary|a genius|brilliant|perfect)\b/i, "over-flattery"],
