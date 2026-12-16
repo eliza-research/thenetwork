@@ -245,8 +245,10 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
       .replace(/\$?\b(\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?)\s+usd\b/gi, "$$$1");
   }
-  text = text.replace(/(\$\s*\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\$?\s*\d+(?:[.,]+\d+)*)?)\s+for\s+(?:the\s+whole|the|a|an|each)\s+(day|hour)\b/gi,
-    (_, amount: string, unit: string) => amount + " " + (unit.toLowerCase() === "day" ? "daily" : "hourly"));
+  text = text.replace(/(\$\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\$?\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?)\s+for\s+(?:the|a|an|each|every)(?:\s+whole)?\s+(day|hour)\b/gi,
+    (_, amount: string, unit: string) => amount + " " + (unit.toLowerCase() === "day" ? "daily" : "hourly"))
+    .replace(/(?<![\w$.,/+-])(\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?)\s+(?:dollars?|bucks?)\s+for\s+(?:the|a|an|each|every)(?:\s+whole)?\s+(day|hour)\b/gi,
+    (_, amount: string, unit: string) => "$" + amount + " " + (unit.toLowerCase() === "day" ? "daily" : "hourly"));
   let rateText = text;
   const dollars = /\$\s*\d/.test(text) ? null : GIG_DOLLAR_RATE.exec(text)
     ?? [...text.matchAll(GIG_LEAD_DOLLAR_RATE)].find(m => /\b(?:hourly|daily|fixed|flat)\s+rate\b\D*$/i.test(text.slice(0, m.index))) ?? null;
