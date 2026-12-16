@@ -76,6 +76,8 @@ export interface DomainCommand {
 const DOMAIN_LIST_PATTERNS = [
   /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?domains$/,
   /^(?:what|which)\s+domains\b/,
+  /^what am i signed up for$/,
+  /^what have i signed up for$/,
 ];
 
 const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
