@@ -5,11 +5,15 @@
 import type { DiffNum, EngineRunSummary, RunDiff } from "./types.ts";
 
 function diffRecord(a: Record<string, number | number[]>, b: Record<string, number | number[]>): Record<string, DiffNum> {
-  const out: Record<string, DiffNum> = {};
+  // A count key can be "__proto__" (an own key when a summary arrives as JSON):
+  // on a plain object, reading the side that lacks it returns Object.prototype
+  // instead of absent, and writing it sets the result's prototype instead of
+  // recording the entry, so the row vanishes from the serialized diff.
+  const out: Record<string, DiffNum> = Object.create(null);
   for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
     const x = a[k], y = b[k];
     if (Array.isArray(x) || Array.isArray(y)) continue; // the Lorenz curve: not a number
-    const av = x ?? 0, bv = y ?? 0;
+    const av = typeof x === "number" ? x : 0, bv = typeof y === "number" ? y : 0;
     out[k] = { a: av, b: bv, delta: Math.round((bv - av) * 1e6) / 1e6 };
   }
   return out;
