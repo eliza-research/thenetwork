@@ -40,6 +40,10 @@ const Message = ({ title, children }: { title: string; children: ReactNode }) =>
  * The address of a revealed answer shows only on the revealed step.
  * @model spec/homeHelpPage.md
  */
+export function revealedAddressOf(revealedAddress: string): string {
+  return revealedAddress.trim() || "No address shown.";
+}
+
 export function HomeHelpPageView({
   page,
   address,
@@ -170,7 +174,7 @@ export function HomeHelpPageView({
       case "HelpRevealed":
         return (
           <StepFrame title="The address">
-            <p data-address className="text-lg whitespace-pre-wrap break-words text-foreground">{revealedAddress}</p>
+            <p data-address className="text-lg whitespace-pre-wrap break-words text-foreground">{revealedAddressOf(revealedAddress)}</p>
           </StepFrame>
         );
       case "HelpRemoved":
