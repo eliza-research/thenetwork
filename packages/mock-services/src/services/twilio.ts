@@ -455,8 +455,9 @@ export async function handleTwilioRequest(
     const to = form.To ?? "";
     const from = form.From ?? "";
     const bodyText = form.Body ?? "";
-    if (!to || !from) {
-      return { service: "twilio", response: jsonResponse({ code: 21211, message: "To and From are required" }, 400, headers), rateLimit: rateMeta };
+    const messagingServiceSid = form.MessagingServiceSid ?? "";
+    if (!to || (!from && !messagingServiceSid)) {
+      return { service: "twilio", response: jsonResponse({ code: 21211, message: "To and From or MessagingServiceSid are required" }, 400, headers), rateLimit: rateMeta };
     }
     if (ctx.state.twilioOptedOut.has(to)) {
       return {
@@ -485,6 +486,7 @@ export async function handleTwilioRequest(
       body: bodyText,
       direction: "outbound-api",
       status: "queued",
+      ...(messagingServiceSid ? { messaging_service_sid: messagingServiceSid } : {}),
       ...(form.StatusCallback ? { status_callback: form.StatusCallback } : {}),
       date_created: new Date(nowMs).toUTCString(),
     };
@@ -528,7 +530,7 @@ export async function handleTwilioRequest(
     return {
       service: "twilio",
       response: jsonResponse(responseSnapshot, 201, headers),
-      requestSummary: { to, from, bodyLen: bodyText.length },
+      requestSummary: { to, from, ...(messagingServiceSid ? { messagingServiceSid } : {}), bodyLen: bodyText.length },
       responseSummary: { sid, status: responseSnapshot.status },
       rateLimit: rateMeta,
       ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
@@ -562,6 +564,7 @@ export async function handleTwilioRequest(
       to,
       from,
       status: "queued",
+      ...(messagingServiceSid ? { messaging_service_sid: messagingServiceSid } : {}),
       ...(twiml ? { twiml } : {}),
       ...(form.Url ? { url: form.Url } : {}),
       ...(form.StatusCallback ? { status_callback: form.StatusCallback } : {}),
@@ -609,7 +612,8 @@ export async function handleTwilioRequest(
       service: "twilio",
       response: jsonResponse(rec, 201, headers),
       requestSummary: { to, from, hasGather: Boolean(gather.action) },
-      responseSummary: { sid, status: "queued", gatherAction: gather.action ?? null },
+      responseSummary: { sid, status: "queued",
+      ...(messagingServiceSid ? { messaging_service_sid: messagingServiceSid } : {}), gatherAction: gather.action ?? null },
       rateLimit: rateMeta,
       ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
     };
