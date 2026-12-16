@@ -176,6 +176,27 @@ async function rebuild(s: Site, outdir: string): Promise<void> {
   else console.error(`[sites] build FAILED for ${s.domain}\n  ${r.logs.join("\n  ")}`);
 }
 
+export function parseSitesDevArgs(argv: string[]): Site[] {
+  const args = argv[0] === "--" ? argv.slice(1) : argv;
+  if (args.length === 0) return [...SITES];
+  const chosen: Site[] = [];
+  const seen = new Set<string>();
+  for (const arg of args) {
+    if (arg.startsWith("-")) {
+      throw new Error(
+        `sites-dev: unknown argument ${arg} (expected site names: ntwrk, slop, peon, friends, or their domains)`,
+      );
+    }
+    const s = findSite(arg);
+    if (seen.has(s.app)) {
+      throw new Error(`sites-dev: duplicate site ${arg} (${s.app} is already selected; each site can start only once)`);
+    }
+    seen.add(s.app);
+    chosen.push(s);
+  }
+  return chosen;
+}
+
 if (import.meta.main) {
   const mockUrl = process.env.MOCK_SERVICES_URL?.trim();
   if (mockUrl && (process.env.SIMULATION_MODE === "1" || process.env.NETWORK_EMULATE === "1")) {
@@ -184,8 +205,7 @@ if (import.meta.main) {
   const telemetrySinkUrl =
     process.env.TELEMETRY_SINK_URL?.trim() || (mockUrl ? `${mockUrl.replace(/\/+$/, "")}/telemetry-sink` : undefined);
   const apiOrigin = (process.env.PLATFORM_API_ORIGIN ?? "http://127.0.0.1:8790").replace(/\/+$/, "");
-  const wanted = process.argv.slice(2);
-  const chosen = wanted.length ? wanted.map(findSite) : SITES;
+  const chosen = parseSitesDevArgs(process.argv.slice(2));
   const sitesDir = join(import.meta.dirname, "../sites");
   for (const s of chosen) {
     const outdir = join(sitesDir, s.domain, "dist");
