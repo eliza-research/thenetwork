@@ -94,6 +94,8 @@ export const LOW_WALKING_TOKENS: ReadonlySet<string> = new Set([
   "low_walking",
   "mobility",
   "no_hiking",
+  "limited_walking",
+  "short_walks_only",
   ...WHEELCHAIR_TOKENS,
 ]);
 
