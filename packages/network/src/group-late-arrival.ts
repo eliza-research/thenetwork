@@ -51,6 +51,9 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
+    // A travel lead-in ("on my way, running 10 minutes late") states the same
+    // report as the bare form after it; strip it so the grammar below decides.
+    .replace(/^(?:on my way|omw|heading (?:there|over)(?: now)?|leaving now)\s*[,!]\s*(?=(?:sorry|i['’]m|i am|im|running|i['’]ll|i will|\d|half\b|an?\b|a few\b|late\b|delayed\b))/i, "")
     // "I'll arrive 20 minutes late" / "arriving half an hour late" state the same
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
     .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
