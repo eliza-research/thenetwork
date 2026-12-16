@@ -175,7 +175,19 @@ const AREAS = [...new Set([...BOROUGHS, ...NEIGHBORHOODS.map(n => n.name.toLower
   .filter(a => a.length >= 3)
   .sort((a, b) => b.length - a.length);
 const AREA_IDS = new Set(AREAS.map(slug));
-const AREA_TEXT = new RegExp(`\\b(?:${AREAS.map(area => area.split(/[^a-z0-9']+/).filter(Boolean).join("[\\s_-]+")).join("|")})\\b`, "gi");
+const AREA_ALT = AREAS.map(area => area.split(/[^a-z0-9']+/).filter(Boolean).join("[\\s_-]+")).join("|");
+const AREA_TEXT = new RegExp(`\\b(?:${AREA_ALT})\\b`, "gi");
+// A coordinated refused area list ("not in Brooklyn or Queens", "Brooklyn or
+// Queens is not an option") refuses every area it names; the hit filter below
+// only skips the first, leaving the next to be read as the posting area. The
+// gig area reader already skips a coordinated lead refusal; this is the same
+// rule for postings, in both the lead and trailing forms. A single refused
+// area keeps the existing hit-filter handling.
+const REFUSED_AREA_LIST = new RegExp(
+  String.raw`\b(?:not|no|never)(?:\s+(?:in|at|near))?\s+(?:${AREA_ALT})\b(?:\s*,?\s+(?:or|nor)\s+(?:(?:in|at|near)\s+)?(?:${AREA_ALT})\b)+` +
+  String.raw`|\b(?:${AREA_ALT})\b(?:\s*,?\s+(?:or|nor|and)\s+(?:${AREA_ALT})\b)+\s+(?:(?:(?:is|are)\s+(?:not|never|no\s+longer)|isn't|aren't)\s+(?:(?:an?|the)\s+(?:option|location|site|area|place)|possible|available|allowed)|(?:won't|will\s+not|doesn't|does\s+not|don't|do\s+not)\s+work)\b`,
+  "gi",
+);
 
 const START_POSTING = /^\s*(?:please\s*,?\s+)?(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b(?![^.!?\n]*\?)|(?:i|we)\s+(?:want|need|'d like|would like|am looking|are looking|'m looking|'re looking)\s+to\s+hire\b(?![^.!?\n]*\?)|(?:(?:i|we)\s+(?:want|need|would\s+like)|(?:i|we)'d\s+like)\s+to\s+create\s+(?:a\s+)?(?:new\s+)?job\b(?![^.!?\n]*\?)|looking\s+to\s+hire\b(?![^.!?\n]*\?)|hiring\s*:(?![^.!?\n]*\?)|(?:post(?:ing)?|create)\s+(?:a\s+)?(?:new\s+)?job\b(?![^.!?\n]*\?)|new\s+job\s+post(?![^.!?\n]*\?)|job\s+post(?:ing)?\s*:(?![^.!?\n]*\?))/i;
 const UPDATE_POSTING = /^\s*(?:please\s*,?\s+)?(?:update|change|edit)\s+(?:(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+)?(?:my|our|the)\s+(?!minds?\b|subject\b|opinion\b|stance\b)(.*?)\b(job(?:\s+post(?:ing)?)?|posting|post|role)\b(?!-(?=\S))(?=\s*(?:[:;,.!?—–-]|$|[0-9]|to\b)|'s\b)/i;
@@ -300,10 +312,11 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   } else {
+    const areaText = lower.replace(REFUSED_AREA_LIST, " ");
     const area = AREAS.flatMap(a => {
       const hits: { a: string; at: number }[] = [];
-      for (let at = lower.indexOf(` ${a} `); at >= 0; at = lower.indexOf(` ${a} `, at + 1)) {
-        if (!/\b(?:not|no|never)(?:\s+(?:in|at|near))?\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+      for (let at = areaText.indexOf(` ${a} `); at >= 0; at = areaText.indexOf(` ${a} `, at + 1)) {
+        if (!/\b(?:not|no|never)(?:\s+(?:in|at|near))?\s*$/.test(areaText.slice(0, at + 1))) hits.push({ a, at });
       }
       return hits;
     }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
@@ -826,3 +839,4 @@ export const SEAT_COPY = {
 /** The seat of an opportunity, if the engine proposed it for a job seat (participants carry the seat id). */
 export function seatIn(participants: readonly MemberId[]): MemberId | undefined { return participants.find(isSeatId); }
 export { isSeatId, seatIdOf, seatOwnerOf, postingIdOf };
+
