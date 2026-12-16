@@ -1,10 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/Wordmark.tsx", import.meta.url), "utf8");
+import { wordmarkHref } from "../src/components/Wordmark.tsx";
 
 describe("ui-wordmark-blank-href", () => {
   test("ui-wordmark-blank-href", () => {
-    expect(source).toContain("shownHref");
-    expect(source).toContain("Wordmark");
+    expect(wordmarkHref("")).toBe("/");
+    expect(wordmarkHref("   ")).toBe("/");
+    expect(wordmarkHref("\u200b")).toBe("/");
+    expect(wordmarkHref("\u2060")).toBe("/");
+    expect(wordmarkHref(null)).toBe("/");
+    expect(wordmarkHref(undefined)).toBe("/");
+    expect(wordmarkHref(" /about ")).toBe("/about");
   });
 });
