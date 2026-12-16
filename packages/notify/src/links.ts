@@ -37,7 +37,17 @@ export function assistantLink(a: Assistant, prompt: string): string {
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
-  return base.replace(/\/$/, "") + updateHandoffPrefix + token;
+  // The handoff path is appended to the base, so a query or fragment in the base would
+  // swallow it ("https://ntwrk.party?ref=sms/t/T-..." names no page) and extra trailing
+  // slashes would double the path separator. Refuse the first, strip the second.
+  let parsed: URL;
+  try {
+    parsed = new URL(base);
+  } catch {
+    throw new Error(`not a page base: ${base}`);
+  }
+  if (/\s/.test(base) || parsed.search || parsed.hash) throw new Error("page base must not carry whitespace, a query or a fragment");
+  return base.replace(/\/+$/, "") + updateHandoffPrefix + token;
 }
 
 /** Throws unless the URL is https, on an allowed host, not a shortener, and fits one SMS segment. */
