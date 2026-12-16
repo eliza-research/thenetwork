@@ -228,7 +228,8 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   const ords = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(t) ? i : -1)).filter(i => i >= 0 && i < options.length);
   if (ords.length) return ords.map(i => options[i]!.key);
   const tokens = new Set(t.split(/\s+/).filter(Boolean));
-  return options.filter(o => tokens.has(o.key.toLowerCase())).map(o => o.key);
+  const spelled = ["one", "two", "three", "four", "five"];
+  return options.filter((o, i) => tokens.has(o.key.toLowerCase()) || tokens.has(spelled[i] ?? "")).map(o => o.key);
 }
 
 /** "Would you do this again?" asked after a plan (on a feedback_request). */
