@@ -20,8 +20,10 @@ export type TrustLevel = "ok" | "watch" | "hold";
 export interface TrustEvent { at: number; kind: Abuse | "report_received" | "block_abuse" | "invitee_held" | "decay" | "hold_lifted" | "staff_hold"; points: number; by?: MemberId }
 export interface TrustRecord {
   score: number; level: TrustLevel; events: TrustEvent[]; reportsFrom: Set<MemberId>; blocksMade: number[];
-  /** Members this member blocked without having met them (block abuse counts these once each). */
+  /** Members this member blocked without having met them (block abuse counts these once each per window). */
   blockedStrangers?: Set<MemberId>;
+  /** When each stranger was last blocked, so the once-each rule is per 14-day window, not forever. */
+  blockedStrangerAt?: Map<MemberId, number>;
   heldAt?: number; lastDecay?: number;
 }
 
@@ -29,7 +31,7 @@ export interface TrustRecord {
 export const WATCH = watchScore, HOLD = holdScore;
 const STORED_LEVEL = { Ok: "ok", Watch: "watch", Hold: "hold" } as const satisfies Record<ModelTrustLevel, TrustLevel>;
 /** A Trust as plain JSON (exportState). */
-export type TrustState = { id: MemberId; score: number; level: TrustLevel; events: TrustEvent[]; reportsFrom: MemberId[]; blocksMade: number[]; blockedStrangers?: MemberId[]; heldAt?: number; lastDecay?: number }[];
+export type TrustState = { id: MemberId; score: number; level: TrustLevel; events: TrustEvent[]; reportsFrom: MemberId[]; blocksMade: number[]; blockedStrangers?: MemberId[]; blockedStrangerAt?: [MemberId, number][]; heldAt?: number; lastDecay?: number }[];
 
 export class Trust {
   private recs = new Map<MemberId, TrustRecord>();
@@ -51,6 +53,12 @@ export class Trust {
     this.recs.delete(id);
     for (const r of this.recs.values()) {
       r.reportsFrom.delete(id); r.blockedStrangers?.delete(id);
+      const blockedAt = r.blockedStrangerAt?.get(id);
+      if (blockedAt !== undefined) {
+        r.blockedStrangerAt!.delete(id);
+        const at = r.blocksMade.indexOf(blockedAt);
+        if (at >= 0) r.blocksMade.splice(at, 1);
+      }
       for (const e of r.events) if (e.by === id) delete e.by;
     }
   }
@@ -76,10 +84,10 @@ export class Trust {
 
   /** Plain JSON for the Network's stored state (Sets become arrays). */
   exportState(): TrustState {
-    return [...this.recs].map(([id, r]) => ({ id, score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: [...r.reportsFrom], blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.size ? { blockedStrangers: [...r.blockedStrangers] } : {}), heldAt: r.heldAt, lastDecay: r.lastDecay }));
+    return [...this.recs].map(([id, r]) => ({ id, score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: [...r.reportsFrom], blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.size ? { blockedStrangers: [...r.blockedStrangers] } : {}), ...(r.blockedStrangerAt?.size ? { blockedStrangerAt: [...r.blockedStrangerAt] } : {}), heldAt: r.heldAt, lastDecay: r.lastDecay }));
   }
   importState(state: TrustState) {
-    this.recs = new Map(state.map(r => [r.id, { score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: new Set(r.reportsFrom), blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.length ? { blockedStrangers: new Set(r.blockedStrangers) } : {}), heldAt: r.heldAt ?? undefined, lastDecay: r.lastDecay ?? undefined }]));
+    this.recs = new Map(state.map(r => [r.id, { score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: new Set(r.reportsFrom), blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.length ? { blockedStrangers: new Set(r.blockedStrangers) } : {}), ...(r.blockedStrangerAt?.length ? { blockedStrangerAt: new Map(r.blockedStrangerAt) } : {}), heldAt: r.heldAt ?? undefined, lastDecay: r.lastDecay ?? undefined }]));
   }
 
   add(id: MemberId, now: number, kind: TrustEvent["kind"], points: number, by?: MemberId) {
@@ -103,7 +111,17 @@ export class Trust {
     if (o.met) return;
     const r = this.get(from);
     r.blockedStrangers ??= new Set();
-    if (o.target !== undefined) { if (r.blockedStrangers.has(o.target)) return; r.blockedStrangers.add(o.target); }
+    r.blockedStrangerAt ??= new Map();
+    if (o.target !== undefined) {
+      // Once each per window: a stranger blocked again inside 14 days is
+      // the same block, but one blocked again after the window counts
+      // toward a new window like any other stranger. The old all-time
+      // set made that later block invisible to the abuse count forever.
+      const last = r.blockedStrangerAt.get(o.target);
+      if (last !== undefined && now - last < 14 * DAY) return;
+      r.blockedStrangers.add(o.target);
+      r.blockedStrangerAt.set(o.target, now);
+    }
     r.blocksMade = [...r.blocksMade.filter(t => now - t < 14 * DAY), now];
     if (r.blocksMade.length === 3) this.add(from, now, "block_abuse", 2);
   }
