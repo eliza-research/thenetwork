@@ -7,6 +7,7 @@ test("a pay range with a USD suffix on each amount reads as pay", () => {
   expect(pay("90k USD to 120k USD")).toMatchObject({ payMin: 90, payMax: 120 });
   expect(pay("$90k USD-$120k USD")).toMatchObject({ payMin: 90, payMax: 120 });
   expect(pay("90,000 USD to 120,000 USD")).toMatchObject({ payMin: 90, payMax: 120 });
+  expect(pay("90000 USD to 120000 USD")).toMatchObject({ payMin: 90, payMax: 120 });
 });
 
 test("existing pay ranges and other currencies are unchanged", () => {
