@@ -41,6 +41,13 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("IBAN DE89\n3704\n0044\n0532\n0130\n00")).toBe("IBAN [number]");
   });
 
+  it("masks SSNs grouped with slashes, colons, commas, or underscores", () => {
+    expect(maskPii("ssn 123/45/6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("ssn 123:45:6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("ssn 123,45,6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("ssn 123_45_6789")).toBe("ssn [REDACTED_SSN]");
+  });
+
   it("preserves year and ISO date lists with repeated spaces", () => {
     expect(maskPii("Years 1996    2000    2004    2008")).toBe("Years 1996    2000    2004    2008");
     expect(maskPii("Dates 2026-12-08    2026-12-09")).toBe("Dates 2026-12-08    2026-12-09");
