@@ -564,5 +564,6 @@ export function privacyScopeForTag(tagId: string, requested?: TagPrivacyScope): 
   const node = TAG_BY_ID.get(tagId);
   const isSensitive = node ? node.sensitive || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]) : true;
   if (tagScopeFor(isSensitive) === "AgentPrivateTag") return "agent_private";
-  return requested === "matchable" || requested === "shareable" || requested === "agent_private" ? requested : "matchable";
+  const normalized = typeof requested === "string" ? requested.trim().toLowerCase() : "";
+  return normalized === "matchable" || normalized === "shareable" || normalized === "agent_private" ? normalized : "agent_private";
 }
