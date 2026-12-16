@@ -25,10 +25,15 @@ export function RadioGroup({ invalid = false, className, ...props }: RadioGroupP
 }
 
 /** One option of a `RadioGroup`, with its name as a label. */
-export function RadioGroupItem({ className, children, ...props }: RadioGroupItemProps) {
+export function radioValueOf(value: string): string {
+  return value.trim();
+}
+
+export function RadioGroupItem({ className, children, value, ...props }: RadioGroupItemProps) {
   return (
     <Label className="font-normal">
       <RadioGroupPrimitive.Item
+        value={radioValueOf(value)}
         className={cn(
           focusRing,
           "inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background group-aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary",
