@@ -25,5 +25,14 @@ describe("db-migration-pg-try-advisory-lock", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_try_advisory_lock()$doc$)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_try_advisory_lock(1); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_try_advisory_lock/);
     expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_try_advisory_lock(1); END $body$", "0007_sample")).toThrow(/calls pg_try_advisory_lock/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'pg_try_advisory_lock'); END $$", "0007_sample")).toThrow(/calls pg_try_advisory_lock/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(%L)', 'pg_try_advisory_lock', 'x'); END $$", "0007_sample")).toThrow(/calls pg_try_advisory_lock/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %2$s(%1$L)', 'x', 'pg_try_advisory_lock'); END $$", "0007_sample")).toThrow(/calls pg_try_advisory_lock/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_try_advisory_lock(1)'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_try_advisory_lock/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := format('select %s()', 'pg_try_advisory_lock'); BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_try_advisory_lock/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select 1; select ' || chr(112) || 'g_try_advisory_lock(1)'; END $$", "0007_sample")).toThrow(/calls pg_try_advisory_lock/);
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_try_advisory_lock'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE '%', format('select %s()', 'pg_try_advisory_lock'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_try_advisory_lock()'); END $$", "0007_sample")).not.toThrow();
   });
 });
