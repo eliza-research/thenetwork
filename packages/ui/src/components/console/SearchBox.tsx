@@ -62,6 +62,10 @@ function resultText(open: boolean, conversation: ConversationResults | null | un
  * The search box of the app page and its list of hits, as a WAI-ARIA combobox: the arrow keys move through the hits, Enter opens the active hit or the first one, Shift+Enter searches the conversations, and Escape closes the list. The number of hits is announced.
  * @model spec/consoleNavigation.md
  */
+export function searchBoxLabelOf(label: string | undefined): string {
+  return label?.trim() || "Search members, neighborhoods and opportunity ids";
+}
+
 export function SearchBox({
   value,
   onValueChange,
@@ -74,12 +78,13 @@ export function SearchBox({
   onPickConversation,
   onCloseConversation,
   inputId = "obs-search",
-  label = "Search members, neighborhoods and opportunity ids",
+  label: rawLabel = "Search members, neighborhoods and opportunity ids",
   placeholder = "Search",
   hint,
   className,
   ...props
 }: SearchBoxProps) {
+  const label = searchBoxLabelOf(rawLabel);
   const [active, setActive] = useState(-1);
   const [dismissed, setDismissed] = useState(false);
   const query = value.trim();
