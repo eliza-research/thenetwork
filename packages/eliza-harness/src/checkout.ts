@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "VIMEO_ACCESS_TOKEN" || key === "WISTIA_API_KEY" || key === "BRIGHTCOVE_API_KEY" || key === "MUX_TOKEN_SECRET" || key === "CLOUDFLARE_STREAM_API_TOKEN"
     ) {
       continue;
     }
