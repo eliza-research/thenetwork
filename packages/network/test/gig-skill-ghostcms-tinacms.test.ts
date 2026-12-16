@@ -9,6 +9,12 @@ test("ghostcms entries and tinacms entries read as gig skills like react", () =>
   expect(gig("tinacms")).toMatchObject({ category: "dev_design", skills: ["tinacms"] });
   expect(gig("ghostcms entries and tinacms entries")).toMatchObject({ category: "dev_design", skills: ["ghostcms", "tinacms"] });
   expect(gig("need ghostcms entries but python is not required")).toMatchObject({ category: "dev_design", skills: ["ghostcms"] });
+  expect(gig("need ghostcms entries, python not required")).toMatchObject({ category: "dev_design", skills: ["ghostcms"] });
+  expect(gig("need tinacms entries, python not required")).toMatchObject({ category: "dev_design", skills: ["tinacms"] });
+  expect(gig("need ghostcms entries, tinacms not required")).toMatchObject({ category: "dev_design", skills: ["ghostcms"] });
+  expect(gig("need tinacms entries, ghostcms not required")).toMatchObject({ category: "dev_design", skills: ["tinacms"] });
+  expect(gig("need ghostcms entries, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["ghostcms"] });
+  expect(gig("need tinacms entries, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["tinacms"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
