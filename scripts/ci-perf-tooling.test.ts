@@ -47,6 +47,7 @@ describe("CI performance tooling", () => {
     ]);
     expect(needsIsolation("apps/observatory/test/level-check-reset.test.tsx")).toBe(true);
     expect(needsIsolation("scripts/ci-perf-tooling.test.ts")).toBe(false);
+    expect(needsIsolation("apps/observatory/test/booked-request-events.integration.test.ts")).toBe(true);
     expect(needsIsolation("packages/corporation/test/corporation.test.ts")).toBe(true);
     expect(needsIsolation("test/twins/contract.test.ts")).toBe(true);
     expect(needsIsolation("scripts/live-test/live-test.test.ts")).toBe(true);
