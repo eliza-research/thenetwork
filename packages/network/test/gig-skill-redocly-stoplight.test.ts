@@ -100,4 +100,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("stoplight docs and redocly docs are no longer required").skills).toBeUndefined();
   expect(gig("need redocly docs but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["redocly"] });
   expect(gig("need redocly docs but stoplight docs is not required")).toMatchObject({ category: "dev_design", skills: ["redocly"] });
+  // Bare stoplight is not read (qualified-only: docs/pages/guides),
+  // unlike bare redocly above.
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
+  expect(gig("stoplight").skills).toBeUndefined();
+  expect(gig("stoplight").category).toBeUndefined();
 });
