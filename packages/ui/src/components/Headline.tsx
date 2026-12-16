@@ -12,12 +12,22 @@ export type HeadlineProps = Omit<ComponentProps<"h1">, "children"> & {
 };
 
 /** The one heading of a landing page: a short line with one word highlighted in the brand color. */
+export function headlineLeadOf(lead: string): string {
+  const text = lead.trim();
+  return text ? `${text} ` : "";
+}
+
+export function headlineTailOf(tail: string): string {
+  const text = tail.trim();
+  return text ? ` ${text}` : "";
+}
+
 export function Headline({ lead, mark, tail, className, ...props }: HeadlineProps) {
   return (
     <h1 className={cn("max-w-4xl text-5xl leading-snug font-semibold tracking-tighter text-balance text-foreground sm:text-7xl lg:text-8xl", className)} {...props}>
-      {lead}
+      {headlineLeadOf(lead)}
       <mark className="rounded-md bg-primary px-2 text-primary-foreground box-decoration-clone">{mark}</mark>
-      {tail}
+      {headlineTailOf(tail)}
     </h1>
   );
 }
