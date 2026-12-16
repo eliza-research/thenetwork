@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "FIGMA_ACCESS_TOKEN" || key === "CANVA_API_KEY" || key === "SKETCH_API_TOKEN" || key === "FRAMER_API_KEY" || key === "WEBFLOW_API_TOKEN"
     ) {
       continue;
     }
