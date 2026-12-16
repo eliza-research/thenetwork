@@ -88,6 +88,8 @@ export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
 export const WHEELCHAIR_TOKENS: ReadonlySet<string> = new Set([
   "wheelchair",
   "wheelchair_accessible",
+  "step_free_access",
+  "accessible_entrance",
 ]);
 
 export const LOW_WALKING_TOKENS: ReadonlySet<string> = new Set([
