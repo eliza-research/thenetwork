@@ -16,9 +16,13 @@ export type DoneStepProps = Omit<ComponentProps<"section">, "children" | "title"
  * The join step after a saved profile.
  * @model spec/browserJoin.md
  */
+export function doneTitleOf(firstName: string): string {
+  return `You’re in, ${firstName.trim()}.`;
+}
+
 export function DoneStep({ firstName, agentReturn = false, lanesHref = "/lanes", ...props }: DoneStepProps) {
   return (
-    <StepFrame title={`You’re in, ${firstName}.`} {...props}>
+    <StepFrame title={doneTitleOf(firstName)} {...props}>
       {agentReturn ? <p className="text-foreground">Go back to the same chat to finish setting up your profile.</p> : null}
       <p className="text-sm text-muted-foreground">
         <Link href={lanesHref}>Manage your lanes</Link>
