@@ -48,3 +48,46 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding numeric before age bounds", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads \"before 30\" as the ages below 30", () => {
+    expect(extractSlopProfile([base + "before 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "before 40" + tail]).ageRange?.value).toEqual([18, 39]);
+    expect(extractSlopProfile([base + "before 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "before age 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "before the age of 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([{ text: "before 30", asked: "ageRange" }]).ageRange?.value).toEqual([18, 29]);
+  });
+
+  it("combines with other bounds and reads age-qualified forms", () => {
+    expect(extractSlopProfile([base + "before 30 years old" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "well before 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "before 30, over 25" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "over 25, before 30" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "before 40, at least 30" + tail]).ageRange?.value).toEqual([30, 39]);
+  });
+
+  it("leaves temporal \"before\" phrases unread", () => {
+    expect(extractSlopProfile([base + "before 30 june" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "before 30 days" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "before 30/06" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "before 12:30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "before 30 minutes" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "before 30 years" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "before 30 miles" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "before june 30" + tail]).ageRange?.value).toBeUndefined();
+  });
+
+  it("keeps excluded \"before\" phrases and existing bounds reading as before", () => {
+    expect(extractSlopProfile([base + "must not be before 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody before 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "don't want anyone before 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "doesn't have to be before 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "not yet 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "under 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+  });
+});
