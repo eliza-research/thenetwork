@@ -16,6 +16,28 @@ function getAgentMailInboxes(state: MockSessionState): Map<string, { inbox_id: s
   return map;
 }
 
+interface ResendAddressing {
+  cc: string[];
+  bcc: string[];
+  replyTo: string[];
+}
+
+const resendAddressingByState = new WeakMap<MockState, Map<string, ResendAddressing>>();
+
+function getResendAddressing(state: MockState): Map<string, ResendAddressing> {
+  let addressing = resendAddressingByState.get(state);
+  if (!addressing) {
+    addressing = new Map();
+    resendAddressingByState.set(state, addressing);
+  }
+  return addressing;
+}
+
+function addressList(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  return values.map((entry) => String(entry).trim()).filter(Boolean);
+}
+
 /**
  * One inbox, several spellings: creating an inbox returns the full address
  * (`growth@agentmail.to`), existing consumers address it bare (`growth`), and
@@ -371,9 +393,9 @@ export async function handleEmailRequest(
               id: msg.id,
               from: msg.from,
               to: msg.to,
-              bcc: [],
-              cc: [],
-              reply_to: [],
+              bcc: getResendAddressing(ctx.state).get(id)?.bcc ?? [],
+            cc: getResendAddressing(ctx.state).get(id)?.cc ?? [],
+            reply_to: getResendAddressing(ctx.state).get(id)?.replyTo ?? [],
               subject: msg.subject,
               text: msg.text,
               html: msg.html ?? null,
@@ -592,6 +614,9 @@ export async function handleEmailRequest(
   let html: string | undefined;
   let inboxId: string | undefined;
   let inReplyTo: string | undefined;
+let cc: string[] = [];
+let bcc: string[] = [];
+let replyTo: string[] = [];
 
   if (provider === "resend" && subPath === "/emails") {
     from = strField(body, "from", "ops@ntwrk.party");
@@ -599,6 +624,9 @@ export async function handleEmailRequest(
     subject = strField(body, "subject");
     text = strField(body, "text");
     html = strField(body, "html") || undefined;
+  cc = addressList(body.cc);
+  bcc = addressList(body.bcc);
+  replyTo = addressList(body.reply_to);
   } else if (provider === "sendgrid" && subPath === "/v3/mail/send") {
     const fromObj = body.from as Record<string, unknown> | undefined;
     from = strField(fromObj ?? {}, "email", "ops@ntwrk.party");
@@ -690,6 +718,7 @@ export async function handleEmailRequest(
     createdAtMs: nowMs,
   };
   ctx.state.emailMessages.set(id, msg);
+if (provider === "resend") getResendAddressing(ctx.state).set(id, { cc, bcc, replyTo });
 
   let livingWorldMatched = false;
   if (ctx.state.livingWorld.isEnabled()) {
