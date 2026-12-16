@@ -123,7 +123,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (type === "message.received") {
     const messageId = str(d.message_id) ?? str(d.id);
     const contact = isPlainObject(d.contact) ? d.contact : {};
-    const from = str(d.sender) ?? str(contact.identifier) ?? str(d.external_id);
+    const from = str(d.sender) ?? str(contact.identifier) ?? str(d.external_id) ?? str(d.author) ?? str(d.from);
     if (!messageId) return { kind: "ignored", eventId, type, reason: "missing message id" };
     if (!from) return { kind: "ignored", eventId, type, reason: "missing sender" };
     const group = isPlainObject(d.group) ? d.group : null;
