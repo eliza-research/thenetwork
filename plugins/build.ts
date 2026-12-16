@@ -67,8 +67,11 @@ export function openAiExcludedFiles(root = join(ROOT, "openai")): string[] {
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
+    const rel = relative(root, path);
     const content = readFileSync(path);
-    if (isUtf8(content) && OPENAI_EXCLUDED.test(content.toString("utf8"))) excluded.push(relative(root, path));
+    // The excluded word can sit in the path itself (a slop-date skill folder, a dating asset):
+    // the package must not carry it anywhere, not only inside a text file.
+    if (OPENAI_EXCLUDED.test(rel) || (isUtf8(content) && OPENAI_EXCLUDED.test(content.toString("utf8")))) excluded.push(rel);
   }
   return excluded.sort();
 }
