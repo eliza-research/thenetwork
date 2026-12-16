@@ -162,9 +162,9 @@ function mustRun(
   return res.stdout;
 }
 
-function isolatedEnv(): NodeJS.ProcessEnv {
+export function isolatedEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(source)) {
     if (value === undefined) continue;
     if (
       key === "INIT_CWD" ||
@@ -173,7 +173,7 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
-      key === "WASABI_ACCESS_KEY" || key === "IDRIVE_API_KEY" || key === "CARBONITE_API_KEY" || key === "ACRONIS_API_KEY" || key === "MOZY_API_KEY"
+      key === "WASABI_ACCESS_KEY" || key === "WASABI_SECRET_ACCESS_KEY" || key === "IDRIVE_API_KEY" || key === "IDRIVE_SECRET_KEY" || key === "CARBONITE_API_KEY" || key === "CARBONITE_SECRET_KEY" || key === "ACRONIS_API_KEY" || key === "ACRONIS_SECRET_KEY" || key === "MOZY_API_KEY" || key === "MOZY_SECRET_KEY"
     ) {
       continue;
     }
