@@ -39,6 +39,28 @@
       "dependsOn": ["^build"],
       "outputs": []
     },
+    "@thenetwork/site#typecheck": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../packages/ui/src/**/*.{ts,tsx}",
+        "../../packages/core/src/**/*.ts",
+        "../../packages/notify/src/**/*.ts",
+        "../../tools/vibestack/tsconfig.base.json"
+      ],
+      "outputs": []
+    },
+    "@thenetwork/ui#typecheck": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../packages/core/src/**/*.ts",
+        "../../packages/notify/src/**/*.ts",
+        "../../tools/vibestack/tsconfig.base.json",
+        "../../tools/vibestack/vibestack/**/*.ts"
+      ],
+      "outputs": []
+    },
     "//#typecheck:root": {
       "inputs": [
         "design/**/*.ts",
