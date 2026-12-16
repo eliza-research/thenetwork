@@ -162,9 +162,9 @@ function mustRun(
   return res.stdout;
 }
 
-function isolatedEnv(): NodeJS.ProcessEnv {
+export function isolatedEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(source)) {
     if (value === undefined) continue;
     if (
       key === "INIT_CWD" ||
@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "CLIMATE_FIELDVIEW_API_KEY" || key === "JOHN_DEERE_API_KEY" || key === "FARMERS_EDGE_API_KEY" || key === "TRIMBLE_AG_API_KEY" || key === "AGRIVI_API_KEY"
     ) {
       continue;
     }
