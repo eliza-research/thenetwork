@@ -15,13 +15,17 @@ export type SiteFooterProps = Omit<ComponentProps<"footer">, "children"> & {
  * The footer of every site page: the privacy policy and the terms.
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
+export function footerHrefOf(origin: string, href: string): string {
+  return `${origin.trim().replace(/\/+$/, "")}${href}`;
+}
+
 export function SiteFooter({ pages = footerLinks, origin = "", className, ...props }: SiteFooterProps) {
   return (
     <footer className={cn("flex flex-wrap gap-x-5 gap-y-1.5 pt-5 pb-7 text-sm", className)} {...props}>
       {pages.map((page) => {
         const link = sitePageLinks[page];
         return link ? (
-          <Link key={page} variant="quiet" href={`${origin}${link.href}`} className="font-normal text-muted-foreground hover:text-foreground">
+          <Link key={page} variant="quiet" href={footerHrefOf(origin, link.href)} className="font-normal text-muted-foreground hover:text-foreground">
             {link.label}
           </Link>
         ) : null;
