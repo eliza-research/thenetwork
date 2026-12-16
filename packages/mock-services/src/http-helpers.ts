@@ -84,8 +84,10 @@ export async function parseJsonBody(req: Request): Promise<Record<string, unknow
 export async function parseFormBody(req: Request): Promise<Record<string, string>> {
   const text = await req.text();
   if (!text.trim()) return {};
-  const ct = req.headers.get("content-type") ?? "";
-  if (ct.includes("application/json")) {
+  const mediaType = (req.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  // A +json structured-syntax suffix (RFC 6839) is JSON too: application/vnd.api+json
+  // must not fall through to the form parser and turn the JSON text into garbage fields.
+  if (mediaType === "application/json" || mediaType.endsWith("+json")) {
     try {
       const parsed = JSON.parse(text) as Record<string, unknown>;
       const out: Record<string, string> = {};
