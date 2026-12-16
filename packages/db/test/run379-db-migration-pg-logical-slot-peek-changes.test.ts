@@ -20,5 +20,10 @@ describe("db-migration-pg-logical-slot-peek-changes", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_logical_slot_peek_changes('s', null, null)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call pg_logical_slot_peek_changes().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions pg_logical_slot_peek_changes() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_logical_slot_peek_changes()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_logical_slot_peek_changes('s', null, null); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_logical_slot_peek_changes/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_logical_slot_peek_changes('s', null, null); END $body$", "0007_sample")).toThrow(/calls pg_logical_slot_peek_changes/);
   });
 });
