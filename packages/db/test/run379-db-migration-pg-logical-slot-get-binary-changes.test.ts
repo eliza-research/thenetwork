@@ -25,5 +25,14 @@ describe("db-migration-pg-logical-slot-get-binary-changes", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_logical_slot_get_binary_changes()$doc$)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_logical_slot_get_binary_changes('s', null, null); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_logical_slot_get_binary_changes/);
     expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_logical_slot_get_binary_changes('s', null, null); END $body$", "0007_sample")).toThrow(/calls pg_logical_slot_get_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'pg_logical_slot_get_binary_changes'); END $$", "0007_sample")).toThrow(/calls pg_logical_slot_get_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(%L)', 'pg_logical_slot_get_binary_changes', 'x'); END $$", "0007_sample")).toThrow(/calls pg_logical_slot_get_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %2$s(%1$L)', 'x', 'pg_logical_slot_get_binary_changes'); END $$", "0007_sample")).toThrow(/calls pg_logical_slot_get_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_logical_slot_get_binary_changes(''s'', null, null)'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_logical_slot_get_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := format('select %s()', 'pg_logical_slot_get_binary_changes'); BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_logical_slot_get_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select 1; select ' || chr(112) || 'g_logical_slot_get_binary_changes(''s'', null, null)'; END $$", "0007_sample")).toThrow(/calls pg_logical_slot_get_binary_changes/);
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_logical_slot_get_binary_changes'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE '%', format('select %s()', 'pg_logical_slot_get_binary_changes'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_logical_slot_get_binary_changes()'); END $$", "0007_sample")).not.toThrow();
   });
 });
