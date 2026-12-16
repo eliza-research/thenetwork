@@ -21,6 +21,19 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "generated/**"]
     },
+    "@thenetwork/design-system#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/core/src/generated/brandIdentity.ts",
+        "$TURBO_ROOT$/tools/vibestack/vibestack/design/project.ts",
+        "$TURBO_ROOT$/tools/vibestack/vibestack/design/generate.ts",
+        "$TURBO_ROOT$/tools/vibestack/vibestack/design/tokens.ts",
+        "$TURBO_ROOT$/tools/vibestack/vibestack/run.ts",
+        "$TURBO_ROOT$/tools/vibestack/vibestack/memory.ts"
+      ],
+      "outputs": ["dist/**", "generated/**"]
+    },
     "build:css": {
       "dependsOn": ["@thenetwork/design-system#build"],
       "outputs": ["src/pages/generated/**"]
