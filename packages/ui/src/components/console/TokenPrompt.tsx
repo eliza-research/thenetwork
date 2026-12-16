@@ -28,6 +28,14 @@ export function tokenSubmitLabelOf(label: string | undefined): string {
   return label?.trim() || "Use";
 }
 
+export function tokenPlaceholderOf(placeholder: string | undefined): string {
+  return placeholder?.trim() || "Paste token";
+}
+
+export function tokenInputLabelOf(label: string | undefined): string {
+  return label?.trim() || "Observatory token";
+}
+
 export function TokenPrompt({
   value,
   onValueChange,
@@ -41,11 +49,13 @@ export function TokenPrompt({
   ...props
 }: TokenPromptProps) {
   const shownSubmitLabel = tokenSubmitLabelOf(submitLabel);
+  const shownPlaceholder = tokenPlaceholderOf(placeholder);
+  const shownInputLabel = tokenInputLabelOf(inputLabel);
   const headingId = useId();
   return (
     <form
       aria-labelledby={title ? headingId : undefined}
-      aria-label={title ? undefined : inputLabel}
+      aria-label={title ? undefined : shownInputLabel}
       className={cn("flex flex-col gap-3", className)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -59,7 +69,7 @@ export function TokenPrompt({
         </h2>
       ) : null}
       <div className="flex gap-2">
-        <Input type="password" autoFocus autoComplete="off" placeholder={placeholder} aria-label={inputLabel} value={value} onChange={(event) => onValueChange(event.target.value)} />
+        <Input type="password" autoFocus autoComplete="off" placeholder={shownPlaceholder} aria-label={shownInputLabel} value={value} onChange={(event) => onValueChange(event.target.value)} />
         <Button type="submit" disabled={!canSubmit}>
           {shownSubmitLabel}
         </Button>
