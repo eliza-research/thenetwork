@@ -182,7 +182,10 @@ function stripSqlCommentsAndStrings(text: string): string {
         body += text[i];
         i++;
       }
-      out += /(?<![A-Za-z0-9_])do\s*$/i.test(out) ? " " + stripSqlCommentsAndStrings(body) + " " : " ";
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
+      const joined = /\|\|\s*$/.test(out);
+      if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
+      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
       continue;
     }
     out += text[i];
@@ -192,7 +195,8 @@ function stripSqlCommentsAndStrings(text: string): string {
 }
 
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  if (/\bdblink_(?:disconnect|cancel_query|get_result)\s*\(/i.test(stripSqlCommentsAndStrings(text))) throw new Error(`migration ${id} calls dblink_disconnect and is refused before connecting`);
+  const matched = /\b(dblink_(?:disconnect|cancel_query|get_result))\s*\(/i.exec(stripSqlCommentsAndStrings(text));
+  if (matched) throw new Error(`migration ${id} calls ${matched[1].toLowerCase()} and is refused before connecting`);
 }
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
