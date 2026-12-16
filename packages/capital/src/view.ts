@@ -7,7 +7,14 @@ import type { LedgerEntry } from "./types.ts";
 export interface ViewOptions { includeMisses?: boolean }
 
 const n = (k: number, one: string, many: string) => (k === 1 ? one : `${k} ${many}`);
-const plural = (label: string, k: number) => (k === 1 ? `a ${label}` : `${k} ${label.endsWith("s") ? label : `${label}s`}`);
+const IRREGULAR_PLURALS: Record<string, string> = { "city": "cities", "party": "parties" };
+const plural = (label: string, k: number) => {
+  if (k === 1) return `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
+  const lower = label.toLowerCase();
+  const many = IRREGULAR_PLURALS[lower] ?? (lower.endsWith("s") ? lower : `${lower}s`);
+  const cased = /^[A-Z]/.test(label) ? `${many[0]!.toUpperCase()}${many.slice(1)}` : many;
+  return `${k} ${cased}`;
+};
 
 export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions = {}): string {
   // Entry ids are unique and stable on replay: a duplicated entry is the same credit, not two.
