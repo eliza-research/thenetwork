@@ -748,7 +748,10 @@ test("the OpenAI package check includes hidden and nested text outside the gener
   writeFileSync(join(root, "assets", "readme.txt"), "A romantic connection");
   writeFileSync(join(root, "plugin.json"), '{"name":"The Network"}');
   writeFileSync(join(root, "assets", "icon.png"), Buffer.concat([Buffer.from([0xff]), Buffer.from("orientation")]));
-  expect(openAiExcludedFiles(root)).toEqual([".release-copy", join("assets", "readme.txt")]);
+  mkdirSync(join(root, "skills", "slop-date"), { recursive: true });
+  writeFileSync(join(root, "skills", "slop-date", "SKILL.md"), "clean copy");
+  writeFileSync(join(root, "assets", "dating.png"), "clean copy");
+  expect(openAiExcludedFiles(root)).toEqual([".release-copy", join("assets", "dating.png"), join("assets", "readme.txt"), join("skills", "slop-date", "SKILL.md")]);
 });
 
 test("a skill cannot reintroduce the direct phone API", async () => {
