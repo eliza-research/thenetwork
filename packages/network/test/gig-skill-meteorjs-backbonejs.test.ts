@@ -8,6 +8,8 @@ test("meteorjs apps and backbonejs apps read as gig skills like react", () => {
   expect(gig("meteorjs apps")).toMatchObject({ category: "dev_design", skills: ["meteorjs"] });
   expect(gig("backbonejs")).toMatchObject({ category: "dev_design", skills: ["backbonejs"] });
   expect(gig("meteorjs sites and backbonejs apps")).toMatchObject({ category: "dev_design", skills: ["meteorjs", "backbonejs"] });
+  expect(gig("Meteor.js apps")).toMatchObject({ category: "dev_design", skills: ["meteorjs"] });
+  expect(gig("Backbone.js")).toMatchObject({ category: "dev_design", skills: ["backbonejs"] });
 });
 
 test("existing gig skills and ambiguous words are unchanged", () => {
