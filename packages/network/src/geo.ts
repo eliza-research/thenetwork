@@ -312,7 +312,7 @@ function sfNeighborhood(area: string): CityNeighborhood | undefined {
 export function memberPoint(memberId: string, area: string | undefined, city?: City): LatLng {
   let c: LatLng;
   if (city === "sf") c = (area && sfNeighborhood(area)) || (area && findNeighborhood("sf", area)) || CITY_CENTER.sf;
-  else if (city && city !== "nyc") c = (area && findNeighborhood(city, area)) || getCity(city)?.center || CITY_CENTER[city] || CITY_CENTER.nyc;
+  else if (city && city !== "nyc") c = (area && findNeighborhood(city, area)) || getCity(city)?.center || CITY_CENTER[city] || neighborhood(undefined);
   else c = neighborhood(area);
   let h = 2166136261;
   for (let i = 0; i < memberId.length; i++) { h ^= memberId.charCodeAt(i); h = Math.imul(h, 16777619); }
