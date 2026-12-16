@@ -103,6 +103,12 @@ export function parseTokens(input: unknown): Tokens {
   // An empty object where a value belongs has no leaves, so it would pass unseen; it is a value, and not a valid one.
   const holes = (value: unknown, path: string): [string, unknown][] => !isRecord(value) ? [] : Object.keys(value).length
     ? Object.entries(value).flatMap(([key, each]) => holes(each, path ? `${path}.${key}` : key)) : [[path, value]]
+  // A key holding a dot reads as the nested path it spells ("shadow.card" as shadow.card), so it would
+  // pass validation while the value sits outside the group the CSS is generated from and never applies.
+  const dotted = (value: unknown, path = ""): string[] => !isRecord(value) ? [] : Object.entries(value).flatMap(([key, each]) => [
+    ...(key.includes(".") ? [`unknown token path: ${path ? `${path}.` : ""}${key} (nest it; a key may not contain ".")`] : []),
+    ...dotted(each, path ? `${path}.${key}` : key),
+  ])
   const group = (path: string) => {
     const value = path.split(".").reduce<unknown>((at, key) => isRecord(at) ? at[key] : undefined, input)
     return isRecord(value) ? value : {}
@@ -113,7 +119,7 @@ export function parseTokens(input: unknown): Tokens {
     const kind = kindOf(path)
     if (!kind) return [`unknown token path: ${path}`]
     return typeof value === "string" && kind[0].test(value) ? [] : [`${path}: expected ${kind[1]}, got ${JSON.stringify(value)}`]
-  }).concat(required.filter((path) => !found.some(([at]) => at === path)).map((path) => `${path}: missing`))
+  }).concat(dotted(input)).concat(required.filter((path) => !found.some(([at]) => at === path)).map((path) => `${path}: missing`))
     // A dark value overrides a light one, so a dark-only color would have nothing to stand for in light.
     .concat(found.filter(([path]) => path.startsWith("color.dark.") && !found.some(([at]) => at === path.replace("dark", "light"))).map(([path]) => `${path}: no light value`))
     // A font size given as an object still needs its size.
