@@ -100,4 +100,15 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("primevue components and vuetify components are no longer required").skills).toBeUndefined();
   expect(gig("need vuetify components but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["vuetify"] });
   expect(gig("need vuetify components but primevue components is not required")).toMatchObject({ category: "dev_design", skills: ["vuetify"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
+});
+
+test("long declined-form input parses without backtracking blowup", () => {
+  const filler = "alpha beta gamma delta ".repeat(500);
+  const started = performance.now();
+  expect(gig("vuetify components " + filler + "not required").skills).toEqual(["vuetify"]);
+  expect(gig("we don't want vuetify components, " + filler).skills).toBeUndefined();
+  expect(gig("vuetify components are " + "really ".repeat(200) + "not needed").skills).toEqual(["vuetify"]);
+  expect(performance.now() - started).toBeLessThan(1000);
 });
