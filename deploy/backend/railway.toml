@@ -7,7 +7,6 @@ builder = "DOCKERFILE"
 dockerfilePath = "deploy/backend/Dockerfile"
 # Redeploy only when something the image contains changes.
 watchPatterns = [
-  "apps/marketing/db/schema.sql",
   "apps/observatory/src/**",
   "apps/observatory/web/**",
   "apps/site/public/fonts/host-grotesk.woff2",

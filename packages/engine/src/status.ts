@@ -163,6 +163,7 @@ const WELCOME_RE = /\b(mentor|host|connector|welcome|community|teach|advise|coac
 
 const logistic = (x: number): number => 1 / (1 + Math.exp(-Math.max(-18, Math.min(18, x))));
 const safeLogit = (p: number): number => {
+  if (!Number.isFinite(p)) return 0;
   const c = Math.max(1e-4, Math.min(1 - 1e-4, p));
   return Math.log(c / (1 - c));
 };
@@ -175,7 +176,7 @@ export function solveSpringRank(
   maxIters = 25,
   tol = 1e-7,
 ): SpringRankResult {
-  const sorted = [...ids].sort();
+  const sorted = [...new Set(ids)].sort();
   const n = sorted.length;
   const ranks = new Map<MemberId, number>();
   if (n === 0) return { ranks, hierarchyBeta: 0, iterations: 0, residualNorm: 0 };
@@ -183,11 +184,15 @@ export function solveSpringRank(
   const idxOf = new Map<MemberId, number>();
   for (let i = 0; i < n; i++) idxOf.set(sorted[i]!, i);
 
-  const reg = Math.max(1e-3, lambdaReg);
+  const reg = Number.isFinite(lambdaReg) ? Math.max(1e-3, lambdaReg) : 1.0;
   const outRaw = new Float64Array(n);
   const validEdges: { u: number; v: number; w: number }[] = [];
+  const seenEdges = new Set<string>();
   for (const e of directedEdges) {
-    if (!(e.weight > 0) || e.from === e.to) continue;
+    const edgeKey = `${e.from}\u0000${e.to}\u0000${e.weight}`;
+    if (seenEdges.has(edgeKey)) continue;
+    seenEdges.add(edgeKey);
+    if (!Number.isFinite(e.weight) || !(e.weight > 0) || e.from === e.to) continue;
     const u = idxOf.get(e.from), v = idxOf.get(e.to);
     if (u === undefined || v === undefined) continue;
     outRaw[u] = outRaw[u]! + e.weight;
@@ -223,7 +228,8 @@ export function solveSpringRank(
   const rhs = new Float64Array(n);
   const r = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const r0 = prior.get(sorted[i]!) ?? 0;
+    const rawPrior = prior.get(sorted[i]!) ?? 0;
+    const r0 = Number.isFinite(rawPrior) ? rawPrior : 0;
     diag[i] = dIn[i]! + dOut[i]! + reg;
     invDiag[i] = 1 / diag[i]!;
     rhs[i] = dIn[i]! - dOut[i]! + reg * r0;
@@ -305,7 +311,7 @@ export function solveEigenTrust(
   alphaSeed = 0.20,
   iters = 20,
 ): Map<MemberId, number> {
-  const sorted = [...ids].sort();
+  const sorted = [...new Set(ids)].sort();
   const n = sorted.length;
   const out = new Map<MemberId, number>();
   if (n === 0) return out;
@@ -326,8 +332,12 @@ export function solveEigenTrust(
 
   const outEdges: { to: number; w: number }[][] = Array.from({ length: n }, () => []);
   const rowSum = new Float64Array(n);
+  const seenTrustEdges = new Set<string>();
   for (const e of trustEdges) {
-    if (!(e.weight > 0) || e.from === e.to) continue;
+    const edgeKey = `${e.from}\u0000${e.to}\u0000${e.weight}`;
+    if (seenTrustEdges.has(edgeKey)) continue;
+    seenTrustEdges.add(edgeKey);
+    if (!Number.isFinite(e.weight) || !(e.weight > 0) || e.from === e.to) continue;
     const u = idxOf.get(e.from), v = idxOf.get(e.to);
     if (u === undefined || v === undefined) continue;
     outEdges[u]!.push({ to: v, w: e.weight });
@@ -337,7 +347,7 @@ export function solveEigenTrust(
 
   let t = new Float64Array(pSeed);
   let next = new Float64Array(n);
-  const damp = Math.max(0.05, Math.min(0.95, alphaSeed));
+  const damp = Number.isFinite(alphaSeed) ? Math.max(0.05, Math.min(0.95, alphaSeed)) : 0.20;
   for (let it = 0; it < iters; it++) {
     let danglingMass = 0;
     for (let i = 0; i < n; i++) {
@@ -372,7 +382,9 @@ export function glicko2SingleUpdate(
   y: number,
   obsWeight = 1.0,
 ): { mu: number; sigma: number } {
-  if (!(obsWeight > 0)) return { mu: clampStatusZ(muI), sigma: clampStatusSigma(sigmaI) };
+  if (!Number.isFinite(obsWeight) || !(obsWeight > 0) || !Number.isFinite(muI) || !Number.isFinite(sigmaI) || !(sigmaI > 0)
+    || !Number.isFinite(muJ) || !Number.isFinite(sigmaJ) || !(sigmaJ > 0) || !Number.isFinite(alphaJ) || !Number.isFinite(y))
+    return { mu: clampStatusZ(muI), sigma: clampStatusSigma(sigmaI) };
   const sI2 = sigmaI * sigmaI;
   const sJ2 = sigmaJ * sigmaJ;
   const c = Math.sqrt(1 + 0.30396355 * (sI2 + sJ2));
@@ -389,17 +401,21 @@ export function glicko2SingleUpdate(
 function zStandardize(ids: readonly MemberId[], raw: ReadonlyMap<MemberId, number>): Map<MemberId, number> {
   const out = new Map<MemberId, number>();
   if (!ids.length) return out;
+  const val = (id: MemberId): number => {
+    const v = raw.get(id) ?? 0;
+    return Number.isFinite(v) ? v : 0;
+  };
   let sum = 0;
-  for (const id of ids) sum += raw.get(id) ?? 0;
+  for (const id of ids) sum += val(id);
   const mean = sum / ids.length;
   let sq = 0;
   for (const id of ids) {
-    const d = (raw.get(id) ?? 0) - mean;
+    const d = val(id) - mean;
     sq += d * d;
   }
   const sd = Math.sqrt(sq / ids.length);
   for (const id of ids) {
-    const v = sd > 1e-6 ? ((raw.get(id) ?? 0) - mean) / sd : 0;
+    const v = sd > 1e-6 ? (val(id) - mean) / sd : 0;
     out.set(id, clampStatusZ(v));
   }
   return out;
@@ -479,7 +495,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   const posFbCount = new Map<MemberId, number>();
   const negFbCount = new Map<MemberId, number>();
   for (const fb of w.feedback) {
-    if (fb.at > w.now) continue;
+    if (fb.at > w.now || fb.from === fb.about) continue;
     if (fb.sentiment === "negative") negReceived.add(fb.about);
     if (!adultSet.has(fb.about)) continue;
     if (fb.sentiment === "positive" || fb.wouldMeetAgain === true) posFbCount.set(fb.about, (posFbCount.get(fb.about) ?? 0) + 1);
@@ -499,7 +515,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   for (const r of w.interactions) {
     if (r.at > w.now || r.participants.length !== 2) continue;
     const [a, b] = r.participants as [MemberId, MemberId];
-    if (!adultSet.has(a) || !adultSet.has(b)) continue;
+    if (a === b || !adultSet.has(a) || !adultSet.has(b)) continue;
     const cA = w.get(a)!.m.homeCity;
     const cB = w.get(b)!.m.homeCity;
     if (cA !== cB) continue;
@@ -510,7 +526,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
 
   const feedbackByCity = new Map<string, typeof w.feedback>();
   for (const fb of w.feedback) {
-    if (fb.at > w.now || !adultSet.has(fb.from) || !adultSet.has(fb.about)) continue;
+    if (fb.at > w.now || fb.from === fb.about || !adultSet.has(fb.from) || !adultSet.has(fb.about)) continue;
     const cF = w.get(fb.from)!.m.homeCity;
     const cA = w.get(fb.about)!.m.homeCity;
     if (cF !== cA) continue;
@@ -696,7 +712,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
 
   const primaryDim = physGate > 0 ? 0 : isBusiness ? 2 : 3;
   const sortedInteractions = [...w.interactions]
-    .filter(r => r.at <= w.now && r.participants.length === 2 && adultSet.has(r.participants[0]!) && adultSet.has(r.participants[1]!))
+    .filter(r => r.at <= w.now && r.participants.length === 2 && r.participants[0] !== r.participants[1] && adultSet.has(r.participants[0]!) && adultSet.has(r.participants[1]!))
     .sort((a, b) => (a.at - b.at) || (a.id < b.id ? -1 : 1));
 
   for (const r of sortedInteractions) {
@@ -728,7 +744,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   }
 
   const sortedFb = [...w.feedback]
-    .filter(fb => fb.at <= w.now && adultSet.has(fb.from) && adultSet.has(fb.about))
+    .filter(fb => fb.at <= w.now && fb.from !== fb.about && adultSet.has(fb.from) && adultSet.has(fb.about))
     .sort((a, b) => (a.at - b.at) || (a.id < b.id ? -1 : 1));
   const SENT = { positive: 1, neutral: 0.5, negative: 0 } as const;
   for (const fb of sortedFb) {
