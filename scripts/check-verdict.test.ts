@@ -46,6 +46,16 @@ describe("check-verdict gate", () => {
     expect(runVerdict([lying]).status).toBe(1);
   });
 
+  test("a whitespace-only stage name is not a verdict", () => {
+    const blankStage = JSON.stringify({
+      ok: true,
+      results: [{ ok: true, stage: "   ", summary: "all pass", detail: "" }],
+    });
+    const { status, stdout } = runVerdict([blankStage]);
+    expect(status).toBe(1);
+    expect(stdout).toContain("without a verdict");
+  });
+
   test("a stray empty results line cannot erase a failing verdict", () => {
     expect(runVerdict([failing, '{"ok":true,"results":[]}']).status).toBe(1);
   });
