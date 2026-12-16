@@ -100,4 +100,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("vuestic components and quasar components are no longer required").skills).toBeUndefined();
   expect(gig("need quasar components but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["quasar"] });
   expect(gig("need quasar components but vuestic components is not required")).toMatchObject({ category: "dev_design", skills: ["quasar"] });
+  // Bare quasar is not read (qualified-only: components/layouts/themes),
+  // unlike bare vuestic above.
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
+  expect(gig("quasar").skills).toBeUndefined();
+  expect(gig("quasar").category).toBeUndefined();
 });
