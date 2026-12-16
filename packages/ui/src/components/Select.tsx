@@ -16,6 +16,10 @@ export type SelectProps = Omit<ComponentProps<typeof SelectPrimitive.Root>, "chi
 export type SelectItemProps = ComponentProps<typeof SelectPrimitive.Item>;
 
 /** A choice of one option from a list that opens on demand. Name it with a `Field`, a `Label` or `aria-label`. */
+export function selectAriaOf(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
+
 export function Select({
   placeholder,
   invalid = false,
@@ -32,9 +36,9 @@ export function Select({
     <SelectPrimitive.Root {...props}>
       <SelectPrimitive.Trigger
         id={id}
-        aria-label={label}
-        aria-labelledby={labelledBy}
-        aria-describedby={describedBy}
+        aria-label={selectAriaOf(label)}
+        aria-labelledby={selectAriaOf(labelledBy)}
+        aria-describedby={selectAriaOf(describedBy)}
         aria-invalid={invalid || refused || undefined}
         className={cn(
           focusRing,
