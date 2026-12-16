@@ -123,8 +123,63 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
+function stripSqlCommentsAndStrings(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const two = text.slice(i, i + 2);
+    if (two === "--") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += " ";
+      continue;
+    }
+    if (two === "/*") {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text.slice(i, i + 2) === "/*") { depth++; i += 2; }
+        else if (text.slice(i, i + 2) === "*/") { depth--; i += 2; }
+        else i++;
+      }
+      out += " ";
+      continue;
+    }
+    const dollar = /^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/.exec(text.slice(i));
+    if (dollar) {
+      const end = text.indexOf(dollar[0], i + dollar[0].length);
+      i = end === -1 ? text.length : end + dollar[0].length;
+      out += " ";
+      continue;
+    }
+    if (text[i] === "'" || text[i] === '"') {
+      const quote = text[i];
+      const escaped = quote === "'" && /[eE]/.test(text[i - 1] ?? "") && !/[A-Za-z0-9_]/.test(text[i - 2] ?? "");
+      i++;
+      while (i < text.length) {
+        if (escaped && text[i] === "\\") { i += 2; continue; }
+        if (text[i] === quote) {
+          if (text[i + 1] === quote) { i += 2; continue; }
+          i++;
+          break;
+        }
+        i++;
+      }
+      out += " ";
+      continue;
+    }
+    out += text[i];
+    i++;
+  }
+  return out;
+}
+
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  if (/\bdrop\s+foreign\s+table\b/i.test(text)) throw new Error(`migration ${id} drops a foreign table and is refused before connecting`);
+  const match = /\bdrop\s+(aggregate|rule|collation|cast|operator|event\s+trigger|publication|subscription|tablespace|(?:procedural\s+)?language|foreign\s+table)\b/i.exec(stripSqlCommentsAndStrings(text));
+  if (match) {
+    const found = match[1].toLowerCase().replace(/\s+/g, " ");
+    const kind = found === "language" ? "procedural language" : found;
+    throw new Error(`migration ${id} drops ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind} and is refused before connecting`);
+  }
 }
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
@@ -133,6 +188,7 @@ export interface MigrateResult { applied: string[]; skipped: string[] }
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  for (let i = 0; i < list.length; i++) assertMigrationTextAllowed(texts[i], list[i].id);
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
@@ -157,7 +213,6 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
-        assertMigrationTextAllowed(texts[i], m.id);
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
