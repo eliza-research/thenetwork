@@ -241,7 +241,7 @@ export class ReplyFields {
     if (p === undefined) this.errs.push(err);
     return p;
   }
-  bool(key: string, err = key): void { if (typeof this.o[key] !== "boolean") this.errs.push(err); }
+  bool(key: string, err = key): void { const v = this.o[key]; if (typeof v === "string" && /^(true|false)$/i.test(v.trim())) this.o[key] = v.trim().toLowerCase() === "true"; else if (typeof v !== "boolean") this.errs.push(err); }
   /** Integer-ish score in [1,5] (undefined + error otherwise). */
   score(value: unknown, err: string): number | undefined {
     const v = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
