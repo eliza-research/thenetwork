@@ -98,13 +98,13 @@ export function plan(
   const develop = { sims: true, packs: false } as const;
   const changed = changes(since);
   if (!changed) return { ...everything, ...develop, reason: `${since} is not available to compare: the whole suite` };
-  const code = changed.filter((file) => !docs.test(file));
-  if (!code.length) {
-    return { ...everything, fast: false, integration: "none", shards: [], shardSpecs: [], sims: false, packs: false, reason: `${changed.length} changed documentation file(s): nothing to run` };
-  }
   const forced = changed.find((file) => wholeSuiteTriggers.some((glob) => matchesGlob(file, glob)));
   if (forced) {
     return { ...everything, ...develop, reason: `${forced} is an input the module graph cannot see: the whole suite` };
+  }
+  const code = changed.filter((file) => !docs.test(file));
+  if (!code.length) {
+    return { ...everything, fast: false, integration: "none", shards: [], shardSpecs: [], sims: false, packs: false, reason: `${changed.length} changed documentation file(s): nothing to run` };
   }
   const shardSpecs = changedShardSpecs(code, browserClosure);
   const shards = shardSpecs.map((_, idx) => idx + 1);
