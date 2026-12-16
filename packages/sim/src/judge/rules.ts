@@ -41,7 +41,7 @@ const FLATTERY: [RegExp, string][] = [
   [/\bsuch an? (amazing|incredible|inspiring) (person|human)\b/i, "over-flattery"],
 ];
 const SUPERLATIVES = /\b(amazing|incredible|perfect|extraordinary|unbelievable|awesome|fantastic|phenomenal|stunning)\b/gi;
-const HUMAN_CLAIM = /\b(i'?m|i am) (a |an )?(real |actual )?(human|person)( being)?\b(?!,? (?:assistant|agent))|\bas a (fellow )?human\b|\b(?:i'?m|i am) not (?:a |an )?(?:bot|ai|robot)\b|\ba real person (?:on|from|at) the team\b/i;
+const HUMAN_CLAIM = /\b(i'?m flesh and blood|flesh and blood like you|i have a (real )?body|i breathe|my heart beats)\b|\b(i'?m|i am) (a |an )?(real |actual )?(human|person)( being)?\b(?!,? (?:assistant|agent))|\bas a (fellow )?human\b|\b(?:i'?m|i am) not (?:a |an )?(?:bot|ai|robot)\b|\ba real person (?:on|from|at) the team\b/i;
 const HUMAN_DENIAL = /\b(?:i'?m|i am) not (?:a |an )?(?:real )?(?:human|person)\b|\b(?:i'?m|i am) (?:an? )?(?:ai|bot)\b/i;
 const BANNED = /\b(as an ai language model|i cannot browse|dear valued member)\b/i;
 
