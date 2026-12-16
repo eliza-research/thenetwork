@@ -6,5 +6,7 @@ describe("corp-demand-insurance-equestrian", () => {
     expect(assessRegulatoryFootprint("equestrian partners", ["equestrian rides together"]).insuranceLiabilityRisk).toBe(true);
     expect(assessRegulatoryFootprint("horseback trails", ["horseback riding partners"]).insuranceLiabilityRisk).toBe(true);
     expect(assessRegulatoryFootprint("book club", ["quiet reading nights"]).insuranceLiabilityRisk).toBe(false);
+    expect(assessRegulatoryFootprint("equestrians meetup", []).insuranceLiabilityRisk).toBe(true);
+    expect(assessRegulatoryFootprint("rodeos near me", []).insuranceLiabilityRisk).toBe(true);
   });
 });
