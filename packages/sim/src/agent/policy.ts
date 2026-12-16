@@ -525,7 +525,8 @@ export { skillFirstPerson };
 export function firstPerson(fact: string): string {
   return fact
     .replace(/^is /, "I'm ").replace(/^has /, "I have ")
-    .replace(/\bdoesn't\b/g, "don't").replace(/\bavoids\b/g, "avoid").replace(/\blimits\b/g, "limits");
+    .replace(/\bdoesn't\b/g, "don't").replace(/\bavoids\b/g, "avoid").replace(/\blimits\b/g, "limits")
+    .replace(/\b(teach|watch|miss|pass|fix|mix|coach|wash|push)es\b/g, "$1");
 }
 
 export function styled(p: Persona, text: string, rng: Rng, positive = true): string {
