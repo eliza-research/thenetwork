@@ -12,7 +12,8 @@ export type ScopeListProps = Omit<ComponentProps<"ul">, "children"> & {
 };
 
 function textOf(name: ScopeId): string {
-  const scope = knownScopes.find((known) => scopeName(known) === name);
+  const wanted = name.trim().toLowerCase();
+  const scope = knownScopes.find((known) => scopeName(known).toLowerCase() === wanted);
   if (scope === undefined) throw new Error(`the consent page cannot describe the scope ${name}`);
   return scopeText(scope);
 }
@@ -24,7 +25,7 @@ function textOf(name: ScopeId): string {
 export function ScopeList({ scopes, className, ...props }: ScopeListProps) {
   return (
     <ul className={cn("flex list-disc flex-col gap-1 pl-5 text-sm", className)} {...props}>
-      {scopes.map((scope) => (
+      {[...new Map(scopes.map((scope) => [scope.trim().toLowerCase(), scope])).values()].map((scope) => (
         <li key={scope}>{textOf(scope)}</li>
       ))}
     </ul>
