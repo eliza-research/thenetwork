@@ -51,6 +51,10 @@ export type ConnectedAssistantsViewProps = Omit<AuthShellProps, "title" | "chrom
  * The "Connected assistants" page: each assistant that can use the person's account in this app, with a two-step "Remove access".
  * @model spec/connectedAssistants.md
  */
+export function connectedHrefOf(href: string, fallback: string): string {
+  return href.trim() || fallback;
+}
+
 export function ConnectedAssistantsView({
   view,
   grants = [],
@@ -97,7 +101,7 @@ export function ConnectedAssistantsView({
                   ) : null}
                   {card.scopeList ? <ScopeList scopes={grant.scopes} /> : null}
                   {card.removeButton && offers.removeAccess ? (
-                    <form method="get" action={pageHref}>
+                    <form method="get" action={connectedHrefOf(pageHref, "/oauth/consents")}>
                       <input type="hidden" name="remove" value={grant.id} />
                       <Button type="submit" variant="outline" aria-describedby={assistantId}>
                         Remove access
@@ -106,7 +110,7 @@ export function ConnectedAssistantsView({
                   ) : null}
                   {confirming ? (
                     <div className="flex flex-wrap gap-3">
-                      <form method="post" action={revokeAction}>
+                      <form method="post" action={connectedHrefOf(revokeAction, "/oauth/consents")}>
                         <input type="hidden" name="grant" value={grant.id} />
                         <input type="hidden" name="confirmation" value={removalProof} />
                         <Button type="submit" variant="destructive" aria-describedby={assistantId}>
@@ -115,7 +119,7 @@ export function ConnectedAssistantsView({
                       </form>
                       {offers.keepAccess ? (
                         <Button asChild variant="outline">
-                          <a href={pageHref} autoFocus>
+                          <a href={connectedHrefOf(pageHref, "/oauth/consents")} autoFocus>
                             Keep access
                           </a>
                         </Button>
