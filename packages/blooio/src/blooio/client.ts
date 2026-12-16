@@ -158,7 +158,7 @@ export function toTransport(p: unknown): Transport | undefined {
   return typeof p === "string" && TRANSPORTS.has(p) ? (p as Transport) : undefined;
 }
 const STATUSES = new Set(["queued", "sent", "delivered", "read", "failed"]);
-const STATUS_ALIASES: Record<string, DeliveryStatus> = { "acknowledged": "read", "receipt_confirmed": "read", "receipt-confirmed": "read" };
+const STATUS_ALIASES: Record<string, DeliveryStatus> = { "acknowledged": "delivered", "receipt_confirmed": "delivered", "receipt-confirmed": "delivered" };
 export function isKnownStatus(s: unknown): boolean {
   return typeof s === "string" && (STATUSES.has(s) || Object.hasOwn(STATUS_ALIASES, s));
 }
