@@ -311,8 +311,8 @@ export interface ReportSummary {
   statePath: string;
   budget: BudgetState;
   totals: Record<CaseStatus, number> & { total: number };
-  bySuite: Record<SuiteName, { total: number; passed: number; failed: number; blocked: number; manualPending: number; pending: number }>;
-  byPhase: Record<PhaseNumber, { total: number; passed: number; failed: number; blocked: number; manualPending: number; pending: number }>;
+  bySuite: Record<SuiteName, { total: number; passed: number; failed: number; blocked: number; manualPending: number; pending: number; running: number; skipped: number }>;
+  byPhase: Record<PhaseNumber, { total: number; passed: number; failed: number; blocked: number; manualPending: number; pending: number; running: number; skipped: number }>;
   telemetry: {
     totalCostUsd: number;
     totalRequests: number;
