@@ -214,6 +214,24 @@ export async function handleDevicesRequest(
         };
       }
       dev.lastBundleOrPackage = pkg;
+    } else if (kind === "keyevent") {
+      const key = body.key ?? body.keyCode ?? body.code;
+      const named = typeof key === "string" && key.trim().length > 0;
+      const coded = typeof key === "number" && Number.isFinite(key);
+      if (!named && !coded) {
+        return {
+          service: "devices",
+          response: jsonResponse({ ok: false, error: "missing_key", message: "keyevent action requires a non-empty 'key', 'keyCode' or 'code'" }, 400),
+        };
+      }
+    } else if (kind === "scrcpy_cmd") {
+      const cmd = strField(body, "cmd").trim() || strField(body, "command").trim();
+      if (!cmd) {
+        return {
+          service: "devices",
+          response: jsonResponse({ ok: false, error: "missing_command", message: "scrcpy_cmd action requires a non-empty 'cmd' or 'command'" }, 400),
+        };
+      }
     }
 
     dev.actionLog.push({ atMs: nowMs, kind, detail: body });
