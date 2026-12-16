@@ -488,6 +488,67 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+// A made-it-to or beyond ordinal-birthday phrase ("made it to
+// their 30th birthday", "beyond their thirtieth birthday") states
+// no wanted bound when its segment is self-referential ("i have
+// made it to their 30th birthday"), names a third party ("my
+// sister has made it to her thirtieth birthday"), is future
+// ("will have made it to their 30th birthday"), waives the bound
+// ("nobody has to have made it to their 30th birthday"), or
+// excludes the ages it names ("don't want anyone who has made it
+// to their 30th birthday"); a stated bound ending the segment
+// ("under 50, made it to their 30th birthday") keeps the phrase,
+// since the bound is the wanted side of it. A subject stated
+// before a comma still governs the phrase ("i'm 29, made it to
+// their 30th birthday") unless the phrase's own segment
+// introduces a wanted frame ("i'm 29, looking for men who have
+// made it to their 30th birthday") or a stated bound.
+function madeItBeyondBirthdayExcluded(s: string, at: number): boolean {
+  const parts = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/);
+  const seg = parts.pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  // A possessive subject names a specific third party whatever the
+  // noun ("my coworker has made it to her 30th birthday"), so the
+  // subject itself excludes; a possessive inside a wanted
+  // description ("someone my age who has made it to their 30th
+  // birthday") is no subject and keeps the phrase. Person nouns
+  // exclude anywhere in the segment and as bare subjects.
+  if (/(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  if (/\b(?:has|have|had|needs?|needed|ought)\s+to\s+(?:have\s+)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  if (negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+|have\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg)) return true;
+  const wantedFrame = /\b(?:looking|seeking|want|wants|dating|date|meet|into|prefer|prefers|women|men|woman|man|girls?|guys?|ladies|someone|anyone|somebody|they|she|he|them|partner|people|folks)\b/;
+  if (wantedFrame.test(seg)) return false;
+  const subjectExcluded = (prev: string): boolean =>
+    /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve)\b/.test(prev)
+    || /\b(?:i|we)\s+(?:am|are|was|were)\b/.test(prev)
+    || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(prev)
+    || /\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+(?:is|was|has|'s)|\s*$)/.test(prev)
+    || /\b(?:will|would|shall|'ll)\b/.test(prev)
+    || /\b(?:nobody|no one|noone|none)\b/.test(prev)
+    || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(prev);
+  for (let i = parts.length - 1; i >= 0 && i >= parts.length - 3; i--) {
+    const prev = parts[i] ?? "";
+    if (subjectExcluded(prev)) return true;
+    if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(prev)) return false;
+    if (wantedFrame.test(prev)) return false;
+    if (/^\s*(?:\d{1,2}\s*)?$/.test(prev)) continue;
+    return false;
+  }
+  return false;
+}
+const MADE_IT_BEYOND_ONES: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9,
+};
+const MADE_IT_BEYOND_ORDINAL_RX = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|eighteenth|nineteenth)";
+function madeItBeyondOrdinalNum(w: string): number {
+  const [a, b] = w.split(/[- ]/);
+  if (b) return (NUM_WORDS[a!] ?? NaN) + (MADE_IT_BEYOND_ONES[b] ?? NaN);
+  return a === "eighteenth" ? 18 : a === "nineteenth" ? 19 : (NUM_WORDS[a!.replace(/ieth$/, "y")] ?? NaN);
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -562,6 +623,58 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // Ordinal-birthday attainment the bound loops cannot hear:
+    // "made it to their 30th birthday" and "beyond their thirtieth
+    // birthday" state the ages from the birthday's number up, like
+    // hitting or passing that birthday, so the stated floor
+    // otherwise reads as nothing and a paired cap widens below it
+    // ("under 50, made it to their 30th birthday" reads [18,49]);
+    // the negated forms ("hasn't made it to their 30th birthday
+    // yet", "not beyond their thirtieth birthday") state the ages
+    // below the number. Self, named-third-party, future, waived,
+    // and excluded phrases state no wanted bound, a birthday party
+    // is not a birthday, and unit tails stay unread. The stricter
+    // bound wins on each side.
+    const madeItBeyondUnitBad = (m: RegExpExecArray): boolean => {
+      const after = s.text.slice(m.index + m[0].length);
+      return RANGE_UNIT_AFTER.test(after) || /^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?|guests?|people|states?|points?)\b/.test(after) || /^\s*(?:years?|yrs?)\b/.test(after);
+    };
+    const madeItBeyondPartyBad = (m: RegExpExecArray): boolean => /^\s*(?:party|celebration)\b/.test(s.text.slice(m.index + m[0].length));
+    const madeItBeyondNegSeg = (m: RegExpExecArray): boolean => /\b(?:hasn'?t|haven'?t|hadn'?t|didn'?t|has not|have not|had not|did not|isn'?t|aren'?t|not|never|yet)\s+(?:yet\s+)?$/.test(s.text.slice(0, m.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "");
+    const madeItBeyondFloor = (m: RegExpExecArray, v: number): void => { if (v >= 18 && v <= 99 && (!lo || v > lo.v)) lo = { v, m }; };
+    const madeItBeyondCap = (m: RegExpExecArray, v: number): void => { if (v >= 18 && v <= 99 && (!hi || v < hi.v)) hi = { v, m }; };
+    for (const m of all(/\b(?:(?:has|have|had)(?:\s+already)?\s+made|already\s+made|just\s+made|made)\s+it\s+to\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b/, s.text)) {
+      if (madeItBeyondUnitBad(m) || madeItBeyondPartyBad(m) || madeItBeyondNegSeg(m) || madeItBeyondBirthdayExcluded(s.text, m.index)) continue;
+      madeItBeyondFloor(m, Number(m[1]));
+    }
+    for (const m of all(new RegExp(`\\b(?:(?:has|have|had)(?:\\s+already)?\\s+made|already\\s+made|just\\s+made|made)\\s+it\\s+to\\s+(?:their|his|her|a|the)\\s+(${MADE_IT_BEYOND_ORDINAL_RX})\\s+birthday\\b`), s.text)) {
+      if (madeItBeyondUnitBad(m) || madeItBeyondPartyBad(m) || madeItBeyondNegSeg(m) || madeItBeyondBirthdayExcluded(s.text, m.index)) continue;
+      madeItBeyondFloor(m, madeItBeyondOrdinalNum(m[1]!));
+    }
+    for (const m of all(/\b(?:(?:is|are|was|were)\s+)?(?:well\s+)?beyond\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b/, s.text)) {
+      if (madeItBeyondUnitBad(m) || madeItBeyondPartyBad(m) || madeItBeyondNegSeg(m) || madeItBeyondBirthdayExcluded(s.text, m.index)) continue;
+      madeItBeyondFloor(m, Number(m[1]));
+    }
+    for (const m of all(new RegExp(`\\b(?:(?:is|are|was|were)\\s+)?(?:well\\s+)?beyond\\s+(?:their|his|her|a|the)\\s+(${MADE_IT_BEYOND_ORDINAL_RX})\\s+birthday\\b`), s.text)) {
+      if (madeItBeyondUnitBad(m) || madeItBeyondPartyBad(m) || madeItBeyondNegSeg(m) || madeItBeyondBirthdayExcluded(s.text, m.index)) continue;
+      madeItBeyondFloor(m, madeItBeyondOrdinalNum(m[1]!));
+    }
+    for (const m of all(/\b(?:hasn'?t|haven'?t|hadn'?t|has not|have not|had not)(?:\s+yet)?\s+made\s+it\s+to\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday(?:\s+yet)?\b|\bnot yet\s+made\s+it\s+to\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday(?:\s+yet)?\b|\b(?:has|have)\s+yet to\s+make\s+it\s+to\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday(?:\s+yet)?\b|\byet to\s+make\s+it\s+to\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday(?:\s+yet)?\b/, s.text)) {
+      if (madeItBeyondUnitBad(m) || madeItBeyondPartyBad(m) || madeItBeyondBirthdayExcluded(s.text, m.index)) continue;
+      madeItBeyondCap(m, Number(m[1] ?? m[2] ?? m[3] ?? m[4]) - 1);
+    }
+    for (const m of all(new RegExp(`\\b(?:hasn'?t|haven'?t|hadn'?t|has not|have not|had not)(?:\\s+yet)?\\s+made\\s+it\\s+to\\s+(?:their|his|her|a|the)\\s+(${MADE_IT_BEYOND_ORDINAL_RX})\\s+birthday(?:\\s+yet)?\\b|\\bnot yet\\s+made\\s+it\\s+to\\s+(?:their|his|her|a|the)\\s+(${MADE_IT_BEYOND_ORDINAL_RX})\\s+birthday(?:\\s+yet)?\\b|\\b(?:has|have)\\s+yet to\\s+make\\s+it\\s+to\\s+(?:their|his|her|a|the)\\s+(${MADE_IT_BEYOND_ORDINAL_RX})\\s+birthday(?:\\s+yet)?\\b|\\byet to\\s+make\\s+it\\s+to\\s+(?:their|his|her|a|the)\\s+(${MADE_IT_BEYOND_ORDINAL_RX})\\s+birthday(?:\\s+yet)?\\b`), s.text)) {
+      if (madeItBeyondUnitBad(m) || madeItBeyondPartyBad(m) || madeItBeyondBirthdayExcluded(s.text, m.index)) continue;
+      madeItBeyondCap(m, madeItBeyondOrdinalNum((m[1] ?? m[2] ?? m[3] ?? m[4])!) - 1);
+    }
+    for (const m of all(/\b(?:not|never)(?:\s+yet)?\s+beyond\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|\bnot yet\s+beyond\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b/, s.text)) {
+      if (madeItBeyondUnitBad(m) || madeItBeyondPartyBad(m) || madeItBeyondBirthdayExcluded(s.text, m.index)) continue;
+      madeItBeyondCap(m, Number(m[1] ?? m[2]) - 1);
+    }
+    for (const m of all(new RegExp(`\\b(?:not|never)(?:\\s+yet)?\\s+beyond\\s+(?:their|his|her|a|the)\\s+(${MADE_IT_BEYOND_ORDINAL_RX})\\s+birthday\\b|\\bnot yet\\s+beyond\\s+(?:their|his|her|a|the)\\s+(${MADE_IT_BEYOND_ORDINAL_RX})\\s+birthday\\b`), s.text)) {
+      if (madeItBeyondUnitBad(m) || madeItBeyondPartyBad(m) || madeItBeyondBirthdayExcluded(s.text, m.index)) continue;
+      madeItBeyondCap(m, madeItBeyondOrdinalNum((m[1] ?? m[2])!) - 1);
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
