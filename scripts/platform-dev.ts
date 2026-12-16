@@ -34,6 +34,33 @@ import { SITES } from "../sites/sites.ts";
 const REPO = resolve(import.meta.dirname, "..");
 const HOST = "127.0.0.1";
 
+export interface PlatformDevOptions {
+  emulate: boolean;
+  noSites: boolean;
+  noObservatory: boolean;
+  verbose: boolean;
+}
+
+export function parsePlatformDevArgs(argv: readonly string[]): PlatformDevOptions {
+  const args = argv[0] === "--" ? argv.slice(1) : argv;
+  const options: PlatformDevOptions = { emulate: false, noSites: false, noObservatory: false, verbose: false };
+  const seen = new Set<string>();
+  for (const arg of args) {
+    if (arg !== "--emulate" && arg !== "--no-sites" && arg !== "--no-observatory" && arg !== "--verbose") {
+      throw new Error(
+        `platform-dev: unknown argument ${arg} (expected --emulate, --no-sites, --no-observatory, or --verbose)`,
+      );
+    }
+    if (seen.has(arg)) throw new Error(`platform-dev: ${arg} was given more than once`);
+    seen.add(arg);
+    if (arg === "--emulate") options.emulate = true;
+    else if (arg === "--no-sites") options.noSites = true;
+    else if (arg === "--no-observatory") options.noObservatory = true;
+    else options.verbose = true;
+  }
+  return options;
+}
+
 /** Plain one-line logs for a terminal (the deployed backend logs JSON). Request lines only with --verbose. */
 function devLogger(verbose: boolean): Logger {
   const line = (level: string, msg: string, f: Record<string, unknown> = {}) => {
@@ -45,13 +72,14 @@ function devLogger(verbose: boolean): Logger {
 }
 
 async function main() {
-  if (process.argv.includes("--emulate") || process.env.NETWORK_EMULATE === "1") {
+  const options = parsePlatformDevArgs(process.argv.slice(2));
+  if (options.emulate || process.env.NETWORK_EMULATE === "1") {
     const { bootEmulateStack } = await import("./lib/emulate-stack.ts");
     const stack = await bootEmulateStack({
       ephemeral: false,
-      withSites: !process.argv.includes("--no-sites"),
-      withObservatory: !process.argv.includes("--no-observatory"),
-      verbose: process.argv.includes("--verbose"),
+      withSites: !options.noSites,
+      withObservatory: !options.noObservatory,
+      verbose: options.verbose,
     });
     const siteLines = Object.values(stack.sites).map(
       (s) => `  ${s.domain.padEnd(13)} ${s.origin}   MCP: ${s.origin}/mcp`,
@@ -100,7 +128,7 @@ async function main() {
   process.env.PLATFORM_PROXY_SECRET ||= randomBytes(32).toString("hex");
   const apiPort = Number(process.env.PLATFORM_API_PORT ?? 8790);
   const staffPort = Number(process.env.NETWORK_SERVICE_PORT ?? 4848);
-  const verbose = process.argv.includes("--verbose");
+  const verbose = options.verbose;
   const log = devLogger(verbose);
   const config = loadConfig({ ...process.env, DATABASE_URL: url, PORT: String(apiPort), STAFF_PORT: String(staffPort), MIGRATE_ON_BOOT: "0", TICK_MS: "60000" });
 
@@ -133,7 +161,7 @@ async function main() {
   void backend.startTicks();
 
   let sites: ReturnType<typeof spawnProcess> | undefined;
-  if (!process.argv.includes("--no-sites")) {
+  if (!options.noSites) {
     sites = spawnProcess([process.execPath, "--import", "tsx", "scripts/sites-dev.ts"], {
       cwd: REPO, stdout: "inherit", stderr: "inherit",
       env: {
@@ -164,4 +192,6 @@ async function main() {
   process.on("SIGTERM", stop);
 }
 
-main().catch(e => { console.error((e as Error).message); process.exit(1); });
+if (import.meta.main) {
+  main().catch(e => { console.error((e as Error).message); process.exit(1); });
+}
