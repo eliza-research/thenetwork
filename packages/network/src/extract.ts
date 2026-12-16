@@ -384,6 +384,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
     throw new Error("bad_dating_goal");
   }
+  if (r.eventAsk !== null && r.eventAsk !== undefined && r.event_ask !== null && r.event_ask !== undefined && r.eventAsk !== r.event_ask) throw new Error("bad_event_ask");
   const eventAsk = r.eventAsk ?? r.event_ask;
   if (eventAsk !== null && eventAsk !== undefined && typeof eventAsk !== "boolean") {
     throw new Error("bad_event_ask");
