@@ -468,6 +468,10 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       { ...base, priceCents: "5000" },
       { ...base, priceCents: 12.5 },
       { ...base, priceCents: -5 },
+      { ...base, tags: "urgent" },
+      { ...base, tags: [123] },
+      { ...base, summary: 123 },
+      { ...base, neighborhood: 123 },
     ]) {
       const res = await handleExchangeStaff(
         deps,

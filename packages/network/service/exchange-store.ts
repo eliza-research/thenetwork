@@ -1008,7 +1008,10 @@ export async function handleExchangeStaff(
         || !VALID_EXCHANGE_SUB_CATEGORIES.has(body.subCategory)
         || !exchangeCategoryMatchesSubCategory(category, subCategory)))
       || (body.priceCents !== undefined && body.priceCents !== null
-        && (typeof body.priceCents !== "number" || !Number.isSafeInteger(body.priceCents) || body.priceCents < 0));
+        && (typeof body.priceCents !== "number" || !Number.isSafeInteger(body.priceCents) || body.priceCents < 0))
+      || (body.tags !== undefined && (!Array.isArray(body.tags) || body.tags.some(t => typeof t !== "string")))
+      || (body.summary !== undefined && typeof body.summary !== "string")
+      || (body.neighborhood !== undefined && typeof body.neighborhood !== "string");
     if (invalidField) return jsonResponse(400, { ok: false, error: "invalid_exchange_item" });
     const now = deps.now();
     const created = await deps.transaction(app, async tx => {
