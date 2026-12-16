@@ -2,6 +2,7 @@
 // (what they would tell the agent over iMessage). The snapshot builder (snapshot.ts) shows the
 // matcher only the stated side, filtered by profile richness. The oracle (oracle.ts) reads hidden
 // truth. See docs/results/2026-10-08-slop-world.md for the model and its research grounding.
+import { requireSimulationCount } from "../../input.ts";
 import type { MemberId } from "@thenetwork/core";
 import { Rng, hash32 } from "@thenetwork/core";
 import { FIRST_NAMES, LAST_NAMES, INTERESTS } from "../../taxonomy.ts";
@@ -283,6 +284,7 @@ function drawAvailability(r: Rng): Availability {
  */
 export function generateSlopPersonas(opts: SlopGenOptions): SlopPersona[] {
   const perCity = opts.perCity ?? SLOP_DEFAULTS.perCity;
+  requireSimulationCount(perCity, "Slop personas per city", 0);
   const cities = opts.cities ?? SLOP_DEFAULT_CITIES;
   const weeks = opts.weeks ?? SLOP_DEFAULTS.weeks;
   const minorShare = opts.minorShare ?? SLOP_DEFAULTS.minorShare;
