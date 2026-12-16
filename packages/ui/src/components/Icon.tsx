@@ -25,10 +25,20 @@ export type IconProps = Omit<ComponentProps<"svg">, "children"> &
     label?: string;
   };
 
+/** The accessible name as shown: a blank label leaves the icon decorative. */
+export function iconLabel(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+/** The size as shown: `large`/`small` map onto the `lg`/`sm` variants, unknown sizes fall back to `md`. */
+export function iconSize(size: IconProps["size"] | string): "sm" | "md" | "lg" {
+  return size === "large" ? "lg" : size === "small" ? "sm" : size === "sm" || size === "md" || size === "lg" ? size : "md";
+}
+
 /** One line glyph in the current text color, such as the chevron of a part that opens or the cross of a close button. */
 export function Icon({ name, size, label, className, ...props }: IconProps) {
-  const shownLabel = label?.trim() || undefined;
-  const shownSize = (size as string) === "large" ? "lg" : (size as string) === "small" ? "sm" : size === "sm" || size === "md" || (size as string) === "lg" ? size : "md";
+  const shownLabel = iconLabel(label);
+  const shownSize = iconSize(size);
   return (
     <svg
       role={shownLabel ? "img" : undefined}

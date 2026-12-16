@@ -1,10 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/Icon.tsx", import.meta.url), "utf8");
+import { iconLabel, iconSize } from "../src/components/Icon.tsx";
 
 describe("ui-icon-padded-label-large-size", () => {
   test("ui-icon-padded-label-large-size", () => {
-    expect(source).toContain("shownLabel");
-    expect(source).toContain("Icon");
+    expect(iconLabel(" Next ")).toBe("Next");
+    expect(iconLabel("   ")).toBeUndefined();
+    expect(iconLabel(undefined)).toBeUndefined();
+    expect(iconSize("large")).toBe("lg");
+    expect(iconSize("small")).toBe("sm");
+    expect(iconSize("md")).toBe("md");
+    expect(iconSize(undefined)).toBe("md");
   });
 });
