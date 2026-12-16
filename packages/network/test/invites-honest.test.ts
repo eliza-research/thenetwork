@@ -22,6 +22,33 @@ describe("no invite link: an unmet request does not wait for a friend's name", (
   });
 });
 
+test("inviteVouchEvidence reads a longstanding friendship as well depth in every phrasing", () => {
+  for (const adjective of ["lifelong", "life-long", "long-standing", "longstanding", "longtime", "long-time", "long time", "childhood", "old"]) {
+    expect(inviteVouchEvidence(`known her 5 years, we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`known her 5 years, she's my ${adjective} friend`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`known her 5 years. My ${adjective} friend`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`known her 5 months, we aren't ${adjective} friends`)).toEqual({ durationMonths: 5, depth: "somewhat" });
+    expect(inviteVouchEvidence(`known her 5 months, not my ${adjective} friend`)).toEqual({ durationMonths: 5, depth: "somewhat" });
+  }
+  expect(inviteVouchEvidence("known her 5 years, we're friends for life")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, she is my friend for life")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, friends forever")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, forever friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, we've been friends since childhood")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, friends since we were kids")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, friends since kindergarten")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, friends since grade school")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, friends since school")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 months, we aren't friends for life")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("known her 5 months, wouldn't say we're childhood friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  // Positive controls: the possessive relative and a bare friend state no depth.
+  expect(inviteVouchEvidence("known her 5 years, my lifelong friend's sister")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, we're friends")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, close")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(directInviteVouch("Invite my lifelong friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my long-standing friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+});
+
 test("inviteVouchEvidence reads a fraction of a unit at its stated length", () => {
   expect(inviteVouchEvidence("half of a year, know her well")).toEqual({ durationMonths: 6, depth: "well" });
   expect(inviteVouchEvidence("half of a decade, know her well")).toEqual({ durationMonths: 60, depth: "well" });
