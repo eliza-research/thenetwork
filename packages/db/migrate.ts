@@ -125,10 +125,15 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
+export function assertMigrationTextAllowed(text: string, id: string): void {
+  if (/\balter\s+database\b/i.test(text)) throw new Error(`migration ${id} alters database settings and is refused before connecting`);
+}
+
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  list.forEach((m, i) => assertMigrationTextAllowed(texts[i], m.id));
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
@@ -153,7 +158,6 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
-        if (/\balter\s+database\b/i.test(texts[i])) throw new Error(`migration ${m.id} alters database settings and is refused before connecting`);
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
