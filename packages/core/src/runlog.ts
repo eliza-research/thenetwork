@@ -70,6 +70,6 @@ export type RunRecordInput = RunRecord extends infer R ? R extends RunRecord ? O
 
 /** Parse a JSONL run log. */
 export function parseRunLog(text: string): RunRecord[] {
-  return text.split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as RunRecord);
+  return text.replace(/^\uFEFF/, "").split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as RunRecord);
 }
 

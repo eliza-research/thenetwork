@@ -7,7 +7,6 @@ const ROOT = resolve(import.meta.dirname, "..");
 const BROWSER_PREFIXES = [
   "tests/e2e/",
   "tests/qa/",
-  "apps/marketing/test/",
   "packages/mock-services/test/",
   "sites/test/",
   "test/",

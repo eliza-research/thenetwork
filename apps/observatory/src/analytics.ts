@@ -651,7 +651,7 @@ export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new Set([
   "analytics.trajectory_manifests",
 ]);
 
-const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|into|nextval|setval|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|table|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*)\b/i;
+const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|into|nextval|setval|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|table|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*|current_user|session_user|current_role|current_database|current_catalog|current_schema|current_schemas|has_(?:table|column|schema|function|database|language|server|foreign_data_wrapper|tablespace|type)_privilege|to_reg(?:class|collation|namespace|oper|operator|proc|procedure|role|type)|obj_description|col_description|shobj_description)\b/i;
 
 const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|oauth|notify|auth|extensions|pg_[a-z0-9_]+|information_schema)\s*\./i;
 
@@ -723,6 +723,78 @@ function extractCteNames(sanitizedSql: string): { ctes: Set<string>; reserved?: 
   return { ctes };
 }
 
+const TABLE_POSITION_STOP_WORDS: ReadonlySet<string> = new Set([
+  "where", "group", "order", "limit", "having", "union", "intersect", "except",
+  "window", "offset", "fetch", "for", "on", "using",
+]);
+
+function extractTableRefs(strippedSql: string): string[] {
+  const tokenRe = /\(|\)|,|\.|\b[a-z_][a-z0-9_]*\b/gi;
+  const tokens: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(strippedSql)) !== null) tokens.push(m[0].toLowerCase());
+  const refs: string[] = [];
+  // One context per parenthesis depth. `inFrom` marks an active FROM table
+  // list at that depth, `expectTable` that the next identifier is a table
+  // reference, and `wasTablePosition` that a parenthesized group itself
+  // sits in table position. A comma only re-arms table expectation inside
+  // an active FROM list at its own depth, so select-list, IN-list, USING
+  // and function-argument commas never invent table references, while a
+  // table-list comma — including one inside a parenthesized table
+  // expression such as `(analytics.funnel_daily, members)`, whose comma
+  // sits one depth below the FROM keyword — always does.
+  const stack: { inFrom: boolean; expectTable: boolean; wasTablePosition: boolean }[] = [
+    { inFrom: false, expectTable: false, wasTablePosition: false },
+  ];
+  const ctx = () => stack[stack.length - 1]!;
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!;
+    if (tok === "(") {
+      const parent = ctx();
+      stack.push({ inFrom: parent.expectTable, expectTable: parent.expectTable, wasTablePosition: parent.expectTable });
+      continue;
+    }
+    if (tok === ")") {
+      const closed = stack.pop()!;
+      if (stack.length === 0) {
+        stack.push({ inFrom: false, expectTable: false, wasTablePosition: false });
+      } else if (closed.wasTablePosition) {
+        ctx().expectTable = false;
+      }
+      continue;
+    }
+    const c = ctx();
+    if (tok === "from" || tok === "join") {
+      c.inFrom = true;
+      c.expectTable = true;
+      continue;
+    }
+    if (tok === ",") {
+      if (c.inFrom) c.expectTable = true;
+      continue;
+    }
+    if (tok === "select" || tok === "with") {
+      c.expectTable = false;
+      c.inFrom = false;
+      continue;
+    }
+    if (TABLE_POSITION_STOP_WORDS.has(tok)) {
+      c.expectTable = false;
+      if (tok !== "on" && tok !== "using") c.inFrom = false;
+      continue;
+    }
+    if (!c.expectTable) continue;
+    let ref = tok;
+    if (tokens[i + 1] === "." && tokens[i + 2] !== undefined && /^[a-z_]/.test(tokens[i + 2]!)) {
+      ref = `${tok}.${tokens[i + 2]}`;
+      i += 2;
+    }
+    refs.push(ref);
+    c.expectTable = false;
+  }
+  return refs;
+}
+
 export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: string } | { ok: false; error: string; code: string } {
   const trimmed = rawSql.trim().replace(/;+\s*$/, "");
   if (!trimmed) return { ok: false, error: "SQL query is required", code: "empty_sql" };
@@ -774,11 +846,8 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
   if (reserved) {
     return { ok: false, error: `Reserved SQL keyword "${reserved}" cannot be used as a CTE name`, code: "table_not_allowlisted" };
   }
-  const tableRefRe = /\b(?:from|join)\s+(?!\()([a-z_][a-z0-9_]*(?:\s*\.\s*[a-z_][a-z0-9_]*)?)/gi;
-  let match: RegExpExecArray | null;
   let tableCount = 0;
-  while ((match = tableRefRe.exec(stripped)) !== null) {
-    const ref = match[1]!.replace(/\s+/g, "").toLowerCase();
+  for (const ref of extractTableRefs(stripped)) {
     if (ctes.has(ref)) continue;
     tableCount++;
     if (!ALLOWED_ANALYTICS_SQL_TABLES.has(ref)) {

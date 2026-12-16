@@ -578,6 +578,11 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
   });
 
   it("covers 100% of BUILTIN_TWIN_REWRITE_RULES with zero HTTP 404 and zero HTTP 405 responses", async () => {
+    configureTwilioVerify(mock.registry.session("default"), {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid: "VA_PARITY_01",
+    });
     const ruleIds = BUILTIN_TWIN_REWRITE_RULES.map((r) => r.id);
     const probeIds = Object.keys(RULE_PROBES);
 
@@ -690,6 +695,12 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
 
   it("implements Twilio Verify v2 OTP lifecycle (201 create, /_mock/state/twilio OTP read, 5-attempt cap, 10m SimClock TTL)", async () => {
     const serviceSid = "VA_VERIFY_TEST_01";
+    configureTwilioVerify(mock.registry.session("default"), {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid,
+      rejectCustomFriendlyName: true,
+    });
     const phone = "+12125550188";
     const verifyHeaders = {
       authorization: TWILIO_TEST_BASIC,
@@ -720,12 +731,6 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(badServiceRes.status).toBe(404);
     expect(await badServiceRes.json()).toMatchObject({ code: 20404, status: 404 });
 
-    configureTwilioVerify(mock.registry.session("default"), {
-      accountSid: "AC_PARITY_01",
-      authToken: "parity-secret-token",
-      serviceSid,
-      rejectCustomFriendlyName: true,
-    });
     const wrongServiceRes = await twinFetch(`https://verify.twilio.com/v2/Services/VA_OTHER_99/Verifications`, {
       method: "POST",
       headers: verifyHeaders,

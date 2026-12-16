@@ -288,7 +288,7 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
       id: "vid_1",
       provider: "simli",
       city: "nyc",
-      appId: "marketing",
+      appId: "shared",
       status: "ended",
       durationSeconds: 240,
       costCents: 180,
@@ -2483,7 +2483,7 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
     expect(snap.demandOffers.length).toBe(2);
     expect(snap.computeBatches.length).toBe(1);
     expect(snap.missions.length).toBe(1);
-    expect(snap.videoSessions.length).toBe(1);
+    expect(snap.videoSessions).toMatchObject([{ appId: "shared" }]);
     expect(snap.evolutionProposals.length).toBe(1);
     expect(snap.flywheelExports.length).toBe(1);
     expect(snap.memberAssemblyVotes.length).toBe(1);
