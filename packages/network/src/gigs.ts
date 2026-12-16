@@ -120,7 +120,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
   [/\b(?:tableau\s+(?:dashboards?|reports?|developer|analytics|visualizations?|visualisations?))\b/i, "tableau"],
-  [/\b(?:power\s?bi)\b/i, "power-bi"],
+  [/\b(?:power\s?bi)\b/i, "power_bi"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
