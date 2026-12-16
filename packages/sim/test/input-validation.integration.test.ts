@@ -5,7 +5,7 @@ import { generateFriendsPersonas } from "../src/apps/friends/persona.ts";
 import { generatePeonPopulation } from "../src/apps/peon/persona.ts";
 import { createFriendsWorld } from "../src/apps/friends/world.ts";
 import { createPeonWorld } from "../src/apps/peon/world.ts";
-import { createSlopWorld } from "../src/apps/slop/world.ts";
+import { createSlopWorld, runSlopWorld } from "../src/apps/slop/world.ts";
 import { generatePersonas } from "../src/generator.ts";
 import { StubNetwork } from "../src/stubNetwork.ts";
 import { loadScenario, runScenarioPassK } from "../src/scenario.ts";
@@ -148,4 +148,13 @@ test("all three weekly worlds reject partial or empty rounds before reading thei
     expect(() => createPeonWorld({ seed: 7, weeks })).toThrow(/weeks must be a positive safe integer/);
     expect(() => createSlopWorld({ seed: 7, weeks })).toThrow(/weeks must be a positive safe integer/);
   }
+});
+
+test("the slop weekly invite cap is refused when malformed, not read as unlimited", () => {
+  for (const capPerWeek of [-1, 1.5, NaN, Infinity]) {
+    expect(() => createSlopWorld({ seed: 7, weeks: 1, personas: [], capPerWeek })).toThrow(/capPerWeek must be a non-negative safe integer/);
+    expect(() => runSlopWorld({ seed: 7, weeks: 1, personas: [], capPerWeek, matcher: { name: "none", propose: () => [] } })).toThrow(/capPerWeek/);
+  }
+  expect(createSlopWorld({ seed: 7, weeks: 1, personas: [], capPerWeek: 0 }).personas).toEqual([]);
+  expect(runSlopWorld({ seed: 7, weeks: 1, personas: [], capPerWeek: 0, matcher: { name: "none", propose: () => [] } }).flows).toEqual([]);
 });
