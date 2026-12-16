@@ -119,7 +119,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
-  [/\b(?:fl\s+studio)\b/i, "fl studio"],
+  [/\b(?:fl\s+studio)\b/i, "fl_studio"],
   [/\b(?:cubase)\b/i, "cubase"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
