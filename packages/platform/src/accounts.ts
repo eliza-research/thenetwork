@@ -264,7 +264,8 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
   if (typeof raw !== "object" || Array.isArray(raw)) return "invalid";
   const out: SignupAttribution = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!ATTRIBUTION_KEYS.has(k as keyof SignupAttribution)) return "invalid";
+    const key = (k === "referrer_host" ? "referrerHost" : k) as keyof SignupAttribution;
+    if (!ATTRIBUTION_KEYS.has(key)) return "invalid";
     if (v === undefined || v === null) continue;
     if (typeof v !== "string") return "invalid";
     const trimmed = v.trim();
@@ -272,8 +273,8 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
     // "//host/path" passed the safe-path regex but is a protocol-relative URL: stored
     // attribution must stay a same-site path, never an off-site redirect target.
-    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";
-    out[k as keyof SignupAttribution] = trimmed;
+    if (key === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";
+    out[key] = trimmed;
   }
   if (!out.qrCode && out.qrBatch) out.qrCode = out.qrBatch;
   return Object.keys(out).length > 0 ? out : undefined;
