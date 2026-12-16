@@ -101,13 +101,49 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Support through hard times stated as depth is the same well depth in
+// every phrasing, in one table instead of one pattern per phrasing: through
+// thick and thin, been or gone through a lot, everything, hell or hard
+// times together, stood, stuck or stayed by me or by my side, always or
+// never leaving my side, seen me at my worst or through my darkest days,
+// helped, supported, got or carried me through hard times, been there
+// through them, weathered them together, through ups and downs or good
+// times and bad, and never giving up on me or turning her back on me.
+// Negating one reads as somewhat, as negating best friends already does;
+// standing by me in a queue or at a bus stop, going through hard times
+// alone, being helped through a door, weathering a storm on a boat, and
+// giving up on me state no depth.
+const hardTimes = String.raw`(?:the\s+|my\s+|our\s+|a\s+|an\s+)?(?:hard|hardest|tough|toughest|difficult|rough|dark|darkest|worst)\s+(?:times?|days?|periods?|patch|years?)`;
+const stoodByMe = String.raw`(?:stand|stood|stands|standing|stick|stuck|sticks|sticking|stay|stayed|stays|staying|remain|remained|remains)\s+by\s+(?:me|my\s+side|each\s+other)(?!\s+(?:in\s+(?:line|the\s+queue)|at\s+the\s+(?:bus\s+stop|station|door|bar|counter)|on\s+the\s+platform)\b)`;
+const hardTimesPhrase =
+  String.raw`through\s+thick\s+and\s+thin` +
+  String.raw`|(?:been|gone)\s+through\s+(?:a\s+lot|so\s+much|everything|hell(?:\s+and\s+back)?|${hardTimes})\s+together` +
+  String.raw`|we(?:['’]ve|\s+have)\s+(?:been|gone)\s+through\s+(?:a\s+lot|so\s+much|everything|hell(?:\s+and\s+back)?|${hardTimes})(?:\s+together)?` +
+  String.raw`|through\s+(?:a\s+lot|so\s+much|everything)\s+together` +
+  String.raw`|${stoodByMe}` +
+  String.raw`|stuck\s+with\s+me\s+through\s+${hardTimes}` +
+  String.raw`|always\s+by\s+my\s+side|never\s+left\s+my\s+side|by\s+my\s+side\s+through\s+${hardTimes}|with\s+me\s+through\s+${hardTimes}` +
+  String.raw`|seen\s+me\s+at\s+my\s+worst|(?:seen|saw)\s+me\s+through\s+${hardTimes}` +
+  String.raw`|(?:helped|supported|got|carried)\s+me\s+through\s+(?:${hardTimes}|it\s+all|everything)` +
+  String.raw`|(?:was|been)\s+there\s+(?:for\s+me\s+)?through\s+${hardTimes}` +
+  String.raw`|weathered\s+(?:${hardTimes}|a\s+lot|so\s+much)\s+together` +
+  String.raw`|through\s+(?:the\s+|our\s+)?ups\s+and\s+downs(?:\s+together)?|ups\s+and\s+downs\s+together` +
+  String.raw`|(?:through|in)\s+good\s+times\s+and\s+(?:the\s+)?bad` +
+  String.raw`|never\s+(?:gave\s+up\s+on\s+me|turned\s+(?:her|his|their)\s+back\s+on\s+me|abandoned\s+me)`;
+const negatedHardTimesDepth = new RegExp(
+  String.raw`\b(?:not|never|hardly|barely|(?:are|is|were|was|have|has|had|did|do|would|could)n['’]t|(?:have|has|had|did|do|would|could)\s+not)\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|gone|say|i|we|we['’]ve|she|he|they|is|are|was|has|have|had|the|a|an|my|her|his|their)\s+){0,3}(?:${hardTimesPhrase})\b(?!['’])`,
+  "i",
+);
+const hardTimesDepth = new RegExp(String.raw`\b(?:${hardTimesPhrase})\b(?!['’])`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedHardTimesDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [hardTimesDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
