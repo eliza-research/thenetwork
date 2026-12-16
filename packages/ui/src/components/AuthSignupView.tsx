@@ -36,6 +36,10 @@ export type AuthSignupViewProps = Omit<AuthShellProps, "title" | "chrome" | "chi
  * Confirm unified Network signup, lanes, and text consent in the verified browser before allowing assistant access.
  * @model spec/authorizationPages.md
  */
+export function prefillNameOf(firstName: string | undefined): string | undefined {
+  return firstName?.trim() || undefined;
+}
+
 export function AuthSignupView({
   rid,
   consent,
@@ -51,7 +55,8 @@ export function AuthSignupView({
   ...props
 }: AuthSignupViewProps) {
   const offers = offersFor("SignupView");
-  const prefilled = !!prefill?.firstName;
+  const prefillName = prefillNameOf(prefill?.firstName);
+  const prefilled = !!prefillName;
   const startingLane = primaryLaneLabel(props.app);
   const teenFriendlyHost = props.app === "Friends" || props.app === "Ntwrk";
   const birthdateDescription = teenFriendlyHost
@@ -68,7 +73,7 @@ export function AuthSignupView({
         <input type="hidden" name="domainsPresent" value="1" />
         {signupDraftNoteShown(prefilled, !!(error || birthdateError)) ? <p className="text-sm text-muted-foreground">Check the details from your agent, add your birthday and finish.</p> : null}
         <Field label="First name" controlId="signup-first-name">
-          <Input name="firstName" type="text" autoComplete="given-name" maxLength={50} required defaultValue={prefill?.firstName || undefined} />
+          <Input name="firstName" type="text" autoComplete="given-name" maxLength={50} required defaultValue={prefillName} />
         </Field>
         <Field
           label="Birthday"
