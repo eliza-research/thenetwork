@@ -1633,6 +1633,10 @@ describe("LT-CORE-18 day-of coordination qualification", () => {
     expect(() => markManualCase(state, def, "pass", "")).toThrow("evidence notes");
     expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed", manualNotes: notes });
     expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    const splitSuites = [...testResults, { name: firstSuite.name, assertionResults: firstSuite.assertionResults }];
+    firstSuite.assertionResults = [];
+    expect(hasDayOfCoordinationTests(verifiedDayOfCoordinationTests(
+      JSON.stringify({ success: true, testResults: splitSuites }), dir))).toBe(true);
   });
 });
 
