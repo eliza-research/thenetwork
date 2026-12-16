@@ -16,5 +16,8 @@ describe("db-migration-lo-from-bytea", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select lo_from_bytea(0, 'x')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(108) || 'o_from_bytea(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_from_bytea/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(49); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values (chr(108) || 'o_from_bytea(''x'')')", "0007_sample")).not.toThrow();
   });
 });
