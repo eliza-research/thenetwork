@@ -174,7 +174,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     if ((typeof d.direction === "string" && d.direction.trim().toLowerCase() === "outbound") || !from) return { kind: "ignored", eventId, type, reason: "own or anonymous reaction" };
     return {
       kind: "reaction", channel: "blooio", eventId, chatId: str(d.chat_id) ?? from, from,
-      reaction: str(d.reaction) ?? "", targetMessageId: str(d.target_message_id) ?? str(d.message_id), at,
+      reaction: str(d.reaction) ?? str(d.emoji) ?? "", targetMessageId: str(d.target_message_id) ?? str(d.message_id), at,
     };
   }
 
