@@ -229,24 +229,40 @@ function shouldIgnoreReference(ref: ExternalServiceReference): boolean {
   return false;
 }
 
+const URL_HOST_SERVICES: readonly (readonly [string, string])[] = [
+  ["challenges.cloudflare.com", "turnstile"],
+  ["api.cloudflare.com", "workers-ai"],
+  ["mail.google.com", "gmail-web"],
+  ["places.googleapis.com", "google-places"],
+  ["googleads.googleapis.com", "google-ads"],
+  ["graph.facebook.com", "meta-ads"],
+  ["business-api.tiktok.com", "tiktok"],
+  ["open.tiktokapis.com", "tiktok"],
+  ["reddit.com", "reddit"],
+  ["ads-api.x.com", "x"],
+  ["api.x.com", "x"],
+  ["api.twitter.com", "x"],
+  ["cloudflareaccess.com", "cf-access"],
+  ["r2.cloudflarestorage.com", "r2"],
+  ["openstreetmap.org", "openstreetmap"],
+  ["api.daily.co", "work-comms"],
+  ["upwork.com", "upwork"],
+  ["contra.com", "upwork"],
+  ["ycombinator.com", "ycombinator"],
+  ["workatastartup.com", "ycombinator"],
+];
+
 function canonicalizeService(ref: ExternalServiceReference): string {
   if (ref.kind === "url") {
-    const lower = ref.value.toLowerCase();
-    if (lower.includes("challenges.cloudflare.com")) return "turnstile";
-    if (lower.includes("api.cloudflare.com")) return "workers-ai";
-    if (lower.includes("mail.google.com")) return "gmail-web";
-    if (lower.includes("places.googleapis.com")) return "google-places";
-    if (lower.includes("googleads.googleapis.com")) return "google-ads";
-    if (lower.includes("graph.facebook.com")) return "meta-ads";
-    if (lower.includes("business-api.tiktok.com") || lower.includes("open.tiktokapis.com")) return "tiktok";
-    if (lower.includes("ads-api.reddit.com") || lower.includes("oauth.reddit.com") || lower.includes("reddit.com")) return "reddit";
-    if (lower.includes("ads-api.x.com") || lower.includes("api.x.com") || lower.includes("api.twitter.com")) return "x";
-    if (lower.includes("cloudflareaccess.com")) return "cf-access";
-    if (lower.includes("r2.cloudflarestorage.com")) return "r2";
-    if (lower.includes("openstreetmap.org")) return "openstreetmap";
-    if (lower.includes("api.daily.co")) return "work-comms";
-    if (lower.includes("upwork.com") || lower.includes("contra.com")) return "upwork";
-    if (lower.includes("ycombinator.com") || lower.includes("workatastartup.com")) return "ycombinator";
+    let host = "";
+    try {
+      host = new URL(ref.value).hostname.toLowerCase().replace(/\.$/, "");
+    } catch {
+      host = "";
+    }
+    for (const [domain, service] of URL_HOST_SERVICES) {
+      if (host === domain || host.endsWith(`.${domain}`)) return service;
+    }
   }
   return SERVICE_ALIASES[ref.service] ?? ref.service;
 }

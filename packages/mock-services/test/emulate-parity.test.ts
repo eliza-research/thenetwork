@@ -141,6 +141,24 @@ it("loads emulators/manifest.json with zero stale/missing entries and catches ge
     });
     expect(negAudit.ok).toBe(false);
     expect(negAudit.uncovered.map((u) => u.service).sort()).toEqual(["uncovered-vendor", "uncoveredvendor"]);
+    writeFileSync(
+      path.join(scratch, "packages/sample/src/client.ts"),
+      `export const ENDPOINT = "https://notreddit.com/v1/ping";\nexport const MIRROR = "https://reddit.com.attacker.io/v1/ping";\n`,
+    );
+    const lookalikeAudit = auditThenetworkExternalServices(scratch, {
+      scanDirs: ["packages/sample/src"],
+    });
+    expect(lookalikeAudit.ok).toBe(false);
+    expect(lookalikeAudit.uncovered.map((u) => u.service).sort()).toEqual(["attacker", "notreddit"]);
+
+    writeFileSync(
+      path.join(scratch, "packages/sample/src/client.ts"),
+      `export const ENDPOINT = "https://www.reddit.com/v1/ping";\n`,
+    );
+    const redditAudit = auditThenetworkExternalServices(scratch, {
+      scanDirs: ["packages/sample/src"],
+    });
+    expect(redditAudit.uncovered.map((u) => u.service)).toEqual(["reddit"]);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
