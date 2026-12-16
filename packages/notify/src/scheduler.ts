@@ -346,8 +346,13 @@ export class Notifier {
       && appAllowsInboxItem(app !== undefined, item.app === app) && !inboxItemExpired(item.expiresAt !== undefined, item.expiresAt ?? 0, now));
     if (!inboxTokenMayRecordRedemption(items.length)) return null;
     await this.store.markTokenRedeemed(t.token, surface, now);
-    const deliveryId = items.find(i => i.deliveryId)?.deliveryId;
-    if (deliveryId) await this.store.actOnDelivery(deliveryId, surface, now);
+    // A token can outlive the digest that issued it: its items may since have
+    // been notified under more than one delivery (a rebuilt digest, then a
+    // later one). Redeeming it acted on every one of those deliveries, so
+    // close each distinct delivery, not only the first item's.
+    for (const deliveryId of new Set(items.map(i => i.deliveryId).filter((id): id is string => !!id))) {
+      await this.store.actOnDelivery(deliveryId, surface, now);
+    }
     return items;
   }
 
