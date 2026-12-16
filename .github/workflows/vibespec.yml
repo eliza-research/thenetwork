@@ -18,6 +18,8 @@ on:
       - 'packages/ui/**'
       - 'deploy/router.ts'
       - 'packages/platform/src/**'
+      - 'packages/mcp/src/**'
+      - 'packages/core/src/runtime/http.ts'
       - 'scripts/sites-dev.ts'
       - 'test/bombadil.ts'
       - 'test/fixtures/browserSignup.ts'
