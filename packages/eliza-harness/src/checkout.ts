@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "WASABI_ACCESS_KEY" || key === "IDRIVE_API_KEY" || key === "CARBONITE_API_KEY" || key === "ACRONIS_API_KEY" || key === "MOZY_API_KEY"
     ) {
       continue;
     }
