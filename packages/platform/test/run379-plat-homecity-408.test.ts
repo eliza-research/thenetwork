@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { homeCityOf, isVoipLineType } from "../src/accounts.ts";
+import { homeCityOf } from "../src/accounts.ts";
 
-describe("plat-homecity-408", () => {
-  test("plat-homecity-408", () => {
+describe("plat-homecity-408-bay-area-bucket", () => {
+  test("plat-homecity-408-bay-area-bucket", () => {
     expect(homeCityOf("the 408")).toBe("sf");
     expect(homeCityOf("San Francisco")).toBe("sf");
   });
