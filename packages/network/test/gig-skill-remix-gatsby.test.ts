@@ -8,6 +8,8 @@ test("remix framework and gatsby sites read as gig skills like react", () => {
   expect(gig("remix apps")).toMatchObject({ category: "dev_design", skills: ["remix"] });
   expect(gig("gatsby sites")).toMatchObject({ category: "dev_design", skills: ["gatsby"] });
   expect(gig("remix apps and gatsby framework")).toMatchObject({ category: "dev_design", skills: ["remix", "gatsby"] });
+  expect(gig("remix sites")).toMatchObject({ category: "dev_design", skills: ["remix"] });
+  expect(gig("gatsby apps")).toMatchObject({ category: "dev_design", skills: ["gatsby"] });
 });
 
 test("existing gig skills and ambiguous words are unchanged", () => {
