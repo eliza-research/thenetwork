@@ -87,7 +87,23 @@ export class Trust {
     return [...this.recs].map(([id, r]) => ({ id, score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: [...r.reportsFrom], blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.size ? { blockedStrangers: [...r.blockedStrangers] } : {}), ...(r.blockedStrangerAt?.size ? { blockedStrangerAt: [...r.blockedStrangerAt] } : {}), heldAt: r.heldAt, lastDecay: r.lastDecay }));
   }
   importState(state: TrustState) {
-    this.recs = new Map(state.map(r => [r.id, { score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: new Set(r.reportsFrom), blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.length ? { blockedStrangers: new Set(r.blockedStrangers) } : {}), ...(r.blockedStrangerAt?.length ? { blockedStrangerAt: new Map(r.blockedStrangerAt) } : {}), heldAt: r.heldAt ?? undefined, lastDecay: r.lastDecay ?? undefined }]));
+    this.recs = new Map(state.map(r => {
+      const blockedStrangerAt = new Map(r.blockedStrangerAt ?? []);
+      // Legacy state (persisted before block times were recorded) has
+      // blockedStrangers with no blockedStrangerAt, while blocksMade still
+      // holds the timestamps those blocks contributed. Seeding each such
+      // stranger at the latest blocksMade time treats them as already
+      // counted in the running window, so re-blocking one cannot count the
+      // same stranger twice; once 14 days pass from that latest time, every
+      // legacy blocksMade entry has expired too and a re-block counts again
+      // like any other. With no blocksMade there is no in-window count to
+      // double, so nothing is seeded and a re-block counts normally.
+      if (r.blockedStrangers?.length && r.blocksMade.length) {
+        const latest = Math.max(...r.blocksMade);
+        for (const id of r.blockedStrangers) if (!blockedStrangerAt.has(id)) blockedStrangerAt.set(id, latest);
+      }
+      return [r.id, { score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: new Set(r.reportsFrom), blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.length ? { blockedStrangers: new Set(r.blockedStrangers) } : {}), ...(blockedStrangerAt.size ? { blockedStrangerAt } : {}), heldAt: r.heldAt ?? undefined, lastDecay: r.lastDecay ?? undefined }] as [MemberId, TrustRecord];
+    }));
   }
 
   add(id: MemberId, now: number, kind: TrustEvent["kind"], points: number, by?: MemberId) {
