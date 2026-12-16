@@ -528,7 +528,9 @@ export function renderMarketingTemplate(
   rng?: Rng,
 ): MarketingTemplateResponse {
   const stream = rng ?? new Rng(hash32("mkt-tpl", req.platform, req.role, req.sentiment, req.seedKey));
-  const city = CITY_DISPLAY[req.city?.toLowerCase() ?? "nyc"] ?? req.city ?? "NYC";
+  const cityKey = req.city?.trim().toLowerCase();
+  const cityAlias: Record<string, string> = { "new york city": "nyc", "new york": "nyc", "san francisco": "sf", "los angeles": "la" };
+  const city = CITY_DISPLAY[cityAlias[cityKey ?? ""] ?? cityKey ?? "nyc"] ?? req.city?.trim() ?? "NYC";
   const lane = LANE_LABEL[req.desireLane ?? "friends_belonging"];
   const venue = req.venueName ?? "Neighborhood Roasters";
   const brand = req.brandName ?? "The Network";
