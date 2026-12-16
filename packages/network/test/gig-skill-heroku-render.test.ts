@@ -8,6 +8,9 @@ test("heroku and render.com read as gig skills like react, without the word deve
   expect(gig("render.com")).toMatchObject({ category: "dev_design", skills: ["render"] });
   expect(gig("render deployment")).toMatchObject({ category: "dev_design", skills: ["render"] });
   expect(gig("heroku and render hosting")).toMatchObject({ category: "dev_design", skills: ["heroku", "render"] });
+  expect(gig("render deployments")).toMatchObject({ category: "dev_design", skills: ["render"] });
+  expect(gig("render web services")).toMatchObject({ category: "dev_design", skills: ["render"] });
+  expect(gig("render web service")).toMatchObject({ category: "dev_design", skills: ["render"] });
 });
 
 test("existing gig skills and ambiguous words are unchanged", () => {
