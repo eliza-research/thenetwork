@@ -499,7 +499,7 @@ function inviteAnswer(body: string): "yes" | "no" | undefined {
 export function feedbackReading(text: string): { sentiment: SimFeedback["sentiment"]; again: boolean } | undefined {
   const t = text.toLowerCase();
   if (/couldn'?t make it|didn'?t make it|had to bail|can'?t make it/.test(t)) return undefined;
-  const stripped = t.replace(/\b(?:not|isn['’]?t|wasn['’]?t|was not|is not)(?: very)? (?:unfriendly|hostile)\b/g, "");
+  const stripped = t.replace(/\b(?:not|isn['’]?t|wasn['’]?t|was not|is not|never)(?: at all| really| very)? (?:unfriendly|hostile)\b/g, "");
   if (/never showed|didn['’]?t show|no[- ]show|not great|terrible|rude|creepy|bummer|didn['’]?t have much|awful|block|unfriendly|hostile/.test(stripped)) return { sentiment: "negative", again: false };
   if (/great|clicked|loved|amazing|nice|easy to talk|fun|again/.test(t)) return { sentiment: "positive", again: /again|clicked/.test(t) };
   return { sentiment: "neutral", again: false };
