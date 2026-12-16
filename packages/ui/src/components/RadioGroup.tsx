@@ -25,7 +25,12 @@ export function RadioGroup({ invalid = false, className, ...props }: RadioGroupP
 }
 
 /** One option of a `RadioGroup`, with its name as a label. */
+export function radioOptionLabelOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
 export function RadioGroupItem({ className, children, ...props }: RadioGroupItemProps) {
+  const shown = radioOptionLabelOf(children);
   return (
     <Label className="font-normal">
       <RadioGroupPrimitive.Item
@@ -38,7 +43,7 @@ export function RadioGroupItem({ className, children, ...props }: RadioGroupItem
       >
         <RadioGroupPrimitive.Indicator className="size-2 rounded-full bg-primary" />
       </RadioGroupPrimitive.Item>
-      {children}
+      {shown}
     </Label>
   );
 }
