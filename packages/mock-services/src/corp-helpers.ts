@@ -40,7 +40,11 @@ export function beginCorpIdempotency(
     };
   }
 
-  const compositeKey = `${service}:${req.method.toUpperCase()}:${path}:${rawKey}`;
+  // Encode the scope as a tuple: joining with ":" lets one request's path
+  // suffix and another request's key suffix spell the same composite key
+  // (path "/proposals:archive" + key "k" vs path "/proposals" + key
+  // "archive:k"), replaying or conflicting across different operations.
+  const compositeKey = JSON.stringify([service, req.method.toUpperCase(), path, rawKey]);
   const bodyHash = sha256Hex(stableJsonStringify(body));
   const existing = ctx.state.corp.idempotency.get(compositeKey);
 
