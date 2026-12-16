@@ -502,7 +502,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   if (args === undefined || args === null) args = {};
   if (typeof args !== "object" || Array.isArray(args)) return { ok: false, message: "Arguments must be an object." };
   const a = { ...(args as Record<string, unknown>) };
-  if (a.words === undefined && a.text !== undefined) { a.words = a.text; delete a.text; }
+  if (name === "photo_request" && (a.words === undefined && a.text !== undefined)) { a.words = a.text; delete a.text; }
   const changesLookingFor = name === "pause_looking_for" || name === "resume_looking_for";
   const supportsListing = host.id === "ntwrk";
   const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";

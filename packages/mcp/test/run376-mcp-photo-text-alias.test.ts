@@ -11,5 +11,9 @@ describe("mcp-photo-text-alias", () => {
     if (result.ok) expect(result.words).toBe("the beach one");
     expect("text" in input).toBe(true);
     expect("words" in input).toBe(false);
+    const both = checkArgs("photo_request", { "words": "the beach one", "text": "another one" }, ["slop"], host);
+    expect(both.ok).toBe(true);
+    if (both.ok) expect(both.words).toBe("the beach one");
+    expect(checkArgs("get_updates", { "text": "the beach one" }, ["slop"], host).ok).toBe(false);
   });
 });
