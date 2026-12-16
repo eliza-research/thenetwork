@@ -32,6 +32,10 @@ export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
 }
 
 /** The view of one `TabsTrigger`. */
-export function TabsContent({ className, ...props }: TabsContentProps) {
-  return <TabsPrimitive.Content className={cn(focusRing, "rounded-md", className)} {...props} />;
+export function tabsValueOf(value: string): string {
+  return value.trim();
+}
+
+export function TabsContent({ className, value, ...props }: TabsContentProps) {
+  return <TabsPrimitive.Content value={tabsValueOf(value)} className={cn(focusRing, "rounded-md", className)} {...props} />;
 }
