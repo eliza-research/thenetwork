@@ -37,8 +37,14 @@ export type ConfigFieldProps = Omit<ComponentProps<"div">, "children"> & {
  * The proactive matching switch of an app: on or off, and for an admin a switch that asks for a second press.
  * @model spec/consoleWorkspace.md
  */
+export function visibleNoteText(value?: string | null): string {
+  return (value ?? "").replace(/[\u200b-\u200d\ufeff]/g, "").trim();
+}
+
 export function ConfigField({ control, phase, matchingOn, canPress, canConfirm, onPress, onConfirm, review, error, className, ...props }: ConfigFieldProps) {
   const next = matchingOn ? "off" : "on";
+  const reviewText = visibleNoteText(review);
+  const errorText = visibleNoteText(error);
   const confirming = phase === "ConfigConfirming";
   return (
     <div className={cn("flex flex-col gap-2 text-sm", className)} {...props}>
@@ -57,11 +63,11 @@ export function ConfigField({ control, phase, matchingOn, canPress, canConfirm, 
         ) : (
           <span className="text-muted-foreground">{note[control]}</span>
         )}
-        {review?.trim() ? <span className="text-muted-foreground">Review: {review.trim()}</span> : null}
+        {reviewText ? <span className="text-muted-foreground">Review: {reviewText}</span> : null}
       </div>
-      {error?.trim() ? (
+      {errorText ? (
         <p role="alert" className="text-destructive">
-          {error.trim()}
+          {errorText}
         </p>
       ) : null}
     </div>

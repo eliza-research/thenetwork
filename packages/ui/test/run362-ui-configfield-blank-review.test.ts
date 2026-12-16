@@ -1,10 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/console/ConfigField.tsx", import.meta.url), "utf8");
+import { visibleNoteText } from "../src/components/console/ConfigField.tsx";
 
 describe("ui-configfield-blank-review", () => {
   test("ui-configfield-blank-review", () => {
-    { expect(source).toContain("review?.trim()"); }
-    { expect(source).toContain("ConfigField"); }
+    expect(visibleNoteText("")).toBe("");
+    expect(visibleNoteText("   ")).toBe("");
+    expect(visibleNoteText("\u200b")).toBe("");
+    expect(visibleNoteText("\u200b\u200c\ufeff")).toBe("");
+    expect(visibleNoteText(undefined)).toBe("");
+    expect(visibleNoteText(" \u200bmanual\u200b ")).toBe("manual");
   });
 });
