@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/AgentLogo.tsx", import.meta.url), "utf8");
+import { uniqueDrawingPaths } from "../src/components/AgentLogo.tsx";
 
 describe("ui-agentlogo-duplicate-paths", () => {
   test("ui-agentlogo-duplicate-paths", () => {
-    expect(source).toContain("new Set(drawing.paths)");
-    expect(source).toContain("AgentLogo");
+    expect(uniqueDrawingPaths(["M1", "M2", "M1"])).toEqual(["M1", "M2"]);
+    expect(uniqueDrawingPaths(["M1", "M2"])).toEqual(["M1", "M2"]);
+    expect(uniqueDrawingPaths([])).toEqual([]);
   });
 });

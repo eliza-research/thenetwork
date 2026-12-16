@@ -9,6 +9,11 @@ export type AgentLogoProps = Omit<ComponentProps<"svg">, "children"> & {
   agent: AgentId;
 };
 
+/** The drawing paths with duplicates removed, first-seen order kept. */
+export function uniqueDrawingPaths(paths: readonly string[]): string[] {
+  return [...new Set(paths)];
+}
+
 /**
  * The monochrome logo of an agent, drawn in the current text color. Its accessible name is the agent's name; pass `aria-hidden` where a control already names the agent.
  * @model spec/landingEntry.md
@@ -26,7 +31,7 @@ export function AgentLogo({ agent, className, ...props }: AgentLogoProps) {
       className={cn("size-5 shrink-0", className)}
       {...props}
     >
-      {[...new Set(drawing.paths)].map((d) => (
+      {uniqueDrawingPaths(drawing.paths).map((d) => (
         <path key={d} d={d} />
       ))}
     </svg>
