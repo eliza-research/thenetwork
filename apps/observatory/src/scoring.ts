@@ -9,7 +9,11 @@ const HELD = new Set(["COMPLETED", "FEEDBACK_COLLECTED"]);
 
 export const isHeld = (o: ObsOpportunity) => HELD.has(o.state);
 export function meanEnjoyment(o: ObsOpportunity): number {
-  const v = Object.values(o.enjoyment);
+  // Enjoyment is a 0..1 fraction from the run log; a corrupt sample (NaN, Infinity, or
+  // out of range) must not poison the score with NaN/Infinity points.
+  const v = Object.values(o.enjoyment)
+    .filter(Number.isFinite)
+    .map(e => Math.max(0, Math.min(1, e)));
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
 }
 
