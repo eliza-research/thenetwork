@@ -223,7 +223,14 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
   const eitherFirst = /\beither of the first (two|three|four|five)\b/.exec(t);
-  if (eitherFirst) return options.slice(0, COUNT.indexOf(eitherFirst[1]!)).map(o => o.key);
+  if (eitherFirst) {
+    const rest = t.slice(0, eitherFirst.index) + " " + t.slice(eitherFirst.index + eitherFirst[0].length);
+    const picked = new Set(options.slice(0, COUNT.indexOf(eitherFirst[1]!)).map(o => o.key));
+    ORD.forEach((w, i) => { if (i < options.length && new RegExp(`\\b${w}\\b`).test(rest)) picked.add(options[i]!.key); });
+    const tokens = new Set(rest.split(/\s+/).filter(Boolean));
+    for (const o of options) if (tokens.has(o.key.toLowerCase())) picked.add(o.key);
+    return options.filter(o => picked.has(o.key)).map(o => o.key);
+  }
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
   if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
