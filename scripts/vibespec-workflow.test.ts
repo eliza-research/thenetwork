@@ -279,6 +279,16 @@ test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, 
     expect(alchemyTask?.inputs, `turbo.json //#typecheck:alchemy missing dependency: ${dep}`).toContain(dep);
   }
 
+  const sitesTask = turbo.tasks["//#typecheck:sites"];
+  for (const dep of ["packages/**/*.tsx", "packages/design-system/**/*.json", "apps/site/**/*.{ts,tsx}", "deploy/router.ts", "plugins/build.ts"]) {
+    expect(sitesTask?.inputs, `turbo.json //#typecheck:sites missing dependency: ${dep}`).toContain(dep);
+  }
+
+  const observatoryTask = turbo.tasks["//#typecheck:observatory"];
+  for (const dep of ["packages/**/*.tsx", "scripts/synthetic/**/*.ts"]) {
+    expect(observatoryTask?.inputs, `turbo.json //#typecheck:observatory missing dependency: ${dep}`).toContain(dep);
+  }
+
   const quintWorkflow = parseDocument(readFileSync(new URL("../.github/workflows/quint.yml", import.meta.url), "utf8"));
   const quintSteps = quintWorkflow.getIn(["jobs", "model-check", "steps"], true);
   if (!isSeq(quintSteps)) throw new Error("Missing quint.yml model-check steps");
