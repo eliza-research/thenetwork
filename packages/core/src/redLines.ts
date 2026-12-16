@@ -59,10 +59,15 @@ export const ALCOHOL_OPTIONAL_TOKENS: ReadonlySet<string> = new Set([
 
 export const VEGETARIAN_TOKENS: ReadonlySet<string> = new Set([
   "vegetarian",
+  "lacto_vegetarian",
+  "ovo_vegetarian",
+  "lacto_ovo_vegetarian",
 ]);
 
 export const VEGAN_TOKENS: ReadonlySet<string> = new Set([
   "vegan",
+  "strict_vegan",
+  "ethical_vegan",
 ]);
 
 export const HALAL_TOKENS: ReadonlySet<string> = new Set([
