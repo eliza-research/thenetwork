@@ -128,7 +128,15 @@ export function outputLeaks(text: string, o: OutputLeakOptions = {}): string[] {
   const v = guard.check(text, contactAllow?.length ? { contactAllow } : undefined);
   if (v[0] === "too_long") return v;
 
-  const phoneOrEmail = findContactKinds(text, { kinds: PHONE_OR_EMAIL, phoneExemptions: false });
+  // This second scan must honour the same whitelist as the guard above: without
+  // it, an explicitly allowed venue phone or email is stripped for the guard's
+  // contact check and then flagged again here, so `allow` never exempts the
+  // two contact kinds it most often names.
+  const phoneOrEmail = findContactKinds(text, {
+    kinds: PHONE_OR_EMAIL,
+    allow: [...allow, ...(contactAllow ?? [])],
+    phoneExemptions: false,
+  });
   if (phoneOrEmail.includes("phone")) v.push("phone_pattern");
   if (phoneOrEmail.includes("email") || phoneOrEmail.includes("email_spelled")) v.push("email_pattern");
 
