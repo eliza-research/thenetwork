@@ -9,6 +9,12 @@ test("lightningcss styles and unocss utilities read as gig skills like react", (
   expect(gig("unocss")).toMatchObject({ category: "dev_design", skills: ["unocss"] });
   expect(gig("lightningcss styles and unocss utilities")).toMatchObject({ category: "dev_design", skills: ["lightningcss", "unocss"] });
   expect(gig("need lightningcss styles but python is not required")).toMatchObject({ category: "dev_design", skills: ["lightningcss"] });
+  expect(gig("need lightningcss styles, python not required")).toMatchObject({ category: "dev_design", skills: ["lightningcss"] });
+  expect(gig("need unocss utilities, python not required")).toMatchObject({ category: "dev_design", skills: ["unocss"] });
+  expect(gig("need lightningcss styles, unocss not required")).toMatchObject({ category: "dev_design", skills: ["lightningcss"] });
+  expect(gig("need unocss utilities, lightningcss not required")).toMatchObject({ category: "dev_design", skills: ["unocss"] });
+  expect(gig("need lightningcss styles, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["lightningcss"] });
+  expect(gig("need unocss utilities, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["unocss"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
