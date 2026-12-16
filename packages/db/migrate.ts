@@ -182,7 +182,10 @@ function stripSqlCommentsAndStrings(text: string): string {
         body += text[i];
         i++;
       }
-      out += /(?<![A-Za-z0-9_])do\s*$/i.test(out) ? " " + stripSqlCommentsAndStrings(body) + " " : " ";
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
+      const joined = /\|\|\s*$/.test(out);
+      if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
+      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
       continue;
     }
     out += text[i];
