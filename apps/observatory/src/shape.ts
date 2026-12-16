@@ -21,10 +21,14 @@ export function countsMember(m: ObsMember): ObsMember {
 }
 
 export function countsOpp(o: ObsOpportunity): ObsOpportunity {
-  const { feedback: _f, review, ...rest } = o;
-  if (!review) return { ...rest, explanations: {}, objective: "" };
+  const { feedback: _f, booked, review, ...rest } = o;
+  // The booked plan's per-member maps say when the plan reached each member and who
+  // called it off, when, and whether they told us or dropped out silently. A counts-only
+  // role gets that a plan is booked and its opt-out window, not a member's behaviour.
+  const safeBooked = booked ? { booked: { at: booked.at, optOutHours: booked.optOutHours, told: {}, cancelled: {} } } : {};
+  if (!review) return { ...rest, ...safeBooked, explanations: {}, objective: "" };
   const { note: _n, judgeExplanation: _j, reviewer: _r, ...safeReview } = review;
-  return { ...rest, review: safeReview, explanations: {}, objective: "" };
+  return { ...rest, ...safeBooked, review: safeReview, explanations: {}, objective: "" };
 }
 
 const countsFeedText: Record<ObsFeedItem["kind"], string> = {
