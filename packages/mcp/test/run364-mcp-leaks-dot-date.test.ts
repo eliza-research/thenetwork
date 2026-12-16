@@ -5,5 +5,7 @@ describe("mcp-leaks-dot-date", () => {
   test("mcp-leaks-dot-date", () => {
     expect(outputLeaks("the record from 2026.10.08 says so")).toContain("iso_timestamp");
     expect(outputLeaks("a friendly note about dinner")).not.toContain("iso_timestamp");
+    expect(outputLeaks("the value 9999.99.99 is not a date")).not.toContain("iso_timestamp");
+    expect(outputLeaks("the value 2026.10.08.1 is not a date")).not.toContain("iso_timestamp");
   });
 });
