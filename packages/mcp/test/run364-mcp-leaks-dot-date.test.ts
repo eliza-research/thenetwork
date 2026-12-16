@@ -1,0 +1,9 @@
+import { describe, expect, test } from "vitest";
+import { outputLeaks } from "../src/leaks.ts";
+
+describe("mcp-leaks-dot-date", () => {
+  test("mcp-leaks-dot-date", () => {
+    expect(outputLeaks("the record from 2026.10.08 says so")).toContain("iso_timestamp");
+    expect(outputLeaks("a friendly note about dinner")).not.toContain("iso_timestamp");
+  });
+});
