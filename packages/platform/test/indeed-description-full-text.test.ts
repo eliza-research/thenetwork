@@ -123,4 +123,59 @@ describe("IndeedMcpJobsProvider full description parsing", () => {
     expect(c.tags).toContain("skill:ml_engineering");
     expect(c.summary.length).toBeLessThanOrEqual(240);
   });
+
+  test("MCP branch keeps salary and tags that live only in the snippet", async () => {
+    const rows = [
+      {
+        job_key: "jk_snippet_1",
+        title: "Builder wanted",
+        company: "Orbit",
+        snippet: "ML engineer. Salary $180k - $220k.",
+        description: "Join our team in NYC building products.",
+      },
+      {
+        job_key: "jk_snippet_2",
+        title: "Builder wanted",
+        company: "Orbit",
+        snippet: "ML engineer. Salary $180k - $220k.",
+        description: "",
+      },
+    ];
+    const fetchMock: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        method?: string;
+        id?: unknown;
+      };
+      if (body.method === "initialize") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} }),
+          { status: 200, headers: { "mcp-session-id": "sess-1" } },
+        );
+      }
+      if (body.method === "notifications/initialized") {
+        return new Response(null, { status: 202 });
+      }
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { structuredContent: { results: rows } },
+        }),
+        { status: 200 },
+      );
+    };
+    const res = await new IndeedMcpJobsProvider().fetchCandidates(
+      query,
+      makeCtx(fetchMock, {
+        PLATFORM_ENV: "dev",
+        MOCK_SERVICES_URL: "http://127.0.0.1:4999",
+      }),
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(2);
+    for (const c of res.candidates) {
+      expect(c.priceCents).toBe(1_666_667);
+      expect(c.tags).toContain("skill:ml_engineering");
+    }
+  });
 });
