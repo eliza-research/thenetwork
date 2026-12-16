@@ -16,4 +16,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("tigerbeetle accounts not required").skills).toBeUndefined();
   expect(gig("declined edgedb schemas").category).toBeUndefined();
   expect(gig("declined edgedb schemas").skills).toBeUndefined();
+  expect(gig("tigerbeetle accounts are not required").category).toBeUndefined();
+  expect(gig("tigerbeetle accounts are not required").skills).toBeUndefined();
+  expect(gig("edgedb schemas are not needed").category).toBeUndefined();
+  expect(gig("edgedb schemas are not needed").skills).toBeUndefined();
+  expect(gig("declined the edgedb schemas").category).toBeUndefined();
+  expect(gig("declined the edgedb schemas").skills).toBeUndefined();
 });
