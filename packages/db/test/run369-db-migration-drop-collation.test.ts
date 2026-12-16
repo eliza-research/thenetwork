@@ -12,5 +12,8 @@ describe("db-migration-drop-collation", () => {
     expect(() => assertMigrationTextAllowed("do $$ begin raise notice 'drop collation'; end $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("drop aggregate x", "0007_sample")).toThrow(/drops an aggregate/);
     expect(() => assertMigrationTextAllowed("drop rule x", "0007_sample")).toThrow(/drops a rule/);
+    expect(() => assertMigrationTextAllowed("drop /* reviewed */ event trigger et", "0007_sample")).toThrow(/drops an event trigger/);
+    expect(() => assertMigrationTextAllowed("drop foreign table ft", "0007_sample")).toThrow(/drops a foreign table/);
+    expect(() => assertMigrationTextAllowed("drop language plpgsql", "0007_sample")).toThrow(/drops a procedural language/);
   });
 });
