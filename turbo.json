@@ -145,6 +145,7 @@
         "packages/ui/**",
         "packages/core/src/**",
         "packages/platform/src/**",
+        "packages/notify/src/**",
         "deploy/router.ts",
         "deploy/pages-worker.ts"
       ],
@@ -152,7 +153,11 @@
         "DEPLOY_TARGET",
         "BACKEND_ORIGIN",
         "MCP_URL",
-        "TURNSTILE_SITE_KEY"
+        "TURNSTILE_SITE_KEY",
+        "TEXT_LINE",
+        "TURNSTILE_SCRIPT_URL",
+        "STAGING_SITE_ORIGINS",
+        "PLATFORM_ENV"
       ],
       "outputs": ["sites/*/dist/**"]
     },
