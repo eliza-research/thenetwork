@@ -22,8 +22,8 @@ const defang = (text: string) =>
   text
     .replace(/≪/g, "<<")
     .replace(/≫/g, ">>")
-    .replace(/(?:[<＜‹〈«⟨❮][\p{Cf}\p{Mn}]*){3,}/gu, m => [...m.replace(/[\p{Cf}\p{Mn}]+/gu, "")].join(" "))
-    .replace(/(?:[>＞›〉»⟩❯][\p{Cf}\p{Mn}]*){3,}/gu, m => [...m.replace(/[\p{Cf}\p{Mn}]+/gu, "")].join(" "));
+    .replace(/(?:[<＜‹〈«⟨❮][\p{Cf}\p{M}]*){3,}/gu, m => [...m.replace(/[\p{Cf}\p{M}]+/gu, "")].join(" "))
+    .replace(/(?:[>＞›〉»⟩❯][\p{Cf}\p{M}]*){3,}/gu, m => [...m.replace(/[\p{Cf}\p{M}]+/gu, "")].join(" "));
 
 /**
  * Wrap untrusted text for a prompt. `label` names the content ("message", "explanation").
