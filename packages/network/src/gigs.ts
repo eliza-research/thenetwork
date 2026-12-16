@@ -120,7 +120,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
   [/\b(?:fastapi)\b/i, "fastapi"],
-  [/\b(?:spring\s+boot)\b/i, "spring boot"],
+  [/\b(?:spring\s+boot)\b/i, "spring_boot"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
