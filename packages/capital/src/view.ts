@@ -7,7 +7,8 @@ import type { LedgerEntry } from "./types.ts";
 export interface ViewOptions { includeMisses?: boolean }
 
 const n = (k: number, one: string, many: string) => (k === 1 ? one : `${k} ${many}`);
-const plural = (label: string, k: number) => (k === 1 ? `a ${label}` : `${k} ${label.endsWith("s") ? label : `${label}s`}`);
+const IRREGULAR_PLURALS: Record<string, string> = { schema: "schemata", stigma: "stigmata" };
+const plural = (label: string, k: number) => (k === 1 ? `a ${label}` : `${k} ${IRREGULAR_PLURALS[label.toLowerCase()] ?? (label.endsWith("s") ? label : `${label}s`)}`);
 
 export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions = {}): string {
   // Entry ids are unique and stable on replay: a duplicated entry is the same credit, not two.
