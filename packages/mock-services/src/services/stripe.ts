@@ -365,9 +365,9 @@ export async function handleStripeRequest(
   // ---- Customers ----
   if (subPath === "/customers") {
     if (req.method === "GET") {
-      const limitParam = Number(url.searchParams.get("limit") ?? "100") || 100;
+      const limitParam = Number(url.searchParams.get("limit") ?? "10") || 10;
       const limit = Math.max(1, Math.min(100, Math.floor(limitParam)));
-      const all = [...st.customers.values()];
+      const all = [...st.customers.values()].reverse();
       const startingAfter = url.searchParams.get("starting_after")?.trim() || "";
       let startIndex = 0;
       if (startingAfter) {
