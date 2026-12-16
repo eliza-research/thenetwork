@@ -61,6 +61,14 @@ const errorText = (page: JoinPage, failure: JoinController["failure"]): string |
  * Focus moves to each new step after the first one: to its first field, or to its heading when it has no field.
  * @model spec/browserJoin.md
  */
+export function joinConsentTextOf(consentText: string): string {
+  return consentText.trim();
+}
+
+export function joinHomeLabelOf(homeLabel: string): string {
+  return homeLabel.trim() || "Back home";
+}
+
 export function JoinView({
   app = "Peon",
   page,
@@ -161,14 +169,14 @@ export function JoinView({
               loading={loading}
               error={birthdateErrorShown(page) ? undefined : error}
               birthdateError={birthdateErrorShown(page) ? error : undefined}
-              onSubmitProfile={() => onSubmitProfile(consentText)}
+              onSubmitProfile={() => onSubmitProfile(joinConsentTextOf(consentText))}
             />
           ),
         };
       case "Member":
         return { waiting: false, view: <MemberStep /> };
       case "Blocked":
-        return { waiting: false, view: <BlockedStep reason={page.reason} messages={blockedMessages} homeLabel={homeLabel} /> };
+        return { waiting: false, view: <BlockedStep reason={page.reason} messages={blockedMessages} homeLabel={joinHomeLabelOf(homeLabel)} /> };
       case "Done":
         return { waiting: false, view: <DoneStep firstName={firstName} agentReturn={agentReturnShown(page)} /> };
       default: {
