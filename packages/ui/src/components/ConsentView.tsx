@@ -30,10 +30,14 @@ export type ConsentViewProps = Omit<AuthShellProps, "title" | "chrome" | "childr
  * The consent page of a connector: the assistant's name as its own claim, the return host, what it can do, "Allow" and "Don't allow".
  * @model spec/authorizationPages.md
  */
+export function consentClientOf(clientName: string | null): string {
+  return clientName?.trim() || "An unnamed assistant";
+}
+
 export function ConsentView({ view = "ConsentView", rid, clientName, redirectHost, scopes, canSignup = false, signupSaved = false, signupApproval, ...props }: ConsentViewProps) {
   const parts = consentParts(view, clientName !== null);
   const offers = offersFor(view);
-  const client = parts.client === "ProvidedName" && clientName !== null ? clientName : "An unnamed assistant";
+  const client = consentClientOf(parts.client === "ProvidedName" ? clientName : null);
   const primary = consentPrimaryAction(view, canSignup);
   const approvePrimary = primary === "PrimaryAllow" || primary === "PrimaryTryAgain";
   return (
