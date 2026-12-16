@@ -918,18 +918,21 @@ export function scrubSqlRows(rows: Record<string, unknown>[], maxRows = 500): Ob
     for (const k of Object.keys(r)) colSet.add(k);
   }
   const columns = [...colSet];
-  const cleanRows = sliced.map(row => {
-    const out: Record<string, string | number | boolean | null> = {};
-    for (const col of columns) {
+  const cleanRows = sliced.map(row =>
+    // Object.fromEntries defines each column as an own property: assigning
+    // into {} would send a "__proto__" column (a legal SQL alias) to the
+    // prototype setter, which drops a scalar value, so the column the
+    // result advertises would carry no value in its rows.
+    Object.fromEntries(columns.map(col => {
       const val = row[col];
-      if (val === null || val === undefined) out[col] = null;
-      else if (typeof val === "boolean" || typeof val === "number") out[col] = val;
-      else if (val instanceof Date) out[col] = val.toISOString();
-      else if (typeof val === "string") out[col] = maskPii(val);
-      else out[col] = maskPii(JSON.stringify(val));
-    }
-    return out;
-  });
+      const clean = val === null || val === undefined ? null
+        : typeof val === "boolean" || typeof val === "number" ? val
+        : val instanceof Date ? val.toISOString()
+        : typeof val === "string" ? maskPii(val)
+        : maskPii(JSON.stringify(val));
+      return [col, clean];
+    })) as Record<string, string | number | boolean | null>,
+  );
   return { columns, rows: cleanRows, truncated };
 }
 
