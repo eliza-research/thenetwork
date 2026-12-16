@@ -50,10 +50,11 @@ const isTagVisibleForAge = (tagId: string, isMinor: boolean): boolean => {
   return !isMinor || (node.teenAllowed && node.allAgesSafe);
 };
 
-const formatTagLabel = (tagId: string): string => {
-  const node = TAG_BY_ID.get(tagId);
-  const raw = node ? node.label : (tagId.includes(":") ? tagId.slice(tagId.indexOf(":") + 1) : tagId).replace(/_/g, " ");
-  return raw.length > 0 ? raw.charAt(0).toUpperCase() + raw.slice(1) : tagId;
+export const formatTagLabel = (tagId: string): string => {
+  const id = tagId.trim();
+  const node = TAG_BY_ID.get(id);
+  const raw = (node ? node.label : (id.includes(":") ? id.slice(id.indexOf(":") + 1) : id).replace(/_/g, " ")).trim();
+  return raw.length > 0 ? raw.charAt(0).toUpperCase() + raw.slice(1) : "";
 };
 
 type WorkModeField = keyof MemberWorkModes;
