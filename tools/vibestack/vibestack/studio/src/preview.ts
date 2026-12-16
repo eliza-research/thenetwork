@@ -376,7 +376,7 @@ function resolveDepBase(dirs: string[], dep: string): string | undefined {
   return dirs.find((dir) => fs.existsSync(path.join(dir, "node_modules", dep)));
 }
 
-function loadThemeCss(root: string, dirs: string[], useTailwind: boolean): string {
+export function loadThemeCss(root: string, dirs: string[], useTailwind: boolean): string {
   const cached = readProjectTokensCached(root);
   if (!useTailwind) {
     return cached ? `${cached.tokensCssText}\n` : "";
@@ -390,9 +390,11 @@ function loadThemeCss(root: string, dirs: string[], useTailwind: boolean): strin
     ? `@import "${path.join(twBase, "node_modules", "tailwindcss", "index.css").replaceAll("\\", "/")}" source(none);`
     : '@import "tailwindcss" source(none);';
   if (!cached) return `${twImport}\n${sources}\n`;
+  // Function replacements: a project path holding a dollar sequence ($&, $$)
+  // is inserted as written, not read as a replacement pattern.
   const body = cached.themeCssText
-    .replace(/@import "tailwindcss"(?:\s+source\([^)]*\))?;/, twImport)
-    .replace('@import "./tokens.css";', sources);
+    .replace(/@import "tailwindcss"(?:\s+source\([^)]*\))?;/, () => twImport)
+    .replace('@import "./tokens.css";', () => sources);
   return `${body}\n${cached.tokensCssText}\n`;
 }
 
