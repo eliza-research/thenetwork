@@ -100,4 +100,6 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("kendoui components and onsenui components are no longer required").skills).toBeUndefined();
   expect(gig("need onsenui components but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["onsenui"] });
   expect(gig("need onsenui components but kendoui components is not required")).toMatchObject({ category: "dev_design", skills: ["onsenui"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
 });
