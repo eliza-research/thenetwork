@@ -261,6 +261,20 @@ test("every external GitHub Action in workflows and composite actions is pinned 
   expect(unpinned).toEqual([]);
 });
 
+test("turbo.json lint:ui inputs cover the design files eslint.config.js loads", () => {
+  const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
+    tasks: Record<string, { inputs?: string[] }>;
+  };
+  const lintTask = turbo.tasks["//#lint:ui"];
+  for (const dep of [
+    "tools/vibestack/vibestack/design/eslint.ts",
+    "tools/vibestack/vibestack/design/tokens.ts",
+    "tools/vibestack/tsconfig.base.json",
+  ]) {
+    expect(lintTask?.inputs, `turbo.json //#lint:ui missing dependency: ${dep}`).toContain(dep);
+  }
+});
+
 test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, and quint.yml saves cache only on push or schedule", () => {
   const tsconfig = JSON.parse(readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8")) as { include: string[] };
   const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
