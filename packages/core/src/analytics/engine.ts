@@ -68,6 +68,24 @@ function median(values: number[]): number | null {
   return Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
 }
 
+/** Median of per-row medians, weighted by the actors each row's median covers. */
+function weightedMedian(rows: readonly { value: number; weight: number }[]): number | null {
+  const sorted = [...rows].filter(r => r.weight > 0).sort((a, b) => a.value - b.value);
+  const total = sorted.reduce((sum, r) => sum + r.weight, 0);
+  if (total === 0) return null;
+  const atRank = (rank: number) => {
+    let seen = 0;
+    for (const row of sorted) {
+      seen += row.weight;
+      if (rank < seen) return row.value;
+    }
+    return sorted[sorted.length - 1]!.value;
+  };
+  const low = atRank(Math.floor((total - 1) / 2));
+  const high = atRank(Math.ceil((total - 1) / 2));
+  return Math.round((low + high) / 2);
+}
+
 function round4(value: number): number {
   return Number(value.toFixed(4));
 }
@@ -493,7 +511,7 @@ export class AnalyticsEngine {
 
   private computeFunnelFromRollups(filter: AnalyticsFilter, kFloor: number, sensitiveSlice: boolean): FunnelResult {
     const counts = new Map<FunnelStage, number>();
-    const medians = new Map<FunnelStage, number[]>();
+    const medians = new Map<FunnelStage, { value: number; weight: number }[]>();
     for (const s of FUNNEL_STAGES) {
       counts.set(s, 0);
       medians.set(s, []);
@@ -517,7 +535,7 @@ export class AnalyticsEngine {
         continue;
       }
       counts.set(row.stage, (counts.get(row.stage) ?? 0) + row.uniqueActors);
-      if (row.medianTtfvMs !== null) medians.get(row.stage)!.push(row.medianTtfvMs);
+      if (row.medianTtfvMs !== null && row.uniqueActors > 0) medians.get(row.stage)!.push({ value: row.medianTtfvMs, weight: row.uniqueActors });
     }
     const firstNonZero = FUNNEL_STAGES.map(s => counts.get(s) ?? 0).find(c => c > 0) ?? 0;
     const steps: FunnelStep[] = FUNNEL_STAGES.map((stage, idx) => {
@@ -531,7 +549,7 @@ export class AnalyticsEngine {
         suppressed,
         conversionFromPrev: suppressed || prevRaw === 0 || prevSuppressed ? 0 : round4(raw / prevRaw),
         conversionFromStart: suppressed || firstNonZero === 0 || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : round4(raw / firstNonZero),
-        medianTimeFromPrevMs: suppressed || prevSuppressed ? null : median(medians.get(stage)!),
+        medianTimeFromPrevMs: suppressed || prevSuppressed ? null : weightedMedian(medians.get(stage)!),
       };
     });
     const totalActors = steps.some(step => step.suppressed) || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : firstNonZero;
