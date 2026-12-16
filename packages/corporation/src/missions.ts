@@ -104,6 +104,12 @@ const CALIFORNIA_CITY_CODES = new Set([
   "berkeley",
   "palo alto",
   "santa monica",
+  "pasadena",
+  "santa rosa",
+  "torrance",
+  "sunnyvale",
+  "pomona",
+  "hayward",
   "ca",
   "california",
 ]);
