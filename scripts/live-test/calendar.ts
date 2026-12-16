@@ -74,6 +74,8 @@ const readStagedCalendarReceipt = Schema.decodeUnknownSync(Schema.fromJsonString
 })), { onExcessProperty: "error" });
 
 export function stagedCalendarReceipt(id: string, notes: string, app: unknown): string | undefined {
+  // Only the two staged calendar cases have a receipt; another case id is not LT-SITE-10.
+  if (!isStagedCalendarCase(id)) return undefined;
   try {
     const receipt = readStagedCalendarReceipt(notes);
     const core = id === "LT-CORE-16";
