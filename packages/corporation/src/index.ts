@@ -21,6 +21,7 @@ import {
   type TrainingSourceKind,
 } from "./model-flywheel.ts";
 import {
+  CORP_APP_IDS,
   createMemoryCorpRepository,
   type CorpAppId,
   type CorpRepository,
@@ -732,6 +733,8 @@ export class AutonomousCorporation {
     // 5. F70: Disclosed AI Video Outreach
     let videoCallSpentCents = 0;
     for (const vc of input.videoCalls ?? []) {
+      const sessionApp = vc.appId ?? "shared";
+      if (!CORP_APP_IDS.includes(sessionApp)) throw new Error("Unknown video session app");
       const schedRes = this.videoOutreach.scheduleCall({
         callId: vc.callId,
         provider: vc.provider ?? "simli",
@@ -782,7 +785,7 @@ export class AutonomousCorporation {
           id: schedRes.call.callId,
           provider: dbProvider,
           city: input.city,
-          appId: vc.appId ?? "marketing",
+          appId: sessionApp,
           status: "ended",
           durationSeconds: Math.max(0, Math.trunc(vc.durationSeconds ?? 180)),
           costCents: endRes.call.state.spentCents,

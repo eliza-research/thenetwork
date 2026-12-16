@@ -144,7 +144,7 @@ export interface PeopleStore {
   setPhoneHold(e164: string, hold: PhoneHold | null, at: number): Promise<void>;
   heldPhones(): Promise<PhoneIdentity[]>;
   ageFloorRecord(phoneHash: string): Promise<AgeFloorRecord | undefined>;
-  recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number): Promise<number | undefined>;
+  recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string): Promise<number | undefined>;
   ageStanding(personId: string | null, phoneHash: string | null): Promise<AgeStanding>;
   teenBarred(phoneHash: string): Promise<boolean>;
   barTeenPool(phoneHash: string, reason: TeenBarReason, at: number): Promise<void>;
@@ -322,7 +322,14 @@ export class MemoryPeopleStore implements PeopleStore {
   }
   async heldPhones() { return [...this.phones.values()].filter(p => p.hold !== null).map(p => ({ ...p })); }
   async ageFloorRecord(phoneHash: string) { const f = this.ageFloors.get(phoneHash); return f && { ...f }; }
-  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number) {
+  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string): Promise<number | undefined> {
+    if (enrollmentPhone !== undefined) {
+      if (!personId) return;
+      return this.withLock(`person-phone-binding:${personId}`, async () => {
+        if (!await this.enrollmentOwnerAllowed(personId, enrollmentPhone, phoneHash, at)) return;
+        return this.recordAgeReading(personId, phoneHash, stated, at);
+      });
+    }
     const person = personId ? this.people.get(personId) : undefined;
     if (personId && !person) throw new Error("no person");
     this.writeAgeReading(person, phoneHash, stated, at);

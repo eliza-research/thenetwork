@@ -350,6 +350,7 @@ export interface ExternalMatchmakerRunnerOptions {
   readonly registry?: CityMatchmakerRegistry;
   readonly prospectCache?: ExternalProspectCache;
   readonly hmacSecret?: string;
+  readonly platformPhoneHash?: (phoneE164: string) => string;
   readonly adapters?: readonly ExternalPlatformAdapter[];
   readonly perPlatformHourlyLimit?: number;
   readonly perPlatformDailyCap?: number;
@@ -1187,6 +1188,7 @@ export class ExternalMatchmakerRunner {
   readonly registry: CityMatchmakerRegistry;
   readonly prospectCache: ExternalProspectCache;
   private readonly hmacSecret: string;
+  private readonly platformPhoneHash: (phoneE164: string) => string | Promise<string>;
   private readonly adapters = new Map<ExternalRecruitingChannel, ExternalPlatformAdapter>();
   private readonly perPlatformHourlyLimit: number;
   private readonly perPlatformDailyCap: number;
@@ -1218,6 +1220,7 @@ export class ExternalMatchmakerRunner {
       throw new Error("ExternalMatchmakerRunner requires PLATFORM_HASH_KEY (at least 16 characters)");
     }
     this.hmacSecret = resolvedSecret;
+    this.platformPhoneHash = opts.platformPhoneHash ?? (phone => computeProspectHmacHash(this.hmacSecret, `phone:${phone}`));
     this.prospectCache = opts.prospectCache ?? new ExternalProspectCache(this.hmacSecret);
     this.perPlatformHourlyLimit = opts.perPlatformHourlyLimit
       ?? parsePositiveIntEnv(this.env, "NETWORK_EXTERNAL_MATCHMAKER_PLATFORM_HOURLY_LIMIT", 10);
@@ -1302,18 +1305,22 @@ export class ExternalMatchmakerRunner {
     const now = this.clock.now();
     const dedupeHash = await this.computeDedupeHash(input.channel, input.externalHandle);
     const phoneHash = input.phoneE164 ? await this.computePhoneHash(input.phoneE164) : undefined;
-    return this.isHashSuppressed(dedupeHash, phoneHash, now);
+    return this.isHashSuppressed(dedupeHash, phoneHash, now, input.phoneE164);
   }
 
   private async isHashSuppressed(
     dedupeHash: string,
     phoneHash: string | undefined,
     now: number,
+    phoneE164?: string,
   ): Promise<boolean> {
     if (this.prospectCache.isSuppressed(dedupeHash, phoneHash, now)) return true;
     if (this.meetup) {
-      if (phoneHash && await this.meetup.isPhoneHashSuppressed(phoneHash).catch(() => false)) {
-        return true;
+      // Existing prospects use an unprefixed hash. Platform opt-outs use the phone: namespace.
+      if (phoneHash && await this.meetup.isPhoneHashSuppressed(phoneHash)) return true;
+      if (phoneE164) {
+        const platformHash = await this.platformPhoneHash(phoneE164.replace(/\s+/g, ""));
+        if (await this.meetup.isPhoneHashSuppressed(platformHash)) return true;
       }
       const rows = await this.meetup.sql<{ dedupe_hash: string }[]>`
         select dedupe_hash from platform.external_prospect_suppressions
@@ -2174,6 +2181,20 @@ export class ExternalMatchmakerRunner {
         };
         this.ticketStore.set(ticketId, awaitingRec);
         processedTickets.push(awaitingRec);
+        continue;
+      }
+
+      // A phone can first become available in the reply, after the handle-only check.
+      if (effectivePhone && await this.isHashSuppressed(selectedDedupeHash, phoneHash, this.clock.now(), effectivePhone)) {
+        blocked.push({
+          reason: "suppressed_tombstone",
+          channel: selectedCandidate.channel,
+          candidateId: selectedCandidate.platformCandidateId,
+          memberId: req.memberId,
+          ticketId,
+          timestampMs: this.clock.now(),
+        });
+        await advance("closed", { closedReason: "suppressed" });
         continue;
       }
 

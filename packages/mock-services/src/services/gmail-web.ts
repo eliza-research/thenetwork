@@ -735,7 +735,15 @@ export async function handleGmailWebRequest(
     const slot = strField(body, "slot", "0");
     const account = strField(body, "account") || ctx.state.gmailWeb.accountsBySlot[slot] || "personal@example.test";
     const threadId = strField(body, "threadId") || ctx.registry.nextId(ctx.state, "thr");
-    const to = Array.isArray(body.to) ? body.to.map(String) : [];
+    const to = Array.isArray(body.to) ? body.to.map(String).map((t) => t.trim()).filter(Boolean) : [];
+    if (to.length === 0) {
+      return {
+        service: "gmail_web",
+        response: jsonResponse({ ok: false, error: "recipients_required" }, 400),
+        requestSummary: { slot, toCount: 0 },
+        responseSummary: { error: "recipients_required" },
+      };
+    }
     const subject = strField(body, "subject");
     const bodyText = strField(body, "bodyText");
     const bodyHtml = strField(body, "bodyHtml");
