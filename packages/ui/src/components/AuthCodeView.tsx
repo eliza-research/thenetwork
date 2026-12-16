@@ -31,12 +31,16 @@ export type AuthCodeViewProps = Omit<AuthShellProps, "title" | "chrome" | "child
  * The code page of connector sign-in: where the code went, one code field, "Continue", "Resend code", "Use a different number" and "Cancel".
  * @model spec/authorizationPages.md
  */
+export function last4Of(last4: string): string {
+  return last4.trim();
+}
+
 export function AuthCodeView({ rid, last4, fieldError = "NoFieldError", ...props }: AuthCodeViewProps) {
   const offers = offersFor("CodeView");
   return (
     <AuthShell title="Enter your code" chrome={chromeFor("CodeView")} {...props}>
       <div className="flex flex-col gap-1">
-        <p>Sent to ••• {last4}.</p>
+        <p>Sent to ••• {last4Of(last4)}.</p>
         {fieldError === "CodeResent" ? (
           <p role="status" className="text-sm text-muted-foreground">
             We sent a new code.
