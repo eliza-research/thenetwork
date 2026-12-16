@@ -59,7 +59,7 @@ export type LegendItemProps = Omit<ComponentProps<"label">, "children"> & {
 
 /** One layer of a `Legend`: a check box, its swatch, its name and its count. */
 export function legendItemLabelOf(label: string): string {
-  return label.trim();
+  return label.trim() || "Layer";
 }
 
 export function LegendItem({ label, checked, onCheckedChange, tone, dashedLine = false, count, className, ...props }: LegendItemProps) {

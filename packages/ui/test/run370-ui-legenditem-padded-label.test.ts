@@ -5,5 +5,6 @@ describe("ui-legenditem-padded-label", () => {
   test("ui-legenditem-padded-label", () => {
     expect(legendItemLabelOf("  Members  ")).toBe("Members");
     expect(legendItemLabelOf("Members")).toBe("Members"); expect(legendItemLabelOf("Open PRs")).toBe("Open PRs");
+    expect(legendItemLabelOf("   ")).toBe("Layer"); expect(legendItemLabelOf("")).toBe("Layer");
   });
 });
