@@ -8,5 +8,8 @@ describe("ui-link-blank-target-rel", () => {
     expect(blankTargetRel("_blank", "noopener")).toBe("noopener noreferrer");
     expect(blankTargetRel("_blank", "  ")).toBe("noopener noreferrer");
     expect(blankTargetRel(undefined, "nofollow")).toBe("nofollow");
+    expect(blankTargetRel("_blank", "opener")).toBe("noopener noreferrer");
+    expect(blankTargetRel("_blank", "opener nofollow")).toBe("nofollow noopener noreferrer");
+    expect(blankTargetRel("_BLANK", undefined)).toBe("noopener noreferrer");
   });
 });

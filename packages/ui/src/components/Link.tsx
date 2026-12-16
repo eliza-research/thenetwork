@@ -21,11 +21,12 @@ export type LinkProps = ComponentProps<"a"> &
 
 /** The `rel` as shown: a `_blank` link always carries `noopener noreferrer`, merged into any supplied tokens. */
 export function blankTargetRel(target: string | undefined, rel: string | undefined): string | undefined {
-  if (target !== "_blank") return rel;
-  const tokens = new Set((rel ?? "").split(/\s+/).filter(Boolean));
-  tokens.add("noopener");
-  tokens.add("noreferrer");
-  return [...tokens].join(" ");
+  if (target?.toLowerCase() !== "_blank") return rel;
+  const tokens = (rel ?? "").split(/\s+/).filter((token) => token && token.toLowerCase() !== "opener");
+  const present = new Set(tokens.map((token) => token.toLowerCase()));
+  if (!present.has("noopener")) tokens.push("noopener");
+  if (!present.has("noreferrer")) tokens.push("noreferrer");
+  return tokens.join(" ");
 }
 
 /** A way to another page or place. `inline` sits in running text; `quiet` sits in navigation. For a link that looks like a button, use `Button` with `asChild`. */
