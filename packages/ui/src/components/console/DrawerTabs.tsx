@@ -81,6 +81,10 @@ export type DrawerTabsProps = Omit<ComponentProps<"section">, "children"> & {
  * The drawer under the stage: a row of tabs and the panel of the tab that shows.
  * @model spec/consoleNavigation.md
  */
+export function drawerCollapseLabelOf(label: string | undefined): string {
+  return label?.trim() || "Collapse";
+}
+
 export function DrawerTabs({
   nav,
   counts = {},
@@ -97,6 +101,7 @@ export function DrawerTabs({
   children,
   ...props
 }: DrawerTabsProps) {
+  const shownCollapseLabel = drawerCollapseLabelOf(collapseLabel);
   const [innerSize, setInnerSize] = useState<DrawerSize>(defaultSize);
   const activeSize = size ?? innerSize;
   const setSize = (next: DrawerSize) => {
@@ -163,7 +168,7 @@ export function DrawerTabs({
                 ))}
               </div>
             ) : null}
-            <Button variant="ghost" size="icon" aria-label={open ? collapseLabel : expandLabel} aria-expanded={open} onClick={onToggleDrawer}>
+            <Button variant="ghost" size="icon" aria-label={open ? shownCollapseLabel : expandLabel} aria-expanded={open} onClick={onToggleDrawer}>
               <Icon name="chevronDown" className={cn("transition-transform duration-fast", open ? "" : "rotate-180")} />
             </Button>
           </div>
