@@ -34,10 +34,10 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   journeys: ["evals"],
   capital: ["data/synthetic"],
   safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "evals"],
-  ops: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "deploy"],
+  ops: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "apps/observatory/web", "deploy"],
   pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   "pipeline-slop": ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
-  audit: ["packages/db", "packages/network/db", "packages/platform/db", "data/synthetic", "sites", "apps/site", "packages/design-system", "deploy"],
+  audit: ["packages/db", "packages/network/db", "packages/platform/db", "data/synthetic", "sites", "apps/site", "apps/observatory/web", "packages/design-system", "deploy", "scripts/wrangler.sh"],
   "full-app": ["packages/db", "packages/network/db", "packages/platform/db", "sites", "apps/site", "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", "test/twins", "deploy"],
 };
 
