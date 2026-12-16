@@ -21,7 +21,7 @@ export class MemoryCapitalStore implements CapitalStore {
   private readonly reads: StaffRead[] = [];
   load() { return { events: this.events.map(e => structuredClone(e)), reads: this.reads.map(r => ({ ...r })) }; }
   appendEvent(e: CapitalEvent) { this.events.push(structuredClone(e)); }
-  appendRead(r: StaffRead) { this.reads.push({ ...r }); }
+  appendRead(r: StaffRead) { this.reads.push(structuredClone(r)); }
 }
 
 /**
