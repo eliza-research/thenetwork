@@ -146,25 +146,43 @@ function stripSqlCommentsAndStrings(text: string): string {
     }
     const dollar = /^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/.exec(text.slice(i));
     if (dollar) {
-      const end = text.indexOf(dollar[0], i + dollar[0].length);
+      const start = i + dollar[0].length;
+      const end = text.indexOf(dollar[0], start);
+      const body = end === -1 ? text.slice(start) : text.slice(start, end);
       i = end === -1 ? text.length : end + dollar[0].length;
-      out += " ";
+      out += " " + stripSqlCommentsAndStrings(body) + " ";
       continue;
     }
-    if (text[i] === "'" || text[i] === '"') {
-      const quote = text[i];
-      const escaped = quote === "'" && /[eE]/.test(text[i - 1] ?? "") && !/[A-Za-z0-9_]/.test(text[i - 2] ?? "");
+    if (text[i] === '"') {
       i++;
+      let ident = "";
       while (i < text.length) {
-        if (escaped && text[i] === "\\") { i += 2; continue; }
-        if (text[i] === quote) {
-          if (text[i + 1] === quote) { i += 2; continue; }
+        if (text[i] === '"') {
+          if (text[i + 1] === '"') { ident += '"'; i += 2; continue; }
           i++;
           break;
         }
+        ident += text[i];
         i++;
       }
-      out += " ";
+      out += ident;
+      continue;
+    }
+    if (text[i] === "'") {
+      const escaped = /[eE]/.test(text[i - 1] ?? "") && !/[A-Za-z0-9_]/.test(text[i - 2] ?? "");
+      i++;
+      let body = "";
+      while (i < text.length) {
+        if (escaped && text[i] === "\\") { body += text[i + 1] ?? ""; i += 2; continue; }
+        if (text[i] === "'") {
+          if (text[i + 1] === "'") { body += "'"; i += 2; continue; }
+          i++;
+          break;
+        }
+        body += text[i];
+        i++;
+      }
+      out += /(?<![A-Za-z0-9_])do\s*$/i.test(out) ? " " + stripSqlCommentsAndStrings(body) + " " : " ";
       continue;
     }
     out += text[i];
@@ -174,7 +192,7 @@ function stripSqlCommentsAndStrings(text: string): string {
 }
 
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  if (/\bdblink_(?:connect|exec)\s*\(/i.test(stripSqlCommentsAndStrings(text))) throw new Error(`migration ${id} calls dblink_connect and is refused before connecting`);
+  if (/\bdblink_(?:connect(?:_u)?|exec)\s*\(/i.test(stripSqlCommentsAndStrings(text))) throw new Error(`migration ${id} calls dblink_connect and is refused before connecting`);
 }
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
