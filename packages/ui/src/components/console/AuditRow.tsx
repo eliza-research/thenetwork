@@ -40,11 +40,15 @@ export type AuditRowProps = Omit<ComponentProps<"tr">, "children"> & {
  * One staff read or action in a `DataTable` with `auditColumns`. A refused row is marked red.
  * @model spec/consoleWorkspace.md
  */
+export function auditRowActorOf(actor: string): string {
+  return actor.trim();
+}
+
 export function AuditRow({ at, actor, roles, action, target, ok, detail, detailTitle, ...props }: AuditRowProps) {
   return (
     <TableRow {...props}>
       <DataCell muted>{at}</DataCell>
-      <DataCell title={roles}>{actor}</DataCell>
+      <DataCell title={roles}>{auditRowActorOf(actor)}</DataCell>
       <DataCell>{action}</DataCell>
       <DataCell>{target}</DataCell>
       <DataCell title={detailTitle}>
