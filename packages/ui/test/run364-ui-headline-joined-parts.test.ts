@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/Headline.tsx", import.meta.url), "utf8");
+import { headlineParts } from "../src/components/Headline.tsx";
 
 describe("ui-headline-joined-parts", () => {
   test("ui-headline-joined-parts", () => {
-    expect(source).toContain("lead.trim()");
-    expect(source).toContain("Headline");
+    expect(headlineParts("Hello", "world", "again")).toEqual({ lead: "Hello", mark: "world", tail: "again", spaceBeforeMark: true, spaceBeforeTail: true });
+    expect(headlineParts("Hello", "world", "!")).toEqual({ lead: "Hello", mark: "world", tail: "!", spaceBeforeMark: true, spaceBeforeTail: false });
+    expect(headlineParts("Hello", "world", ", friend")).toEqual({ lead: "Hello", mark: "world", tail: ", friend", spaceBeforeMark: true, spaceBeforeTail: false });
+    expect(headlineParts(" Hello ", "  ", " world ")).toEqual({ lead: "Hello", mark: "", tail: "world", spaceBeforeMark: false, spaceBeforeTail: true });
   });
 });

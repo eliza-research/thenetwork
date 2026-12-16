@@ -12,14 +12,29 @@ export type HeadlineProps = Omit<ComponentProps<"h1">, "children"> & {
 };
 
 /** The one heading of a landing page: a short line with one word highlighted in the brand color. */
+/** The headline parts as shown: trimmed, with a separating space only before a word character (never before punctuation). */
+export function headlineParts(lead: string, mark: string, tail: string) {
+  const shownLead = lead.trim();
+  const shownMark = mark.trim();
+  const shownTail = tail.trim();
+  return {
+    lead: shownLead,
+    mark: shownMark,
+    tail: shownTail,
+    spaceBeforeMark: Boolean(shownLead && shownMark && /^[\p{L}\p{N}]/u.test(shownMark)),
+    spaceBeforeTail: Boolean((shownMark || shownLead) && shownTail && /^[\p{L}\p{N}]/u.test(shownTail)),
+  };
+}
+
 export function Headline({ lead, mark, tail, className, ...props }: HeadlineProps) {
+  const parts = headlineParts(lead, mark, tail);
   return (
     <h1 className={cn("max-w-4xl text-5xl leading-snug font-semibold tracking-tighter text-balance text-foreground sm:text-7xl lg:text-8xl", className)} {...props}>
-      {lead.trim()}
-      {lead.trim() && mark.trim() ? " " : null}
-      {mark.trim() ? <mark className="rounded-md bg-primary px-2 text-primary-foreground box-decoration-clone">{mark.trim()}</mark> : null}
-      {(mark.trim() || lead.trim()) && tail.trim() ? " " : null}
-      {tail.trim()}
+      {parts.lead}
+      {parts.spaceBeforeMark ? " " : null}
+      {parts.mark ? <mark className="rounded-md bg-primary px-2 text-primary-foreground box-decoration-clone">{parts.mark}</mark> : null}
+      {parts.spaceBeforeTail ? " " : null}
+      {parts.tail}
     </h1>
   );
 }
