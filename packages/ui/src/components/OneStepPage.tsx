@@ -31,7 +31,12 @@ const notices: Readonly<Record<Exclude<StepNotice, "NoStepNotice">, string>> = {
  * Focus moves to each new step after the first one: to its first field, or to its heading when it has no field.
  * @model spec/phonePage.md
  */
+export function stepKeyOf(stepKey: string): string {
+  return stepKey.trim();
+}
+
 export function OneStepPage({ stepKey, waiting = false, notice = "NoStepNotice", className, children, ...props }: OneStepPageProps) {
+  const shownStepKey = stepKeyOf(stepKey);
   const firstStepRef = useRef<HTMLElement | null>(null);
   const focusStep = useCallback((element: HTMLDivElement | null) => {
     if (!element || element.dataset.waiting !== undefined) return;
@@ -44,7 +49,7 @@ export function OneStepPage({ stepKey, waiting = false, notice = "NoStepNotice",
   return (
     <div className={cn("mx-auto flex w-full max-w-sm flex-col gap-6", className)} {...props}>
       {notice !== "NoStepNotice" && oneStepNoticeShown(notice) ? <Alert variant="warn">{notices[notice]}</Alert> : null}
-      <div key={stepKey} ref={focusStep} data-step={stepKey} data-waiting={waiting ? "" : undefined}>
+      <div key={shownStepKey} ref={focusStep} data-step={shownStepKey} data-waiting={waiting ? "" : undefined}>
         {waiting ? <Spinner size="md" className="text-muted-foreground" /> : children}
       </div>
     </div>
