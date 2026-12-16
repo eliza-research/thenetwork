@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn, focusRing } from "../lib/cn.ts";
 
@@ -22,10 +22,14 @@ export function Toaster({ className, ...props }: ToasterProps) {
 }
 
 /** A short message about what just happened, inside a `Toaster`. Its owner removes it. For a message that must interrupt a screen reader, use `Alert`. */
+export function toastMessageOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
 export function Toast({ variant, onDismiss, closeLabel = "Close", className, children, ...props }: ToastProps) {
   return (
     <div className={cn(toastVariants({ variant }), className)} {...props}>
-      {children}
+      {toastMessageOf(children)}
       {onDismiss ? (
         <button type="button" aria-label={closeLabel} onClick={onDismiss} className={cn(focusRing, "absolute top-3 right-3 rounded-sm text-muted-foreground hover:text-foreground")}>
           <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-4">
