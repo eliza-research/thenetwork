@@ -101,6 +101,10 @@ describe("CI performance tooling", () => {
     const triggerPush = plan({ event: "push", ref: "refs/heads/develop", before: "abc1234567890" }, () => ["pnpm-lock.yaml"]);
     expect(triggerPush.integration).toBe("all");
     expect(triggerPush.packs).toBe(false);
+
+    const specPush = plan({ event: "push", ref: "refs/heads/develop", before: "abc1234567890" }, () => ["spec/capitalLedger.md"]);
+    expect(specPush.integration).toBe("all");
+    expect(specPush.shardSpecs).toHaveLength(4);
   });
 
   test("ci-hash produces deterministic 24-char hex hashes for sim blocks and quint shards", () => {
