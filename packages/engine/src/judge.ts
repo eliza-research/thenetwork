@@ -61,8 +61,7 @@ export function parseVerdict(raw: unknown, refs: Record<string, MemberId>): Judg
   const verdict = f.verdict(false, `verdict must be "yes" or "no" (got ${JSON.stringify(o.verdict)})`) as "yes" | "no" | undefined;
   const mp = f.prob("match_probability", o.match_probability, "match_probability must be a probability 0-1");
   const why: Record<MemberId, string> = {};
-  const whyRaw = o.why ?? o.member_why ?? o.memberWhy;
-  const whyObj = whyRaw && typeof whyRaw === "object" && !Array.isArray(whyRaw) ? whyRaw as Record<string, unknown> : undefined;
+  const whyObj = [o.why, o.member_why, o.memberWhy].find(x => x && typeof x === "object" && !Array.isArray(x)) as Record<string, unknown> | undefined;
   // A "no" verdict needs no member-facing text (it will never be shown).
   if (!whyObj && verdict !== "no") f.errs.push("why must be an object keyed by participant ref");
   for (const ref of Object.keys(refs)) {
