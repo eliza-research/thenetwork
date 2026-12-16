@@ -124,6 +124,15 @@ const dk = (a: MemberId, b: MemberId) => `${a}>${b}`;
 export function createFriendsWorld(o: Omit<FriendsRunOptions, "matcher">): FriendsWorld {
   const weeks = o.weeks ?? 8;
   requireSimulationCount(weeks, "weeks", 1);
+  // The weekly caps are counts too: a malformed cap (the CLI's
+  // Number("--plan-cap abc") is NaN) never binds in the ask() comparison
+  // (count >= NaN is false), silently making invites unlimited, while a
+  // NaN bookCap makes canBook false for everyone. Zero stays legal: it
+  // switches the lane off.
+  for (const field of ["planCap", "bookCap", "introCap"] as const) {
+    const cap = o[field];
+    if (cap !== undefined) requireSimulationCount(cap, field, 0);
+  }
   const city: City = o.city ?? o.personas?.[0]?.city ?? "nyc";
   const personas = o.personas ?? generateFriendsPersonas({ ...o, city, seed: o.seed });
   return {
