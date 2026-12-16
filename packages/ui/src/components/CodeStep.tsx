@@ -27,7 +27,16 @@ export type CodeStepProps = Omit<ComponentProps<"section">, "children" | "title"
  * The join step where a person types the code from the text.
  * @model spec/browserJoin.md
  */
+export function codePhoneOf(phoneShown: string): string {
+  return phoneShown.trim();
+}
+
+export function codeErrorOf(error: string | undefined): string | undefined {
+  return error?.trim() || undefined;
+}
+
 export function CodeStep({ phoneShown, code, onCodeChange, loading = false, error, resent = false, onSubmitCode, onResend, onChangeNumber, ...props }: CodeStepProps) {
+  const shownError = codeErrorOf(error);
   const errorId = useId();
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -36,13 +45,13 @@ export function CodeStep({ phoneShown, code, onCodeChange, loading = false, erro
   return (
     <StepFrame title="Enter the code" loading={loading} {...props}>
       <p className="text-foreground">
-        Sent to <strong>{phoneShown}</strong>.
+        Sent to <strong>{codePhoneOf(phoneShown)}</strong>.
       </p>
       <form noValidate onSubmit={submit} aria-busy={loading || undefined} className="flex flex-col gap-4">
         <Field label="Code">
-          <CodeInput name="code" required data-focus readOnly={loading} aria-describedby={error ? errorId : undefined} invalid={error !== undefined} value={code} onChange={(event) => onCodeChange(event.target.value)} />
+          <CodeInput name="code" required data-focus readOnly={loading} aria-describedby={shownError ? errorId : undefined} invalid={shownError !== undefined} value={code} onChange={(event) => onCodeChange(event.target.value)} />
         </Field>
-        <FieldError id={errorId}>{error}</FieldError>
+        <FieldError id={errorId}>{shownError}</FieldError>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" loading={loading}>
             {loading ? "Checking…" : "Continue"}
