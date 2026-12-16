@@ -14,7 +14,7 @@ const misplacedPlus = (s: string) => s.includes("+") && !/^\+[^+]*$/.test(s);
 
 /** E.164 form of a phone number, or null if `raw` is not a plausible phone number. */
 export function toE164(raw: string): string | null {
-  const s = raw.normalize("NFKC").trim();
+  const s = raw.normalize("NFKC").trim().replace(/^tel:/i, "");
   if (!s || s.includes("@") || /^chat:/i.test(s)) return null;
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
