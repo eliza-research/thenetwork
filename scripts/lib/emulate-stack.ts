@@ -129,7 +129,7 @@ export function assertLocalDevPostgresUrl(url: string, env: NodeJS.ProcessEnv = 
   }
   for (const key of parsed.searchParams.keys()) {
     const lower = key.toLowerCase();
-    if (lower === "host" || lower === "hostaddr" || lower === "service" || lower === "passfile") {
+    if (lower === "host" || lower === "hostaddr" || lower === "port" || lower === "dbname" || lower === "service" || lower === "passfile") {
       throw new Error(`Emulate mode refuses Postgres connection override parameter "${key}": ${redacted}`);
     }
   }
