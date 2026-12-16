@@ -163,7 +163,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       status: toStatus(type.slice("message.".length)),
       transport: toTransport(d.protocol),
       errorCode: str(err.code),
-      errorMessage: str(err.message),
+      errorMessage: str(err.message) ?? str(d.failure_reason),
       at,
     };
   }
