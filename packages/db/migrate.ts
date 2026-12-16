@@ -126,11 +126,56 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
 export function migrationSqlWithoutCommentsAndStrings(text: string): string {
-  return text.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""').replace(/\$\$[\s\S]*?\$\$/g, " ");
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const two = text.slice(i, i + 2);
+    if (two === "--") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+      out += " ";
+      continue;
+    }
+    if (two === "/*") {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text.startsWith("/*", i)) { depth += 1; i += 2; }
+        else if (text.startsWith("*/", i)) { depth -= 1; i += 2; }
+        else i += 1;
+      }
+      out += " ";
+      continue;
+    }
+    if (text[i] === "'" || text[i] === '"') {
+      const quote = text[i];
+      i += 1;
+      while (i < text.length) {
+        if (text[i] === quote) {
+          if (text[i + 1] === quote) { i += 2; continue; }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      out += quote + quote;
+      continue;
+    }
+    const dollar = /^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/.exec(text.slice(i));
+    if (dollar) {
+      const tag = dollar[0];
+      const end = text.indexOf(tag, i + tag.length);
+      i = end === -1 ? text.length : end + tag.length;
+      out += " ";
+      continue;
+    }
+    out += text[i];
+    i += 1;
+  }
+  return out;
 }
 
 export function migrationCreatesView(text: string): boolean {
-  return /\bcreate\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+|recursive\s+|materialized\s+)?view\b/i.test(migrationSqlWithoutCommentsAndStrings(text));
+  return /\bcreate\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?(?:recursive\s+|materialized\s+)?view\b/i.test(migrationSqlWithoutCommentsAndStrings(text));
 }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
