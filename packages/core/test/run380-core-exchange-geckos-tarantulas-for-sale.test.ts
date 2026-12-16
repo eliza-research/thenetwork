@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { checkExchangeContraband, checkFhaCompliance } from "../src/exchange.ts";
+import { checkExchangeContraband } from "../src/exchange.ts";
 
 describe("core-exchange-geckos-tarantulas-for-sale", () => {
   test("core-exchange-geckos-tarantulas-for-sale", () => {
