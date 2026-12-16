@@ -2053,6 +2053,8 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       answered: 10,
       failures: [],
     });
+    expect(extractJsonObject('log {noise} {"answered":10}')).toEqual({ answered: 10 });
+    expect(extractJsonObject('{noise {"answered":10}}')).toEqual({ answered: 10 });
 
     const srv = createServer((req, res) => {
       const url = req.url ?? "/";
