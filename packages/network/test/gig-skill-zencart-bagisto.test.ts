@@ -100,4 +100,11 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("bagisto storefronts and zencart storefronts are no longer required").skills).toBeUndefined();
   expect(gig("need zencart storefronts but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["zencart"] });
   expect(gig("need zencart storefronts but bagisto storefronts is not required")).toMatchObject({ category: "dev_design", skills: ["zencart"] });
+  // Sign-off: the shared declined guard also suppresses pre-existing
+  // skills (preceding declined/rejected, don't-want, never-needed) --
+  // intentional, a declined requirement is not a wanted skill.
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
+  expect(gig("declined react").skills).toBeUndefined();
+  expect(gig("rejected python").skills).toBeUndefined();
 });
