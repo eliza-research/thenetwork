@@ -1,10 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/Card.tsx", import.meta.url), "utf8");
+import { isBlankCardChildren } from "../src/components/Card.tsx";
 
 describe("ui-card-blank-children", () => {
   test("ui-card-blank-children", () => {
-    expect(source).toContain("children.trim()");
-    expect(source).toContain("Card");
+    expect(isBlankCardChildren("")).toBe(true);
+    expect(isBlankCardChildren("   ")).toBe(true);
+    expect(isBlankCardChildren([" ", ""])).toBe(true);
+    expect(isBlankCardChildren("\u200B")).toBe(true);
+    expect(isBlankCardChildren("Hello")).toBe(false);
+    expect(isBlankCardChildren([" ", "Hello"])).toBe(false);
   });
 });
