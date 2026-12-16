@@ -672,3 +672,53 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads a bond or connection as depth in every phrasing", () => {
+  const bonded = [
+    "we have a deep bond", "we have a strong bond",
+    "we have a special bond", "we have an unbreakable bond",
+    "we have an incredible bond", "we share a deep bond",
+    "we share a special bond", "our bond is unbreakable",
+    "the bond between us is strong", "the bond between us is deep",
+    "we have a bond like no other", "we have a deep connection",
+    "we have a strong connection", "we have a special connection",
+    "we have a real connection", "we have an instant connection",
+    "we share a deep connection", "we have a deep emotional connection",
+    "we connected instantly", "we clicked instantly",
+    "we clicked right away", "we just clicked",
+    "we hit it off instantly", "we have instant chemistry",
+    "we have great chemistry", "there is amazing chemistry between us",
+    "we are on the same wavelength", "she just gets me",
+    "she really gets me", "she gets me like no one else",
+    "she understands me like no one else", "she understands me better than anyone",
+    "no one understands me like she does", "we understand each other deeply",
+    "we finish each other's sentences", "we are kindred spirits",
+    "she is my platonic soulmate", "we connected on a deep level",
+  ];
+  const negated = [
+    "we don't have a deep bond", "we do not have a strong bond",
+    "there is no real bond between us", "we don't have a strong connection",
+    "there is no chemistry between us", "we never really clicked",
+    "we didn't click", "we are not on the same wavelength",
+    "she doesn't really get me", "she does not understand me",
+    "we don't really connect",
+  ];
+  const noDepth = [
+    "we have a bond", "we have a connection",
+    "she bought a savings bond", "the internet connection is strong",
+    "she clicked the link", "she studies chemistry",
+    "she gets me coffee", "she understands me",
+    "we connected online", "we get along",
+    "the radio wavelength is long", "we finish each other's homework",
+    "she likes spirits", "we are friends",
+  ];
+  for (const phrase of bonded) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

@@ -101,13 +101,61 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// A bond or connection stated as depth is the same statement in every
+// phrasing, in one table instead of one pattern per phrasing: a deep,
+// strong, special, unbreakable or incredible bond, a bond like no other,
+// the bond between us being strong or deep, a deep, strong, special,
+// real, instant or deep emotional connection, connecting or clicking
+// instantly or right away, just clicking, hitting it off instantly,
+// instant, great or amazing chemistry, being on the same wavelength,
+// just or really getting me, getting or understanding me like no one
+// else or better than anyone, no one understanding me like she does,
+// understanding each other deeply, finishing each other's sentences,
+// kindred spirits, a platonic soulmate, and connecting on a deep level
+// all read as well depth. Negating one reads as somewhat. A bare bond or
+// connection, a savings bond, a strong internet connection, clicking a
+// link, studying chemistry, getting me coffee, bare understanding me,
+// connecting online, getting along, a radio wavelength, finishing each
+// other's homework and liking spirits state no depth.
+const bondPhrase =
+  String.raw`(?:deep|strong|special|unbreakable|incredible|amazing|unique|real)\s+bond` +
+  String.raw`|bond\s+like\s+no\s+other` +
+  String.raw`|bond\s+between\s+us\s+is\s+(?:strong|deep|special|unbreakable)` +
+  String.raw`|our\s+bond\s+is\s+(?:strong|deep|special|unbreakable)` +
+  String.raw`|(?:deep|strong|special|real|instant|incredible|amazing)\s+(?:emotional\s+)?connection` +
+  String.raw`|(?:connected|clicked)\s+(?:instantly|right\s+away|immediately)` +
+  String.raw`|just\s+clicked|hit\s+it\s+off\s+(?:instantly|right\s+away|immediately)` +
+  String.raw`|(?:instant|great|amazing|incredible)\s+chemistry` +
+  String.raw`|chemistry\s+between\s+us` +
+  String.raw`|on\s+the\s+same\s+wavelength` +
+  String.raw`|(?:just|really)\s+gets\s+me(?=$|[,.!?;]|\s+like\b)` +
+  String.raw`|gets\s+me\s+like\s+no\s+one\s+else` +
+  String.raw`|understands\s+me\s+(?:like\s+no\s+one\s+else|better\s+than\s+anyone)` +
+  String.raw`|no\s+one\s+understands\s+me\s+like\s+(?:she|he|they)\s+do(?:es)?` +
+  String.raw`|understand\s+each\s+other\s+(?:deeply|completely)` +
+  String.raw`|finish\s+each\s+other['’]s\s+sentences` +
+  String.raw`|kindred\s+spirits?|platonic\s+soulmates?` +
+  String.raw`|connected\s+on\s+a\s+deep(?:er)?\s+level`;
+const bondDepth = new RegExp(String.raw`\b(?:${bondPhrase})\b`, "i");
+const negatedBondPhrase =
+  String.raw`(?:don['’]t|do\s+not|doesn['’]t)\s+have\s+an?\s+(?:deep|strong|special|real)\s+(?:bond|connection)` +
+  String.raw`|no\s+(?:real|deep|strong)\s+bond\s+between\s+us` +
+  String.raw`|no\s+chemistry\s+between\s+us` +
+  String.raw`|never\s+(?:really\s+)?clicked|didn['’]t\s+(?:really\s+)?click` +
+  String.raw`|not\s+on\s+the\s+same\s+wavelength` +
+  String.raw`|(?:doesn['’]t|does\s+not)\s+(?:really\s+)?get\s+me` +
+  String.raw`|(?:doesn['’]t|does\s+not)\s+understand\s+me` +
+  String.raw`|(?:don['’]t|do\s+not)\s+(?:really\s+)?connect\b`;
+const negatedBondDepth = new RegExp(String.raw`\b(?:${negatedBondPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedBondDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [bondDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
