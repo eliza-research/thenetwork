@@ -51,8 +51,9 @@ export function lastEvents(events: readonly ConsentEvent[], e164: string, app: A
 const STOP_ALL_WORDS = new Set<string>(KEYWORDS.stopAll);
 const STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopPolite]);
 const START_WORDS = new Set<string>(KEYWORDS.start);
-const HELP_WORDS = new Set<string>(KEYWORDS.help);
+const HELP_WORDS = new Set<string>([...KEYWORDS.help, ...KEYWORDS.helpDe]);
 const SPANISH_STOP_WORDS = new Set<string>(KEYWORDS.stopEs);
+const GERMAN_STOP_WORDS = new Set<string>(KEYWORDS.stopDe);
 const STOP_TAIL = `(?:${KEYWORDS.stopTail.join("|")})`;
 const STOP_ALL_TAIL_RX = new RegExp(`^(?:${STOP_TAIL} )*STOP ?ALL(?:(?: ${STOP_TAIL})* STOP ?ALL)*(?: ${STOP_TAIL})*$`);
 const REPEATED_SPANISH_STOP = new RegExp(`^(${KEYWORDS.stopEs.join("|")})(?: \\1)+$`);
@@ -73,7 +74,7 @@ export function detectKeyword(text: string): Keyword | undefined {
   if (repeated) return repeated;
   if (STOP_ALL_WORDS.has(k)) return "stop_all";
   // "STOPP", "STOOOP": a misspelt STOP is still a STOP.
-  if (STOP_WORDS.has(k) || SPANISH_STOP_WORDS.has(k) || /^S+T+O+P+$/.test(k) || optOutPhrase(text)) return "stop";
+  if (STOP_WORDS.has(k) || SPANISH_STOP_WORDS.has(k) || GERMAN_STOP_WORDS.has(k) || /^S+T+O+P+$/.test(k) || optOutPhrase(text)) return "stop";
   if (START_WORDS.has(k)) return "start";
   if (HELP_WORDS.has(k)) return "help";
   return undefined;
