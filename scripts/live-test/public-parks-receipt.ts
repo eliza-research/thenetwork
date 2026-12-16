@@ -13,8 +13,8 @@ const soloEventCount = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 
 const readStagedPublicParksReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
   caseId: Schema.Literal(PUBLIC_PARKS_CASE_ID),
   environment: Schema.Literal("staging"),
-  backendRevision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
-  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  backendRevision: Schema.String.check(Schema.isPattern(/^(?!0{40}$)[0-9a-f]{40}$/)),
+  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^(?!0{64}$)[0-9a-f]{64}$/)),
   ingest: Schema.Struct({
     source: Schema.Literal("nyc-parks"),
     httpStatus: Schema.Literal(200),
