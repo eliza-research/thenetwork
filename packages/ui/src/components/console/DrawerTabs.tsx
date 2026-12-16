@@ -136,10 +136,10 @@ export function DrawerTabs({
               return (
                 <TabsTrigger key={tab} value={tab} onClick={() => onChooseTab(tab)}>
                   {drawerTabLabel[tab]}
-                  {count ? (
-                    <span className={cn("ml-1 tabular-nums", count.tone ? countTone[count.tone] : "text-muted-foreground")}>
-                      {count.value}
-                      {count.label ? <VisuallyHidden> {count.label}</VisuallyHidden> : null}
+                  {count && (typeof count.value !== "number" || Number.isFinite(count.value)) ? (
+                    <span className={cn("ml-1 tabular-nums", count.tone && count.tone in countTone ? countTone[count.tone] : "text-muted-foreground")}>
+                      {typeof count.value === "string" ? count.value.trim() : count.value}
+                      {count.label?.trim() ? <VisuallyHidden> {count.label.trim()}</VisuallyHidden> : null}
                     </span>
                   ) : null}
                 </TabsTrigger>
