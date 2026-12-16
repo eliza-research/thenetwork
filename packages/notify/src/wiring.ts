@@ -94,7 +94,7 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
           to: x.to,
           kind: x.kind,
           text: x.text,
-          timeZone: x.timeZone,
+          timeZone: typeof x.timeZone === "string" ? x.timeZone.trim() : x.timeZone,
           channel: resolvedChannel,
         },
       ]);
