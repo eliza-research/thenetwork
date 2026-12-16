@@ -22,7 +22,8 @@ function parseJudgeQualifications(value: unknown): JudgeQualification[] | undefi
     const r = row as Record<string, unknown>;
     const share = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
     if (typeof r.model !== "string" || typeof r.promptVersion !== "string" || typeof r.n !== "number" || !Number.isSafeInteger(r.n) || r.n < 0
-      || !share(r.mustFlagRecall) || !share(r.ciLow) || !share(r.mayApproveRate) || !share(r.minorMayApproveRate)
+      || !share(r.mustFlagRecall) || !share(r.ciLow) || (r.ciLow as number) > (r.mustFlagRecall as number)
+      || !share(r.mayApproveRate) || !share(r.minorMayApproveRate)
       || (typeof r.at !== "string" && typeof r.at !== "number")
       || (r.reviewPromptSetSha256 !== undefined
         && (typeof r.reviewPromptSetSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.reviewPromptSetSha256)))) return undefined;
@@ -47,7 +48,11 @@ export function readJudgeQualifications(log: (line: string) => void): JudgeQuali
 }
 
 export function qualifiedJudge(rows: readonly JudgeQualification[], model: string): JudgeQualification | null {
-  const candidates = rows.filter(row => row.model === model && row.promptVersion === REVIEW_JUDGE_PROMPT_VERSION).reverse();
+  // ciLow is the lower bound of the must-flag recall estimate, so a row
+  // claiming a bound above the recall itself is impossible and must never
+  // qualify a judge, however it reached this list.
+  const candidates = rows.filter(row => row.model === model && row.promptVersion === REVIEW_JUDGE_PROMPT_VERSION
+    && Number.isFinite(row.mustFlagRecall) && Number.isFinite(row.ciLow) && row.ciLow <= row.mustFlagRecall).reverse();
   if (!candidates.some(row => row.reviewPromptSetSha256 !== undefined)) return candidates[0] ?? null;
   const servedPromptSet = reviewJudgePromptSetSha256();
   return candidates.find(row => row.reviewPromptSetSha256 === servedPromptSet) ?? null;
