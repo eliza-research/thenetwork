@@ -21,7 +21,10 @@ const BUILT: Partial<Env> = {
 export default {
   fetch(req: Request, env: Env, ctx?: ExecutionContextLike): Promise<Response> {
     const merged = { ...env } as Env;
-    for (const k of ["APP_ID", "SITE_HOST", "BACKEND_ORIGIN"] as const) if (!merged[k] && BUILT[k]) (merged as unknown as Record<string, string>)[k] = BUILT[k]!;
+    for (const k of ["APP_ID", "SITE_HOST", "BACKEND_ORIGIN"] as const) {
+      const value = merged[k]?.trim();
+      (merged as unknown as Record<string, string>)[k] = value || BUILT[k]?.trim() || "";
+    }
     return router.fetch(req, merged, ctx);
   },
 };
