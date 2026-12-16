@@ -93,7 +93,7 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
           id: x.idempotencyKey,
           to: x.to,
           kind: x.kind,
-          text: x.text,
+          text: typeof x.text === "string" ? x.text.trim() : x.text,
           timeZone: x.timeZone,
           channel: resolvedChannel,
         },
