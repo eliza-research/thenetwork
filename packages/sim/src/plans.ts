@@ -222,9 +222,14 @@ export function planPicksText(picks: readonly string[], options: readonly { key:
 export function parsePlanPicks(text: string, options: readonly { key: string }[]): string[] {
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
+  const allExceptFirst = /\ball(?: of (?:them|those))? except the first(?: (two|three|four|five))?\b/.exec(t);
+  if (allExceptFirst) {
+    const excluded = new Set(options.slice(0, allExceptFirst[1] ? COUNT.indexOf(allExceptFirst[1]) : 1).map(o => o.key));
+    const tail = t.slice(allExceptFirst.index + allExceptFirst[0].length);
+    ORD.forEach((w, i) => { if (i < options.length && new RegExp(`\\b${w}\\b`).test(tail)) excluded.add(options[i]!.key); });
+    return options.filter(o => !excluded.has(o.key)).map(o => o.key);
+  }
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
-  const allExceptFirst = /\ball except the first(?: (two|three|four|five))?\b/.exec(t);
-  if (allExceptFirst) return options.slice(allExceptFirst[1] ? COUNT.indexOf(allExceptFirst[1]) : 1).map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
   if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
   const ords = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(t) ? i : -1)).filter(i => i >= 0 && i < options.length);
