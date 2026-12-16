@@ -76,6 +76,10 @@ export interface NotifyStore {
 
 const blankSignal = (surface: Surface): SurfaceSignal => ({ surface, active: false, acted: 0, ignored: 0, ignoredStreak: 0 });
 
+export function isSchedulerDeliveryId(deliveryId: unknown): boolean {
+  return typeof deliveryId === "string" && deliveryId.trim().toLowerCase().startsWith("ntf_");
+}
+
 export class MemoryNotifyStore implements NotifyStore {
   private readonly items = new Map<string, InboxItem>();
   private readonly byKey = new Map<string, string>();
@@ -126,7 +130,7 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
     if (this.deliveries.has(d.deliveryId)) return false;
-    if (typeof d.deliveryId === "string" && d.deliveryId.trim().toLowerCase().startsWith("ntf_")) {
+    if (isSchedulerDeliveryId(d.deliveryId)) {
       const pending = [...new Set(d.itemIds)].filter(id => {
         const item = this.items.get(id);
         return item?.personId === d.personId && inboxItemDigestible(item.seenAt !== undefined, item.notifiedAt !== undefined,

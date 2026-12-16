@@ -7,7 +7,7 @@ import { WEEK_MS, type DeliveryRecord, type NotifyStore } from "./store.ts";
 import type { SurfaceSignal } from "./surface.ts";
 import type { TaskToken } from "./tokens.ts";
 import { isAssistant, type InboxItem, type InboxItemInput, type Surface } from "./types.ts";
-import { dedupeKey } from "./store.ts";
+import { dedupeKey, isSchedulerDeliveryId } from "./store.ts";
 
 type Row = Record<string, any>;
 const ms = (v: unknown): number | undefined => (v === null || v === undefined ? undefined : new Date(v as string | Date).getTime());
@@ -136,7 +136,7 @@ export class PgNotifyStore implements NotifyStore {
   async recordDeliveryIn(tx: SQL, d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
     const ids = tx.array(numIds(d.itemIds), "int8");
     const sentAt = new Date(d.sentAt);
-    if (d.deliveryId.startsWith("ntf_")) {
+    if (isSchedulerDeliveryId(d.deliveryId)) {
       await tx`select pg_advisory_xact_lock(hashtextextended(${`notify-cap:${d.personId}`}, 0))`;
       const pending = await tx`
         select id from notify.inbox_items where person_id = ${d.personId} and id = any(${ids})
