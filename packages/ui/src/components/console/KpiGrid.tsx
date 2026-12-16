@@ -7,6 +7,11 @@ export type KpiGridProps = ComponentProps<"div"> & {
 };
 
 /** A grid of `Kpi` numbers. */
-export function KpiGrid({ compact = false, className, ...props }: KpiGridProps) {
-  return <div className={cn("grid gap-3", compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-3", className)} {...props} />;
+export function KpiGrid({ compact = false, className, children, ...props }: KpiGridProps) {
+  if (typeof children === "string" && !children.trim()) return null;
+  return (
+    <div className={cn("grid gap-3", compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-3", className)} {...props}>
+      {children}
+    </div>
+  );
 }
