@@ -57,6 +57,10 @@ function minorAgeFromBirthdate(text: string, today: CalendarDate): boolean {
  * The join step where a person checks their first name, types their birthday, chooses Network lanes and agrees to the texts.
  * @model spec/browserJoin.md
  */
+export function profileErrorOf(error: string | undefined): string | undefined {
+  return error?.trim() || undefined;
+}
+
 export function ProfileStep({
   app = "Peon",
   values,
@@ -72,6 +76,7 @@ export function ProfileStep({
   onSubmitProfile,
   ...props
 }: ProfileStepProps) {
+  const shownError = profileErrorOf(error);
   const consentId = useId();
   const errorId = useId();
   const clockToday = today ?? calendarDateOfDay(signupClockDay((now ?? Date.now)()));
@@ -85,7 +90,7 @@ export function ProfileStep({
   return (
     <StepFrame title="Join The Network" loading={loading} {...props}>
       {startingLane ? <p className="text-sm text-muted-foreground">One Network account. Starting with {startingLane}.</p> : null}
-      <form noValidate onSubmit={submit} aria-busy={loading || undefined} aria-describedby={error ? errorId : undefined} className="flex flex-col gap-4">
+      <form noValidate onSubmit={submit} aria-busy={loading || undefined} aria-describedby={shownError ? errorId : undefined} className="flex flex-col gap-4">
         <Field label="First name">
           <Input name="firstName" type="text" autoComplete="given-name" required data-focus readOnly={loading} value={values.firstName} onChange={(event) => onValuesChange({ firstName: event.target.value })} />
         </Field>
@@ -118,7 +123,7 @@ export function ProfileStep({
         <p className="text-sm text-muted-foreground">
           See the <Link href="/terms#sms">text messaging terms</Link>, <Link href="/terms">terms</Link> and <Link href="/privacy">privacy policy</Link>.
         </p>
-        <FieldError id={errorId}>{error}</FieldError>
+        <FieldError id={errorId}>{shownError}</FieldError>
         <Button type="submit" loading={loading} className="self-start">
           {loading ? "Saving…" : "Join"}
         </Button>
