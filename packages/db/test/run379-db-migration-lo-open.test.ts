@@ -20,5 +20,10 @@ describe("db-migration-lo-open", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select lo_open(1, 262144)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call lo_open().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions lo_open() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select lo_open()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform lo_open(1, 262144); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls lo_open/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM lo_open(1, 262144); END $body$", "0007_sample")).toThrow(/calls lo_open/);
   });
 });

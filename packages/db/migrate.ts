@@ -150,7 +150,10 @@ function stripSqlCommentsAndStrings(text: string): string {
       const end = text.indexOf(dollar[0], start);
       const body = end === -1 ? text.slice(start) : text.slice(start, end);
       i = end === -1 ? text.length : end + dollar[0].length;
-      out += " " + stripSqlCommentsAndStrings(body) + " ";
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
+      const joined = /\|\|\s*$/.test(out);
+      if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
+      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
       continue;
     }
     if (text[i] === '"') {
