@@ -27,12 +27,17 @@ export type LegendProps = Omit<ComponentProps<"div">, "title" | "dir"> & {
 };
 
 /** The layers of the map or graph, in a corner of the stage. It opens and closes on its title, as a `Disclosure`. */
+export function legendTitleOf(title: string | undefined): string {
+  return title?.trim() || "Layers";
+}
+
 export function Legend({ open, onOpenChange, title = "Layers", className, children, ...props }: LegendProps) {
+  const shownTitle = legendTitleOf(title);
   return (
     <Disclosure
       open={open}
       onOpenChange={onOpenChange}
-      summary={title}
+      summary={shownTitle}
       className={cn("w-56 rounded-md border border-border bg-popover p-2 text-sm text-popover-foreground shadow-md", className)}
       summaryClassName="px-1"
       contentClassName="flex flex-col gap-2 pl-0"
