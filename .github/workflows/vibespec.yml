@@ -123,7 +123,7 @@ jobs:
         env:
           TOOLS: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}
           PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'normal' }}
-          FORMAL_INPUTS: ${{ hashFiles('spec/**', 'scripts/vibestack.ts', 'scripts/precompute-formal-shard.ts', 'scripts/formal-shard-weights.json', 'tools/vibestack/vibestack/**', '.github/actions/setup-quint/action.yml') }}
+          FORMAL_INPUTS: ${{ hashFiles('spec/**', 'scripts/vibestack.ts', 'scripts/spec-snapshots.ts', 'scripts/precompute-formal-shard.ts', 'scripts/formal-shard-weights.json', 'scripts/formal-shard-artifacts.py', 'tools/vibestack/vibestack/**', '.github/actions/setup-quint/action.yml', '.github/actions/setup-dafny/action.yml', '.github/actions/setup-eliza/action.yml', 'eliza.lock.json') }}
           RESTORE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) }}
         run: |
           printf '%s\n' "restore=$RESTORE" "profile=$PROFILE" "complete=formal-full-complete-v5-$TOOLS-$PROFILE-$FORMAL_INPUTS-" \
