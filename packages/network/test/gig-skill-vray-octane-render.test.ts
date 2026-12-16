@@ -7,6 +7,7 @@ test("vray and octane render read as gig skills like figma", () => {
   expect(gig("vray")).toMatchObject({ category: "dev_design", skills: ["vray"] });
   expect(gig("v-ray renders")).toMatchObject({ category: "dev_design", skills: ["vray"] });
   expect(gig("octane render")).toMatchObject({ category: "dev_design", skills: ["octane_render"] });
+  expect(gig("octane-render")).toMatchObject({ category: "dev_design", skills: ["octane_render"] });
   expect(gig("vray renders and octane renders")).toMatchObject({ category: "dev_design", skills: ["vray", "octane_render"] });
 });
 
