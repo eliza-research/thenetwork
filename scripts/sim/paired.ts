@@ -94,14 +94,14 @@ function parseCount(name: string, s: string | undefined): number {
   return n;
 }
 
-function seedList(s: string | undefined): number[] {
+export function seedList(s: string | undefined): number[] {
   if (!s) throw new Error("paired: --seeds needs a list such as 1-20 or 1,3,5");
-  return s.split(",").flatMap(part => {
+  return [...new Set(s.split(",").flatMap(part => {
     const [a, b, ...rest] = part.split("-");
     const lo = parseCount("seeds", a), hi = b === undefined ? lo : parseCount("seeds", b);
     if (rest.length || hi < lo) throw new Error(`paired: --seeds range ${part} is not valid`);
     return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-  });
+  }))];
 }
 
 function parseOpts(name: string, s: string | undefined): Record<string, unknown> {
@@ -119,14 +119,31 @@ function parseResults(line: string, tree: string): SeedResult[] {
   return v;
 }
 
+export function parseArgs(args: readonly string[], valueFlags: readonly string[]): Map<string, string> {
+  const values = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const eq = arg.startsWith("--") ? arg.indexOf("=") : -1;
+    const name = eq >= 0 ? arg.slice(2, eq) : arg.startsWith("--") ? arg.slice(2) : "";
+    if (!valueFlags.includes(name)) throw new Error(`paired: unknown argument ${arg}`);
+    if (values.has(name)) throw new Error(`paired: --${name} was given more than once`);
+    const value = eq >= 0 ? arg.slice(eq + 1) : args[++i];
+    if (!value || value.startsWith("--")) throw new Error(`paired: --${name} needs a value`);
+    values.set(name, value);
+  }
+  return values;
+}
+
 async function main() {
   const args = process.argv.slice(2);
-  const arg = (name: string, d?: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1]! : d; };
   if (args[0] === "--child") {
-    const res = await child(parseBlock(args[1]), seedList(arg("seeds")), parseCount("salt", arg("salt")), parseOpts("opts", arg("opts")));
+    const values = parseArgs(args.slice(2), ["seeds", "salt", "opts"]);
+    const res = await child(parseBlock(args[1]), seedList(values.get("seeds")), parseCount("salt", values.get("salt")), parseOpts("opts", values.get("opts")));
     process.stdout.write(`RESULT ${JSON.stringify(res)}\n`);
     return;
   }
+  const values = parseArgs(args, ["block", "a", "b", "seeds", "a-salt", "b-salt", "a-opts", "b-opts", "json"]);
+  const arg = (name: string, d?: string) => values.get(name) ?? d;
   const block = parseBlock(arg("block"));
   const here = resolve(import.meta.dirname, "../..");
   const treeA = resolve(arg("a", here)!), treeB = resolve(arg("b", treeA)!);
@@ -152,4 +169,4 @@ async function main() {
   if (out) writeFileSync(out, JSON.stringify(report, null, 1));
 }
 
-await main();
+if (import.meta.main) await main();
