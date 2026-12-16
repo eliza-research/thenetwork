@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyAffectedPaths, detectPromptInjection, fenceUntrusted } from "../src/self-evolution.ts";
+import { fenceUntrusted } from "../src/self-evolution.ts";
 
 describe("corp-fence-assistant-user-tokens", () => {
   test("corp-fence-assistant-user-tokens", () => {
