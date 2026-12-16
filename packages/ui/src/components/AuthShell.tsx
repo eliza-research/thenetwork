@@ -22,13 +22,17 @@ export type AuthShellProps = Omit<ComponentProps<"div">, "title"> & {
  * The frame of each connector page that the site renders: the brand mark that links home, one heading, the page and the Privacy and Terms links.
  * @model spec/authorizationPages.md
  */
+export function authHomeHrefOf(homeHref: string | undefined, siteOrigin: string): string {
+  return homeHref?.trim() || `${siteOrigin.trim()}/`;
+}
+
 export function AuthShell({ app, title, chrome = { brandMark: true, legalLinks: true }, homeHref, siteOrigin = "", className, children, ...props }: AuthShellProps) {
   const brand = brandFor(app);
   return (
     <div data-brand={brandIdFor[app]} className={cn("min-h-dvh bg-background font-sans text-foreground", className)} {...props}>
       <div className="mx-auto flex w-full max-w-md flex-col gap-12 px-4 py-10">
         {chrome.brandMark ? (
-          <Wordmark brand={brand} href={homeHref ?? `${siteOrigin}/`} className="self-start">
+          <Wordmark brand={brand} href={authHomeHrefOf(homeHref, siteOrigin)} className="self-start">
             {brand.domain}
           </Wordmark>
         ) : null}
@@ -36,7 +40,7 @@ export function AuthShell({ app, title, chrome = { brandMark: true, legalLinks: 
           <h1 className="text-2xl font-semibold">{title}</h1>
           {children}
         </main>
-        {chrome.legalLinks ? <SiteFooter className="p-0" origin={siteOrigin} /> : null}
+        {chrome.legalLinks ? <SiteFooter className="p-0" origin={siteOrigin.trim()} /> : null}
       </div>
     </div>
   );
