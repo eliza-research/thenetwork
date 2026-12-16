@@ -100,4 +100,6 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("elementplus components and naiveui components are no longer required").skills).toBeUndefined();
   expect(gig("need naiveui components but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["naiveui"] });
   expect(gig("need naiveui components but elementplus components is not required")).toMatchObject({ category: "dev_design", skills: ["naiveui"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
 });
