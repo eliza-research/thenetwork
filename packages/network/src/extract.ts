@@ -334,7 +334,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const r = raw as Record<string, unknown>;
   const allowed = new Set([
     "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "selfAge",
-    "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
+    "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "dating_goal", "eventAsk",
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
   const list = (k: string, vocab: Set<string>): string[] => {
@@ -378,9 +378,10 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
-  const datingGoal = typeof r.datingGoal === "string"
-    ? r.datingGoal.trim().toLowerCase().replace(/[\s-]+/g, "_")
-    : r.datingGoal;
+  const datingGoalRaw = r.datingGoal ?? r.dating_goal;
+  const datingGoal = typeof datingGoalRaw === "string"
+    ? datingGoalRaw.trim().toLowerCase().replace(/[\s-]+/g, "_")
+    : datingGoalRaw;
   if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
     throw new Error("bad_dating_goal");
   }
