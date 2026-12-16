@@ -11,7 +11,13 @@ export type TooltipProps = Omit<ComponentProps<typeof TooltipPrimitive.Root>, "c
   };
 
 /** A short hint for a control, shown on hover and keyboard focus and given to the control as its description. */
+export function tooltipAlignOf(align: string | undefined): TooltipProps["align"] {
+  const raw = align?.trim().toLowerCase();
+  return (["start", "center", "end"].includes(raw ?? "") ? raw : undefined) as TooltipProps["align"];
+}
+
 export function Tooltip({ content, side = "top", align, className, children, ...props }: TooltipProps) {
+  const shownAlign = tooltipAlignOf(align as string | undefined);
   return (
     <TooltipPrimitive.Provider>
       <TooltipPrimitive.Root {...props}>
@@ -19,7 +25,7 @@ export function Tooltip({ content, side = "top", align, className, children, ...
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             side={side}
-            align={align}
+            align={shownAlign}
             sideOffset={4}
             className={cn("z-50 max-w-xs rounded-md bg-inverse px-2 py-1 text-xs text-inverse-foreground shadow-sm", className)}
           >
