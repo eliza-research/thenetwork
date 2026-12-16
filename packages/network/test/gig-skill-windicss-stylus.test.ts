@@ -9,6 +9,12 @@ test("windicss utilities and stylus stylesheets read as gig skills like react", 
   expect(gig("stylus stylesheets")).toMatchObject({ category: "dev_design", skills: ["stylus"] });
   expect(gig("windicss utilities and stylus stylesheets")).toMatchObject({ category: "dev_design", skills: ["windicss", "stylus"] });
   expect(gig("need windicss utilities but python is not required")).toMatchObject({ category: "dev_design", skills: ["windicss"] });
+  expect(gig("need windicss utilities, python not required")).toMatchObject({ category: "dev_design", skills: ["windicss"] });
+  expect(gig("need stylus stylesheets, python not required")).toMatchObject({ category: "dev_design", skills: ["stylus"] });
+  expect(gig("need windicss utilities, stylus not required")).toMatchObject({ category: "dev_design", skills: ["windicss"] });
+  expect(gig("need stylus stylesheets, windicss not required")).toMatchObject({ category: "dev_design", skills: ["stylus"] });
+  expect(gig("need windicss utilities, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["windicss"] });
+  expect(gig("need stylus stylesheets, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["stylus"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
