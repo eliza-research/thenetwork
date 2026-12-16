@@ -67,14 +67,14 @@ export function GatheringPanel({ view, formShown, rows, venues, saving = false, 
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <StatusRow view={view} empty="No gatherings yet.">
         <DataTable columns={columns}>
-          {rows.map((row) => {
+          {[...new Map(rows.map((row) => [row.id, row])).values()].map((row) => {
             const confirming = choice && gatheringConfirmShown(row.phase, choice.id === row.id, choice.revision, row.revision) ? choice : undefined;
             return (
               <TableRow key={row.id}>
-                <DataCell>{row.month}</DataCell>
-                <DataCell>{row.venue}</DataCell>
-                <DataCell>{row.window}</DataCell>
-                <DataCell numeric>{row.capacity}</DataCell>
+                <DataCell>{row.month.trim() || "—"}</DataCell>
+                <DataCell>{row.venue.trim() || "Venue"}</DataCell>
+                <DataCell>{row.window.trim() || "—"}</DataCell>
+                <DataCell numeric>{Number.isFinite(row.capacity) ? Math.max(0, Math.floor(row.capacity)) : 0}</DataCell>
                 <DataCell>{statusText[row.phase]}</DataCell>
                 <DataCell>
                   {monthlyGatheringReviewOffered(row.phase) ? (
@@ -134,9 +134,9 @@ function GatheringDraftForm({ venues, disabled, onCreate }: { venues: GatheringP
         ) : (
           <Field label="Public venue" controlId={`${id}-venue`}>
             <Select name="venue" value={venue} onValueChange={setVenue} placeholder="Choose a venue" disabled={disabled} required>
-              {venues.map((place) => (
+              {[...new Map(venues.map((place) => [place.id, place])).values()].map((place) => (
                 <SelectItem key={place.id} value={place.id}>
-                  {place.name}
+                  {place.name.trim() || place.id}
                 </SelectItem>
               ))}
             </Select>
