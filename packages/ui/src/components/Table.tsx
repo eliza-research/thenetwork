@@ -9,10 +9,14 @@ export type TableCellProps = ComponentProps<"td">;
 export type TableCaptionProps = ComponentProps<"caption">;
 
 /** Records that share their fields, one per `TableRow`. Name it with a `TableCaption`; it scrolls sideways when it is wider than its place, and its frame takes keyboard focus so that the arrow keys scroll it. */
-export function Table({ className, ...props }: TableProps) {
+export function tableLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Table({ className, "aria-label": ariaLabel, ...props }: TableProps) {
   return (
     <div tabIndex={0} className={cn(focusRing, "w-full overflow-x-auto rounded-sm")}>
-      <table className={cn("w-full caption-top border-collapse text-sm", className)} {...props} />
+      <table aria-label={tableLabelOf(ariaLabel)} className={cn("w-full caption-top border-collapse text-sm", className)} {...props} />
     </div>
   );
 }
