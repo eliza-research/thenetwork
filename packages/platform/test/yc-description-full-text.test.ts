@@ -107,4 +107,80 @@ describe("YcCofounderAndStartupProvider full description parsing", () => {
     expect(c.tags).toContain("skill:ml_engineering");
     expect(c.summary).toBe("Building something new in NYC.");
   });
+
+  test("falls back to the summary for salary and tags when the description is generic", async () => {
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/cofounders")) {
+        return new Response(JSON.stringify({ cofounders: [] }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          jobs: [
+            {
+              id: "waas-43",
+              title: "Builder wanted",
+              company: "Orbit",
+              summary: "Machine learning role. Salary $180k - $220k.",
+              description: "Join a small team.",
+              location: "New York, NY",
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+
+    const res = await new YcCofounderAndStartupProvider().fetchCandidates(
+      query,
+      makeCtx(fetchMock),
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    const c = res.candidates[0]!;
+    expect(c.priceCents).toBe(1_666_667);
+    expect(c.tags).toContain("skill:ml_engineering");
+    expect(c.summary).toBe("Machine learning role. Salary $180k - $220k.");
+  });
+
+  test("keeps cofounder summary tags when the description is generic or empty", async () => {
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/cofounders")) {
+        return new Response(
+          JSON.stringify({
+            cofounders: [
+              {
+                id: "cf-43",
+                title: "Technical partner wanted",
+                summary: "Seeking a machine learning partner.",
+                description: "Join a small team.",
+                location: "New York, NY",
+              },
+              {
+                id: "cf-44",
+                title: "Technical partner wanted",
+                summary: "Seeking a machine learning partner.",
+                description: "",
+                location: "New York, NY",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+    };
+
+    const res = await new YcCofounderAndStartupProvider().fetchCandidates(
+      query,
+      makeCtx(fetchMock),
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(2);
+    for (const c of res.candidates) {
+      expect(c.tags).toContain("skill:ml_engineering");
+      expect(c.summary).toBe("Seeking a machine learning partner.");
+    }
+  });
 });
