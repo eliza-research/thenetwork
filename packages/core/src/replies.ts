@@ -1034,15 +1034,15 @@ export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}):
  */
 export const KEYWORDS = {
   stopAll: ["STOP ALL", "STOPALL"],
-  stop: ["STOP", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT", "OPT OUT"],
+  stop: ["STOP", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT", "OPT OUT", "ARRET"],
   /** "STOP PLEASE", "PLEASE STOP": a stop with a courtesy word (the platform ledger). */
   stopPolite: ["STOP PLEASE", "PLEASE STOP"],
   stopTail: ["PLEASE", "PLS", "PLZ", "NOW", "OK", "OKAY", "JUST", "ALREADY", "THANKS", "THANK YOU", "THX", "TY", "RN", "ASAP", "RIGHT NOW", "IMMEDIATELY", "FOR REAL"],
   stopTailEs: ["YA", "POR FAVOR", "PORFAVOR", "PLEASE", "PLS", "GRACIAS", "AHORA", "AHORA MISMO", "DE UNA VEZ"],
   /** Spanish whole-message opt-outs, accents folded. */
   stopEs: ["PARA", "PARAR", "ALTO", "BASTA", "BAJA", "CANCELAR", "DETENER", "NO MAS", "NO MAS MENSAJES"],
-  start: ["START", "UNSTOP", "SUBSCRIBE", "RESUME"],
-  help: ["HELP", "INFO"],
+  start: ["START", "UNSTOP", "SUBSCRIBE", "RESUME", "COMMENCER", "REPRENDRE"],
+  help: ["HELP", "INFO", "AIDE"],
 } as const;
 
 const EXACT_STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopEs, ...KEYWORDS.stopAll, ...KEYWORDS.stopPolite]);
