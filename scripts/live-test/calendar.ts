@@ -54,13 +54,13 @@ export const stagedCalendarNegativeProbe: ProbeHandler = async ctx => {
 };
 
 const notFound = Schema.Literals([404, 410] as const);
-const revision = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
+const revision = Schema.String.check(Schema.isPattern(/^(?!0{40}$)[0-9a-f]{40}$/));
 const readStagedCalendarReceipt = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
   app: Schema.Literals(APP_IDS),
   verificationPhase: Schema.Literals([1, 5] as const),
   pagesRevision: revision,
   backendRevision: revision,
-  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^(?!0{64}$)[0-9a-f]{64}$/)),
   revealStatus: Schema.Literal(200),
   requestStatus: Schema.Literal(200),
   revealPostStatus: Schema.Literal(405),
