@@ -333,7 +333,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not_object");
   const r = raw as Record<string, unknown>;
   const allowed = new Set([
-    "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "selfAge",
+    "consent", "times", "wants", "notWanted", "not_wanted", "interests", "skills", "area", "targetCity", "selfAge",
     "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
@@ -393,6 +393,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const guilds = list("guilds", GUILD_SET);
   const work = validateWork(r.work);
   const exchange = validateExchange(r.exchange);
+  if (r.notWanted === undefined && r.not_wanted !== undefined) r.notWanted = r.not_wanted;
   const notWanted = list("notWanted", DESIRE_IDS);
   const wants = list("wants", DESIRE_IDS).filter(id => !notWanted.includes(id));
   return {
