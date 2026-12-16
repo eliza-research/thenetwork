@@ -101,13 +101,63 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Reliability stated as depth is the same statement in every phrasing, in
+// one table instead of one pattern per phrasing: counting, relying or
+// depending on her, him, them or each other (including for anything, and
+// being someone I can count on), her always showing up for me, when it
+// matters, when I need her or no matter what, showing up for each other,
+// being first to show up for me, always coming through for me or when it
+// matters, never letting me down or failing me, dropping everything for
+// me, to help me or if I needed her, always being in my corner, being my
+// emergency contact, holding a spare key to my place, being callable at
+// 3am or in the middle of the night, being there in a heartbeat or at the
+// drop of a hat, and being always, so, very or really reliable or
+// dependable all read as well depth. Negating one, or her habitually
+// letting me down or being unreliable, reads as somewhat. Counting on my
+// fingers, relying on a car, depending on the weather, showing up to work
+// or late, coming through a door, dropping everything and running, a
+// spare key with no place, an emergency-contact form, one past 3am call,
+// a reliable car, bare reliable, one past let-down and being in the
+// corner of a room state no depth. Trusting her completely, her always
+// being there for me and having my back are the separate trust table, and
+// standing by me through hard times is its own table; neither is repeated
+// here.
+const reliabilityPhrase =
+  String.raw`(?:count|rely|depend)\s+on\s+(?:her|him|them|each\s+other|one\s+another)\s+for\s+(?:anything|everything)` +
+  String.raw`|(?:can|could|always|really)?\s*(?:count|rely|depend)\s+on\s+(?:her|him|them|each\s+other|one\s+another)(?!\s+(?:to|for)\b)` +
+  String.raw`|someone\s+i\s+can\s+(?:always\s+)?(?:count|rely|depend)\s+on` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?shows?\s+up\s+(?:for\s+me|when\s+it\s+matters|when\s+i\s+need\s+(?:her|him|them)|no\s+matter\s+what)` +
+  String.raw`|we\s+(?:always\s+)?show\s+up\s+for\s+each\s+other` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)?\s+(?:always\s+)?the\s+first\s+to\s+show\s+up\s+for\s+me` +
+  String.raw`|(?:she|he)\s+(?:always\s+)?comes\s+through\s+(?:for\s+me|when\s+it\s+matters|when\s+i\s+need\s+(?:her|him))` +
+  String.raw`|(?:she|he)\s+(?:never\s+lets|has\s+never\s+let|would\s+never\s+let|never\s+let)\s+me\s+down` +
+  String.raw`|(?:she|he)\s+(?:has\s+never\s+failed|never\s+fails|never\s+failed)\s+me` +
+  String.raw`|(?:she|he)(?:['’]d|\s+would)?\s+(?:always\s+)?drops?\s+everything\s+(?:for\s+me|to\s+help\s+me|if\s+i\s+(?:needed|need)\s+(?:her|him))` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)?\s+(?:always\s+)?in\s+my\s+corner` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+my\s+emergency\s+contact` +
+  String.raw`|(?:she|he)\s+has\s+(?:a\s+|the\s+)?spare\s+key\s+to\s+my\s+(?:place|apartment|house|home)` +
+  String.raw`|(?:can|could)\s+call\s+(?:her|him|them)\s+(?:at\s+(?:3|three)(?:\s?am|\s+in\s+the\s+morning)?|in\s+the\s+middle\s+of\s+the\s+night)` +
+  String.raw`|(?:she|he)(?:['’]d|\s+would)\s+be\s+there\s+(?:in\s+a\s+heartbeat|at\s+the\s+drop\s+of\s+a\s+hat)` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+(?:always\s+|so\s+|very\s+|really\s+)+(?:reliable|dependable)`;
+const reliabilityDepth = new RegExp(String.raw`\b(?:${reliabilityPhrase})\b`, "i");
+const negatedReliabilityPhrase =
+  String.raw`(?:can['’]t|cannot|can\s+not|couldn['’]t|don['’]t|do\s+not|wouldn['’]t|would\s+not|never)\s+(?:really\s+)?(?:count|rely|depend)\s+on\s+(?:her|him|them|each\s+other|one\s+another)` +
+  String.raw`|wouldn['’]t\s+say\s+i\s+can\s+(?:count|rely|depend)\s+on\s+(?:her|him|them)` +
+  String.raw`|(?:she|he|they)\s+(?:never|doesn['’]t|does\s+not|don['’]t|do\s+not)\s+shows?\s+up(?:\s+for\s+me|\s+when\s+i\s+need\s+(?:her|him|them))?` +
+  String.raw`|(?:she|he)\s+(?:always\s+|often\s+)?lets\s+me\s+down` +
+  String.raw`|(?:she|he)\s+(?:never|doesn['’]t|does\s+not)\s+comes?\s+through\s+for\s+me` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+(?:not\s+(?:very\s+|that\s+|so\s+)?(?:reliable|dependable)|unreliable)` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+not\s+in\s+my\s+corner`;
+const negatedReliabilityDepth = new RegExp(String.raw`\b(?:${negatedReliabilityPhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedReliabilityDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [reliabilityDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

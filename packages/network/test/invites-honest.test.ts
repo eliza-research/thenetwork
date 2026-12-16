@@ -672,3 +672,53 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads reliability as depth in every phrasing", () => {
+  const reliable = [
+    "I can count on her", "I always count on her", "I count on her for anything",
+    "we can count on each other", "she is someone I can count on",
+    "I can rely on her", "we rely on each other", "I can depend on him",
+    "I can always depend on her", "she always shows up for me",
+    "she shows up for me", "he shows up when it matters",
+    "she shows up when I need her", "she shows up no matter what",
+    "we always show up for each other", "she is always the first to show up for me",
+    "she always comes through for me", "he comes through when it matters",
+    "she never lets me down", "she has never let me down",
+    "she would never let me down", "she has never failed me",
+    "she never fails me", "she'd drop everything for me",
+    "she drops everything to help me", "he would drop everything if I needed him",
+    "she is always in my corner", "she's in my corner",
+    "she's my emergency contact", "she has a spare key to my place",
+    "he has the spare key to my apartment", "I can call her at 3am",
+    "I could call him in the middle of the night",
+    "she'd be there in a heartbeat", "he would be there at the drop of a hat",
+    "she's always reliable", "she is so dependable", "he's very reliable",
+  ];
+  const negated = [
+    "I can't count on her", "I don't rely on her", "we can't depend on each other",
+    "I wouldn't say I can count on her", "she never shows up for me",
+    "she doesn't show up when I need her", "she always lets me down",
+    "she lets me down", "she never comes through for me",
+    "she's not very reliable", "she is unreliable", "she is not in my corner",
+  ];
+  const noDepth = [
+    "I count on my fingers", "I am counting on a delivery",
+    "I rely on my car", "it depends on the weather",
+    "she shows up to work on time", "she showed up late",
+    "she comes through the door", "I drop everything and run",
+    "she has a spare key", "the emergency contact form is long",
+    "I called her at 3am once", "it is a reliable car",
+    "she's reliable", "she let me down once",
+    "she is in the corner of the room", "I can call her",
+    "she shows up", "we are friends",
+  ];
+  for (const phrase of reliable) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
