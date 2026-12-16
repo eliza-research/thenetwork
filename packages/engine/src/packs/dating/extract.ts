@@ -83,6 +83,23 @@ function negated(s: string, at: number, words = 4): boolean {
   return NEG.test(before.trim().split(/\s+/).slice(-words).join(" "));
 }
 
+// An approach or side-of age phrase ("pushing 30", "on the wrong side of
+// 30") states no wanted bound when its segment is self-referential ("i'm
+// pushing 30"), names a third party ("my brother is pushing 30"), is
+// future ("will be pushing 30"), or excludes the ages it names ("don't
+// want anyone pushing 30"); a stated bound ending the segment ("over 25,
+// pushing 30") keeps the bound, since the bound is the wanted side of
+// the phrase.
+function approachCapExcluded(s: string, at: number): boolean {
+  const seg = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex)\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|roommate|husband|wife|cousin|uncle|aunt|nephew|niece)\s*$/.test(seg)) return true;
+  if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  return negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg);
+}
+
 interface Cand<T> { value: T; start: number; end: number; conf: number }
 const cand = <T>(value: T, s: Sentence, m: { index: number; 0: string }, conf: number, sub?: { at: number; len: number }): Cand<T> => {
   const at = sub ? sub.at : m.index;
@@ -511,6 +528,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
+    let approachDecadeRange = false;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
       const a = decadeBounds(m[1], d), b = decadeBounds(m[2], d);
@@ -522,6 +540,29 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+      // "approaching early to mid 30s" states the ages below the pair's
+      // first age, not the pair itself: the decade loops read the bare
+      // decade and drop the approach phrase, so it reads as the exact
+      // ages it excludes. The bare proximity forms state the same cap
+      // ("almost early to mid 30s"). Self and named-third-party phrases
+      // state no wanted cap, future phrases state no current cap, and
+      // excluded phrases ("don't want anyone almost early to mid 30s")
+      // stay unread; a unit tail keeps the bare reading.
+      const approachPair = /\b(?:(?:pushing|approaching|nearing)\s+(?:(?:their|his|her)\s+)?|(?:almost|nearly)\s+(?:(?:their|his|her)\s+)?|closing in on\s+(?:(?:their|his|her)\s+)?|on\s+the\s+(?:cusp|verge)\s+of\s+(?:(?:their|his|her)\s+)?)$/.exec(s.text.slice(0, m.index));
+      if (approachPair && !RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) {
+        skipDecadeUntil = m.index + m[0].length;
+        if (!approachCapExcluded(s.text, approachPair.index) && a[0] > 18) {
+          // Merge with any range already read in this sentence the way
+          // the bound loop merges caps: keep the higher floor and the
+          // lower cap, so a stated floor survives ("over 25,
+          // approaching early to mid 30s" is [26,29], not [18,29]).
+          const lo = range && range.start >= s.start ? range.value[0] : 18;
+          const hi = range && range.start >= s.start ? Math.min(range.value[1], a[0] - 1) : a[0] - 1;
+          if (hi >= lo) range = { value: [lo, hi] as [number, number], start: range && range.start >= s.start ? Math.min(range.start, s.start + approachPair.index) : s.start + approachPair.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+          approachDecadeRange = true;
+        }
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -535,6 +576,30 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
+      // "approaching their 30s" states 29 and down, like "under 30":
+      // the decade loop reads the bare decade ([30,39]) and drops the
+      // approach phrase, admitting the decade the phrase excludes and
+      // losing every age it names. The bare proximity forms state the
+      // same cap ("almost 30s" reads [30,39] today), and qualified
+      // forms cap below the qualified span's first age ("approaching
+      // their late 20s" is [18,25]). Self and named-third-party
+      // phrases state no wanted cap, future phrases state no current
+      // cap, and excluded phrases stay unread; a unit tail keeps the
+      // bare reading.
+      const approachDecade = /\b(?:(?:pushing|approaching|nearing)\s+(?:(?:their|his|her)\s+)?|(?:almost|nearly)\s+(?:(?:their|his|her)\s+)?|closing in on\s+(?:(?:their|his|her)\s+)?|on\s+the\s+(?:cusp|verge)\s+of\s+(?:(?:their|his|her)\s+)?)$/.exec(s.text.slice(0, m.index));
+      if (approachDecade && !RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) {
+        if (!approachCapExcluded(s.text, approachDecade.index) && a[0] > 18) {
+          // Merge with any range already read in this sentence the way
+          // the bound loop merges caps: keep the higher floor and the
+          // lower cap, so "almost 40s, almost 30s" keeps the stricter
+          // [18,29] instead of widening to [18,39].
+          const lo = range && range.start >= s.start ? range.value[0] : 18;
+          const hi = range && range.start >= s.start ? Math.min(range.value[1], a[0] - 1) : a[0] - 1;
+          if (hi >= lo) range = { value: [lo, hi] as [number, number], start: range && range.start >= s.start ? Math.min(range.start, s.start + approachDecade.index) : s.start + approachDecade.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+          approachDecadeRange = true;
+        }
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
@@ -562,12 +627,64 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // "pushing 30" states 29 and down, like "under 30": the bound
+    // loops have no approach vocabulary, so the stated cap reads as
+    // nothing and a paired floor widens past it ("over 25, pushing
+    // 30" reads [26,99]). Self phrases stay unread ("i'm pushing
+    // 30"), a named third party's age states no wanted cap ("my
+    // brother is pushing 30"), excluded phrases ("don't want anyone
+    // pushing 30") state no wanted cap and stay unread, future
+    // phrases state no current cap ("will be pushing 30"), and a
+    // birthday party is not a birthday ("pushing their 30th birthday
+    // party" can already be 30). The stricter cap wins against a
+    // stated cap, and the 18 boundary reads nothing through the
+    // adult floor.
+    for (const m of all(/\b(?:pushing|approaching|nearing)\s+(?:(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|(\d{2})\b)|\bclosing in on\s+(\d{2})\b|\bon\s+the\s+(?:cusp|verge)\s+of\s+(?:(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|(\d{2})\b)/, s.text)) {
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after)) continue;
+      if (/^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after)) continue;
+      if (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) continue;
+      if (/^\s*(?:party|celebration)\b/.test(after)) continue;
+      if (approachCapExcluded(s.text, m.index)) continue;
+      const cap = Number(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]) - 1;
+      if (!hi || cap < hi.v) hi = { v: cap, m };
+    }
+    // "on the wrong side of 30" states the ages past 30 and "on the
+    // right side of 30" the ages below it, like "past 30" and "under
+    // 30": the bound loops have no side-of vocabulary, so both read
+    // as nothing and a paired bound widens past them ("wrong side of
+    // 30, under 50" reads [18,49]). Self, named-third-party, future,
+    // and excluded phrases state no wanted bound and stay unread.
+    // The stricter bound wins against a stated bound on the same
+    // side.
+    for (const m of all(/\b(?:on\s+the\s+)?(right|wrong)\s+side\s+of\s+(\d{2})\b/, s.text)) {
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after)) continue;
+      if (/^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after)) continue;
+      if (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) continue;
+      if (approachCapExcluded(s.text, m.index)) continue;
+      if (m[1] === "right") {
+        const cap = Number(m[2]) - 1;
+        if (!hi || cap < hi.v) hi = { v: cap, m };
+      } else {
+        const floor = Number(m[2]) + 1;
+        if (!lo || floor > lo.v) lo = { v: floor, m };
+      }
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
+    } else if (approachDecadeRange && range && (lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      // An approach decade cap merges with stated bounds in the same
+      // sentence instead of discarding them: "over 25, approaching
+      // their 30s" keeps its floor and reads [26,29], like the
+      // numeric "over 25, pushing 30".
+      const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
+      const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
+      if (h >= l) range = { value: [l, h], start: range.start, end: Math.max(range.end, s.start + last.index + last[0].length), conf: 0.85 };
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
