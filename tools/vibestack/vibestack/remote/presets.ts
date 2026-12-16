@@ -117,7 +117,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function configuredOwners(root: string): Record<string, unknown> {
   try {
-    const config: unknown = JSON.parse(fs.readFileSync(path.join(root, "vibestack.json"), "utf8"));
+    const config: unknown = JSON.parse(fs.readFileSync(path.join(root, "vibestack.json"), "utf8").replace(/^\uFEFF/, ""));
     return record(record(record(config)?.spec)?.owners) ?? {};
   } catch {
     return {};
