@@ -502,7 +502,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   if (args === undefined || args === null) args = {};
   if (typeof args !== "object" || Array.isArray(args)) return { ok: false, message: "Arguments must be an object." };
   const a = { ...(args as Record<string, unknown>) };
-  if (a.update_token === undefined && a.token !== undefined) { a.update_token = a.token; delete a.token; }
+  if (name === "get_updates" && (a.update_token === undefined && a.token !== undefined)) { a.update_token = a.token; delete a.token; }
   const changesLookingFor = name === "pause_looking_for" || name === "resume_looking_for";
   const supportsListing = host.id === "ntwrk";
   const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
