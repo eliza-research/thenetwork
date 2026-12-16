@@ -9,6 +9,12 @@ test("opencart storefronts and sylius storefronts read as gig skills like react"
   expect(gig("sylius")).toMatchObject({ category: "dev_design", skills: ["sylius"] });
   expect(gig("opencart storefronts and sylius storefronts")).toMatchObject({ category: "dev_design", skills: ["opencart", "sylius"] });
   expect(gig("need opencart storefronts but python is not required")).toMatchObject({ category: "dev_design", skills: ["opencart"] });
+  expect(gig("need opencart storefronts, python not required")).toMatchObject({ category: "dev_design", skills: ["opencart"] });
+  expect(gig("need sylius storefronts, python not required")).toMatchObject({ category: "dev_design", skills: ["sylius"] });
+  expect(gig("need opencart storefronts, sylius not required")).toMatchObject({ category: "dev_design", skills: ["opencart"] });
+  expect(gig("need sylius storefronts, opencart not required")).toMatchObject({ category: "dev_design", skills: ["sylius"] });
+  expect(gig("need opencart storefronts, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["opencart"] });
+  expect(gig("need sylius storefronts, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["sylius"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
