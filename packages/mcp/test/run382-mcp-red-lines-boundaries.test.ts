@@ -15,5 +15,9 @@ describe("mcp-red-lines-boundaries", () => {
     const bothResult = checkArgs("set_red_lines", {"boundaries": "bogus_alias_value", "redLines": ["vegan"]}, [host.id], host);
     expect(bothResult.ok).toBe(true);
     if (bothResult.ok) expect(bothResult.redLines?.redLines).toEqual(["vegan"]);
+    expect(checkArgs("set_red_lines", {"boundaries": ["vegan"], "redLines": ["halal"]}, [host.id], host).ok).toBe(false);
+    const sameResult = checkArgs("set_red_lines", {"boundaries": ["vegan"], "redLines": ["vegan"]}, [host.id], host);
+    expect(sameResult.ok).toBe(true);
+    if (sameResult.ok) expect(sameResult.redLines?.redLines).toEqual(["vegan"]);
   });
 });
