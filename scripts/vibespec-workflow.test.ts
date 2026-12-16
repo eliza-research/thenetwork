@@ -287,3 +287,13 @@ test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, 
   expect(saveIf).toContain("github.event_name == 'push'");
   expect(saveIf).toContain("github.event_name == 'schedule'");
 });
+
+test("deploy-sites push paths cover the notify, ontology, and plugin skill files the site build reads", () => {
+  const workflow = parseDocument(readFileSync(new URL("../.github/workflows/deploy-sites.yml", import.meta.url), "utf8"));
+  const paths = workflow.getIn(["on", "push", "paths"], true);
+  if (!isSeq(paths)) throw new Error("Missing deploy-sites.yml push paths");
+  const values = paths.items.map((item) => String(item));
+  for (const dep of ["packages/notify/src/links.ts", "packages/notify/src/types.ts", "packages/core/src/tags/ontology.ts", "plugins/**/skills/**/SKILL.md"]) {
+    expect(values, `deploy-sites.yml push paths missing dependency: ${dep}`).toContain(dep);
+  }
+});
