@@ -126,7 +126,7 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
     if (this.deliveries.has(d.deliveryId)) return false;
-    if (d.deliveryId.startsWith("ntf_")) {
+    if (typeof d.deliveryId === "string" && d.deliveryId.trim().toLowerCase().startsWith("ntf_")) {
       const pending = [...new Set(d.itemIds)].filter(id => {
         const item = this.items.get(id);
         return item?.personId === d.personId && inboxItemDigestible(item.seenAt !== undefined, item.notifiedAt !== undefined,
