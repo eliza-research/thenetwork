@@ -1,4 +1,4 @@
-import type { ComponentProps, MouseEvent } from "react";
+import type { ComponentProps, MouseEvent, ReactNode } from "react";
 import { Slot, Slottable } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn, focusRing } from "../lib/cn.ts";
@@ -30,7 +30,12 @@ export type ButtonProps = ComponentProps<"button"> &
   };
 
 /** An action a person can take. Give one without text, such as an icon, an `aria-label`. */
+export function buttonLabelOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
 export function Button({ variant, size, loading = false, asChild = false, type = "button", disabled, className, children, ...props }: ButtonProps) {
+  const shown = buttonLabelOf(children);
   const Comp = asChild ? Slot : "button";
   const off = disabled || loading;
   const refuse = (event: MouseEvent) => {
@@ -45,7 +50,7 @@ export function Button({ variant, size, loading = false, asChild = false, type =
   return (
     <Comp aria-busy={loading || undefined} className={cn(buttonVariants({ variant, size }), className)} {...props} {...state}>
       {loading && <Spinner size="sm" aria-hidden />}
-      <Slottable>{children}</Slottable>
+      <Slottable>{shown}</Slottable>
     </Comp>
   );
 }
