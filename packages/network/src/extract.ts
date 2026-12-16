@@ -274,7 +274,8 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
     if (typeof mode !== "string" || !WORK_MODES.has(mode)) throw new Error("bad_work_mode");
     out.mode = mode as UnderstoodWork["mode"];
   }
-  const side = enumSpelling(w.side);
+  const sideRaw = enumSpelling(w.side);
+  const side = sideRaw === "looking" ? "seeking" : sideRaw === "hiring" ? "offering" : sideRaw;
   if (side !== undefined && side !== null) {
     if (typeof side !== "string" || !WORK_SIDES.has(side)) throw new Error("bad_work_side");
     out.side = side as UnderstoodWork["side"];
