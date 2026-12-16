@@ -287,3 +287,20 @@ test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, 
   expect(saveIf).toContain("github.event_name == 'push'");
   expect(saveIf).toContain("github.event_name == 'schedule'");
 });
+
+test("ci fast cache keys cover the files eslint.config.js loads", () => {
+  const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const keyLines = ci.split("\n").filter(line => line.includes("fast-cache-v4") && line.includes("hashFiles"));
+  expect(keyLines).toHaveLength(2);
+  for (const file of [
+    "tools/vibestack/vibestack/design/eslint.ts",
+    "tools/vibestack/vibestack/design/tokens.ts",
+    "packages/design-system/package.json",
+    "packages/design-system/brands/network/tokens.json",
+    "tools/vibestack/tsconfig.base.json",
+  ]) {
+    for (const line of keyLines) {
+      expect(line, `ci.yml fast-cache key missing eslint config input: ${file}`).toContain(`'${file}'`);
+    }
+  }
+});
