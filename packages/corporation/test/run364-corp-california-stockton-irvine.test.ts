@@ -6,5 +6,7 @@ describe("corp-california-stockton-irvine", () => {
     expect(isCaliforniaCity("Stockton")).toBe(true);
     expect(isCaliforniaCity("Irvine")).toBe(true);
     expect(isCaliforniaCity("Austin")).toBe(false);
+    expect(isCaliforniaCity("Fremont")).toBe(false);
+    expect(isCaliforniaCity("Glendale")).toBe(false);
   });
 });

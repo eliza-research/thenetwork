@@ -106,8 +106,6 @@ const CALIFORNIA_CITY_CODES = new Set([
   "santa monica",
   "stockton",
   "irvine",
-  "fremont",
-  "glendale",
   "ca",
   "california",
 ]);
