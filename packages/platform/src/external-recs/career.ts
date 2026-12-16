@@ -1523,6 +1523,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
       const rawId = String(row.id ?? row.bountyId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.name ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      const fullDesc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 8192));
       const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
       if (!rawId || !title) continue;
       if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1532,7 +1533,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
           ? Math.round(row.rewardCents)
           : typeof row.priceCents === "number" && Number.isFinite(row.priceCents)
             ? Math.round(row.priceCents)
-            : parseCompensationCents(`${title} ${desc}`);
+            : parseCompensationCents(`${title} ${fullDesc}`);
       candidates.push({
         id: `rentahuman:${query.city}:${rawId}`,
         provider: this.id,
@@ -1543,7 +1544,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
         summary: desc || `Paid local task bounty in ${citySpec?.name ?? query.city} via RentAHuman.`,
         url: `https://rentahuman.ai/bounties/${rawId}`,
         ...(budgetCents !== undefined ? { priceCents: budgetCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, desc, location], "rentahuman", "Gig"), "gig", "bounty"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, location], "rentahuman", "Gig"), "gig", "bounty"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
