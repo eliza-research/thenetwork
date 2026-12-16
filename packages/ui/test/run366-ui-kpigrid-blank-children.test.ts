@@ -1,10 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/console/KpiGrid.tsx", import.meta.url), "utf8");
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { KpiGrid, hasVisibleChildren } from "../src/components/console/KpiGrid.tsx";
 
 describe("ui-kpigrid-blank-children", () => {
   test("ui-kpigrid-blank-children", () => {
-    expect(source).toContain("children.trim()");
-    expect(source).toContain("KpiGrid");
+    expect(renderToStaticMarkup(createElement(KpiGrid, null, " "))).toBe("");
+    expect(renderToStaticMarkup(createElement(KpiGrid, null, [" ", ""]))).toBe("");
+    expect(renderToStaticMarkup(createElement(KpiGrid, null, [null, false, ""]))).toBe("");
+    expect(renderToStaticMarkup(createElement(KpiGrid, null))).toBe("");
+    expect(renderToStaticMarkup(createElement(KpiGrid, null, createElement("span", null, "42")))).toContain("grid");
+    expect(hasVisibleChildren([[" "], [null]])).toBe(false);
+    expect(hasVisibleChildren([[" "], ["x"]])).toBe(true);
+    expect(hasVisibleChildren(0)).toBe(true);
   });
 });
