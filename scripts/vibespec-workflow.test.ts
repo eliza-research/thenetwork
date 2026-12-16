@@ -102,6 +102,21 @@ test("a formal cache bypasses PR precompute only for the same completed simulati
   expect(precompute(`${complete}1-1`, "true")).toBe("enabled=true\n");
 });
 
+test("formal cache inputs hash the snapshot, Dafny, Eliza, and shard-artifact files the full check uses", () => {
+  const formalKeys = jobSteps("changes").find(step => step.get("id") === "formal-keys");
+  const formalInputs = formalKeys?.getIn(["env", "FORMAL_INPUTS"]);
+  if (typeof formalInputs !== "string") throw new Error("Missing formal-keys FORMAL_INPUTS");
+  for (const input of [
+    "scripts/spec-snapshots.ts",
+    "scripts/formal-shard-artifacts.py",
+    ".github/actions/setup-dafny/action.yml",
+    ".github/actions/setup-eliza/action.yml",
+    "eliza.lock.json",
+  ]) {
+    expect(formalInputs, `vibespec.yml FORMAL_INPUTS missing formal input: ${input}`).toContain(`'${input}'`);
+  }
+});
+
 test.each(["full-check", "formal-shard"])("%s reuses the previous PR checkpoint ahead of the old develop archive", job => {
   const outputs = runStep("formal-keys", {
     RESTORE: "true", TOOLS: "Linux-X64-toolchain", PROFILE: "normal", FORMAL_INPUTS: "current",
