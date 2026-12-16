@@ -91,6 +91,16 @@ const human = (s: string) => s.replace(/_/g, " ");
 
 const KNOWN_AREA_TERMS = knownAreaTerms();
 const KNOWN_AREA_IDS = new Set(KNOWN_AREA_TERMS.map(slug));
+// A coordinated refused area list ruled out after its names ("Brooklyn or
+// Queens is not an option") refuses every area it names; the hit filter in
+// parseGigPosting only skips an area refused before its name, so the first
+// area of the list was saved as the gig area. A single area refused after
+// its name keeps the existing handling.
+const GIG_AREA_ALT = KNOWN_AREA_TERMS.map(area => area.split(/[^a-z0-9']+/).filter(Boolean).join("[\\s_-]+")).join("|");
+const REFUSED_GIG_AREA_LIST = new RegExp(
+  String.raw`\b(?:${GIG_AREA_ALT})\b(?:\s*,?\s+(?:or|nor|and)\s+(?:${GIG_AREA_ALT})\b)+\s+(?:(?:(?:is|are)\s+(?:not|never|no\s+longer)|isn't|aren't)\s+(?:(?:an?|the)\s+(?:option|location|site|area|place)|possible|available|allowed)|(?:won't|will\s+not|doesn't|does\s+not|don't|do\s+not)\s+work)\b`,
+  "gi",
+);
 function isKnownGigArea(area: string | undefined, city?: City): boolean {
   if (!area) return false;
   return KNOWN_AREA_IDS.has(area) || resolveKnownArea(human(area), city) !== undefined;
@@ -360,11 +370,12 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (mode) d.mode = mode;
 
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
+  const areaText = lower.replace(REFUSED_GIG_AREA_LIST, " ");
   const area = KNOWN_AREA_TERMS.flatMap(a => {
     const hits: { a: string; at: number }[] = [];
-    for (const hit of lower.matchAll(new RegExp(` ${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s'-]|$)`, "g"))) {
+    for (const hit of areaText.matchAll(new RegExp(` ${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s'-]|$)`, "g"))) {
       const at = hit.index;
-      if (!/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+      if (!/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(areaText.slice(0, at + 1))) hits.push({ a, at });
     }
     return hits;
   }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
@@ -569,3 +580,4 @@ export const GIG_COPY = {
   posterProbe: (title: string, skillsSummary: string) =>
     `Someone opted in for your ${title} gig. ${skillsSummary} Want an intro? Reply yes or no. You get their name only if you say yes.`,
 };
+
