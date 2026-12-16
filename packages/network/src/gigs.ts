@@ -257,9 +257,20 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     if (!unit && !GIG_RATE_LEAD.test(before)) return firstUnit ? { conflict: true } : undefined;
     rateText = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + (unit ? " " + unit : "");
   }
+  let bare: RegExpExecArray | null = null;
+  if (!dollars && !/\$\s*\d/.test(text)) {
+    bare = /(?<![\w$.,/+-])(\d+(?:[.,]+\d+)*)(?:\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+(hourly|daily|flat)(?=\s*(?:rate|fee|total|in|at|near|on|for|plus|or|and|this|today|tomorrow|remote|hybrid)\b|[,.;!?)]|$)/i.exec(text);
+    if (bare) {
+      const after = text.slice(bare.index + bare[0].length);
+      if (GIG_BAD_RATE_PREFIX.test(text.slice(0, bare.index))
+        || /(?<![\w$.,/+-])\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*)?\s+(?:hourly|daily|flat)\b/i.test(after)
+        || GIG_DOLLAR_RATE.test(after)) return { conflict: true };
+      rateText = "$" + bare[1] + (bare[2] ? "-$" + bare[2] : "") + " " + bare[3];
+    }
+  }
   const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(rateText);
   if (!range) return undefined;
-  const matched = dollars ?? range;
+  const matched = dollars ?? bare ?? range;
   const prefix = text.slice(0, matched.index);
   const lead = GIG_RATE_LEAD.exec(prefix);
   const tail = text.slice(matched.index + matched[0].length).trimStart();
@@ -280,7 +291,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
   const hi = range[6] === undefined || duration ? lo
     : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
-  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || lead || usd ? { conflict: true } : undefined;
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || bare || lead || usd ? { conflict: true } : undefined;
   const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
     const t = (token ?? "").toLowerCase();
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
