@@ -45,7 +45,10 @@ const orderKey = (file: string, specDir = "spec") => {
   if (file === rootIndex) return "/";
   return file.replace(/\/index\.md$/, "/");
 };
-export const specOrder = (a: string, b: string, specDir = "spec") => orderKey(a, specDir).localeCompare(orderKey(b, specDir));
+export const specOrder = (a: string, b: string, specDir = "spec") =>
+  // A fixed locale with numeric runs, so the rail lists 2 before 10 and the
+  // order does not change with the host's default locale.
+  orderKey(a, specDir).localeCompare(orderKey(b, specDir), "en", { numeric: true });
 
 /**
  * The outline of a spec's text. Numbers run from 1 in the order of the text, and each story and rule keeps the key it
