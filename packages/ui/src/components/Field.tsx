@@ -16,6 +16,11 @@ export type FieldProps = Omit<ComponentProps<"div">, "children"> & {
   children: ReactElement;
 };
 
+/** The label as shown: a blank string label falls back to "Field" so the accessible name is never empty. */
+export function shownFieldLabel(label: ReactNode): ReactNode {
+  return typeof label === "string" ? label.trim() || "Field" : label;
+}
+
 /** A control with its label, hint and error, wired together by ids so that a screen reader reads them as one. */
 export function Field({ label, description, error, controlId, className, children, ...props }: FieldProps) {
   const generatedId = useId();
@@ -25,7 +30,7 @@ export function Field({ label, description, error, controlId, className, childre
   const errorId = `${id}-error`;
   const describedBy = [description ? descriptionId : undefined, error ? errorId : undefined].filter((part) => part !== undefined).join(" ");
   const control = { id, "aria-labelledby": labelId, ...(describedBy ? { "aria-describedby": describedBy } : {}), ...(error ? { "aria-invalid": true } : {}) };
-  const shownLabel = typeof label === "string" ? label.trim() || "Field" : label;
+  const shownLabel = shownFieldLabel(label);
   return (
     <div className={cn("flex flex-col gap-2", className)} {...props}>
       <Label id={labelId} htmlFor={id}>
