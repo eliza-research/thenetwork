@@ -334,7 +334,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const r = raw as Record<string, unknown>;
   const allowed = new Set([
     "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "selfAge",
-    "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
+    "redLines", "spendTier", "spend_tier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
   const list = (k: string, vocab: Set<string>): string[] => {
@@ -374,7 +374,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   // to discard the whole reply (a stated minor age in string form must not be lost).
   const age = typeof ageRaw === "string" && /^\d{1,3}$/.test(ageRaw.trim()) ? Number(ageRaw.trim()) : ageRaw;
   if (age !== null && age !== undefined && (typeof age !== "number" || !Number.isInteger(age) || age < 1 || age > 120)) throw new Error("bad_age");
-  const spendTier = r.spendTier;
+  const spendTier = r.spendTier ?? r.spend_tier;
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
