@@ -9,6 +9,12 @@ test("lunacy prototypes and protoio prototypes read as gig skills like react", (
   expect(gig("protoio")).toMatchObject({ category: "dev_design", skills: ["protoio"] });
   expect(gig("lunacy prototypes and protoio prototypes")).toMatchObject({ category: "dev_design", skills: ["lunacy", "protoio"] });
   expect(gig("need lunacy prototypes but python is not required")).toMatchObject({ category: "dev_design", skills: ["lunacy"] });
+  expect(gig("need lunacy prototypes, python not required")).toMatchObject({ category: "dev_design", skills: ["lunacy"] });
+  expect(gig("need protoio prototypes, python not required")).toMatchObject({ category: "dev_design", skills: ["protoio"] });
+  expect(gig("need lunacy prototypes, protoio not required")).toMatchObject({ category: "dev_design", skills: ["lunacy"] });
+  expect(gig("need protoio prototypes, lunacy not required")).toMatchObject({ category: "dev_design", skills: ["protoio"] });
+  expect(gig("need lunacy prototypes, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["lunacy"] });
+  expect(gig("need protoio prototypes, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["protoio"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
