@@ -24,7 +24,7 @@ export interface MemberInviteRequest extends MemberInviteEvidence {
 export type MemberInviteResult = { status: "issued"; url: string } | { status: "review"; reviewId?: string };
 
 const personalRelationships = {
-  friend: "friend", "best friend": "friend", "close friend": "friend", "old friend": "friend", "childhood friend": "friend", "good friend": "friend", "dear friend": "friend", "longtime friend": "friend", "long-time friend": "friend", "long time friend": "friend", buddy: "friend", pal: "friend", coworker: "coworker", "co-worker": "coworker", colleague: "coworker", roommate: "roommate", housemate: "roommate", "house-mate": "roommate", flatmate: "roommate", "flat-mate": "roommate",
+  friend: "friend", "best friend": "friend", "close friend": "friend", "old friend": "friend", "childhood friend": "friend", "good friend": "friend", "dear friend": "friend", "longtime friend": "friend", "long-time friend": "friend", "long time friend": "friend", "lifelong friend": "friend", "life-long friend": "friend", "long-standing friend": "friend", "longstanding friend": "friend", buddy: "friend", pal: "friend", coworker: "coworker", "co-worker": "coworker", colleague: "coworker", roommate: "roommate", housemate: "roommate", "house-mate": "roommate", flatmate: "roommate", "flat-mate": "roommate",
   cousin: "family", sister: "family", brother: "family", mother: "family", mom: "family", father: "family", dad: "family",
   parent: "family", daughter: "family", son: "family", aunt: "family", uncle: "family", niece: "family", nephew: "family",
   grandmother: "family", grandma: "family", grandfather: "family", grandpa: "family", wife: "family", husband: "family", spouse: "family",
@@ -35,7 +35,7 @@ const personalRelationships = {
   "flat mate": "roommate", workmate: "coworker", "work mate": "coworker", "work-mate": "coworker",
 } as const satisfies Record<string, InviteRelationship>;
 
-const namedVouch = /\b[Mm]y (?:(?:(?:older|younger|elder|little|big|baby|twin)[- ]|(?:step|half)[- ]?)(?=(?:sister|brother) ))?(best friend|close friend|old friend|childhood friend|good friend|dear friend|longtime friend|long-time friend|long time friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister-in-law|brother-in-law|mother-in-law|father-in-law|daughter-in-law|son-in-law|stepmother|stepfather|stepdaughter|stepson|granddaughter|grandson|grandparent|grandchild|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse|partner|girlfriend|boyfriend|fiancé|fiancée|fiance|fiancee) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
+const namedVouch = /\b[Mm]y (?:(?:(?:older|younger|elder|little|big|baby|twin)[- ]|(?:step|half)[- ]?)(?=(?:sister|brother) ))?(best friend|close friend|old friend|childhood friend|good friend|dear friend|longtime friend|long-time friend|long time friend|lifelong friend|life-long friend|long-standing friend|longstanding friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister-in-law|brother-in-law|mother-in-law|father-in-law|daughter-in-law|son-in-law|stepmother|stepfather|stepdaughter|stepson|granddaughter|grandson|grandparent|grandchild|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse|partner|girlfriend|boyfriend|fiancé|fiancée|fiance|fiancee) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for|(?:i (?:want|would like)|i['’]d like) an invite(?: link)? for|(?:can|could) i (?:get|have) an invite(?: link)? for|get me an invite(?: link)? for)\s*$/i;
 const requestAfterVouch = /(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)\s*$/i;
 const restOfRequest = /^(?:to (?:the network|join)\b)?(?:\s*(,\s*)?please)?$/i;
@@ -101,13 +101,45 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// A friendship stated by how long it has lasted, or that it lasts for life,
+// is the same well depth in every phrasing, in one table instead of one
+// pattern per phrasing: the adjectives (lifelong, long-standing, longtime,
+// childhood, old friends), the for-life forms (friends for life, forever
+// friends), and the since forms (friends since childhood, since we were
+// kids, since school). Negating one reads as somewhat, as negating best
+// friends already does; the possessive guard keeps a following relative
+// ("my lifelong friend's sister") from reading as the depth itself.
+const longstandingFriendAdjectives = [
+  "lifelong", "life-long", "long-standing", "longstanding", "longtime",
+  "long-time", "long time", "childhood", "old",
+] as const;
+const longstandingFriendPhrase =
+  String.raw`(?:${longstandingFriendAdjectives.join("|")})\s+friends?` +
+  String.raw`|friends?\s+(?:for\s+life|forever)|forever\s+friends` +
+  String.raw`|friends\s+since\s+(?:childhood|kindergarten|(?:elementary|grade|primary)\s+school|school|we\s+were\s+(?:kids|children|little|young))`;
+const negatedLongstandingFriendDepth = new RegExp(
+  String.raw`\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:${longstandingFriendPhrase})\b(?!['’])`,
+  "i",
+);
+// Clause-start bare or my forms, we/they forms, and possessive-singular
+// forms (he's/she is/they're my ... friend) for the adjective forms; the
+// for-life and since forms state the depth wherever they stand.
+const longstandingFriendDepth = new RegExp(
+  String.raw`(?:^|[.!;,\n])\s*(?:my\s+)?(?:${longstandingFriendAdjectives.join("|")})\s+friends?\b(?!['’])` +
+  String.raw`|\b(?:we|they)(?:['’]?re| are|['’]?ve been| have been)\s+(?:(?:${longstandingFriendAdjectives.join("|")})\s+friends|friends\s+(?:for\s+life|forever|since\s+(?:childhood|kindergarten|(?:elementary|grade|primary)\s+school|school|we\s+were\s+(?:kids|children|little|young))))\b(?!['’])` +
+  String.raw`|\b(?:(?:he|she)(?:['’]?s| is)|they(?:['’]?re| are))\s+my\s+(?:${longstandingFriendAdjectives.join("|")})\s+friends?\b(?!['’])` +
+  String.raw`|\b(?:friends?\s+(?:for\s+life|forever)|forever\s+friends|friends\s+since\s+(?:childhood|kindergarten|(?:elementary|grade|primary)\s+school|school|we\s+were\s+(?:kids|children|little|young)))\b(?!['’])`,
+  "i",
+);
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedLongstandingFriendDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [longstandingFriendDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
