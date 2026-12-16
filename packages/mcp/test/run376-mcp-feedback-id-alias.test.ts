@@ -11,5 +11,9 @@ describe("mcp-feedback-id-alias", () => {
     if (result.ok) expect(result.feedback?.recId).toBe("rec1");
     expect("id" in (input as Record<string, Record<string, unknown>>).feedback).toBe(true);
     expect("recId" in (input as Record<string, Record<string, unknown>>).feedback).toBe(false);
+    const both = checkArgs("get_updates", { "feedback": { "recId": "rec1", "id": "rec2", "action": "liked" } }, ["slop"], host);
+    expect(both.ok).toBe(true);
+    if (both.ok) expect(both.feedback?.recId).toBe("rec1");
+    expect(checkArgs("prepare_signup", { "feedback": { "id": "rec1", "action": "liked" } }, ["slop"], host).ok).toBe(false);
   });
 });
