@@ -49,7 +49,7 @@ export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (typeof value === "string") {
     const stripped = value
       .replace(/\b(Bearer\s+|Basic\s+)\S+/gi, "$1[redacted]")
-      .replace(/(api[_-]?key|secret|token|password)=[^&\s]+/gi, "$1=[redacted]");
+      .replace(/((?:api[_-]?key|secret|token|password)["']?\s*[:=]\s*["']?)[^&\s"',}]+/gi, "$1[redacted]");
     return maskPii(stripped).slice(0, 500);
   }
   if (Array.isArray(value)) {
