@@ -505,6 +505,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   const changesLookingFor = name === "pause_looking_for" || name === "resume_looking_for";
   const supportsListing = host.id === "ntwrk";
   const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
+  if (a.domains === undefined && a.domain !== undefined) { a.domains = Array.isArray(a.domain) ? a.domain : [a.domain]; delete a.domain; }
   const extra = Object.keys(a).filter(k =>
     k !== "app"
     && !(name === "submit_profile" && (k === "about" || k === "tags" || k === "remove_tags" || (supportsListing && k === "listing")))
