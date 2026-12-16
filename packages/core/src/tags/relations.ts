@@ -235,7 +235,7 @@ const EMPTY_EDGES: readonly TagRelationEdge[] = [];
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 export function ancestorsOf(tagId: string): readonly TagAncestor[] {
-  return ANCESTORS_BY.get(tagId) ?? EMPTY_ANCESTORS;
+  return (ANCESTORS_BY.get(tagId) ?? EMPTY_ANCESTORS).map((ancestor) => ({ ...ancestor }));
 }
 
 export function descendantsOf(tagId: string): ReadonlySet<string> {
@@ -243,15 +243,15 @@ export function descendantsOf(tagId: string): ReadonlySet<string> {
 }
 
 export function complementsOf(tagId: string): readonly TagRelationEdge[] {
-  return [...(COMPLEMENTS_BY.get(tagId) ?? EMPTY_EDGES)];
+  return (COMPLEMENTS_BY.get(tagId) ?? EMPTY_EDGES).map((edge) => ({ ...edge, lanes: edge.lanes ? [...edge.lanes] : undefined }));
 }
 
 export function hardConflictsOf(tagId: string): readonly TagRelationEdge[] {
-  return [...(HARD_CONFLICTS_BY.get(tagId) ?? EMPTY_EDGES)];
+  return (HARD_CONFLICTS_BY.get(tagId) ?? EMPTY_EDGES).map((edge) => ({ ...edge, lanes: edge.lanes ? [...edge.lanes] : undefined }));
 }
 
 export function softConflictsOf(tagId: string): readonly TagRelationEdge[] {
-  return [...(SOFT_CONFLICTS_BY.get(tagId) ?? EMPTY_EDGES)];
+  return (SOFT_CONFLICTS_BY.get(tagId) ?? EMPTY_EDGES).map((edge) => ({ ...edge, lanes: edge.lanes ? [...edge.lanes] : undefined }));
 }
 
 export function tagSubsumes(broaderTagId: string, candidateTagId: string): boolean {
