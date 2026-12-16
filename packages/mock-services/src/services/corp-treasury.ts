@@ -465,7 +465,7 @@ export async function handleCorpTreasuryRequest(
       idem.save(403, errBody);
       return { service: "corp_treasury", response: jsonResponse(errBody, 403) };
     }
-    if (proposal.votesByMember[memberId]) {
+    if (Object.hasOwn(proposal.votesByMember, memberId)) {
       const errBody = { ok: false, code: "ALREADY_VOTED", error: `Member '${memberId}' already voted on ${id} (1-adult-1-vote).` };
       idem.save(409, errBody);
       return { service: "corp_treasury", response: jsonResponse(errBody, 409) };
@@ -489,7 +489,15 @@ export async function handleCorpTreasuryRequest(
     const choice: "yes" | "no" | "abstain" =
       rawChoice === "no" || rawChoice === "abstain" ? rawChoice : "yes";
 
-    proposal.votesByMember[memberId] = { choice, weightBps: requestedWeightBps, atMs: nowMs };
+    // votesByMember is a plain object: a plain assignment for "__proto__"
+    // would set its prototype instead of recording the vote, so define the
+    // entry as an own property for every member id.
+    Object.defineProperty(proposal.votesByMember, memberId, {
+      value: { choice, weightBps: requestedWeightBps, atMs: nowMs },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
     if (choice === "yes") proposal.yesWeightBps += requestedWeightBps;
     else if (choice === "no") proposal.noWeightBps += requestedWeightBps;
     else proposal.abstainWeightBps += requestedWeightBps;
