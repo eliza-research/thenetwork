@@ -18,6 +18,15 @@ test("an arriving late-arrival report reads like the I'll-be form", () => {
   expect(parseLateArrivalReport("arriving a few minutes late")).toEqual({ isLate: true });
 });
 
+test("several minutes late reads like a few minutes late", () => {
+  expect(parseLateArrivalReport("I'm several minutes late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("running several minutes late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I'll be several minutes late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("several minutes behind schedule")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("sorry, several minutes late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("several minutes early")).toEqual({ isLate: false });
+});
+
 test("arriving on time, early, soon, or in the past is not a late-arrival report", () => {
   expect(parseLateArrivalReport("I'll arrive on time")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("I'll arrive 20 minutes early")).toEqual({ isLate: false });
