@@ -11,5 +11,9 @@ describe("mcp-signup-home-city-snake", () => {
     if (result.ok) expect(result.draft?.homeCity).toBe("nyc");
     expect("home_city" in input).toBe(true);
     expect("homeCity" in input).toBe(false);
+    const both = checkArgs("prepare_signup", { "firstName": "Ana", "homeCity": "nyc", "home_city": "bogus_value" }, ["slop"], host);
+    expect(both.ok).toBe(true);
+    if (both.ok) expect(both.draft?.homeCity).toBe("nyc");
+    expect(checkArgs("get_updates", { "home_city": "nyc" }, ["slop"], host).ok).toBe(false);
   });
 });
