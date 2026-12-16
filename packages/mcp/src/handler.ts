@@ -48,6 +48,12 @@ const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_CAPS = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_INFO = { name: "the-network", title: "The Network", version: "1.0.0" };
 const readSignupForm = (req: Request) => readForm(req, { repeatableField: "domains" });
+const BLANK_RENDERING = /[\p{Default_Ignorable_Code_Point}\p{Mn}\p{Me}\u2800\u115F\u1160\u3164\uFFA0\p{White_Space}\p{Cc}\uFFF9-\uFFFB\u{13430}-\u{1343F}]/gu;
+function clientName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const name = raw.replace(/[\u0000-\u001f]/g, "").slice(0, 100);
+  return name.replace(BLANK_RENDERING, "").trim() ? name : null;
+}
 
 
 /** Redirect hosts of OpenAI clients (ChatGPT, Codex). A client that returns there is on the OpenAI surface. */
@@ -462,7 +468,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     const surface: Surface = uris.some(r => isOpenAiHost(new URL(r).hostname)) || isOpenAiHost(u.hostname) ? "openai" : "full";
     if (surface === "openai" && !openAiOn(c)) return undefined;
     const client: OAuthClient = {
-      id, secretHash: null, name: typeof doc.client_name === "string" ? doc.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) || u.hostname : u.hostname,
+      id, secretHash: null, name: clientName(doc.client_name) ?? u.hostname,
       redirectUris: uris, authMethod: "none", app: c.host.id, surface, kind: "cimd", createdAt: now(),
     };
     await store.putClient(client);
@@ -492,8 +498,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     const responses = (b.response_types ?? ["code"]) as unknown[];
     if (!Array.isArray(responses) || !responses.every(r => r === "code")) return bad("response_types may be code only.");
     if (b.scope !== undefined && (typeof b.scope !== "string" || !parseScopes(b.scope, scopesOn(c.app.id)))) return bad(`Supported scopes: ${scopesOn(c.app.id).join(", ")}.`);
-    const rawName = typeof b.client_name === "string" ? b.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) : null;
-    const name = rawName && rawName.trim() ? rawName : null;
+    const name = clientName(b.client_name);
     const slopChatGpt = c.app.id === "slop" && c.host.id === "slop" && chatGptRedirects(uris as string[]);
     const surface: Surface = !slopChatGpt && !privateOpenAiApps.has(c.app.id) && (uris as string[]).some(r => isOpenAiHost(new URL(r).hostname)) ? "openai" : "full";
     if (surface === "openai" && !openAiOn(c)) return bad("This app is not available for this client.");
