@@ -83,6 +83,8 @@ export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
   "nut_allergy",
   "peanut_allergy",
   "shellfish_allergy",
+  "celery_allergy",
+  "lupin_allergy",
 ]);
 
 export const WHEELCHAIR_TOKENS: ReadonlySet<string> = new Set([
