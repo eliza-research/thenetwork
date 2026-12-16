@@ -41,6 +41,10 @@ export type CaseCardProps = Omit<ComponentProps<"div">, "children" | "dir"> & {
  * One safety case: its head opens the evidence, and a safety viewer lifts the hold or closes the case with a note.
  * @model spec/consoleWorkspace.md
  */
+export function caseCardNameOf(name: string): string {
+  return name.trim();
+}
+
 export function CaseCard({ row, name, level, urgent = false, meta, due, events, timeline, actionsShown, note, onNoteChange, canLift, canClose, onLift, onClose, onToggle, ...props }: CaseCardProps) {
   const closed = row.status === "CaseRowClosed";
   return (
@@ -50,7 +54,7 @@ export function CaseCard({ row, name, level, urgent = false, meta, due, events, 
       summary={
         <>
           {urgent && !closed ? <StatusMark tone="destructive" label="urgent" title="Harassment, scams, contact extraction or a hold: 1-hour target" /> : null}
-          <span className="font-medium">{name}</span>
+          <span className="font-medium">{caseCardNameOf(name)}</span>
           <StatusMark tone={level.tone} label={level.label} showLabel />
           {meta ? <span className="text-muted-foreground">{meta}</span> : null}
           {due ? <span className="ml-auto">{due}</span> : null}
