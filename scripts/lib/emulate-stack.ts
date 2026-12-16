@@ -292,6 +292,28 @@ async function registerStackWebhooks(
 
 let ephemeralSeq = 0;
 
+/**
+ * Seed the mock services' Layer-2 twins, or fail the boot. The other two
+ * `/_mock/seed` callers (scripts/emulate-dev.ts, packages/sim fullAppWorldSim)
+ * already refuse a non-2xx answer; this one awaited the fetch and never read
+ * the status, so a mock that answered 500 left the stack running unseeded
+ * while every surface still reported a clean boot.
+ */
+export async function seedMockServices(
+  mockUrl: string,
+  cities: readonly SeedCity[],
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  const seedRes = await fetchFn(`${mockUrl}/_mock/seed`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ reset: false, profile: "default", cities }),
+  });
+  if (!seedRes.ok) {
+    throw new Error(`MockServices /_mock/seed failed (${seedRes.status})`);
+  }
+}
+
 export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Promise<EmulateStackHandle> {
   assertNonDeployedEnvironment(process.env);
 
@@ -420,11 +442,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     });
     cleanupSteps.push(() => twinFetch.restore());
 
-    await fetch(`${simMode.mock.url}/_mock/seed`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reset: false, profile: "default", cities }),
-    });
+    await seedMockServices(simMode.mock.url, cities);
 
     let dbUrl: string;
     let ownsDb = false;
