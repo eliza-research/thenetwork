@@ -22,7 +22,7 @@ const assistants: Record<LinkedAssistant, Assistant> = { ChatGptAssistant: "chat
 export const UPDATE_HANDOFF_ASSISTANTS: readonly Assistant[] = linkedAssistants.map(kind => assistants[kind]);
 
 const ALLOWED_HOSTS = new Set(["chatgpt.com", "claude.ai", "grok.com", "ntwrk.party"]);
-const SHORTENERS = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|buff\.ly|rebrand\.ly|cutt\.ly|shorturl\.at)$/i;
+const SHORTENERS = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|buff\.ly|rebrand\.ly|cutt\.ly|shorturl\.at|we\.tl|file\.io|transfer\.sh|tmpfiles\.org|filebin\.net|sendgb\.com|catbox\.moe|0x0\.st)$/i;
 
 export function updatePrompt(token: string): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
