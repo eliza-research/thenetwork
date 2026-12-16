@@ -74,6 +74,9 @@ describe("dating onboarding before-reaching age ranges", () => {
     expect(extractSlopProfile([base + "before entering their 40s" + tail]).ageRange?.value).toEqual([18, 39]);
     expect(extractSlopProfile([base + "before reaching their late 30s" + tail]).ageRange?.value).toEqual([18, 35]);
     expect(extractSlopProfile([base + "before reaching their twenties" + tail]).ageRange?.value).toEqual([18, 19]);
+    expect(extractSlopProfile([base + "before they reach their 30s" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "before they reach 30s" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile(["I'm looking for men before they reach their 30s."]).ageRange?.value).toEqual([18, 29]);
   });
 
   it("merges a before-reaching cap with a stated bound instead of widening past it", () => {
@@ -82,6 +85,14 @@ describe("dating onboarding before-reaching age ranges", () => {
     expect(extractSlopProfile([base + "before reaching their 30s, over 25" + tail]).ageRange?.value).toEqual([26, 29]);
     expect(extractSlopProfile([base + "under 50, before reaching 30" + tail]).ageRange?.value).toEqual([18, 29]);
     expect(extractSlopProfile([base + "someone my age who is before reaching 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile(["I'm looking for men aged 25-35, before reaching 30."]).ageRange?.value).toEqual([25, 29]);
+    expect(extractSlopProfile([base + "aged 25-35, before reaching their 30s" + tail]).ageRange?.value).toEqual([25, 29]);
+  });
+
+  it("records no range when a before-reaching cap contradicts a stated bound or range", () => {
+    expect(extractSlopProfile([base + "over 40, before reaching their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "aged 45-55, before reaching their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "aged 45-55, before reaching 30" + tail]).ageRange?.value).toBeUndefined();
   });
 
   it("keeps self, third-party, excluded, future, party, temporal, and unit before-reaching phrases reading as before", () => {
@@ -98,5 +109,7 @@ describe("dating onboarding before-reaching age ranges", () => {
     expect(extractSlopProfile([base + "before reaching 30 days" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "my sister is before reaching their 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "don't want anyone before reaching their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm looking for men. I'll try dating again before reaching 30."]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'll be looking for men before reaching 30."]).ageRange?.value).toEqual([18, 29]);
   });
 });

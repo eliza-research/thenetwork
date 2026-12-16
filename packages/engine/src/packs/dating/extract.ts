@@ -509,6 +509,12 @@ function beforeReachingExcluded(s: string, at: number): boolean {
   if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
   if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*$/.test(seg)) return true;
   if (/\b(?:will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  // The speaker's own future action ("i'll try dating again before
+  // reaching 30") attaches the clause to the speaker, not to a wanted
+  // partner, even when words follow "i'll"; a partner-seeking frame
+  // after it ("i'll be looking for men before reaching 30") keeps it.
+  const futureAt = seg.search(/\b(?:i|we)(?:'ll|\s+(?:will|would|shall))\b/);
+  if (futureAt >= 0 && /\b(?:i|we)(?:'ll|\s+(?:will|would|shall))\s+(?:[a-z][a-z'-]*\s*){1,6}$/.test(seg) && !/\b(?:looking for|seeking|want|wants)\b/.test(seg.slice(futureAt))) return true;
   if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
   return negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg);
 }
@@ -545,7 +551,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     // excluded phrase ("don't want anyone before reaching their
     // 30s") states no wanted cap and the decade stays unread.
     const beforeReachingDecadeOf = (at: number): number | undefined => {
-      const mm = /\bbefore\s+(?:reaching|hitting|entering|getting to)\s+(?:their|his|her)\s*$/.exec(s.text.slice(0, at));
+      const mm = /\bbefore\s+(?:(?:reaching|hitting|entering|getting to)(?:\s+(?:their|his|her))?|(?:they|she|he)\s+(?:reach|reaches|hit|hits|enter|enters|get to|gets to)(?:\s+(?:their|his|her))?)\s*$/.exec(s.text.slice(0, at));
       return mm ? mm.index : undefined;
     };
     const mergeBeforeReachingDecade = (at: number, m: RegExpExecArray, spanLo: number) => {
@@ -554,7 +560,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const same = range && range.start >= s.start;
       const lo = same ? Math.max(range.value[0], own[0]) : own[0];
       const hi = same ? Math.min(range.value[1], own[1]) : own[1];
-      range = { value: hi >= lo ? [lo, hi] as [number, number] : own, start: same ? Math.min(range.start, s.start + at) : s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+      // Conflicting bounds ("aged 45-55, before reaching their 30s")
+      // state no consistent range: fail closed like the numeric path
+      // instead of recording the standalone cap and discarding the
+      // stated floor.
+      if (hi < lo) { range = undefined; beforeReachingDecadeRange = true; return; }
+      range = { value: [lo, hi] as [number, number], start: same ? Math.min(range.start, s.start + at) : s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
       beforeReachingDecadeRange = true;
     };
     for (const m of all(DECADE_PAIR_RX, s.text)) {
@@ -634,7 +645,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       return RANGE_UNIT_AFTER.test(after) || /^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?|guests?|people|states?|points?|\/)\b/.test(after) || /^\s*\//.test(after) || /^\s*(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/.test(after) || (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after));
     };
     const beforeReachingPartyBad = (m: RegExpExecArray): boolean => /^\s*(?:party|celebration)\b/.test(s.text.slice(m.index + m[0].length));
-    const beforeReachingCap = (m: RegExpExecArray, v: number): void => { if (v >= 18 && v <= 99 && (!hi || v < hi.v)) hi = { v, m }; };
+    let beforeReachingNumericCap = false;
+    const beforeReachingCap = (m: RegExpExecArray, v: number): void => { if (v >= 18 && v <= 99) { beforeReachingNumericCap = true; if (!hi || v < hi.v) hi = { v, m }; } };
     const beforeReachingNum = (digits: string | undefined, word: string | undefined): number => digits ? Number(digits) : wordNum(word!);
     for (const m of all(new RegExp(`\\bbefore\\s+(?:reaching|hitting|passing|crossing|getting to|making it to)\\s+(?:(?:the\\s+)?age(?:\\s+of)?\\s+|the big\\s+)?(?:(\\d{2})\\b|(${NUM_WORD_RX})\\b)`), s.text)) {
       if (beforeReachingUnitBad(m) || beforeReachingExcluded(s.text, m.index)) continue;
@@ -665,7 +677,18 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       // numeric bound pair.
       const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
+      // Bounds contradicting the cap ("over 40, before reaching
+      // their 30s") state no consistent range either.
       if (h >= l) range = { value: [l, h], start: range.start, end: Math.max(range.end, s.start + last.index + last[0].length), conf: 0.85 };
+      else range = undefined;
+    } else if (beforeReachingNumericCap && hi && range && range.start >= s.start && range.end <= s.start + s.text.length && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      // A numeric before-reaching cap intersects an explicit range
+      // already read in the sentence ("aged 25-35, before reaching
+      // 30" reads [25,29]), the way the decade cap merges above; a
+      // cap below the range's floor states no consistent range.
+      const h = Math.min(range.value[1], hi.v);
+      if (h >= range.value[0]) range = { value: [range.value[0], h], start: range.start, end: Math.max(range.end, s.start + hi.m.index + hi.m[0].length), conf: 0.85 };
+      else range = undefined;
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
