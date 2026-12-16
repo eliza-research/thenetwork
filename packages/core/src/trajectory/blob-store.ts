@@ -27,6 +27,9 @@ const safeKey = (key: string): string => {
   return normalized;
 };
 
+/** Keys are stored without leading slashes (see safeKey), so list arguments read the same way. */
+const listArg = (key: string): string => key.replace(/^\/+/, "");
+
 export interface R2TrajectoryConfig {
   endpoint: string;
   bucket: string;
@@ -63,7 +66,7 @@ export class R2TrajectoryBlobStore implements TrajectoryBlobStore {
   }
 
   async list(prefix: string, startAfter?: string): Promise<{ keys: string[]; isTruncated: boolean }> {
-    const result = await this.store.list({ prefix, startAfter });
+    const result = await this.store.list({ prefix: listArg(prefix), startAfter: startAfter === undefined ? undefined : listArg(startAfter) });
     return {
       keys: result.contents.map(item => item.key),
       isTruncated: result.isTruncated,
@@ -109,6 +112,8 @@ export class LocalFsTrajectoryBlobStore implements TrajectoryBlobStore {
   }
 
   async list(prefix: string, startAfter?: string): Promise<{ keys: string[]; isTruncated: boolean }> {
+    const cleanPrefix = listArg(prefix);
+    const cleanStartAfter = startAfter === undefined ? undefined : listArg(startAfter);
     const keys: string[] = [];
     const walk = async (dir: string, rel: string): Promise<void> => {
       const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -117,7 +122,7 @@ export class LocalFsTrajectoryBlobStore implements TrajectoryBlobStore {
         if (entry.isDirectory()) {
           await walk(join(dir, entry.name), nextRel);
         } else if (entry.isFile()) {
-          if (nextRel.startsWith(prefix) && (!startAfter || nextRel > startAfter)) {
+          if (nextRel.startsWith(cleanPrefix) && (!cleanStartAfter || nextRel > cleanStartAfter)) {
             keys.push(nextRel);
           }
         }
