@@ -75,8 +75,10 @@ export function parseVitestListOutput(stdout: string, root = ROOT): string[] {
     const line = rawLine.trim().replace(/^\[[^\]]+\]\s+/, "");
     if (!line || !/\.test\.tsx?$/.test(line)) continue;
     const rel = line.startsWith("/") ? relative(root, line) : line;
-    const normalized = rel.replaceAll("\\", "/");
-    if (!normalized.startsWith("..")) seen.add(normalized);
+    // One spelling per file: "./x.test.ts" and "x.test.ts" are the same shard entry, and a
+    // leading ".." segment is outside the root while "..foo.test.ts" is a file inside it.
+    const normalized = rel.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+    if (normalized !== ".." && !normalized.startsWith("../")) seen.add(normalized);
   }
   return [...seen].sort();
 }
