@@ -172,8 +172,14 @@ export class PhotoPages {
         return privateJson(200, { ok: true, state: r.state, ...(r.text ? { text: r.text } : {}) });
       }
       if (b.answer === "cancel") {
-        await this.o.sql.begin(tx => this.o.relay.dropDraft(tx, link.personId, link.app));
-        return privateJson(200, { ok: true, state: "cancelled" satisfies CheckAnswerState });
+        return this.o.sql.begin(async tx => {
+          const current = await this.o.relay.draftOf(link.personId, link.app, tx);
+          if (!current || current.id !== draft.id || current.revision !== draft.revision || current.purpose !== "send") {
+            return privateJson(200, { ok: true, state: "changed" satisfies CheckAnswerState });
+          }
+          await this.o.relay.dropDraft(tx, link.personId, link.app);
+          return privateJson(200, { ok: true, state: "cancelled" satisfies CheckAnswerState });
+        });
       }
       return this.o.sql.begin(async tx => {
         const slots = await this.o.relay.lockCheckSlots(tx, link.personId, link.app, draft.photoSetSha);
@@ -203,3 +209,4 @@ export class PhotoPages {
       : fail(410, "link_expired");
   }
 }
+
