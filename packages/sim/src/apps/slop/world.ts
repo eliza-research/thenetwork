@@ -104,6 +104,7 @@ const slotTime = (week: number, slot: number, city: SlopCity) => {
 export function createSlopWorld(o: Omit<SlopRunOptions, "matcher">): SlopWorld {
   const weeks = o.weeks ?? 4;
   requireSimulationCount(weeks, "weeks", 1);
+  if (o.capPerWeek !== undefined) requireSimulationCount(o.capPerWeek, "capPerWeek", 0);
   const personas = o.personas ? structuredClone(o.personas) : generateSlopPersonas({ ...o, seed: o.seed, weeks });
   const oracle = new SlopOracle(personas, o.seed, o.bodyTypes);
   const real = personas.filter(isSafe);
