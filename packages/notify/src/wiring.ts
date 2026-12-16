@@ -91,7 +91,7 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
       return targetQueue.enqueue(targetQueue.sql, [
         {
           id: x.idempotencyKey,
-          to: x.to,
+          to: typeof x.to === "string" ? x.to.trim() : x.to,
           kind: x.kind,
           text: x.text,
           timeZone: x.timeZone,
