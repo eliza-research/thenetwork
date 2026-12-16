@@ -7,7 +7,7 @@ export const PROXY_ROTATION_TEST = "proxy rotation preserves all four local site
 const PagesApp = Schema.Literals(["ntwrk", "slop", "peon", "friends"]);
 const readStagedProxyRotationReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
   environment: Schema.Literal("staging"),
-  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^(?!0{64}$)[0-9a-f]{64}$/)),
   overlap: Schema.Struct({
     previousPages: Schema.NonEmptyArray(PagesApp),
     currentPages: Schema.NonEmptyArray(PagesApp),
