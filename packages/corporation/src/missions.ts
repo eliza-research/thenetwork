@@ -448,6 +448,15 @@ export class MissionsEngine {
       };
     }
 
+    const tierPayouts = [input.tier2D7Cents, input.tier3D14Cents, input.tier4D30Cents];
+    if (tierPayouts.some((cents) => cents !== undefined && !Number.isFinite(cents))) {
+      return {
+        ok: false,
+        code: "TIER_PAYOUT_NOT_FINITE",
+        reason: "Mission tier payouts (tier2D7Cents, tier3D14Cents, tier4D30Cents) must be finite cent amounts.",
+      };
+    }
+
     const cap = Math.trunc(input.microBoostCapCents ?? DEFAULT_MICRO_BOOST_CAP_CENTS);
     if (!Number.isFinite(cap) || cap <= 0 || cap > this.dailyBoostCapCents) {
       return {
