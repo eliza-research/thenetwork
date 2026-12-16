@@ -399,7 +399,7 @@ export type EvidenceBasis = "stated" | "confirmed" | "observed" | "inferred" | "
  * source, not confirmed; "inferred" = derived or guessed (never confirmed); "vouched" = an inviter said it.
  */
 export function basisOf(f: FacetProvenance): EvidenceBasis {
-  const fromChat = f.source === undefined ? f.provenance === "said" : /^(chat|said|conversation|onboarding)$/i.test(f.source);
+  const fromChat = f.source === undefined ? f.provenance === "said" : /^(chat|said|conversation|onboarding|message|text|dm|imessage)$/i.test(f.source);
   if (f.provenance === "vouched" || f.source === "vouch") return "vouched";
   if (fromChat) return f.inferred === true || f.provenance === "inferred" ? "inferred" : "stated";
   if (f.confirmedByMember === true) return "confirmed";
