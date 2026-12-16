@@ -135,4 +135,18 @@ describe("dating onboarding knocking-on and directional age ranges", () => {
     expect(extractSlopProfile([base + "nobody has to be north of 30" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "knocking on 18" + tail]).ageRange?.value).toBeUndefined();
   });
+
+  it("carries a self or third-party subject across a comma, but not a wanted frame", () => {
+    expect(extractSlopProfile([base + "i'm 29, knocking on 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "i am 29, knocking on thirty" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my brother, knocking on 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my brother is 29, knocking on 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my sister, north of 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "will be 29, knocking on 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "don't want anyone, knocking on 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my brother, knocking on their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "i'm 29, looking for men knocking on 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "looking for men, knocking on 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "my brother is 29, looking for women knocking on 30" + tail]).ageRange?.value).toEqual([18, 29]);
+  });
 });
