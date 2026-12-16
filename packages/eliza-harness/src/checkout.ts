@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "SPOTIFY_CLIENT_SECRET" || key === "SOUNDCLOUD_API_KEY" || key === "BANDCAMP_API_KEY" || key === "TIDAL_API_KEY" || key === "DEEZER_API_KEY"
     ) {
       continue;
     }
