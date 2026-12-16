@@ -220,7 +220,7 @@ function hasSkippedPgGate(block: string, gates: readonly Gate[]): boolean {
 }
 
 function blockCacheFile(task: WorkerTask): { hash: string; file: string } | undefined {
-  if (!cacheDir || opts.quick || opts.llm) return undefined;
+  if (!cacheDir || opts.quick || opts.llm || opts.transcripts) return undefined;
   const pgTag = PG_BLOCKS.has(task.block) && process.env.REQUIRE_PG === "1" ? "pg1" : "pg0";
   const hash = simBlockHash(task.block);
   const safeId = task.id.replace(/[^a-z0-9_-]/gi, "_");
