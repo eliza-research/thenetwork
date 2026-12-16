@@ -16,10 +16,14 @@ function runVerdict(lines: string[]): { status: number | null; stdout: string } 
 const passing = JSON.stringify({
   ok: true,
   results: [{ ok: true, stage: "tests", summary: "all pass", detail: "" }],
+  next: "all green",
+  wrote: {},
 });
 const failing = JSON.stringify({
   ok: false,
   results: [{ ok: false, stage: "tests", summary: "one failure", detail: "" }],
+  next: "fix the failure",
+  wrote: {},
 });
 
 describe("check-verdict gate", () => {
@@ -42,11 +46,30 @@ describe("check-verdict gate", () => {
     const lying = JSON.stringify({
       ok: false,
       results: [{ ok: true, stage: "tests", summary: "all pass", detail: "" }],
+      next: "all green",
+      wrote: {},
     });
     expect(runVerdict([lying]).status).toBe(1);
   });
 
   test("a stray empty results line cannot erase a failing verdict", () => {
     expect(runVerdict([failing, '{"ok":true,"results":[]}']).status).toBe(1);
+  });
+
+  test("a verdict line without the check's next and wrote fields is not a verdict", () => {
+    const bare = JSON.stringify({
+      ok: true,
+      results: [{ ok: true, stage: "tests", summary: "all pass", detail: "" }],
+    });
+    const { status, stdout } = runVerdict([bare]);
+    expect(status).toBe(1);
+    expect(stdout).toContain("without a verdict");
+  });
+
+  test("a second well-formed verdict cannot replace the first", () => {
+    const { status, stdout } = runVerdict([failing, passing]);
+    expect(status).toBe(1);
+    expect(stdout).toContain("more than one verdict");
+    expect(runVerdict([passing, passing]).status).toBe(1);
   });
 });
