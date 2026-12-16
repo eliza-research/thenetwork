@@ -117,8 +117,11 @@ function matchesPath(pattern: string | undefined, path: string): boolean {
 }
 
 function copyChaosRule(rule: ChaosRule): ChaosRule {
-  const fault = { ...rule.fault } as ChaosRule["fault"] & { accounts?: string[] };
+  const fault = { ...rule.fault } as ChaosRule["fault"] & { accounts?: string[]; body?: unknown };
   if (Array.isArray(fault.accounts)) fault.accounts = [...fault.accounts];
+  // The http_error body is caller-owned JSON: a shallow copy would let mutating a
+  // returned rule rewrite the stored rule's response body (nested values included).
+  if (fault.body !== undefined) fault.body = structuredClone(fault.body);
   return { ...rule, fault };
 }
 
