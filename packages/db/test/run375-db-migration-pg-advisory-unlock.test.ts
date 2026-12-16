@@ -16,5 +16,8 @@ describe("db-migration-pg-advisory-unlock", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_advisory_unlock(42)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112) || 'g_advisory_unlock(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_advisory_unlock/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(49); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values (chr(112) || 'g_advisory_unlock(''x'')')", "0007_sample")).not.toThrow();
   });
 });
