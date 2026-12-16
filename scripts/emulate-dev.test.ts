@@ -11,7 +11,6 @@ import {
   EMULATE_DEFAULT_TIME_SCALE,
   parseEmulatePort,
   resolveAllowedDevPgPort,
-  seedMockServices,
 } from "./lib/emulate-stack.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
@@ -116,15 +115,52 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
   });
 });
 
-describe("seedMockServices", () => {
-  test("a non-2xx /_mock/seed answer fails instead of booting unseeded", async () => {
-    const failing = (async () => new Response("no", { status: 500 })) as typeof fetch;
-    await expect(seedMockServices("http://127.0.0.1:9", ["nyc"], failing)).rejects.toThrow(
-      "MockServices /_mock/seed failed (500)",
-    );
-    const ok = (async () => new Response("{}", { status: 200 })) as typeof fetch;
-    await expect(seedMockServices("http://127.0.0.1:9", ["nyc"], ok)).resolves.toBeUndefined();
-  });
+describe("bootEmulateStack with the loopback seed route", () => {
+  // Exercise the boot entry point, not just the helper: restoring the
+  // original unchecked fetch inside bootEmulateStack (helper kept) must
+  // fail here, because boot would sail past a seed 500 into database setup.
+  test.each([400, 500, 503, 200, 299])(
+    "seed HTTP %i determines whether boot gets as far as database setup",
+    async (status) => {
+      const { serveHttp } = await import("../packages/core/src/runtime/http.ts");
+      const fetchBefore = globalThis.fetch;
+      const seedPath = "/_mock/seed";
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname !== seedPath) return fetchBefore(input, init);
+        const fixture =
+          status === 200
+            ? undefined
+            : await serveHttp({
+                hostname: url.hostname,
+                port: 0,
+                fetch: () => new Response(null, { status }),
+              });
+        try {
+          const response = await fetchBefore(fixture ? new URL(seedPath, fixture.url) : input, init);
+          expect(response.status).toBe(status);
+          return response;
+        } finally {
+          await fixture?.stop(true);
+        }
+      };
+      try {
+        const boot = bootEmulateStack({
+          ephemeral: true,
+          withSites: false,
+          withObservatory: false,
+          withLivingWorld: false,
+          cities: ["nyc"],
+          dbUrl: "file:",
+        });
+        const expected =
+          status < 300 ? /postgres:\/\//i : `MockServices /_mock/seed failed (${status})`;
+        await expect(boot).rejects.toThrow(expected);
+      } finally {
+        globalThis.fetch = fetchBefore;
+      }
+    },
+  );
 });
 
 describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, autonomous matchmaker, engineJudge)", () => {
