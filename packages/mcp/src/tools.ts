@@ -511,7 +511,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     && !(name === "get_updates" && (k === "update_token" || k === "feedback"))
     && !(name === "get_context" && (k === "include" || k === "update_token"))
     && !(name === "set_availability" && (k === "days" || k === "windows" || k === "quietHours" || k === "timezone" || k === "notes"))
-    && !(name === "set_red_lines" && (k === "redLines" || k === "mode"))
+    && !(name === "set_red_lines" && (k === "redLines" || k === "red_lines" || k === "mode"))
     && !(name === "manage_domains" && (k === "enable" || k === "disable" || (supportsWorkModes && k === "work_modes")))
     && !(name === "prepare_signup" && (k === "firstName" || k === "homeCity" || k === "domains"))
     && !(changesLookingFor && k === "ref")
@@ -677,6 +677,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     return { ok: true, app: host.id, availability };
   }
   if (name === "set_red_lines") {
+    if (a.redLines === undefined && a.red_lines !== undefined) a.redLines = a.red_lines;
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     const mode = a.mode === undefined ? "merge" : a.mode;
     if (mode !== "merge" && mode !== "replace") return { ok: false, message: "mode must be merge or replace." };
