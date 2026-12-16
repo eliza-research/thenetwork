@@ -287,3 +287,30 @@ test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, 
   expect(saveIf).toContain("github.event_name == 'push'");
   expect(saveIf).toContain("github.event_name == 'schedule'");
 });
+
+test("turbo.json site and ui typecheck inputs cover the workspace files their programs import", () => {
+  const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
+    tasks: Record<string, { inputs?: string[]; outputs?: string[] }>;
+  };
+  const expected: Record<string, string[]> = {
+    "@thenetwork/site#typecheck": [
+      "$TURBO_DEFAULT$",
+      "../../packages/ui/src/**/*.{ts,tsx}",
+      "../../packages/core/src/**/*.ts",
+      "../../packages/notify/src/**/*.ts",
+      "../../tools/vibestack/tsconfig.base.json",
+    ],
+    "@thenetwork/ui#typecheck": [
+      "$TURBO_DEFAULT$",
+      "../../packages/core/src/**/*.ts",
+      "../../packages/notify/src/**/*.ts",
+      "../../tools/vibestack/tsconfig.base.json",
+      "../../tools/vibestack/vibestack/**/*.ts",
+    ],
+  };
+  for (const [task, deps] of Object.entries(expected)) {
+    for (const dep of deps) {
+      expect(turbo.tasks[task]?.inputs, `turbo.json ${task} missing dependency: ${dep}`).toContain(dep);
+    }
+  }
+});
