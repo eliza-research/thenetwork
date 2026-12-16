@@ -90,7 +90,7 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
       const targetQueue = opts.channelQueues?.[resolvedChannel] ?? queue;
       return targetQueue.enqueue(targetQueue.sql, [
         {
-          id: x.idempotencyKey,
+          id: typeof x.idempotencyKey === "string" ? x.idempotencyKey.trim() : x.idempotencyKey,
           to: x.to,
           kind: x.kind,
           text: x.text,
