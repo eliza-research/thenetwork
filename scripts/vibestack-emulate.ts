@@ -415,13 +415,46 @@ export function refreshManifestHashes(
   return { total: updatedEntries.length, changed, verifiedChanged, downgraded };
 }
 
-function extractManifestFlag(args: readonly string[]): string {
+interface LocalEmulateArgs {
+  readonly manifestPath: string;
+  readonly allowVerified: boolean;
+  readonly downgradeVerified: boolean;
+}
+
+function parseLocalEmulateArgs(
+  subcommand: "audit" | "refresh-hashes",
+  args: readonly string[],
+): LocalEmulateArgs {
+  const booleans =
+    subcommand === "audit"
+      ? new Set(["--json"])
+      : new Set(["--json", "--allow-verified", "--downgrade-verified"]);
+  const seen = new Set<string>();
+  let manifestPath = DEFAULT_MANIFEST_PATH;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]!;
-    if (arg === "--manifest" && args[i + 1]) return args[i + 1]!;
-    if (arg.startsWith("--manifest=")) return arg.slice("--manifest=".length);
+    const name = arg.startsWith("--manifest=") ? "--manifest" : arg;
+    if (name !== "--manifest" && !booleans.has(name)) {
+      throw new Error(`${subcommand}: unknown argument: ${arg}`);
+    }
+    if (seen.has(name)) throw new Error(`${subcommand}: duplicate option: ${name}`);
+    seen.add(name);
+    if (name === "--manifest") {
+      const value = arg.startsWith("--manifest=")
+        ? arg.slice("--manifest=".length)
+        : args[i + 1];
+      if (!value || value.startsWith("--")) {
+        throw new Error(`${subcommand}: --manifest requires a value`);
+      }
+      manifestPath = value;
+      if (!arg.includes("=")) i += 1;
+    }
   }
-  return DEFAULT_MANIFEST_PATH;
+  return {
+    manifestPath,
+    allowVerified: seen.has("--allow-verified"),
+    downgradeVerified: seen.has("--downgrade-verified"),
+  };
 }
 
 export async function runThenetworkEmulateCli(
@@ -442,7 +475,6 @@ export async function runThenetworkEmulateCli(
   }
 
   const wantsJson = rest.includes("--json");
-  const manifestPath = extractManifestFlag(rest);
 
   try {
     if (subcommand === "audit") {
@@ -450,6 +482,7 @@ export async function runThenetworkEmulateCli(
         out(EMULATE_USAGE);
         return 0;
       }
+      const { manifestPath } = parseLocalEmulateArgs("audit", rest);
       const audit = auditThenetworkExternalServices(root, { manifestPath });
       if (wantsJson) {
         out(JSON.stringify(audit, null, 2));
@@ -475,8 +508,10 @@ export async function runThenetworkEmulateCli(
     }
 
     if (subcommand === "refresh-hashes") {
-      const allowVerified = rest.includes("--allow-verified");
-      const downgradeVerified = rest.includes("--downgrade-verified");
+      const { manifestPath, allowVerified, downgradeVerified } = parseLocalEmulateArgs(
+        "refresh-hashes",
+        rest,
+      );
       if (allowVerified && downgradeVerified) {
         throw new Error("refresh-hashes: --allow-verified and --downgrade-verified are mutually exclusive");
       }

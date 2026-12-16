@@ -226,6 +226,38 @@ describe("refreshManifestHashes verified-entry guard", () => {
       expect(readRaw()).toBe(before);
     });
 
+    it("rejects unknown, duplicate, and value-less options without writing", async () => {
+      const before = readRaw();
+      const cases: Array<[string[], RegExp]> = [
+        [["--allow-verifed"], /unknown argument: --allow-verifed/],
+        [["extra"], /unknown argument: extra/],
+        [["--json=true"], /unknown argument: --json=true/],
+        [["--manifest"], /--manifest requires a value/],
+        [["--manifest", "--json"], /--manifest requires a value/],
+        [["--manifest="], /--manifest requires a value/],
+        [["--manifest", "a.json", "--manifest", "b.json"], /duplicate option: --manifest/],
+        [["--json", "--json"], /duplicate option: --json/],
+        [["--allow-verified", "--allow-verified"], /duplicate option: --allow-verified/],
+      ];
+      for (const [args, pattern] of cases) {
+        const res = await cli(args);
+        expect(res.code).toBe(1);
+        expect([...res.stdout, ...res.stderr].join("\n")).toMatch(pattern);
+        expect(readRaw()).toBe(before);
+      }
+    });
+
+    it("rejects an unknown audit option instead of auditing the default manifest", async () => {
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const code = await runThenetworkEmulateCli(["audit", "--manifes", "x.json"], root, {
+        stdout: (line) => stdout.push(line),
+        stderr: (line) => stderr.push(line),
+      });
+      expect(code).toBe(1);
+      expect(stderr.join("\n")).toMatch(/unknown argument: --manifes/);
+    });
+
     it("documents both flags in help", async () => {
       const stdout: string[] = [];
       const code = await runThenetworkEmulateCli(["--help"], root, { stdout: (line) => stdout.push(line) });
