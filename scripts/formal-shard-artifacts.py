@@ -74,7 +74,17 @@ def restore(source, shard_index=2, shard_count=2):
     CACHE.mkdir(parents=True, exist_ok=True)
     for name in missing:
         pending = CACHE / f"{name}.incoming"
-        shutil.copyfile(raw / name, pending)
+        # The cache directory is restored from actions/cache, so a stale
+        # .incoming entry can be a link: copying onto it would write the
+        # receipt through the link and then rename the link itself into
+        # place as the receipt. Drop whatever is there and create the
+        # pending file exclusively, so the bytes land in a regular file
+        # inside the cache, like every other receipt this script trusts.
+        pending.unlink(missing_ok=True)
+        with (raw / name).open("rb") as source, os.fdopen(
+            os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "wb"
+        ) as target:
+            shutil.copyfileobj(source, target)
         pending.replace(CACHE / name)
     print(f"Verified {len(actions)} current-attempt shard {shard_index}/{shard_count} receipts and imported {len(missing)} new ones")
 
