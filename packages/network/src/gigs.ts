@@ -104,6 +104,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
   [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread(?:er|ers|ing)?|bookkeep(?:er|ers|ing)?|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*)\b(?:jibble(?:\s+(?:timesheets?|attendance))?|myhours(?:\s+(?:timers?|timesheets?|reports?))?)\b(?!\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b|\s+\w+\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b|\s+(?:declined|rejected)\b)/i, "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
   [/\bpainters?\b/i, "labor_moving"],
 ];
@@ -119,6 +120,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*)\b(?:jibble(?:\s+(?:timesheets?|attendance))?)\b(?!\s+(?:declined|rejected)\b)/i, "jibble"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*)\b(?:myhours(?:\s+(?:timers?|timesheets?|reports?))?)\b(?!\s+(?:declined|rejected)\b)/i, "myhours"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
