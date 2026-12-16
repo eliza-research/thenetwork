@@ -37,7 +37,7 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   ops: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "deploy"],
   pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   "pipeline-slop": ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
-  audit: ["packages/db", "packages/network/db", "packages/platform/db", "data/synthetic", "sites", "apps/site", "packages/design-system", "deploy"],
+  audit: ["packages/db", "packages/network/db", "packages/platform/db", "data/synthetic", "sites", "apps/site", "packages/design-system", "deploy", "plugins"],
   "full-app": ["packages/db", "packages/network/db", "packages/platform/db", "sites", "apps/site", "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", "test/twins", "deploy"],
 };
 
