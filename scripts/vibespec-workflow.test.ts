@@ -287,3 +287,11 @@ test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, 
   expect(saveIf).toContain("github.event_name == 'push'");
   expect(saveIf).toContain("github.event_name == 'schedule'");
 });
+
+test("setup-quint refuses a non-Linux-x64 runner before it caches the x86_64 evaluator", () => {
+  const action = readFileSync(new URL("../.github/actions/setup-quint/action.yml", import.meta.url), "utf8");
+  const guard = '[[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]';
+  expect(action).toContain(guard);
+  expect(action.indexOf(guard)).toBeLessThan(action.indexOf("quint_evaluator-x86_64-unknown-linux-gnu.tar.gz"));
+  expect(action.indexOf(guard)).toBeLessThan(action.indexOf("actions/cache/restore"));
+});
