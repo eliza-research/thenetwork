@@ -47,6 +47,12 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("born 12/31/1990, zip 10001")).toBe("born 12/31/1990, zip 10001");
   });
 
+  it("masks underscore-grouped SSNs joined to identifier text", () => {
+    expect(maskPii("ssn_123_45_6789")).toBe("ssn_[REDACTED_SSN]");
+    expect(maskPii("id_123_45_6789_backup")).toBe("id_[REDACTED_SSN]_backup");
+    expect(maskPii("123_45_6789_x")).toBe("[REDACTED_SSN]_x");
+  });
+
   it("preserves year and ISO date lists with repeated spaces", () => {
     expect(maskPii("Years 1996    2000    2004    2008")).toBe("Years 1996    2000    2004    2008");
     expect(maskPii("Dates 2026-12-08    2026-12-09")).toBe("Dates 2026-12-08    2026-12-09");
