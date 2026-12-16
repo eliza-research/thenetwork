@@ -15,12 +15,17 @@ export type DisclosureProps = Omit<ComponentProps<typeof CollapsiblePrimitive.Ro
 };
 
 /** Content a person opens only when they need it, under a line that names it. Built on the Radix Collapsible: the summary is a button with `aria-expanded`, and `open` with `onOpenChange` controls it. */
+export function disclosureSummaryOf(summary: ReactNode): ReactNode {
+  return typeof summary === "string" ? summary.trim() : summary;
+}
+
 export function Disclosure({ summary, summaryClassName, contentClassName, className, children, ...props }: DisclosureProps) {
+  const shownSummary = disclosureSummaryOf(summary);
   return (
     <CollapsiblePrimitive.Root className={className} {...props}>
       <CollapsiblePrimitive.Trigger className={cn(focusRing, "flex w-full cursor-pointer items-center gap-2 rounded-sm text-left text-sm font-medium text-foreground", summaryClassName)}>
         <Icon name="chevronRight" className="text-muted-foreground transition-transform duration-fast [[data-state=open]>&]:rotate-90" />
-        {summary}
+        {shownSummary}
       </CollapsiblePrimitive.Trigger>
       <CollapsiblePrimitive.Content className={cn("pt-2 pl-6 text-sm text-foreground", contentClassName)}>{children}</CollapsiblePrimitive.Content>
     </CollapsiblePrimitive.Root>
