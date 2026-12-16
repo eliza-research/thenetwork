@@ -13,7 +13,10 @@ describe("mcp-domains-turn-on-enable", () => {
     expect("enable" in input).toBe(false);
     expect(checkArgs("my_photos", {"turn_on": ["friendship"]}, [host.id], host).ok).toBe(false);
     const bothResult = checkArgs("manage_domains", {"turn_on": "bogus_alias_value", "enable": ["friendship"]}, [host.id], host);
-    expect(bothResult.ok).toBe(true);
-    if (bothResult.ok) expect(bothResult.domains?.enable).toEqual(["friendship"]);
+    expect(bothResult.ok).toBe(false);
+    expect(checkArgs("manage_domains", {"enable": ["friendship"], "turn_on": ["dating"]}, [host.id], host).ok).toBe(false);
+    const sameResult = checkArgs("manage_domains", {"enable": ["friendship"], "turn_on": ["friendship"]}, [host.id], host);
+    expect(sameResult.ok).toBe(true);
+    if (sameResult.ok) expect(sameResult.domains?.enable).toEqual(["friendship"]);
   });
 });
