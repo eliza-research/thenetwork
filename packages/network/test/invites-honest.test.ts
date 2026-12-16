@@ -672,3 +672,74 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads every trust-as-depth phrasing as well depth, negated as somewhat", () => {
+  const well = (durationMonths: number) => ({ durationMonths, depth: "well" as const });
+  const somewhat = (durationMonths: number) => ({ durationMonths, depth: "somewhat" as const });
+  for (const [input, expected] of [
+    ["known her 5 years, I trust her completely", well(60)],
+    ["known him 5 years, I'd trust him with my life", well(60)],
+    ["known them 5 years, I trust them implicitly", well(60)],
+    ["known her 5 years, I trust her fully", well(60)],
+    ["known him 5 years, I trust him with everything", well(60)],
+    ["known her 5 years, she's my confidant", well(60)],
+    ["known him 5 years, he is my confidante", well(60)],
+    ["known her 5 years, I confide in her", well(60)],
+    ["known her 5 years, we confide in each other", well(60)],
+    ["known her 5 years, I tell her everything", well(60)],
+    ["known him 5 years, I can tell him anything", well(60)],
+    ["known her 5 years, we tell each other everything", well(60)],
+    ["known her 5 years, she knows me inside out", well(60)],
+    ["known him 5 years, he knows all my secrets", well(60)],
+    ["known her 5 years, she knows everything about me", well(60)],
+    ["known her 5 years, she's my go-to person", well(60)],
+    ["known her 5 years, she's the first person I call", well(60)],
+    ["known her 5 years, she's the first person I turn to", well(60)],
+    ["known her 5 years, she's my rock", well(60)],
+    ["known her 5 years, she's a shoulder to cry on", well(60)],
+    ["known her 5 years, she's my ride or die", well(60)],
+    ["known her 5 years, we're partners in crime", well(60)],
+    ["known her 5 years, she's my partner in crime", well(60)],
+    ["known her 5 years, we're thick as thieves", well(60)],
+    ["known her 5 years, we're two peas in a pod", well(60)],
+    ["known her 5 years, we're joined at the hip", well(60)],
+    ["known her 5 years, I can't imagine life without her", well(60)],
+    ["known him 5 years, I couldn't imagine my life without him", well(60)],
+    ["known her 5 years, I would do anything for her", well(60)],
+    ["known her 5 years, she would do anything for me", well(60)],
+    ["known her 5 years, she always has my back", well(60)],
+    ["known her 5 years, she has my back", well(60)],
+    ["known her 5 years, she's always there for me", well(60)],
+    ["known her 5 years, I can always lean on her", well(60)],
+    ["known her 5 years, she’s my confidant", well(60)],
+    ["known her 5 months, she's not my confidant", somewhat(5)],
+    ["known her 5 months, I don't trust her completely", somewhat(5)],
+    ["known her 5 months, I wouldn't tell her everything", somewhat(5)],
+    ["known her 5 months, she isn't my rock", somewhat(5)],
+    ["known her 5 months, she's not my ride or die", somewhat(5)],
+    ["known her 5 months, I never confide in her", somewhat(5)],
+    ["known her 5 years, wouldn't say I trust her with my life", somewhat(60)],
+    ["known her 5 months, she's not the first person I call", somewhat(5)],
+    ["known her 5 months, hardly my go-to person", somewhat(5)],
+    ["known her 5 months, we aren't partners in crime", somewhat(5)],
+    ["known her 5 months, not thick as thieves", somewhat(5)],
+    ["known her 5 months, she never has my back", somewhat(5)],
+  ] as const) {
+    expect(inviteVouchEvidence(input)).toEqual(expected);
+  }
+  // Bare trust, a rock-climbing partner, a go-to restaurant, knowing a
+  // subject, a past first call and a possessive confidant state no depth.
+  for (const input of [
+    "known her 5 years, I trust her",
+    "known her 5 years, I trust her judgment",
+    "known her 5 years, she's my rock climbing partner",
+    "known her 5 years, she's my rock music collection",
+    "known her 5 years, she knows everything about cars",
+    "known her 5 years, my go-to restaurant",
+    "known her 5 years, she was the first person I called",
+    "known her 5 years, we're friends",
+    "known her 5 years, she's my confidant's sister",
+  ]) {
+    expect(inviteVouchEvidence(input)).toBeUndefined();
+  }
+});

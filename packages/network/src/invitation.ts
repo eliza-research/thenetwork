@@ -101,13 +101,51 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Trust stated as depth is the same well depth in every phrasing, in one
+// table instead of one pattern per phrasing: trusting them completely or
+// with my life, a confidant, confiding in them, telling them everything,
+// knowing me inside out or all my secrets, a go-to person or the first
+// person I call, my rock, a shoulder to cry on, a ride or die, partners in
+// crime, thick as thieves, two peas in a pod, joined at the hip, not being
+// able to imagine life without them, doing anything for them, always
+// having my back or being there for me, and leaning on them. Negating one
+// reads as somewhat, as negating best friends already does; bare trust
+// ("I trust her", "I trust her judgment"), a rock-climbing partner, a
+// go-to restaurant and a possessive confidant state no depth.
+const trustPronoun = String.raw`(?:her|him|them)`;
+const trustPhrase =
+  String.raw`trust\s+${trustPronoun}\s+(?:completely|fully|totally|implicitly|absolutely|with\s+my\s+life|with\s+everything)` +
+  String.raw`|(?:my|our)\s+confidant(?:e|es|s)?` +
+  String.raw`|confide\s+in\s+(?:${trustPronoun}|each\s+other)` +
+  String.raw`|tell\s+(?:${trustPronoun}|each\s+other)\s+(?:everything|anything)` +
+  String.raw`|knows?\s+(?:me\s+inside\s+out|all\s+my\s+secrets|everything\s+about\s+me)` +
+  String.raw`|go-to\s+person` +
+  String.raw`|first\s+person\s+i\s+(?:call|turn\s+to|text)` +
+  String.raw`|my\s+rock(?!\s+(?:climbing|music|band|garden)\b)` +
+  String.raw`|shoulder\s+to\s+cry\s+on` +
+  String.raw`|ride\s+or\s+die` +
+  String.raw`|partners?\s+in\s+crime` +
+  String.raw`|thick\s+as\s+thieves` +
+  String.raw`|two\s+peas\s+in\s+a\s+pod` +
+  String.raw`|joined\s+at\s+the\s+hip` +
+  String.raw`|(?:can|could)(?:n?['’]t|\s+not)\s+imagine\s+(?:my\s+)?life\s+without\s+${trustPronoun}` +
+  String.raw`|would\s+do\s+anything\s+for\s+(?:${trustPronoun}|me)` +
+  String.raw`|always\s+(?:has\s+my\s+back|there\s+for\s+me)|has\s+my\s+back|got\s+my\s+back` +
+  String.raw`|lean\s+on\s+${trustPronoun}`;
+const negatedTrustDepth = new RegExp(
+  String.raw`\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would|could)(?:n['’]t|\s+not))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their|the|a|an|say|i|we|she|he|they|is|are)\s+){0,3}(?:${trustPhrase})\b(?!['’])`,
+  "i",
+);
+const trustDepth = new RegExp(String.raw`\b(?:${trustPhrase})\b(?!['’])`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedTrustDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [trustDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
