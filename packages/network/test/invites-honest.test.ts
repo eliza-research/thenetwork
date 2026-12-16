@@ -677,4 +677,6 @@ test("inviteVouchEvidence reads closest friends as well depth", () => {
   expect(inviteVouchEvidence("5 years, we're closest friends")).toEqual({ durationMonths: 60, depth: "well" });
   expect(inviteVouchEvidence("2 years, they are closest friends")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("5 months, we aren't closest friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, we’re closest friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 months, we aren’t closest friends")).toBeUndefined();
 });
