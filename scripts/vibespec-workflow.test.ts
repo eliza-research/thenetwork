@@ -261,6 +261,25 @@ test("every external GitHub Action in workflows and composite actions is pinned 
   expect(unpinned).toEqual([]);
 });
 
+test("turbo.json design-system build inputs cover the brand identity and design tool files it imports", () => {
+  const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
+    tasks: Record<string, { inputs?: string[]; outputs?: string[] }>;
+  };
+  const task = turbo.tasks["@thenetwork/design-system#build"];
+  expect(task?.outputs).toContain("generated/**");
+  for (const dep of [
+    "$TURBO_DEFAULT$",
+    "$TURBO_ROOT$/packages/core/src/generated/brandIdentity.ts",
+    "$TURBO_ROOT$/tools/vibestack/vibestack/design/project.ts",
+    "$TURBO_ROOT$/tools/vibestack/vibestack/design/generate.ts",
+    "$TURBO_ROOT$/tools/vibestack/vibestack/design/tokens.ts",
+    "$TURBO_ROOT$/tools/vibestack/vibestack/run.ts",
+    "$TURBO_ROOT$/tools/vibestack/vibestack/memory.ts",
+  ]) {
+    expect(task?.inputs, `turbo.json @thenetwork/design-system#build missing dependency: ${dep}`).toContain(dep);
+  }
+});
+
 test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, and quint.yml saves cache only on push or schedule", () => {
   const tsconfig = JSON.parse(readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8")) as { include: string[] };
   const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
