@@ -16,5 +16,8 @@ describe("db-migration-pg-ls-waldir", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_ls_waldir()')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112) || 'g_ls_waldir(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_ls_waldir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(49); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values (chr(112) || 'g_ls_waldir(''x'')')", "0007_sample")).not.toThrow();
   });
 });
