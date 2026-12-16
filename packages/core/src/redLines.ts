@@ -59,6 +59,8 @@ export const ALCOHOL_OPTIONAL_TOKENS: ReadonlySet<string> = new Set([
 
 export const VEGETARIAN_TOKENS: ReadonlySet<string> = new Set([
   "vegetarian",
+  "vegetarian_only",
+  "vegetarian_friendly",
 ]);
 
 export const VEGAN_TOKENS: ReadonlySet<string> = new Set([
