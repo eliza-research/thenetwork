@@ -100,6 +100,8 @@ export const LOW_WALKING_TOKENS: ReadonlySet<string> = new Set([
 export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new Set([
   "smoke_free",
   "no_smoking",
+  "non_smoking",
+  "cigarette_free",
   "non_smoker",
   "slop:dealbreaker:smoker",
   "dating:dealbreaker:smoker",
