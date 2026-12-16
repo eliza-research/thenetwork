@@ -44,13 +44,17 @@ function isSecretKey(key: string): boolean {
   );
 }
 
+/** Credential-shaped substrings, wherever they appear in a logged string. */
+function stripSecrets(value: string): string {
+  return value
+    .replace(/\b(Bearer\s+|Basic\s+)\S+/gi, "$1[redacted]")
+    .replace(/(api[_-]?key|secret|token|password)=[^&\s]+/gi, "$1=[redacted]");
+}
+
 export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (depth > 4) return "[truncated]";
   if (typeof value === "string") {
-    const stripped = value
-      .replace(/\b(Bearer\s+|Basic\s+)\S+/gi, "$1[redacted]")
-      .replace(/(api[_-]?key|secret|token|password)=[^&\s]+/gi, "$1=[redacted]");
-    return maskPii(stripped).slice(0, 500);
+    return maskPii(stripSecrets(value)).slice(0, 500);
   }
   if (Array.isArray(value)) {
     return value.slice(0, 20).map((item) => sanitizeValue(item, depth + 1));
@@ -73,7 +77,9 @@ export function sanitizeHeaders(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of headers.entries()) {
     const lower = k.toLowerCase();
-    out[lower] = isSecretKey(lower) ? "[redacted]" : maskPii(v).slice(0, 200);
+    // A credential can ride in a header whose name is not itself secret-shaped
+    // (x-custom-auth: Bearer ...), so strip credential shapes from every value.
+    out[lower] = isSecretKey(lower) ? "[redacted]" : maskPii(stripSecrets(v)).slice(0, 200);
   }
   return out;
 }
