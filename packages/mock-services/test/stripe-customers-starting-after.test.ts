@@ -44,11 +44,11 @@ describe("stripe customers list starting_after pagination", () => {
     ];
     const first = await listCustomers(mock, { limit: "2" });
     expect(first.status).toBe(200);
-    expect(first.json.data.map((c) => c.id)).toEqual([ids[0], ids[1]]);
+    expect(first.json.data.map((c) => c.id)).toEqual([ids[2], ids[1]]);
     expect(first.json.has_more).toBe(true);
     const second = await listCustomers(mock, { limit: "2", starting_after: ids[1]! });
     expect(second.status).toBe(200);
-    expect(second.json.data.map((c) => c.id)).toEqual([ids[2]]);
+    expect(second.json.data.map((c) => c.id)).toEqual([ids[0]]);
     expect(second.json.has_more).toBe(false);
   });
 
@@ -68,7 +68,15 @@ describe("stripe customers list starting_after pagination", () => {
       cursor = page.json.data[0]!.id;
       if (!page.json.has_more) break;
     }
-    expect(seen).toEqual(ids);
+    expect(seen).toEqual([...ids].reverse());
+  });
+
+  test("default limit is 10 like real Stripe", async () => {
+    for (let i = 0; i < 12; i++) await createCustomer(mock, `user${i}@ntwrk.test`);
+    const page = await listCustomers(mock);
+    expect(page.status).toBe(200);
+    expect(page.json.data).toHaveLength(10);
+    expect(page.json.has_more).toBe(true);
   });
 
   test("unknown starting_after is rejected", async () => {
