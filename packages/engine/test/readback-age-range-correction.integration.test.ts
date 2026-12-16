@@ -74,6 +74,14 @@ describe("dating onboarding approach and decade-exit age ranges", () => {
     expect(extractSlopProfile([base + "done with their 30s" + tail]).ageRange?.value).toEqual([40, 99]);
     expect(extractSlopProfile([base + "done with their late 20s" + tail]).ageRange?.value).toEqual([30, 99]);
     expect(extractSlopProfile([base + "not done with their 20s" + tail]).ageRange?.value).toEqual([20, 29]);
+    expect(extractSlopProfile([base + "halfway through their 20s" + tail]).ageRange?.value).toEqual([20, 29]);
+    expect(extractSlopProfile([base + "partway through their 20s" + tail]).ageRange?.value).toEqual([20, 29]);
+    expect(extractSlopProfile([base + "midway through their 20s" + tail]).ageRange?.value).toEqual([20, 29]);
+    expect(extractSlopProfile([base + "going through their 20s" + tail]).ageRange?.value).toEqual([20, 29]);
+    expect(extractSlopProfile([base + "part way through their 20s" + tail]).ageRange?.value).toEqual([20, 29]);
+    expect(extractSlopProfile([base + "halfway through their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "halfway through their late 20s" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "halfway through their 20s, under 50" + tail]).ageRange?.value).toEqual([20, 29]);
   });
 
   it("reads the \"30 mark\" as the ages from or above the number, and its negation as the ages up to it", () => {

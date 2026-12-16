@@ -548,7 +548,15 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     const decadeApproachOf = (at: number) => {
       const pre = s.text.slice(0, at);
       const exit = /\b(?:done with|all through|through)\s+(?:their|his|her|the)\s*$/.exec(pre);
-      if (exit && !negated(s.text, exit.index, 3)) return { kind: "exit" as const, index: exit.index };
+      if (exit && !negated(s.text, exit.index, 3)) {
+        // "halfway through their 20s" and its kin ("partway",
+        // "midway", "going through") state someone still inside
+        // the decade, not past it, so a midway-style prefix before
+        // a bare "through" keeps the bare decade reading instead
+        // of the exit floor; "all through" stays an exit.
+        const midwayThrough = exit[0].startsWith("through") && /\b(?:half[\s-]?way|part[\s-]?way|mid[\s-]?way|going)\s+$/.test(pre.slice(0, exit.index));
+        if (!midwayThrough) return { kind: "exit" as const, index: exit.index };
+      }
       const approach = /\bstaring down\s+(?:their|his|her)\s*$/.exec(pre);
       if (approach) return { kind: "approach" as const, index: approach.index };
       return undefined;
