@@ -340,7 +340,11 @@ export function parsePosting(body: string): PostingDraft {
   roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ")
     .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ");
-  const seniorityText = levelText.replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal)\b/gi, " ");
+  // A refused level list refuses every item in it: "not junior or
+  // mid-level, senior level" must not leave mid-level behind to be read
+  // as the seniority, the same coordinated-negation rule the work-mode
+  // reader (REFUSED_MODE) already applies.
+  const seniorityText = levelText.replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal)\b(?:\s+(?:or|nor|and)\s+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal)\b)*/gi, " ");
   for (const [re, n] of SENIORITY) if (re.test(seniorityText)) { d.seniority = n; break; }
   const lvl = /\blevel\s*([1-5])\b/i.exec(seniorityText);
   if (lvl) d.seniority = Number(lvl[1]);
@@ -348,7 +352,7 @@ export function parsePosting(body: string): PostingDraft {
   if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
   else if (SPONSORSHIP_OFFER.test(t)) d.sponsors = true;
   const typeText = roleText
-    .replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ")
+    .replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b(?:\s+(?:or|nor|and)\s+(?:a )?(?:full|part)[- ]?time\b)*/gi, " ")
     .replace(REFUSED_CONTRACT, " ")
     .replace(/\b(?:work(?:ing)? with|manag(?:e|ing)|supervis(?:e|ing)) (?:independent )?contractors?\b/gi, " ");
   const jobTypes: [RegExp, NonNullable<PostingDraft["jobType"]>][] = [
@@ -826,3 +830,4 @@ export const SEAT_COPY = {
 /** The seat of an opportunity, if the engine proposed it for a job seat (participants carry the seat id). */
 export function seatIn(participants: readonly MemberId[]): MemberId | undefined { return participants.find(isSeatId); }
 export { isSeatId, seatIdOf, seatOwnerOf, postingIdOf };
+
