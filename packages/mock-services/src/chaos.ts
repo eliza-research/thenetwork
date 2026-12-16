@@ -117,9 +117,9 @@ function matchesPath(pattern: string | undefined, path: string): boolean {
 }
 
 function copyChaosRule(rule: ChaosRule): ChaosRule {
-  const fault = { ...rule.fault } as ChaosRule["fault"] & { accounts?: string[] };
-  if (Array.isArray(fault.accounts)) fault.accounts = [...fault.accounts];
-  return { ...rule, fault };
+  // Deep copy: an http_error fault carries a nested body object, and a shallow
+  // copy would let the caller (or a listed rule) rewrite the stored response.
+  return { ...rule, fault: structuredClone(rule.fault) };
 }
 
 export class ChaosEngine {
