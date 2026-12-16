@@ -45,12 +45,23 @@ export class ObjectStore {
   }
 
   async list({ prefix, startAfter }: { prefix: string; startAfter?: string }) {
-    const result = await this.client.send(new ListObjectsV2Command({
-      Bucket: this.bucket, Prefix: prefix, StartAfter: startAfter,
-    }));
-    return {
-      contents: result.Contents?.flatMap(object => object.Key === undefined ? [] : [{ key: object.Key }]) ?? [],
-      isTruncated: result.IsTruncated ?? false,
-    };
+    // ListObjectsV2 returns at most one page (1000 keys): follow the
+    // continuation token until the listing is complete, like the local
+    // and memory blob stores that return every key. Callers that only
+    // read `contents` otherwise silently lose every key past page one.
+    const contents: { key: string }[] = [];
+    let continuationToken: string | undefined;
+    for (;;) {
+      const result = await this.client.send(new ListObjectsV2Command({
+        Bucket: this.bucket, Prefix: prefix, StartAfter: startAfter,
+        ContinuationToken: continuationToken,
+      }));
+      contents.push(...(result.Contents?.flatMap(object => object.Key === undefined ? [] : [{ key: object.Key }]) ?? []));
+      if (!result.IsTruncated) return { contents, isTruncated: false };
+      if (!result.NextContinuationToken || result.NextContinuationToken === continuationToken) {
+        return { contents, isTruncated: true };
+      }
+      continuationToken = result.NextContinuationToken;
+    }
   }
 }
