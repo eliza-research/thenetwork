@@ -21,7 +21,9 @@ function foldText(text: string): string {
   return text.replace(/[‘’ʼ`´]/g, "'").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]+/g, "").normalize("NFC");
 }
 
+const VES_SINGULARS: Record<string, string> = { wolves: "wolf", shelves: "shelf", calves: "calf", halves: "half", leaves: "leaf", knives: "knife", wives: "wife", lives: "life" };
 function stemWord(w: string): string {
+  if (VES_SINGULARS[w]) return VES_SINGULARS[w]!;
   return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 }
 
