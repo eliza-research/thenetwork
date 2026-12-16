@@ -1,5 +1,5 @@
 // Runs against packages/design-system: its tokens.json, design.md and installed Tailwind and ESLint.
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
@@ -186,6 +186,22 @@ test("check passes on the project's tokens and design.md, and detects a stale de
   const next = applyChanges(tokens, [primary]).tokens
   expect(check(next, doc)).toEqual([expect.stringContaining("design.md: the token table is stale")])
   expect(check(next, syncDoc(doc, next))).toEqual([])
+})
+
+test("the design CLI refuses arguments it does not understand instead of building or applying", () => {
+  mkdirSync(join(dir, ".cache"), { recursive: true })
+  const copy = mkdtempSync(join(dir, ".cache/design-cli-"))
+  onTestFinished(() => rmSync(copy, { recursive: true, force: true }))
+  for (const file of ["tokens.json", "design.md"]) cpSync(join(dir, file), join(copy, file))
+  const run = (args: string[]) => spawnSync("node", [here("../cli.ts"), ...args], { cwd: copy, encoding: "utf8" })
+  // `build --check` must not rewrite the generated files, and a second changes file must not be dropped.
+  for (const args of [["build", "--check"], ["check", "extra"], ["apply", "changes.json", "other.json", "--write"], ["apply", "changes.json", "--wirte"]]) {
+    const refused = run(args)
+    expect(refused.status, args.join(" ")).toBe(1)
+    expect(refused.stderr, args.join(" ")).toContain("usage: cli.ts build | check | apply <changes.json> [--write]")
+  }
+  expect(existsSync(join(copy, "generated"))).toBe(false)
+  expect(run(["check"]).status).toBe(0)
 })
 
 test("a build rewrites only what changed and returns those files, and the ESLint config flags values that bypass the tokens and accepts token classes", async () => {
