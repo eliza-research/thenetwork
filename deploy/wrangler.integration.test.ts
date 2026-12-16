@@ -76,6 +76,14 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
       expect(invoke(choice, ["dev", "--tunnel", "--no-tunnel"]).exitCode).toBe(0);
       expect(invoke(choice, ["dev", "--tunnel=false"]).exitCode).toBe(0);
       expect(invoke(choice, ["dev", "--tunnel", "false"]).exitCode).toBe(0);
+      expect(invoke(choice, ["dev", "--ip", "0.0.0.0"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--ip=0.0.0.0"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--ip", "::"]).exitCode).toBe(3);
+      expect(invoke(choice, ["pages", "dev", "--ip", "192.168.1.5"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--ip", "127.0.0.1", "--ip", "0.0.0.0"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--ip", "127.0.0.1"]).exitCode).toBe(0);
+      expect(invoke(choice, ["dev", "--ip=localhost"]).exitCode).toBe(0);
+      expect(invoke(choice, ["dev", "--ip", "0.0.0.0", "--ip", "::1"]).exitCode).toBe(0);
       expect(invoke(choice, ["--help", "deploy"]).exitCode).toBe(0);
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
