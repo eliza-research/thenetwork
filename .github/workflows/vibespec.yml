@@ -32,6 +32,8 @@ on:
       - '.github/actions/setup-pnpm-cache/**'
       - '.github/actions/setup-quint/**'
       - 'scripts/check-verdict.ts'
+      - 'scripts/require-pg.ts'
+      - 'packages/db/dev-pg.ts'
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:
