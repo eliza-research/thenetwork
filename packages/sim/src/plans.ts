@@ -221,6 +221,12 @@ export function planPicksText(picks: readonly string[], options: readonly { key:
 /** Reference parser for planPicksText (what a Network must understand). Returns the picked keys in offer order. */
 export function parsePlanPicks(text: string, options: readonly { key: string }[]): string[] {
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
+  const noneExcept = /\bnone except the (first|second|third|fourth|fifth)(?: (two|three|four|five))?\b/.exec(t);
+  if (noneExcept) {
+    const start = ORD.indexOf(noneExcept[1]!);
+    const count = noneExcept[2] ? COUNT.indexOf(noneExcept[2]) : 1;
+    return options.slice(start, start + count).map(o => o.key);
+  }
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
