@@ -31,8 +31,17 @@ if (!a.seed?.trim() || !Number.isFinite(seed)) {
   process.exit(2);
 }
 const days = Number(a.days);
+if (!a.days?.trim() || !Number.isFinite(days) || days <= 0) {
+  console.error("--days must be a positive finite number");
+  process.exit(2);
+}
+const personas = Number(a.personas);
+if (!a.personas?.trim() || !Number.isSafeInteger(personas) || personas < 0) {
+  console.error("--personas must be a non-negative safe integer");
+  process.exit(2);
+}
 const g = new GameSource({
-  seed, days, engine, personas: Number(a.personas), pushMs: 3_600_000, tickMs: 3_600_000,
+  seed, days, engine, personas, pushMs: 3_600_000, tickMs: 3_600_000,
   network, judge,
 });
 const t0 = performance.now();
