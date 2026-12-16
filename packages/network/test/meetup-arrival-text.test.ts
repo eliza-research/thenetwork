@@ -132,3 +132,23 @@ describe("sanitizeArrivalCue handles", () => {
     expect(sanitizeArrivalCue("email me john@example.com by the door")).not.toContain("john@example.com");
   });
 });
+
+describe("parseArrivalText historical venue reports", () => {
+  test("a closure on a past weekday or days ago keeps the current arrival", () => {
+    expect(parseArrivalText("I'm here. The cafe was closed last Friday, but it's open now.")?.state).toBe("arrived");
+    expect(parseArrivalText("Last Friday the cafe was closed, but it's open now. I'm here.")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm here. The cafe was closed two days ago, but it's open now.")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm here. The cafe was closed a week ago, but it's open now.")?.state).toBe("arrived");
+    expect(parseArrivalText("it was shut last Monday")).toBeUndefined();
+    expect(parseArrivalText("The cafe was packed last Friday, but it's fine now. I'm here.")?.state).toBe("arrived");
+    expect(parseArrivalText("We arrived last Friday.")).toBeUndefined();
+  });
+
+  test("a current closure or full report still reads as current", () => {
+    expect(parseArrivalText("The cafe is closed today.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("The cafe was closed last Friday and it is closed again today.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("Last Friday it was closed, and the doors are locked now.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("The cafe is packed today.")?.state).toBe("venue_full");
+    expect(parseArrivalText("We arrived.")?.state).toBe("arrived");
+  });
+});
