@@ -91,6 +91,14 @@ const CITY_DISPLAY: Record<string, string> = {
   austin: "Austin",
 };
 
+export function marketingCityDisplay(city: string | undefined): string {
+  const shown = city?.trim().replace(/\s+/g, " ");
+  if (!shown) return "NYC";
+  const key = shown.toLowerCase();
+  const alias: Record<string, string> = { "new york city": "nyc", "new york": "nyc", "san francisco": "sf", "los angeles": "la" };
+  return CITY_DISPLAY[alias[key] ?? key] ?? shown;
+}
+
 const LANE_LABEL: Record<MarketingDesireLane, string> = {
   love_dating: "real dates without swiping",
   friends_belonging: "making close friends",
@@ -528,9 +536,7 @@ export function renderMarketingTemplate(
   rng?: Rng,
 ): MarketingTemplateResponse {
   const stream = rng ?? new Rng(hash32("mkt-tpl", req.platform, req.role, req.sentiment, req.seedKey));
-  const cityKey = req.city?.trim().toLowerCase() || undefined;
-  const cityAlias: Record<string, string> = { "new york city": "nyc", "new york": "nyc", "san francisco": "sf", "los angeles": "la" };
-  const city = CITY_DISPLAY[cityAlias[cityKey ?? ""] ?? cityKey ?? "nyc"] ?? (req.city?.trim() || "NYC");
+  const city = marketingCityDisplay(req.city);
   const lane = LANE_LABEL[req.desireLane ?? "friends_belonging"];
   const venue = req.venueName ?? "Neighborhood Roasters";
   const brand = req.brandName ?? "The Network";
@@ -599,7 +605,7 @@ export function renderBrandOutreachTemplate(params: {
   seedKey: string;
 }): string {
   const stream = new Rng(hash32("brand-copy", params.persona, params.city, params.desireLane, params.seedKey));
-  const city = CITY_DISPLAY[params.city.toLowerCase()] ?? params.city;
+  const city = marketingCityDisplay(params.city);
   const lane = LANE_LABEL[params.desireLane];
   const tpl = stream.pick(BRAND_COPY[params.persona]);
   return renderTokens(tpl, {
