@@ -110,6 +110,8 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
 
 const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\breact\b/i, "react"],
+  [/\bsvelte\b/i, "svelte"],
+  [/\bember\b/i, "ember"],
   [/\btypescript\b/i, "typescript"],
   [/\bpython\b/i, "python"],
   [/\bfigma\b/i, "figma"],
