@@ -104,6 +104,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
   [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread(?:er|ers|ing)?|bookkeep(?:er|ers|ing)?|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any|the))?\s*)\b(?:trackingtime(?:\s+(?:timers?|timesheets?|reports?))?|tmetric(?:\s+(?:timers?|timesheets?|reports?))?)\b(?!\s+(?:(?!(?:but|and|or|however|though|although|while|whereas|yet)\b)\w+\s+){0,2}?(?:not|isn'?t|aren'?t|is not|are not)\s+(?:needed|required|wanted)\b|\s+(?:(?!(?:but|and|or|however|though|although|while|whereas|yet)\b)\w+\s+){0,2}?(?:declined|rejected)\b)/i, "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
   [/\bpainters?\b/i, "labor_moving"],
 ];
@@ -119,6 +120,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any|the))?\s*)\b(?:trackingtime(?:\s+(?:timers?|timesheets?|reports?))?)\b(?!\s+(?:(?!(?:but|and|or|however|though|although|while|whereas|yet)\b)\w+\s+){0,2}?(?:not|isn'?t|aren'?t|is not|are not)\s+(?:needed|required|wanted)\b|\s+(?:(?!(?:but|and|or|however|though|although|while|whereas|yet)\b)\w+\s+){0,2}?(?:declined|rejected)\b)/i, "trackingtime"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any|the))?\s*)\b(?:tmetric(?:\s+(?:timers?|timesheets?|reports?))?)\b(?!\s+(?:(?!(?:but|and|or|however|though|although|while|whereas|yet)\b)\w+\s+){0,2}?(?:not|isn'?t|aren'?t|is not|are not)\s+(?:needed|required|wanted)\b|\s+(?:(?!(?:but|and|or|however|though|although|while|whereas|yet)\b)\w+\s+){0,2}?(?:declined|rejected)\b)/i, "tmetric"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
@@ -409,8 +412,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
     const wanted = [...roleText.matchAll(new RegExp(rx.source, "gi"))].some(hit => {
       const before = roleText.slice(0, hit.index);
       const after = roleText.slice(hit.index + hit[0].length);
-      return !/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*$/i.test(before)
-        && !/^\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b/i.test(after);
+      return !/\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any|the))?\s*$/i.test(before)
+        && !/^\s+(?:(?!(?:but|and|or|however|though|although|while|whereas|yet)\b)\w+\s+){0,2}?(?:not|isn'?t|aren'?t|is not|are not)\s+(?:needed|required|wanted)\b|^\s+(?:(?!(?:but|and|or|however|though|although|while|whereas|yet)\b)\w+\s+){0,2}?(?:declined|rejected)\b/i.test(after);
     });
     if (wanted && !skills.includes(sk)) skills.push(sk);
   }
