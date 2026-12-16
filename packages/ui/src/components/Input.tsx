@@ -8,7 +8,7 @@ export type InputProps = Omit<ComponentProps<"input">, "children"> & {
 
 /** A single-line text field. Name it with a `Label` or `aria-label`. */
 export function Input({ invalid = false, className, "aria-label": label, ...props }: InputProps) {
-  const shownLabel = label?.trim() || undefined;
+  const shownLabel = label && label.replace(/[\u200b-\u200d\u2060\ufeff]/g, "").trim() ? label.trim() : undefined;
   return (
     <input
       aria-label={shownLabel}
