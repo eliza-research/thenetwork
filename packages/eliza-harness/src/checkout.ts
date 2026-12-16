@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "NEWSAPI_KEY" || key === "NYT_API_KEY" || key === "GUARDIAN_API_KEY" || key === "AP_NEWS_API_KEY" || key === "BING_NEWS_API_KEY"
     ) {
       continue;
     }
