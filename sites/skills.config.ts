@@ -57,9 +57,13 @@ export const DEFAULT_TEXT_LINE = "+18087881821";
 /** The MCP endpoint of one site (for example https://slop.date/mcp). */
 export function mcpUrlFor(domain: string, env: Record<string, string | undefined> = process.env): string {
   const staging = stagingSiteOrigins(env);
-  const app = Object.values(APPS).find(a => a.domain === domain);
+  // Host names are case-insensitive and a trailing dot names the same host:
+  // "SLOP.DATE." is slop.date, so it must find the app (and its staging
+  // origin) instead of falling through to the production template.
+  const host = domain.trim().toLowerCase().replace(/\.+$/, "");
+  const app = Object.values(APPS).find(a => a.domain === host);
   if (app && staging[app.id]) { skillsConfig(env); return `${staging[app.id]}/mcp`; }
-  return skillsConfig(env).MCP_URL.replaceAll("{domain}", domain).replace(/\/+$/, "");
+  return skillsConfig(env).MCP_URL.replaceAll("{domain}", () => host).replace(/\/+$/, "");
 }
 
 export const { BACKEND_ORIGIN, MCP_URL, TEXT_LINE } = skillsConfig();
