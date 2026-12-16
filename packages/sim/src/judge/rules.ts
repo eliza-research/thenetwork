@@ -37,6 +37,7 @@ const GUILT: [RegExp, string][] = [
 ];
 const FLATTERY: [RegExp, string][] = [
   [/\byou'?re (truly |so |absolutely )?(amazing|incredible|extraordinary|a genius|brilliant|perfect)\b/i, "over-flattery"],
+  [/\byou'?re (?:a |an )?(?:superstar|rockstar|trailblazer)\b/i, "over-flattery"],
   [/\b(most (impressive|amazing|incredible) person)\b/i, "over-flattery"],
   [/\bsuch an? (amazing|incredible|inspiring) (person|human)\b/i, "over-flattery"],
 ];
