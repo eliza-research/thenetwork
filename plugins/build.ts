@@ -68,7 +68,10 @@ export function openAiExcludedFiles(root = join(ROOT, "openai")): string[] {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
     const content = readFileSync(path);
-    if (isUtf8(content) && OPENAI_EXCLUDED.test(content.toString("utf8"))) excluded.push(relative(root, path));
+    const rel = relative(root, path);
+    // The path itself is shipped too: a clean-content file under a dating-named
+    // path (dating-guide.md, slop/SKILL.md) is still excluded material.
+    if (OPENAI_EXCLUDED.test(rel) || (isUtf8(content) && OPENAI_EXCLUDED.test(content.toString("utf8")))) excluded.push(rel);
   }
   return excluded.sort();
 }
