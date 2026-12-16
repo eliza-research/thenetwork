@@ -21,7 +21,12 @@ export type StatusRowProps = Omit<ComponentProps<"div">, "children"> & {
  * The rows of a panel, or the one line that shows in their place while they load, when the role cannot see them, when the feature is not here, when the read fails or when there are none. Rows never show with a refusal.
  * @model spec/consoleWorkspace.md
  */
+export function statusRowErrorOf(error: string | undefined): string {
+  return error?.trim() || "The read failed.";
+}
+
 export function StatusRow({ view, error, empty = "Nothing to show.", unavailable = "Not available here.", className, children, ...props }: StatusRowProps) {
+  const shownError = statusRowErrorOf(error);
   if (view === "PanelRows") return <>{children}</>;
   const line =
     view === "PanelLoading" ? (
@@ -34,7 +39,7 @@ export function StatusRow({ view, error, empty = "Nothing to show.", unavailable
     ) : view === "PanelUnavailable" ? (
       unavailable
     ) : view === "PanelFailed" ? (
-      (error ?? "The read failed.")
+      shownError
     ) : (
       empty
     );
