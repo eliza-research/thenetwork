@@ -8,6 +8,9 @@ test("garageband and audacity audio read as audio_video gig skills like audio", 
   expect(gig("audacity audio")).toMatchObject({ category: "audio_video", skills: ["audacity"] });
   expect(gig("audacity podcasts")).toMatchObject({ category: "audio_video", skills: ["audacity"] });
   expect(gig("garageband and audacity editing")).toMatchObject({ category: "audio_video", skills: ["garageband", "audacity"] });
+  expect(gig("audacity editor")).toMatchObject({ category: "audio_video", skills: ["audacity"] });
+  expect(gig("editing in audacity")).toMatchObject({ category: "audio_video", skills: ["audacity"] });
+  expect(gig("audio editing with audacity")).toMatchObject({ category: "audio_video", skills: ["audacity"] });
 });
 
 test("existing gig skills and ambiguous words are unchanged", () => {
