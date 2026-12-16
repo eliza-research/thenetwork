@@ -100,4 +100,6 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("processwire pages and silverstripe pages are no longer required").skills).toBeUndefined();
   expect(gig("need silverstripe pages but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["silverstripe"] });
   expect(gig("need silverstripe pages but processwire pages is not required")).toMatchObject({ category: "dev_design", skills: ["silverstripe"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
 });
