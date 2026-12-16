@@ -90,7 +90,7 @@ export function FilterBarFocus({ label, backShown, onBack, onClear, className, .
           <Icon name="back" />
         </Button>
       ) : null}
-      <span className="max-w-48 truncate">{label}</span>
+      <span className="max-w-48 truncate">{typeof label === "string" ? label.trim() || "Subject" : label}</span>
       <Button variant="ghost" size="icon" aria-label="Clear focus" title="Clear focus (Esc)" className={iconButton} onClick={onClear}>
         <Icon name="close" />
       </Button>
