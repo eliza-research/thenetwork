@@ -63,7 +63,12 @@ export function Select({
 }
 
 /** One option of a `Select`. */
+export function selectItemLabelOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
 export function SelectItem({ className, children, ...props }: SelectItemProps) {
+  const shown = selectItemLabelOf(children);
   return (
     <SelectPrimitive.Item
       className={cn(
@@ -72,7 +77,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
       )}
       {...props}
     >
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemText>{shown}</SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator className="absolute right-2 inline-flex items-center">
         <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4">
           <path d="m3 8.5 3.5 3.5 6.5-8" />
