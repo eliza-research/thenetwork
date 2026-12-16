@@ -33,7 +33,12 @@ export type FilterBarProps = Omit<ComponentProps<"div">, "children"> & {
  * The bar of global filters on the app page. A filter that the open tab does not use is dimmed (the generated `filterDimmed`).
  * @model spec/consoleNavigation.md
  */
+export function filterResetLabelOf(label: string | undefined): string {
+  return label?.trim() || "Reset";
+}
+
 export function FilterBar({ drawerOpen, tab, items, focus, onReset, resetLabel = "Reset", className, ...props }: FilterBarProps) {
+  const shownResetLabel = filterResetLabelOf(resetLabel);
   return (
     <div className={cn("flex flex-wrap items-center gap-4 border-b border-border bg-background px-4 py-2 text-sm", className)} {...props}>
       {focus}
@@ -60,7 +65,7 @@ export function FilterBar({ drawerOpen, tab, items, focus, onReset, resetLabel =
       {onReset ? (
         <Link asChild>
           <button type="button" onClick={onReset}>
-            {resetLabel}
+            {shownResetLabel}
           </button>
         </Link>
       ) : null}
