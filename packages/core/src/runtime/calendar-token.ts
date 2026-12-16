@@ -38,7 +38,10 @@ export function verifyCalendarToken(token: string, secret: string, now: number):
   } catch {
     return undefined;
   }
-  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return undefined;
+  // The signature must be the canonical base64url spelling signCalendarToken issued: the last
+  // character of a 32-byte digest carries two unused bits, so a variant spelling decodes to the
+  // same bytes and would otherwise verify as a second, distinct token string.
+  if (provided.length !== expected.length || provided.toString("base64url") !== sig || !timingSafeEqual(provided, expected)) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
