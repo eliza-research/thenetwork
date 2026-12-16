@@ -1787,6 +1787,13 @@ describe("live-test fail-closed safety locks", () => {
     expect(nested.phone).toBe("[REDACTED]");
     expect(nested.note).not.toContain("+19175550100");
     expect(nested.note).not.toContain("sk-proj-abcdef123456789");
+
+    const circular: Record<string, unknown> = { note: "kept" };
+    circular.self = circular;
+    circular.list = [circular];
+    expect(redactSensitive(circular)).toEqual({
+      note: "kept", self: "[REDACTED_CIRCULAR]", list: ["[REDACTED_CIRCULAR]"],
+    });
   });
 });
 
