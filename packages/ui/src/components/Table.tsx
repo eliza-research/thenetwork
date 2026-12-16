@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn, focusRing } from "../lib/cn.ts";
 
 export type TableProps = ComponentProps<"table">;
@@ -43,6 +43,10 @@ export function TableHead({ scope = "col", className, ...props }: TableHeadProps
 }
 
 /** One value of a record. */
-export function TableCell({ className, ...props }: TableCellProps) {
-  return <td className={cn("px-3 py-2 align-middle", className)} {...props} />;
+export function tableCellOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
+export function TableCell({ className, children, ...props }: TableCellProps) {
+  return <td className={cn("px-3 py-2 align-middle", className)} {...props}>{tableCellOf(children)}</td>;
 }
