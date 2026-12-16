@@ -63,7 +63,7 @@ export function RevealControl({
     );
   if (reveal.phase === "RevealGranted")
     return (
-      <div className={cn("flex items-center gap-2 text-sm", className)} title={grantedReason ? `Revealed: ${grantedReason}` : undefined} {...props}>
+      <div className={cn("flex items-center gap-2 text-sm", className)} title={grantedReason?.trim() ? `Revealed: ${grantedReason.trim()}` : undefined} {...props}>
         <StatusMark tone="warn" label="Revealed" showLabel />
         <span className="text-muted-foreground tabular-nums">{minutesLeft === undefined ? "" : minutesLeft <= 0 ? "expired" : `${minutesLeft}m left`}</span>
         <Button variant="outline" size="sm" title="End the reveal now (logged)" onClick={onEnd}>
