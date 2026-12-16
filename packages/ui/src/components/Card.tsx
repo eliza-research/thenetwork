@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 
 export type CardProps = ComponentProps<"div">;
@@ -15,6 +15,10 @@ export function CardTitle({ className, ...props }: CardTitleProps) {
 }
 
 /** The actions of a `Card`, in a row at its end. */
-export function CardFooter({ className, ...props }: CardProps) {
-  return <div className={cn("flex items-center justify-end gap-2", className)} {...props} />;
+export function cardFooterOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
+export function CardFooter({ className, children, ...props }: CardProps) {
+  return <div className={cn("flex items-center justify-end gap-2", className)} {...props}>{cardFooterOf(children)}</div>;
 }
