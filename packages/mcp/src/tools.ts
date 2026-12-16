@@ -552,8 +552,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     let listingDraft: ListingDraftInput | undefined;
     if (a.listing !== undefined) {
       if (!a.listing || typeof a.listing !== "object" || Array.isArray(a.listing)) return { ok: false, message: "listing must be an object." };
-      const l = a.listing as Record<string, unknown>;
-      if (l.neighborhood === undefined && l.neighbourhood !== undefined) { l.neighborhood = l.neighbourhood; delete l.neighbourhood; }
+      const l = { ...(a.listing as Record<string, unknown>) };
+      if (l.neighborhood === undefined && l.neighbourhood !== undefined) l.neighborhood = l.neighbourhood;
+      delete l.neighbourhood;
       const allowedListingKeys = new Set(["side", "category", "subCategory", "mode", "title", "summary", "neighborhood", "priceCents", "tags"]);
       const badKeys = Object.keys(l).filter(k => !allowedListingKeys.has(k));
       if (badKeys.length) return { ok: false, message: `listing does not take ${badKeys.map(k => `"${k.slice(0, 40)}"`).join(", ")}.` };
