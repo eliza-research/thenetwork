@@ -225,6 +225,12 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
   if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
+  const range = /\b(\d+)\s+(?:through|thru)\s+(\d+)\b/.exec(t);
+  if (range) {
+    const lo = Math.max(1, Number(range[1]));
+    const hi = Math.min(options.length, Number(range[2]));
+    if (hi >= lo) return options.slice(lo - 1, hi).map(o => o.key);
+  }
   const ords = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(t) ? i : -1)).filter(i => i >= 0 && i < options.length);
   if (ords.length) return ords.map(i => options[i]!.key);
   const tokens = new Set(t.split(/\s+/).filter(Boolean));
