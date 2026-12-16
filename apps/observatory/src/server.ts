@@ -467,7 +467,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   if (adminToken) { const list = tokens.get(adminToken) ?? []; if (!list.some(g => g.role === "admin" && g.app === "*")) list.push({ role: "admin", app: "*" }); tokens.set(adminToken, list); }
   const cfAccessEnv = opts.platformEnv !== undefined ? { ...process.env, PLATFORM_ENV: opts.platformEnv } : process.env;
   const tileUrl = resolveTileUrl(opts.tileUrl);
-  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? process.env.MARKETING_MOCK_BASE_URL ?? "");
+  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? "");
   const devLoopbackMockUrl = isDevLoopbackAllowed(cfAccessEnv)
     ? (resolveDevLoopbackUrl(rawMockUrl, "", cfAccessEnv) || null)
     : null;
@@ -498,7 +498,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }
       return undefined;
     }
-    const mockBase = devLoopbackUrl(cfAccessEnv.MOCK_SERVICES_URL ?? cfAccessEnv.MARKETING_MOCK_BASE_URL, cfAccessEnv);
+    const mockBase = devLoopbackUrl(cfAccessEnv.MOCK_SERVICES_URL, cfAccessEnv);
     return mockBase ? `${mockBase}/tiles/{z}/{x}/{y}.png` : undefined;
   })();
   const webRoutes: Record<string, () => Response | Promise<Response>> = { ...rawWebRoutes };

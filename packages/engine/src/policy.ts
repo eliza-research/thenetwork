@@ -223,6 +223,7 @@ function optionsFingerprint(opts: SelectOptions): string {
 }
 
 export function chooSiowShrinkageWeight(adultCount: number): number {
+  if (!Number.isFinite(adultCount)) return 0;
   return Math.max(0, Math.min(1, (adultCount - 6) / 14));
 }
 
@@ -698,8 +699,11 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
   return { selected, budgetSkips };
 }
 
-export function lorenz(xs: number[], points = 10): number[] {
-  const s = [...xs].sort((a, b) => a - b);
+export function lorenz(xs: number[], pointsInput = 10): number[] {
+  // A NaN sample poisoned every later point and a NaN point count returned no curve at
+  // all; fairness metrics then reported NaN shares.
+  const points = Number.isFinite(pointsInput) ? Math.max(1, Math.floor(pointsInput)) : 10;
+  const s = xs.filter(x => Number.isFinite(x)).map(x => Math.max(0, x)).sort((a, b) => a - b);
   const sum = s.reduce((a, b) => a + b, 0) || 1;
   const out: number[] = [];
   let whole = 0;
@@ -717,7 +721,7 @@ export function lorenz(xs: number[], points = 10): number[] {
 export function fairnessMetrics(w: World, selected: Selected[], scored: Scored[]): FairnessMetrics {
   const eligible = w.ids.filter(id => { const m = w.get(id)!.m; return m.age >= w.cfg.ageMin && m.state !== "paused" && !w.holds.has(id); });
   const exp = new Map<MemberId, number>(eligible.map(id => [id, 0]));
-  for (const s of selected) for (const id of s.s.c.participants) if (exp.has(id)) exp.set(id, exp.get(id)! + 1);
+  for (const s of selected) for (const id of new Set(s.s.c.participants)) if (exp.has(id)) exp.set(id, exp.get(id)! + 1);
   const counts = [...exp.values()];
   const total = counts.reduce((a, b) => a + b, 0);
   const sorted = [...counts].sort((a, b) => b - a);
@@ -727,7 +731,7 @@ export function fairnessMetrics(w: World, selected: Selected[], scored: Scored[]
   const byCity: Record<string, number> = {}, byInviter: Record<string, number> = {};
   for (const s of selected) {
     byCity[s.s.c.city!] = (byCity[s.s.c.city!] ?? 0) + 1;
-    for (const id of s.s.c.participants) { const r = w.get(id)!.inviterRoot; byInviter[r] = (byInviter[r] ?? 0) + 1; }
+    for (const id of new Set(s.s.c.participants)) { const r = w.get(id)!.inviterRoot; byInviter[r] = (byInviter[r] ?? 0) + 1; }
   }
   const viable = new Set<MemberId>();
   for (const x of scored) if (x.eligible) for (const id of x.c.participants) viable.add(id);
@@ -805,14 +809,14 @@ export function selectionDiagnostics(
 
 export function updateExposureDebt(w: World, prior: Record<MemberId, number>, scored: Scored[], selected: Selected[]): Record<MemberId, number> {
   const bestRel = new Map<MemberId, number>();
-  for (const x of scored) if (x.eligible) for (const id of x.c.participants) bestRel.set(id, Math.max(bestRel.get(id) ?? 0, Math.max(0, x.score)));
+  for (const x of scored) if (x.eligible && Number.isFinite(x.score)) for (const id of new Set(x.c.participants)) bestRel.set(id, Math.max(bestRel.get(id) ?? 0, Math.max(0, x.score)));
   const got = new Map<MemberId, number>();
-  for (const s of selected) for (const id of s.s.c.participants) got.set(id, (got.get(id) ?? 0) + 1);
+  for (const s of selected) for (const id of new Set(s.s.c.participants)) got.set(id, (got.get(id) ?? 0) + 1);
   const out: Record<MemberId, number> = {};
   for (const id of w.ids) {
     if (w.minors.has(id)) continue;
     const rel = Math.min(1, (bestRel.get(id) ?? 0) / Math.max(0.01, w.cfg.thresholds.byState.normal));
-    const v = Math.max(0, (prior[id] ?? 0) + rel - (got.get(id) ?? 0));
+    const v = Math.max(0, (Number.isFinite(prior[id]) ? prior[id]! : 0) + rel - (got.get(id) ?? 0));
     if (v > 0) out[id] = Number(Math.min(w.cfg.selection.exposureDebtCap * 2, v).toFixed(4));
   }
   return out;

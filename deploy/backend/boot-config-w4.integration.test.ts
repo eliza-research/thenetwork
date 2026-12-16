@@ -33,6 +33,28 @@ async function run(entry: string[], extra: Record<string, string | undefined>, m
   return { code: killed ? null : code, logs: out + err };
 }
 
+// spec/bootPolicy.md, "Story: Start the service with its declared configuration"
+test("the staging backend rejects blank Twilio credentials before database setup", async () => {
+  const result = await run(["deploy/backend/server.ts"], {
+    ...PRODUCTION, PLATFORM_ENV: "staging", TWILIO_ACCOUNT_SID: " ", TWILIO_AUTH_TOKEN: "\t", TWILIO_VERIFY_SERVICE_SID: "  ",
+    DATABASE_URL: "postgres://svc@127.0.0.1:1/x", MIGRATE_ON_BOOT: "0", LEAK_LABEL_KEY: "l".repeat(40),
+    NETWORK_PUBLIC_EVENTS_DATABASE_URL: "postgres://events@127.0.0.1:1/x",
+  });
+  expect(result.code).toBe(1);
+  expect(result.logs).toMatch(/start failed.*TWILIO_ACCOUNT_SID/);
+  expect(result.logs).toContain("TWILIO_AUTH_TOKEN");
+  expect(result.logs).toContain("TWILIO_VERIFY_SERVICE_SID");
+}, 120_000);
+
+test("the production service rejects a blank Blooio OTP key even with Twilio credentials", async () => {
+  const result = await run(["packages/network/service/main.ts", "--once", "--dry-run"], {
+    ...PRODUCTION, OTP_PROVIDER: "blooio", BLOOIO_API_KEY: " \t ", BLOOIO_FROM: "+12125550100", BLOOIO_FROM_NUMBER: undefined,
+    DATABASE_URL: "postgres://svc@127.0.0.1:1/x",
+  });
+  expect(result.code).toBe(1);
+  expect(result.logs).toMatch(/refusing to start.*BLOOIO_API_KEY/);
+}, 120_000);
+
 describe.skipIf(!pgAvailable)("boot gates of the process entries", () => {
   afterAll(async () => { for (const u of urls) await dropDb(u); });
 

@@ -1353,8 +1353,30 @@ export async function handleDiscoveryRequest(
         permalink: `/r/${sub}/comments/disc_rd_${ctx.state.seed}_${i + 1}/post/`,
       },
     }));
-    const children = [...statefulPosts, ...intentDefaults].slice(0, limit);
-    return { service: "discovery", response: jsonResponse({ kind: "Listing", data: { children } }, 200, rateHeaders), rateLimit: rateMeta };
+    const all = [...statefulPosts, ...intentDefaults];
+    const rawAfter = (url.searchParams.get("after") ?? "").trim();
+    const afterId = rawAfter.startsWith("t3_") ? rawAfter.slice(3) : rawAfter;
+    const afterIdx = afterId ? all.findIndex((c) => c.data.id === afterId) : -1;
+    const start = afterIdx >= 0 ? afterIdx + 1 : 0;
+    const children = all.slice(start, start + limit);
+    const end = start + children.length;
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        {
+          kind: "Listing",
+          data: {
+            children,
+            after: end < all.length ? `t3_${all[end - 1]!.data.id}` : null,
+            before: start > 0 ? `t3_${all[start - 1]!.data.id}` : null,
+            dist: children.length,
+          },
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+    };
   }
 
   const openDataMatch = /^\/discovery\/opendata\/([^/]+)$/.exec(path);

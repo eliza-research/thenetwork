@@ -73,7 +73,7 @@ export function formatJourneyMarkdownReport(
     `- **Determinism Digest:** \`${summary.digest}\``,
     `- **Elapsed Wall Time:** ${summary.elapsedMs} ms`,
     `- **Generated vs Hand-Written:** Cohort/channel scenarios are hand-written; policy predicates (` +
-      "`qualityAndLeague`, `friendIntroAge`, `marketingPolicy`) are Vibestack-generated.",
+      "`qualityAndLeague` and `friendIntroAge`) are Vibestack-generated.",
     "",
     "## Coverage & Invariant Summary",
     "",
@@ -84,7 +84,7 @@ export function formatJourneyMarkdownReport(
     `| Age Brackets Covered | ${summary.ageBracketsCovered} | 6 |`,
     `| Clarity Bands Covered | ${summary.clarityBandsCovered} | 4 |`,
     `| Status Strata Covered | ${summary.strataCovered} | 6 |`,
-    `| Channels Covered (In-Net + 10 Ext) | ${summary.channelsCovered} | 14 |`,
+    `| Member communication channels covered | ${summary.channelsCovered} | 4 |`,
     `| Total Privacy / Canary Leaks | ${summary.totalLeaks} | 0 |`,
     `| Internal Ranking / Status Leaks | ${summary.totalRankingLeaks} | 0 |`,
     "",
