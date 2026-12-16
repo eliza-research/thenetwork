@@ -96,22 +96,22 @@ const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, wk
 const unitKey = (unit: string) => unit.toLowerCase().replace(/s$/, "");
 const recurringAfterOnce = String.raw`\s+(?:(?:per|every)\s+(?:(?:\d+|two|three|four|few|couple(?:\s+of)?|other)\s+)?(?:day|week|weekend|fortnight|month|quarter|semester|year)s?\b|a\s+(?:day|week|weekend|fortnight|month|quarter|semester|year)\b(?![^.!?;,\n]{0,30}\b(?:ago|back|earlier|before|prior|previously)\b)|or\s+twice\b)`;
 const singleMeetingDepth = new RegExp(
-  String.raw`\b(?:(?<!not )(?<!not just )(?<!not only )(?<!never )(?:met|spoken|talked|hung out)\b[^.!?;,\n]{0,30}(?<!more than )\bonce\b(?!${recurringAfterOnce})|(?<!never )(?<!not )(?<!not just )(?<!not only )(?:met|spoken|talked|hung out)(?: (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}))? (?:just |only )?(?<!\bat\s)(?:one|a single) time(?!\s+or\s+another\b))\b`,
+  String.raw`\b(?:(?<!not )(?<!not just )(?<!not only )(?<!not even )(?<!never )(?<!never even )(?<!haven['’]t )(?<!haven['’]t even )(?<!have not )(?<!have not even )(?:met|spoken|talked|hung out)\b[^.!?;,\n]{0,30}(?<!more than )\bonce\b(?!${recurringAfterOnce})|(?<!never )(?<!never even )(?<!not )(?<!not just )(?<!not only )(?<!not even )(?<!haven['’]t )(?<!haven['’]t even )(?<!have not )(?<!have not even )(?:met|spoken|talked|hung out)(?: (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}))? (?:just |only )?(?<!\bat\s)(?:one|a single) time(?!\s+or\s+another\b))\b`,
   "iu",
 );
-// Negated strong depth reads as somewhat, never well: "not (my) close
-// (friend)", "no longer / not at all / never been close", "aren't
-// particularly close" or "aren't well", "haven't been close", and the
+// Negated strong depth reads as somewhat, never well: "not (my/a) close
+// (friend)", "not even close", "no longer / not at all / never been
+// close", "aren't particularly close" or "aren't well", "haven't been close", and the
 // don't/wouldn't/can't say/think/call/know forms ("don't think we're
 // close", "wouldn't say really close", "can't say we're close",
 // "wouldn't call us close", "don't know her that well").
-const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely|no longer) (?:(?:really|very|super|all that|at all|particularly|especially|too|that) )?(?:been )?(?:(?:really|very|super|all that|at all|particularly|especially|too|that) )?(?:(?:(?:my|her|his|their) )?close(?: friends?)?|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:(?:(?:my|her|his|their) )?close(?: friends?)?|well)|(?:haven['’]?t|have not|hasn['’]?t|has not|hadn['’]?t|had not) been (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not|can['’]?t|cannot|can not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |that |too )?well|(?:say|think(?: that)?) (?:(?:we(?:['’]?re| are) )?(?:really |very |super |all that |particularly |especially |too |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |that |too )?well)|call (?:us|them|her|him|it|ourselves) (?:very |super |all that |too |that )?(?:a )?close))\b/iu;
+const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely|no longer) (?:(?:really|very|super|all that|at all|particularly|especially|too|that|even) )?(?:been )?(?:(?:really|very|super|all that|at all|particularly|especially|too|that|even) )?(?:(?:(?:my|her|his|their) )?close(?: friends?)?|an? close friends?|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|particularly|especially|too|that|even) )?(?:(?:(?:my|her|his|their) )?close(?: friends?)?|an? close friends?|well)|(?:haven['’]?t|have not|hasn['’]?t|has not|hadn['’]?t|had not) (?:even )?been (?:(?:really|very|super|all that|too|that|even) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not|can['’]?t|cannot|can not) (?:(?:really|even) )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |that |too )?well|(?:say|think(?: that)?) (?:(?:we(?:['’]?re| are) )?(?:really |very |super |all that |particularly |especially |too |that |even )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |that |too )?well)|call (?:us|them|her|him|it|ourselves) (?:very |super |all that |too |that )?(?:a )?close))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
-  [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:(?:do|would)(?:n['’]?t| not)|can(?:['’]?t|not| not))\s+(?:really\s+)?(?:say|think(?:\s+that)?)\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|at all|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
-  [/\b(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?call\s+(?:us|them|her|him|ourselves)\s+(?:(?:my|her|his|their)\s+)?(?:best\s+friends?|besties|bestie|inseparable)\b/i, "somewhat"],
+  [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:(?:do|would)(?:n['’]?t| not)|can(?:['’]?t|not| not))\s+(?:really\s+)?(?:say|think(?:\s+that)?)\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|at all|particularly|especially|too|that|even|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
+  [/\b(?:do|would)(?:n['’]?t| not)\s+(?:(?:really|even)\s+)?call\s+(?:us|them|her|him|ourselves)\s+(?:(?:my|her|his|their)\s+)?(?:best\s+friends?|besties|bestie|inseparable)\b/i, "somewhat"],
   [/\b(?:somewhat|casually|(?<!not )(?<!not even )(?<!not really )(?<!never )acquaintances?)\b|\ba little\b(?!\s+(?:bit\s+)?(?:over|under|more than|less than)\b)/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])|\bcall\s+(?:us|them|her|him|ourselves)\s+(?:(?:my|her|his|their)\s+)?(?:best\s+friends?|besties|bestie|inseparable)\b/i, "well"],
@@ -123,13 +123,13 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const duration = inviteDuration.exec(text);
   // Duration phrasing that borrows a depth word states no depth:
   // "somewhat/well over two years", "known her 2 years as well", "she is
-  // well-known" and "close to 2 years" must not read as somewhat/well, so
+  // well-known"/"well known" and "close to 2 years" must not read as somewhat/well, so
   // strip those forms before matching depth. A stated depth beside them
   // ("know her well, close to 2 years") still reads.
   const depthText = text
     .replace(discourseFillerWell, "$1")
     .replace(/\b(?:somewhat|well)\s+over\b/gi, "over")
-    .replace(/\b(?:as well|well-known)\b/gi, "")
+    .replace(/\b(?:as well|well[-\s]known)\b/gi, "")
     .replace(/\bclose\s+to(?=\s+(?:\d|an?\b|half\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b))/gi, "");
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;

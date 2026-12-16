@@ -476,6 +476,10 @@ test("inviteVouchEvidence reads negated and duration phrasing as no strong depth
 ["8 months, not met once, we work together well",W(8)],["8 months, not just met once, we're close",W(8)],
 ["Well, I've known him for 6 months",undefined],["known her 2 years, we are close",W(24)],["known her 2 years, I know her well",W(24)],
 ["known her 2 years, somewhat",S(24)],["2 years, met once a week back in college, close friends",M(24)],
+// review: even / a close friend / spaced well known / never even met once
+["known her 2 years, not even close",S(24)],["known her 2 years, she is not a close friend",S(24)],["known her 2 years, she is well known",undefined],["known her 2 years, we have never even met once",undefined],
+["known her 2 years, not even a close friend",S(24)],["known her 2 years, she isn't even close",S(24)],["known her 2 years, she isn't a close friend",S(24)],["known her 2 years, she is a close friend",W(24)],
+["known her 2 years, well known, I know her well",W(24)],["known her 2 years, we haven't even met once, we work together well",W(24)],["known her 2 years, not even best friends",S(24)],
   ] as const;
   for (const [input, expected] of cases) {
     if (expected === undefined) expect(inviteVouchEvidence(input)).toBeUndefined();
