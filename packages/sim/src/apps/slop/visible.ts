@@ -27,6 +27,23 @@ export const UNKNOWN_DEFAULTS = { ageSpread: 7, maxMiles: 25 };
 
 const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
 
+/** Trait tags name their dimension (`slop:wants:<dim>=<x>`), and facet/tag order is not
+ * guaranteed, so read the vector back in TASTE_DIMS order by dimension name. A duplicated
+ * or missing dimension (or a non-finite value) is not a complete vector. */
+function traitsByDim(tags: string[]): number[] | undefined {
+  const byDim = new Map<string, number>();
+  for (const t of tags) {
+    const eq = t.indexOf("=");
+    if (eq < 0) return undefined;
+    const dim = t.slice(0, eq), value = num(t);
+    if (byDim.has(dim) || !Number.isFinite(value)) return undefined;
+    byDim.set(dim, value);
+  }
+  if (byDim.size !== TASTE_DIMS.length) return undefined;
+  const out = TASTE_DIMS.map(d => byDim.get(d));
+  return out.every((v): v is number => v !== undefined) ? out : undefined;
+}
+
 export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> {
   const byMember = new Map<MemberId, Facet[]>();
   for (const f of s.facets) { const l = byMember.get(f.memberId) ?? []; l.push(f); byMember.set(f.memberId, l); }
@@ -58,8 +75,8 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
       dealbreakers: has("slop:dealbreaker:") as Dealbreaker[],
       interests: interestFacets.map(f => f.tags[0]!), shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!),
       activities: has("slop:activity:") as DateActivity[], usuallyFree: has("slop:free:") as Slot[],
-      wantsTraits: wants.length === TASTE_DIMS.length ? wants.map(num) : undefined,
-      selfTraits: self.length === TASTE_DIMS.length ? self.map(num) : undefined,
+      wantsTraits: traitsByDim(wants),
+      selfTraits: traitsByDim(self),
       safetySignals: tags.filter(x => x.t.startsWith("safety:")).map(x => x.t),
       visiting: s.presence.filter(p => p.memberId === m.id && p.type === "temporary" && (p.from ?? 0) <= s.now && s.now < (p.to ?? Infinity)).map(p => p.city as unknown as SlopCity),
     });
