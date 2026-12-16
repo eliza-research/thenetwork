@@ -678,7 +678,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   }
   if (name === "set_red_lines") {
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
-    const mode = a.mode === undefined ? "merge" : a.mode;
+    const mode = a.mode === undefined ? "merge" : typeof a.mode === "string" ? a.mode.trim() : a.mode;
     if (mode !== "merge" && mode !== "replace") return { ok: false, message: "mode must be merge or replace." };
     if (!Array.isArray(a.redLines) || a.redLines.length > CANONICAL_RED_LINES.length || (mode === "merge" && a.redLines.length === 0)) {
       return { ok: false, message: `redLines must be an array of canonical tags (${CANONICAL_RED_LINES.join(", ")}).` };
