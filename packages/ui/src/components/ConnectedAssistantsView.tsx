@@ -51,6 +51,12 @@ export type ConnectedAssistantsViewProps = Omit<AuthShellProps, "title" | "chrom
  * The "Connected assistants" page: each assistant that can use the person's account in this app, with a two-step "Remove access".
  * @model spec/connectedAssistants.md
  */
+export function connectedNameOf(clientName: string, appLabel?: string): string {
+  const name = clientName.trim() || "An unnamed assistant";
+  const app = appLabel?.trim();
+  return app ? `${name} (${app})` : name;
+}
+
 export function ConnectedAssistantsView({
   view,
   grants = [],
@@ -80,7 +86,7 @@ export function ConnectedAssistantsView({
             const card = grantCard(named);
             const appLabel = encodedUnnamed ? grant.clientName!.slice(UNNAMED_HUB_APP_PREFIX.length) : grant.appLabel;
             const assistantLabel = card.assistant === "NamedByItself" && named ? grant.clientName! : "An unnamed assistant";
-            const displayLabel = appLabel ? `${assistantLabel} (${appLabel})` : assistantLabel;
+            const displayLabel = connectedNameOf(assistantLabel, appLabel);
             const confirming = offers.confirmRemove && grant.id === confirmingGrantId;
             const assistantId = `${nameId}-${index}`;
             return (
