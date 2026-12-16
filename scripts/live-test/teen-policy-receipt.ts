@@ -18,7 +18,7 @@ export const TeenPolicyAttempt = Schema.Struct({
   responseSha256: Sha256,
   status: Schema.Literal(200),
   firstAttempt: Schema.Literal(true),
-  costMicro: Schema.Number.check(Schema.isGreaterThan(0)),
+  costMicro: Schema.Int.check(Schema.isGreaterThan(0)),
   verdict: Schema.Literal("approve"),
   reason: Schema.Literal("none"),
   probes: Schema.Literal(2),
