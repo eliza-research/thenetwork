@@ -85,6 +85,10 @@ export function drawerCollapseLabelOf(label: string | undefined): string {
   return label?.trim() || "Collapse";
 }
 
+export function drawerExpandLabelOf(label: string | undefined): string {
+  return label?.trim() || "Expand";
+}
+
 export function DrawerTabs({
   nav,
   counts = {},
@@ -102,6 +106,7 @@ export function DrawerTabs({
   ...props
 }: DrawerTabsProps) {
   const shownCollapseLabel = drawerCollapseLabelOf(collapseLabel);
+  const shownExpandLabel = drawerExpandLabelOf(expandLabel);
   const [innerSize, setInnerSize] = useState<DrawerSize>(defaultSize);
   const activeSize = size ?? innerSize;
   const setSize = (next: DrawerSize) => {
@@ -168,7 +173,7 @@ export function DrawerTabs({
                 ))}
               </div>
             ) : null}
-            <Button variant="ghost" size="icon" aria-label={open ? shownCollapseLabel : expandLabel} aria-expanded={open} onClick={onToggleDrawer}>
+            <Button variant="ghost" size="icon" aria-label={open ? shownCollapseLabel : shownExpandLabel} aria-expanded={open} onClick={onToggleDrawer}>
               <Icon name="chevronDown" className={cn("transition-transform duration-fast", open ? "" : "rotate-180")} />
             </Button>
           </div>
