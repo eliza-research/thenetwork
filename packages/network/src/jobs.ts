@@ -167,6 +167,7 @@ function payRange(text: string): [number, number] | undefined {
   const single = /\b(?:salary|pay|compensation|base)(?:\s+(?:is|of))?\s*[:=]?\s*(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\b/i.exec(text)
     ?? /(?<![\w.,])(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s+(?:per\s+year|a\s+year|annually|yearly)\b/i.exec(text);
   if (single && /[$k,]/i.test(single[1]!)
+    && !/\bup\s+to\s*[:=]?\s*$/i.test(text.slice(0, single.index + single[0].indexOf(single[1]!)))
     && !NON_YEARLY_PAY_LEAD.test(text.slice(0, single.index))
     && !NON_YEARLY_PAY_TAIL.test(text.slice(single.index + single[0].length))) {
     const raw = Number(single[1]!.replace(/[$,\sk]/gi, ""));
