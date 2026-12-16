@@ -128,7 +128,7 @@ const POSTING_REPLY_QUALIFIER = /\?|\b(?:but|except|though|tho|although|however|
 /** The first stated yearly pay range, in thousands of dollars. A bare "2-3" is not pay: one end needs "$" or "k". */
 function payRange(text: string): [number, number] | undefined {
   text = text.replace(/(\$\s*\d[\d,.]*\s*k?)\s+usd\b/gi, "$1")
-    .replace(/(\d[\d,.]*\s*k|\d{1,3}(?:,\d{3})+)\s+usd\b/gi, "$$$1");
+    .replace(/(\d[\d,.]*\s*k|\d{1,3}(?:,\d{3})+|\d{4,})\s+usd\b/gi, "$$$1");
   const hits = [...text.matchAll(PAY_RANGE), ...text.matchAll(PAY_BETWEEN)].sort((a, b) => a.index - b.index);
   for (const hit of hits) {
     const amounts = [hit[1]!, hit[2]!];
