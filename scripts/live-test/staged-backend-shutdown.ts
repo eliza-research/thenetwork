@@ -6,8 +6,8 @@ const milliseconds = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const readStagedShutdownReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
   caseId: Schema.Literal(BACKEND_SHUTDOWN_CASE_ID),
   environment: Schema.Literal("staging"),
-  backendRevision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
-  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  backendRevision: Schema.String.check(Schema.isPattern(/^(?!0{40}$)[0-9a-f]{40}$/)),
+  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^(?!0{64}$)[0-9a-f]{64}$/)),
   healthStatus: Schema.Literal(503),
   healthReason: Schema.Literal("draining"),
   newWorkStatus: Schema.Literal(503),
