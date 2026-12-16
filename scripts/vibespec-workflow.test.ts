@@ -5,7 +5,8 @@ import { expect, test } from "vitest";
 import { isAlias, isMap, isSeq, parseDocument } from "yaml";
 import { findExecutable, spawnProcessSync } from "../packages/core/src/runtime/process.ts";
 
-const workflow = parseDocument(readFileSync(new URL("../.github/workflows/vibespec.yml", import.meta.url), "utf8"));
+const workflow = parseDocument(readFileSync(new URL("../.github/workflows/vibespec.yml", import.meta.url), "utf8")); test("quint push paths are shared inputs in the quint CI plan", () => { const quint = readFileSync(new URL("../.github/workflows/quint.yml", import.meta.url), "utf8"); const planner = readFileSync(new URL("./quint-ci-plan.ts", import.meta.url), "utf8"); const pathsBlock = quint.split("paths:")[1]?.split("pull_request:")[0] ?? ""; const paths = [...pathsBlock.matchAll(/^\s+-\s+"?([^"
+]+)"?\s*$/gm)].map((match) => match[1]!.trim()); expect(paths.length).toBeGreaterThan(0); for (const path of paths) { if (path.startsWith("!") || path.startsWith("spec/models/")) continue; if (path.endsWith("/**")) expect(planner, path).toContain(`startsWith("${path.slice(0, -2)}")`); else expect(planner, path).toContain(`"${path}"`); } });
 
 function jobSteps(job: string) {
   const steps = workflow.getIn(["jobs", job, "steps"], true);
