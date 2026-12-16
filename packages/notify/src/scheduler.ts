@@ -392,7 +392,8 @@ export class Notifier {
     const read = stepAcknowledgement(acknowledgementInitial, { type: "selectShownSubjects", hasVisibleItems: ids.length > 0 });
     if (!canRecordInboxSeen(read)) return [];
     const seen = await this.store.markSeen(personId, surface, now, ids);
-    return stepAcknowledgement(read, { type: "recordInboxSeen" }).phase === "InboxSeen" ? seen : [];
+    const ordered = ids.filter(id => seen.includes(id));
+    return stepAcknowledgement(read, { type: "recordInboxSeen" }).phase === "InboxSeen" ? ordered : [];
   }
 
   /** The member wrote in the thread: every pending delivery counts as acted on the channel. */
