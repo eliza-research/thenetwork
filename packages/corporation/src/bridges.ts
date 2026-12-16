@@ -246,8 +246,11 @@ export function createPlatformErasureBridge(
     const shreddedKeyIds = [...shreddedKeyIdSet];
 
     // Record erasure permanently on AgeAuthority so erased accounts are barred across all 8 corp engines.
-    corp.ageAuthority.barPerson(normalizedId);
-    erased.add(normalizedId);
+    // Only once a shred actually succeeded: a failed shred must stay retryable, not read as erased.
+    if (keyRingShredded) {
+      corp.ageAuthority.barPerson(normalizedId);
+      erased.add(normalizedId);
+    }
 
     const receipt: PlatformErasureReceipt = {
       personId: normalizedId,
