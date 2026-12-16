@@ -101,13 +101,39 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// The remaining strong-friendship adjectives that state well depth, in one
+// table instead of one pattern per adjective: heartfelt, honest, sincere,
+// genuine, faithful, unswerving and unwavering friends. Negating one of these
+// reads as somewhat, as negating best friends already does; the possessive
+// guard keeps a following relative ("my faithful friends' sister") from
+// reading as the depth itself.
+const remainingStrongFriendAdjectives = [
+  "heartfelt", "honest", "sincere", "genuine", "faithful", "unswerving",
+  "unwavering",
+] as const;
+const remainingStrongFriendAdjective = remainingStrongFriendAdjectives.join("|");
+const negatedRemainingStrongFriendDepth = new RegExp(
+  String.raw`\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:${remainingStrongFriendAdjective})\s+friends?\b(?!['’])`,
+  "i",
+);
+// Clause-start bare or my forms, we/they forms (with repeated intensifiers,
+// "very very faithful friends"), and possessive-singular forms (he's/she
+// is/they're my ... friend).
+const remainingStrongFriendDepth = new RegExp(
+  String.raw`(?:^|[.!;,\n])\s*(?:my\s+)?(?:${remainingStrongFriendAdjective})\s+friends?\b(?!['’])` +
+  String.raw`|\b(?:we|they)(?:['’]?re| are|['’]?ve been| have been)\s+(?:(?:very|really)\s+){0,2}(?:${remainingStrongFriendAdjective})\s+friends\b(?!['’])` +
+  String.raw`|\b(?:(?:he|she)(?:['’]?s| is)|they(?:['’]?re| are))\s+my\s+(?:${remainingStrongFriendAdjective})\s+friends?\b(?!['’])`,
+  "i",
+);
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedRemainingStrongFriendDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [remainingStrongFriendDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
