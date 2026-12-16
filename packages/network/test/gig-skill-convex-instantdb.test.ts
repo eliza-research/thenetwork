@@ -18,4 +18,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("convex functions not required").skills).toBeUndefined();
   expect(gig("rejected instantdb schemas").category).toBeUndefined();
   expect(gig("rejected instantdb schemas").skills).toBeUndefined();
+  expect(gig("instantdb schemas are not required").category).toBeUndefined();
+  expect(gig("instantdb schemas are not required").skills).toBeUndefined();
+  expect(gig("convex functions are not needed").category).toBeUndefined();
+  expect(gig("convex functions are not needed").skills).toBeUndefined();
+  expect(gig("declined the instantdb schemas").category).toBeUndefined();
+  expect(gig("declined the instantdb schemas").skills).toBeUndefined();
 });
