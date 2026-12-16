@@ -20,5 +20,10 @@ describe("db-migration-pg-advisory-unlock-all", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_advisory_unlock_all()')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call pg_advisory_unlock_all().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions pg_advisory_unlock_all() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_advisory_unlock_all()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_advisory_unlock_all(); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_advisory_unlock_all/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_advisory_unlock_all(); END $body$", "0007_sample")).toThrow(/calls pg_advisory_unlock_all/);
   });
 });
