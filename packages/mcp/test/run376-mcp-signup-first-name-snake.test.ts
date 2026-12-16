@@ -1,0 +1,15 @@
+import { describe, expect, test } from "vitest";
+import { checkArgs } from "../src/tools.ts";
+import { defaultApps } from "../src/apps.ts";
+
+describe("mcp-signup-first-name-snake", () => {
+  test("mcp-signup-first-name-snake", () => {
+    const host = defaultApps().slop;
+    const input = Object.freeze({"first_name": "Ana"});
+    const result = checkArgs("prepare_signup", input, ["slop"], host);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.draft?.firstName).toBe("Ana");
+    expect("first_name" in input).toBe(true);
+    expect("firstName" in input).toBe(false);
+  });
+});
