@@ -695,6 +695,10 @@ export function formatBytes(bytes: number): string {
   let i = 0;
   let n = bytes;
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  // Just under a unit boundary the one-decimal rounding carries into the
+  // next unit: 1048575 bytes is 1023.999 KB, which rendered "1024.0 KB"
+  // instead of "1.0 MB". Promote once when the rounded value reaches 1024.
+  if (i > 0 && i < units.length - 1 && Number(n.toFixed(1)) >= 1024) { n /= 1024; i++; }
   return `${i ? n.toFixed(1) : n} ${units[i]}`;
 }
 
