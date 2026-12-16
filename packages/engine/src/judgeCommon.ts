@@ -293,9 +293,10 @@ export function parseCitedFacts(x: unknown, max = 12): CitedFact[] {
 export function keyOrderOk(raw: unknown, before: string[], after: string): boolean {
   if (!raw || typeof raw !== "object") return false;
   const keys = Object.keys(raw as object);
-  const ia = keys.indexOf(after);
+  const earliest = (k: string) => { const idx = [k, k.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase()), k.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase()].map(v => keys.indexOf(v)).filter(i => i >= 0); return idx.length ? Math.min(...idx) : -1; };
+  const ia = earliest(after);
   if (ia < 0) return false;
-  return before.every(k => { const camel = k.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase()); const i = keys.indexOf(k) >= 0 ? keys.indexOf(k) : keys.indexOf(camel); return i >= 0 && i < ia; });
+  return before.every(k => { const i = earliest(k); return i >= 0 && i < ia; });
 }
 
 /** Sim-style canary tokens (e.g. "QX-4821-ORCHID") and "(ref ...)" markers on private facts. */
