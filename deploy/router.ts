@@ -459,7 +459,7 @@ function isRouterLoopbackHost(hostname: string): boolean {
 }
 
 export function resolveRouterTurnstileScriptUrl(env: Pick<Env, "PLATFORM_ENV" | "NODE_ENV" | "TURNSTILE_SCRIPT_URL">): string {
-  if (env.PLATFORM_ENV !== "dev" || env.NODE_ENV === "production") return "";
+  if (env.PLATFORM_ENV?.trim().toLowerCase() !== "dev" || env.NODE_ENV?.trim().toLowerCase() === "production") return "";
   const raw = env.TURNSTILE_SCRIPT_URL?.trim();
   if (!raw) return "";
   try {
