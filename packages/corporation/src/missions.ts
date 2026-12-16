@@ -118,6 +118,8 @@ export function isCaliforniaCity(city: string): boolean {
   const normalized = city.trim().toLowerCase();
   if (!normalized) return false;
   if (CALIFORNIA_CITY_CODES.has(normalized)) return true;
+  const bare = normalized.replace(/[\s,]+(?:ca|california)$/, "");
+  if (bare !== normalized && CALIFORNIA_CITY_CODES.has(bare)) return true;
   return /,\s*ca\b|\bcalifornia\b/.test(normalized);
 }
 
