@@ -20,5 +20,10 @@ describe("db-migration-lo-read", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select lo_read(0, 1024)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call lo_read().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions lo_read() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select lo_read()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform lo_read(0, 1024); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls lo_read/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM lo_read(0, 1024); END $body$", "0007_sample")).toThrow(/calls lo_read/);
   });
 });
