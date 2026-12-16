@@ -160,11 +160,11 @@ export function toTransport(p: unknown): Transport | undefined {
 const STATUSES = new Set(["queued", "sent", "delivered", "read", "failed"]);
 const STATUS_ALIASES: Record<string, DeliveryStatus> = { "dispatching": "sent", "in_progress": "sent", "in-progress": "sent" };
 export function isKnownStatus(s: unknown): boolean {
-  return typeof s === "string" && (STATUSES.has(s) || s in STATUS_ALIASES);
+  return typeof s === "string" && (STATUSES.has(s) || Object.hasOwn(STATUS_ALIASES, s));
 }
 export function toStatus(s: unknown, fallback: DeliveryStatus = "queued"): DeliveryStatus {
   if (typeof s !== "string") return fallback;
-  return STATUSES.has(s) ? (s as DeliveryStatus) : STATUS_ALIASES[s] ?? fallback;
+  return STATUSES.has(s) ? (s as DeliveryStatus) : Object.hasOwn(STATUS_ALIASES, s) ? STATUS_ALIASES[s]! : fallback;
 }
 
 export class BlooioClient {
