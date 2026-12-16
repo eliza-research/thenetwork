@@ -9,6 +9,12 @@ test("doxygen docs and sphinx docs read as gig skills like react", () => {
   expect(gig("sphinx docs")).toMatchObject({ category: "dev_design", skills: ["sphinx"] });
   expect(gig("doxygen docs and sphinx docs")).toMatchObject({ category: "dev_design", skills: ["doxygen", "sphinx"] });
   expect(gig("need doxygen docs but python is not required")).toMatchObject({ category: "dev_design", skills: ["doxygen"] });
+  expect(gig("need doxygen docs, python not required")).toMatchObject({ category: "dev_design", skills: ["doxygen"] });
+  expect(gig("need sphinx docs, python not required")).toMatchObject({ category: "dev_design", skills: ["sphinx"] });
+  expect(gig("need doxygen docs, sphinx not required")).toMatchObject({ category: "dev_design", skills: ["doxygen"] });
+  expect(gig("need sphinx docs, doxygen not required")).toMatchObject({ category: "dev_design", skills: ["sphinx"] });
+  expect(gig("need doxygen docs, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["doxygen"] });
+  expect(gig("need sphinx docs, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["sphinx"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
