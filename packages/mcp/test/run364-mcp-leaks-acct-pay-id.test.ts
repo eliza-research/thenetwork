@@ -8,5 +8,7 @@ describe("mcp-leaks-acct-pay-id", () => {
     expect(outputLeaks("a friendly note about dinner")).not.toContain("internal_id");
     expect(outputLeaks("the pay_day and pay_rate fields")).not.toContain("internal_id");
     expect(outputLeaks("the acct_name field")).not.toContain("internal_id");
+    expect(outputLeaks("the prepay_2024 and repay_loan2 fields")).not.toContain("internal_id");
+    expect(outputLeaks("the overpay_3 and xacct_abc123 fields")).not.toContain("internal_id");
   });
 });
