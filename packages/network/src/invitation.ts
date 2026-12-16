@@ -101,13 +101,65 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Loyalty and defence stated as depth are the same statement in every
+// phrasing, in one table instead of one pattern per phrasing: standing,
+// sticking or speaking up for me (or for each other), defending me or my
+// name or reputation, taking my side, siding with me and being on my
+// side, being loyal to me or to each other, never betraying me, never
+// talking behind my back or badmouthing me, backing me (up), going to
+// bat for me, fighting for me, protecting me or being protective of me,
+// always or unconditionally supporting me, championing me and vouching
+// for me all read as well depth. Negating one, talking behind my back,
+// badmouthing or betraying me, taking their side or throwing me under
+// the bus reads as somewhat. Standing up alone or for herself, defending
+// a thesis, a loyal customer or dog, a side road, backing up files or a
+// car, supporting a charity or a team, fighting for or championing a
+// cause, protecting the environment and going to bat first state no
+// depth. Having my back and always being there for me are the separate
+// trust table, and being in my corner is the reliability table; neither
+// is repeated here.
+const loyaltyPhrase =
+  String.raw`(?:she|he|they)\s+(?:always\s+)?(?:stands?|sticks?|speaks?)\s+up\s+for\s+me` +
+  String.raw`|we\s+(?:always\s+)?(?:stand|stick|speak)\s+up\s+for\s+each\s+other` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?defends?\s+(?:me|my\s+(?:name|reputation))` +
+  String.raw`|(?:she|he|they)(?:['’]d|\s+would)\s+defend\s+me` +
+  String.raw`|we\s+(?:always\s+)?defend\s+each\s+other` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?takes?\s+my\s+side` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?sides?\s+with\s+me` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)?\s+(?:always\s+)?on\s+my\s+side` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:fiercely\s+|so\s+|very\s+|really\s+|always\s+)?loyal\s+to\s+me` +
+  String.raw`|we(?:['’]re|\s+are)\s+(?:fiercely\s+|so\s+|very\s+)?loyal\s+to\s+each\s+other` +
+  String.raw`|(?:she|he|they)\s+(?:would\s+never|has\s+never|have\s+never|never)\s+(?:betray|betrayed|talks?|talked)\s+(?:me|behind\s+my\s+back)` +
+  String.raw`|(?:she|he|they)\s+never\s+(?:badmouths?|bad-mouths?)\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?backs?\s+me(?:\s+up)?` +
+  String.raw`|we\s+(?:always\s+)?back\s+each\s+other(?:\s+up)?` +
+  String.raw`|(?:she|he|they)(?:(?:['’]d|\s+would)\s+go|\s+(?:always\s+)?goes?)\s+to\s+bat\s+for\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?fights?\s+for\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?protects?\s+me` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:so\s+|very\s+|really\s+)?protective\s+of\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+supports?\s+me|supports?\s+me\s+unconditionally|unconditionally\s+supports?\s+me)` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?champions?\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?vouch(?:es)?\s+for\s+me`;
+const loyaltyDepth = new RegExp(String.raw`\b(?:${loyaltyPhrase})\b`, "i");
+const negatedLoyaltyPhrase =
+  String.raw`(?:she|he|they)\s+(?:never|doesn['’]t|does\s+not|don['’]t|do\s+not)\s+(?:stands?|sticks?|speaks?)\s+up\s+for\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:never|doesn['’]t|does\s+not|don['’]t|do\s+not)\s+(?:defends?\s+me|takes?\s+my\s+side|backs?\s+me(?:\s+up)?|supports?\s+me)` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?takes?\s+(?:their|his|her)\s+side` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+not\s+(?:loyal\s+to\s+me|on\s+my\s+side)` +
+  String.raw`|wouldn['’]t\s+say\s+(?:she|he)(?:['’]s|\s+is)\s+loyal\s+to\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:talks?|talked)\s+behind\s+my\s+back` +
+  String.raw`|(?:she|he|they)\s+(?:badmouths?|bad-mouths?|badmouthed)\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:betrayed\s+me|threw\s+me\s+under\s+the\s+bus)`;
+const negatedLoyaltyDepth = new RegExp(String.raw`\b(?:${negatedLoyaltyPhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedLoyaltyDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [loyaltyDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

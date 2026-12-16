@@ -672,3 +672,57 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads loyalty as depth in every phrasing", () => {
+  const loyal = [
+    "she always stands up for me", "he stands up for me",
+    "she sticks up for me", "she always sticks up for me",
+    "she speaks up for me", "we always stand up for each other",
+    "she defends me", "she always defends me", "she would defend me",
+    "she defends my name", "he defends my reputation",
+    "we defend each other", "she always takes my side",
+    "he takes my side", "she sides with me", "she always sides with me",
+    "she's always on my side", "she is on my side",
+    "we're loyal to each other", "she's fiercely loyal to me",
+    "she is loyal to me", "he's so loyal to me",
+    "she would never betray me", "she has never betrayed me",
+    "she never talks behind my back", "she would never talk behind my back",
+    "she never badmouths me", "she backs me up",
+    "she always backs me up", "she backs me",
+    "we always back each other up", "she goes to bat for me",
+    "she would go to bat for me", "she fights for me",
+    "she always fights for me", "she protects me",
+    "she's protective of me", "she always supports me",
+    "she supports me unconditionally", "she champions me",
+    "she always champions me", "she vouches for me",
+  ];
+  const negated = [
+    "she never stands up for me", "she doesn't stand up for me",
+    "she never defends me", "she doesn't take my side",
+    "she always takes their side", "she's not loyal to me",
+    "she is not on my side", "she talks behind my back",
+    "she badmouths me", "she betrayed me",
+    "she threw me under the bus", "she never backs me up",
+    "she doesn't support me", "I wouldn't say she's loyal to me",
+  ];
+  const noDepth = [
+    "she stands up", "she stands up for herself",
+    "she defends her thesis", "she's a loyal customer",
+    "the dog is loyal", "she takes the side road",
+    "my side hurts", "she backs up her files",
+    "she backs up the car", "she supports a charity",
+    "she supports the team", "she fights for a cause",
+    "she protects the environment", "she goes to bat first",
+    "she champions a cause", "she is protective of her privacy",
+    "she vouches for the product", "we are friends",
+  ];
+  for (const phrase of loyal) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
