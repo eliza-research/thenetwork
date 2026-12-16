@@ -19,7 +19,7 @@ function parse(line: string): Partial<Result & Verdict> | undefined {
 const isResult = (r: unknown): r is Result =>
   typeof r === "object" && r !== null &&
   typeof (r as Result).ok === "boolean" &&
-  typeof (r as Result).stage === "string" && (r as Result).stage.length > 0 &&
+  typeof (r as Result).stage === "string" && (r as Result).stage.trim().length > 0 &&
   typeof (r as Result).summary === "string" &&
   typeof (r as Result).detail === "string";
 
