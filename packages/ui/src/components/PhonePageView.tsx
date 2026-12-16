@@ -39,6 +39,10 @@ const help: ReactNode = (
  * The phone change page: the shared notice and the one step that the phone machine shows. Feed it `usePhonePage`.
  * @model spec/phonePage.md
  */
+export function shownNumberOf(newNumberShown: string): string {
+  return newNumberShown.trim() || "your new number";
+}
+
 export function PhonePageView({
   page,
   siteKey,
@@ -137,7 +141,7 @@ export function PhonePageView({
         return (
           <StepFrame title="Enter the code" loading={loading}>
             <p className="text-foreground">
-              We sent a code to <strong>{newNumberShown}</strong>.
+              We sent a code to <strong>{shownNumberOf(newNumberShown)}</strong>.
             </p>
             <form noValidate onSubmit={submitCode} aria-busy={loading || undefined} className="flex flex-col gap-4">
               <Field label="Code">
@@ -166,7 +170,7 @@ export function PhonePageView({
         return (
           <StepFrame title="Your number is changed">
             <p className="text-foreground">
-              We now text <strong>{newNumberShown}</strong>.
+              We now text <strong>{shownNumberOf(newNumberShown)}</strong>.
             </p>
             {page.doneSignedOut ? <p className="text-foreground">Use your new number the next time you sign in.</p> : null}
           </StepFrame>
