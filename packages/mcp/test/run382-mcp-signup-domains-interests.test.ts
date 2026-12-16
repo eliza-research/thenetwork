@@ -13,7 +13,8 @@ describe("mcp-signup-domains-interests", () => {
     expect("domains" in input).toBe(false);
     expect(checkArgs("my_photos", {"interests": ["friendship"]}, [host.id], host).ok).toBe(false);
     const bothResult = checkArgs("prepare_signup", {"firstName": "Ana", "interests": "bogus_alias_value", "domains": ["friendship"]}, [host.id], host);
-    expect(bothResult.ok).toBe(true);
-    if (bothResult.ok) expect(bothResult.draft?.domains).toEqual(["friendship"]);
+    expect(bothResult.ok).toBe(false);
+    expect(checkArgs("prepare_signup", {"firstName": "Ana", "interests": ["dating"], "domains": ["friendship"]}, [host.id], host).ok).toBe(false);
+    expect(checkArgs("prepare_signup", {"firstName": "Ana", "interests": ["friendship"], "domains": ["friendship"]}, [host.id], host).ok).toBe(true);
   });
 });
