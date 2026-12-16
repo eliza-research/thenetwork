@@ -562,6 +562,54 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // "has passed their 30th birthday" and "past their 30th birthday" state
+    // 30 and up, like "30 and up",
+    // and "hasn't passed their 30th birthday yet" states 29 and down, like
+    // "under 30": the bound loops have no passed-birthday vocabulary, so the
+    // stated floor or cap reads as nothing and a paired bound widens past it
+    // ("has passed their 30th birthday, under 40" reads [18,39], "over 25,
+    // hasn't passed their 30th birthday yet" reads [26,99]). Passing the
+    // birthday itself is attainment at the number, unlike "passed 30",
+    // which is strictly past it. Self phrases stay unread ("i have passed
+    // a 30th birthday" is self-guarded, "passed my 30th birthday" never
+    // matches), a named third party's birthday states no wanted bound
+    // ("my brother has passed his 30th birthday"), excluded phrases
+    // ("don't want anyone who has passed their 30th birthday") stay
+    // unread, negated or future attainment is not attainment, and a
+    // birthday party is not a birthday ("has passed their 30th birthday
+    // party" can still be 29). The stricter bound wins against a stated
+    // bound, and the 18th-birthday cap reads nothing through the adult
+    // floor.
+    for (const m of all(/\b(?:(?:has|have|had)\s+(?:already\s+)?passed|already\s+passed|passed|(?:is|are)\s+(?:well\s+)?past|well\s+past|past)\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday(?:\s+already)?\b/, s.text)) {
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after)) continue;
+      if (/^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after)) continue;
+      if (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) continue;
+      if (/^\s*(?:party|celebration)\b/.test(after)) continue;
+      const seg = s.text.slice(0, m.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
+      if (/\b(?:hasn'?t|haven'?t|hadn'?t|didn'?t|has not|have not|had not|did not|isn'?t|aren'?t|not|never|yet)\s+(?:yet\s+)?$/.test(seg)) continue;
+      if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|have|has)\s+)?$/.test(seg)) continue;
+      if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) continue;
+      if (/\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex)\b/.test(seg)) continue;
+      if (/\b(?:brother|sister|friend|son|daughter|mother|father|roommate|husband|wife|cousin|uncle|aunt|nephew|niece)\s*$/.test(seg)) continue;
+      if (!/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg) && (negated(s.text, m.index, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg))) continue;
+      const floor = Number(m[1]);
+      if (!lo || floor > lo.v) lo = { v: floor, m };
+    }
+    for (const m of all(/\b(?:(?:hasn'?t|haven'?t|has not|have not|hadn'?t|had not)(?:\s+yet)?\s+passed|not yet passed|(?:has|have)\s+yet to pass|yet to pass)\s+(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday(?:\s+yet)?\b/, s.text)) {
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after)) continue;
+      if (/^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after)) continue;
+      if (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) continue;
+      if (/^\s*(?:party|celebration)\b/.test(after)) continue;
+      const seg = s.text.slice(0, m.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
+      if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) continue;
+      if (/\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex)\b/.test(seg)) continue;
+      if (/\b(?:brother|sister|friend|son|daughter|mother|father|roommate|husband|wife|cousin|uncle|aunt|nephew|niece)\s*$/.test(seg)) continue;
+      if (!/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg) && (negated(s.text, m.index, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg))) continue;
+      const cap = Number(m[1]) - 1;
+      if (!hi || cap < hi.v) hi = { v: cap, m };
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
