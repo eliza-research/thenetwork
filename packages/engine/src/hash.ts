@@ -10,7 +10,7 @@ export function stableStringify(v: unknown): string {
   const encode = (x: unknown, seen: Set<object>): string => {
     if (typeof x === "number" && !Number.isFinite(x)) return `#${String(x)}`;
     if (typeof x === "bigint") return `#bigint:${x}`;
-    if (typeof x === "symbol") return `#symbol:${Symbol.keyFor(x) ?? x.description ?? ""}`;
+    if (typeof x === "symbol") return `#symbol:${JSON.stringify(Symbol.keyFor(x) ?? x.description ?? "")}`;
     if (x === null || typeof x !== "object") return JSON.stringify(x) ?? `#${typeof x}`;
     if (seen.has(x)) return "#circular";
     seen.add(x);

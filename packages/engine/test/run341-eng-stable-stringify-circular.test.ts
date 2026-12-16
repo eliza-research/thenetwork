@@ -10,5 +10,6 @@ describe("eng-stable-stringify-circular", () => {
     expect(stableStringify({ s: Symbol("s") })).not.toBe(stableStringify({ s: Symbol("t") }));
     expect(stableStringify({ n: 10n })).toBe("{\"n\":#bigint:10}");
     expect(stableStringify({ b: 2, a: 1 })).toBe("{\"a\":1,\"b\":2}");
+    expect(stableStringify({ a: Symbol('1,"b":2') })).not.toBe(stableStringify({ a: Symbol("1"), b: 2 }));
   });
 });
