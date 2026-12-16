@@ -100,4 +100,6 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("devextreme components and syncfusion components are no longer required").skills).toBeUndefined();
   expect(gig("need syncfusion components but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["syncfusion"] });
   expect(gig("need syncfusion components but devextreme components is not required")).toMatchObject({ category: "dev_design", skills: ["syncfusion"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
 });
