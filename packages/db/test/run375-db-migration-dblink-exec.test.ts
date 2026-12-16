@@ -16,5 +16,8 @@ describe("db-migration-dblink-exec", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select dblink_exec('c', 'select 1')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(100) || 'blink_exec(''x'')'; END $$", "0007_sample")).toThrow(/calls dblink_exec/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(49); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values (chr(100) || 'blink_exec(''x'')')", "0007_sample")).not.toThrow();
   });
 });

@@ -194,8 +194,17 @@ function stripSqlCommentsAndStrings(text: string): string {
   return out;
 }
 
+function decodeChrCalls(segment: string): string {
+  return segment
+    .replace(/\bchr\s*\(\s*(\d{1,7})\s*\)/gi, (_match, digits: string) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : " ")
+    .replace(/\|\|/g, "");
+}
+
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  if (/\bdblink_exec\s*\(/i.test(stripSqlCommentsAndStrings(text))) throw new Error(`migration ${id} calls dblink_exec and is refused before connecting`);
+  const stripped = stripSqlCommentsAndStrings(text);
+  const decoded = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment));
+  const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, ""));
+  if (/\bdblink_exec\s*\(/i.test(decoded) || /dblink_exec\(/i.test(collapsed)) throw new Error(`migration ${id} calls dblink_exec and is refused before connecting`);
 }
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
