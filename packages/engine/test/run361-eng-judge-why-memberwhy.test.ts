@@ -8,5 +8,9 @@ describe("eng-judge-why-memberwhy", () => {
     expect(v.why).toEqual({ m1: "hi" });
     const v2 = parseVerdict({ ...dims, dealbreaker: false, reasoning: "fits", verdict: "yes", match_probability: 0.8, why: "fits", memberWhy: { P1: "hi" } }, { P1: "m1" });
     expect(v2.why).toEqual({ m1: "hi" });
+    const v3 = parseVerdict({ ...dims, dealbreaker: false, reasoning: "fits", verdict: "yes", match_probability: 0.8, why: { P1: "hi" }, memberWhy: { P1: "hi", P2: "yo" } }, { P1: "m1", P2: "m2" });
+    expect(v3.why).toEqual({ m1: "hi", m2: "yo" });
+    const v4 = parseVerdict({ ...dims, dealbreaker: false, reasoning: "fits", verdict: "yes", match_probability: 0.8, why: {}, memberWhy: { P1: "hi", P2: "yo" } }, { P1: "m1", P2: "m2" });
+    expect(v4.why).toEqual({ m1: "hi", m2: "yo" });
   });
 });

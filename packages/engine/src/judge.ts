@@ -61,11 +61,12 @@ export function parseVerdict(raw: unknown, refs: Record<string, MemberId>): Judg
   const verdict = f.verdict(false, `verdict must be "yes" or "no" (got ${JSON.stringify(o.verdict)})`) as "yes" | "no" | undefined;
   const mp = f.prob("match_probability", o.match_probability, "match_probability must be a probability 0-1");
   const why: Record<MemberId, string> = {};
-  const whyObj = [o.why, o.member_why, o.memberWhy].find(x => x && typeof x === "object" && !Array.isArray(x)) as Record<string, unknown> | undefined;
+  const whyCands = [o.why, o.member_why, o.memberWhy].filter(x => x && typeof x === "object" && !Array.isArray(x)) as Record<string, unknown>[];
+  const whyObj = whyCands[0];
   // A "no" verdict needs no member-facing text (it will never be shown).
   if (!whyObj && verdict !== "no") f.errs.push("why must be an object keyed by participant ref");
   for (const ref of Object.keys(refs)) {
-    const t = whyObj?.[ref];
+    const t = whyCands.map(c => c[ref]).find(x => typeof x === "string" && x.trim());
     if (typeof t === "string" && t.trim()) why[refs[ref]!] = t.trim().slice(0, 400);
     else if (whyObj && verdict !== "no") f.errs.push(`why.${ref} missing`);
   }
