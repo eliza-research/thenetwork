@@ -115,6 +115,8 @@ export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new Set([
   "daytime_only",
   "daytime",
   "no_after_dark",
+  "daylight_only",
+  "before_dark",
 ]);
 
 export const WOMEN_ONLY_TOKENS: ReadonlySet<string> = new Set([
