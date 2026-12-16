@@ -1,10 +1,18 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/NotFoundView.tsx", import.meta.url), "utf8");
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NotFoundView, notFoundHref } from "../src/components/NotFoundView.tsx";
 
 describe("ui-notfound-blank-href", () => {
   test("ui-notfound-blank-href", () => {
-    expect(source).toContain("shownHref");
-    expect(source).toContain("NotFoundView");
+    expect(notFoundHref(null)).toBe("/");
+    expect(notFoundHref(undefined)).toBe("/");
+    expect(notFoundHref("")).toBe("/");
+    expect(notFoundHref("   ")).toBe("/");
+    expect(notFoundHref("\u200b")).toBe("/");
+    expect(notFoundHref(" /home ")).toBe("/home");
+    const markup = renderToStaticMarkup(createElement(NotFoundView, { name: "Home", href: null as never }));
+    expect(markup).toContain('href="/"');
+    expect(markup).toContain("Back to Home");
   });
 });
