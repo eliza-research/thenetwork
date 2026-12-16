@@ -105,7 +105,9 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
   [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread(?:er|ers|ing)?|bookkeep(?:er|ers|ing)?|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
-  [/\bpainters?\b/i, "labor_moving"],
+  [/\bpainters?\b/i, "labor_moving"],  [/\bmassage(?:\s+therapists?)?\b/i, "creative"],
+  [/\bpersonal\s+trainers?\b/i, "tutoring"],
+  [/\bdog\s+walk(?:er|ers|ing)\b/i, "general_task"],
 ];
 
 const SKILL_HINTS: readonly [RegExp, string][] = [
