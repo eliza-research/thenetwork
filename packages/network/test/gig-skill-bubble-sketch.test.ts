@@ -6,6 +6,9 @@ const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brook
 test("bubble app and sketch app read as gig skills like figma, without the word designer", () => {
   expect(gig("bubble app")).toMatchObject({ category: "dev_design", skills: ["bubble"] });
   expect(gig("bubble no-code")).toMatchObject({ category: "dev_design", skills: ["bubble"] });
+  expect(gig("bubble.io")).toMatchObject({ category: "dev_design", skills: ["bubble"] });
+  expect(gig("bubble.io app")).toMatchObject({ category: "dev_design", skills: ["bubble"] });
+  expect(gig("bubble.io developer")).toMatchObject({ category: "dev_design", skills: ["bubble"] });
   expect(gig("sketch app")).toMatchObject({ category: "dev_design", skills: ["sketch"] });
   expect(gig("sketch ui")).toMatchObject({ category: "dev_design", skills: ["sketch"] });
 });
