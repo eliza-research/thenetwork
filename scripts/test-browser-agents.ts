@@ -69,12 +69,21 @@ type ExerciseTask = {
 };
 type Exercise = (task: ExerciseTask) => Promise<string>;
 type LocalServer = { origin: string; close(): Promise<void> };
+type WebsiteLauncher = (options: { port: number }) => Promise<LocalServer>;
 const practiceUpgrade = "Update vibestack-emulators to enable native browser practice.";
 
 function websiteRoot(): string {
   const root = process.env.VIBESTACK_EMULATORS_DIR;
   if (!root || !isAbsolute(root)) throw new Error("Set VIBESTACK_EMULATORS_DIR to the absolute path of a trusted vibestack-emulators checkout.");
   return root;
+}
+
+export async function startWebsiteServer(root: string, launch?: WebsiteLauncher): Promise<LocalServer> {
+  if (launch) return launch({ port: 0 });
+  const legacy = resolve(root, "src/server.ts");
+  if (!existsSync(legacy)) throw new Error("Update vibestack-emulators to start the local website server.");
+  const service: { startTwins: WebsiteLauncher } = await import(pathToFileURL(legacy).href);
+  return service.startTwins({ port: 0 });
 }
 
 async function openAgent(context: PlaywrightContextLike, viewport: { width: number; height: number }) {
@@ -112,6 +121,7 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
   const root = websiteRoot();
   const browse = sites.includes("--browse");
   const client: {
+    startWebsiteTwins?: WebsiteLauncher;
     resultActionVersion?: number;
     rehearseWebsiteTwins(options: { baseUrl: string; sites: string[]; exercise: Exercise; exerciseResult?: Exercise }): Promise<string[]>;
     practiceAgentCommand?(options: {
@@ -129,9 +139,7 @@ async function checkWebsites(playwrightModule: string, sites: string[]): Promise
   try {
     let baseUrl = process.env.VIBESTACK_TWINS_URL;
     if (baseUrl === undefined) {
-      const service: { startTwins(options: { port: number }): Promise<LocalServer> } =
-        await import(pathToFileURL(resolve(root, "src/server.ts")).href);
-      server = await service.startTwins({ port: 0 });
+      server = await startWebsiteServer(root, client.startWebsiteTwins);
       baseUrl = server.origin;
     }
     if (practice) {

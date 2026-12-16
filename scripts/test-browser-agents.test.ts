@@ -2,7 +2,8 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { websiteSearchQuery } from "./test-browser-agents.ts";
+import { serveHttp } from "../packages/core/src/runtime/http.ts";
+import { startWebsiteServer, websiteSearchQuery } from "./test-browser-agents.ts";
 
 const script = join(import.meta.dirname, "test-browser-agents.ts");
 
@@ -17,6 +18,20 @@ test.each([
   ["- status: Results 1 – 20 of for solar", ""],
 ])("read only the submitted query from the search status %s", (tree, query) => {
   expect(websiteSearchQuery(tree)).toBe(query);
+});
+
+test("start a website server from the agent when there is no compiled server file", async () => {
+  const service = await startWebsiteServer(import.meta.dirname, async ({ port }) => {
+    expect(port).toBe(0);
+    const server = await serveHttp({ port, hostname: "127.0.0.1", fetch: () => new Response("ready") });
+    return { origin: server.url.origin, close: () => server.stop() };
+  });
+  try {
+    expect(await (await fetch(service.origin)).text()).toBe("ready");
+  } finally {
+    await service.close();
+  }
+  await expect(startWebsiteServer(import.meta.dirname)).rejects.toThrow("Update vibestack-emulators");
 });
 
 const refusals: [args: string[], mode: string | undefined, reason: string][] = [

@@ -127,9 +127,12 @@ lists every check, and the [test policy](docs/tests-policy.md) gives the rules.
 
 ### Shared browser-agent checks
 
-Use Node 26 and run `pnpm install` in a trusted
+Use Node 26 and a trusted
 [vibestack-emulators](https://github.com/SlopDotCash/vibestack-emulators)
-checkout on the test machine. In The Network checkout, run these commands.
+archive or source checkout. Extract the archive on the test machine. For
+a source checkout, run `pnpm install` there first. Set the directory
+below to the folder that contains `qa/agent.mjs`. In The Network checkout,
+run these commands.
 
 ```bash
 export VIBESTACK_EMULATORS_DIR=/absolute/path/to/vibestack-emulators
@@ -139,8 +142,10 @@ pnpm run test:browser-agents --websites
 
 `--websites` selects the shared website suite. Omit the site IDs to run
 every site in the catalog. The runner starts a local server on a free port
-and closes it at the end. Set `VIBESTACK_TWINS_URL` to use an existing
-loopback server. Both checkouts and the browser must run on the same host.
+and closes it at the end. It uses `startWebsiteTwins` from the agent.
+For older packages, it loads `src/server.ts`. Set `VIBESTACK_TWINS_URL`
+to use an existing loopback server. Run the browser, server and client
+on the same host.
 
 The shared API signs in to a new synthetic run and approves its demo
 challenge. The Network browser agent finds the search field by its
