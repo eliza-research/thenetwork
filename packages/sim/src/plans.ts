@@ -222,6 +222,7 @@ export function planPicksText(picks: readonly string[], options: readonly { key:
 export function parsePlanPicks(text: string, options: readonly { key: string }[]): string[] {
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
+  if (/\bevery other one\b/.test(t)) return options.filter((_, i) => i % 2 === 0).map(o => o.key);
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
   if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
