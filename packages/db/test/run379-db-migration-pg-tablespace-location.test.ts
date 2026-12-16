@@ -25,5 +25,14 @@ describe("db-migration-pg-tablespace-location", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_tablespace_location()$doc$)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_tablespace_location(1); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_tablespace_location/);
     expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_tablespace_location(1); END $body$", "0007_sample")).toThrow(/calls pg_tablespace_location/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'pg_tablespace_location'); END $$", "0007_sample")).toThrow(/calls pg_tablespace_location/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(%L)', 'pg_tablespace_location', 'x'); END $$", "0007_sample")).toThrow(/calls pg_tablespace_location/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %2$s(%1$L)', 'x', 'pg_tablespace_location'); END $$", "0007_sample")).toThrow(/calls pg_tablespace_location/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_tablespace_location(1)'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_tablespace_location/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := format('select %s()', 'pg_tablespace_location'); BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_tablespace_location/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select 1; select ' || chr(112) || 'g_tablespace_location(1)'; END $$", "0007_sample")).toThrow(/calls pg_tablespace_location/);
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_tablespace_location'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE '%', format('select %s()', 'pg_tablespace_location'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_tablespace_location()'); END $$", "0007_sample")).not.toThrow();
   });
 });
