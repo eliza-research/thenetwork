@@ -25,5 +25,14 @@ describe("db-migration-lo-read", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ($doc$select lo_read()$doc$)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform lo_read(0, 1024); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls lo_read/);
     expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM lo_read(0, 1024); END $body$", "0007_sample")).toThrow(/calls lo_read/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'lo_read'); END $$", "0007_sample")).toThrow(/calls lo_read/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(%L)', 'lo_read', 'x'); END $$", "0007_sample")).toThrow(/calls lo_read/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %2$s(%1$L)', 'x', 'lo_read'); END $$", "0007_sample")).toThrow(/calls lo_read/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select lo_read(0, 1024)'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls lo_read/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := format('select %s()', 'lo_read'); BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls lo_read/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select 1; select ' || chr(108) || 'o_read(0, 1024)'; END $$", "0007_sample")).toThrow(/calls lo_read/);
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'lo_read'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE '%', format('select %s()', 'lo_read'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'lo_read()'); END $$", "0007_sample")).not.toThrow();
   });
 });
