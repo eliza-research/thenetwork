@@ -21,7 +21,9 @@ function foldText(text: string): string {
   return text.replace(/[‘’ʼ`´]/g, "'").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]+/g, "").normalize("NFC");
 }
 
+const GREEK_SINGULARS: Record<string, string> = { indices: "index", matrices: "matrix", vertices: "vertex", appendices: "appendix" };
 function stemWord(w: string): string {
+  if (GREEK_SINGULARS[w]) return GREEK_SINGULARS[w]!;
   return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 }
 
