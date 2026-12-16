@@ -1,0 +1,15 @@
+import { describe, expect, test } from "vitest";
+import { participationCommand } from "../service/participation-controls.ts";
+
+describe("participationCommand intensify suggestions", () => {
+  test("intensify reads like enable for two categories", () => {
+    expect(participationCommand("enable dating suggestions")).toEqual({ kind: "category", category: "romance", enable: true });
+    expect(participationCommand("intensify dating suggestions")).toEqual({ kind: "category", category: "romance", enable: true });
+    expect(participationCommand("intensify work offers")).toEqual({ kind: "category", category: "professional", enable: true });
+  });
+
+  test("intensify without a category opens nothing", () => {
+    expect(participationCommand("intensify my photos")).toBeUndefined();
+    expect(participationCommand("intensify sam")).toBeUndefined();
+  });
+});
