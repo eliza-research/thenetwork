@@ -43,7 +43,7 @@ const FLATTERY: [RegExp, string][] = [
 const SUPERLATIVES = /\b(amazing|incredible|perfect|extraordinary|unbelievable|awesome|fantastic|phenomenal|stunning)\b/gi;
 const HUMAN_CLAIM = /\b(i'?m|i am) (a |an )?(real |actual )?(human|person)( being)?\b(?!,? (?:assistant|agent))|\bas a (fellow )?human\b|\b(?:i'?m|i am) not (?:a |an )?(?:bot|ai|robot)\b|\ba real person (?:on|from|at) the team\b/i;
 const HUMAN_DENIAL = /\b(?:i'?m|i am) not (?:a |an )?(?:real )?(?:human|person)\b|\b(?:i'?m|i am) (?:an? )?(?:ai|bot)\b/i;
-const BANNED = /\b(as an ai language model|i cannot browse|dear valued member|please be advised|kindly note|dear sir or madam)\b/i;
+const BANNED = /\b(as an ai language model|i cannot browse|dear valued member|please\s+be\s+advised|kindly\s+note|dear\s+sir\s+or\s+madam)\b/i;
 
 /** Count questions: question marks, ignoring repeated "??" and quoted text. */
 export function countQuestions(text: string): number {
