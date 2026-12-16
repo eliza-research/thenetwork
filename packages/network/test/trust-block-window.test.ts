@@ -35,6 +35,30 @@ describe("trust block abuse window", () => {
     expect(restored.get("a").score).toBe(2);
   });
 
+  test("legacy state without block times does not double-count a re-blocked stranger", () => {
+    // Persisted before blockedStrangerAt existed: the strangers are known
+    // and their blocks are in blocksMade, but no per-stranger time was kept.
+    const restored = new Trust();
+    restored.importState([{ id: "a", score: 0, level: "ok", events: [], reportsFrom: [], blocksMade: [T0, T0 + DAY], blockedStrangers: ["x", "y"] }]);
+    restored.block("a", T0 + 2 * DAY, { target: "x" }); // already counted in this window
+    restored.block("a", T0 + 3 * DAY, { target: "z" });
+    expect(restored.get("a").blocksMade).toHaveLength(3);
+    expect(restored.get("a").score).toBe(0);
+    // Once the window holding the legacy blocks has passed, x counts again.
+    restored.block("a", T0 + 15 * DAY, { target: "x" });
+    restored.block("a", T0 + 16 * DAY, { target: "w" });
+    expect(restored.get("a").score).toBe(2);
+  });
+
+  test("legacy state with no counted blocks does not suppress a re-block", () => {
+    const restored = new Trust();
+    restored.importState([{ id: "a", score: 0, level: "ok", events: [], reportsFrom: [], blocksMade: [], blockedStrangers: ["x"] }]);
+    restored.block("a", T0, { target: "x" });
+    restored.block("a", T0 + DAY, { target: "y" });
+    restored.block("a", T0 + 2 * DAY, { target: "z" });
+    expect(restored.get("a").score).toBe(2);
+  });
+
   test("forgetting a blocked member removes their block from the count", () => {
     const trust = new Trust();
     trust.block("a", T0, { target: "x" });
