@@ -120,7 +120,6 @@ export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new Set([
 export const WOMEN_ONLY_TOKENS: ReadonlySet<string> = new Set([
   "women_only",
   "girls_only_space",
-  "women_friendly",
 ]);
 
 export const ALL_AGES_TOKENS: ReadonlySet<string> = new Set([
