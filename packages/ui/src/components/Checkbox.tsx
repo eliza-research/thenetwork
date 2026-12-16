@@ -7,9 +7,14 @@ export type CheckboxProps = Omit<ComponentProps<typeof CheckboxPrimitive.Root>, 
   invalid?: boolean;
 };
 
+/** The accessible name as shown: a blank or zero-width-only label lets an associated `Label` name the checkbox. */
+export function checkboxLabel(label: string | undefined): string | undefined {
+  return label?.replace(/[\u200B-\u200D\uFEFF]/g, "").trim() || undefined;
+}
+
 /** A yes-or-no choice. Name it with a `Label` or `aria-label`. */
 export function Checkbox({ invalid = false, className, "aria-label": label, ...props }: CheckboxProps) {
-  const shownLabel = label?.trim() || undefined;
+  const shownLabel = checkboxLabel(label);
   return (
     <CheckboxPrimitive.Root
       aria-label={shownLabel}
