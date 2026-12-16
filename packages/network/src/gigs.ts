@@ -100,7 +100,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
-  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*)\b(?:yugabytedb(?:\s+(?:clusters?|tables?|queries))?|singlestore(?:\s+(?:tables?|queries|pipelines?))?)\b(?!\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b|\s+\w+\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b|\s+(?:declined|rejected)\b)/i, "dev_design"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any|the))?\s*)\b(?:yugabytedb(?:\s+(?:clusters?|tables?|queries))?|singlestore(?:\s+(?:tables?|queries|pipelines?))?)\b(?!\s+(?:\w+\s+){0,2}?(?:not|isn'?t|aren'?t|is not|are not)\s+(?:needed|required|wanted)\b|\s+(?:declined|rejected)\b)/i, "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
@@ -120,8 +120,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
-  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*)\b(?:yugabytedb(?:\s+(?:clusters?|tables?|queries))?)\b(?!\s+(?:declined|rejected)\b)/i, "yugabytedb"],
-  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*)\b(?:singlestore(?:\s+(?:tables?|queries|pipelines?))?)\b(?!\s+(?:declined|rejected)\b)/i, "singlestore"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any|the))?\s*)\b(?:yugabytedb(?:\s+(?:clusters?|tables?|queries))?)\b(?!\s+(?:\w+\s+){0,2}?(?:not|isn'?t|aren'?t|is not|are not)\s+(?:needed|required|wanted)\b|\s+(?:declined|rejected)\b)/i, "yugabytedb"],
+  [/(?<!\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any|the))?\s*)\b(?:singlestore(?:\s+(?:tables?|queries|pipelines?))?)\b(?!\s+(?:\w+\s+){0,2}?(?:not|isn'?t|aren'?t|is not|are not)\s+(?:needed|required|wanted)\b|\s+(?:declined|rejected)\b)/i, "singlestore"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
@@ -412,8 +412,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
     const wanted = [...roleText.matchAll(new RegExp(rx.source, "gi"))].some(hit => {
       const before = roleText.slice(0, hit.index);
       const after = roleText.slice(hit.index + hit[0].length);
-      return !/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*$/i.test(before)
-        && !/^\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b/i.test(after);
+      return !/\b(?:no need for|no|not|never|without|declined|rejected|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any|the))?\s*$/i.test(before)
+        && !/^\s+(?:\w+\s+){0,2}?(?:not|isn'?t|aren'?t|is not|are not)\s+(?:needed|required|wanted)\b/i.test(after);
     });
     if (wanted && !skills.includes(sk)) skills.push(sk);
   }
