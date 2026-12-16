@@ -33,7 +33,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
   if (!str(e.id)) return "id must be a non-empty string";
   if (!num(e.t)) return "t must be a finite number";
   const need = (ok: boolean, what: string) => (ok ? undefined : what);
-  switch (e.type as CapitalEvent["type"]) {
+  switch ((typeof e.type === "string" ? e.type.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase() : e.type) as CapitalEvent["type"]) {
     case "member_joined":
       return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null") ?? need(e.vouchedBy === undefined || str(e.vouchedBy), "vouchedBy");
     case "age_updated":
