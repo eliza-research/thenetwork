@@ -83,7 +83,7 @@ export function SearchBox({
   const [active, setActive] = useState(-1);
   const [dismissed, setDismissed] = useState(false);
   const query = value.trim();
-  const shownHits = conversation ? [] : hits;
+  const shownHits = conversation ? [] : [...new Map(hits.map((hit) => [hit.key, hit])).values()];
   const open = !dismissed && groups !== "NoHits" && (shownHits.length > 0 || conversationSearch || !!conversation);
   const listId = `${inputId}-hits`;
   const optionId = (index: number) => `${inputId}-option-${index}`;
@@ -94,9 +94,9 @@ export function SearchBox({
         content: (
           <>
             <span>
-              {hit.label} {hit.meta ? <span className="text-muted-foreground">· {hit.meta}</span> : null}
+              {hit.label.trim() || hit.key} {hit.meta?.trim() ? <span className="text-muted-foreground">· {hit.meta.trim()}</span> : null}
             </span>
-            <span className="text-muted-foreground">{hit.snippet}</span>
+            {hit.snippet.trim() ? <span className="text-muted-foreground">{hit.snippet.trim()}</span> : null}
           </>
         ),
       }))
@@ -106,7 +106,7 @@ export function SearchBox({
           select: () => onPick(hit),
           content: (
             <span>
-              {hit.label} {hit.meta ? <span className="text-muted-foreground">· {hit.meta}</span> : null}
+              {hit.label.trim() || hit.key} {hit.meta?.trim() ? <span className="text-muted-foreground">· {hit.meta.trim()}</span> : null}
             </span>
           ),
         })),
