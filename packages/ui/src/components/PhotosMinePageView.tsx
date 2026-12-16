@@ -42,8 +42,8 @@ const newLink = "Text MY PHOTOS for a new one.";
 const title = "Your photos";
 const agentLine = "Agents only see this list if you allow it, never the photos.";
 
-const captionOf = (photo: HoldingPhoto): string =>
-  `${photo.n}${photo.label === null ? "" : ` "${photo.label}"`} · ${holdingDayShown(photo.addedOn)}`;
+export const captionOf = (photo: HoldingPhoto): string =>
+  `${photo.n}${photo.label?.trim() ? ` "${photo.label.trim()}"` : ""} · ${holdingDayShown(photo.addedOn)}`;
 
 function Tile({ photo, image }: { photo: HoldingPhoto; image: HoldingImage | undefined }) {
   const frame = "flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted";
