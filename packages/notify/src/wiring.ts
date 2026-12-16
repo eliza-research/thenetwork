@@ -87,7 +87,8 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
         available,
         fallbackOrder: opts.fallbackOrder,
       }) ?? x.channel;
-      const targetQueue = opts.channelQueues?.[resolvedChannel] ?? queue;
+      const channelQueues = Object.fromEntries(Object.entries(opts.channelQueues ?? {}).map(([ch, q]) => [ch.trim().toLowerCase(), q]));
+      const targetQueue = channelQueues[resolvedChannel] ?? queue;
       return targetQueue.enqueue(targetQueue.sql, [
         {
           id: x.idempotencyKey,
