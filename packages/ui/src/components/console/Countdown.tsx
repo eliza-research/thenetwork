@@ -42,12 +42,17 @@ export function countdownWhatOf(what: string | undefined): string {
   return what?.trim() || "Review deadline";
 }
 
+export function countdownDeadlineLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
 export function Countdown({ deadline, now, prefix = "", what = "Review deadline", deadlineLabel, overdue = false, className, ...props }: CountdownProps) {
   const shownWhat = countdownWhatOf(what);
+  const shownDeadlineLabel = countdownDeadlineLabelOf(deadlineLabel);
   const left = deadline - now;
   const text = countdownText(overdue, left);
   return (
-    <time dateTime={new Date(deadline).toISOString()} title={deadlineLabel ? `${shownWhat} ${deadlineLabel}` : shownWhat} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
+    <time dateTime={new Date(deadline).toISOString()} title={shownDeadlineLabel ? `${shownWhat} ${shownDeadlineLabel}` : shownWhat} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
       {text === "CountdownOverdue" ? "overdue" : text === "CountdownDueNow" ? "Due now" : `${prefix}${formatDuration(left)}`}
     </time>
   );
