@@ -4,7 +4,13 @@ import { cn } from "../lib/cn.ts";
 export type ProseProps = ComponentProps<"div">;
 
 /** Sets long text, such as a legal page, at a readable width with spaced headings, paragraphs and lists. */
-export function Prose({ className, ...props }: ProseProps) {
+export function proseTextOf(children: ProseProps["children"]): ProseProps["children"] {
+  return typeof children === "string" ? children.trim() || undefined : children;
+}
+
+export function Prose({ className, children, ...props }: ProseProps) {
+  const shown = proseTextOf(children);
+  if (shown === undefined || shown === null || shown === false) return null;
   return (
     <div
       className={cn(
@@ -15,6 +21,8 @@ export function Prose({ className, ...props }: ProseProps) {
         className,
       )}
       {...props}
-    />
+    >
+      {shown}
+    </div>
   );
 }
