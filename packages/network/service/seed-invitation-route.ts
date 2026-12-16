@@ -18,7 +18,7 @@ interface SeedInvitationBatch {
   entries: SeedInvitationEntry[];
 }
 
-const BATCH_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const BATCH_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 function fields(input: unknown, keys: readonly string[]): input is Record<string, unknown> {
   return !!input && typeof input === "object" && !Array.isArray(input)
@@ -42,7 +42,7 @@ export function seedInvitationBatch(input: unknown): SeedInvitationBatch | undef
     recipients.add(e164);
     entries.push({ e164, homeCity: value.city, vouchNote });
   }
-  return { requestId: input.batchId, entries };
+  return { requestId: input.batchId.toLowerCase(), entries };
 }
 
 /** Persist attribution to the authenticated issuer without recipient details in the staff log. */
