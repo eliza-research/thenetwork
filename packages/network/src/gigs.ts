@@ -98,7 +98,7 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
-  [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech|adobe\s+audition(?:\s+(?:audio|sessions?|podcasts?))?|izotope\s+(?:rx|audio|mixing|plugins?))\b/i, "audio_video"],
+  [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech|adobe\s+audition(?:\s+(?:audio|sessions?|podcasts?))?|izotope\s+(?:rx\d*|audio|mixing|plugins?))\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
@@ -120,7 +120,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
   [/\b(?:adobe\s+audition(?:\s+(?:audio|sessions?|podcasts?))?)\b/i, "adobe_audition"],
-  [/\b(?:izotope\s+(?:rx|audio|mixing|plugins?))\b/i, "izotope"],
+  [/\b(?:izotope\s+(?:rx\d*|audio|mixing|plugins?))\b/i, "izotope"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
