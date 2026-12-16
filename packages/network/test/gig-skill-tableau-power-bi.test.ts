@@ -8,9 +8,9 @@ test("tableau dashboard and power bi read as writing_ops gig skills like data en
   expect(gig("tableau dashboards")).toMatchObject({ category: "writing_ops", skills: ["tableau"] });
   expect(gig("tableau reports")).toMatchObject({ category: "writing_ops", skills: ["tableau"] });
   expect(gig("tableau analytics")).toMatchObject({ category: "writing_ops", skills: ["tableau"] });
-  expect(gig("power bi")).toMatchObject({ category: "writing_ops", skills: ["power-bi"] });
-  expect(gig("powerbi")).toMatchObject({ category: "writing_ops", skills: ["power-bi"] });
-  expect(gig("tableau dashboard and power bi")).toMatchObject({ category: "writing_ops", skills: ["tableau", "power-bi"] });
+  expect(gig("power bi")).toMatchObject({ category: "writing_ops", skills: ["power_bi"] });
+  expect(gig("powerbi")).toMatchObject({ category: "writing_ops", skills: ["power_bi"] });
+  expect(gig("tableau dashboard and power bi")).toMatchObject({ category: "writing_ops", skills: ["tableau", "power_bi"] });
 });
 
 test("tableau developer stays dev_design while gaining the tableau skill", () => {
