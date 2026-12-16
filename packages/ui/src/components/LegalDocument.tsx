@@ -15,10 +15,14 @@ export type LegalDocumentProps = ProseProps & {
  * A privacy policy or the terms of one site: the title, the effective date, the opening paragraph and the sections. The text messaging section of the terms comes from `SmsTerms`.
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
+export function legalTitleOf(title: string): string {
+  return title.trim();
+}
+
 export function LegalDocument({ app, text, ...props }: LegalDocumentProps) {
   return (
     <Prose {...props}>
-      <h1>{text.title}</h1>
+      <h1>{legalTitleOf(text.title)}</h1>
       <p className="text-sm text-muted-foreground">{text.effective}</p>
       <p>{text.intro}</p>
       {text.sections.map((section) =>
