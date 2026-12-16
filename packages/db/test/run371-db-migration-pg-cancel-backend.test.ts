@@ -1,0 +1,12 @@
+import { describe, expect, test } from "vitest";
+import { assertMigrationTextAllowed } from "../migrate.ts";
+
+describe("db-migration-pg-cancel-backend", () => {
+  test("db-migration-pg-cancel-backend", () => {
+    expect(() => assertMigrationTextAllowed("select pg_cancel_backend(123)", "0007_sample")).toThrow(/calls pg_cancel_backend/);
+    expect(() => assertMigrationTextAllowed("select pg_cancel_backend /* comment */ (123)", "0007_sample")).toThrow(/calls pg_cancel_backend/);
+    expect(() => assertMigrationTextAllowed("-- select pg_cancel_backend(123)\ncreate table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ('select pg_cancel_backend(123)')", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+  });
+});
