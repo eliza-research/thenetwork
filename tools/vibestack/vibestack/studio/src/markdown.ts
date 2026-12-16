@@ -89,7 +89,8 @@ export function textOf(o: Outline, tidy = false): string {
     text += line;
   };
   for (const s of o.stories) {
-    heading(`## ${s.title}\n`);
+    // A story with no heading (rules before the first story) is written without one, so it does not gain an empty `## ` heading.
+    if (s.title) heading(`## ${s.title}\n`);
     text += s.body;
     for (const r of s.rules) { heading(`### ${r.title}\n`); text += r.body; }
   }
