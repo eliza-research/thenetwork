@@ -522,6 +522,16 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+      // "hasn't hit their 30s yet" states the ages below the decade, not the decade
+      // itself: the negated() window ends at "hit their", so without this the
+      // decade reads as the exact ages the phrase excludes.
+      const trailYet = /\b(?:hasn'?t|haven'?t|has not|have not|hadn'?t|had not)\s+(?:hit|reached|entered)\s+(?:their|his|her)\s*$/.exec(s.text.slice(0, m.index))
+        ?? (/^\s*yet\b/.test(s.text.slice(m.index + m[0].length)) ? /\b(?:isn'?t|aren'?t|wasn'?t|weren'?t|not|never)\s+in\s+(?:their|his|her)\s*$/.exec(s.text.slice(0, m.index)) : null);
+      if (trailYet && a[0] > 18) {
+        range = { value: [18, a[0] - 1] as [number, number], start: s.start + trailYet.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+        skipDecadeUntil = m.index + m[0].length;
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -535,6 +545,15 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
+      // "hasn't hit their 30s yet" states the ages below the decade, not the decade
+      // itself: the negated() window ends at "hit their", so without this the
+      // decade reads as the exact ages the phrase excludes.
+      const trailYet = /\b(?:hasn'?t|haven'?t|has not|have not|hadn'?t|had not)\s+(?:hit|reached|entered)\s+(?:their|his|her)\s*$/.exec(s.text.slice(0, m.index))
+        ?? (/^\s*yet\b/.test(s.text.slice(m.index + m[0].length)) ? /\b(?:isn'?t|aren'?t|wasn'?t|weren'?t|not|never)\s+in\s+(?:their|his|her)\s*$/.exec(s.text.slice(0, m.index)) : null);
+      if (trailYet && a[0] > 18) {
+        range = { value: [18, a[0] - 1] as [number, number], start: s.start + trailYet.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
@@ -562,6 +581,14 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // "hasn't turned 30 yet" states 29 and down: the bound loops have no
+    // turned/hit/reached vocabulary, so the stated cap reads as nothing.
+    for (const m of all(/\b(?:hasn'?t|haven'?t|has not|have not|hadn'?t|had not|didn'?t|did not)\s+(?:turned|hit|reached)\s+(\d{2})(?:\s+yet)?\b/, s.text)) {
+      const after = s.text.slice(m.index + m[0].length);
+      if (/^\s*(?:months?|weeks?|days?|miles?|km|mins?|minutes?|hours?|hrs?|blocks|k\b|%|ft|feet|lbs?|dollars|bucks|o'?clock|pm|am)\b/.test(after)) continue;
+      if (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) continue;
+      hi = { v: Number(m[1]) - 1, m };
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);

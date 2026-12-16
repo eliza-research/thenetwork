@@ -48,3 +48,44 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding trailing-yet age ranges", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads \"hasn't hit their 30s yet\" as the ages below the decade, not the decade itself", () => {
+    expect(extractSlopProfile([base + "hasn't hit their 30s yet" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "haven't reached their 40s yet" + tail]).ageRange?.value).toEqual([18, 39]);
+    expect(extractSlopProfile([base + "hasn't entered his 20s yet" + tail]).ageRange?.value).toEqual([18, 19]);
+    expect(extractSlopProfile([base + "hasn't hit their thirties yet" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "has not hit their 50s yet" + tail]).ageRange?.value).toEqual([18, 49]);
+    expect(extractSlopProfile([{ text: "hasn't hit their 30s yet", asked: "ageRange" }]).ageRange?.value).toEqual([18, 29]);
+  });
+
+  it("reads qualified, paired, and in-yet decades below their first age", () => {
+    expect(extractSlopProfile([base + "hasn't hit their late 20s yet" + tail]).ageRange?.value).toEqual([18, 25]);
+    expect(extractSlopProfile([base + "hasn't reached their mid 30s yet" + tail]).ageRange?.value).toEqual([18, 32]);
+    expect(extractSlopProfile([base + "hasn't hit their early to mid 30s yet" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "isn't in their 30s yet" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "not in their 40s yet" + tail]).ageRange?.value).toEqual([18, 39]);
+  });
+
+  it("reads \"hasn't turned 30 yet\" as the ages below the number", () => {
+    expect(extractSlopProfile([base + "hasn't turned 30 yet" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "haven't hit 40 yet" + tail]).ageRange?.value).toEqual([18, 39]);
+    expect(extractSlopProfile([base + "hasn't reached 25 yet" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "hasn't turned 30 years old yet" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "hasn't turned 40 yet, at least 30" + tail]).ageRange?.value).toEqual([30, 39]);
+  });
+
+  it("keeps plain decades, self decades, and unit phrases reading as before", () => {
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "has hit their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "in their 30s yet" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "not in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "turned 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "haven't hit my 30s yet" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "hasn't hit 30 miles yet" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "hasn't hit the gym yet" + tail]).ageRange?.value).toBeUndefined();
+  });
+});
