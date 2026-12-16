@@ -8,5 +8,7 @@ describe("net-invite-sibling", () => {
     expect(directInviteVouch("please invite my twin sibling Ana")).toEqual({ firstName: "Ana", relationship: "family" });
     expect(directInviteVouch("please invite my step-sibling Ana")).toEqual({ firstName: "Ana", relationship: "family" });
     expect(directInviteVouch("please invite my half-sibling Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+    expect(directInviteVouch("please invite my sibling-in-law Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+    expect(directInviteVouch("please invite my sibling in law Ana")).toEqual({ firstName: "Ana", relationship: "family" });
   });
 });
