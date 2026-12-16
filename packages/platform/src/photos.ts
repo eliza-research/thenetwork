@@ -269,7 +269,7 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
       if (o !== undefined) {
         exif.kept = true;
         const tiff = orientationTiff(o);
-        chunks.push(Uint8Array.of(0x45, 0x58, 0x49, 0x46, tiff.length, 0, 0, 0), tiff);
+        chunks.push(concat([Uint8Array.of(0x45, 0x58, 0x49, 0x46, tiff.length, 0, 0, 0), tiff]));
       }
     } else if (keep.has(type)) {
       if (type === "ANMF") {
@@ -298,6 +298,10 @@ function stripWebp(b: Uint8Array, keepOrientation: boolean): Uint8Array {
   if (exif.kept) {
     const vp8x = chunks.find(c => ascii(c, 0, 4) === "VP8X");
     if (vp8x && vp8x.length > 8) vp8x[8] = vp8x[8]! | 0x08;
+    else {
+      const at = chunks.findIndex(c => ascii(c, 0, 4) === "EXIF");
+      if (at >= 0) chunks.splice(at, 1);
+    }
   }
   const body = concat(chunks);
   const head = new Uint8Array(12);

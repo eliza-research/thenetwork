@@ -79,4 +79,18 @@ describe("stripMetadata keeps photo orientation for PNG and WebP, like JPEG", ()
     expect(has(stripMetadata(png(), "image/png", false), "eXIf")).toBe(false);
     expect(has(stripMetadata(webp(), "image/webp", false), "EXIF")).toBe(false);
   });
+
+  test("a simple-format WebP with a stray EXIF chunk and no VP8X drops the EXIF instead of emitting it undeclared", () => {
+    const body = cat(
+      enc("WEBP"),
+      riffChunk("VP8 ", enc("FRAMEDATA")),
+      riffChunk("EXIF", tiffOrientation6()),
+    );
+    const simple = cat(enc("RIFF"), Uint8Array.of((body.length + 4) & 0xff, ((body.length + 4) >> 8) & 0xff, 0, 0), body);
+    const w = stripMetadata(simple, "image/webp");
+    expect(has(w, "FRAMEDATA")).toBe(true);
+    expect(has(w, "EXIF")).toBe(false);
+    expect(has(w, "GPS")).toBe(false);
+    expect(Buffer.from(w).includes(Buffer.from([0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6]))).toBe(false);
+  });
 });
