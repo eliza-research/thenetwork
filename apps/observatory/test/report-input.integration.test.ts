@@ -13,6 +13,12 @@ test.each([
   ["--judge", "unsupported"],
   ["--seed", "not-a-number"],
   ["--seed", ""],
+  ["--days", "not-a-number"],
+  ["--days", "0"],
+  ["--days", ""],
+  ["--personas", "-1"],
+  ["--personas", "2.5"],
+  ["--personas", ""],
 ])("the report refuses %s with invalid value %j", (option, value) => {
   const run = preview(`${option}=${value}`);
   expect(run.status).toBe(2);
