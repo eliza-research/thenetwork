@@ -161,8 +161,10 @@
         "scripts/check-contract-mirror.ts",
         "eliza.lock.json",
         "packages/eliza-harness/**",
-        "packages/core/src/**"
+        "packages/core/src/**",
+        "packages/core/package.json"
       ],
+      "env": ["NETWORK_ELIZA_DIR", "NETWORK_ELIZA_SOURCE"],
       "outputs": []
     }
   }
