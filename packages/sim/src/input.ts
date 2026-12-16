@@ -1,5 +1,5 @@
 // Simulation inputs are checked before they affect the recorded population or horizon.
-export const simulationNumber = (value: string | undefined): number => Number(value?.trim() || NaN);
+export const simulationNumber = (value: string | undefined): number => Number(value?.trim().replace(/(\d)_(?=\d)/g, "$1") || NaN);
 
 export function simulationSeed(value: string | undefined): number {
   const seed = simulationNumber(value);
