@@ -14,10 +14,10 @@ const metricGroupChecks = Object.entries({
     isMetricGroup(network) && typeof network.network === "string" && typeof network.app === "string"),
   line: (value: unknown) => isMetricGroup(value) && Array.isArray(value.restricted) && isRecord(value.leakReview),
   turns: (value: unknown) => isMetricGroup(value) && Array.isArray(value.conditions),
-  catalog: (value: unknown) => isMetricGroup(value) && (value.lastScanAgeMs === null || Number.isFinite(value.lastScanAgeMs)),
-  cost: (value: unknown) => isMetricGroup(value) && typeof value.day === "string" && Number.isFinite(value.totalUsd) &&
+  catalog: (value: unknown) => isMetricGroup(value) && (value.lastScanAgeMs === null || (typeof value.lastScanAgeMs === "number" && Number.isFinite(value.lastScanAgeMs) && value.lastScanAgeMs >= 0)),
+  cost: (value: unknown) => isMetricGroup(value) && typeof value.day === "string" && typeof value.totalUsd === "number" && Number.isFinite(value.totalUsd) && value.totalUsd >= 0 &&
     isRecord(value.byApp) && Array.isArray(value.budgets),
-  alerts: (value: unknown) => isMetricGroup(value) && Array.isArray(value.open) && Number.isFinite(value.postsLastHour),
+  alerts: (value: unknown) => isMetricGroup(value) && Array.isArray(value.open) && typeof value.postsLastHour === "number" && Number.isInteger(value.postsLastHour) && value.postsLastHour >= 0,
 });
 const healthCheck = { name: "Staging health and build", status: 200 };
 const refusalCheck = { name: "Anonymous metrics refusal", status: 401 };
