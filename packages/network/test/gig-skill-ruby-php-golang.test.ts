@@ -8,6 +8,9 @@ test("ruby, php, and golang read as gig skills like react", () => {
   expect(gig("php developer").skills).toEqual(["php"]);
   expect(gig("golang developer").skills).toEqual(["golang"]);
   expect(gig("ruby and php developer").skills).toEqual(["ruby", "php"]);
+  expect(gig("need php help")).toMatchObject({ category: "dev_design", skills: ["php"] });
+  expect(gig("need ruby help")).toMatchObject({ category: "dev_design", skills: ["ruby"] });
+  expect(gig("need golang help")).toMatchObject({ category: "dev_design", skills: ["golang"] });
 });
 
 test("existing gig skills are unchanged", () => {
