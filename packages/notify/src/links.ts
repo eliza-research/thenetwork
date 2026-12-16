@@ -48,10 +48,10 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
   if (u.protocol !== "https:") throw new Error(`not https: ${url}`);
   if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
   if (u.port !== "") throw new Error(`non-default port not allowed: ${url}`);
-  const hostname = u.hostname.replace(/\.$/, "");
+  const hostname = u.hostname.replace(/\.+$/, "");
   if (SHORTENERS.test(hostname)) throw new Error(`public shortener: ${hostname}`);
   if (BLOCKED_HOSTS.test(hostname)) throw new Error(`blocked host: ${hostname}`);
-  const allowedExtra = extraHosts.some(h => h.toLowerCase().replace(/\.$/, "") === hostname);
+  const allowedExtra = extraHosts.some(h => h.toLowerCase().replace(/\.+$/, "") === hostname);
   if (!ALLOWED_HOSTS.has(hostname) && !allowedExtra) throw new Error(`host not allowed: ${hostname}`);
   if (url.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${url.length}`);
   return url;
