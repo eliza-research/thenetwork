@@ -30,17 +30,23 @@ export type AuthPhoneViewProps = Omit<AuthShellProps, "title" | "chrome" | "chil
  * The phone page of connector sign-in: one phone field, the security check when the site has one, "Text me a code" and "Cancel".
  * @model spec/authorizationPages.md
  */
+export function authPhoneValueOf(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
+
 export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteKey, ...props }: AuthPhoneViewProps) {
+  const shownRid = authPhoneValueOf(rid) ?? "";
+  const shownSiteKey = authPhoneValueOf(turnstileSiteKey);
   const offers = offersFor("PhoneView");
-  const check = checkFor("PhoneView", turnstileSiteKey !== undefined);
+  const check = checkFor("PhoneView", shownSiteKey !== undefined);
   return (
     <AuthShell title="Confirm your phone number" chrome={chromeFor("PhoneView")} {...props}>
       <form method="post" action="/oauth/authorize/phone" className="flex flex-col gap-4">
-        <input type="hidden" name="rid" value={rid} />
+        <input type="hidden" name="rid" value={shownRid} />
         <Field label="Your phone number" controlId="phone" error={errorText[fieldError]}>
           <Input name="phone" type="tel" autoComplete="tel" inputMode="tel" required autoFocus={fieldError !== "NoFieldError"} maxLength={40} placeholder="(212) 555-0100" className="h-10 text-base" />
         </Field>
-        {check !== "CheckOff" ? <div className="cf-turnstile" data-sitekey={turnstileSiteKey} /> : null}
+        {check !== "CheckOff" ? <div className="cf-turnstile" data-sitekey={shownSiteKey} /> : null}
         {offers.sendCode ? (
           <Button type="submit" size="lg">
             Text me a code
@@ -49,7 +55,7 @@ export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteK
       </form>
       {offers.cancel ? (
         <form method="post" action="/oauth/authorize/cancel" className="flex flex-col">
-          <input type="hidden" name="rid" value={rid} />
+          <input type="hidden" name="rid" value={shownRid} />
           <Button type="submit" variant="outline" size="lg" name="decision" value="deny">
             Cancel
           </Button>
