@@ -264,8 +264,11 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === ".github" ||
     lower.startsWith(".github/workflows/") ||
     lower.startsWith(".github/") ||
-    lower === "build.gradle" ||
-    lower === "pom.xml" ||
+    lower === "build.gradle" || lower.endsWith("/build.gradle") ||
+    lower === "build.gradle.kts" || lower.endsWith("/build.gradle.kts") ||
+    lower === "settings.gradle" || lower.endsWith("/settings.gradle") ||
+    lower === "settings.gradle.kts" || lower.endsWith("/settings.gradle.kts") ||
+    lower === "pom.xml" || lower.endsWith("/pom.xml") ||
     lower === "pnpm-lock.yaml" ||
     lower.endsWith("/pnpm-lock.yaml") ||
     lower === "package-lock.json" ||
