@@ -404,8 +404,8 @@ function hasSignedMeetupFeedbackRun(checkpoint: CaseCheckpoint | undefined): boo
 
 const accountErasureTitles = Object.values(ACCOUNT_ERASURE_TESTS).flat();
 const readStagedAccountErasureNotes = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
-  backendRevision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
-  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  backendRevision: Schema.String.check(Schema.isPattern(/^(?!0{40}$)[0-9a-f]{40}$/)),
+  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^(?!0{64}$)[0-9a-f]{64}$/)),
   uploadedObjects: Schema.Int.check(Schema.isGreaterThan(0)),
   orphanedObjects: Schema.Literal(0),
 })), { onExcessProperty: "error" });
