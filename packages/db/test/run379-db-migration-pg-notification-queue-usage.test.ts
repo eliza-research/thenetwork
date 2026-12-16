@@ -20,5 +20,10 @@ describe("db-migration-pg-notification-queue-usage", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_notification_queue_usage()')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call pg_notification_queue_usage().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions pg_notification_queue_usage() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_notification_queue_usage()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_notification_queue_usage(); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_notification_queue_usage/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_notification_queue_usage(); END $body$", "0007_sample")).toThrow(/calls pg_notification_queue_usage/);
   });
 });
