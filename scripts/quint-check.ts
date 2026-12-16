@@ -16,6 +16,9 @@ const QUINT_PKG = join(ROOT, "tools/vibestack/node_modules/@informalsystems/quin
 const SIMULATOR = join(ROOT, "tools/vibestack/vibestack/simulator.ts");
 const RUNNER = join(ROOT, "tools/vibestack/vibestack/run.ts");
 const CHECKER = join(ROOT, "scripts/quint-check.ts");
+const MEMORY = join(ROOT, "tools/vibestack/vibestack/memory.ts");
+const PROCESS = join(ROOT, "packages/core/src/runtime/process.ts");
+const STREAMS = join(ROOT, "packages/core/src/runtime/streams.ts");
 const SIMULATOR_OWNER = {};
 const SEED = "0x5eed";
 
@@ -49,11 +52,14 @@ export function modelCacheKey(
 ): string {
   return createHash("sha256")
     .update(JSON.stringify({
-      v: 3,
+      v: 4,
       quint: quintVersionKey(),
       simulator: fileKey(SIMULATOR, readFile),
       runner: fileKey(RUNNER, readFile),
       checker: fileKey(CHECKER, readFile),
+          memory: fileKey(MEMORY, readFile),
+          process: fileKey(PROCESS, readFile),
+          streams: fileKey(STREAMS, readFile),
       seed: SEED,
       verify,
       typecheckOnly,
