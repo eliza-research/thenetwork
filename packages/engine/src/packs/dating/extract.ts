@@ -574,7 +574,11 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) continue;
       const seg = s.text.slice(0, m.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
       if (!/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg) && (negated(s.text, m.index, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg))) continue;
-      hi = { v: Number(m[1] ?? m[2]) - 1, m };
+      // A turning cap composes with any cap already stated: the stricter
+      // bound wins, so "under 25, before turning 30" stays 24 and down
+      // instead of loosening to 29.
+      const cap = Number(m[1] ?? m[2]) - 1;
+      if (!hi || cap < hi.v) hi = { v: cap, m };
     }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {

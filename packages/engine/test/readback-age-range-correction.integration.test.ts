@@ -79,6 +79,16 @@ describe("dating onboarding before-turning age ranges", () => {
     expect(extractSlopProfile([base + "at least 30, before their 40th birthday" + tail]).ageRange?.value).toEqual([30, 39]);
   });
 
+  it("keeps the stricter cap when a turning cap meets a stated cap", () => {
+    expect(extractSlopProfile([base + "under 25, before turning 30" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "before turning 30, under 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "under 35, before turning 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "25 max, before turning 30" + tail]).ageRange?.value).toEqual([18, 25]);
+    expect(extractSlopProfile([base + "before turning 40, before turning 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "before turning 30, before turning 40" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "under 25, before their 30th birthday" + tail]).ageRange?.value).toEqual([18, 24]);
+  });
+
   it("keeps self, excluded, and unit turning phrases reading as before", () => {
     expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
     expect(extractSlopProfile([base + "under 30" + tail]).ageRange?.value).toEqual([18, 29]);
