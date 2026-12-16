@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { cn, focusRing } from "../lib/cn.ts";
 
@@ -18,7 +18,12 @@ export function TabsList({ className, ...props }: TabsListProps) {
 }
 
 /** Shows the `TabsContent` of the same `value`. */
-export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
+export function tabsTriggerLabelOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
+export function TabsTrigger({ className, children, ...props }: TabsTriggerProps) {
+  const shown = tabsTriggerLabelOf(children);
   return (
     <TabsPrimitive.Trigger
       className={cn(
@@ -27,7 +32,9 @@ export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
         className,
       )}
       {...props}
-    />
+    >
+      {shown}
+    </TabsPrimitive.Trigger>
   );
 }
 
