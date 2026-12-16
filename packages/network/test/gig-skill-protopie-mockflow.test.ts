@@ -100,4 +100,6 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("mockflow prototypes and protopie prototypes are no longer required").skills).toBeUndefined();
   expect(gig("need protopie prototypes but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["protopie"] });
   expect(gig("need protopie prototypes but mockflow prototypes is not required")).toMatchObject({ category: "dev_design", skills: ["protopie"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
 });
