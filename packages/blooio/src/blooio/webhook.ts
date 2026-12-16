@@ -126,6 +126,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     const from = str(d.sender) ?? str(contact.identifier) ?? str(d.external_id);
     if (!messageId) return { kind: "ignored", eventId, type, reason: "missing message id" };
     if (!from) return { kind: "ignored", eventId, type, reason: "missing sender" };
+    if (typeof d.direction === "string" && d.direction.trim().toLowerCase() === "outgoing") return { kind: "ignored", eventId, type, reason: "own outgoing message" };
     const group = isPlainObject(d.group) ? d.group : null;
     const chatId = str(d.chat_id) ?? from;
     const text = typeof d.text === "string" ? d.text : "";
