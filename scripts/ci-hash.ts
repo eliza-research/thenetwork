@@ -89,8 +89,16 @@ function exportTarget(exportsMap: Record<string, unknown> | undefined, key: stri
   const resolveValue = (value: unknown, star: string): string | undefined => {
     if (typeof value === "string") return value.replace("*", star);
     if (value && typeof value === "object") {
-      for (const condition of ["default", "import", "require", "types"]) {
-        const picked = resolveValue((value as Record<string, unknown>)[condition], star);
+      // Node and Vitest (vitest.config.ts: conditions node/module) resolve a
+      // condition object in the order its keys are written, taking the first
+      // condition that is active -- not "default" first. Hashing the default
+      // target when a "node" target is written first would hash a file the
+      // tests never load and miss the one they do. "types" is not a runtime
+      // condition, so a types-only entry falls through to the package main.
+      const active = new Set(["node", "module", "module-sync", "import", "default"]);
+      for (const [condition, target] of Object.entries(value as Record<string, unknown>)) {
+        if (!active.has(condition)) continue;
+        const picked = resolveValue(target, star);
         if (picked) return picked;
       }
     }
