@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { migrationDropsView } from "../migrate.ts";
 
 describe("db-migration-drop-view", () => {
   test("db-migration-drop-view", () => {
-    const source = readFileSync(new URL("../migrate.ts", import.meta.url), "utf8"); expect(source).toContain("drops a view");
-    expect(source).toContain("migrate");
+    expect(migrationDropsView("drop view v")).toBe(true);
+    expect(migrationDropsView("drop materialized view v")).toBe(true);
+    expect(migrationDropsView("-- drop view v\ncreate table t (id int)")).toBe(false);
+    expect(migrationDropsView("insert into t values ('drop view v')")).toBe(false);
+    expect(migrationDropsView("create table t (id int)")).toBe(false);
   });
 });

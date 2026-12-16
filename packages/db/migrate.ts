@@ -125,6 +125,14 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
+export function migrationSqlWithoutCommentsAndStrings(text: string): string {
+  return text.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""').replace(/\$\$[\s\S]*?\$\$/g, " ");
+}
+
+export function migrationDropsView(text: string): boolean {
+  return /\bdrop\s+(?:materialized\s+)?view\b/i.test(migrationSqlWithoutCommentsAndStrings(text));
+}
+
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
@@ -153,7 +161,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
-        if (/\bdrop\s+view\b/i.test(texts[i])) throw new Error(`migration ${m.id} drops a view and is refused before connecting`);
+        if (migrationDropsView(texts[i])) throw new Error(`migration ${m.id} drops a view and is refused before connecting`);
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
