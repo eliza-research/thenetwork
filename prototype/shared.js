@@ -313,7 +313,6 @@
     { href: "join.html", id: "join", label: "Join & One-Step" },
     { href: "auth.html", id: "auth", label: "OAuth & Assistants" },
     { href: "observatory.html", id: "observatory", label: "Observatory" },
-    { href: "marketing.html", id: "marketing", label: "Growth Command" },
     { href: "corporation.html", id: "corporation", label: "Autonomous Corp" },
   ];
 

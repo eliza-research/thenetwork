@@ -1209,11 +1209,11 @@ export interface ExternalProspectReplyReading {
 }
 
 const PROSPECT_UNDERAGE_RE =
-  /\b(?:under\s*(?:18|eighteen)|underage|not\s+(?:yet\s+)?(?:18|eighteen)|(?:turning|almost|nearly|about\s+to\s+(?:be|turn))\s+(?:1[0-8]|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)|high\s+school|middle\s+school|hs\s+(?:freshman|sophomore|junior|senior|student|class\s+of|c\/o)|(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)[\s-]*(?:grader|grade)|soy\s+menor|menor\s+de\s+edad|tengo\s+(?:1[0-7]|[1-9])(?:\s*a[nñ]os?)?|(?:i(?:'|’)?m|im|i\s+am|age(?:d)?\s*[:=]?)\s+(?:still\s+|just\s+|only\s+|currently\s+)?(?:(?:1[0-7]|[1-9])(?!\s*(?:min|mins|minute|minutes|blocks?|miles?|ft|feet|km|hours?|hrs?|days?|weeks?|months?|pm|am|dollars?|bucks?|%|percent)\b)|(?:thirteen|fourteen|fifteen|sixteen|seventeen)\b)|(?:1[0-7]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)[\s-]*(?:y\/?o|y(?:ears?|rs?)[\s-]*old))\b/i;
+  /\b(?:under\s*(?:18|eighteen)|underage|not\s+(?:yet\s+)?(?:18|eighteen)|(?:turning|almost|nearly|about\s+to\s+(?:be|turn))\s+(?:1[0-8]|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)|high\s*school|middle\s*school|hs\s+(?:freshman|sophomore|junior|senior|student|class\s*of|c\/o)|(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)[\s-]*(?:grader|grade)|soy\s+menor|menor\s+de\s+edad|tengo\s+(?:1[0-7]|[1-9])(?:\s*a[nñ]os?)?|(?:i(?:'|’)?m|im|i\s+am|age(?:d)?\s*[:=]?)\s+(?:still\s+|just\s+|only\s+|currently\s+)?(?:(?:1[0-7]|[1-9])(?!\s*(?:min|mins|minute|minutes|blocks?|miles?|ft|feet|km|hours?|hrs?|days?|weeks?|months?|pm|am|dollars?|bucks?|%|percent)\b)|(?:thirteen|fourteen|fifteen|sixteen|seventeen)\b)|(?:1[0-7]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)[\s-]*(?:y\/?o|y(?:ears?|rs?)[\s-]*old))\b/i;
 const PROSPECT_BIRTH_YEAR_RE =
-  /\b(?:(?:born(?:\s+(?:in|on))?|naci(?:do|da)?(?:\s+(?:en|el))?)\s+|(?:birth\s*(?:year|date)|dob|birthday|bday)\s*[:=]?\s*)(?:(19\d{2}|20\d{2})(?:[-/]\d{1,2}[-/]\d{1,2})?|\d{1,2}[-/]\d{1,2}[-/](19\d{2}|20\d{2}))\b/gi;
+  /\b(?:(?:born(?:\s*(?:in|on))?|naci(?:do|da)?(?:\s*(?:en|el))?)\s+|(?:birth\s*(?:year|date)|dob|birthday|bday)\s*[:=]?\s*)(?:(19\d{2}|20\d{2})(?:[-/]\d{1,2}[-/]\d{1,2})?|\d{1,2}[-/]\d{1,2}[-/](19\d{2}|20\d{2}))\b/gi;
 const PROSPECT_CLASS_YEAR_RE =
-  /\b(?:class\s+of|c\/o)\s*(?:'?(?:2[7-9]|3\d)|202[7-9]|203\d)\b/gi;
+  /\b(?:class\s*of|c\/o)\s*(?:'?(?:2[7-9]|3\d)|202[7-9]|203\d)\b/gi;
 const PROSPECT_HIGHER_ED_RE = /\b(?:college|university|uni|undergrad|b\.?a\.?|b\.?s\.?|mba|phd|law|med|grad(?:uate)?)\b/i;
 
 function hasMinorBirthOrClassYear(text: string, nowYear = 2026): boolean {
@@ -1282,11 +1282,17 @@ export function parseExternalProspectReply(
     };
   }
 
+  // The prospect-only patterns run on folded variants too: fullwidth,
+  // homoglyph, leet or spaced-letter spellings ("still in high school",
+  // "tengo 16 años", "born in 2012", "h i g h s c h o o l") must not evade
+  // this fail-closed gate. textVariants collapses spaced letters, which
+  // joins the words, so the patterns accept the joined spelling.
+  const folded = textVariants(raw);
   const underage =
     relayMinorAge(raw, true) !== undefined ||
     relayMinorEstimate(raw) ||
-    PROSPECT_UNDERAGE_RE.test(raw) ||
-    hasMinorBirthOrClassYear(raw, opts.nowYear ?? 2026);
+    folded.some(variant => PROSPECT_UNDERAGE_RE.test(variant)) ||
+    folded.some(variant => hasMinorBirthOrClassYear(variant, opts.nowYear ?? 2026));
   if (underage) {
     return {
       intent: "underage",

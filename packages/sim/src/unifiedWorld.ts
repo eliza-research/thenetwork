@@ -1067,7 +1067,6 @@ export class UnifiedSimCoordinator {
         cities: preset.cities,
         mockBaseUrl: this.mockBaseUrl,
         mockSessionId: this.mockSessionId,
-        responseMode: opts.responseMode ?? preset.defaultResponseMode,
       });
     }
 
