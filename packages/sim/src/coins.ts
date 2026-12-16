@@ -6,7 +6,9 @@ export function h01(...parts: (string | number)[]): number {
   return (h >>> 0) / 4294967296;
 }
 
-export const signature = (ids: readonly string[]): string => [...ids].sort().join(",");
+// A signature names a set of participants: listing the same member twice is
+// the same group, so a duplicated id must not mint a different decision coin.
+export const signature = (ids: readonly string[]): string => [...new Set(ids)].sort().join(",");
 
 export class Coins {
   private readonly byInstance = new Map<string, string>();
