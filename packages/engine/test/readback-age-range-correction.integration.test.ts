@@ -68,6 +68,16 @@ describe("dating onboarding something-endpoint span age ranges", () => {
     expect(extractSlopProfile([base + "in their 30s to forty-something" + tail]).ageRange?.value).toEqual([30, 49]);
   });
 
+  it("pins qualified something endpoints at their decade-part bounds", () => {
+    expect(extractSlopProfile([base + "25 to early thirty-something" + tail]).ageRange?.value).toEqual([25, 33]);
+    expect(extractSlopProfile([base + "25 to mid thirty-something" + tail]).ageRange?.value).toEqual([25, 36]);
+    expect(extractSlopProfile([base + "late thirty-something to 45" + tail]).ageRange?.value).toEqual([36, 45]);
+    expect(extractSlopProfile([base + "25 to early 30-something" + tail]).ageRange?.value).toEqual([25, 33]);
+    expect(extractSlopProfile([base + "mid 30-something to 45" + tail]).ageRange?.value).toEqual([33, 45]);
+    expect(extractSlopProfile([base + "early twenty-something to late thirty-something" + tail]).ageRange?.value).toEqual([20, 39]);
+    expect(extractSlopProfile([base + "late twenty-something to early thirty-something" + tail]).ageRange?.value).toEqual([26, 33]);
+  });
+
   it("keeps mention order between a something span and other mentions", () => {
     expect(extractSlopProfile([base + "in their 40s, 25 to thirty-something" + tail]).ageRange?.value).toEqual([25, 39]);
     expect(extractSlopProfile([base + "25 to thirty-something, in their 40s" + tail]).ageRange?.value).toEqual([40, 49]);
