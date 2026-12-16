@@ -215,11 +215,12 @@ export class CapitalLedger {
         const withinWindow = Math.min(m.abuseAt ?? ev.t, ev.t) - m.joinedAt <= c.vouch.stakeWindowDays * DAY;
         const v = m.vouchedBy;
         const eligible = v !== undefined && this.isEligible(v);
-        if (vouchStakeMayDefer(ev.reason === "serious_abuse", v !== undefined, m.stakeTaken, withinWindow, eligible)) {
+        const stakeReason = ev.reason === "serious_abuse" || (ev.reason === "banned" && m.abuseAt !== undefined);
+        if (vouchStakeMayDefer(stakeReason, v !== undefined, m.stakeTaken, withinWindow, eligible)) {
           m.stakePending = true;
           break;
         }
-        if (ev.reason !== "serious_abuse" || !v || !withinWindow) break;
+        if (!stakeReason || !v || !withinWindow) break;
         if (vouchStakeMayTake(true, m.stakeTaken, eligible)) this.takeStake(ev.member, m, ev, out);
         break;
       }
