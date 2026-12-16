@@ -8,6 +8,8 @@ test("adobe audition and izotope rx read as audio_video gig skills like audio", 
   expect(gig("adobe audition sessions")).toMatchObject({ category: "audio_video", skills: ["adobe_audition"] });
   expect(gig("izotope plugins")).toMatchObject({ category: "audio_video", skills: ["izotope"] });
   expect(gig("adobe audition and izotope rx")).toMatchObject({ category: "audio_video", skills: ["adobe_audition", "izotope"] });
+  expect(gig("izotope rx11")).toMatchObject({ category: "audio_video", skills: ["izotope"] });
+  expect(gig("izotope rx10")).toMatchObject({ category: "audio_video", skills: ["izotope"] });
 });
 
 test("existing gig skills and ambiguous words are unchanged", () => {
