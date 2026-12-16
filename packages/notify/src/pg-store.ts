@@ -136,7 +136,7 @@ export class PgNotifyStore implements NotifyStore {
   async recordDeliveryIn(tx: SQL, d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
     const ids = tx.array(numIds(d.itemIds), "int8");
     const sentAt = new Date(d.sentAt);
-    if (d.deliveryId.startsWith("ntf_")) {
+    if (typeof d.deliveryId === "string" && d.deliveryId.trim().toLowerCase().startsWith("ntf_")) {
       await tx`select pg_advisory_xact_lock(hashtextextended(${`notify-cap:${d.personId}`}, 0))`;
       const pending = await tx`
         select id from notify.inbox_items where person_id = ${d.personId} and id = any(${ids})
