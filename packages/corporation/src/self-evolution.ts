@@ -132,7 +132,7 @@ export function fenceUntrusted(label: string, payload: string): string {
     // end-of-text markers and Llama/Gemma turn markers must not survive inside the fence,
     // where a downstream template could read them as a role boundary.
     .replace(
-      /<\|(?:im_start|im_end|system|assistant|user|developer|tool|function|endoftext|begin_of_text|end_of_text|start_header_id|end_header_id|eot_id|vision_start|vision_end|image_pad|video_pad)\|>/gi,
+      /<\|(?:im_start|im_end|system|assistant|user|developer|tool|function|endoftext|begin_of_text|end_of_text|start_header_id|end_header_id|eot_id|vision_start|vision_end|vision_pad|image_pad|video_pad)\|>/gi,
       "[redacted_control_token]",
     )
     .replace(/<\/?(?:start_of_turn|end_of_turn)>/gi, "[redacted_control_token]")
