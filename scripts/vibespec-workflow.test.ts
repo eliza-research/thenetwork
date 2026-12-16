@@ -234,6 +234,16 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
   }
 });
 
+test("turbo.json root typecheck inputs cover the fixture, emulate, and toolkit files the root program imports", () => {
+  const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
+    tasks: Record<string, { inputs?: string[] }>;
+  };
+  const rootTask = turbo.tasks["//#typecheck:root"];
+  for (const dep of ["apps/observatory/deploy/settings.ts", "scripts/emulate-dev.ts", "scripts/lib/**/*.ts", "scripts/vibestack-qa.ts", "test/fixtures/**/*.ts", "tools/vibestack/vibestack/**/*.ts"]) {
+    expect(rootTask?.inputs, `turbo.json //#typecheck:root missing dependency: ${dep}`).toContain(dep);
+  }
+});
+
 test("every external GitHub Action in workflows and composite actions is pinned by 40-char commit SHA", () => {
   const root = new URL("../.github/", import.meta.url);
   const files: string[] = [];
