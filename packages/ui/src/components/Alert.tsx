@@ -7,11 +7,19 @@ const alertVariants = cva("rounded-md border-l-4 bg-muted px-4 py-3 text-sm text
   defaultVariants: { variant: "info" },
 });
 
-export type AlertProps = ComponentProps<"div"> & VariantProps<typeof alertVariants>;
+export type AlertProps = ComponentProps<"div"> & Omit<VariantProps<typeof alertVariants>, "variant"> & {
+  /** Canonical variant, or the `error`/`success`/`warning` aliases. */
+  variant?: VariantProps<typeof alertVariants>["variant"] | "error" | "success" | "warning";
+};
+
+/** The canonical variant for an alias (`error` -> `destructive`, `success` -> `ok`, `warning` -> `warn`). */
+export function normalizedAlertVariant(variant: AlertProps["variant"]): VariantProps<typeof alertVariants>["variant"] {
+  return variant === "error" ? "destructive" : variant === "success" ? "ok" : variant === "warning" ? "warn" : variant;
+}
 
 /** A message about what just happened. `warn` and `destructive` interrupt a screen reader; the others wait their turn. */
 export function Alert({ variant, className, ...props }: AlertProps) {
-  const normalizedVariant = (variant as string) === "error" ? "destructive" : (variant as string) === "success" ? "ok" : (variant as string) === "warning" ? "warn" : variant;
+  const normalizedVariant = normalizedAlertVariant(variant);
   const urgent = normalizedVariant === "warn" || normalizedVariant === "destructive";
   return <div role={urgent ? "alert" : "status"} className={cn(alertVariants({ variant: normalizedVariant }), className)} {...props} />;
 }
