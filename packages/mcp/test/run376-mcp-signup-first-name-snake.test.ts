@@ -11,5 +11,9 @@ describe("mcp-signup-first-name-snake", () => {
     if (result.ok) expect(result.draft?.firstName).toBe("Ana");
     expect("first_name" in input).toBe(true);
     expect("firstName" in input).toBe(false);
+    const both = checkArgs("prepare_signup", { "firstName": "Ana", "first_name": "Bob" }, ["slop"], host);
+    expect(both.ok).toBe(true);
+    if (both.ok) expect(both.draft?.firstName).toBe("Ana");
+    expect(checkArgs("get_updates", { "first_name": "Ana" }, ["slop"], host).ok).toBe(false);
   });
 });
