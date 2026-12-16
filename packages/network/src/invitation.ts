@@ -101,13 +101,77 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Gratitude and appreciation stated as depth are the same statement in
+// every phrasing, in one table instead of one pattern per phrasing:
+// being grateful or thankful for her, to have her in my life, that she
+// is in my life or for our friendship, forever or eternally grateful,
+// grateful beyond words, appreciating her, her friendship, everything
+// or all she does for me or her more than she knows, owing her
+// everything, so much, my life or a debt of gratitude, owing everything
+// to her, never being able to thank or repay her enough, being
+// indebted to her or in her debt, being lucky, blessed or fortunate to
+// have her, thanking god or goodness for her, her being a blessing in
+// my life, treasuring her or our friendship, her having my eternal
+// gratitude or my gratitude forever, and words being unable to express
+// how grateful I am for her all read as well depth. Negating one, her
+// never appreciating me or anything I do, taking me or everything I do
+// for granted, never being grateful for anything I do, being ungrateful
+// for everything I do for her, never saying thank you to me or thanking
+// me, never acknowledging what I do for her, acting entitled to
+// everything I do, showing no gratitude for what I do or having no
+// appreciation for me or anything I do reads as somewhat. Being
+// grateful for the weather or a job, thankful for rain, appreciating an
+// offer or good music, owing her money, twenty dollars or a favour,
+// being indebted or in debt to a bank, thanking her for lunch or a
+// ride, being lucky to have a job or blessed to have good health,
+// treasuring a book, thanking god for rain, her being a blessing to her
+// students, being grateful to have a roof over my head, her never
+// saying thank you to waiters, taking the train and appreciating good
+// wine state no depth. Her meaning the world to me is the separate
+// importance table and is not repeated here.
+const gratitudePhrase =
+  String.raw`i(?:['’]m|\s+am)\s+(?:so\s+|very\s+|really\s+|forever\s+|eternally\s+|always\s+|truly\s+)?(?:grateful|thankful)\s+(?:for\s+(?:her|him|them)(?:\s+every\s+day)?|to\s+have\s+(?:her|him|them)(?:\s+in\s+my\s+life)?|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+in\s+my\s+life|for\s+our\s+friendship)` +
+  String.raw`|i(?:['’]m|\s+am)\s+(?:forever\s+|eternally\s+)?grateful\s+to\s+(?:her|him|them)` +
+  String.raw`|i(?:['’]m|\s+am)\s+grateful\s+beyond\s+words\s+for\s+(?:her|him|them)` +
+  String.raw`|we(?:['’]re|\s+are)\s+(?:so\s+)?grateful\s+for\s+each\s+other` +
+  String.raw`|i\s+appreciate\s+(?:her|him|them)\s+(?:so\s+much|more\s+than\s+(?:she|he|they)\s+knows?|every\s+day)` +
+  String.raw`|i\s+appreciate\s+(?:everything|all)\s+(?:she|he|they)\s+does?\s+for\s+me` +
+  String.raw`|i\s+appreciate\s+(?:her|his|their)\s+friendship` +
+  String.raw`|we\s+appreciate\s+each\s+other` +
+  String.raw`|i\s+owe\s+(?:her|him|them)\s+(?:everything|so\s+much|my\s+life|a\s+debt\s+of\s+gratitude)` +
+  String.raw`|i\s+owe\s+everything\s+to\s+(?:her|him|them)` +
+  String.raw`|i\s+(?:can\s+never|can['’]t|could\s+never|will\s+never\s+be\s+able\s+to)\s+thank\s+(?:her|him|them)\s+enough` +
+  String.raw`|i\s+(?:could\s+never|can\s+never)\s+repay\s+(?:her|him|them)(?:\s+for\s+everything)?` +
+  String.raw`|i(?:['’]m|\s+am)\s+(?:forever\s+|eternally\s+)?indebted\s+to\s+(?:her|him|them)` +
+  String.raw`|i(?:['’]m|\s+am)\s+in\s+(?:her|his|their)\s+debt` +
+  String.raw`|i(?:['’]m|\s+am)\s+(?:so\s+)?(?:lucky|blessed|fortunate)\s+to\s+have\s+(?:her|him|them)(?:\s+in\s+my\s+life|\s+as\s+a\s+friend)?` +
+  String.raw`|i\s+thank\s+(?:god|goodness)\s+for\s+(?:her|him|them)` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+a\s+blessing\s+in\s+my\s+life` +
+  String.raw`|i\s+treasure\s+(?:her|him|them|our\s+friendship)` +
+  String.raw`|(?:she|he|they)\s+has\s+my\s+(?:eternal\s+gratitude|gratitude\s+forever)` +
+  String.raw`|words\s+can['’]t\s+express\s+how\s+grateful\s+i\s+am\s+for\s+(?:her|him|them)`;
+const gratitudeDepth = new RegExp(String.raw`\b(?:${gratitudePhrase})\b`, "i");
+const negatedGratitudePhrase =
+  String.raw`(?:she|he|they)\s+(?:never|doesn['’]t|does\s+not|don['’]t|do\s+not)\s+appreciates?\s+(?:me|anything\s+i\s+do)` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?takes?\s+(?:me|everything\s+i\s+do)\s+for\s+granted` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+never\s+grateful\s+for\s+anything\s+i\s+do` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+ungrateful\s+for\s+everything\s+i\s+do\s+for\s+(?:her|him|them)` +
+  String.raw`|(?:she|he|they)\s+never\s+(?:says?\s+thank\s+you\s+to\s+me|thanks?\s+me|acknowledges?\s+what\s+i\s+do\s+for\s+(?:her|him|them))` +
+  String.raw`|(?:she|he|they)\s+acts?\s+entitled\s+to\s+everything\s+i\s+do` +
+  String.raw`|(?:she|he|they)\s+shows?\s+no\s+gratitude\s+for\s+what\s+i\s+do` +
+  String.raw`|(?:she|he|they)\s+has\s+no\s+appreciation\s+for\s+(?:me|anything\s+i\s+do)` +
+  String.raw`|i(?:['’]m|\s+am)\s+not\s+grateful\s+for\s+(?:her|him|them)` +
+  String.raw`|i\s+don['’]t\s+appreciate\s+(?:her|him|them)`;
+const negatedGratitudeDepth = new RegExp(String.raw`\b(?:${negatedGratitudePhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedGratitudeDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [gratitudeDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

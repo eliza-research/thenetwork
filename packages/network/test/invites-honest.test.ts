@@ -672,3 +672,70 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads gratitude as depth in every phrasing", () => {
+  const grateful = [
+    "i'm so grateful for her", "i am grateful for her",
+    "i'm grateful to have her in my life", "i'm grateful to have her",
+    "i'm grateful she's in my life", "i'm forever grateful to her",
+    "i'm eternally grateful for her", "i'm always grateful for her",
+    "i'm grateful for our friendship", "i'm grateful for her every day",
+    "i'm so thankful for her", "i am thankful to have her in my life",
+    "i'm thankful she's in my life", "i'm thankful for our friendship",
+    "i'm grateful beyond words for her", "we're grateful for each other",
+    "i appreciate her so much", "i appreciate her more than she knows",
+    "i appreciate everything she does for me",
+    "i appreciate all she does for me", "i appreciate her friendship",
+    "we appreciate each other", "i owe her everything",
+    "i owe everything to her", "i owe her so much",
+    "i owe her my life", "i owe her a debt of gratitude",
+    "i can never thank her enough", "i can't thank her enough",
+    "i will never be able to thank her enough",
+    "i could never repay her", "i can never repay her for everything",
+    "i'm indebted to her", "i'm forever indebted to her",
+    "i'm in her debt", "i'm lucky to have her in my life",
+    "i'm so lucky to have her", "i'm blessed to have her in my life",
+    "i'm fortunate to have her as a friend", "i thank god for her",
+    "i thank goodness for her", "she's a blessing in my life",
+    "i treasure her", "i treasure our friendship",
+    "she has my eternal gratitude", "she has my gratitude forever",
+    "words can't express how grateful i am for her",
+  ];
+  const negated = [
+    "she never appreciates me", "she doesn't appreciate me",
+    "she never appreciates anything i do", "she takes me for granted",
+    "she always takes me for granted",
+    "she takes everything i do for granted",
+    "she's never grateful for anything i do",
+    "she's ungrateful for everything i do for her",
+    "she never says thank you to me", "she never thanks me",
+    "she never acknowledges what i do for her",
+    "she acts entitled to everything i do",
+    "she shows no gratitude for what i do",
+    "she has no appreciation for me",
+    "she has no appreciation for anything i do",
+    "i'm not grateful for her", "i don't appreciate her",
+  ];
+  const noDepth = [
+    "i'm grateful for the weather", "i'm grateful for my job",
+    "i'm thankful for the rain", "i appreciate the offer",
+    "i appreciate good music", "i owe her money",
+    "i owe her twenty dollars", "i owe her a favour",
+    "i'm indebted to the bank", "i'm in debt to the bank",
+    "i thank her for lunch", "i thanked her for the ride",
+    "i'm lucky to have a job", "i'm blessed to have good health",
+    "i treasure the book", "i thank god for the rain",
+    "she's a blessing to her students",
+    "i'm grateful to have a roof over my head",
+    "she never says thank you to waiters", "she appreciates good wine",
+  ];
+  for (const phrase of grateful) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
