@@ -31,10 +31,10 @@ export function consoleSettings(env: ConsoleDeployEnv): Record<string, string> {
   }
   if (!/^[a-f0-9]{40}$/.test(env.BUILD_ID)) throw new Error("BUILD_ID must identify the deployed source commit");
   for (const name of REFUSED) if (settings[name]) throw new Error(`${name} is refused on a deployed console (Cloudflare Access only)`);
-  if (settings.OBSERVATORY_TRUST_CF_ACCESS !== "1" || !settings.OBSERVATORY_CF_ACCESS_TEAM || !settings.OBSERVATORY_CF_ACCESS_AUD) {
+  if (settings.OBSERVATORY_TRUST_CF_ACCESS !== "1" || !settings.OBSERVATORY_CF_ACCESS_TEAM?.trim() || !settings.OBSERVATORY_CF_ACCESS_AUD?.trim()) {
     throw new Error("The console needs OBSERVATORY_TRUST_CF_ACCESS=1 with OBSERVATORY_CF_ACCESS_TEAM and OBSERVATORY_CF_ACCESS_AUD");
   }
-  if (!settings.OBSERVATORY_ALLOWED_ORIGINS) throw new Error("OBSERVATORY_ALLOWED_ORIGINS must name the console's Access-protected origin");
+  if (!settings.OBSERVATORY_ALLOWED_ORIGINS?.trim()) throw new Error("OBSERVATORY_ALLOWED_ORIGINS must name the console's Access-protected origin");
   if (!settings.NETWORK_DATABASE_URL) throw new Error("NETWORK_DATABASE_URL is required");
   // The image has no writable directory: the staff audit log must go to its own database login.
   if (!settings.OBSERVATORY_AUDIT_DATABASE_URL) throw new Error("OBSERVATORY_AUDIT_DATABASE_URL is required (the staff audit log)");
