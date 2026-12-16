@@ -7,6 +7,7 @@ test("uxpin prototypes and storybook components read as gig skills like figma", 
   expect(gig("uxpin")).toMatchObject({ category: "dev_design", skills: ["uxpin"] });
   expect(gig("uxpin prototypes")).toMatchObject({ category: "dev_design", skills: ["uxpin"] });
   expect(gig("storybook components")).toMatchObject({ category: "dev_design", skills: ["storybook"] });
+  expect(gig("storybook story")).toMatchObject({ category: "dev_design", skills: ["storybook"] });
   expect(gig("uxpin wireframes and storybook stories")).toMatchObject({ category: "dev_design", skills: ["uxpin", "storybook"] });
 });
 
