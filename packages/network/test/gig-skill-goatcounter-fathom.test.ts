@@ -9,6 +9,12 @@ test("goatcounter dashboards and fathom dashboards read as gig skills like react
   expect(gig("fathom dashboards")).toMatchObject({ category: "dev_design", skills: ["fathom"] });
   expect(gig("goatcounter dashboards and fathom dashboards")).toMatchObject({ category: "dev_design", skills: ["goatcounter", "fathom"] });
   expect(gig("need goatcounter dashboards but python is not required")).toMatchObject({ category: "dev_design", skills: ["goatcounter"] });
+  expect(gig("need goatcounter dashboards, python not required")).toMatchObject({ category: "dev_design", skills: ["goatcounter"] });
+  expect(gig("need fathom dashboards, python not required")).toMatchObject({ category: "dev_design", skills: ["fathom"] });
+  expect(gig("need goatcounter dashboards, fathom not required")).toMatchObject({ category: "dev_design", skills: ["goatcounter"] });
+  expect(gig("need fathom dashboards, goatcounter not required")).toMatchObject({ category: "dev_design", skills: ["fathom"] });
+  expect(gig("need goatcounter dashboards, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["goatcounter"] });
+  expect(gig("need fathom dashboards, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["fathom"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
