@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn, focusRing } from "../lib/cn.ts";
 
 export type SkipLinkProps = ComponentProps<"a"> & {
@@ -7,7 +7,12 @@ export type SkipLinkProps = ComponentProps<"a"> & {
 };
 
 /** The first element of a page in the tab order. It stays hidden until it has keyboard focus, then moves focus past the header to the main content. */
-export function SkipLink({ href = "#main", className, ...props }: SkipLinkProps) {
+export function skipLinkLabelOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() || "Skip to main content" : children;
+}
+
+export function SkipLink({ href = "#main", className, children, ...props }: SkipLinkProps) {
+  const shown = skipLinkLabelOf(children);
   return (
     <a
       href={href}
@@ -17,6 +22,8 @@ export function SkipLink({ href = "#main", className, ...props }: SkipLinkProps)
         className,
       )}
       {...props}
-    />
+    >
+      {shown}
+    </a>
   );
 }
