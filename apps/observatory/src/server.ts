@@ -366,28 +366,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     timer.unref?.();
     expiryTimers.set(ws, timer);
   };
-  /** Every active named member of each (mode, app) as the source last sent them: the analyst view takes their names out of feed lines. */
-  const known = new Map<string, Map<string, ObsMember>>();
-  const keepKnown = (x: ObsMember) => !x.declined && !!x.name;
-  const syncKnown = (k: string, members: readonly ObsMember[]) => {
-    const next = new Map<string, ObsMember>();
-    for (const x of members) if (keepKnown(x)) next.set(x.id, x);
-    known.set(k, next);
-    return next;
-  };
   const broadcast = (m: Mode, app: AppId, d: ObsDelta) => {
-    const k = key(m, app);
-    let names = known.get(k);
-    if (d.reset) {
-      const src = sources.get(k);
-      names = src ? syncKnown(k, src.state().members) : syncKnown(k, d.members ?? []);
-    } else {
-      if (!names) { names = new Map<string, ObsMember>(); known.set(k, names); }
-      for (const x of d.members ?? []) {
-        if (keepKnown(x)) names.set(x.id, x);
-        else names.delete(x.id);
-      }
-    }
     if (m !== mode || !server) return;
     const clockOnly = !d.reset && !d.members && !d.edges && !d.opportunities && !d.feed && !d.stats && !d.engineRuns
       && !d.env && !d.removedOpportunities && !d.game && !d.requests && !d.network;
@@ -402,7 +381,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }
       const viewKey = `${w.cls}|${w.truth}`;
       let msg = made.get(viewKey);
-      if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth, () => names.values())) }); made.set(viewKey, msg); }
+      if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth)) }); made.set(viewKey, msg); }
       safeSend(ws, msg);
     }
   };
@@ -428,7 +407,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             ...(opts.real?.appUrls?.[app] ? { appUrl: opts.real.appUrls[app] } : {}),
           });
       await s.init();
-      syncKnown(k, s.state().members);
       sources.set(k, s);
       unsub.set(k, s.subscribe(d => broadcast(m, app, d)));
       return s;
@@ -489,7 +467,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   if (adminToken) { const list = tokens.get(adminToken) ?? []; if (!list.some(g => g.role === "admin" && g.app === "*")) list.push({ role: "admin", app: "*" }); tokens.set(adminToken, list); }
   const cfAccessEnv = opts.platformEnv !== undefined ? { ...process.env, PLATFORM_ENV: opts.platformEnv } : process.env;
   const tileUrl = resolveTileUrl(opts.tileUrl);
-  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? process.env.MARKETING_MOCK_BASE_URL ?? "");
+  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? "");
   const devLoopbackMockUrl = isDevLoopbackAllowed(cfAccessEnv)
     ? (resolveDevLoopbackUrl(rawMockUrl, "", cfAccessEnv) || null)
     : null;
@@ -520,7 +498,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }
       return undefined;
     }
-    const mockBase = devLoopbackUrl(cfAccessEnv.MOCK_SERVICES_URL ?? cfAccessEnv.MARKETING_MOCK_BASE_URL, cfAccessEnv);
+    const mockBase = devLoopbackUrl(cfAccessEnv.MOCK_SERVICES_URL, cfAccessEnv);
     return mockBase ? `${mockBase}/tiles/{z}/{x}/{y}.png` : undefined;
   })();
   const webRoutes: Record<string, () => Response | Promise<Response>> = { ...rawWebRoutes };
@@ -2595,7 +2573,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       clearInterval(checkTimer);
       for (const timer of expiryTimers.values()) clearTimeout(timer);
       expiryTimers.clear();
-      known.clear();
       reveals.clear();
       tickets.clear();
       photoPreviews.clear();

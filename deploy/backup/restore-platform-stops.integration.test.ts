@@ -5,16 +5,13 @@ import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createNetworkCoreBridge, recordContactOptOut } from "../../apps/marketing/src/network-bridge.ts";
-import { PgMarketingStore } from "../../apps/marketing/src/store.ts";
-import { installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { migrate } from "../../packages/db/migrate.ts";
 import { suppressExternalProspect, upsertExternalProspect } from "../../packages/network/service/meetup-store.ts";
 import { PgPeopleStore } from "../../packages/platform/src/pg-store.ts";
 import { seedCity } from "../../scripts/city-seed.ts";
 import { keyedHash } from "../../packages/platform/src/phone.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { backup } from "./backup.ts";
 import { replayPrivacy } from "./privacy-replay.ts";
 import { restore } from "./restore.ts";
@@ -79,10 +76,13 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
       id: formerOwner, e164: reassignedPhone, method: "otp_sms",
       at: backedUpAt.getTime(), lowestAge: 34, phoneHash: reassignedHash,
     });
-    await source`drop table marketing.pending_platform_stops`;
     const legacy = await backup({ url: sourceUrl, outDir: legacyDir, roles: false });
     expect(legacy.manifest.additionalRowCounts).not.toHaveProperty(["marketing.pending_platform_stops"]);
-    await installPendingPlatformStopQueue(source);
+    await createLegacyContacts(source);
+    await source`create table marketing.pending_platform_stops (
+      phone_hash text primary key, reason text not null, requested_at timestamptz not null, retry_at timestamptz not null
+    )`;
+    for (const table of ["campaigns", "contact_suppression"]) await source.unsafe(`create table marketing.${table} (id text)`);
 
     await source`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
       values (${oldStop}, 'operator_stop', ${backedUpAt}, ${backedUpAt}), (${keptStop}, 'marketing_stop', ${backedUpAt}, ${backedUpAt})`;
@@ -195,11 +195,8 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
       .toEqual([{ allowed: false }]);
     const recovered = await restoreTo("recovered", { replayFrom: readerUrl(), keepPrivileges: true });
     try {
-      expect(await pendingStops(recovered)).toEqual(current);
       expect(await recovered`select status, provider_message_id from platform.outbound where id = ${settledOutboundId}`)
         .toEqual([{ status: "sent", provider_message_id: "fixture-settled-receipt" }]);
-      const bridge = createNetworkCoreBridge({ sql: recovered, clock: { now: () => changedAt.getTime() + 1_000 } });
-      await bridge.retryPendingPlatformStops?.();
       expect(await recovered`select phone_hash from platform.suppression order by phone_hash`)
         .toEqual([{ phone_hash: keptStop }, { phone_hash: newStop }]);
       expect(await pendingStops(recovered)).toEqual([]);
@@ -242,14 +239,14 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
         contacts: await recovered`select id from platform.external_prospects order by id`,
         suppressions: await recovered`select dedupe_hash, permanent, reason, suppress_until
           from platform.external_prospect_suppressions order by dedupe_hash`,
-        marketingSuppressed: await new PgMarketingStore(recovered).isPhoneHashSuppressed(phoneHash),
+        suppressed: (await recovered`select platform.is_suppressed_phone_hash(${phoneHash}) as suppressed`)[0].suppressed,
       }).toEqual({
         contacts: [{ id: control }],
         suppressions: [
           { dedupe_hash: suppressed, permanent: true, reason: "underage", suppress_until: null },
           { dedupe_hash: upgraded, permanent: true, reason: "declined", suppress_until: null },
         ],
-        marketingSuppressed: true,
+        suppressed: true,
       });
       const replayed = await replayPrivacy({ sourceUrl: readerUrl(), targetUrl: targetUrl("prospects"), queuedAt: changedAt });
       expect(replayed).toMatchObject({ prospectSuppressions: 0, prospectsPurged: 0 });
@@ -306,9 +303,13 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     finally { await lost.close(); }
   }, timeout);
 
-  test("recovery to a pre-queue dump installs the queue and copies current STOPs", async () => {
+  test("recovery to a pre-queue dump applies current STOPs without installing a queue", async () => {
     const legacyTarget = await restoreTo("legacy_target", { replayFrom: sourceUrl, keepPrivileges: true }, legacyDir);
-    try { expect(await pendingStops(legacyTarget)).toEqual(current); }
+    try {
+      expect(await legacyTarget`select phone_hash from platform.suppression order by phone_hash`)
+        .toEqual([{ phone_hash: keptStop }, { phone_hash: newStop }]);
+      expect(await legacyTarget`select to_regclass('marketing.pending_platform_stops') as pending`).toEqual([{ pending: null }]);
+    }
     finally { await legacyTarget.close(); }
   }, timeout);
 
@@ -329,18 +330,8 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
       id: "26c58fb3-d844-41b9-a2a1-c1aee7bc2f69", e164: reassignedPhone, method: "otp_sms",
       at: clock.now(), lowestAge: 28, phoneHash: reassignedHash,
     });
-    const marketing = new PgMarketingStore(source, { hashKey: marketingHashKey, clock });
-    await source`alter table platform.suppression add constraint fixture_reassigned_stop_write
-      check (reason <> 'operator_stop') not valid`;
-    try {
-      const reason = "operator_stop";
-      const stop = await recordContactOptOut(marketing, createNetworkCoreBridge({ sql: source, clock }), {
-        suppression: { contactHash: reassignedHash, reason, sourceChannel: "manual" },
-        cancellation: { contactHash: reassignedHash, reason },
-        platform: { platformPhoneHash: reassignedHash, reason },
-      });
-      expect(stop).toMatchObject({ suppression: { contactHash: reassignedHash }, platformSuppression: "unavailable" });
-    } finally { await source`alter table platform.suppression drop constraint fixture_reassigned_stop_write`; }
+    await source`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+      values (${reassignedHash}, 'operator_stop', ${new Date(clock.now())}, ${new Date(clock.now())})`;
     const expectedPending = await pendingStops(source);
     expect(expectedPending).toContainEqual(expect.objectContaining({ phone_hash: reassignedHash, reason: "operator_stop" }));
     const result = restoreTo("reassigned", { replayFrom: sourceUrl, keepPrivileges: true }).then(async db => {

@@ -309,6 +309,21 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     ).toBe(true);
   });
 
+  test("blocks an unrecognised outreach mode instead of falling through to GREEN", () => {
+    const decision = evaluateComplianceGate({ mode: "cold_email_blast" as never, env: "production" });
+    expect(decision.allowed).toBe(false);
+    expect(decision.tier).toBe("RED");
+    expect(decision.code).toBe("unknown_mode_blocked");
+  });
+
+  test("rejects a spaced template token in an otherwise valid subject or body", () => {
+    const email = { channel: "email", subject: "Hi Sam", text: "See you tomorrow.", isCommercial: false } as const;
+    expect(lintComplianceCopy(email).ok).toBe(true);
+    for (const input of [{ ...email, subject: "Hi {{ FIRST_NAME }}" }, { ...email, text: "See you {{\tmeet.time }}." }]) {
+      expect(lintComplianceCopy(input)).toEqual({ ok: false, violations: ["unrendered_template_variable"] });
+    }
+  });
+
   test("lints CAN-SPAM, RFC 8058, AI disclosure, FTC #Ad, and unrendered tokens", () => {
     const badEmail = lintComplianceCopy({
       channel: "email",

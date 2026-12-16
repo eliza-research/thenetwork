@@ -702,7 +702,6 @@ export interface WebhooksSinkState {
   alerts: Array<{ receivedAtMs: number; format: "slack" | "json"; body: Record<string, unknown> }>;
   opsHeartbeats: Array<{ receivedAtMs: number; method: string; path: string; query: string }>;
   backupHeartbeats: Array<{ receivedAtMs: number; method: string; path: string; query: string }>;
-  attributions: Array<{ receivedAtMs: number; body: Record<string, unknown> }>;
 }
 
 export interface AgeAssuranceTwinState {
@@ -1468,7 +1467,6 @@ export function createSessionState(
       alerts: [],
       opsHeartbeats: [],
       backupHeartbeats: [],
-      attributions: [],
     },
     workComms: {
       emails: [],

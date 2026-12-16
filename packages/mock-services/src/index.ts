@@ -574,7 +574,6 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
     pathname === "/ops/heartbeat" ||
     pathname === "/backup/heartbeat" ||
     pathname === "/ops/backup-heartbeat" ||
-    pathname === "/marketing/attribution" ||
     pathname === "/ops/telemetry" ||
     pathname === "/telemetry-sink"
   ) return "webhooks_sink";
@@ -672,7 +671,6 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
         alerts: state.webhooksSink.alerts.length,
         opsHeartbeats: state.webhooksSink.opsHeartbeats.length,
         backupHeartbeats: state.webhooksSink.backupHeartbeats.length,
-        attributions: state.webhooksSink.attributions.length,
       },
       stripe: summarizeStripeState(state),
       workersAi: summarizeWorkersAiState(state),
@@ -729,7 +727,6 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       alerts: state.webhooksSink.alerts,
       opsHeartbeats: state.webhooksSink.opsHeartbeats,
       backupHeartbeats: state.webhooksSink.backupHeartbeats,
-      attributions: state.webhooksSink.attributions,
     };
   }
   if (service === "work_comms" || service === "work-comms") return summarizeWorkCommsState(state);
@@ -2382,7 +2379,6 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       p === "/ops/heartbeat" ||
       p === "/backup/heartbeat" ||
       p === "/ops/backup-heartbeat" ||
-      p === "/marketing/attribution" ||
       p === "/ops/telemetry" ||
       p === "/telemetry-sink"
     ) {

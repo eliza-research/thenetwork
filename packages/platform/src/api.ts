@@ -1010,17 +1010,18 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const input = parseJoin(b);
           const enrollment = stepEnrollment(accountView, { type: "decodeProfile", decoded: input !== undefined });
           if (!input || enrollment.phase !== "AwaitingConsent") return json(400, { ok: false, error: "invalid" });
-          if (b.inviteToken !== undefined && typeof b.inviteToken !== "string")
-            return json(400, { ok: false, error: "invalid_invitation" });
+          const inviteToken = b.inviteToken === undefined || typeof b.inviteToken === "string" ? b.inviteToken : null;
           try {
-            const r = await accounts.join(app, who, input, enrollment, b.inviteToken, typeof b.signupView === "string" ? b.signupView : undefined);
+            const r = await accounts.join(app, who, input, enrollment, inviteToken, typeof b.signupView === "string" ? b.signupView : undefined);
             if (!r.ok && r.error === "account_changed") return json(409, { ok: false, error: r.error });
-            if (!r.ok && r.error === "under_age" && who.personId === null) {
-              const response = json(400, { ok: false, error: r.error, message: app.brand.underAge }, { "set-cookie": cookie(appId, "", 0) });
-              response.headers.append("set-cookie", identityCookie(appId, "", 0));
+            if (!r.ok) {
+              const response = json(400, { ok: false, error: r.error, ...(r.error === "invite_only" ? { message: app.brand.inviteOnly } : r.error === "under_age" ? { message: app.brand.underAge } : r.error === "review" ? { message: REVIEW_MESSAGE } : r.error === "invalid_birthdate" ? { message: INVALID_BIRTHDATE_MESSAGE } : {}) });
+              if ((r.error === "under_age" || r.sessionEnded) && who.personId === null) {
+                response.headers.append("set-cookie", cookie(appId, "", 0));
+                response.headers.append("set-cookie", identityCookie(appId, "", 0));
+              }
               return response;
             }
-            if (!r.ok) return json(400, { ok: false, error: r.error, ...(r.error === "invite_only" ? { message: app.brand.inviteOnly } : r.error === "under_age" ? { message: app.brand.underAge } : r.error === "review" ? { message: REVIEW_MESSAGE } : r.error === "invalid_birthdate" ? { message: INVALID_BIRTHDATE_MESSAGE } : {}) });
             return json(200, { ok: true, membership: publicMembership(r.membership) });
           } catch (e) {
             log(`[platform] join failed on ${appId}: ${(e as Error).message}`);

@@ -243,18 +243,18 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       });
       expect(joined.status).toBe(200);
 
-      await vi.waitFor(() => {
-        expect(fleet.webhooksSink.attributions.length).toBeGreaterThanOrEqual(1);
-      });
-      expect(fleet.webhooksSink.attributions.at(-1)!.body).toMatchObject({
-        app: "friends",
-        isAdultVerified: true,
-        attribution: {
-          utmSource: "twins-e2e",
-          utmMedium: "poster",
-          utmCampaign: "nyc-launch",
-          entrySurface: "web",
-        },
+      await vi.waitFor(async () => {
+        expect(await sql`
+          select app_id, is_adult_verified, utm_source, utm_medium, utm_campaign, entry_surface
+          from platform.signup_attribution where utm_source = 'twins-e2e'
+        `).toEqual([{
+          app_id: "friends",
+          is_adult_verified: true,
+          utm_source: "twins-e2e",
+          utm_medium: "poster",
+          utm_campaign: "nyc-launch",
+          entry_surface: "web",
+        }]);
       });
 
       const healthRes = await fetch(`${st.backendOrigin}/healthz`);
