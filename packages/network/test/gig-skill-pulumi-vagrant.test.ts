@@ -8,6 +8,7 @@ test("pulumi stacks and vagrant configs read as gig skills like react", () => {
   expect(gig("pulumi stacks")).toMatchObject({ category: "dev_design", skills: ["pulumi"] });
   expect(gig("vagrant configs")).toMatchObject({ category: "dev_design", skills: ["vagrant"] });
   expect(gig("pulumi programs and vagrant boxes")).toMatchObject({ category: "dev_design", skills: ["pulumi", "vagrant"] });
+  expect(gig("vagrant box")).toMatchObject({ category: "dev_design", skills: ["vagrant"] });
 });
 
 test("existing gig skills and ambiguous words are unchanged", () => {
