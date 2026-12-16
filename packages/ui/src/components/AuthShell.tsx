@@ -22,6 +22,10 @@ export type AuthShellProps = Omit<ComponentProps<"div">, "title"> & {
  * The frame of each connector page that the site renders: the brand mark that links home, one heading, the page and the Privacy and Terms links.
  * @model spec/authorizationPages.md
  */
+export function shellTitleOf(title: string): string {
+  return title.trim();
+}
+
 export function AuthShell({ app, title, chrome = { brandMark: true, legalLinks: true }, homeHref, siteOrigin = "", className, children, ...props }: AuthShellProps) {
   const brand = brandFor(app);
   return (
@@ -33,7 +37,7 @@ export function AuthShell({ app, title, chrome = { brandMark: true, legalLinks: 
           </Wordmark>
         ) : null}
         <main className="flex flex-col gap-6">
-          <h1 className="text-2xl font-semibold">{title}</h1>
+          <h1 className="text-2xl font-semibold">{shellTitleOf(title)}</h1>
           {children}
         </main>
         {chrome.legalLinks ? <SiteFooter className="p-0" origin={siteOrigin} /> : null}
