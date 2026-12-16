@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/Link.tsx", import.meta.url), "utf8");
+import { blankTargetRel } from "../src/components/Link.tsx";
 
 describe("ui-link-blank-target-rel", () => {
   test("ui-link-blank-target-rel", () => {
-    expect(source).toContain("shownRel");
-    expect(source).toContain("Link");
+    expect(blankTargetRel("_blank", undefined)).toBe("noopener noreferrer");
+    expect(blankTargetRel("_blank", "nofollow")).toBe("nofollow noopener noreferrer");
+    expect(blankTargetRel("_blank", "noopener")).toBe("noopener noreferrer");
+    expect(blankTargetRel("_blank", "  ")).toBe("noopener noreferrer");
+    expect(blankTargetRel(undefined, "nofollow")).toBe("nofollow");
   });
 });
