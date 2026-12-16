@@ -35,6 +35,44 @@ const EXTRA_BROWSER_E2E_TESTS: readonly string[] = [
   "tests/e2e/peon-browser-auth.e2e.test.ts",
 ];
 
+export const LIVE_PROVIDER_ENV_KEYS = [
+  "SURPLUS_API_KEY",
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "GEMINI_API_KEY",
+  "BLOOIO_API_KEY",
+  "TWILIO_AUTH_TOKEN",
+  "TWILIO_ACCOUNT_SID",
+  "TWILIO_VERIFY_SERVICE_SID",
+  "RESEND_API_KEY",
+  "SENDGRID_API_KEY",
+  "POSTMARK_API_KEY",
+  "APOLLO_API_KEY",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_API_KEY",
+  "TREMENDOUS_API_KEY",
+  "DUB_API_KEY",
+  "LUMA_API_KEY",
+  "CLOUDFLARE_AI_TOKEN",
+  "CLOUDFLARE_API_TOKEN",
+  "GOOGLE_PLACES_API_KEY",
+  "YELP_API_KEY",
+  "RENTAHUMAN_API_KEY",
+  "NETWORK_CHANNEL",
+  "LIVE_TESTS",
+  "OBSERVATORY_LIVE_LLM",
+] as const;
+
+export function browserAgentEnv(env: NodeJS.ProcessEnv, playwrightModule: string): NodeJS.ProcessEnv {
+  const child: NodeJS.ProcessEnv = {
+    ...env,
+    PLAYWRIGHT_MODULE: playwrightModule,
+    REQUIRE_BROWSER_AGENTS: "1",
+  };
+  for (const key of LIVE_PROVIDER_ENV_KEYS) child[key] = "";
+  return child;
+}
+
 function installChromiumWithFallback(): number {
   const pnpmRes = spawnSync(
     "pnpm",
@@ -96,16 +134,7 @@ async function main(): Promise<void> {
     `[test:browser-agents] Running ${suites.length} real-Chromium suites via ${playwrightModule}`,
   );
 
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    PLAYWRIGHT_MODULE: playwrightModule,
-    REQUIRE_BROWSER_AGENTS: "1",
-    SURPLUS_API_KEY: "",
-    OPENAI_API_KEY: "",
-    BLOOIO_API_KEY: "",
-    TWILIO_AUTH_TOKEN: "",
-    LIVE_TESTS: "",
-  };
+  const env = browserAgentEnv(process.env, playwrightModule);
 
   const result = spawnSync(
     process.execPath,
@@ -122,7 +151,9 @@ async function main(): Promise<void> {
   process.exit(result.status ?? 1);
 }
 
-main().catch((err) => {
-  console.error("[test:browser-agents] Fatal error:", err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error("[test:browser-agents] Fatal error:", err);
+    process.exit(1);
+  });
+}
