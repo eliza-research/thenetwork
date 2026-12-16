@@ -161,7 +161,7 @@ function resolveDevMockBaseUrl(
 ): string | undefined {
   const mode = (env.PLATFORM_ENV ?? env.NODE_ENV ?? "").trim().toLowerCase();
   if (mode === "production" || mode === "staging" || mode === "prod") return undefined;
-  const raw = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+  const raw = env.MOCK_SERVICES_URL?.trim();
   if (!raw) return undefined;
   try {
     const parsed = new URL(raw);

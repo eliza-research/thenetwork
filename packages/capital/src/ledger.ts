@@ -457,12 +457,12 @@ export class CapitalLedger {
   private write(member: MemberId, category: EntryCategory, sign: 1 | -1, amount: number, base: number, multiplier: number, ev: CapitalEvent,
     p: Omit<Prov, "eventId" | "eventType">, out: LedgerEntry[]): LedgerEntry {
     const list = this.byMember.get(member) ?? [];
-    // Private copies of the provenance lists, so a caller's array cannot change an entry later.
+    // Private frozen copies of the provenance lists, so neither a caller's array nor a handed-out entry can change an entry later.
     const e: LedgerEntry = Object.freeze({
       // The log position makes the id unique (event ids and member ids may contain ":", capital-22).
       id: `${this.log.length}:${ev.id}:${member}`, member, t: ev.t, category, sign, amount: amount === 0 ? 0 : amount, base, multiplier,
-      provenance: Object.freeze({ eventId: ev.id, eventType: ev.type, ...p, counterparts: [...p.counterparts], confirmedBy: [...p.confirmedBy],
-        ...(p.verification ? { verification: [...p.verification] } : {}) }),
+      provenance: Object.freeze({ eventId: ev.id, eventType: ev.type, ...p, counterparts: Object.freeze([...p.counterparts]), confirmedBy: Object.freeze([...p.confirmedBy]),
+        ...(p.verification ? { verification: Object.freeze([...p.verification]) } : {}) }),
     }) as LedgerEntry;
     list.push(e);
     this.byId.set(e.id, e);

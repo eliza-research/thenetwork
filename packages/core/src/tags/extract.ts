@@ -65,7 +65,7 @@ const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|want
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
 const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
-const LANGUAGE_REMOVAL_RE = /\b(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)\b/i;
+const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
   "pet:dog_allergy",
@@ -104,7 +104,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
   if (!trimmed) return { tags: [], rejectedProtected: [], rejectedMinor: [] };
 
   const culturalOptIn = ctx.culturalOptIn ?? ALLOW_USER_STATED_CULTURAL_PREF;
-  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, ctx.maxTags ?? maxActiveTagsPerMember));
+  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, Number.isFinite(ctx.maxTags) ? ctx.maxTags! : maxActiveTagsPerMember));
   const quoteOpen = quoteOpenByLength(trimmed);
 
   const tags: StructuredTagRecord[] = [];

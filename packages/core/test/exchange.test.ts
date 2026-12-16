@@ -63,12 +63,18 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
     expect(checkFhaCompliance("2BR sublet, children not welcome", "housing_sublet").violations).toContain("fha_familial_status");
     expect(checkFhaCompliance("1BR Brooklyn, Section 8 not accepted", "housing_apt").violations).toContain("fha_source_of_income");
     expect(checkFhaCompliance("1BR Brooklyn, vouchers not accepted", "housing_apt").violations).toContain("fha_source_of_income");
+    expect(checkFhaCompliance("1BR Brooklyn, service animals not allowed", "housing_apt").violations).toContain("fha_disability_or_service_animal");
+    expect(checkFhaCompliance("1BR Brooklyn, wheelchair users not welcome", "housing_apt").violations).toContain("fha_disability_or_service_animal");
+    expect(checkFhaCompliance("1BR Brooklyn, disabled tenants not accepted", "housing_apt").violations).toContain("fha_disability_or_service_animal");
     expect(checkFhaCompliance("1BR studio sublet, woman only", "housing_apt").violations).toContain("fha_gender_non_shared_living");
     expect(checkFhaCompliance("1BR studio sublet, female tenants only", "housing_apt").violations).toContain("fha_gender_non_shared_living");
+    expect(checkFhaCompliance("1BR studio sublet, women preferred", "housing_apt").violations).toContain("fha_gender_non_shared_living");
+    expect(checkFhaCompliance("1BR studio sublet, female tenant preferred", "housing_apt").violations).toContain("fha_gender_non_shared_living");
     // The shared-living carveout still applies to the new gender forms.
     expect(checkFhaCompliance("Shared 2BR in Astoria, woman only", "housing_room_shared").ok).toBe(true);
+    expect(checkFhaCompliance("Shared 2BR in Astoria, women preferred", "housing_room_shared").ok).toBe(true);
     // Ordinary listings stay clean.
-    expect(checkFhaCompliance("Sunny 2BR near the Christian school, kids welcome, vouchers accepted", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Sunny 2BR near the Christian school, kids welcome, vouchers accepted, service animals welcome", "housing_apt").ok).toBe(true);
   });
 });
 
@@ -93,6 +99,13 @@ describe("Local Exchange housing price floor", () => {
 describe("Local Exchange contraband, childcare & rideshare safe boundaries", () => {
   test("blocks weapons, controlled substances, counterfeit/stolen items, live animal sales, and payment scams", () => {
     expect(checkExchangeContraband("Selling a Glock 19 with ammo").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Gun for sale $300").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling my gun").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Buy a gun").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Water gun for sale $10").ok).toBe(true);
+    expect(checkExchangeContraband("Glue gun for sale $15").ok).toBe(true);
+    expect(checkExchangeContraband("Selling my gun safe").ok).toBe(true);
+    expect(checkExchangeContraband("Gun safe for sale $100").ok).toBe(true);
     expect(checkExchangeContraband("Selling weed and edibles in Williamsburg").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Weed for sale $50").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Cannabis for sale $50").reasons).toContain("controlled_substances");
@@ -195,6 +208,9 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     }
 
     expect(checkChildcareOrRideshareBoundary("Selling a wooden dining table for $150", "nyc")).toEqual({ blocked: false });
+    expect(checkChildcareOrRideshareBoundary("Looking for a b\u0430bysitter for my toddler", "nyc").blocked).toBe(true);
+    expect(checkChildcareOrRideshareBoundary("Need a paid r\u0456de to the airport", "nyc").blocked).toBe(true);
+    expect(checkChildcareOrRideshareBoundary("Looking for a b4bysitter for my toddler", "nyc").blocked).toBe(true);
   });
 });
 
@@ -240,6 +256,12 @@ describe("exchange category subcategory pairing", () => {
     expect(exchangeCategoryMatchesSubCategory("services", "services_general")).toBe(true);
     expect(exchangeCategoryMatchesSubCategory("rentals", "rentals_gear")).toBe(true);
     expect(exchangeCategoryMatchesSubCategory("community_adult", "community_adult")).toBe(true);
+  });
+
+  test("rejects unknown and prototype-key categories instead of throwing", () => {
+    for (const category of ["cars", "constructor", "__proto__", "toString"]) {
+      expect(exchangeCategoryMatchesSubCategory(category, "items_general")).toBe(false);
+    }
   });
 
   test("rejects subcategories from another category", () => {

@@ -2,6 +2,7 @@ import type { Clock } from "../../../core/src/clock.ts";
 import { LeakGuard } from "../../../core/src/guard.ts";
 import {
   brandSenderFirewallOk,
+  channelExpressConsentAllows,
   selectFailoverChannel,
   senderPoolsIsolated,
   type TransportChannel,
@@ -40,6 +41,8 @@ function isQuietAt(atMs: number, timeZone: string, window: QuietWindow = DEFAULT
 }
 import {
   detectFccRevocation,
+  hashConsentField,
+  hashPhoneIdentifier,
   type TcpaConsentStore,
 } from "./tcpa-consent.ts";
 import {
@@ -204,8 +207,15 @@ export class MultiChannelTransportRouter {
     if (!match.revoked) {
       return { stopped: false, reason: match.reason };
     }
-    await this.opts.consentStore.recordUniversalStop({
-      idempotencyKey: input.idempotencyKey,
+    const idempotencyKey = input.idempotencyKey?.trim()
+      ? hashConsentField(JSON.stringify([
+          "inbound-stop-v1", input.idempotencyKey, hashPhoneIdentifier(input.phone),
+          input.brandFamily, input.channelType, input.personId ? input.personId.trim() : null,
+          input.text.trim(), match.kind, match.reason,
+        ]))
+      : undefined;
+    const proof = await this.opts.consentStore.recordUniversalStop({
+      idempotencyKey,
       personId: input.personId,
       phone: input.phone,
       channelType: input.channelType,
@@ -217,11 +227,15 @@ export class MultiChannelTransportRouter {
       revocationPhraseKind: match.reason,
     });
     if (this.opts.channelsTwinBaseUrl) {
+      const records = await this.opts.consentStore.listProofs(input.phone);
+      if (records.some(row => channelExpressConsentAllows(row.action === "opt_in", true, row.recordedAtMs, proof.recordedAtMs))) {
+        return { stopped: true, reason: match.reason };
+      }
       const fetchFn = this.opts.fetchImpl ?? fetch;
       const base = this.opts.channelsTwinBaseUrl.replace(/\/+$/, "");
       await fetchFn(`${base}/mock/corp/channels/opt-out`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "idempotency-key": proof.id },
         body: JSON.stringify({ to: input.phone, action: "stop" }),
       }).catch(() => {});
     }

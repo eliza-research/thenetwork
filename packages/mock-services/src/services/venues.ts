@@ -19,6 +19,7 @@ import { jsonResponse, parseJsonBody, strField, type ServiceContext, type Servic
 import { getLayer2State } from "../seeds/index.ts";
 import type { SeedVenue } from "../seeds/types.ts";
 import type { MockSessionState } from "../state.ts";
+import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, unknownYelpVenue, yelpSearchParams, yelpVenueQuery } from "./venue-search.ts";
 import { getCitizensRegistry } from "./citizens.ts";
 
 export type TwinGoogleBusinessStatus = "OPERATIONAL" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY";
@@ -683,17 +684,6 @@ export function summarizeVenuesState(state: MockSessionState): Record<string, un
   };
 }
 
-function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6_371_000;
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 function parseFieldMask(header: string | null, stripPrefix = ""): Set<string> | null {
   if (!header || !header.trim() || header.trim() === "*") return null;
   const fields = new Set<string>();
@@ -871,13 +861,12 @@ export async function handleVenuesRequest(
   if (toggleMatch && (req.method === "POST" || req.method === "PUT")) {
     const id = decodeURIComponent(toggleMatch[1]!);
     const body = await parseJsonBody(req);
-    const rawStatus = strField(body, "status", "OPERATIONAL").toUpperCase();
-    const mapped: TwinGoogleBusinessStatus =
-      rawStatus === "CLOSED_TEMPORARILY" || rawStatus === "CLOSED_TEMPORARY"
-        ? "CLOSED_TEMPORARILY"
-        : rawStatus === "CLOSED_PERMANENTLY" || rawStatus === "CLOSED_PERMANENT"
-          ? "CLOSED_PERMANENTLY"
-          : "OPERATIONAL";
+    const status = strField(body, "status").trim().toUpperCase();
+    const mapped = status === "CLOSED_TEMPORARY" ? "CLOSED_TEMPORARILY"
+      : status === "CLOSED_PERMANENT" ? "CLOSED_PERMANENTLY" : status;
+    if (mapped !== "OPERATIONAL" && mapped !== "CLOSED_TEMPORARILY" && mapped !== "CLOSED_PERMANENTLY") {
+      return { service: "venues", response: jsonResponse({ ok: false, error: "Invalid venue status." }, 400) };
+    }
     const openNow = typeof body.openNow === "boolean" ? body.openNow : undefined;
     const updated = setTwinVenueStatus(ctx.state, id, mapped, openNow);
     if (!updated) {
@@ -942,13 +931,8 @@ export async function handleVenuesRequest(
 
     if (req.method === "POST" && subPath === "/places:searchNearby") {
       const body = await parseJsonBody(req);
-      const restriction = body.locationRestriction as { circle?: { center?: { latitude?: number; longitude?: number }; radius?: number } } | undefined;
-      const lat = restriction?.circle?.center?.latitude;
-      const lng = restriction?.circle?.center?.longitude;
-      const radius =
-        typeof restriction?.circle?.radius === "number" && Number.isFinite(restriction.circle.radius) && restriction.circle.radius > 0
-          ? restriction.circle.radius
-          : 10_000;
+      const circle = googleSearchCircle(body.locationRestriction);
+      if (!circle || !circle.radius) return { service: "venues", response: jsonResponse(invalidGoogleCircle, 400, headers), rateLimit: rateMeta };
       const maxResults = Math.max(1, Math.min(20, Number(body.maxResultCount ?? 15) || 15));
       const includedTypes = Array.isArray(body.includedTypes)
         ? new Set(body.includedTypes.map((t) => String(t).toLowerCase()))
@@ -960,10 +944,7 @@ export async function handleVenuesRequest(
 
       const matched = [...vs.venuesByPlaceId.values()]
         .filter((v) => {
-          if (typeof lat === "number" && typeof lng === "number") {
-            const dist = haversineMeters(lat, lng, v.lat, v.lng);
-            if (dist > radius) return false;
-          }
+          if (distanceMeters(circle, v.lat, v.lng) > circle.radius) return false;
           if (includedTypes && includedTypes.size > 0) {
             if (!v.types.some((t) => includedTypes.has(t.toLowerCase()))) return false;
           }
@@ -978,7 +959,7 @@ export async function handleVenuesRequest(
       return {
         service: "venues",
         response: jsonResponse({ places: matched }, 200, headers),
-        requestSummary: { lat, lng, radius, maxResults },
+        requestSummary: { lat: circle.latitude, lng: circle.longitude, radius: circle.radius, maxResults },
         responseSummary: { count: matched.length },
         rateLimit: rateMeta,
       };
@@ -987,22 +968,15 @@ export async function handleVenuesRequest(
     if (req.method === "POST" && subPath === "/places:searchText") {
       const body = await parseJsonBody(req);
       const query = strField(body, "textQuery").trim().toLowerCase();
-      const bias = body.locationBias as { circle?: { center?: { latitude?: number; longitude?: number }; radius?: number } } | undefined;
-      const lat = bias?.circle?.center?.latitude;
-      const lng = bias?.circle?.center?.longitude;
-      const radius =
-        typeof bias?.circle?.radius === "number" && Number.isFinite(bias.circle.radius) && bias.circle.radius > 0
-          ? bias.circle.radius
-          : 25_000;
+      const bias = googleSearchCircle(body.locationBias);
+      if (bias === null) return { service: "venues", response: jsonResponse(invalidGoogleCircle, 400, headers), rateLimit: rateMeta };
       const maxResults = Math.max(1, Math.min(20, Number(body.pageSize ?? body.maxResultCount ?? 15) || 15));
       const includedType = strField(body, "includedType").trim().toLowerCase();
       const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"), "places.");
 
       const matched = [...vs.venuesByPlaceId.values()]
         .filter((v) => {
-          if (typeof lat === "number" && typeof lng === "number") {
-            if (haversineMeters(lat, lng, v.lat, v.lng) > radius) return false;
-          }
+          if (bias?.radius && distanceMeters(bias, v.lat, v.lng) > bias.radius) return false;
           if (includedType && !v.types.some((t) => t.toLowerCase() === includedType)) {
             return false;
           }
@@ -1170,50 +1144,37 @@ export async function handleVenuesRequest(
     const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
     const yelpId = strField(args, "yelpId");
     const venueId = strField(args, "venueId");
-    const name = strField(args, "name").toLowerCase();
-    const nlQuery = (strField(args, "natural_language_query") || strField(args, "query")).toLowerCase();
+    const { search, matches } = yelpVenueQuery(args);
 
     const found =
-      (yelpId ? vs.venuesByYelpId.get(yelpId) : undefined) ??
-      (venueId ? vs.venuesByPlaceId.get(venueId.replace(/^gplaces-/, "")) : undefined) ??
-      (name ? [...vs.venuesByPlaceId.values()].find((v) => v.displayName.toLowerCase().includes(name)) : undefined) ??
-      (nlQuery
-        ? [...vs.venuesByPlaceId.values()].find(
-            (v) =>
-              nlQuery.includes(v.displayName.toLowerCase()) ||
-              v.displayName.toLowerCase().includes(nlQuery) ||
-              nlQuery.includes(v.neighborhood.toLowerCase()),
-          )
-        : undefined);
-
-    const structuredContent = found
-      ? {
-          noiseLevel: found.noiseLevel,
-          servesVegetarian: found.servesVegetarianFood,
-          servesVegan: found.servesVegan,
-          halalFriendly: found.halalFriendly,
-          glutenFreeFriendly: found.glutenFreeFriendly,
-          alcoholCentric: found.servesCocktails || found.types.includes("bar") || found.types.includes("wine_bar"),
-          goodForGroups: found.goodForGroups,
-          rating: found.rating,
-          reviewCount: found.reviewCount,
-          ...(toolName === "yelp_agent"
-            ? {
-                business: formatYelpBusiness(found, { includeHours: true }),
-              }
-            : {}),
-        }
-      : {
-          noiseLevel: "conversational",
-          servesVegetarian: true,
-          servesVegan: false,
-          halalFriendly: false,
-          glutenFreeFriendly: false,
-          alcoholCentric: false,
-          goodForGroups: true,
-          rating: 4.3,
-          reviewCount: 120,
-        };
+      vs.venuesByYelpId.get(yelpId) ??
+      vs.venuesByPlaceId.get(venueId.replace(/^gplaces-/, "")) ??
+      vs.venuesByYelpId.get(venueId.replace(/^yelp-/, "")) ??
+      [...vs.venuesByPlaceId.values()].find(v => {
+        if (!search) return matches(v.displayName, v.city);
+        const label = v.displayName.toLowerCase();
+        return search.includes(label) || label.includes(search) || search.includes(v.neighborhood.toLowerCase());
+      });
+    if (!found) {
+      return {
+        service: "venues",
+        response: mcpResponse({ jsonrpc: "2.0", id: rpcId, error: unknownYelpVenue }, req, mcpHeaders),
+        responseSummary: { matched: false },
+        rateLimit: rateMeta,
+      };
+    }
+    const structuredContent = {
+      noiseLevel: found.noiseLevel,
+      servesVegetarian: found.servesVegetarianFood,
+      servesVegan: found.servesVegan,
+      halalFriendly: found.halalFriendly,
+      glutenFreeFriendly: found.glutenFreeFriendly,
+      alcoholCentric: found.servesCocktails || found.types.includes("bar") || found.types.includes("wine_bar"),
+      goodForGroups: found.goodForGroups,
+      rating: found.rating,
+      reviewCount: found.reviewCount,
+      ...(toolName === "yelp_agent" ? { business: formatYelpBusiness(found, { includeHours: true }) } : {}),
+    };
 
     return {
       service: "venues",
@@ -1230,7 +1191,7 @@ export async function handleVenuesRequest(
         mcpHeaders,
       ),
       requestSummary: { method, toolName, venueId, yelpId },
-      responseSummary: { matched: Boolean(found), noiseLevel: structuredContent.noiseLevel },
+      responseSummary: { matched: true, noiseLevel: structuredContent.noiseLevel },
       rateLimit: rateMeta,
     };
   }
@@ -1255,14 +1216,9 @@ export async function handleVenuesRequest(
 
     const subPath = path.slice("/venues/yelp/v3".length);
     if (req.method === "GET" && subPath === "/businesses/search") {
-      const latRaw = url.searchParams.get("latitude");
-      const lngRaw = url.searchParams.get("longitude");
-      const hasCoords = latRaw !== null && lngRaw !== null && Number.isFinite(Number(latRaw)) && Number.isFinite(Number(lngRaw));
-      const lat = hasCoords ? Number(latRaw) : NaN;
-      const lng = hasCoords ? Number(lngRaw) : NaN;
-      const radiusRaw = Number(url.searchParams.get("radius"));
-      const radius = Number.isFinite(radiusRaw) && radiusRaw > 0 ? Math.min(40_000, radiusRaw) : 10_000;
-      const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? 20) || 20));
+      const search = yelpSearchParams(url.searchParams);
+      if (!search) return { service: "venues", response: jsonResponse(invalidYelpCoordinates, 400, headers), rateLimit: rateMeta };
+      const { center, radius, limit, offset } = search;
       const categoriesParam = url.searchParams.get("categories")?.trim();
       const categories = categoriesParam
         ? new Set(categoriesParam.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean))
@@ -1272,7 +1228,7 @@ export async function handleVenuesRequest(
       const matched = [...vs.venuesByYelpId.values()]
         .map((v) => ({
           venue: v,
-          dist: hasCoords ? haversineMeters(lat, lng, v.lat, v.lng) : undefined,
+          dist: center ? distanceMeters(center, v.lat, v.lng) : undefined,
         }))
         .filter(({ venue: v, dist }) => {
           if (dist !== undefined && dist > radius) return false;
@@ -1288,24 +1244,26 @@ export async function handleVenuesRequest(
             if (!hay.includes(term)) return false;
           }
           return true;
-        })
-        .slice(0, limit)
+        });
+      const total = matched.length;
+      const page = matched
+        .slice(offset, offset + limit)
         .map(({ venue, dist }) => formatYelpBusiness(venue, { includeHours: false, distanceMeters: dist }));
 
-      const centerLat = hasCoords ? lat : (matched[0]?.coordinates as { latitude: number } | undefined)?.latitude ?? 40.7284;
-      const centerLng = hasCoords ? lng : (matched[0]?.coordinates as { longitude: number } | undefined)?.longitude ?? -74.0001;
+      const centerLat = center?.latitude ?? matched[0]?.venue.lat ?? 40.7284;
+      const centerLng = center?.longitude ?? matched[0]?.venue.lng ?? -74.0001;
       return {
         service: "venues",
         response: jsonResponse(
           {
-            businesses: matched,
-            total: matched.length,
+            businesses: page,
+            total,
             region: { center: { latitude: centerLat, longitude: centerLng } },
           },
           200,
           headers,
         ),
-        responseSummary: { total: matched.length },
+        responseSummary: { total },
         rateLimit: rateMeta,
       };
     }

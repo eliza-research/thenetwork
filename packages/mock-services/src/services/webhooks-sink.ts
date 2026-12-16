@@ -2,15 +2,14 @@
  * Stateful Webhooks, Heartbeats & Telemetry Sink Twin.
  *
  * Captures outbound ops alerts (`ALERT_WEBHOOK_URL` — JSON or Slack incoming webhooks),
- * ops/backup heartbeats (`OPS_HEARTBEAT_URL`, `BACKUP_HEARTBEAT_URL`), marketing
- * attribution webhooks (`MARKETING_ATTRIBUTION_URL`), and Cloudflare edge router
+ * ops/backup heartbeats (`OPS_HEARTBEAT_URL`, `BACKUP_HEARTBEAT_URL`), and Cloudflare edge router
  * telemetry (`TELEMETRY_SINK_URL`).
  */
 import { jsonResponse, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
 
 export interface RecordedSinkEvent {
-  kind: "alert" | "ops_heartbeat" | "backup_heartbeat" | "marketing_attribution" | "telemetry";
+  kind: "alert" | "ops_heartbeat" | "backup_heartbeat" | "telemetry";
   method: string;
   path: string;
   receivedAtMs: number;
@@ -220,32 +219,6 @@ export async function handleWebhooksSinkRequest(
       service: "webhooks_sink",
       response: new Response(null, { status: st.backupHeartbeatStatus }),
       responseSummary: { kind: "backup_heartbeat", status: st.backupHeartbeatStatus },
-    };
-  }
-
-  if (
-    (path === "/marketing/attribution" || path === "/webhooks-sink/marketing/attribution") &&
-    req.method === "POST"
-  ) {
-    const raw = await req.text();
-    const parsed = tryParseJson(raw);
-    if (path.startsWith("/webhooks-sink/") && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) {
-      return {
-        service: "webhooks_sink",
-        response: jsonResponse({ ok: false, error: "invalid_json" }, 400),
-      };
-    }
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      ctx.state.webhooksSink.attributions.push({
-        receivedAtMs: nowMs,
-        body: parsed as Record<string, unknown>,
-      });
-    }
-    pushEvent("marketing_attribution", raw, parsed);
-    return {
-      service: "webhooks_sink",
-      response: jsonResponse({ ok: true, recorded: true }, 200),
-      responseSummary: { kind: "marketing_attribution" },
     };
   }
 
