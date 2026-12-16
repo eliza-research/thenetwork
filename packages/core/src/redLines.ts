@@ -103,6 +103,8 @@ export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new Set([
   "non_smoker",
   "slop:dealbreaker:smoker",
   "dating:dealbreaker:smoker",
+  "vape_free",
+  "no_vaping",
 ]);
 
 export const LOW_NOISE_TOKENS: ReadonlySet<string> = new Set([
