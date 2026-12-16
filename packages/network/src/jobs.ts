@@ -164,6 +164,15 @@ function payRange(text: string): [number, number] | undefined {
     // spec/postingPolicy.md, "The low end of the pay range comes first"
     if (payRangeAllowed(low, high)) return [low, high];
   }
+  const single = /\b(?:salary|pay|compensation|base)(?:\s+(?:is|of))?\s*[:=]?\s*(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\b/i.exec(text)
+    ?? /(?<![\w.,])(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s+(?:per\s+year|a\s+year|annually|yearly)\b/i.exec(text);
+  if (single && /[$k,]/i.test(single[1]!)
+    && !NON_YEARLY_PAY_LEAD.test(text.slice(0, single.index))
+    && !NON_YEARLY_PAY_TAIL.test(text.slice(single.index + single[0].length))) {
+    const raw = Number(single[1]!.replace(/[$,\sk]/gi, ""));
+    const value = /k\s*$/i.test(single[1]!) ? raw : raw / 1000;
+    if (payRangeAllowed(value, value)) return [value, value];
+  }
   return undefined;
 }
 
