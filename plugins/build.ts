@@ -145,6 +145,29 @@ export function build(): Map<string, string> {
   return files;
 }
 
+/**
+ * Snapshot paths under each plugin's skills/ that a fresh build does not produce: a whole skill
+ * directory the plugin no longer lists, or a leftover file inside a listed skill (for example an
+ * agents/openai.yaml in the Claude plugin, or a renamed skill's old file). --check must fail on
+ * these too, or the extra file ships in the submitted plugin unnoticed.
+ */
+export function extraSnapshotFiles(root: string, built: ReadonlyMap<string, string>): string[] {
+  const extra: string[] = [];
+  for (const plugin of Object.keys(PLUGINS)) {
+    const dir = join(root, plugin, "skills");
+    if (!existsSync(dir)) continue;
+    const want = new Set(PLUGINS[plugin as keyof typeof PLUGINS].skills as readonly string[]);
+    for (const d of readdirSync(dir)) if (!want.has(d)) extra.push(`${plugin}/skills/${d} (not in the plugin; delete it)`);
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const rel = join(plugin, "skills", relative(dir, join(entry.parentPath, entry.name)));
+      const skill = relative(dir, join(entry.parentPath, entry.name)).split(/[\\/]/)[0]!;
+      if (want.has(skill) && !built.has(rel)) extra.push(`${rel} (not in the plugin; delete it)`);
+    }
+  }
+  return extra.sort();
+}
+
 if (import.meta.main) {
   const check = process.argv.includes("--check");
   const files = build();
@@ -156,11 +179,7 @@ if (import.meta.main) {
     if (check) stale.push(rel);
     else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); console.log(`wrote plugins/${rel}`); }
   }
-  for (const plugin of Object.keys(PLUGINS)) {
-    const dir = join(ROOT, plugin, "skills");
-    const want = new Set(PLUGINS[plugin as keyof typeof PLUGINS].skills as readonly string[]);
-    for (const d of existsSync(dir) ? readdirSync(dir) : []) if (!want.has(d)) stale.push(`${plugin}/skills/${d} (not in the plugin; delete it)`);
-  }
+  stale.push(...extraSnapshotFiles(ROOT, files));
   if (stale.length) { console.error(`stale snapshots (run node --import tsx --env-file-if-exists=.env plugins/build.ts):\n  ${stale.join("\n  ")}`); process.exit(1); }
   const excluded = openAiExcludedFiles();
   if (excluded.length) {
