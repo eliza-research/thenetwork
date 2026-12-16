@@ -10,6 +10,12 @@ test("a gig rate for the day or the hour reads at that unit", () => {
   expect(gig("$50-$60 for the day")).toMatchObject({ rateUnit: "daily", rateMinCents: 5000, rateMaxCents: 6000 });
   expect(gig("$50 for the hour")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 5000 });
   expect(gig("$50 for an hour")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 5000 });
+  expect(gig("$50 for every day")).toMatchObject({ rateUnit: "daily", rateMinCents: 5000, rateMaxCents: 5000 });
+  expect(gig("$50 for every hour")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 5000 });
+  expect(gig("$1k for the day")).toMatchObject({ rateUnit: "daily", rateMinCents: 100000, rateMaxCents: 100000 });
+  expect(gig("$50 for a whole day")).toMatchObject({ rateUnit: "daily", rateMinCents: 5000, rateMaxCents: 5000 });
+  expect(gig("50 dollars for the day")).toMatchObject({ rateUnit: "daily", rateMinCents: 5000, rateMaxCents: 5000 });
+  expect(gig("50-60 dollars for the day")).toMatchObject({ rateUnit: "daily", rateMinCents: 5000, rateMaxCents: 6000 });
 });
 
 test("existing gig rates are unchanged", () => {
