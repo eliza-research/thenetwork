@@ -287,3 +287,17 @@ test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, 
   expect(saveIf).toContain("github.event_name == 'push'");
   expect(saveIf).toContain("github.event_name == 'schedule'");
 });
+
+test("the pinned Eliza checkout cache key includes the pinned pnpm version", () => {
+  const action = parseDocument(
+    readFileSync(new URL("../.github/actions/setup-eliza/action.yml", import.meta.url), "utf8"),
+  );
+  const steps = action.getIn(["runs", "steps"], true);
+  if (!isSeq(steps)) throw new Error("Missing setup-eliza steps");
+  const at = steps.items.filter(isMap).find((s) => s.get("id") === "at");
+  expect(String(at?.get("run") ?? "")).toContain(".packageManager");
+  const restore = steps.items.filter(isMap).find((s) => s.get("id") === "restore");
+  const restoreWith = restore?.get("with");
+  const key = isMap(restoreWith) ? restoreWith.get("key") : undefined;
+  expect(String(key ?? "")).toContain("steps.at.outputs.pnpm");
+});
