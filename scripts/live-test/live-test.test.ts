@@ -3321,3 +3321,27 @@ describe("LT-CORE-29 shared-line qualification", () => {
     expect(selectRunnableCases([def], state).run).toEqual([def]);
   });
 });
+
+describe("live-test report fresh preflight and status breakdown", () => {
+  it("does not ask for an env var the fresh preflight sees, and counts running and skipped apart from pending", async () => {
+    const base = LIVE_TEST_MANIFEST[0]!;
+    const blocked = { ...base, id: "LT-TEST-BLOCKED", requiresEnv: ["LIVE_TEST_EXAMPLE_KEY"] };
+    const running = { ...base, id: "LT-TEST-RUNNING", requiresEnv: [] };
+    const skipped = { ...base, id: "LT-TEST-SKIPPED", requiresEnv: [] };
+    const state = createEmptyState();
+    recordCaseResult(state, blocked, { status: "blocked", missingEnv: ["LIVE_TEST_EXAMPLE_KEY"] });
+    recordCaseResult(state, running, { status: "running" });
+    recordCaseResult(state, skipped, { status: "skipped" });
+    const preflight = await runPreflight([blocked, running, skipped], {
+      env: { LIVE_TEST_EXAMPLE_KEY: "set" },
+      skipNetworkChecks: true,
+    });
+    const summary = buildReportSummary([blocked, running, skipped], state, "state.json", preflight);
+    expect(summary.missingEnvFromUser).toEqual([]);
+    expect(summary.bySuite[base.suite]).toMatchObject({ total: 3, blocked: 1, pending: 0, running: 1, skipped: 1 });
+    expect(summary.byPhase[base.phase]).toMatchObject({ total: 3, blocked: 1, pending: 0, running: 1, skipped: 1 });
+    const md = renderMarkdownReport(summary);
+    expect(md).toContain("| Running | 1 |");
+    expect(md).toContain("| Skipped | 1 |");
+  });
+});
