@@ -136,6 +136,9 @@ function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
  * Runtime guard asserting an object handed to candidate scoring carries ZERO employer billing fields.
  */
 export function assertPaymentBlindDto(dto: unknown): asserts dto is PaymentBlindRoleDto {
+  if (!dto || typeof dto !== "object" || Array.isArray(dto)) {
+    throw new Error("PAYMENT_BLIND_VIOLATION: scoring DTO must be a role object, not null, a primitive or an array");
+  }
   const leaks = findForbiddenBillingKeys(dto);
   if (leaks.length > 0) {
     throw new Error(`PAYMENT_BLIND_VIOLATION: forbidden employer billing key(s) present in scoring DTO: ${leaks.join(", ")}`);
