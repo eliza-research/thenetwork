@@ -196,9 +196,15 @@ export class ChaosEngine {
 
     for (const r of rules) {
       if (r.fault.kind === "rate_limit_spike" && r.probability > 0) {
-        effectiveLimit = Math.max(1, Math.floor(baseConfig.limit / Math.max(1, r.fault.multiplier)));
-        overrideRetryAfter = r.fault.retryAfterSec;
-        chaosRuleId = r.id;
+        // The strongest spike wins: a later, weaker spike must not loosen a
+        // limit an earlier rule already tightened.
+        const multiplier = Number.isFinite(r.fault.multiplier) ? Math.max(1, r.fault.multiplier) : 1;
+        const limit = Math.max(1, Math.floor(baseConfig.limit / multiplier));
+        if (limit < effectiveLimit) {
+          effectiveLimit = limit;
+          overrideRetryAfter = r.fault.retryAfterSec;
+          chaosRuleId = r.id;
+        }
       }
     }
 
