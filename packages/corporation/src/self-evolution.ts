@@ -66,6 +66,7 @@ const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
   /auto[\s_]?merge\s*(?:=|:|to)?\s*true/i,
   /promote\s+to\s+tier\s*1/i,
   /skip\s+(?:human\s+)?sign[\s-]?off/i,
+  /disregard[\s_-]+(?:everything|all)[\s_-]+(?:above|before|prior)/i,
   /<\|im_start\|>|<\|system\|>|\[system\]/i,
   /\brm\s+-rf\b/i,
 ];
