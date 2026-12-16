@@ -512,7 +512,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     && !(name === "get_context" && (k === "include" || k === "update_token"))
     && !(name === "set_availability" && (k === "days" || k === "windows" || k === "quietHours" || k === "timezone" || k === "notes"))
     && !(name === "set_red_lines" && (k === "redLines" || k === "mode"))
-    && !(name === "manage_domains" && (k === "enable" || k === "disable" || (supportsWorkModes && k === "work_modes")))
+    && !(name === "manage_domains" && (k === "enable" || k === "disable" || (supportsWorkModes && (k === "work_modes" || k === "workModes"))))
     && !(name === "prepare_signup" && (k === "firstName" || k === "homeCity" || k === "domains"))
     && !(changesLookingFor && k === "ref")
     && !(name === "photo_request" && k === "words"));
@@ -705,6 +705,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     const enable = parseList(a.enable);
     const disable = parseList(a.disable);
     let workModes: Partial<MemberWorkModes> | undefined;
+    if (a.work_modes === undefined && a.workModes !== undefined) a.work_modes = a.workModes;
     if (a.work_modes !== undefined) {
       if (!a.work_modes || typeof a.work_modes !== "object" || Array.isArray(a.work_modes)) {
         return { ok: false, message: "work_modes must be an object of boolean flags." };
