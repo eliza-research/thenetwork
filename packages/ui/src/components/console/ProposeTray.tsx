@@ -79,11 +79,11 @@ export function ProposeTray({
   return (
     <div className={cn("flex flex-col gap-3 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg", className)} {...props}>
       <ul aria-label="Picked members" className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {picks.map((pick) => (
+        {[...new Map(picks.map((pick) => [pick.id, pick])).values()].map((pick) => (
           <li key={pick.id} className="flex items-center gap-1">
-            {pick.name}
+            {pick.name.trim() || pick.id}
             {pick.minor ? <StatusMark tone="destructive" label="under 18" /> : pick.busy ? <StatusMark tone="warn" label="busy" /> : null}
-            <Button variant="ghost" size="icon" aria-label={`Remove ${pick.name}`} onClick={() => onRemove(pick.id)} className="size-5 rounded-sm text-muted-foreground">
+            <Button variant="ghost" size="icon" aria-label={`Remove ${pick.name.trim() || pick.id}`} onClick={() => onRemove(pick.id)} className="size-5 rounded-sm text-muted-foreground">
               <Icon name="close" size="sm" />
             </Button>
           </li>
@@ -93,7 +93,7 @@ export function ProposeTray({
       {formShown ? (
         <div className="flex flex-wrap items-center gap-2">
           <Select className="w-36" aria-label="Category" value={category} onValueChange={onCategoryChange}>
-            {categories.map((choice) => (
+            {[...new Set(categories.map((choice) => choice.trim()).filter(Boolean))].map((choice) => (
               <SelectItem key={choice} value={choice}>
                 {choice}
               </SelectItem>
@@ -102,7 +102,7 @@ export function ProposeTray({
           <Input className="min-w-32 flex-1" aria-label={group ? "Plan" : "Intro for"} placeholder={group ? "Plan" : "Intro for"} value={objective} onChange={(event) => onObjectiveChange(event.target.value)} />
           <Input className="min-w-32 flex-1" aria-label="Why (shown to them)" placeholder="Why (shown to them)" value={why} onChange={(event) => onWhyChange(event.target.value)} />
           <Button disabled={!canPropose} loading={phase === "TraySending"} title={minorPicked ? "Members under 18 are never introduced" : undefined} onClick={onPropose}>
-            Propose {group ? "group" : "intro"} · {sparksLeft} sparks
+            Propose {group ? "group" : "intro"} · {Number.isFinite(sparksLeft) ? Math.max(0, Math.floor(sparksLeft)) : 0} sparks
           </Button>
           <Button variant="outline" title="Ask the oracle (−25 points)" onClick={onPeek}>
             Peek −25
