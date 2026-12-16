@@ -149,3 +149,16 @@ test("all three weekly worlds reject partial or empty rounds before reading thei
     expect(() => createSlopWorld({ seed: 7, weeks })).toThrow(/weeks must be a positive safe integer/);
   }
 });
+
+test("the friends world rejects malformed weekly caps before reading its population", async () => {
+  for (const field of ["planCap", "bookCap", "introCap"] as const) {
+    for (const cap of [-1, 1.5, NaN, Infinity]) {
+      expect(() => createFriendsWorld({ seed: 7, weeks: 1, [field]: cap }))
+        .toThrow(new RegExp(`${field} must be a non-negative safe integer`));
+    }
+  }
+  expect(createFriendsWorld({ seed: 7, weeks: 1, personas: [], planCap: 0, bookCap: 0, introCap: 0 }).personas).toEqual([]);
+  await expect(cli("packages/sim/src/apps/friends/cli.ts",
+    ["--seeds", "1", "--weeks", "1", "--n", "8", "--only", "random", "--plan-cap", "abc"]))
+    .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("planCap must be a non-negative safe integer"), stdout: "" });
+}, 100_000);
