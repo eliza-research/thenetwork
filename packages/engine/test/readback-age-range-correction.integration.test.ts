@@ -48,3 +48,51 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding countdown, doorstep, and past-decade age ranges", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads \"counting down to their 30s\" as the ages below the decade, not the decade itself", () => {
+    expect(extractSlopProfile([base + "counting down to their 30s" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "counting down the days to their 40s" + tail]).ageRange?.value).toEqual([18, 39]);
+    expect(extractSlopProfile([base + "weeks until their 30s" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "a few months away from their thirties" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "weeks away from their late 30s" + tail]).ageRange?.value).toEqual([18, 35]);
+    expect(extractSlopProfile([base + "counting down to their early to mid 30s" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "over 25, counting down to their 30s" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([{ text: "counting down to their 30s", asked: "ageRange" }]).ageRange?.value).toEqual([18, 29]);
+  });
+
+  it("reads \"on the doorstep of 30\" and \"not far from their 30th birthday\" as the ages below the number", () => {
+    expect(extractSlopProfile([base + "on the doorstep of 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "on the doorstep of their 30s" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "on the doorstep of thirty" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "on the doorstep of their thirtieth birthday" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "not far from their 30th birthday" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "not far from turning thirty" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "over 25, on the doorstep of 30" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([{ text: "on the doorstep of 30", asked: "ageRange" }]).ageRange?.value).toEqual([18, 29]);
+  });
+
+  it("reads \"made it past their 30s\" as the ages above the decade, not the decade itself", () => {
+    expect(extractSlopProfile([base + "made it past their 30s" + tail]).ageRange?.value).toEqual([40, 99]);
+    expect(extractSlopProfile([base + "past their 30s" + tail]).ageRange?.value).toEqual([40, 99]);
+    expect(extractSlopProfile([base + "well past their 20s" + tail]).ageRange?.value).toEqual([30, 99]);
+    expect(extractSlopProfile([base + "past their early 30s" + tail]).ageRange?.value).toEqual([34, 99]);
+    expect(extractSlopProfile([base + "under 50, made it past their 30s" + tail]).ageRange?.value).toEqual([40, 49]);
+    expect(extractSlopProfile([{ text: "made it past their 30s", asked: "ageRange" }]).ageRange?.value).toEqual([40, 99]);
+  });
+
+  it("leaves self, third-party, waived, negated, excluded, and party phrases unread", () => {
+    expect(extractSlopProfile([base + "don't want anyone counting down to their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my brother is counting down to his 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "nobody has to be on the doorstep of 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "counting down to their 30s party" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "don't want anyone on the doorstep of 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my brother is on the doorstep of 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "on the doorstep of 30 degrees" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "not far from 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+  });
+});

@@ -488,6 +488,67 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+// A countdown, doorstep, or past-decade phrase ("counting down
+// to their 30s", "on the doorstep of 30", "made it past their
+// 30s") states no wanted bound when its segment is
+// self-referential ("i'm counting down to my 30s"), names a
+// third party ("my brother is on the doorstep of 30"), is
+// future ("will be counting down to their 30s"), waives the
+// bound ("nobody has to be on the doorstep of 30"), negates it
+// ("not counting down to their 30s", "hasn't made it past
+// their 30s"), or excludes the ages it names ("don't want
+// anyone counting down to their 30s"); a stated bound ending
+// the segment ("over 25, counting down to their 30s") keeps
+// the phrase, since the bound is the wanted side of it. A
+// subject stated before a comma still governs the phrase
+// ("i'm 29, on the doorstep of 30") unless the phrase's own
+// segment introduces a wanted frame ("i'm 29, looking for men
+// on the doorstep of 30") or a stated bound.
+function doorstepCountdownExcluded(s: string, at: number): boolean {
+  const parts = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/);
+  const seg = parts.pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  // A possessive subject names a specific third party whatever the
+  // noun ("my coworker is counting down to her 30s"), so the
+  // subject itself excludes; a possessive inside a wanted
+  // description ("someone my age counting down to their 30s") is
+  // no subject and keeps the phrase. Person nouns exclude
+  // anywhere in the segment and as bare subjects.
+  if (/(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  if (/\b(?:has|have|had|needs?|needed|ought)\s+to\s+(?:have\s+)?$/.test(seg)) return true;
+  if (/\b(?:hasn'?t|haven'?t|hadn'?t|didn'?t|has not|have not|had not|did not|isn'?t|aren'?t|not|never|yet)\s+(?:yet\s+)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  if (negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg)) return true;
+  const wantedFrame = /\b(?:looking|seeking|want|wants|dating|date|meet|into|prefer|prefers|women|men|woman|man|girls?|guys?|ladies|someone|anyone|somebody|they|she|he|them|partner|people|folks)\b/;
+  if (wantedFrame.test(seg)) return false;
+  const subjectExcluded = (prev: string): boolean =>
+    /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve)\b/.test(prev)
+    || /\b(?:i|we)\s+(?:am|are|was|were)\b/.test(prev)
+    || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(prev)
+    || /\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+(?:is|was|has|'s)|\s*$)/.test(prev)
+    || /\b(?:will|would|shall|'ll)\b/.test(prev)
+    || /\b(?:nobody|no one|noone|none)\b/.test(prev)
+    || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(prev);
+  for (let i = parts.length - 1; i >= 0 && i >= parts.length - 3; i--) {
+    const prev = parts[i] ?? "";
+    if (subjectExcluded(prev)) return true;
+    if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(prev)) return false;
+    if (wantedFrame.test(prev)) return false;
+    if (/^\s*(?:\d{1,2}\s*)?$/.test(prev)) continue;
+    return false;
+  }
+  return false;
+}
+const DOORSTEP_ORDINAL_RX = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|eighteenth|nineteenth)";
+const DOORSTEP_ONES: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9 };
+function doorstepOrdinalNum(w: string): number {
+  const [a, b] = w.split(/[- ]/);
+  if (b) return (NUM_WORDS[a!] ?? NaN) + (DOORSTEP_ONES[b] ?? NaN);
+  return a === "eighteenth" ? 18 : a === "nineteenth" ? 19 : (NUM_WORDS[a!.replace(/ieth$/, "y")] ?? NaN);
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -511,6 +572,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
+    let doorstepCountdownRange = false;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
       const a = decadeBounds(m[1], d), b = decadeBounds(m[2], d);
@@ -522,6 +584,31 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+      // "counting down to their early to mid 30s" states the ages
+      // below the pair's first age and "made it past their early
+      // to mid 30s" the ages above the pair's last age, like
+      // "under 30" and "over 36": the pair loop reads the bare
+      // pair ([30,36]) and drops the phrase, admitting exactly
+      // the ages a countdown stops short of and capping an exit
+      // inside the span it has left. Self, named-third-party,
+      // waived, negated, and excluded phrases stay unread, and
+      // unit or party tails stay unread.
+      const doorstepCountdownPair = /\b(?:count(?:ing|s)?\s+down\s+(?:the\s+(?:days?|weeks?|months?)\s+)?(?:to|until)\s+|countdown\s+(?:to|until)\s+|(?:(?:a|an|just|only|a few|few|a couple of|couple of|\d{1,2})\s+)?(?:days?|weeks?|months?|years?)\s+(?:until|away from)\s+|on\s+the\s+doorstep\s+of\s+|not\s+far\s+from\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const pastDecadePair = /\b(?:(?:has|have|had)\s+(?:already\s+)?made\s+it\s+|already\s+made\s+it\s+|just\s+made\s+it\s+|made\s+it\s+|(?:is|are|was|were)\s+(?:well\s+)?|well\s+)?past\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      if (doorstepCountdownPair || pastDecadePair) {
+        skipDecadeUntil = m.index + m[0].length;
+        const after = s.text.slice(m.index + m[0].length);
+        if (!RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after)) {
+          if (doorstepCountdownPair && !doorstepCountdownExcluded(s.text, doorstepCountdownPair.index) && a[0] > 18) {
+            range = { value: [18, a[0] - 1] as [number, number], start: s.start + doorstepCountdownPair.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+            doorstepCountdownRange = true;
+          } else if (pastDecadePair && !doorstepCountdownExcluded(s.text, pastDecadePair.index) && b[1] + 1 <= 99) {
+            range = { value: [b[1] + 1, 99] as [number, number], start: s.start + pastDecadePair.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+            doorstepCountdownRange = true;
+          }
+        }
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -535,6 +622,35 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
+      // "counting down to their 30s", "weeks until their 30s",
+      // "weeks away from their 30s", "on the doorstep of their
+      // 30s", and "not far from their 30s" state 29 and down,
+      // like "under 30": the decade loop reads the bare decade
+      // ([30,39]) and drops the phrase, admitting exactly the
+      // ages the phrase stops short of, and a paired floor is
+      // lost with it ("over 25, counting down to their 30s"
+      // reads [30,39]). Qualified forms cap below the qualified
+      // span's first age ("weeks away from their late 30s"
+      // states 35 and down). "Made it past their 30s" and "past
+      // their 30s" state 40 and up the same way, above the
+      // span's last age. Self, named-third-party, waived,
+      // negated, and excluded phrases stay unread, and unit or
+      // party tails stay unread.
+      const doorstepCountdownDecade = /\b(?:count(?:ing|s)?\s+down\s+(?:the\s+(?:days?|weeks?|months?)\s+)?(?:to|until)\s+|countdown\s+(?:to|until)\s+|(?:(?:a|an|just|only|a few|few|a couple of|couple of|\d{1,2})\s+)?(?:days?|weeks?|months?|years?)\s+(?:until|away from)\s+|on\s+the\s+doorstep\s+of\s+|not\s+far\s+from\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const pastDecadeExit = /\b(?:(?:has|have|had)\s+(?:already\s+)?made\s+it\s+|already\s+made\s+it\s+|just\s+made\s+it\s+|made\s+it\s+|(?:is|are|was|were)\s+(?:well\s+)?|well\s+)?past\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      if (doorstepCountdownDecade || pastDecadeExit) {
+        const after = s.text.slice(m.index + m[0].length);
+        if (!RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after)) {
+          if (doorstepCountdownDecade && !doorstepCountdownExcluded(s.text, doorstepCountdownDecade.index) && a[0] > 18) {
+            range = { value: [18, a[0] - 1] as [number, number], start: s.start + doorstepCountdownDecade.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+            doorstepCountdownRange = true;
+          } else if (pastDecadeExit && !doorstepCountdownExcluded(s.text, pastDecadeExit.index) && b[1] + 1 <= 99) {
+            range = { value: [b[1] + 1, 99] as [number, number], start: s.start + pastDecadeExit.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+            doorstepCountdownRange = true;
+          }
+        }
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
@@ -562,12 +678,46 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // "On the doorstep of 30" states 29 and down, like "under
+    // 30", and "not far from their 30th birthday" or "not far
+    // from turning 30" states the same cap for the birthday it
+    // approaches: the bound loops have no doorstep or not-far
+    // vocabulary, so the stated cap reads as nothing and a
+    // paired floor widens past it ("over 25, on the doorstep
+    // of 30" reads [26,99]). A bare "not far from 30" stays
+    // unread, since a number alone states no direction. Self
+    // phrases stay unread ("i'm on the doorstep of 30"), a
+    // named third party's age states no wanted cap ("my
+    // brother is on the doorstep of 30"), excluded phrases
+    // ("don't want anyone on the doorstep of 30") state no
+    // wanted cap and stay unread, and unit tails stay unread.
+    // The stricter cap wins against a stated cap, and the 18
+    // boundary reads nothing through the adult floor.
+    const doorstepCapSet = (m: RegExpExecArray, v: number): void => {
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after) || /^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after) || (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) || /^\s*(?:party|celebration)\b/.test(after)) return;
+      if (doorstepCountdownExcluded(s.text, m.index)) return;
+      const cap = v - 1;
+      if (cap >= 18 && cap <= 99 && (!hi || cap < hi.v)) hi = { v: cap, m };
+    };
+    for (const m of all(/\bon\s+the\s+doorstep\s+of\s+(?:(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|(?:turning|(?:they|she|he)\s+turns?)\s+(\d{2})\b|(\d{2})\b)/, s.text)) doorstepCapSet(m, Number(m[1] ?? m[2] ?? m[3]));
+    for (const m of all(new RegExp(`\\bon\\s+the\\s+doorstep\\s+of\\s+(?:(?:their|his|her|a|the)\\s+(${DOORSTEP_ORDINAL_RX})\\s+birthday\\b|(?:turning|(?:they|she|he)\\s+turns?)\\s+(${NUM_WORD_RX})\\b|(${NUM_WORD_RX})\\b)`), s.text)) doorstepCapSet(m, m[1] ? doorstepOrdinalNum(m[1]) : wordNum((m[2] ?? m[3])!));
+    for (const m of all(/\bnot\s+far\s+from\s+(?:(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|(?:turning|(?:they|she|he)\s+turns?)\s+(\d{2})\b)/, s.text)) doorstepCapSet(m, Number(m[1] ?? m[2]));
+    for (const m of all(new RegExp(`\\bnot\\s+far\\s+from\\s+(?:(?:their|his|her|a|the)\\s+(${DOORSTEP_ORDINAL_RX})\\s+birthday\\b|(?:turning|(?:they|she|he)\\s+turns?)\\s+(${NUM_WORD_RX})\\b)`), s.text)) doorstepCapSet(m, m[1] ? doorstepOrdinalNum(m[1]) : wordNum(m[2]!));
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
+    } else if (doorstepCountdownRange && range && (lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      // A bound stated beside a countdown, doorstep, or
+      // past-decade range merges with it, keeping the stricter
+      // side ("over 25, counting down to their 30s" is [26,29],
+      // not [18,29], and "under 50, made it past their 30s" is
+      // [40,49], not [40,99]).
+      const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
+      if (h >= l) range = { value: [l, h], start: range.start, end: range.end, conf: 0.85 };
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
