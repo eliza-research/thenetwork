@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn, focusRing } from "../lib/cn.ts";
 
@@ -42,6 +42,10 @@ export function DialogContent({ closeLabel = "Close", className, children, ...pr
 }
 
 /** The dialog's heading and accessible name. */
-export function DialogTitle({ className, ...props }: DialogTitleProps) {
-  return <DialogPrimitive.Title className={cn("text-base leading-none font-semibold", className)} {...props} />;
+export function dialogTitleOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
+export function DialogTitle({ className, children, ...props }: DialogTitleProps) {
+  return <DialogPrimitive.Title className={cn("text-base leading-none font-semibold", className)} {...props}>{dialogTitleOf(children)}</DialogPrimitive.Title>;
 }
