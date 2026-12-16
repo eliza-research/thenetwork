@@ -17,4 +17,6 @@ test("existing job pay readings are unchanged", () => {
   expect(pay("bonus $90k").payMin).toBeUndefined();
   expect(pay("salary $45/hr").payMin).toBeUndefined();
   expect(pay("up to $120k").payMin).toBeUndefined();
+  expect(pay("up to $120k per year").payMin).toBeUndefined();
+  expect(pay("salary up to $120k per year").payMin).toBeUndefined();
 });
