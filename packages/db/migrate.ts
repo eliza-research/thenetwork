@@ -125,9 +125,13 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
+export function assertMigrateUrlAllowed(url: string): void {
+  if (typeof url === "string" && /[?&]sslkey=/.test(url)) throw new Error("migrate database url must not carry a sslkey parameter");
+}
+
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
-  if (typeof url === "string" && /[?&]sslkey=/.test(url)) throw new Error("migrate database url must not carry a sslkey parameter");
+  assertMigrateUrlAllowed(url);
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
   const sql = new SQL({ url, max: 1 });
