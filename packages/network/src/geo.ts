@@ -228,7 +228,11 @@ export function meetingSpot(
   opts?: MeetingSpotOptions,
 ): { venue: Venue; minutes: Record<string, number>; worst: number } | undefined {
   const want = new Set([...(category ? TAG_HINTS[category] ?? [] : []), ...tags.flatMap(t => TAG_HINTS[t] ?? [t])]);
-  if (city !== "nyc" || opts?.venues) {
+  // The curated NYC pool carries no price tier or alcohol fields, so a
+  // non-drinker or budget preference cannot be honoured from it: route
+  // those picks through the seed pool, where both fields exist and the
+  // filters below apply, instead of silently ignoring the preference.
+  if (city !== "nyc" || opts?.venues || opts?.nonDrinker || opts?.maxBudgetTier !== undefined) {
     const rawPool = (opts?.venues ? opts.venues.filter(v => v.city === city) : seedVenuesForCity(city)).filter(v => {
       if (v.status !== "active" || !v.public) return false;
       if (opts?.excludeIds?.has(v.id)) return false;
