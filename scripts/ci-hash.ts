@@ -29,7 +29,7 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   exchange: ["evals"],
   fallback: ["evals"],
   meetup: ["evals"],
-  clef: ["evals", "scripts/clef-fit.ts"],
+  clef: ["evals", "scripts/clef-fit.ts", "tools/clef-label/index.html"],
   "five-city": ["evals"],
   journeys: ["evals"],
   capital: ["data/synthetic"],
