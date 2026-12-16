@@ -28,7 +28,7 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
 
   const byLabel = new Map<string, { label: string; k: number }>();
   for (const e of kept.filter(e => e.category === "organizing")) {
-    const l = e.provenance.label?.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim() || "plan";
+    const l = e.provenance.label?.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim() || "plan";
     const key = l.toLowerCase();
     const cur = byLabel.get(key);
     if (cur) cur.k += 1; else byLabel.set(key, { label: l, k: 1 });
