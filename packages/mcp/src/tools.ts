@@ -501,11 +501,11 @@ function formatAvailabilitySummary(input: SetAvailabilityInput): string {
 export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host: McpApp): { ok: true; app?: string; about?: string; profileExtras?: SubmitProfileExtras; token?: string; feedback?: ExternalFeedbackInput; ref?: string; words?: string; draft?: SignupDraftFields; include?: ContextInclude[]; availability?: SetAvailabilityInput; redLines?: SetRedLinesInput; domains?: ManageDomainsInput } | { ok: false; message: string } {
   if (args === undefined || args === null) args = {};
   if (typeof args !== "object" || Array.isArray(args)) return { ok: false, message: "Arguments must be an object." };
-  const a = args as Record<string, unknown>;
+  let a = args as Record<string, unknown>;
   const changesLookingFor = name === "pause_looking_for" || name === "resume_looking_for";
   const supportsListing = host.id === "ntwrk";
   const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
-  if (a.feedback && typeof a.feedback === "object" && !Array.isArray(a.feedback)) { const fb = a.feedback as Record<string, unknown>; if (fb.recId === undefined && fb.recommendationId !== undefined) { fb.recId = fb.recommendationId; delete fb.recommendationId; } }
+  if (a.feedback && typeof a.feedback === "object" && !Array.isArray(a.feedback)) { const fb = a.feedback as Record<string, unknown>; if (fb.recId === undefined && fb.recommendationId !== undefined) { const renamed: Record<string, unknown> = { ...fb, recId: fb.recommendationId }; delete renamed.recommendationId; a = { ...a, feedback: renamed }; } }
   const extra = Object.keys(a).filter(k =>
     k !== "app"
     && !(name === "submit_profile" && (k === "about" || k === "tags" || k === "remove_tags" || (supportsListing && k === "listing")))
