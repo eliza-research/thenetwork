@@ -48,7 +48,20 @@ export const EFFORT_TABLE: Record<EffortTier, Omit<EffortOverlay, "tier">> = {
   3: { effortIndex: 1.1, engine: { judge: { topK: 14, groupTopK: 4, deep: { enabled: true, topK: 2 } } }, network: { conciergeResearchDepth: 5, intentReSearchDays: 2, planBuildingOptions: 4 } },
 };
 
-export const balanceOf = (entries: readonly LedgerEntry[], at = Infinity) => entries.reduce((s, e) => (e.t <= at ? s + e.amount : s), 0);
+/** Ledger ids are unique and stable on replay, so a repeated id is the same entry, not a new one. */
+function uniqueEntries(entries: readonly LedgerEntry[]): LedgerEntry[] {
+  const seen = new Set<string>();
+  const out: LedgerEntry[] = [];
+  for (const e of entries) {
+    if (seen.has(e.id)) continue;
+    seen.add(e.id);
+    out.push(e);
+  }
+  return out;
+}
+
+export const balanceOf = (entries: readonly LedgerEntry[], at = Infinity) =>
+  uniqueEntries(entries).reduce((s, e) => (e.t <= at && Number.isFinite(e.amount) ? s + e.amount : s), 0);
 
 const EFFORT_TIER = { Baseline: 0, First: 1, Second: 2, Highest: 3 } as const;
 
@@ -71,7 +84,8 @@ const recentPenalty = (entries: readonly LedgerEntry[], at: number, days: number
   entries.some(e => (e.category === "abuse" || e.category === "fraud") && e.t <= at && at - e.t < days * DAY);
 
 /** Invites per rolling period. Grows with vouches that worked out, shrinks after lost stakes, 0 after abuse or fraud. */
-export function vouchCapacity(entries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): number {
+export function vouchCapacity(rawEntries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): number {
+  const entries = uniqueEntries(rawEntries);
   const v = cfg.levers.vouch;
   if (recentPenalty(entries, at, v.abuseLockDays)) return 0;
   // spec/capitalLevers.md, "Vouch capacity counts only the vouches and stakes of its rolling period"
@@ -94,7 +108,8 @@ export interface OrganizingReach {
   reservedForLowExposure: number;
 }
 
-export function organizingReach(entries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): OrganizingReach {
+export function organizingReach(rawEntries: readonly LedgerEntry[], at: number, cfg: CapitalConfig = DEFAULT_CAPITAL): OrganizingReach {
+  const entries = uniqueEntries(rawEntries);
   const r = cfg.levers.reach;
   if (recentPenalty(entries, at, r.abuseLockDays)) return { max: r.afterAbuse, reservedForLowExposure: 0 };
   const reversed = new Set(entries.filter(e => e.provenance.reverses && e.t <= at).map(e => e.provenance.reverses!));

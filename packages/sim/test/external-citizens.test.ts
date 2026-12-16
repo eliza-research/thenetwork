@@ -252,7 +252,6 @@ describe("ExternalCitizens deterministic population & archetype state machine", 
         cities: ["nyc", "sf", "la", "chicago", "miami"],
         citizensCount: 120,
         mockBaseUrl: mock.url,
-        responseMode: "canned",
       });
       const synced = await driver.syncFromMock();
       expect(synced).toBe(true);
