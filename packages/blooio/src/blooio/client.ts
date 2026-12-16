@@ -159,6 +159,7 @@ export function toTransport(p: unknown): Transport | undefined {
 }
 const STATUSES = new Set(["queued", "sent", "delivered", "read", "failed"]);
 export function toStatus(s: unknown, fallback: DeliveryStatus = "queued"): DeliveryStatus {
+  if (s === "in_transit" || s === "dispatched") return "sent";
   return typeof s === "string" && STATUSES.has(s) ? (s as DeliveryStatus) : fallback;
 }
 
