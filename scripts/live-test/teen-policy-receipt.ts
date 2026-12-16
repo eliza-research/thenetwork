@@ -6,8 +6,8 @@ import { REVIEW_JUDGE_PROMPT_VERSION, strictMinorReviewSystemText } from "../../
 const sha256Text = (text: string): string => createHash("sha256").update(text).digest("hex");
 export const teenPolicyPromptSha256 = (): string => sha256Text(strictMinorReviewSystemText());
 
-const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
-const Revision = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
+const Sha256 = Schema.String.check(Schema.isPattern(/^(?!0{64}$)[0-9a-f]{64}$/));
+const Revision = Schema.String.check(Schema.isPattern(/^(?!0{40}$)[0-9a-f]{40}$/));
 export const TeenPolicyAttempt = Schema.Struct({
   app: Schema.Literals(["friends", "ntwrk"]),
   model: Schema.Literal(DEFAULT_MODEL),
