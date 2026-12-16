@@ -264,8 +264,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === ".github" ||
     lower.startsWith(".github/workflows/") ||
     lower.startsWith(".github/") ||
-    lower === "renovate.json" ||
-    lower === ".renovaterc.json" ||
+    /(?:^|\/)(?:renovate\.json5?|\.renovaterc(?:\.json5?)?)$/.test(lower) ||
     lower === "pnpm-lock.yaml" ||
     lower.endsWith("/pnpm-lock.yaml") ||
     lower === "package-lock.json" ||
