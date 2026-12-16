@@ -23,6 +23,7 @@
     },
     "build:css": {
       "dependsOn": ["@thenetwork/design-system#build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/ui/src/**", "$TURBO_ROOT$/packages/core/src/**", "$TURBO_ROOT$/packages/platform/src/**", "$TURBO_ROOT$/tools/vibestack/vibestack/design/project.ts"],
       "outputs": ["src/pages/generated/**"]
     },
     "check": {
