@@ -39,6 +39,17 @@ describe("a first-person leave request leaves one app only", () => {
     }
   });
 
+  test("a look-alike spelling of a stop still stops every app", () => {
+    for (const text of ["st\u043ep texting me", "please st\u043ep texting me", "d\u043en't text me", "st0p texting me", "s t o p texting me", "un5ubscribe me", "no m\u043ere texts", "p\u0430ra"]) {
+      expect(detectKeyword(text), text).toBe("stop");
+      expect(leaveTarget(text), text).toBeUndefined();
+    }
+    expect(leaveTarget("l\u0435ave slop.date")).toBe("slop");
+    expect(detectKeyword("l\u0435ave slop.date")).toBeUndefined();
+    expect(leaveTarget("un5ubscribe from peon")).toBe("peon");
+    expect(detectKeyword("un5ubscribe from peon")).toBeUndefined();
+  });
+
   test("a stop of every app still stops every app", () => {
     expect(detectKeyword("leave me alone")).toBe("stop");
     expect(detectKeyword("stop texting me")).toBe("stop");

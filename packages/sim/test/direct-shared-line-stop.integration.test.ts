@@ -30,6 +30,15 @@ test.each([
   { text: "My ex said I never want to hear from you again", stops: false },
   { text: "I never want to hear from you again?", stops: false },
   { text: "Stop slop", stops: false, leave: "slop" },
+  { text: "st\u043ep", stops: true },
+  { text: "unsubscr\u0456be", stops: true },
+  { text: "st0p", stops: true },
+  { text: "s t o p", stops: true },
+  { text: "st\u043ep by later", stops: false },
+  { text: "d\u043en't st\u043ep texting me", stops: false },
+  { text: "my friend said st\u043ep", stops: false },
+  { text: "c\u0430ncel the date", stops: false },
+  { text: "st\u043ep slop", stops: false, leave: "slop" },
 ])("the shared line honors the scope of $text", ({ text, stops, leave }) => {
   const phone = "+12125550111";
   const now = Date.UTC(2026, 10, 22, 17);
