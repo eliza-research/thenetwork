@@ -163,11 +163,16 @@ export class BountiedAdultQaLoop {
       };
     }
     const receiptId = receipt.receiptId.trim();
-    if ((this.receiptsByProposal.get(proposalId) ?? []).some((r) => r.receiptId === receiptId)) {
+    // One receipt certifies one proposal: the same receiptId must not pass the
+    // gate (and count its bounty) again under a second proposal.
+    const alreadyRecorded = [...this.receiptsByProposal.values()].some((list) =>
+      list.some((r) => r.receiptId === receiptId),
+    );
+    if (alreadyRecorded) {
       return {
         ok: false,
         code: "DUPLICATE_QA_RECEIPT_ID",
-        reason: `QA receipt '${receiptId}' is already recorded for proposal '${proposalId}'.`,
+        reason: `QA receipt '${receiptId}' is already recorded; one receipt cannot certify two proposals.`,
       };
     }
     const stored: SpecQaReceipt = {
