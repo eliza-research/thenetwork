@@ -672,3 +672,63 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads encouragement as depth in every phrasing", () => {
+  const encourage = [
+    "she always believes in me", "she believes in me",
+    "she believed in me when no one else did",
+    "we believe in each other", "she always cheers me on",
+    "she cheers me on", "she's always cheering me on",
+    "we cheer each other on", "she's so proud of me",
+    "she is proud of me", "she's always proud of me",
+    "we're proud of each other", "she's rooting for me",
+    "she always roots for me", "she celebrates my wins",
+    "she celebrates my successes", "she always celebrates with me",
+    "she celebrates every win with me", "she's genuinely happy for me",
+    "she's always happy for me", "she is happy for me",
+    "she always encourages me", "she encourages me",
+    "we encourage each other", "she lifts me up",
+    "she always lifts me up", "she hypes me up",
+    "she always hypes me up", "she brings out the best in me",
+    "she makes me a better person", "she makes me want to be better",
+    "she pushes me to be better", "she pushes me to do my best",
+    "she sees the best in me", "she sees my potential",
+    "she never lets me give up", "she won't let me give up",
+    "she never lets me quit", "she's my biggest cheerleader",
+    "she's my biggest fan", "she's my number one fan",
+    "she wants the best for me", "she wants me to succeed",
+    "she boosts my confidence", "she gives me confidence",
+    "she reminds me what I'm capable of",
+  ];
+  const negated = [
+    "she doesn't believe in me", "she never believes in me",
+    "she's never proud of me", "she's not proud of me",
+    "she never encourages me", "she doesn't encourage me",
+    "she always puts me down", "she puts me down",
+    "she tears me down", "she brings me down",
+    "she discourages me", "she always doubts me",
+    "she's jealous of my success", "she can't be happy for me",
+    "she never celebrates my wins", "she makes me feel small",
+  ];
+  const noDepth = [
+    "she believes in ghosts", "she believes in the project",
+    "she cheers for the team", "she's proud of her work",
+    "she roots for the home team", "she celebrates her birthday",
+    "she's happy for her sister", "she encourages her students",
+    "she lifts weights", "she pushes the cart",
+    "she brings out the plates", "she's a cheerleader",
+    "she's the biggest fan of the band", "she gives me a ride",
+    "she sees the best in everyone", "she wants the best seat",
+    "she boosts sales", "she reminds me what time it is",
+    "she doubts the story", "she puts down the book",
+  ];
+  for (const phrase of encourage) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

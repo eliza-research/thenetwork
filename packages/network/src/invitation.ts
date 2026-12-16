@@ -101,13 +101,73 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Encouragement and celebration stated as depth are the same statement in
+// every phrasing, in one table instead of one pattern per phrasing:
+// believing in me (or in each other), cheering me or each other on, being
+// proud of me or of each other, rooting for me, celebrating my wins or
+// successes or celebrating with me, being genuinely or always happy for
+// me, encouraging me or each other, lifting or hyping me up, bringing
+// out the best in me, making me a better person or want to be better,
+// pushing me to be better or to do my best, seeing the best in me or my
+// potential, never letting me give up or quit, being my biggest
+// cheerleader or fan or my number one fan, wanting the best for me or
+// wanting me to succeed, boosting or giving me confidence and reminding
+// me what I am capable of all read as well depth. Negating one, putting
+// or tearing or bringing me down, discouraging or doubting me, being
+// jealous of my success, being unable to be happy for me, never
+// celebrating my wins or making me feel small reads as somewhat.
+// Believing in ghosts or a project, cheering or rooting for a team,
+// being proud of her work, celebrating a birthday, being happy for her
+// sister, encouraging her students, lifting weights, pushing a cart,
+// bringing out plates, being a cheerleader or a band's biggest fan,
+// giving me a ride, seeing the best in everyone, wanting the best seat,
+// boosting sales, reminding me of the time, doubting a story and putting
+// down a book state no depth. Always supporting me is the separate
+// loyalty table and is not repeated here.
+const encouragementPhrase =
+  String.raw`(?:she|he|they)\s+(?:always\s+)?believes?\s+in\s+me` +
+  String.raw`|(?:she|he|they)\s+believed\s+in\s+me` +
+  String.raw`|we\s+(?:always\s+)?believe\s+in\s+each\s+other` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?cheers?\s+me\s+on` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:always\s+)?cheering\s+me\s+on` +
+  String.raw`|we\s+(?:always\s+)?cheer\s+each\s+other\s+on` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:so\s+|very\s+|really\s+|always\s+)?proud\s+of\s+me` +
+  String.raw`|we(?:['’]re|\s+are)\s+(?:so\s+|very\s+|really\s+)?proud\s+of\s+each\s+other` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?roots?\s+for\s+me` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:always\s+)?rooting\s+for\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?celebrates?\s+(?:my\s+(?:wins?|success(?:es)?|achievements?)|every\s+win\s+with\s+me|with\s+me)` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:genuinely\s+|really\s+|so\s+|always\s+)?happy\s+for\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?encourages?\s+me` +
+  String.raw`|we\s+(?:always\s+)?encourage\s+each\s+other` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?(?:lifts?|hypes?)\s+me\s+up` +
+  String.raw`|(?:she|he|they)\s+brings?\s+out\s+the\s+best\s+in\s+me` +
+  String.raw`|(?:she|he|they)\s+makes?\s+me\s+(?:a\s+better\s+person|want\s+to\s+be\s+better)` +
+  String.raw`|(?:she|he|they)\s+pushes?\s+me\s+to\s+(?:be\s+better|do\s+my\s+best)` +
+  String.raw`|(?:she|he|they)\s+sees?\s+(?:the\s+best\s+in\s+me|my\s+potential)` +
+  String.raw`|(?:she|he|they)\s+(?:never\s+lets?|won['’]t\s+let|would\s+never\s+let)\s+me\s+(?:give\s+up|quit)` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+my\s+(?:biggest\s+(?:cheerleader|fan)|number\s+one\s+fan)` +
+  String.raw`|(?:she|he|they)\s+wants?\s+(?:the\s+best\s+for\s+me|me\s+to\s+succeed)` +
+  String.raw`|(?:she|he|they)\s+(?:boosts?\s+my\s+confidence|gives?\s+me\s+confidence)` +
+  String.raw`|(?:she|he|they)\s+reminds?\s+me\s+what\s+i(?:['’]m|\s+am)\s+capable\s+of`;
+const encouragementDepth = new RegExp(String.raw`\b(?:${encouragementPhrase})\b`, "i");
+const negatedEncouragementPhrase =
+  String.raw`(?:she|he|they)\s+(?:never|doesn['’]t|does\s+not|don['’]t|do\s+not)\s+(?:believes?\s+in\s+me|encourages?\s+me|celebrates?\s+my\s+(?:wins?|success(?:es)?))` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:never|not)\s+proud\s+of\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?(?:puts?|tears?|brings?)\s+me\s+down` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?(?:discourages?|doubts?)\s+me` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+jealous\s+of\s+my\s+success` +
+  String.raw`|(?:she|he|they)\s+can['’]t\s+be\s+happy\s+for\s+me` +
+  String.raw`|(?:she|he|they)\s+makes?\s+me\s+feel\s+small`;
+const negatedEncouragementDepth = new RegExp(String.raw`\b(?:${negatedEncouragementPhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedEncouragementDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [encouragementDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
