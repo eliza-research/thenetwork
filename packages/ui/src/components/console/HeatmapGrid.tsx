@@ -83,6 +83,7 @@ export function HeatmapGrid({
   }
 
   const handleMetric = (nextKey: string) => {
+    setInspected(null);
     setSelectedKey(nextKey);
     onMetricChange?.(nextKey);
   };
