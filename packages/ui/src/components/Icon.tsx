@@ -13,7 +13,7 @@ const glyphs = {
 export type IconName = keyof typeof glyphs;
 
 const iconVariants = cva("shrink-0", {
-  variants: { size: { sm: "size-3", md: "size-4" } },
+  variants: { size: { sm: "size-3", md: "size-4", lg: "size-5" } },
   defaultVariants: { size: "md" },
 });
 
@@ -27,18 +27,20 @@ export type IconProps = Omit<ComponentProps<"svg">, "children"> &
 
 /** One line glyph in the current text color, such as the chevron of a part that opens or the cross of a close button. */
 export function Icon({ name, size, label, className, ...props }: IconProps) {
+  const shownLabel = label?.trim() || undefined;
+  const shownSize = (size as string) === "large" ? "lg" : (size as string) === "small" ? "sm" : size === "sm" || size === "md" || (size as string) === "lg" ? size : "md";
   return (
     <svg
-      role={label ? "img" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
+      role={shownLabel ? "img" : undefined}
+      aria-label={shownLabel}
+      aria-hidden={shownLabel ? undefined : true}
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={cn(iconVariants({ size }), className)}
+      className={cn(iconVariants({ size: shownSize as never }), className)}
       {...props}
     >
       <path d={glyphs[name]} />
