@@ -7,6 +7,14 @@ import { sshControl, sshRun, type Box, type Provider } from "./ssh.ts";
 
 interface Assignment { box: string }
 
+/** Bytes available from the `MemAvailable` probe (KiB on stdout), or -1 when the probe gave no usable number: a NaN here poisons the `Math.max` that picks the roomiest box, and an empty reply is not a box with no memory free. */
+export function freeMemoryBytes(code: number, stdout: Buffer | string): number {
+  if (code !== 0) return -1;
+  const text = stdout.toString().trim();
+  const kib = text ? Number(text) : Number.NaN;
+  return Number.isFinite(kib) && kib >= 0 ? kib * 1024 : -1;
+}
+
 function poolProvider(name: string, config: Extract<ProviderConfig, { kind: "ssh" }>): Provider {
   const targetOf = (box: PoolBox): Box => ({
     name: box.name,
@@ -19,7 +27,7 @@ function poolProvider(name: string, config: Extract<ProviderConfig, { kind: "ssh
   };
   const freeMemory = async (box: Box) => {
     const { code, stdout } = await sshRun(box.ssh, "awk '/MemAvailable/ {print $2}' /proc/meminfo", { timeoutMs: 15_000 });
-    return code === 0 ? Number(stdout.toString().trim()) * 1024 : -1;
+    return freeMemoryBytes(code, stdout);
   };
   return {
     name,
