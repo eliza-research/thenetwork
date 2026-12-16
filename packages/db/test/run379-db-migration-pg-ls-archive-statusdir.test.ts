@@ -25,5 +25,14 @@ describe("db-migration-pg-ls-archive-statusdir", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_ls_archive_statusdir()$doc$)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_ls_archive_statusdir(); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_ls_archive_statusdir/);
     expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_ls_archive_statusdir(); END $body$", "0007_sample")).toThrow(/calls pg_ls_archive_statusdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'pg_ls_archive_statusdir'); END $$", "0007_sample")).toThrow(/calls pg_ls_archive_statusdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(%L)', 'pg_ls_archive_statusdir', 'x'); END $$", "0007_sample")).toThrow(/calls pg_ls_archive_statusdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %2$s(%1$L)', 'x', 'pg_ls_archive_statusdir'); END $$", "0007_sample")).toThrow(/calls pg_ls_archive_statusdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_ls_archive_statusdir()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_ls_archive_statusdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := format('select %s()', 'pg_ls_archive_statusdir'); BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_ls_archive_statusdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select 1; select ' || chr(112) || 'g_ls_archive_statusdir()'; END $$", "0007_sample")).toThrow(/calls pg_ls_archive_statusdir/);
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_ls_archive_statusdir'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE '%', format('select %s()', 'pg_ls_archive_statusdir'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_ls_archive_statusdir()'); END $$", "0007_sample")).not.toThrow();
   });
 });
