@@ -1766,6 +1766,8 @@ describe("live-test fail-closed safety locks", () => {
       "Authorization: Bearer super_secret_token_9999999",
       "Set-Cookie: session=abc123def456; HttpOnly",
       "SURPLUS_API_KEY=sk-live-secretkey1234567890",
+      'OPENAI_API_KEY="quoted-secret-value-123",
+      "export TWILIO_AUTH_TOKEN = 'spaced-secret-value-456',"
     ].join("\n");
 
     const cleaned = redactText(raw);
@@ -1775,6 +1777,8 @@ describe("live-test fail-closed safety locks", () => {
     expect(cleaned).not.toContain("super_secret_token_9999999");
     expect(cleaned).not.toContain("session=abc123def456");
     expect(cleaned).not.toContain("sk-live-secretkey1234567890");
+    expect(cleaned).not.toContain("quoted-secret-value-123");
+    expect(cleaned).not.toContain("spaced-secret-value-456");
 
     const nested = redactSensitive({
       authorization: "Bearer xyz123456789",
