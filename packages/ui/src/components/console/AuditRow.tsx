@@ -43,14 +43,14 @@ export type AuditRowProps = Omit<ComponentProps<"tr">, "children"> & {
 export function AuditRow({ at, actor, roles, action, target, ok, detail, detailTitle, ...props }: AuditRowProps) {
   return (
     <TableRow {...props}>
-      <DataCell muted>{at}</DataCell>
-      <DataCell title={roles}>{actor}</DataCell>
-      <DataCell>{action}</DataCell>
+      <DataCell muted>{at.trim() || "—"}</DataCell>
+      <DataCell title={roles?.trim() || undefined}>{actor.trim() || "staff"}</DataCell>
+      <DataCell>{action.trim() || "read"}</DataCell>
       <DataCell>{target}</DataCell>
-      <DataCell title={detailTitle}>
+      <DataCell title={detailTitle?.trim() || undefined}>
         <span className="flex flex-wrap items-center gap-1">
           <StatusMark tone={ok ? "ok" : "destructive"} label={ok ? "ok" : "refused"} showLabel />
-          {detail ? <span className="text-muted-foreground">{detail}</span> : null}
+          {detail?.trim() ? <span className="text-muted-foreground">{detail.trim()}</span> : null}
         </span>
       </DataCell>
     </TableRow>
