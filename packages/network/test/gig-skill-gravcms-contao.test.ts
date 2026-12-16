@@ -100,4 +100,6 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("contao pages and gravcms pages are no longer required").skills).toBeUndefined();
   expect(gig("need gravcms pages but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["gravcms"] });
   expect(gig("need gravcms pages but contao pages is not required")).toMatchObject({ category: "dev_design", skills: ["gravcms"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
 });
