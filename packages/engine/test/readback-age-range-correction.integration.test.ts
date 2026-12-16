@@ -83,6 +83,9 @@ describe("dating onboarding birthday-yet age ranges", () => {
     expect(extractSlopProfile([base + "no one who hasn't had their 30th birthday yet" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "hasn't had their 18th birthday yet" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "hasn't had their 30th birthday party yet" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over 25, my brother hasn't had his 30th birthday yet" + tail]).ageRange?.value).toEqual([26, 99]);
+    expect(extractSlopProfile([base + "over 25, my sister hasn't had her 35th birthday yet" + tail]).ageRange?.value).toEqual([26, 99]);
+    expect(extractSlopProfile([base + "who hasn't had his 30th birthday yet" + tail]).ageRange?.value).toEqual([18, 29]);
     expect(extractSlopProfile([base + "hasn't had their 30th birthday yet degrees" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "hasn't had their 30th birthday yet miles" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([{ text: "not yet had a 30th birthday", asked: "distance" }]).ageRange?.value).toBeUndefined();
