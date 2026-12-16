@@ -672,3 +672,57 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads contact frequency as depth in every phrasing", () => {
+  const frequent = [
+    "we talk every day", "we speak daily",
+    "we text all the time", "we chat constantly",
+    "we message nonstop", "we catch up every day",
+    "I talk to her every day", "we speak with each other daily",
+    "we chat with them all the time", "we talk on the phone every day",
+    "I call her every day", "we call each other daily",
+    "I text him all the time", "we message each other constantly",
+    "we hang out every day", "we hang out together all the time",
+    "we see each other every day", "we see one another daily",
+    "we spend a lot of time together", "we spend so much time together",
+    "we spend all our time together", "we spend every day together",
+    "we talk for hours", "I speak to her for hours",
+    "we chat for hours", "we are in touch every day",
+    "we keep in touch daily", "we stay in touch all the time",
+    "we are keeping in touch constantly", "we are in constant contact",
+    "we are in daily contact", "our daily calls",
+    "our daily texts", "our daily chats",
+  ];
+  const rare = [
+    "we rarely talk", "we seldom speak",
+    "we hardly ever chat", "we barely ever text",
+    "we almost never hang out", "we hardly talk",
+    "we barely see each other", "we talk rarely",
+    "we speak seldom", "we see each other occasionally",
+    "we only talk occasionally", "we don't talk much",
+    "we don't speak anymore", "we did not chat often",
+    "we lost touch", "we have fallen out of touch",
+    "we fell out of touch", "we are out of touch",
+    "we are not in touch anymore", "we drifted apart",
+    "we grew apart", "we have grown apart",
+    "she has grown distant", "we used to talk every day, but we drifted apart",
+  ];
+  const noDepth = [
+    "we talk regularly", "we talk sometimes",
+    "we hang out sometimes", "I talk to my bank every day",
+    "I text my landlord every day", "we talk every day at work",
+    "we see each other daily at work", "we used to talk every day",
+    "we used to be in touch every day", "I see her at work every day",
+    "my daily commute is long", "he is out of touch with reality",
+    "we are friends", "I called her once",
+  ];
+  for (const phrase of frequent) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of rare) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

@@ -101,13 +101,54 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Contact stated as depth is the same statement in every phrasing, in one
+// table instead of one pattern per phrasing: talking, speaking, texting,
+// chatting, messaging, calling, catching up, hanging out or seeing each
+// other every day, daily, all the time, constantly or nonstop, spending a
+// lot of time together, talking for hours, staying in touch every day and
+// our daily calls all read as well depth. The rare-contact side of the
+// same family reads as somewhat: rarely, seldom, hardly or barely ever
+// talking, only talking occasionally, not talking much or anymore, losing
+// or falling out of touch, drifting or growing apart. Rare contact is
+// tried first, so "used to talk every day, we've drifted apart" reads as
+// the current somewhat, and a past habit alone ("used to talk every day"),
+// regular or sometimes contact, daily contact at or about work
+// and talking to a bank or landlord every day state no depth.
+const contactVerb = String.raw`(?:talk|speak|chat|text|message|catch\s+up)`;
+const contactWith = String.raw`(?:\s+(?:to|with)\s+(?:her|him|them|each\s+other|one\s+another))?`;
+const contactOften = String.raw`(?:every\s+day|daily|all\s+the\s+time|constantly|non-?stop)`;
+const contactPhrase =
+  String.raw`${contactVerb}${contactWith}(?:\s+on\s+the\s+phone)?\s+${contactOften}` +
+  String.raw`|(?:call|text|message)\s+(?:her|him|them|each\s+other|one\s+another)\s+${contactOften}` +
+  String.raw`|hang\s+out(?:\s+together)?\s+${contactOften}` +
+  String.raw`|see\s+(?:each\s+other|one\s+another)\s+${contactOften}` +
+  String.raw`|spend\s+(?:a\s+lot\s+of\s+time|so\s+much\s+time|all\s+(?:our|my)\s+time|every\s+day)\s+together` +
+  String.raw`|(?:talk|speak|chat)${contactWith}\s+for\s+hours` +
+  String.raw`|(?:in|keep\s+in|stay\s+in|keeping\s+in|staying\s+in)\s+touch\s+${contactOften}` +
+  String.raw`|in\s+(?:constant|daily)\s+contact` +
+  String.raw`|our\s+daily\s+(?:calls|texts|chats|conversations)`;
+const frequentContactDepth = new RegExp(
+  String.raw`(?<!used to )(?<!used to be )\b(?:${contactPhrase})\b(?!\s+(?:at|for|about)\s+work\b)`,
+  "i",
+);
+const rareContactPhrase =
+  String.raw`(?:rarely|seldom|hardly\s+ever|barely\s+ever|almost\s+never|hardly|barely)\s+(?:${contactVerb}|hang\s+out|see\s+(?:each\s+other|one\s+another))` +
+  String.raw`|(?:${contactVerb}|hang\s+out|see\s+(?:each\s+other|one\s+another))(?:\s+(?:to|with)\s+(?:her|him|them|each\s+other|one\s+another))?\s+(?:rarely|seldom|occasionally)` +
+  String.raw`|only\s+(?:${contactVerb}|hang\s+out|see\s+(?:each\s+other|one\s+another))\s+occasionally` +
+  String.raw`|(?:do|did)(?:n['’]t|\s+not)\s+(?:${contactVerb})\s+(?:much|anymore|often)` +
+  String.raw`|(?:lost|lose|losing)\s+touch|(?:fallen|fell|falling)\s+out\s+of\s+touch|out\s+of\s+touch(?!\s+with\s+(?:reality|the\s+times)\b)` +
+  String.raw`|not\s+in\s+touch\s+anymore` +
+  String.raw`|(?:drifted|drifting|grew|grown|growing)\s+apart|grown\s+distant`;
+const rareContactDepth = new RegExp(String.raw`\b(?:${rareContactPhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [rareContactDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [frequentContactDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
