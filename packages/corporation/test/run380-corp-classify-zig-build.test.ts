@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyAffectedPaths, detectPromptInjection, fenceUntrusted } from "../src/self-evolution.ts";
+import { classifyAffectedPaths } from "../src/self-evolution.ts";
 
 describe("corp-classify-zig-build", () => {
   test("corp-classify-zig-build", () => {
