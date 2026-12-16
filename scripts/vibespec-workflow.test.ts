@@ -234,6 +234,15 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
   }
 });
 
+test("turbo.json sites build cache key covers notify sources and build environment", () => {
+  const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as { tasks: Record<string, { inputs?: string[]; env?: string[] }> };
+  const task = turbo.tasks["//#sites:build"];
+  expect(task?.inputs, "turbo.json //#sites:build missing dependency: packages/notify/src/**").toContain("packages/notify/src/**");
+  for (const name of ["TEXT_LINE", "TURNSTILE_SCRIPT_URL", "STAGING_SITE_ORIGINS", "PLATFORM_ENV"]) {
+    expect(task?.env, `turbo.json //#sites:build missing env: ${name}`).toContain(name);
+  }
+});
+
 test("every external GitHub Action in workflows and composite actions is pinned by 40-char commit SHA", () => {
   const root = new URL("../.github/", import.meta.url);
   const files: string[] = [];
