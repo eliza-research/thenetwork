@@ -26,7 +26,7 @@ export function AgentLogo({ agent, className, ...props }: AgentLogoProps) {
       className={cn("size-5 shrink-0", className)}
       {...props}
     >
-      {drawing.paths.map((d) => (
+      {[...new Set(drawing.paths)].map((d) => (
         <path key={d} d={d} />
       ))}
     </svg>
