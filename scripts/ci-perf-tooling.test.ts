@@ -41,6 +41,10 @@ describe("CI performance tooling", () => {
       "tests/e2e/home-help-page.e2e.test.ts",
       "tests/qa/matching-lanes-stories.qa.test.ts",
     ]);
+    expect(parseVitestListOutput("./packages/a/x.test.ts\npackages/a/x.test.ts\n..foo.test.ts\n../outside.test.ts\n")).toEqual([
+      "..foo.test.ts",
+      "packages/a/x.test.ts",
+    ]);
     expect(parsed.filter(isBrowserTestFile)).toEqual([
       "tests/e2e/home-help-page.e2e.test.ts",
       "tests/qa/matching-lanes-stories.qa.test.ts",
