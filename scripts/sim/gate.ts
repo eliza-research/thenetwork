@@ -72,7 +72,28 @@ export class Block {
 
 /** A short digest of a run's outputs: `pnpm run sim --json` before and after a refactor must match. */
 export function digest(x: unknown): string {
-  return hashForNode("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
+  // JSON.stringify erases exactly the values a refactor is most likely to
+  // break: NaN and both infinities become null, -0 becomes 0, an undefined
+  // field disappears, and a top-level undefined hashes as a crash. A run
+  // whose score went NaN therefore digested identically to one whose score
+  // was null. Tag those values (and bigint/function/symbol, which JSON
+  // drops or throws on) so distinct outputs keep distinct digests; a real
+  // string starting with the tag marker is escaped so it cannot forge one.
+  const marker = "\u0000digest:";
+  const text = JSON.stringify(x, (_key, value: unknown) => {
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return `${marker}number:${String(value)}`;
+      if (Object.is(value, -0)) return `${marker}number:-0`;
+      return value;
+    }
+    if (typeof value === "bigint") return `${marker}bigint:${String(value)}`;
+    if (value === undefined || typeof value === "function" || typeof value === "symbol") {
+      return `${marker}${typeof value}`;
+    }
+    if (typeof value === "string" && value.startsWith(marker)) return `${marker}string:${value}`;
+    return value;
+  });
+  return hashForNode("sha256").update(text).digest("hex").slice(0, 16);
 }
 
 export function print(g: Gate): void {
