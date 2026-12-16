@@ -20,6 +20,15 @@ describe("meetingSpot excluded venues", () => {
     expect(VENUES.some(venue => venue.id === spot!.venue.id)).toBe(true);
   });
 
+  test("honours a budget tier in NYC instead of ignoring it", () => {
+    // No seed venue is free (tier 0), so a tier-0 budget finds no spot;
+    // the curated pool used to answer anyway, ignoring the preference.
+    expect(meetingSpot(["Midtown"], "social", [], false, "nyc", { maxBudgetTier: 0 })).toBeUndefined();
+    const spot = meetingSpot(["Midtown"], "social", [], false, "nyc", { nonDrinker: true, maxBudgetTier: 1 });
+    expect(spot).toBeDefined();
+    expect(spot!.venue.id.startsWith("nyc-")).toBe(true);
+  });
+
   test("returns no spot when a supplied venue pool has no eligible venue", () => {
     expect(meetingSpot([], "social", [], false, "nyc", { venues: [] })).toBeUndefined();
   });
