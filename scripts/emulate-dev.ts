@@ -6,7 +6,6 @@
 // Living External World Engine enabled (`mode: "realtime"`):
 //   - MockServicesServer (+ root-mounted R2 & Eliza Cloud + strict TwinFetch + guardNodeHttp)
 //   - NetworkService + Platform Public API + MCP + Staff API (Blooio/Twilio/Turnstile/R2/LLM twins)
-//   - MarketingServer + PgNetworkCoreBridge + Autopilot Daemon (shared Postgres + auto-webhooks)
 //   - Observatory (real mode attached to the same Postgres, Staff API, and MockServicesServer)
 //   - Optional 4 app Sites (ntwrk, slop, peon, friends) unless `--no-sites` or `--smoke`
 //
@@ -54,10 +53,6 @@ import { photoScreenFromEnv } from "../packages/platform/src/photo-screen.ts";
 import { photoStorageFromEnv } from "../packages/platform/src/photos.ts";
 import { turnstileFromEnv } from "../packages/platform/src/turnstile.ts";
 import { dropDb, migratedDb } from "../packages/platform/test/pg.ts";
-import { seedCityLaunch } from "../apps/marketing/src/city-launch-engine.ts";
-import { PgNetworkCoreBridge } from "../apps/marketing/src/network-bridge.ts";
-import { createMarketingServer } from "../apps/marketing/src/server.ts";
-import { PgMarketingStore } from "../apps/marketing/src/store.ts";
 import { upsertSeedVenues } from "../apps/observatory/db/seed.ts";
 import { createServer as createObservatoryServer, type ObservatoryServer } from "../apps/observatory/src/server.ts";
 import { createBackend, ipOf, loadConfig, MAX_PUBLIC_BODY_BYTES, type Logger } from "../deploy/backend/backend.ts";
@@ -99,7 +94,6 @@ export interface EmulateDevOptions {
   readonly mockPort?: number;
   readonly apiPort?: number;
   readonly staffPort?: number;
-  readonly marketingPort?: number;
   readonly observatoryPort?: number;
   readonly tickMs?: number;
   readonly timeScale?: number;
@@ -113,7 +107,6 @@ export interface EmulateDevSmokeResult {
   readonly totalPeople: number;
   readonly tickOk: boolean;
   readonly backendHealthStatus: number;
-  readonly marketingHealthStatus: number;
   readonly observatoryStateStatus: number;
 }
 
@@ -121,7 +114,6 @@ export interface EmulateDevHandle {
   readonly mockUrl: string;
   readonly backendOrigin: string;
   readonly staffOrigin: string;
-  readonly marketingUrl: string;
   readonly observatoryUrl: string;
   readonly dbUrl: string;
   stop: () => Promise<void>;
@@ -165,10 +157,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
   }
 
   let simMode: SimulationModeRuntime | null = null;
-  let mktSql: SQL | null = null;
   let pingSql: SQL | null = null;
-  let mktStore: PgMarketingStore | null = null;
-  let mktServer: Awaited<ReturnType<typeof createMarketingServer>> | null = null;
   let svc: NetworkService | null = null;
   let mcp: McpHandler | undefined;
   let backend: ReturnType<typeof createBackend> | null = null;
@@ -189,7 +178,6 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     if (worldTickInFlight) {
       await worldTickInFlight.catch(() => {});
     }
-    await mktServer?.daemon.stop().catch(() => {});
     sitesProc?.kill();
     await observatory?.stop().catch(() => {});
     if (backend && pubServer) {
@@ -200,11 +188,8 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     }
     await (mcp as unknown as { store?: { close?: () => Promise<void> } } | undefined)?.store?.close?.().catch(() => {});
     await svc?.close().catch(() => {});
-    await mktServer?.stop().catch(() => {});
-    await mktStore?.close().catch(() => {});
     await simMode?.stop(true).catch(() => {});
     await pingSql?.close().catch(() => {});
-    await mktSql?.close().catch(() => {});
     if (dropOnStop && dbUrl) {
       await dropDb(dbUrl).catch(() => {});
     }
@@ -216,8 +201,6 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     const adminToken = "emulate-dev-admin-token-0123456789abcdef";
     const reviewerToken = "emulate-dev-reviewer-token-0123456789abc";
     const safetyToken = "emulate-dev-safety-token-0123456789abcde";
-    const mktToken = "emulate-dev-marketing-token-0123456789ab";
-    const attribSecret = "emulate-dev-attribution-secret-012345678";
 
     // 1. Boot unified zero-egress Digital Twins with LivingWorldEngine enabled (realtime mode unless --no-world).
     const withLivingWorld = opts.noWorld !== true;
@@ -260,58 +243,15 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
       throw new Error(`MockServices /_mock/seed failed (${seedRes.status})`);
     }
 
-    mktSql = new SQL({ url: dbUrl, max: 6 });
     pingSql = new SQL({ url: dbUrl, max: 1 });
-    await upsertSeedVenues(mktSql);
-
-    // 2. Boot real MarketingServer on shared Postgres + shared MockServicesServer (auto-registers webhooks).
-    const mktEnv: Record<string, string> = {
-      ...simMode.env,
-      NODE_ENV: "development",
-      PLATFORM_ENV: "dev",
-      MARKETING_ENV: "dev",
-      NETWORK_ENV: "dev",
-      PLATFORM_HASH_KEY: hashKey,
-      MARKETING_TOKEN: mktToken,
-      MARKETING_ATTRIBUTION_SECRET: attribSecret,
-      MARKETING_ATTRIBUTION_TOKEN: mktToken,
-      MARKETING_WEBHOOK_SECRET: attribSecret,
-      MARKETING_UNSUBSCRIBE_SECRET: "emulate-dev-unsub-secret-0123456789abcd!",
-      MARKETING_MOCK_BASE_URL: simMode.mock.url,
-      MOCK_SERVICES_URL: simMode.mock.url,
-      RESEND_WEBHOOK_SECRET: "whsec_emulate_dev_resend_webhook_secret",
-      SENDGRID_WEBHOOK_SECRET: "emulate-dev-sendgrid-webhook-secret-32b!",
-      POSTMARK_WEBHOOK_SECRET: "emulate-dev-postmark-webhook-secret-32b!",
-      STRIPE_WEBHOOK_SECRET: "whsec_emulate_dev_stripe_webhook_secret",
-      TREMENDOUS_WEBHOOK_SECRET: attribSecret,
-      RENTAHUMAN_WEBHOOK_SECRET: attribSecret,
-      DUB_WEBHOOK_SECRET: attribSecret,
-      LUMA_WEBHOOK_SECRET: simMode.env.LUMA_WEBHOOK_SECRET!,
-      ELEVENLABS_API_KEY: "sim-elevenlabs-api-key",
-      HEDRA_API_KEY: "sim-hedra-api-key",
-      RUNWAY_API_KEY: "sim-runway-api-key",
-      HEYGEN_API_KEY: "sim-heygen-api-key",
-      PRINTFUL_API_KEY: "sim-printful-api-key",
-    };
-
-    mktStore = new PgMarketingStore(mktSql, { clock, hashKey });
-    const bridge = new PgNetworkCoreBridge({ sql: mktSql, clock, env: mktEnv });
-    const existingCampaigns = await mktStore.listCampaigns({ limit: 1 });
-    if (existingCampaigns.length === 0) {
-      await seedCityLaunch(mktStore, "nyc");
+    const seedSql = new SQL({ url: dbUrl, max: 2 });
+    try {
+      await upsertSeedVenues(seedSql);
+    } finally {
+      await seedSql.close();
     }
 
-    mktServer = await createMarketingServer({
-      store: mktStore,
-      clock,
-      port: smoke ? 0 : (opts.marketingPort ?? parseEmulatePort(process.env.MARKETING_PORT, EMULATE_DEFAULT_PORTS.marketing)),
-      hostname: HOST,
-      token: mktToken,
-      bridge,
-      env: mktEnv,
-    });
-
-    // 3. Boot real NetworkService + Platform + MCP pointed strictly at loopback twins.
+    // 2. Boot real NetworkService + Platform + MCP pointed strictly at loopback twins.
     const apiPort = smoke ? 0 : (opts.apiPort ?? parseEmulatePort(process.env.PLATFORM_API_PORT, EMULATE_DEFAULT_PORTS.api));
     const staffPort = smoke ? 0 : (opts.staffPort ?? parseEmulatePort(process.env.NETWORK_SERVICE_PORT, EMULATE_DEFAULT_PORTS.staff));
     const netEnv: Record<string, string | undefined> = {
@@ -319,7 +259,6 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
       NODE_ENV: "development",
       PLATFORM_ENV: "dev",
       NETWORK_ENV: "dev",
-      MARKETING_ENV: "dev",
       PLATFORM_PROXY_SECRET: proxySecret,
       PLATFORM_HASH_KEY: hashKey,
       NETWORK_CHANNEL: "blooio",
@@ -334,9 +273,6 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
       JUDGE_MODEL: "gpt-6-luna",
       RECOMMENDER_PROVIDER: "surplus",
       RECOMMENDER_MODEL: "gpt-6-luna",
-      MARKETING_ATTRIBUTION_URL: `${mktServer.url}/api/webhooks/network-attribution`,
-      MARKETING_ATTRIBUTION_SECRET: attribSecret,
-      MARKETING_ATTRIBUTION_TOKEN: mktToken,
       WORK_EMAIL_WEBHOOK_SECRET: simMode.env.WORK_EMAIL_WEBHOOK_SECRET!,
     };
 
@@ -452,7 +388,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     });
     const staffOrigin = `http://${HOST}:${staffServer.port}`;
 
-    // Register Backend webhook targets on shared MockServicesServer (Marketing auto-registered on boot).
+    // Register Backend webhook targets on shared MockServicesServer.
     const backendWebhookTargets = [
       { id: "wh-net-blooio", service: "blooio", url: `${backendOrigin}${WEBHOOK_PATH}`, secret: blooioWebhookSecret },
       { id: "wh-net-luma", service: "luma", url: `${backendOrigin}${LUMA_WEBHOOK_PATH}`, secret: simMode.env.LUMA_WEBHOOK_SECRET! },
@@ -468,7 +404,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
       ),
     );
 
-    // 4. Boot Observatory in real mode against the same Postgres, Staff API, and MockServicesServer.
+    // 3. Boot Observatory in real mode against the same Postgres, Staff API, and MockServicesServer.
     observatory = await createObservatoryServer({
       port: smoke ? 0 : (opts.observatoryPort ?? parseEmulatePort(process.env.OBSERVATORY_PORT, EMULATE_DEFAULT_PORTS.observatory)),
       hostname: HOST,
@@ -486,7 +422,6 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
       mockUrl: simMode.mock.url,
       backendOrigin,
       staffOrigin,
-      marketingUrl: mktServer.url,
       observatoryUrl: observatory.openUrl,
       dbUrl,
       stop,
@@ -501,11 +436,8 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
         zeroEgressVerified = err instanceof TwinExternalLeakError;
       }
 
-      const [healthRes, mktHealthRes, worldStatusRes, obsStateRes] = await Promise.all([
+      const [healthRes, worldStatusRes, obsStateRes] = await Promise.all([
         fetch(`${backendOrigin}/healthz`),
-        fetch(`${mktServer.url}/healthz`, {
-          headers: { authorization: `Bearer ${mktToken}` },
-        }),
         fetch(`${simMode.mock.url}/_mock/world/status`),
         fetch(`${observatory.url}/api/state`, {
           headers: { authorization: `Bearer ${adminToken}` },
@@ -523,7 +455,6 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
         ok:
           zeroEgressVerified &&
           healthRes.status === 200 &&
-          mktHealthRes.status === 200 &&
           obsStateRes.status === 200 &&
           worldStatus.enabled === true &&
           (worldStatus.totalPeople ?? 0) >= 100 &&
@@ -534,16 +465,14 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
         totalPeople: worldStatus.totalPeople ?? 0,
         tickOk: tickRes.status === 200 && tickJson.ok === true,
         backendHealthStatus: healthRes.status,
-        marketingHealthStatus: mktHealthRes.status,
         observatoryStateStatus: obsStateRes.status,
       };
       await stop();
       return { handle, smokeResult };
     }
 
-    // Interactive realtime mode: start backend ticks, marketing daemon, living world ticker, and sites.
+    // Interactive realtime mode: start backend ticks, living world ticker, and sites.
     void backend.startTicks();
-    mktServer.daemon.start();
 
     const tickIntervalMs = Math.max(
       50,
@@ -591,7 +520,6 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
           `  mock-services  ${simMode.mock.url}  (control: ${simMode.mock.url}/_mock/world/status)`,
           `  backend        ${backendOrigin}  (/api/*, /mcp, /oauth/*, /webhooks/*, /healthz)`,
           `  staff API      ${staffOrigin}`,
-          `  marketing      ${mktServer.url}`,
           `  observatory    ${observatory.openUrl}`,
           ...(sitesProc ? SITES.map((s) => `  ${s.domain.padEnd(14)} http://${HOST}:${s.port}`) : []),
           "",
@@ -612,10 +540,8 @@ export interface EmulateDevCliConfig {
   readonly mockPort: number;
   readonly apiPort: number;
   readonly staffPort: number;
-  readonly marketingPort: number;
   readonly observatoryPort: number;
   readonly noSites: boolean;
-  readonly noMarketing: boolean;
   readonly noObservatory: boolean;
   readonly noWorld: boolean;
   readonly verbose: boolean;
@@ -646,16 +572,11 @@ export function parseEmulateDevCliArgs(
         type: "string",
         default: String(parseEmulatePort(env.NETWORK_SERVICE_PORT, EMULATE_DEFAULT_PORTS.staff)),
       },
-      "marketing-port": {
-        type: "string",
-        default: String(parseEmulatePort(env.MARKETING_PORT, EMULATE_DEFAULT_PORTS.marketing)),
-      },
       "observatory-port": {
         type: "string",
         default: String(parseEmulatePort(env.OBSERVATORY_PORT, EMULATE_DEFAULT_PORTS.observatory)),
       },
       "no-sites": { type: "boolean", default: false },
-      "no-marketing": { type: "boolean", default: false },
       "no-observatory": { type: "boolean", default: false },
       "no-world": { type: "boolean", default: false },
       verbose: { type: "boolean", default: false },
@@ -676,10 +597,8 @@ export function parseEmulateDevCliArgs(
     mockPort: parseEmulatePort(values["mock-port"], EMULATE_DEFAULT_PORTS.mock),
     apiPort: parseEmulatePort(values["api-port"], EMULATE_DEFAULT_PORTS.api),
     staffPort: parseEmulatePort(values["staff-port"], EMULATE_DEFAULT_PORTS.staff),
-    marketingPort: parseEmulatePort(values["marketing-port"], EMULATE_DEFAULT_PORTS.marketing),
     observatoryPort: parseEmulatePort(values["observatory-port"], EMULATE_DEFAULT_PORTS.observatory),
     noSites: Boolean(values["no-sites"]),
-    noMarketing: Boolean(values["no-marketing"]),
     noObservatory: Boolean(values["no-observatory"]),
     noWorld: Boolean(values["no-world"]),
     verbose: Boolean(values.verbose),
@@ -704,10 +623,8 @@ if (isDirectEntry) {
   --mock-port N         Shared MockServicesServer port (default: ${EMULATE_DEFAULT_PORTS.mock})
   --api-port N          Platform public API / MCP port (default: ${EMULATE_DEFAULT_PORTS.api})
   --staff-port N        Network Service staff API port (default: ${EMULATE_DEFAULT_PORTS.staff})
-  --marketing-port N    Marketing Engine port (default: ${EMULATE_DEFAULT_PORTS.marketing})
   --observatory-port N  Observatory port (default: ${EMULATE_DEFAULT_PORTS.observatory})
   --no-sites            Skip spawning the four local site servers
-  --no-marketing        Skip the Marketing Engine (interactive mode)
   --no-observatory      Skip the Observatory (interactive mode)
   --no-world            Disable the Living External World engine and world ticker (interactive mode)
   --verbose             Log every HTTP request (interactive mode)
@@ -736,10 +653,8 @@ if (isDirectEntry) {
     mockPort: cli.mockPort,
     apiPort: cli.apiPort,
     staffPort: cli.staffPort,
-    marketingPort: cli.marketingPort,
     observatoryPort: cli.observatoryPort,
     withSites: !cli.noSites,
-    withMarketing: !cli.noMarketing,
     withObservatory: !cli.noObservatory,
     withLivingWorld: !cli.noWorld,
     tickMs: cli.tickMs,
@@ -753,15 +668,13 @@ if (isDirectEntry) {
   const worldSummary = stack.livingWorldEnabled
     ? `Living World ON (tick=${stack.tickMs}ms, scale=${stack.timeScale}x)`
     : "Living World OFF (--no-world)";
-  const daemonSummary = stack.marketing?.daemon.getStatus().running ? "marketing daemon ON" : "marketing daemon OFF";
   console.log(
     [
       "",
-      `dev:emulate is up (${worldSummary}, ${daemonSummary}, zero external egress, zero live API keys)`,
+      `dev:emulate is up (${worldSummary}, zero external egress, zero live API keys)`,
       `  mock services ${stack.mockUrl}  (citizens: /__control/citizens, living-world: /_mock/world/status, health: /_mock/health)`,
       `  platform API  ${stack.apiUrl}  (/api/*, /webhooks/*, /mcp, /oauth/*, /healthz)`,
       `  staff API     ${stack.staffUrl}  (Authorization: Bearer ${stack.tokens.admin})`,
-      ...(stack.marketingUrl ? [`  marketing     ${stack.marketingUrl}/#token=${encodeURIComponent(stack.tokens.marketing)}`] : []),
       ...(stack.observatoryOpenUrl ? [`  observatory   ${stack.observatoryOpenUrl}`] : []),
       ...siteLines,
       "",

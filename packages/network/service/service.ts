@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -54,7 +54,6 @@ import {
   isSimulatedExternalProviderAllowed,
   parseFallbackSmsCommand,
   purgeExpiredExternalRecCache,
-  recordSupplyGapSignalToMarketing,
   SimulatedExternalProviderForbiddenError,
   type SupplyGapPocketSignal,
 } from "./fallback.ts";
@@ -78,7 +77,7 @@ import {
   type WorkEmailWebhookEvent,
 } from "./work-comms.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
-import { NetworkRuntime, type LifecycleMilestoneEvent, type LifecycleMilestoneKind, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
+import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
 import { inviteReviewCommand, isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
 import { automatedFacetPredicate, birthColumns, birthFieldsOf, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
 import { storedTeenStatus, type StoredTeenStatus } from "./teen-roster.ts";
@@ -296,12 +295,6 @@ export const WEBHOOK_PATH = "/webhooks/blooio";
 export const LUMA_WEBHOOK_PATH = "/webhooks/luma";
 export const WORK_EMAIL_WEBHOOK_PATH = "/webhooks/work-email";
 
-export function resolveMarketingAttributionUrl(
-  raw: string | undefined,
-  env: Record<string, string | undefined> = process.env,
-): string | undefined {
-  return resolvePublicHttpsUrl(raw, { allowDevLoopback: true, env });
-}
 /**
  * STOP, START, HELP and "leave <app>" have one owner: this service, inside the signed turn
  * (POST /internal/turn) or the legacy webhook. The handled turn reports the change as `consent`, and the
@@ -830,6 +823,7 @@ export class NetworkService implements RuntimeHost {
       fetchImpl: o.externalMatchmakerFetch,
       meetup: this.meetup,
       hmacSecret: runnerHmacKey,
+      platformPhoneHash: phone => this.phoneKey(phone),
       log: this.log,
     });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
@@ -1431,9 +1425,6 @@ export class NetworkService implements RuntimeHost {
     this.recentSupplyGapSignals.push(signal);
     if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
     this.log(`[supply-gap] ${signal.city}:${signal.domain} adults=${signal.distinctAdults} tags=${signal.tags.join(",")}`);
-    await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
-      this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
-    );
     for (const listener of this.supplyGapListeners) {
       await listener(signal);
     }
@@ -3019,112 +3010,6 @@ export class NetworkService implements RuntimeHost {
         entry_surface = excluded.entry_surface,
         landing_path = coalesce(excluded.landing_path, platform.signup_attribution.landing_path)`
       .catch(e => this.log(`[attribution] failed to record signup attribution (${appId}): ${(e as Error).message}`));
-
-    const rawWebhookUrl = this.env.MARKETING_ATTRIBUTION_URL?.trim();
-    if (ctx.isAdultVerified && rawWebhookUrl) {
-      let resolvedCity = clip((ctx.attribution as { city?: string }).city, 40)?.toLowerCase() ?? null;
-      if (!resolvedCity) {
-        const rt = this.runtimeFor(appId);
-        const [memberRow] = rt
-          ? await rt.scoped(tx => tx<{ home_city: string | null }[]>`select home_city from network.members where app_id = ${appId} and id = ${ctx.memberId} limit 1`).catch(() => [])
-          : [];
-        resolvedCity = memberRow?.home_city?.trim().toLowerCase() || rt?.city?.trim().toLowerCase() || "nyc";
-      }
-      await this.dispatchMarketingAttributionWebhook({
-        app: appId,
-        city: resolvedCity,
-        eventKind: "signup_verified_adult",
-        memberId: ctx.memberId,
-        dedupeKey: `net-signup:${appId}:${ctx.memberId}`,
-        isAdultVerified: true,
-        attribution: {
-          utmSource: clip(ctx.attribution.utmSource),
-          utmMedium: clip(ctx.attribution.utmMedium),
-          utmCampaign: clip(ctx.attribution.utmCampaign),
-          utmContent: clip(ctx.attribution.utmContent),
-          qrCode,
-          mcCode: clip(ctx.attribution.mcCode),
-          desireLane: clip(ctx.attribution.desireLane),
-          entrySurface,
-          landingPath: clip(ctx.attribution.landingPath, 256),
-          city: resolvedCity,
-        },
-        at: at.toISOString(),
-      });
-    }
-  }
-
-  private async dispatchMarketingAttributionWebhook(payload: {
-    app: AppId;
-    city: string;
-    eventKind: string;
-    memberId: string;
-    dedupeKey: string;
-    isAdultVerified: boolean;
-    attribution?: Record<string, unknown>;
-    metadata?: Record<string, unknown>;
-    at: string;
-  }): Promise<void> {
-    if (!payload.isAdultVerified) return;
-    const rawWebhookUrl = this.env.MARKETING_ATTRIBUTION_URL?.trim();
-    if (!rawWebhookUrl) return;
-    const webhookUrl = resolveMarketingAttributionUrl(rawWebhookUrl, this.env);
-    if (!webhookUrl) {
-      this.log(`[attribution] marketing webhook skipped: invalid url`);
-      return;
-    }
-    const hashedMember = createHash("sha256").update(`member:${payload.app}:${payload.memberId}`).digest("hex").slice(0, 32);
-    const rawBody = JSON.stringify({
-      app: payload.app,
-      city: payload.city,
-      eventKind: payload.eventKind,
-      memberId: payload.eventKind === "signup_verified_adult" ? payload.memberId : hashedMember,
-      memberIdHash: hashedMember,
-      dedupeKey: payload.dedupeKey,
-      isAdultVerified: true,
-      ...(payload.attribution ? { attribution: payload.attribution } : {}),
-      ...(payload.metadata ? { metadata: payload.metadata } : {}),
-      at: payload.at,
-    });
-    const headers: Record<string, string> = { "content-type": "application/json" };
-    const signingSecret = (this.env.MARKETING_ATTRIBUTION_SECRET ?? this.env.MARKETING_WEBHOOK_SECRET)?.trim();
-    if (signingSecret) {
-      const sig = createHmac("sha256", signingSecret).update(rawBody, "utf8").digest("hex");
-      headers["x-webhook-signature"] = sig;
-      headers["x-network-attribution-signature"] = `sha256=${sig}`;
-    }
-    const bearerToken = this.env.MARKETING_ATTRIBUTION_TOKEN?.trim();
-    if (bearerToken) {
-      headers["authorization"] = `Bearer ${bearerToken}`;
-    }
-    void fetch(webhookUrl, {
-      method: "POST",
-      redirect: "error",
-      headers,
-      body: rawBody,
-      signal: AbortSignal.timeout(3_000),
-    }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
-  }
-
-  async onLifecycleMilestone(rt: NetworkRuntime, event: LifecycleMilestoneEvent): Promise<void> {
-    const [ageRow] = await rt.scoped(tx => tx<{ age: number | null; minor_signal_at: Date | null }[]>`
-      select coalesce(a.age, m.age) as age, a.minor_signal_at
-      from network.members m
-      left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
-      where m.app_id = ${rt.app.id} and m.id = ${event.memberId}
-      limit 1
-    `).catch(() => []);
-    const age = ageRow?.age ?? 0;
-    if (!canBeMatched(age) || isMinor(age) || ageRow?.minor_signal_at != null) return;
-    await this.dispatchMarketingAttributionWebhook({
-      app: rt.app.id,
-      city: event.city.trim().toLowerCase() || rt.city,
-      eventKind: event.kind,
-      memberId: event.memberId,
-      dedupeKey: event.dedupeKey,
-      isAdultVerified: true,
-      at: new Date(event.at).toISOString(),
-    });
   }
 
   private async convertExternalOnJoin(rt: NetworkRuntime, e164: string, memberId: MemberId, age: number): Promise<void> {
@@ -3136,7 +3021,7 @@ export class NetworkService implements RuntimeHost {
     if (email) {
       const normalizedEmail = email.trim().toLowerCase();
       contactHashes.push(createHash("sha256").update(`email:${normalizedEmail}`).digest("hex"));
-      const hashKey = this.env.MARKETING_CONTACT_HASH_KEY?.trim() || this.env.PLATFORM_HASH_KEY?.trim();
+      const hashKey = this.env.PLATFORM_HASH_KEY?.trim();
       if (hashKey) {
         contactHashes.push(createHmac("sha256", hashKey).update(`email:${normalizedEmail}`).digest("hex"));
       }
@@ -3145,16 +3030,6 @@ export class NetworkService implements RuntimeHost {
       const peonConv = await this.meetup.convertPeonExternalReferral(phoneHash, memberId, now, contactHashes).catch(() => undefined);
       if (peonConv && peonConv.convertedReferralIds.length > 0) {
         this.log(`[conversion] peon:${memberId} referrals=${peonConv.convertedReferralIds.length}`);
-        await this.dispatchMarketingAttributionWebhook({
-          app: "peon",
-          city: rt.city,
-          eventKind: "external_prospect_converted",
-          memberId,
-          dedupeKey: `ext-conv:peon:${memberId}:${peonConv.convertedReferralIds[0]}`,
-          isAdultVerified: true,
-          metadata: { source: "peon_external_referral", referralCount: peonConv.convertedReferralIds.length },
-          at: new Date(now).toISOString(),
-        });
       }
       return;
     }
@@ -3162,20 +3037,6 @@ export class NetworkService implements RuntimeHost {
     if (!conv) return;
     if (conv.convertedProspectIds.length || conv.closedTicketIds.length || conv.matchedEvents.length) {
       this.log(`[conversion] ${rt.app.id}:${memberId} prospects=${conv.convertedProspectIds.length} tickets=${conv.closedTicketIds.length} events=${conv.matchedEvents.length}`);
-      await this.dispatchMarketingAttributionWebhook({
-        app: rt.app.id,
-        city: rt.city,
-        eventKind: "external_prospect_converted",
-        memberId,
-        dedupeKey: `ext-conv:${rt.app.id}:${memberId}:${conv.convertedProspectIds[0] ?? conv.matchedEvents[0]?.eventId ?? now}`,
-        isAdultVerified: true,
-        metadata: {
-          prospects: conv.convertedProspectIds.length,
-          tickets: conv.closedTicketIds.length,
-          matchedEvents: conv.matchedEvents.length,
-        },
-        at: new Date(now).toISOString(),
-      });
     }
     const notify = this.notify;
     const summary = "Someone we scouted for your match request just joined the Network and is queued for review.";
@@ -7707,7 +7568,7 @@ export class NetworkService implements RuntimeHost {
         if (isBusinessDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on peon" }, 403);
         const no = need(["admin", "reviewer"]); if (no) return no;
         if (!devShortcutsAllowed(this.env)) return json({ ok: false, error: "scout_emulation_disabled" }, 403);
-        const rawMock = this.env.MOCK_SERVICES_URL?.trim() || this.env.MARKETING_MOCK_BASE_URL?.trim() || "";
+        const rawMock = this.env.MOCK_SERVICES_URL?.trim() || "";
         if (!rawMock) return json({ ok: false, error: "mock_services_url_missing" }, 503);
         let mockOrigin: string;
         try {

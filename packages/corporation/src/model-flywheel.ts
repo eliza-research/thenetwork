@@ -282,6 +282,17 @@ export class ModelFlywheelEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * an id a caller already took (for example an explicit `fw_key_1`). Advance until the id is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   getState(): FlywheelState {
     return { ...this.state };
   }
@@ -311,11 +322,16 @@ export class ModelFlywheelEngine {
   }
 
   listRecords(): readonly CleanRoomTrajectoryRecord[] {
-    return this.records;
+    // The live array let a caller push a fabricated record or flip a record's
+    // domainKind/keyId, changing what the DP export later treats as eligible.
+    return this.records.map((r) => ({ ...r }));
   }
 
   listExports(): readonly DpSyntheticExport[] {
-    return this.exports;
+    return this.exports.map((e) => ({
+      ...e,
+      aggregates: { ...e.aggregates, noisyByApp: { ...e.aggregates.noisyByApp } },
+    }));
   }
 
   listManifests(): CaAb2013DatasetManifest[] {
@@ -383,9 +399,7 @@ export class ModelFlywheelEngine {
 
     let id = keyId;
     if (id === undefined) {
-      do {
-        id = this.nextId("fw_key");
-      } while (this.keys.has(id));
+      id = this.nextFreeId("fw_key", (candidate) => this.keys.has(candidate));
     } else if (this.keys.has(id)) {
       return {
         ok: false,
@@ -542,7 +556,7 @@ export class ModelFlywheelEngine {
 
     let keyId = existingKey?.keyId;
     if (!keyId) {
-      keyId = input.keyId ?? this.nextId("fw_key");
+      keyId = input.keyId ?? this.nextFreeId("fw_key", (candidate) => this.keys.has(candidate));
       const createdKey: FlywheelKeyRecord = {
         keyId,
         memberId,
@@ -587,7 +601,7 @@ export class ModelFlywheelEngine {
       ingestedAtMs: this.clock.now(),
     };
     this.records.push(record);
-    return { ok: true, state: this.getState(), record };
+    return { ok: true, state: this.getState(), record: { ...record } };
   }
 
   /** Attempt to decrypt a clean-room trajectory record via `TrajectoryKeyRing`; returns undefined once shredded. */
@@ -823,7 +837,14 @@ export class ModelFlywheelEngine {
       createdAtMs: this.clock.now(),
     };
     this.exports.push(exportRecord);
-    return { ok: true, state: this.getState(), exportRecord };
+    return {
+      ok: true,
+      state: this.getState(),
+      exportRecord: {
+        ...exportRecord,
+        aggregates: { ...exportRecord.aggregates, noisyByApp: { ...exportRecord.aggregates.noisyByApp } },
+      },
+    };
   }
 
   /**
@@ -878,7 +899,16 @@ export class ModelFlywheelEngine {
       .filter((s) => s.length > 0)
       .sort();
 
-    const manifestId = input.manifestId?.trim() || this.nextId("ab2013");
+    const explicitManifestId = input.manifestId?.trim();
+    if (explicitManifestId && this.manifests.has(explicitManifestId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_MANIFEST_ID",
+        reason: `CA AB 2013 manifest '${explicitManifestId}' already exists.`,
+        state: this.getState(),
+      };
+    }
+    const manifestId = explicitManifestId || this.nextFreeId("ab2013", (candidate) => this.manifests.has(candidate));
     const baseManifest = {
       schemaVersion: "ca-ab-2013-v1" as const,
       manifestId,
@@ -1035,7 +1065,7 @@ export class ModelFlywheelEngine {
         state: this.getState(),
       };
     }
-    const checkpointId = explicitId || this.nextId("fw_ckpt");
+    const checkpointId = explicitId || this.nextFreeId("fw_ckpt", (candidate) => this.checkpoints.has(candidate));
     const checkpoint: VerifiedModelCheckpoint = {
       checkpointId,
       modelName,
@@ -1126,7 +1156,7 @@ export class ModelFlywheelEngine {
         state: this.getState(),
       };
     }
-    const soakId = explicitId || this.nextId("fw_soak");
+    const soakId = explicitId || this.nextFreeId("fw_soak", (candidate) => this.shadowSoaks.has(candidate));
     this.state = stepFlywheel(this.state, ev);
     const soak: ShadowSoakRun = {
       soakId,

@@ -82,7 +82,10 @@ export function isAllowedMediaUrl(value: string, env: DevLoopbackEnv = process.e
       !u.username &&
       !u.password &&
       u.port === "" &&
-      MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`))
+      MEDIA_HOST_ALLOWLIST.some((d) => {
+        const host = u.hostname.replace(/\.+$/, "");
+        return host === d || host.endsWith(`.${d}`);
+      })
     ) {
       return true;
     }
@@ -97,13 +100,13 @@ const isPlainObject = (v: unknown): v is Obj => !!v && typeof v === "object" && 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const toMs = (v: number | undefined, fallback: number): number =>
-  v === undefined ? fallback : v < 100_000_000_000 ? v * 1000 : v;
+  v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v;
 
 function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
   if (!Array.isArray(attachments)) return [];
-  return attachments
-    .map((a) => (typeof a === "string" ? a : isPlainObject(a) ? str(a.url) : undefined))
-    .filter((u): u is string => !!u && isAllowedMediaUrl(u, env));
+  return [...new Set(attachments
+    .map((a) => (typeof a === "string" ? a.trim() : isPlainObject(a) ? str(a.url) : undefined))
+    .filter((u): u is string => !!u && isAllowedMediaUrl(u, env)))];
 }
 
 export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
@@ -112,7 +115,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
 
   if (typeof body.event === "string" && !("data" in body)) return parseLegacyV2(body, nowMs, env);
 
-  const type = str(body.type) ?? "unknown";
+  const type = (str(body.type) ?? "unknown").toLowerCase();
   const eventId = str(body.id);
   const at = toMs(num(body.created_at), nowMs);
   const d = isPlainObject(body.data) ? body.data : {};
@@ -130,7 +133,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     if (!text.trim() && media.length === 0) return { kind: "ignored", eventId, type, reason: "empty message" };
     const msg: InboundMessage = {
       kind: "message",
-      channel: d.channel_type === "twilio" ? "twilio" : "blooio",
+      channel: str(d.channel_type)?.toLowerCase() === "twilio" ? "twilio" : "blooio",
       messageId,
       eventId,
       from,
@@ -153,7 +156,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     const err = isPlainObject(d.error) ? d.error : {};
     return {
       kind: "status",
-      channel: d.channel_type === "twilio" ? "twilio" : "blooio",
+      channel: str(d.channel_type)?.toLowerCase() === "twilio" ? "twilio" : "blooio",
       eventId,
       providerMessageId,
       chatId: str(d.chat_id),
@@ -168,7 +171,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (type === "message.reaction") {
     const contact = isPlainObject(d.contact) ? d.contact : {};
     const from = str(d.sender) ?? str(contact.identifier);
-    if (d.direction === "outbound" || !from) return { kind: "ignored", eventId, type, reason: "own or anonymous reaction" };
+    if ((typeof d.direction === "string" && d.direction.trim().toLowerCase() === "outbound") || !from) return { kind: "ignored", eventId, type, reason: "own or anonymous reaction" };
     return {
       kind: "reaction", channel: "blooio", eventId, chatId: str(d.chat_id) ?? from, from,
       reaction: str(d.reaction) ?? "", targetMessageId: str(d.target_message_id) ?? str(d.message_id), at,
@@ -196,7 +199,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
 }
 
 function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
-  const type = String(b.event);
+  const type = String(b.event).trim().toLowerCase();
   const messageId = str(b.message_id);
   const at = toMs(num(b.received_at) ?? num(b.timestamp), nowMs);
   if (type === "message.received") {
@@ -228,5 +231,7 @@ export function dedupeKeysFor(ev: ChannelEvent): string[] {
   if (ev.eventId) keys.push(`evt:${ev.eventId}`);
   if (ev.kind === "message") keys.push(`msg:${ev.channel}:${ev.messageId}`);
   if (ev.kind === "status") keys.push(`st:${ev.channel}:${ev.providerMessageId}:${ev.status}`);
+  if (ev.kind === "reaction") keys.push(`rx:${ev.chatId}:${ev.from}:${ev.targetMessageId ?? ""}:${ev.reaction}:${ev.at}`);
+  if (ev.kind === "typing") keys.push(`ty:${ev.chatId}:${ev.from}:${ev.state}:${ev.at}`);
   return keys;
 }

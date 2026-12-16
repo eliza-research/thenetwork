@@ -51,6 +51,12 @@ export type SynthesizerResult =
   | { ok: true; bundle: SynthesizedStagingBundle }
   | { ok: false; code: string; reason: string; proposal?: ManagedEvolutionProposal };
 
+/** Canonical "YYYY-Hn" for spellings like "2026-h2", "2026/H2" or " 2026h2 "; null when malformed. */
+function canonicalHalfYearKey(raw: string): string | null {
+  const m = /^(\d{4})[-\s/_]?h([12])$/i.exec(raw.trim());
+  return m ? `${m[1]}-H${m[2]}` : null;
+}
+
 export class HumanGatedSynthesizer {
   private readonly clock: Clock;
   private readonly engine: SelfEvolutionEngine;
@@ -68,7 +74,8 @@ export class HumanGatedSynthesizer {
   }
 
   getHalfYearApprovedCount(halfYearKey: string): number {
-    return this.halfYearCounts.get(halfYearKey) ?? 0;
+    const canonical = canonicalHalfYearKey(halfYearKey);
+    return canonical ? (this.halfYearCounts.get(canonical) ?? 0) : 0;
   }
 
   /**
@@ -117,12 +124,21 @@ export class HumanGatedSynthesizer {
       };
     }
 
-    const priorCount = this.getHalfYearApprovedCount(input.scopeLock.halfYearKey);
+    const halfYearKey = canonicalHalfYearKey(input.scopeLock.halfYearKey);
+    if (!halfYearKey) {
+      return {
+        ok: false,
+        code: "HALF_YEAR_KEY_INVALID",
+        reason: `halfYearKey '${input.scopeLock.halfYearKey}' must look like "2026-H2".`,
+        proposal: current,
+      };
+    }
+    const priorCount = this.getHalfYearApprovedCount(halfYearKey);
     if (priorCount >= maxHalfYearCapabilities) {
       return {
         ok: false,
         code: "HALF_YEAR_CAP_EXCEEDED",
-        reason: `Half-year adjacent capability cap (${maxHalfYearCapabilities}) already reached for ${input.scopeLock.halfYearKey}.`,
+        reason: `Half-year adjacent capability cap (${maxHalfYearCapabilities}) already reached for ${halfYearKey}.`,
         proposal: current,
       };
     }
@@ -196,7 +212,7 @@ export class HumanGatedSynthesizer {
     if (!scopeRes.ok) {
       return { ok: false, code: scopeRes.code, reason: scopeRes.reason, proposal: this.engine.getProposal(proposalId) };
     }
-    this.halfYearCounts.set(input.scopeLock.halfYearKey, priorCount + 1);
+    this.halfYearCounts.set(halfYearKey, priorCount + 1);
 
     // 2. Synthesize spec patch (EvoScopeApproved -> EvoSpecSynthesized).
     const synRes = this.engine.synthesizeSpecPatch(proposalId, input.author.diffSummary);

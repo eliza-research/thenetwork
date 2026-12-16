@@ -150,7 +150,10 @@ export class AimdController {
       typeof feedback.rateLimitResetAtMs === "number" &&
       Number.isFinite(feedback.rateLimitResetAtMs)
     ) {
-      this.nextAllowedAtMs = Math.max(this.nextAllowedAtMs, feedback.rateLimitResetAtMs);
+      this.nextAllowedAtMs = Math.max(
+        this.nextAllowedAtMs,
+        Math.min(feedback.rateLimitResetAtMs, nowMs + MAX_RETRY_AFTER_MS),
+      );
     }
 
     const isServerOrRateError =

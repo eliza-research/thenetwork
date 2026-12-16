@@ -148,16 +148,17 @@ class AsyncSemaphore {
   }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.active >= this.max) {
+    if (this.active < this.max && this.queue.length === 0) {
+      this.active++;
+    } else {
       await new Promise<void>(resolve => this.queue.push(resolve));
     }
-    this.active++;
     try {
       return await fn();
     } finally {
-      this.active--;
       const next = this.queue.shift();
       if (next) next();
+      else this.active--;
     }
   }
 }
