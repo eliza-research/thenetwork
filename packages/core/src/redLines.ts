@@ -76,6 +76,8 @@ export const KOSHER_TOKENS: ReadonlySet<string> = new Set([
 export const GLUTEN_FREE_TOKENS: ReadonlySet<string> = new Set([
   "gluten_free",
   "celiac",
+  "celiac_safe",
+  "gluten_safe",
 ]);
 
 export const SEVERE_ALLERGEN_TOKENS: ReadonlySet<string> = new Set([
