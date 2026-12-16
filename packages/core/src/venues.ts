@@ -854,15 +854,20 @@ export function applyVenueFeedback(
     feedback.providerConfirmedStatus === "closed_permanent" || feedback.providerCode === "ProviderPermanentClosed";
   const providerTemporary =
     feedback.providerConfirmedStatus === "closed_temporary" || feedback.providerCode === "ProviderTemporaryClosed";
+  const closureReporters = venue.closureReporters ?? [];
+  const duplicateClosureReport = feedback.reportedClosed && closureReporters.includes(feedback.memberId);
   const nextStatus = nextVenueStatusOnReport(
     venue.status,
     feedback.reportedClosed,
-    venue.closureReports,
+    duplicateClosureReport ? Math.max(0, venue.closureReports - 1) : venue.closureReports,
     providerPermanent,
     providerTemporary
   ) as VenueRecord["status"];
 
-  const closureReports = feedback.reportedClosed ? venue.closureReports + 1 : venue.closureReports;
+  const closureReports = feedback.reportedClosed && !duplicateClosureReport ? venue.closureReports + 1 : venue.closureReports;
+  const nextClosureReporters = feedback.reportedClosed && !duplicateClosureReport
+    ? [...closureReporters, feedback.memberId]
+    : venue.closureReporters;
   let quarantinedUntil = venue.quarantinedUntil;
   if (nextStatus === "closed_temporary") {
     quarantinedUntil = nowMs + 30 * 24 * HOUR;
@@ -906,6 +911,7 @@ export function applyVenueFeedback(
     ...venue,
     status: nextStatus,
     closureReports,
+    closureReporters: nextClosureReporters,
     quarantinedUntil,
     lastVerifiedAt: feedback.providerConfirmedStatus || feedback.providerCode ? nowMs : venue.lastVerifiedAt,
     personaPriors: nextPriors,

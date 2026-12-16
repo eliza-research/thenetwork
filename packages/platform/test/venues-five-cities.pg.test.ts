@@ -972,7 +972,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     await seedCuratedVenues(sql);
     const nowMs = WED_14_CHI;
     const targetId = "chi-timeout-market";
-    await sql`update platform.venues set status = 'active', closure_reports = 0, verified_open_at = ${new Date(nowMs)} where id = ${targetId}`;
+    await sql`update platform.venues set status = 'active', closure_reports = 0, closure_reporters = '[]'::jsonb, verified_open_at = ${new Date(nowMs)} where id = ${targetId}`;
 
     const after1 = await applyVenueFeedbackPg(
       sql,
@@ -995,6 +995,17 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       mode: "love",
     }, nowMs);
     expect(rankedAfter1.some(c => c.venue.id === targetId)).toBe(false);
+
+    const afterRepeat = await applyVenueFeedbackPg(
+      sql,
+      "friends",
+      targetId,
+      ["foodie"],
+      { venueId: targetId, memberId: "m1", at: nowMs + HOUR / 2, outcome: "closed", reportedClosed: true },
+      nowMs + HOUR / 2,
+    );
+    expect(afterRepeat?.status).toBe("suspect_closed");
+    expect(afterRepeat?.closureReports).toBe(1);
 
     const after2 = await applyVenueFeedbackPg(
       sql,
