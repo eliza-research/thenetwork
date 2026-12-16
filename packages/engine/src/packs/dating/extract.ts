@@ -522,6 +522,15 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+      // "not yet in their 30s" states the ages below the decade, not the decade
+      // itself: the negated() window ends at "in their", so without this the
+      // decade reads as the exact ages the phrase excludes.
+      const notYet = /\bnot yet in (?:their|his|her)\s*$/.exec(s.text.slice(0, m.index));
+      if (notYet && a[0] > 18) {
+        range = { value: [18, a[0] - 1] as [number, number], start: s.start + notYet.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+        skipDecadeUntil = m.index + m[0].length;
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -535,6 +544,14 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
+      // "not yet in their 30s" states the ages below the decade, not the decade
+      // itself: the negated() window ends at "in their", so without this the
+      // decade reads as the exact ages the phrase excludes.
+      const notYet = /\bnot yet in (?:their|his|her)\s*$/.exec(s.text.slice(0, m.index));
+      if (notYet && a[0] > 18) {
+        range = { value: [18, a[0] - 1] as [number, number], start: s.start + notYet.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
