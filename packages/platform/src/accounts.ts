@@ -304,7 +304,8 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   const explicitHome = homeCityOf(b.homeCity);
   if (b.homeCity !== undefined && (!explicitHome || (coarseHome && coarseHome !== explicitHome))) return undefined;
   if (explicitHome || coarseHome) out.homeCity = explicitHome ?? coarseHome;
-  if (b.zip !== undefined) { if (typeof b.zip !== "string" || !/^\d{5}$/.test(b.zip)) return undefined; out.zip = b.zip; }
+  const zip = b.zip ?? b.zip_code;
+  if (zip !== undefined) { if (typeof zip !== "string" || !/^\d{5}$/.test(zip)) return undefined; out.zip = zip; }
   if (b.interests !== undefined) {
     if (!Array.isArray(b.interests) || b.interests.length > 20) return undefined;
     const list = b.interests.map(i => str(i, 40));
