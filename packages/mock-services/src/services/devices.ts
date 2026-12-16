@@ -1,4 +1,4 @@
-import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { escapeXml, jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
 
 const VALID_ADB_ACTION_KINDS = new Set([
@@ -221,7 +221,7 @@ export async function handleDevicesRequest(
     if (kind === "screenshot") {
       extra.screenshotBase64 = VALID_1X1_PNG_BASE64;
     } else if (kind === "ui_dump") {
-      extra.xml = `<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0"><node index="0" class="android.widget.FrameLayout" package="${dev.lastBundleOrPackage}" /></hierarchy>`;
+      extra.xml = `<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0"><node index="0" class="android.widget.FrameLayout" package="${escapeXml(dev.lastBundleOrPackage)}" /></hierarchy>`;
     } else if (kind === "launch_app") {
       extra.package = dev.lastBundleOrPackage;
     }
