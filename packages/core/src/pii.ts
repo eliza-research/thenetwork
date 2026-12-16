@@ -34,8 +34,10 @@ function maskGroupedDigits(match: string): string {
 }
 
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
+const LABELLED_SECRET = /\b(pin|cvv|cvc|passcode)(\s*(?:is|:|=)\s*)\d{3,8}\b/gi;
+
 function maskContactPatterns(text: string): string {
-  let t = text
+  let t = text.replace(LABELLED_SECRET, "$1$2[number]")
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
