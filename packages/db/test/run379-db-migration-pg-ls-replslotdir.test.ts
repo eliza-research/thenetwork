@@ -20,5 +20,10 @@ describe("db-migration-pg-ls-replslotdir", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_ls_replslotdir('s')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call pg_ls_replslotdir().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions pg_ls_replslotdir() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_ls_replslotdir()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_ls_replslotdir('s'); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_ls_replslotdir('s'); END $body$", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
   });
 });
