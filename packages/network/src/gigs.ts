@@ -120,6 +120,9 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
   [/\bdesign(?:er)?\b/i, "design"],
+  [/\bruby\b/i, "ruby"],
+  [/\bphp\b/i, "php"],
+  [/\bgolang\b/i, "golang"],
 ];
 
 const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
