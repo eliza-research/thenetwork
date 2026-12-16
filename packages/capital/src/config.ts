@@ -130,6 +130,7 @@ export function capitalConfigProblems(c: CapitalConfig): string[] {
   check("detection.ringMaxSize", d.ringMaxSize, n => int(n) && n >= 1, "an integer >= 1");
   check("detection.ringMaxMembers", d.ringMaxMembers, n => int(n) && n >= 3, "an integer >= 3");
   check("detection.stagedRepeat", d.stagedRepeat, n => int(n) && n >= 2, "an integer >= 2");
+  if (Number.isFinite(d.ringMinCredits) && Number.isFinite(d.ringMaxMembers) && d.ringMinCredits > d.ringMaxMembers) bad.push("detection.ringMinCredits must not exceed detection.ringMaxMembers");
   const th = c.levers.effortThresholds;
   if (!Array.isArray(th) || th.length !== 3) bad.push("levers.effortThresholds must have 3 numbers");
   else {
