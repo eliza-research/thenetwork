@@ -7,6 +7,8 @@ test("svelte and ember read as gig skills like react", () => {
   expect(gig("svelte developer")).toMatchObject({ category: "dev_design", skills: ["svelte"] });
   expect(gig("ember developer").skills).toEqual(["ember"]);
   expect(gig("svelte and ember developer").skills).toEqual(["svelte", "ember"]);
+  expect(gig("svelte engineer")).toMatchObject({ category: "dev_design", skills: ["svelte"] });
+  expect(gig("ember engineer")).toMatchObject({ category: "dev_design", skills: ["ember"] });
 });
 
 test("existing gig skills are unchanged", () => {
