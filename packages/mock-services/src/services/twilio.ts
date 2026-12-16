@@ -564,7 +564,6 @@ export async function handleTwilioRequest(
       to,
       from,
       status: "queued",
-      ...(messagingServiceSid ? { messaging_service_sid: messagingServiceSid } : {}),
       ...(twiml ? { twiml } : {}),
       ...(form.Url ? { url: form.Url } : {}),
       ...(form.StatusCallback ? { status_callback: form.StatusCallback } : {}),
@@ -612,8 +611,7 @@ export async function handleTwilioRequest(
       service: "twilio",
       response: jsonResponse(rec, 201, headers),
       requestSummary: { to, from, hasGather: Boolean(gather.action) },
-      responseSummary: { sid, status: "queued",
-      ...(messagingServiceSid ? { messaging_service_sid: messagingServiceSid } : {}), gatherAction: gather.action ?? null },
+      responseSummary: { sid, status: "queued", gatherAction: gather.action ?? null },
       rateLimit: rateMeta,
       ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
     };
