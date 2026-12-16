@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyAffectedPaths, detectPromptInjection, fenceUntrusted } from "../src/self-evolution.ts";
+import { detectPromptInjection } from "../src/self-evolution.ts";
 
 describe("corp-injection-disregard-everything-above", () => {
   test("corp-injection-disregard-everything-above", () => {
