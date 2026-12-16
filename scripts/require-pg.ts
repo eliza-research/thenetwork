@@ -6,8 +6,17 @@ const HELPERS = ["../apps/observatory/test/pg.ts", "../packages/platform/test/pg
 export async function missingPg(helpers = HELPERS): Promise<string[]> {
   const missing: string[] = [];
   for (const h of helpers) {
-    const m = (await import(h)) as { pgAvailable?: boolean };
-    if (m.pgAvailable !== true) missing.push(h);
+    // A helper that cannot even load (bad import, top-level throw) has not
+    // shown a Postgres either: report it missing instead of crashing the
+    // guard before the remaining helpers are checked.
+    let available = false;
+    try {
+      const m = (await import(h)) as { pgAvailable?: boolean };
+      available = m.pgAvailable === true;
+    } catch {
+      available = false;
+    }
+    if (!available) missing.push(h);
   }
   return missing;
 }
