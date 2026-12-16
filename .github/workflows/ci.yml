@@ -262,8 +262,8 @@ jobs:
             .cache/typecheck
             .cache/eslint
             .cache/turbo
-          key: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json') }}-${{ github.sha }}
-          restore-keys: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json') }}-
+          key: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'tools/vibestack/vibestack/design/eslint.ts', 'tools/vibestack/vibestack/design/tokens.ts', 'packages/design-system/package.json', 'packages/design-system/brands/network/tokens.json', 'tools/vibestack/tsconfig.base.json') }}-${{ github.sha }}
+          restore-keys: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'tools/vibestack/vibestack/design/eslint.ts', 'tools/vibestack/vibestack/design/tokens.ts', 'packages/design-system/package.json', 'packages/design-system/brands/network/tokens.json', 'tools/vibestack/tsconfig.base.json') }}-
       - name: Run the selected checks in parallel
         shell: bash
         env:
