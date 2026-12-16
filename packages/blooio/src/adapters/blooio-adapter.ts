@@ -123,7 +123,9 @@ export class BlooioAdapter implements ChannelAdapter {
         ? data.id
         : typeof data.message_id === "string" && data.message_id
           ? data.message_id
-          : messageId;
+          : typeof data.messageId === "string" && data.messageId
+            ? data.messageId
+            : messageId;
     const resolvedChatId =
       typeof data.chat_id === "string" && data.chat_id ? data.chat_id : chatId;
     const status = normalizeReceiptStatus(data.status);
