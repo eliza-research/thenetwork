@@ -3,7 +3,7 @@
 // The pages come from one React app (apps/site), prerendered per brand; this file adds what
 // Cloudflare serves as it is: _headers, _worker.js, _routes.json, the skill files and static/.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { build as buildWorker, formatMessages } from "esbuild";
 import { parse as parseYaml } from "yaml";
@@ -127,13 +127,21 @@ export function pages(s: Site): SitePage[] {
 }
 
 /** Files under a directory, recursively, as paths relative to it (dot-folders such as .well-known included). */
-export function walk(dir: string): string[] {
+export function walk(dir: string, ancestors: ReadonlySet<string> = new Set()): string[] {
   if (!existsSync(dir)) return [];
+  let real: string;
+  try { real = realpathSync(dir); } catch { return []; }
+  if (ancestors.has(real)) return [];
+  const seen = new Set(ancestors).add(real);
   const out: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, e.name);
-    if (e.isDirectory()) out.push(...walk(full).map((f) => join(e.name, f)));
-    else if (e.isFile()) out.push(e.name);
+    // A symlinked static file or directory is still a file Cloudflare serves as it is;
+    // Dirent.isFile()/isDirectory() are false for links, so stat (which follows) decides.
+    let st;
+    try { st = statSync(full); } catch { continue; }
+    if (st.isDirectory()) out.push(...walk(full, seen).map((f) => join(e.name, f)));
+    else if (st.isFile()) out.push(e.name);
   }
   return out.sort();
 }
