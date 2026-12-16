@@ -12,6 +12,11 @@ export type DoneStepProps = Omit<ComponentProps<"section">, "children" | "title"
   lanesHref?: string;
 };
 
+/** The lanes link target: a blank or padded href still goes to the lanes page. */
+export function lanesHrefOrDefault(lanesHref: string): string {
+  return lanesHref.trim() || "/lanes";
+}
+
 /**
  * The join step after a saved profile.
  * @model spec/browserJoin.md
@@ -21,7 +26,7 @@ export function DoneStep({ firstName, agentReturn = false, lanesHref = "/lanes",
     <StepFrame title={`You’re in, ${firstName}.`} {...props}>
       {agentReturn ? <p className="text-foreground">Go back to the same chat to finish setting up your profile.</p> : null}
       <p className="text-sm text-muted-foreground">
-        <Link href={lanesHref.trim() || "/lanes"}>Manage your lanes</Link>
+        <Link href={lanesHrefOrDefault(lanesHref)}>Manage your lanes</Link>
       </p>
     </StepFrame>
   );

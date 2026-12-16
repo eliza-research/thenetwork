@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/DoneStep.tsx", import.meta.url), "utf8");
+import { lanesHrefOrDefault } from "../src/components/DoneStep.tsx";
 
 describe("ui-donestep-blank-lanes-href", () => {
   test("ui-donestep-blank-lanes-href", () => {
-    expect(source).toContain("lanesHref.trim()");
-    expect(source).toContain("DoneStep");
+    expect(lanesHrefOrDefault("")).toBe("/lanes");
+    expect(lanesHrefOrDefault("   ")).toBe("/lanes");
+    expect(lanesHrefOrDefault(" /my-lanes ")).toBe("/my-lanes");
+    expect(lanesHrefOrDefault("/my-lanes")).toBe("/my-lanes");
   });
 });
