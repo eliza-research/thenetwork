@@ -311,7 +311,8 @@ export function parseJoin(body: unknown): JoinInput | undefined {
     if (list.some(i => !i)) return undefined;
     out.interests = list as string[];
   }
-  if (b.about !== undefined) { const v = str(b.about, 1000); if (!v) return undefined; out.about = v; }
+  const about = b.about ?? b.about_me;
+  if (about !== undefined) { const v = str(about, 1000); if (!v) return undefined; out.about = v; }
   if (b.domains !== undefined) {
     if (!Array.isArray(b.domains) || b.domains.some(d => !isDomainId(d))) return undefined;
     out.domains = [...new Set(b.domains as DomainId[])];
