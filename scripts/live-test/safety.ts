@@ -275,23 +275,25 @@ export function redactText(input: string): string {
     .replace(PHONE_NANP_RE, "[REDACTED_PHONE]");
 }
 
-export function redactSensitive<T>(value: T): T {
+export function redactSensitive<T>(value: T, seen = new WeakSet<object>()): T {
   if (typeof value === "string") {
     return redactText(value) as T;
   }
-  if (Array.isArray(value)) {
-    return value.map(item => redactSensitive(item)) as T;
-  }
   if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEY_PATTERN.test(k)) {
-        out[k] = "[REDACTED]";
-      } else {
-        out[k] = redactSensitive(v);
+    if (seen.has(value)) return "[REDACTED_CIRCULAR]" as T;
+    seen.add(value);
+    try {
+      if (Array.isArray(value)) {
+        return value.map(item => redactSensitive(item, seen)) as T;
       }
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        out[k] = SENSITIVE_KEY_PATTERN.test(k) ? "[REDACTED]" : redactSensitive(v, seen);
+      }
+      return out as T;
+    } finally {
+      seen.delete(value);
     }
-    return out as T;
   }
   return value;
 }
