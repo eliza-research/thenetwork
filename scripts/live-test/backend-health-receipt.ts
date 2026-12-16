@@ -11,8 +11,8 @@ export const BACKEND_HEALTH_TESTS = {
 } as const;
 
 const readStagedBackendHealthReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
-  backendRevision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
-  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  backendRevision: Schema.String.check(Schema.isPattern(/^(?!0{40}$)[0-9a-f]{40}$/)),
+  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^(?!0{64}$)[0-9a-f]{64}$/)),
   environment: Schema.Literal("staging"),
   sameBuildHeader: Schema.Literal(true),
   healthyStatus: Schema.Literal(200),
