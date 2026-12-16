@@ -20,5 +20,10 @@ describe("db-migration-lo-write", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select lo_write(0, 'x')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call lo_write().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions lo_write() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select lo_write()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform lo_write(0, 'x'); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls lo_write/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM lo_write(0, 'x'); END $body$", "0007_sample")).toThrow(/calls lo_write/);
   });
 });
