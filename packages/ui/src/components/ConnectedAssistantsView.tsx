@@ -110,7 +110,7 @@ export function ConnectedAssistantsView({
                   ) : null}
                   {confirming ? (
                     <div className="flex flex-wrap gap-3">
-                      <form method="post" action={connectedHrefOf(revokeAction, "/oauth/consents")}>
+                      <form method="post" action={connectedHrefOf(revokeAction, "/oauth/consents/revoke")}>
                         <input type="hidden" name="grant" value={grant.id} />
                         <input type="hidden" name="confirmation" value={removalProof} />
                         <Button type="submit" variant="destructive" aria-describedby={assistantId}>
