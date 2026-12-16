@@ -499,8 +499,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
   // past the subject chain and "in their", so check the chain directly.
   const decadeNegBefore = (text: string, at: number): boolean =>
     /\b(?:no one|nobody|noone|none)(?:\s+(?:must|should|shall|can|could|will|would|may|might))?(?:\s+ever)?(?:\s+(?:be|is|are))?(?:\s+allowed\s+to\s+be)?\s+(?:in\s+(?:their|his|her)\s*)?$/.test(text.slice(0, at)) ||
-    /\b(?:(?:must|should|shall|can|could|will|would|may|might)\s+(?:not|never)\s+be|can't be|cannot be|can not be|shouldn't be|mustn't be|won't be|couldn't be|wouldn't be|shan't be|not be|never be|isn't|aren't|wasn't|weren't|ought\s+(?:not|never)\s+(?:to\s+)?be|oughtn't\s+(?:to\s+)?be)\s+(?:in\s+(?:their|his|her)\s*)?$/.test(text.slice(0, at)) ||
-    /\b(?:not|never)\s+in\s+(?:their|his|her)\s*$/.test(text.slice(0, at));
+    /\b(?:(?:must|should|shall|can|could|will|would|may|might)\s+(?:not|never)(?:\s+ever)?\s+be|can't be|cannot be|can not be|shouldn't be|mustn't be|won't be|couldn't be|wouldn't be|shan't be|(?:not|never)(?:\s+ever)?\s+be|isn't|aren't|wasn't|weren't|ought\s+(?:not|never)(?:\s+ever)?\s+(?:to\s+)?be|oughtn't\s+(?:to\s+)?be)\s+(?:in\s+(?:their|his|her)\s*)?$/.test(text.slice(0, at)) ||
+    /\b(?:not|never)(?:\s+ever)?\s+in\s+(?:their|his|her)\s*$/.test(text.slice(0, at));
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {

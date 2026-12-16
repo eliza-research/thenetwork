@@ -79,6 +79,9 @@ describe("dating onboarding post-number exact ages, bare within-years bounds, an
     expect(extractSlopProfile([base + "no one should ever be in their 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "nobody is allowed to be in their 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "must not be in their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "should not ever be in their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "not ever in their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "should never ever be in their 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "nobody should ever be in their late 20s to mid 30s" + tail]).ageRange?.value).toBeUndefined();
   });
 });
