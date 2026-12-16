@@ -48,13 +48,16 @@ export function spawnProcessSync(argv: readonly string[], options: Omit<Options,
   };
 }
 
-export function findExecutable(name: string): string | null {
+export function executableCandidates(name: string, platform: string = process.platform, pathEnv: string = process.env.PATH ?? "", pathextEnv: string = process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD"): string[] {
   const paths = basename(name) === name
-    ? (process.env.PATH ?? "").split(delimiter).map(part => join(part, name)) : [name];
-  const pathext = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").map(ext => ext.trim().toLowerCase()).filter(ext => ext.startsWith("."));
-  const candidates = process.platform === "win32" && !extname(name)
+    ? pathEnv.split(delimiter).map(part => join(part, name)) : [name];
+  const pathext = pathextEnv.split(";").map(ext => ext.trim().toLowerCase()).filter(ext => ext.startsWith("."));
+  return platform === "win32" && !extname(name)
     ? paths.flatMap(path => [path, ...pathext.map(ext => `${path}${ext}`)]) : paths;
-  for (const candidate of candidates) {
+}
+
+export function findExecutable(name: string): string | null {
+  for (const candidate of executableCandidates(name)) {
     try {
       if (!statSync(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
