@@ -38,7 +38,10 @@ export function zipMiles(a: string, b: string): number {
   const R = 3958.8, rad = Math.PI / 180;
   const dLat = (B.lat - A.lat) * rad, dLon = (B.lon - A.lon) * rad;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(A.lat * rad) * Math.cos(B.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
+  // Near-antipodal centroids can round h a hair past 1, and asin of that is
+  // NaN: the distance read as unmeasured instead of half the Earth's
+  // circumference. Clamp like packages/core/src/geo.ts already does.
+  return 2 * R * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
 }
 
 export type DistanceBucket = "under 2 mi" | "2-5 mi" | "5-10 mi" | "10-25 mi" | "25+ mi";
