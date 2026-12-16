@@ -141,7 +141,6 @@ export async function handleAgeAssuranceRequest(
         issuedAtMs: nowMs,
         expiresAtMs: nowMs + TOKEN_TTL_MS,
         nonce,
-        ...(claimedBirthDate ? { birthDateExact: claimedBirthDate } : {}),
       },
       AGE_ASSURANCE_TWIN_SECRET,
     );
