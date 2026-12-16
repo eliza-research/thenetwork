@@ -12,12 +12,15 @@ export function factPartOf(part: ReactNode): ReactNode {
 }
 
 export function FactLine({ parts, className, ...props }: FactLineProps) {
-  const shown = parts.flatMap((part, place) => (part === null || part === undefined || part === false || part === "" ? [] : [{ part, place }]));
+  const shown = parts.flatMap((part, place) => {
+    const shownPart = factPartOf(part);
+    return shownPart === null || shownPart === undefined || shownPart === false || shownPart === "" ? [] : [{ part: shownPart, place }];
+  });
   if (!shown.length) return null;
   return (
     <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground", className)} {...props}>
       {shown.map(({ part, place }) => (
-        <span key={place}>{factPartOf(part)}</span>
+        <span key={place}>{part}</span>
       ))}
     </p>
   );
