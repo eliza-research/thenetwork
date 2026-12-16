@@ -24,6 +24,10 @@ export type TokenPromptProps = Omit<ComponentProps<"form">, "onSubmit" | "childr
  * The staff token form: a password field and one button that works only when the field holds text.
  * @model spec/staffSignIn.md
  */
+export function tokenSubmitLabelOf(label: string | undefined): string {
+  return label?.trim() || "Use";
+}
+
 export function TokenPrompt({
   value,
   onValueChange,
@@ -36,6 +40,7 @@ export function TokenPrompt({
   className,
   ...props
 }: TokenPromptProps) {
+  const shownSubmitLabel = tokenSubmitLabelOf(submitLabel);
   const headingId = useId();
   return (
     <form
@@ -56,7 +61,7 @@ export function TokenPrompt({
       <div className="flex gap-2">
         <Input type="password" autoFocus autoComplete="off" placeholder={placeholder} aria-label={inputLabel} value={value} onChange={(event) => onValueChange(event.target.value)} />
         <Button type="submit" disabled={!canSubmit}>
-          {submitLabel}
+          {shownSubmitLabel}
         </Button>
       </div>
     </form>
