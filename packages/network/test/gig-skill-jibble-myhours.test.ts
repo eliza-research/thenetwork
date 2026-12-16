@@ -16,4 +16,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("jibble timesheets not required").skills).toBeUndefined();
   expect(gig("rejected myhours timers").category).toBeUndefined();
   expect(gig("rejected myhours timers").skills).toBeUndefined();
+  expect(gig("jibble timesheets are not required").category).toBeUndefined();
+  expect(gig("jibble timesheets are not required").skills).toBeUndefined();
+  expect(gig("myhours timers are not needed").category).toBeUndefined();
+  expect(gig("myhours timers are not needed").skills).toBeUndefined();
+  expect(gig("declined the myhours timers").category).toBeUndefined();
+  expect(gig("declined the myhours timers").skills).toBeUndefined();
 });
