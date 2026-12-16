@@ -28,4 +28,14 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("wakatime timesheets rejected").category).toBeUndefined();
   expect(gig("wakatime timesheets rejected").skills).toBeUndefined();
   expect(gig("need react but python is not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("desklog timers, not required").category).toBeUndefined();
+  expect(gig("desklog timers, not required").skills).toBeUndefined();
+  expect(gig("desklog timers will not be required").category).toBeUndefined();
+  expect(gig("desklog timers will not be required").skills).toBeUndefined();
+  expect(gig("wakatime timesheets, not needed").category).toBeUndefined();
+  expect(gig("wakatime timesheets, not needed").skills).toBeUndefined();
+  expect(gig("desklog timers; not required").category).toBeUndefined();
+  expect(gig("desklog timers; not required").skills).toBeUndefined();
+  expect(gig("desklog timers, wakatime timesheets")).toMatchObject({ category: "writing_ops", skills: ["desklog", "wakatime"] });
+  expect(gig("need desklog timers, but jibble is not required")).toMatchObject({ category: "writing_ops", skills: ["desklog"] });
 });
