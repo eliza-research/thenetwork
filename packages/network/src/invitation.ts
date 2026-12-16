@@ -101,13 +101,86 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Shared memories and a shared history stated as depth are the same
+// statement in every phrasing, in one table instead of one pattern per
+// phrasing: having or sharing so many, a lot of, tons of, countless,
+// endless, years of or a lifetime of memories together, good, great,
+// happy, fond or wonderful memories together, a treasure trove of
+// memories together, making or creating so many memories together,
+// having or sharing a shared, long or rich shared history, so much or
+// a lot of history together, years of history together, a long history
+// together, a shared past, a history together going back years, having
+// or sharing inside jokes, so many or a million inside jokes or our own
+// inside jokes, reminiscing together, loving reminiscing together,
+// spending hours reminiscing or being able to reminisce for hours,
+// taking trips, walking or going down memory lane together, looking
+// back on our memories, history or shared past together, talking about
+// the old times or the old days together, laughing about old memories
+// together, having or sharing so many, a lifetime of, years of or
+// countless shared experiences together, our memories together being
+// priceless, all my best or favourite memories being with or involving
+// her, her being part of or in all my best or favourite memories and
+// her featuring in so many of my memories all read as well depth.
+// Negating one, having or sharing no shared memories, history or
+// experiences together, not having or sharing any shared memories,
+// history or experiences together, never making any memories together,
+// having no inside jokes, never reminiscing together or talking about
+// old times, having nothing to reminisce about, her not being in any
+// of my memories, none of my memories involving her, or having barely
+// or hardly any shared memories or history reads as somewhat. Having
+// memories of school or fond memories of childhood, her having a good
+// memory or never forgetting a birthday, remembering her name or not
+// remembering when we met, taking history together, her teaching
+// history, sharing a taxi, an office, a desk, the same birthday, a
+// calendar, a folder or an account, loving inside jokes, her telling
+// an inside joke at work, reminiscing about school or her childhood,
+// my favourite or best memories being from school or childhood, having
+// a lifetime of memories alone, her being part of the team, history
+// repeating itself, looking back on the year or walking down memory
+// lane alone state no depth. Understanding each other and getting each
+// other are the separate bond table and are not repeated here.
+const sharedMemoryPhrase =
+  String.raw`we\s+(?:have|share)\s+(?:so\s+many|a\s+lot\s+of|tons\s+of|countless|endless|years\s+of|a\s+lifetime\s+of|a\s+treasure\s+trove\s+of)\s+(?:(?:good|great|happy|fond|wonderful|shared)\s+)?memories(?:\s+together)?` +
+  String.raw`|we(?:['’]ve|\s+have)\s+(?:made|created)\s+(?:so\s+many|countless|endless)\s+memories\s+together` +
+  String.raw`|we\s+(?:have|share)\s+(?:(?:so\s+much|a\s+lot\s+of|years\s+of)\s+(?:shared\s+)?history(?:\s+together)?|a\s+(?:long\s+|rich\s+)?shared\s+history|a\s+(?:long\s+)?history\s+together)` +
+  String.raw`|we\s+(?:have|share)\s+a\s+(?:long\s+)?shared\s+past` +
+  String.raw`|our\s+history\s+together\s+goes\s+back\s+years` +
+  String.raw`|we\s+(?:have|share)\s+(?:so\s+many\s+|a\s+million\s+|our\s+own\s+)?inside\s+jokes` +
+  String.raw`|we\s+(?:love\s+)?reminisc(?:e|ing)\s+together` +
+  String.raw`|we\s+spend\s+hours\s+reminiscing` +
+  String.raw`|we\s+can\s+reminisce\s+for\s+hours` +
+  String.raw`|we\s+(?:take\s+trips|walk|go)\s+down\s+memory\s+lane\s+together` +
+  String.raw`|we\s+look\s+back\s+on\s+our\s+(?:memories|history|shared\s+past)\s+together` +
+  String.raw`|we\s+(?:still\s+)?talk\s+about\s+(?:the\s+)?old\s+(?:times|days)(?:\s+together)?` +
+  String.raw`|we\s+laugh\s+about\s+old\s+memories\s+together` +
+  String.raw`|we\s+(?:have|share)\s+(?:so\s+many|a\s+lifetime\s+of|years\s+of|countless)\s+(?:shared\s+)?experiences(?:\s+together)?` +
+  String.raw`|we(?:['’]ve|\s+have)\s+shared\s+(?:so\s+many|countless)\s+experiences(?:\s+together)?` +
+  String.raw`|our\s+memories\s+together\s+are\s+priceless` +
+  String.raw`|(?:all\s+)?my\s+(?:best|favourite|favorite)\s+memories\s+(?:are\s+with|involve)\s+(?:her|him|them)` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:part\s+of|in)\s+all\s+my\s+(?:best|favourite|favorite)\s+memories` +
+  String.raw`|(?:she|he|they)\s+features\s+in\s+so\s+many\s+of\s+my\s+memories`;
+const sharedMemoryDepth = new RegExp(String.raw`\b(?:${sharedMemoryPhrase})\b`, "i");
+const negatedSharedMemoryPhrase =
+  String.raw`we\s+(?:have|share)\s+no\s+(?:shared\s+)?(?:memories|history|experiences)(?:\s+together)?` +
+  String.raw`|we\s+don['’]t\s+(?:have|share)\s+any\s+(?:shared\s+)?(?:memories|history|experiences)(?:\s+together)?` +
+  String.raw`|we(?:['’]ve|\s+have)?\s+never\s+made\s+(?:any\s+)?memories\s+together` +
+  String.raw`|we\s+have\s+no\s+inside\s+jokes` +
+  String.raw`|we\s+never\s+(?:reminisce\s+together|talk\s+about\s+old\s+times)` +
+  String.raw`|we\s+have\s+nothing\s+to\s+reminisce\s+about` +
+  String.raw`|(?:she|he)\s+isn['’]t\s+in\s+any\s+of\s+my\s+memories` +
+  String.raw`|they\s+aren['’]t\s+in\s+any\s+of\s+my\s+memories` +
+  String.raw`|none\s+of\s+my\s+memories\s+involve\s+(?:her|him|them)` +
+  String.raw`|we\s+have\s+(?:barely|hardly)\s+any\s+(?:shared\s+)?(?:memories|history)(?:\s+together)?`;
+const negatedSharedMemoryDepth = new RegExp(String.raw`\b(?:${negatedSharedMemoryPhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedSharedMemoryDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [sharedMemoryDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

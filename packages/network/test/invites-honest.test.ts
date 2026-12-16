@@ -672,3 +672,98 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads shared memories as depth in every phrasing", () => {
+  const shared = [
+    "we have so many memories together", "we have so many shared memories",
+    "we share so many memories", "we've made so many memories together",
+    "we have made so many memories together",
+    "we've created so many memories together",
+    "we have a lot of memories together",
+    "we have tons of memories together",
+    "we have countless memories together",
+    "we have endless memories together",
+    "we have a lifetime of memories together",
+    "we share a lifetime of memories",
+    "we have so many good memories together",
+    "we have so many great memories together",
+    "we have so many happy memories together",
+    "we have so many fond memories together",
+    "we have so many wonderful memories together",
+    "we have years of memories together",
+    "we have years of shared memories",
+    "we have a treasure trove of memories together",
+    "we have a shared history", "we share so much history",
+    "we have so much history together",
+    "we have a lot of history together",
+    "we have years of history together",
+    "we have a long history together", "we have so much shared history",
+    "we have a rich shared history", "we have a long shared history",
+    "we have a shared past", "our history together goes back years",
+    "we have inside jokes", "we have so many inside jokes",
+    "we share inside jokes", "we have our own inside jokes",
+    "we have a million inside jokes", "we reminisce together",
+    "we love reminiscing together", "we spend hours reminiscing",
+    "we can reminisce for hours",
+    "we take trips down memory lane together",
+    "we walk down memory lane together",
+    "we look back on our memories together",
+    "we still talk about old times",
+    "we talk about the old days together",
+    "we laugh about old memories together",
+    "we share so many experiences",
+    "we've shared so many experiences together",
+    "we have shared so many experiences together",
+    "we have a lifetime of shared experiences",
+    "we share a lifetime of experiences",
+    "our memories together are priceless",
+    "all my best memories are with her",
+    "my favourite memories are with her",
+    "my best memories involve her",
+    "she is part of all my favourite memories",
+    "she's in all my favourite memories",
+    "she features in so many of my memories",
+  ];
+  const negated = [
+    "we have no shared memories", "we don't have any shared memories",
+    "we have no memories together",
+    "we never made any memories together",
+    "we've never made memories together",
+    "we have no history together",
+    "we don't have any history together",
+    "we have no shared history", "we share no history",
+    "we have no inside jokes", "we never reminisce together",
+    "we have nothing to reminisce about",
+    "we have no shared experiences", "we don't share any memories",
+    "we never talk about old times",
+    "she isn't in any of my memories",
+    "none of my memories involve her",
+    "we have barely any memories together",
+    "we have hardly any shared history",
+  ];
+  const noDepth = [
+    "i have so many memories of school",
+    "i have fond memories of childhood", "she has a good memory",
+    "she never forgets a birthday", "i remember her name",
+    "i don't remember when we met", "we took history together",
+    "she teaches history", "we share a taxi", "we share an office",
+    "we share the same birthday", "we have a shared calendar",
+    "we have a shared folder", "i love inside jokes",
+    "she told an inside joke at work", "i reminisce about school",
+    "she reminisces about her childhood",
+    "my favourite memories are from school",
+    "all my best memories are from childhood",
+    "i have a lifetime of memories", "she is part of the team",
+    "history repeats itself", "we look back on the year",
+    "i walk down memory lane alone",
+  ];
+  for (const phrase of shared) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
