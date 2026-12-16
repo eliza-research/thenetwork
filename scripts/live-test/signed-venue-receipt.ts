@@ -25,11 +25,11 @@ const liveVenueReceipt = Schema.Struct({
 
 export type SignedVenueLiveReceipt = typeof liveVenueReceipt.Type;
 
-export function readSignedVenueLiveReceipt(value: unknown): SignedVenueLiveReceipt | undefined {
+export function readSignedVenueLiveReceipt(value: unknown, now: number = Date.now()): SignedVenueLiveReceipt | undefined {
   const receipt = Schema.decodeUnknownOption(liveVenueReceipt)(value);
   if (Option.isNone(receipt)) return undefined;
   const { verifiedCities, providerStatuses, liveRunFinishedAt } = receipt.value;
   return verifiedCities.length === LAUNCH_CITIES.length && LAUNCH_CITIES.every(city => verifiedCities.includes(city)) &&
-    providerStatuses.length === LAUNCH_CITIES.length && Number.isFinite(Date.parse(liveRunFinishedAt))
+    providerStatuses.length === LAUNCH_CITIES.length && Number.isFinite(Date.parse(liveRunFinishedAt)) && Date.parse(liveRunFinishedAt) <= now
     ? receipt.value : undefined;
 }
