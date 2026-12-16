@@ -221,7 +221,8 @@ export function quintShardHash(models: readonly string[], root = process.cwd()):
   const files = new Set<string>(QUINT_SHARED_FILES);
   for (const model of models) {
     const rel = `spec/models/${model}.md`;
-    if (existsSync(join(root, rel))) files.add(rel);
+    if (!existsSync(join(root, rel))) throw new Error(`quint shard names a model with no file ${rel}`);
+    files.add(rel);
   }
   return hashFileSet(files, root, `quint:${[...models].sort().join(",")}`);
 }
