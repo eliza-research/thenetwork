@@ -33,7 +33,7 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   "five-city": ["evals"],
   journeys: ["evals"],
   capital: ["data/synthetic"],
-  safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "evals"],
+  safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "evals", "data/synthetic"],
   ops: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "deploy"],
   pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   "pipeline-slop": ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
