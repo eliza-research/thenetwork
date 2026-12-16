@@ -9,6 +9,12 @@ test("shopware storefronts and medusajs storefronts read as gig skills like reac
   expect(gig("medusajs")).toMatchObject({ category: "dev_design", skills: ["medusajs"] });
   expect(gig("shopware storefronts and medusajs storefronts")).toMatchObject({ category: "dev_design", skills: ["shopware", "medusajs"] });
   expect(gig("need shopware storefronts but python is not required")).toMatchObject({ category: "dev_design", skills: ["shopware"] });
+  expect(gig("need shopware storefronts, python not required")).toMatchObject({ category: "dev_design", skills: ["shopware"] });
+  expect(gig("need medusajs storefronts, python not required")).toMatchObject({ category: "dev_design", skills: ["medusajs"] });
+  expect(gig("need shopware storefronts, medusajs not required")).toMatchObject({ category: "dev_design", skills: ["shopware"] });
+  expect(gig("need medusajs storefronts, shopware not required")).toMatchObject({ category: "dev_design", skills: ["medusajs"] });
+  expect(gig("need shopware storefronts, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["shopware"] });
+  expect(gig("need medusajs storefronts, python and react are not required")).toMatchObject({ category: "dev_design", skills: ["medusajs"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
