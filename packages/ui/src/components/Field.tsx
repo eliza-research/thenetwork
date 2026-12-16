@@ -17,7 +17,12 @@ export type FieldProps = Omit<ComponentProps<"div">, "children"> & {
 };
 
 /** A control with its label, hint and error, wired together by ids so that a screen reader reads them as one. */
+export function fieldDescriptionOf(description: ReactNode): ReactNode {
+  return typeof description === "string" ? description.trim() : description;
+}
+
 export function Field({ label, description, error, controlId, className, children, ...props }: FieldProps) {
+  const shownDescription = fieldDescriptionOf(description);
   const generatedId = useId();
   const id = controlId ?? generatedId;
   const labelId = `${id}-label`;
@@ -33,7 +38,7 @@ export function Field({ label, description, error, controlId, className, childre
       <Slot {...control}>{children}</Slot>
       {description ? (
         <p id={descriptionId} className="text-sm text-muted-foreground">
-          {description}
+          {shownDescription}
         </p>
       ) : null}
       {error ? (
