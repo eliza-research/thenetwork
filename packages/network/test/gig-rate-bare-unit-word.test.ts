@@ -18,5 +18,7 @@ test("existing gig rates are unchanged, and a second bare rate is a conflict", (
   expect(gig("50 dollars hourly")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000 });
   expect(gig("need 50 hourly workers").rateMinCents).toBeUndefined();
   expect(gig("50 hourly, or 60 hourly").rateConflict).toBe(true);
+  expect(gig("200 flat, 2 daily briefings included")).toMatchObject({ rateUnit: "fixed", rateMinCents: 20000, rateMaxCents: 20000 });
+  expect(gig("200 flat, 2 daily briefings included").rateConflict).toBeUndefined();
   expect(gig("60-50 hourly").rateConflict).toBe(true);
 });
