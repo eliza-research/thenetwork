@@ -340,13 +340,23 @@ export function exportScrubbedJson(result: SliceResult): string {
   const scrubbed: SliceResult = {
     ...result,
     groupBy: result.groupBy.map(dim => maskPii(dim)) as SliceResult["groupBy"],
-    rows: result.rows.map(row => ({
-      bucket: maskPii(row.bucket),
-      dimensions: Object.fromEntries(Object.entries(row.dimensions).map(([k, v]) => [maskPii(k), maskPii(v)])),
-      value: row.suppressed ? 0 : row.value,
-      sampleCount: row.suppressed ? 0 : row.sampleCount,
-      suppressed: row.suppressed,
-    })),
+    rows: result.rows.map(row => {
+      const dimensions: Record<string, string> = {};
+      const seen = new Map<string, number>();
+      for (const [k, v] of Object.entries(row.dimensions)) {
+        const masked = maskPii(k);
+        const count = (seen.get(masked) ?? 0) + 1;
+        seen.set(masked, count);
+        dimensions[count === 1 ? masked : `${masked}#${count}`] = maskPii(v);
+      }
+      return {
+        bucket: maskPii(row.bucket),
+        dimensions,
+        value: row.suppressed ? 0 : row.value,
+        sampleCount: row.suppressed ? 0 : row.sampleCount,
+        suppressed: row.suppressed,
+      };
+    }),
   };
   return JSON.stringify(scrubbed, null, 2);
 }
