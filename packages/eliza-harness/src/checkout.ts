@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "DOCUSIGN_PRIVATE_KEY" || key === "HELLOSIGN_API_KEY" || key === "PANDADOC_API_KEY" || key === "DROPBOX_SIGN_API_KEY" || key === "SIGNNOW_API_KEY"
     ) {
       continue;
     }
