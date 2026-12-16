@@ -11,6 +11,7 @@ import {
   EMULATE_DEFAULT_TIME_SCALE,
   parseEmulatePort,
   resolveAllowedDevPgPort,
+  seedMockServices,
 } from "./lib/emulate-stack.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
@@ -112,6 +113,17 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+});
+
+describe("seedMockServices", () => {
+  test("a non-2xx /_mock/seed answer fails instead of booting unseeded", async () => {
+    const failing = (async () => new Response("no", { status: 500 })) as typeof fetch;
+    await expect(seedMockServices("http://127.0.0.1:9", ["nyc"], failing)).rejects.toThrow(
+      "MockServices /_mock/seed failed (500)",
+    );
+    const ok = (async () => new Response("{}", { status: 200 })) as typeof fetch;
+    await expect(seedMockServices("http://127.0.0.1:9", ["nyc"], ok)).resolves.toBeUndefined();
   });
 });
 
