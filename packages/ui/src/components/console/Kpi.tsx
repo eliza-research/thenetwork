@@ -46,7 +46,12 @@ export type KpiProps = Omit<ComponentProps<"div">, "onClick"> & {
 };
 
 /** One number, large, with its name under it and optional delta and sparkline. Put its definition in `title`. */
+export function kpiLabelOf(label: string): string {
+  return label.trim();
+}
+
 export function Kpi({ label, value, tone, toneLabel, delta, sparkline, target, onSelect, className, ...props }: KpiProps) {
+  const shownLabel = kpiLabelOf(label);
   const deltaClass = delta ? deltaTone[delta.tone ?? "muted"] : "";
   const body = (
     <>
@@ -57,7 +62,7 @@ export function Kpi({ label, value, tone, toneLabel, delta, sparkline, target, o
         </span>
         {delta ? <span className={cn("text-xs font-medium tabular-nums", deltaClass)}>{delta.value}</span> : null}
       </span>
-      <span className="text-sm text-muted-foreground">{label}</span>
+      <span className="text-sm text-muted-foreground">{shownLabel}</span>
       {sparkline && sparkline.length > 0 ? (
         <Sparkline points={sparkline} target={target} tone={tone ?? "chart-1"} aria-hidden className="mt-1 h-7" />
       ) : null}
