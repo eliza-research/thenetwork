@@ -552,7 +552,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     let listingDraft: ListingDraftInput | undefined;
     if (a.listing !== undefined) {
       if (!a.listing || typeof a.listing !== "object" || Array.isArray(a.listing)) return { ok: false, message: "listing must be an object." };
-      const l = a.listing as Record<string, unknown>;
+      const l = { ...(a.listing as Record<string, unknown>) };
       if (l.title === undefined && l.name !== undefined) { l.title = l.name; delete l.name; }
       const allowedListingKeys = new Set(["side", "category", "subCategory", "mode", "title", "summary", "neighborhood", "priceCents", "tags"]);
       const badKeys = Object.keys(l).filter(k => !allowedListingKeys.has(k));
