@@ -232,7 +232,7 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
 }
 
 const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
-const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
+const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an|each)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
 const GIG_DOLLAR_AMOUNT = String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+(?:dollars?|bucks?)\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+(?:dollars?|bucks?)`;
 const GIG_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}\s+(${GIG_DOLLAR_UNIT})\b`, "i");
 const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${GIG_DOLLAR_UNIT}))?\b`, "gi");
@@ -257,7 +257,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     if (!unit && !GIG_RATE_LEAD.test(before)) return firstUnit ? { conflict: true } : undefined;
     rateText = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + (unit ? " " + unit : "");
   }
-  const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(rateText);
+  const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an|each)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an|each)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(rateText);
   if (!range) return undefined;
   const matched = dollars ?? range;
   const prefix = text.slice(0, matched.index);
@@ -286,7 +286,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
   };
   const firstUnit = toUnit(range[3] ?? range[4] ?? range[5]);
-  const trailingUnit = lead ? /^(?:dollars?|bucks?)\s+(?:(?:per|a|an)\s+)?(hr|hour|day|hourly|daily|fixed|flat|total)\b/i.exec(tail)?.[1] : undefined;
+  const trailingUnit = lead ? /^(?:dollars?|bucks?)\s+(?:(?:per|a|an|each)\s+)?(hr|hour|day|hourly|daily|fixed|flat|total)\b/i.exec(tail)?.[1] : undefined;
   const secondUnit = toUnit(range[8] ?? range[9] ?? range[10] ?? trailingUnit);
   const leadUnit = toUnit(lead?.[1]);
   if (usd && !leadUnit && !firstUnit && !secondUnit) return undefined;
