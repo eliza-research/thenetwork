@@ -420,6 +420,92 @@ export async function handleS3Request(
     return { service: "s3", response: new Response(null, { status: 204 }), requestSummary: { bucket, key, uploadId, action: "abort_multipart" } };
   }
 
+  if (req.method === "PUT" && key && req.headers.has("x-amz-copy-source")) {
+    const copySource = (req.headers.get("x-amz-copy-source") ?? "").trim().replace(/^\//, "");
+    const copySlash = copySource.indexOf("/");
+    const sourceBucketRaw = copySlash < 0 ? copySource : copySource.slice(0, copySlash);
+    const sourceKeyRaw = copySlash < 0 ? "" : copySource.slice(copySlash + 1).split("?")[0] ?? "";
+    let sourceBucket = "";
+    let sourceKey = "";
+    try {
+      sourceBucket = decodeURIComponent(sourceBucketRaw);
+      sourceKey = decodeKeyPath(sourceKeyRaw);
+    } catch {
+      return {
+        service: "s3",
+        response: s3XmlError("InvalidArgument", "The x-amz-copy-source header is not a valid bucket/key path.", url.pathname, 400),
+        requestSummary: { bucket, key, action: "copy_object" },
+      };
+    }
+    if (!sourceBucket || !sourceKey) {
+      return {
+        service: "s3",
+        response: s3XmlError("InvalidArgument", "The x-amz-copy-source header must name a source bucket and key.", url.pathname, 400),
+        requestSummary: { bucket, key, action: "copy_object" },
+      };
+    }
+    if (isBucketPrivate(ctx.state, sourceBucket) && !hasS3Auth(req, url)) {
+      return {
+        service: "s3",
+        response: r2UnauthenticatedXml(),
+        requestSummary: { bucket, key, sourceBucket, sourceKey, unauthenticated: true },
+      };
+    }
+    const sourceStore = ctx.state.s3Buckets.get(sourceBucket);
+    if (!sourceStore) {
+      return {
+        service: "s3",
+        response: s3XmlError("NoSuchBucket", "The specified bucket does not exist.", sourceBucket, 404),
+        requestSummary: { bucket, key, sourceBucket, sourceKey, action: "copy_object" },
+      };
+    }
+    const source = sourceStore.get(sourceKey);
+    if (!source) {
+      return {
+        service: "s3",
+        response: s3XmlError("NoSuchKey", "The specified key does not exist.", join(sourceBucket, sourceKey), 404),
+        requestSummary: { bucket, key, sourceBucket, sourceKey, action: "copy_object" },
+      };
+    }
+    const metadataDirective = (req.headers.get("x-amz-metadata-directive") ?? "COPY").toUpperCase();
+    if (sourceBucket === bucket && sourceKey === key && metadataDirective !== "REPLACE") {
+      return {
+        service: "s3",
+        response: s3XmlError(
+          "InvalidRequest",
+          "This copy request is illegal because it is trying to copy an object to itself without changing the object's metadata, storage class, website redirect location or encryption attributes.",
+          url.pathname,
+          400,
+        ),
+        requestSummary: { bucket, key, sourceBucket, sourceKey, action: "copy_object" },
+      };
+    }
+    const stored: S3StoredObject = {
+      key,
+      body: new Uint8Array(source.body),
+      etag: source.etag,
+      contentType:
+        metadataDirective === "REPLACE" && req.headers.get("content-type")
+          ? req.headers.get("content-type")!
+          : source.contentType,
+      lastModifiedIso: nowIso,
+    };
+    getBucket(ctx, bucket).set(key, stored);
+    mirrorToDisk(ctx, bucket, key, stored.body);
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n<CopyObjectResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">` +
+      `<LastModified>${escapeXml(nowIso)}</LastModified><ETag>${escapeXml(stored.etag)}</ETag></CopyObjectResult>`;
+    return {
+      service: "s3",
+      response: new Response(xml, {
+        status: 200,
+        headers: { "content-type": "application/xml; charset=utf-8", etag: stored.etag },
+      }),
+      requestSummary: { bucket, key, sourceBucket, sourceKey, action: "copy_object" },
+      responseSummary: { bytes: stored.body.byteLength, etag: stored.etag },
+    };
+  }
+
   if (req.method === "PUT" && key) {
     const bytes = decodedBodyBytes;
     const etag = `"${md5Hex(bytes)}"`;
