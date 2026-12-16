@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { migrationCreatesView } from "../migrate.ts";
 
 describe("db-migration-create-view", () => {
   test("db-migration-create-view", () => {
-    const source = readFileSync(new URL("../migrate.ts", import.meta.url), "utf8"); expect(source).toContain("creates a view");
-    expect(source).toContain("migrate");
+    expect(migrationCreatesView("create view v as select 1")).toBe(true);
+    expect(migrationCreatesView("create materialized view v as select 1")).toBe(true);
+    expect(migrationCreatesView("-- create view v\ncreate table t (id int)")).toBe(false);
+    expect(migrationCreatesView("insert into t values ('create view v')")).toBe(false);
+    expect(migrationCreatesView("create table t (id int)")).toBe(false);
   });
 });
