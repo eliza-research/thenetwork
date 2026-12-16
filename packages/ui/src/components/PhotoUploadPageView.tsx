@@ -57,6 +57,14 @@ const savedTitle = (count: number): string => (count === 1 ? "1 photo saved" : `
  * It shows no preview and no score. The file input has no `capture` attribute.
  * @model spec/photoUploadPage.md
  */
+export function chosenFileNamesOf(fileNames: readonly string[]): string[] {
+  return [...new Set(fileNames.map((name) => name.trim()).filter(Boolean))];
+}
+
+export function consentTextOf(consentText: string): string {
+  return consentText.trim();
+}
+
 export function PhotoUploadPageView({ page, fileNames, refused, consentText, onChoose, onConsentChange, onUpload, onRetry, ...props }: PhotoUploadPageViewProps) {
   const consentId = useId();
   const errorId = useId();
@@ -112,9 +120,9 @@ export function PhotoUploadPageView({ page, fileNames, refused, consentText, onC
                   className="h-auto py-1.5"
                 />
               </Field>
-              {fileNames.length > 0 ? (
+              {chosenFileNamesOf(fileNames).length > 0 ? (
                 <ul aria-label="Chosen photos" className="flex flex-col gap-1 text-sm text-muted-foreground">
-                  {fileNames.map((name) => (
+                  {chosenFileNamesOf(fileNames).map((name) => (
                     <li key={name}>{name}</li>
                   ))}
                 </ul>
@@ -131,7 +139,7 @@ export function PhotoUploadPageView({ page, fileNames, refused, consentText, onC
                   className="mt-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 />
                 <Label htmlFor={consentId} className="font-normal">
-                  {consentText}
+                  {consentTextOf(consentText)}
                 </Label>
               </div>
               ) : null}
