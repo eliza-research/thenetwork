@@ -188,10 +188,10 @@ export async function handleDevicesRequest(
       }
     } else if (kind === "swipe") {
       for (const coord of ["x1", "y1", "x2", "y2"] as const) {
-        if (body[coord] !== undefined && (typeof body[coord] !== "number" || !Number.isFinite(body[coord] as number))) {
+        if (body[coord] !== undefined && (typeof body[coord] !== "number" || !Number.isFinite(body[coord] as number) || (body[coord] as number) < 0)) {
           return {
             service: "devices",
-            response: jsonResponse({ ok: false, error: "invalid_coordinates", message: `swipe ${coord} must be a finite number` }, 400),
+            response: jsonResponse({ ok: false, error: "invalid_coordinates", message: `swipe ${coord} must be a non-negative finite number` }, 400),
           };
         }
       }
