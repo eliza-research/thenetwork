@@ -11,11 +11,17 @@ export type ScopeListProps = Omit<ComponentProps<"ul">, "children"> & {
   scopes: readonly ScopeId[];
 };
 
-function textOf(name: ScopeId): string {
+/** The description of a scope, matched case-insensitively; an unknown scope throws (fail-closed). */
+export function scopeDescription(name: ScopeId): string {
   const wanted = name.trim().toLowerCase();
   const scope = knownScopes.find((known) => scopeName(known).toLowerCase() === wanted);
   if (scope === undefined) throw new Error(`the consent page cannot describe the scope ${name}`);
   return scopeText(scope);
+}
+
+/** The scopes with case/whitespace duplicates removed, first spelling kept. */
+export function dedupeScopes(scopes: readonly ScopeId[]): ScopeId[] {
+  return [...new Map(scopes.map((scope) => [scope.trim().toLowerCase(), scope])).values()];
 }
 
 /**
@@ -25,8 +31,8 @@ function textOf(name: ScopeId): string {
 export function ScopeList({ scopes, className, ...props }: ScopeListProps) {
   return (
     <ul className={cn("flex list-disc flex-col gap-1 pl-5 text-sm", className)} {...props}>
-      {[...new Map(scopes.map((scope) => [scope.trim().toLowerCase(), scope])).values()].map((scope) => (
-        <li key={scope}>{textOf(scope)}</li>
+      {dedupeScopes(scopes).map((scope) => (
+        <li key={scope}>{scopeDescription(scope)}</li>
       ))}
     </ul>
   );

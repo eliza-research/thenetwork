@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/ScopeList.tsx", import.meta.url), "utf8");
+import { dedupeScopes, scopeDescription } from "../src/components/ScopeList.tsx";
 
 describe("ui-scopelist-case-variant-scope", () => {
   test("ui-scopelist-case-variant-scope", () => {
-    expect(source).toContain("toLowerCase()");
-    expect(source).toContain("ScopeList");
+    expect(scopeDescription("APPS:READ")).toBe(scopeDescription("apps:read"));
+    expect(dedupeScopes(["apps:read", "APPS:READ", " apps:read "])).toEqual(["apps:read"]);
+    expect(() => scopeDescription("nope:nope")).toThrow();
   });
 });
