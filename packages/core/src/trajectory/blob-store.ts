@@ -273,7 +273,7 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
         if (filter.toMs !== undefined && r.startedAt > filter.toMs) return false;
         return true;
       })
-      .sort((a, b) => b.startedAt - a.startedAt || a.traceId.localeCompare(b.traceId))
+      .sort((a, b) => b.startedAt - a.startedAt || a.traceId.localeCompare(b.traceId) || a.objectKey.localeCompare(b.objectKey) || a.byteOffset - b.byteOffset)
       .slice(offset, offset + limit);
   }
 
@@ -408,7 +408,7 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
               storage_driver, object_key, byte_offset, byte_length, started_at
          from analytics.trajectory_manifests
          ${where}
-         order by started_at desc, trace_id asc
+         order by started_at desc, trace_id asc, object_key asc, byte_offset asc
          limit $${limitParam} offset $${params.length}`,
       params as never[],
     )) as PgManifestDbRow[];
