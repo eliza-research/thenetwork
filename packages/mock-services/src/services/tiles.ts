@@ -21,6 +21,22 @@ function tilePngAsset(): { png: Uint8Array; etag: string } {
   return { png: cachedTilePng, etag: cachedTileEtag };
 }
 
+/**
+ * RFC 9110 section 13.1.2: If-None-Match is evaluated with the weak
+ * comparison function, so a weak validator (W/"...") matches the strong
+ * tag this service issues, a comma-separated list matches when any entry
+ * does, and "*" matches any current representation. Comparing the raw
+ * header to the etag string missed all three forms and re-sent the tile
+ * body to caches that already held it.
+ */
+function ifNoneMatchMatches(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  return header.split(",").some((candidate) => {
+    const tag = candidate.trim();
+    return tag === "*" || tag.replace(/^W\//, "") === etag;
+  });
+}
+
 const TILE_PATH_RE = /^\/(?:_mock\/)?tiles\/(-?\d+)\/(-?\d+)\/(-?\d+)\.png$/;
 
 export function handleTilesRequest(
@@ -33,7 +49,12 @@ export function handleTilesRequest(
   if (req.method !== "GET" && req.method !== "HEAD") {
     return {
       service: "tiles",
-      response: new Response("Method Not Allowed", { status: 405 }),
+      response: new Response("Method Not Allowed", {
+        status: 405,
+        // RFC 9110 section 15.5.6: a 405 response MUST carry an Allow
+        // header listing the methods the resource does support.
+        headers: { allow: "GET, HEAD" },
+      }),
     };
   }
   const z = Number.parseInt(m[1]!, 10);
@@ -74,7 +95,7 @@ export function handleTilesRequest(
     "accept-ranges": "bytes",
     etag,
   };
-  if (req.headers.get("if-none-match")?.trim() === etag) {
+  if (ifNoneMatchMatches(req.headers.get("if-none-match"), etag)) {
     return {
       service: "tiles",
       response: new Response(null, { status: 304, headers: baseHeaders }),
