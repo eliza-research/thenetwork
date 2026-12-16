@@ -15,6 +15,10 @@ export type SelectProps = Omit<ComponentProps<typeof SelectPrimitive.Root>, "chi
   };
 export type SelectItemProps = ComponentProps<typeof SelectPrimitive.Item>;
 
+export function selectPlaceholderOf(placeholder: string | undefined): string | undefined {
+  return placeholder?.trim() || undefined;
+}
+
 /** A choice of one option from a list that opens on demand. Name it with a `Field`, a `Label` or `aria-label`. */
 export function Select({
   placeholder,
@@ -42,7 +46,7 @@ export function Select({
           className,
         )}
       >
-        <SelectPrimitive.Value placeholder={placeholder} />
+        <SelectPrimitive.Value placeholder={selectPlaceholderOf(placeholder)} />
         <SelectPrimitive.Icon asChild>
           <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 text-muted-foreground">
             <path d="m4 6 4 4 4-4" />
