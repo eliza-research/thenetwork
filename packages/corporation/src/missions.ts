@@ -104,6 +104,10 @@ const CALIFORNIA_CITY_CODES = new Set([
   "berkeley",
   "palo alto",
   "santa monica",
+  "stockton",
+  "irvine",
+  "fremont",
+  "glendale",
   "ca",
   "california",
 ]);
