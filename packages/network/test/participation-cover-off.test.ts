@@ -1,0 +1,15 @@
+import { describe, expect, test } from "vitest";
+import { participationCommand } from "../service/participation-controls.ts";
+
+describe("participationCommand cover off suggestions", () => {
+  test("cover off reads like mute for two categories", () => {
+    expect(participationCommand("mute dating suggestions")).toEqual({ kind: "category", category: "romance", enable: false });
+    expect(participationCommand("cover off dating suggestions")).toEqual({ kind: "category", category: "romance", enable: false });
+    expect(participationCommand("cover off work offers")).toEqual({ kind: "category", category: "professional", enable: false });
+  });
+
+  test("cover off without a category opens nothing", () => {
+    expect(participationCommand("cover off my photos")).toBeUndefined();
+    expect(participationCommand("cover off sam")).toBeUndefined();
+  });
+});
