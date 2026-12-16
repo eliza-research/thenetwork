@@ -10,5 +10,8 @@ describe("ui-icon-padded-label-large-size", () => {
     expect(iconSize("small")).toBe("sm");
     expect(iconSize("md")).toBe("md");
     expect(iconSize(undefined)).toBe("md");
+    expect(iconSize(" Large ")).toBe("lg");
+    expect(iconSize("LARGE")).toBe("lg");
+    expect(iconSize(" Small ")).toBe("sm");
   });
 });

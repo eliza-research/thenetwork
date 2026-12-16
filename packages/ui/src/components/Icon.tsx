@@ -32,7 +32,8 @@ export function iconLabel(label: string | undefined): string | undefined {
 
 /** The size as shown: `large`/`small` map onto the `lg`/`sm` variants, unknown sizes fall back to `md`. */
 export function iconSize(size: IconProps["size"] | string): "sm" | "md" | "lg" {
-  return size === "large" ? "lg" : size === "small" ? "sm" : size === "sm" || size === "md" || size === "lg" ? size : "md";
+  const key = typeof size === "string" ? size.trim().toLowerCase() : size;
+  return key === "large" ? "lg" : key === "small" ? "sm" : key === "sm" || key === "md" || key === "lg" ? key : "md";
 }
 
 /** One line glyph in the current text color, such as the chevron of a part that opens or the cross of a close button. */
