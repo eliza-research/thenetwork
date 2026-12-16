@@ -263,7 +263,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     if (bare) {
       const after = text.slice(bare.index + bare[0].length);
       if (GIG_BAD_RATE_PREFIX.test(text.slice(0, bare.index))
-        || /(?<![\w$.,/+-])\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*)?\s+(?:hourly|daily|flat)\b/i.test(after)
+        || /(?<![\w$.,/+-])\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*)?\s+(?:hourly|daily|flat)(?=\s*(?:rate|fee|total|in|at|near|on|for|plus|or|and|this|today|tomorrow|remote|hybrid)\b|[,.;!?)]|$)/i.test(after)
         || GIG_DOLLAR_RATE.test(after)) return { conflict: true };
       rateText = "$" + bare[1] + (bare[2] ? "-$" + bare[2] : "") + " " + bare[3];
     }
