@@ -35,7 +35,7 @@ export function AgentTile({ agent, href, onChoose, className, ...props }: AgentT
           {logo}
         </button>
       ) : (
-        <a href={href} target="_blank" rel="noopener" aria-label={label} className={cn(tile, className)} onClick={choose} {...props}>
+        <a href={href.trim()} target="_blank" rel="noopener" aria-label={label} className={cn(tile, className)} onClick={choose} {...props}>
           {logo}
         </a>
       )}
