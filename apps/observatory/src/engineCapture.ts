@@ -7,10 +7,11 @@ const TOP_N = 30;
 
 export function summarizeRun(log: MatchingRunLog, proposals: EngineProposal[], opts: { at: number; city?: City; wallMs: number; shadow?: boolean }): EngineRunSummary {
   const f = log.funnel;
-  const chosen = new Set(proposals.map(p => [...p.participants].sort().join(",")));
+  const participantKey = (participants: readonly string[]) => JSON.stringify([...participants].sort());
+  const chosen = new Set(proposals.map(p => participantKey(p.participants)));
   const top = [...log.scored].sort((a, b) => b.score - a.score || (a.key < b.key ? -1 : 1)).slice(0, TOP_N).map(s => ({
     key: s.key, generator: s.generator, participants: s.participants as MemberId[], score: s.score, eligible: s.eligible,
-    reason: s.reason, selected: chosen.has([...s.participants].sort().join(",")), components: s.components,
+    reason: s.reason, selected: chosen.has(participantKey(s.participants)), components: s.components,
   }));
   const emptyStatesByReason: Record<string, number> = {};
   for (const e of log.emptyStates) emptyStatesByReason[e.reason] = (emptyStatesByReason[e.reason] ?? 0) + 1;
