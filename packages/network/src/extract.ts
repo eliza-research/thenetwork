@@ -333,7 +333,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not_object");
   const r = raw as Record<string, unknown>;
   const allowed = new Set([
-    "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "selfAge",
+    "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "target_city", "selfAge",
     "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
@@ -361,9 +361,10 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     if (!resolvedArea) throw new Error("bad_area");
   }
   let targetCity: string | undefined;
-  if (r.targetCity !== null && r.targetCity !== undefined) {
-    if (typeof r.targetCity !== "string") throw new Error("bad_target_city");
-    const cleaned = r.targetCity.trim();
+  const targetCityRaw = r.targetCity ?? r.target_city;
+  if (targetCityRaw !== null && targetCityRaw !== undefined) {
+    if (typeof targetCityRaw !== "string") throw new Error("bad_target_city");
+    const cleaned = targetCityRaw.trim();
     if (cleaned.length > 60 || (cleaned.length > 0 && !/^(?:\p{L}[\p{L}\p{M} .\u2019'-]{1,59}|['\u2019]\p{L}[\p{L}\p{M} .\u2019'-]{1,58})$/u.test(cleaned))) {
       throw new Error("bad_target_city");
     }
