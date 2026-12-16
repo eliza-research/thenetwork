@@ -8,5 +8,9 @@ describe("db-migration-pg-cancel-backend", () => {
     expect(() => assertMigrationTextAllowed("-- select pg_cancel_backend(123)\ncreate table t (id int)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_cancel_backend(123)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select \"pg_cancel_backend\"(123)", "0007_sample")).toThrow(/calls pg_cancel_backend/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN PERFORM pg_cancel_backend(123); END $$", "0007_sample")).toThrow(/calls pg_cancel_backend/);
+    expect(() => assertMigrationTextAllowed("DO 'BEGIN PERFORM pg_cancel_backend(123); END'", "0007_sample")).toThrow(/calls pg_cancel_backend/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
   });
 });
