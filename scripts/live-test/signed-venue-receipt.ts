@@ -20,7 +20,7 @@ const liveVenueReceipt = Schema.Struct({
   completionTokens: positiveCount,
   costMicro: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   liveRunFinishedAt: Schema.String,
-  sourceReceiptSha256: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
+  sourceReceiptSha256: Schema.optional(Schema.String.check(Schema.isPattern(/^(?!0{64}$)[0-9a-f]{64}$/))),
 });
 
 export type SignedVenueLiveReceipt = typeof liveVenueReceipt.Type;
