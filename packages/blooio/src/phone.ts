@@ -39,7 +39,7 @@ export function isE164(s: string): boolean {
 export function normalizeAddress(raw: string): string {
   const s = raw.normalize("NFKC").trim();
   if (/^chat:/i.test(s)) return `chat:${s.slice(5).trim()}`;
-  if (s.includes("@")) return s.toLowerCase();
+  if (s.includes("@")) { const m = /<([^<>@\s]+@[^<>@\s]+)>/.exec(s); return (m ? m[1]! : s).toLowerCase(); }
   const e164 = toE164(s);
   if (e164) return e164;
   // A misplaced `+` must not fall through to the digit-stripping below and key as a real number.
