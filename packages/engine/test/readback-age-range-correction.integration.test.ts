@@ -48,3 +48,52 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled ordinal birthday age ranges", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads \"knocking on their twenty-first birthday\" and its approach siblings as the ages below the birthday's number", () => {
+    expect(extractSlopProfile([base + "knocking on their twenty-first birthday" + tail]).ageRange?.value).toEqual([18, 20]);
+    expect(extractSlopProfile([base + "knocking on their thirtieth birthday" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "knocking on the door of her forty-second birthday" + tail]).ageRange?.value).toEqual([18, 41]);
+    expect(extractSlopProfile([base + "coming up on their twenty-fifth birthday" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractSlopProfile([base + "on the brink of their thirty-first birthday" + tail]).ageRange?.value).toEqual([18, 30]);
+    expect(extractSlopProfile([base + "on the threshold of his fiftieth birthday" + tail]).ageRange?.value).toEqual([18, 49]);
+    expect(extractSlopProfile([base + "headed for their twenty-third birthday" + tail]).ageRange?.value).toEqual([18, 22]);
+    expect(extractSlopProfile([base + "going on their twenty-first birthday" + tail]).ageRange?.value).toEqual([18, 20]);
+    expect(extractSlopProfile([base + "knocking on their nineteenth birthday" + tail]).ageRange?.value).toEqual([18, 18]);
+    expect(extractSlopProfile([base + "staring down their twenty-first birthday" + tail]).ageRange?.value).toEqual([18, 20]);
+    expect(extractSlopProfile([base + "staring down their thirtieth birthday" + tail]).ageRange?.value).toEqual([18, 29]);
+  });
+
+  it("reads compound ordinal birthdays in the before-reaching and away-from frames as the ages below the birthday's number", () => {
+    expect(extractSlopProfile([base + "before reaching their twenty-first birthday" + tail]).ageRange?.value).toEqual([18, 20]);
+    expect(extractSlopProfile([base + "before hitting their thirty-second birthday" + tail]).ageRange?.value).toEqual([18, 31]);
+    expect(extractSlopProfile([base + "before they reach their twenty-first birthday" + tail]).ageRange?.value).toEqual([18, 20]);
+    expect(extractSlopProfile([base + "before reaching their nineteenth birthday" + tail]).ageRange?.value).toEqual([18, 18]);
+    expect(extractSlopProfile([base + "weeks away from their twenty-first birthday" + tail]).ageRange?.value).toEqual([18, 20]);
+    expect(extractSlopProfile([base + "a few months away from her twenty-sixth birthday" + tail]).ageRange?.value).toEqual([18, 25]);
+  });
+
+  it("merges a spelled ordinal birthday cap with a stated bound instead of widening past it", () => {
+    expect(extractSlopProfile([base + "over 25, knocking on their thirty-first birthday" + tail]).ageRange?.value).toEqual([26, 30]);
+    expect(extractSlopProfile([base + "over 25, before reaching their thirty-second birthday" + tail]).ageRange?.value).toEqual([26, 31]);
+    expect(extractSlopProfile([base + "under 50, staring down their twenty-first birthday" + tail]).ageRange?.value).toEqual([18, 20]);
+    expect(extractSlopProfile([base + "someone my age who is knocking on their twenty-first birthday" + tail]).ageRange?.value).toEqual([18, 20]);
+  });
+
+  it("keeps self, third-party, excluded, future, party, and unit spelled ordinal birthday phrases reading as before", () => {
+    expect(extractSlopProfile([base + "i'm knocking on their twenty-first birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my sister is knocking on her twenty-first birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my coworker is staring down their twenty-first birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "will be knocking on their twenty-first birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "don't want anyone knocking on their twenty-first birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "must not be before reaching their twenty-first birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "knocking on their twenty-first birthday party" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "before reaching their twenty-first birthday party" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "knocking on my twenty-first birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "knocking on their eighteenth birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "i'm 29, knocking on their twenty-first birthday" + tail]).ageRange?.value).toBeUndefined();
+  });
+});
