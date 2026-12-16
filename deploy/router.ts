@@ -494,6 +494,9 @@ async function serveStaticAsset(req: Request, env: Env): Promise<Response> {
   const scriptUrl = resolveRouterTurnstileScriptUrl(env);
   const rewritten = html.replaceAll(TURNSTILE_SCRIPT_PLACEHOLDER, scriptUrl);
   const out = new Response(rewritten, res);
+  out.headers.delete("content-length");
+  out.headers.delete("content-encoding");
+  out.headers.delete("etag");
   if (scriptUrl) {
     const csp = out.headers.get("content-security-policy");
     if (csp) {
