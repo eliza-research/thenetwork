@@ -13,7 +13,8 @@ describe("mcp-availability-times-windows", () => {
     expect("windows" in input).toBe(false);
     expect(checkArgs("my_photos", {"times": ["evenings"]}, [host.id], host).ok).toBe(false);
     const bothResult = checkArgs("set_availability", {"days": ["monday"], "times": "bogus_alias_value", "windows": ["evenings"]}, [host.id], host);
-    expect(bothResult.ok).toBe(true);
-    if (bothResult.ok) expect(bothResult.availability?.windows).toEqual(["evenings"]);
+    expect(bothResult.ok).toBe(false);
+    expect(checkArgs("set_availability", {"days": ["monday"], "times": ["mornings"], "windows": ["evenings"]}, [host.id], host).ok).toBe(false);
+    expect(checkArgs("set_availability", {"days": ["monday"], "times": ["evenings"], "windows": ["evenings"]}, [host.id], host).ok).toBe(true);
   });
 });
