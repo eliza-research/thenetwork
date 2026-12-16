@@ -270,7 +270,7 @@ export class BlooioClient {
     }
     const envelope = (receipt && typeof receipt === "object" && !Array.isArray(receipt) ? receipt : {}) as Record<string, unknown>;
     const r = (envelope.data && typeof envelope.data === "object" && !Array.isArray(envelope.data) ? envelope.data : envelope) as Record<string, unknown>;
-    const rawId = typeof r.id === "string" && r.id.trim() ? r.id : typeof r.message_id === "string" && r.message_id.trim() ? r.message_id : undefined;
+    const rawId = typeof r.id === "string" && r.id.trim() ? r.id : typeof r.message_id === "string" && r.message_id.trim() ? r.message_id : typeof r.messageId === "string" && r.messageId.trim() ? r.messageId : undefined;
     const id = rawId?.trim();
     if (!id) throw new ChannelSendError("Blooio accepted send without a message id", "retryable", res.status);
     if (this.requireKnownSendStatus && (typeof r.status !== "string" || !STATUSES.has(r.status))) throw new ChannelSendError("Blooio accepted send without a known status", "retryable", res.status);
