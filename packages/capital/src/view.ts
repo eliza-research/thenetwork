@@ -9,11 +9,10 @@ export interface ViewOptions { includeMisses?: boolean }
 const n = (k: number, one: string, many: string) => (k === 1 ? one : `${k} ${many}`);
 const IRREGULAR_PLURALS: Record<string, string> = { "knife": "knives", "shelf": "shelves" };
 const plural = (label: string, k: number) => {
-  if (k === 1) return `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
-  const lower = label.toLowerCase();
-  const many = IRREGULAR_PLURALS[lower] ?? (lower.endsWith("s") ? lower : `${lower}s`);
-  const cased = /^[A-Z]/.test(label) ? `${many[0]!.toUpperCase()}${many.slice(1)}` : many;
-  return `${k} ${cased}`;
+  if (k === 1) return `${/^[aeiou]/i.test(label) && !/^(uni|use|user|eu)/i.test(label) ? "an" : "a"} ${label}`;
+  const irregular = IRREGULAR_PLURALS[label.toLowerCase()];
+  const many = irregular ? (/^[A-Z]/.test(label) ? `${irregular[0]!.toUpperCase()}${irregular.slice(1)}` : irregular) : label.endsWith("s") ? label : `${label}s`;
+  return `${k} ${many}`;
 };
 
 export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions = {}): string {
