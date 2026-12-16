@@ -101,13 +101,65 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Openness stated as depth is the same statement in every phrasing, in
+// one table instead of one pattern per phrasing: opening up to her, him,
+// them, me or each other, being myself, my true self or completely
+// myself around or with her, letting or dropping my guard around her,
+// being vulnerable with her or showing her my vulnerable side, pouring
+// my heart out or baring my soul to her, sharing secrets or my deepest
+// thoughts, feelings or fears with her, having no secrets between us,
+// talking about anything with her, crying in front of her, never being
+// judged by her, being accepted as I am or for who I am, her seeing or
+// knowing the real me, her being my safe space, and not having to
+// filter myself, pretend or wear a mask around her all read as well
+// depth. Negating one, or being judged by her, reads as somewhat.
+// Opening a shop, opening up to everyone, being myself at work, sharing
+// a secret recipe, telling everyone everything, being vulnerable to
+// attack, a guard dog, a court judge and pouring my heart into my work
+// state no depth. Confiding, telling her everything and her knowing my
+// secrets are the separate trust table, not repeated here.
+const opennessPhrase =
+  String.raw`(?:can|could)?\s*open(?:s|ing)?\s+up\s+to\s+(?:her|him|them|me|each\s+other|one\s+another)` +
+  String.raw`|(?:can|could|get\s+to)?\s*be\s+(?:completely\s+|totally\s+|fully\s+)?(?:myself|my\s+true\s+self|my\s+real\s+self)\s+(?:around|with)\s+(?:her|him|them)` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)?\s+lets?\s+me\s+be\s+(?:completely\s+)?myself` +
+  String.raw`|(?:she|he)\s+can\s+be\s+(?:completely\s+)?(?:herself|himself)\s+(?:around|with)\s+me` +
+  String.raw`|(?:can|could)?\s*(?:let\s+my\s+guard\s+down|drop\s+my\s+guard)\s+(?:around|with)\s+(?:her|him|them)` +
+  String.raw`|my\s+guard\s+is\s+down\s+(?:around|with)\s+(?:her|him|them)` +
+  String.raw`|(?:can|could)?\s*be\s+vulnerable\s+(?:with|around)\s+(?:her|him|them)` +
+  String.raw`|show(?:s|n)?\s+(?:her|him|them)\s+my\s+vulnerable\s+side` +
+  String.raw`|pour(?:s|ed)?\s+my\s+heart\s+out\s+to\s+(?:her|him|them)` +
+  String.raw`|bare\s+my\s+soul\s+to\s+(?:her|him|them)` +
+  String.raw`|share(?:s|d)?\s+(?:secrets|my\s+deepest\s+(?:secrets|thoughts|feelings|fears))\s+with\s+(?:her|him|them)` +
+  String.raw`|we\s+share\s+secrets|no\s+secrets\s+between\s+us` +
+  String.raw`|(?:can|could)\s+talk\s+(?:to\s+(?:her|him|them)\s+)?about\s+anything` +
+  String.raw`|we\s+can\s+talk\s+about\s+anything` +
+  String.raw`|(?:can|could)?\s*cry\s+in\s+front\s+of\s+(?:her|him|them)` +
+  String.raw`|(?:she|he)\s+(?:never\s+judges|doesn['’]t\s+judge|does\s+not\s+judge)\s+me` +
+  String.raw`|never\s+feel\s+judged\s+(?:around|with)\s+(?:her|him|them)` +
+  String.raw`|(?:she|he)\s+(?:accepts|loves)\s+me\s+(?:as\s+i\s+am|for\s+who\s+i\s+am)` +
+  String.raw`|(?:she|he)\s+(?:sees|knows)\s+the\s+real\s+me` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+my\s+safe\s+(?:space|place)` +
+  String.raw`|don['’]t\s+have\s+to\s+(?:filter\s+myself|pretend|wear\s+a\s+mask)\s+(?:around|with)\s+(?:her|him|them)` +
+  String.raw`|no\s+filter\s+between\s+us`;
+const opennessDepth = new RegExp(String.raw`\b(?:${opennessPhrase})\b`, "i");
+const negatedOpennessPhrase =
+  String.raw`(?:can['’]t|cannot|can\s+not|couldn['’]t|don['’]t|do\s+not|never)\s+(?:really\s+)?open\s+up\s+to\s+(?:her|him|them)` +
+  String.raw`|(?:can['’]t|cannot|can\s+not|don['’]t|do\s+not)\s+(?:really\s+)?be\s+(?:myself|my\s+true\s+self)\s+(?:around|with)\s+(?:her|him|them)` +
+  String.raw`|(?:can['’]t|cannot|never|don['’]t)\s+(?:let\s+my\s+guard\s+down|drop\s+my\s+guard)\s+(?:around|with)\s+(?:her|him|them)` +
+  String.raw`|(?:can['’]t|cannot|not\s+comfortable)\s+(?:be\s+|being\s+)?vulnerable\s+(?:with|around)\s+(?:her|him|them)` +
+  String.raw`|(?:don['’]t|do\s+not|never)\s+share\s+secrets\s+with\s+(?:her|him|them)` +
+  String.raw`|wouldn['’]t\s+say\s+i\s+can\s+open\s+up\s+to\s+(?:her|him|them)` +
+  String.raw`|(?:she|he)\s+judges\s+me|(?<!never\s)feel\s+judged\s+(?:around|with)\s+(?:her|him|them)`;
+const negatedOpennessDepth = new RegExp(String.raw`\b(?:${negatedOpennessPhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedOpennessDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [opennessDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

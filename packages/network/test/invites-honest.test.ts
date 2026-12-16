@@ -672,3 +672,55 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads openness as depth in every phrasing", () => {
+  const open = [
+    "I can open up to her", "I open up to her", "she opens up to me",
+    "we can open up to each other", "we open up to each other",
+    "I can be myself around her", "I can be completely myself with her",
+    "I can be my true self around her", "she lets me be myself",
+    "she can be herself around me", "I can let my guard down around her",
+    "I drop my guard with her", "my guard is down around her",
+    "I can be vulnerable with her", "I can be vulnerable around her",
+    "I have shown her my vulnerable side", "I pour my heart out to her",
+    "I can bare my soul to her", "I share secrets with her",
+    "I share my deepest thoughts with her", "I share my deepest feelings with her",
+    "I share my deepest fears with her", "we share secrets",
+    "there are no secrets between us", "I can talk to her about anything",
+    "we can talk about anything", "I can cry in front of her",
+    "she never judges me", "she doesn't judge me",
+    "I never feel judged around her", "she accepts me as I am",
+    "she accepts me for who I am", "she loves me for who I am",
+    "she sees the real me", "she knows the real me",
+    "she's my safe space", "she is my safe place",
+    "I don't have to filter myself around her", "I don't have to pretend around her",
+    "I don't have to wear a mask around her", "there is no filter between us",
+  ];
+  const negated = [
+    "I can't open up to her", "I don't open up to her",
+    "I never open up to her", "I can't be myself around her",
+    "I can't be my true self around her", "I can't let my guard down around her",
+    "I never drop my guard with her", "I can't be vulnerable with her",
+    "I am not comfortable being vulnerable around her",
+    "I don't share secrets with her", "I wouldn't say I can open up to her",
+    "she judges me", "I feel judged around her",
+  ];
+  const noDepth = [
+    "she opened up a shop", "I open up to everyone",
+    "I can be myself at work", "I share a secret recipe with her",
+    "I tell everyone everything", "she shares secrets with everyone",
+    "the system is vulnerable to attack", "my guard dog is loud",
+    "she is a judge at court", "I pour my heart into my work",
+    "I can cry in front of everyone", "there is a safe space at work",
+    "we are friends",
+  ];
+  for (const phrase of open) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
