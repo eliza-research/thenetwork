@@ -25,5 +25,14 @@ describe("db-migration-pg-ls-replslotdir", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ($doc$select pg_ls_replslotdir()$doc$)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform pg_ls_replslotdir('s'); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
     expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM pg_ls_replslotdir('s'); END $body$", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'pg_ls_replslotdir'); END $$", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(%L)', 'pg_ls_replslotdir', 'x'); END $$", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %2$s(%1$L)', 'x', 'pg_ls_replslotdir'); END $$", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_ls_replslotdir(''s'')'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := format('select %s()', 'pg_ls_replslotdir'); BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select 1; select ' || chr(112) || 'g_ls_replslotdir(''s'')'; END $$", "0007_sample")).toThrow(/calls pg_ls_replslotdir/);
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_ls_replslotdir'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE '%', format('select %s()', 'pg_ls_replslotdir'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_ls_replslotdir()'); END $$", "0007_sample")).not.toThrow();
   });
 });
