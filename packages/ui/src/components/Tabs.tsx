@@ -8,8 +8,12 @@ export type TabsTriggerProps = ComponentProps<typeof TabsPrimitive.Trigger>;
 export type TabsContentProps = ComponentProps<typeof TabsPrimitive.Content>;
 
 /** Views of one thing, one at a time: holds a `TabsList` of `TabsTrigger`s and one `TabsContent` for each. The arrow keys move between the triggers. */
-export function Tabs({ className, ...props }: TabsProps) {
-  return <TabsPrimitive.Root className={cn("flex flex-col gap-4", className)} {...props} />;
+export function tabsValueOf(value: string): string {
+  return value.trim();
+}
+
+export function Tabs({ className, value, defaultValue, ...props }: TabsProps) {
+  return <TabsPrimitive.Root className={cn("flex flex-col gap-4", className)} {...props} value={value === undefined ? undefined : tabsValueOf(value)} defaultValue={defaultValue === undefined ? undefined : tabsValueOf(defaultValue)} />;
 }
 
 /** The row of `TabsTrigger`s. Name it with `aria-label` when the page has more than one. */
@@ -18,7 +22,7 @@ export function TabsList({ className, ...props }: TabsListProps) {
 }
 
 /** Shows the `TabsContent` of the same `value`. */
-export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
+export function TabsTrigger({ className, value, ...props }: TabsTriggerProps) {
   return (
     <TabsPrimitive.Trigger
       className={cn(
@@ -27,15 +31,12 @@ export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
         className,
       )}
       {...props}
+      value={tabsValueOf(value)}
     />
   );
 }
 
 /** The view of one `TabsTrigger`. */
-export function tabsValueOf(value: string): string {
-  return value.trim();
-}
-
 export function TabsContent({ className, value, ...props }: TabsContentProps) {
   return <TabsPrimitive.Content value={tabsValueOf(value)} className={cn(focusRing, "rounded-md", className)} {...props} />;
 }

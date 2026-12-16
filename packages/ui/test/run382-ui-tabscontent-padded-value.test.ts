@@ -5,5 +5,6 @@ describe("ui-tabscontent-padded-value", () => {
   test("ui-tabscontent-padded-value", () => {
     expect(tabsValueOf("  weekly  ")).toBe("weekly");
     expect(tabsValueOf("   ")).toBe(""); expect(tabsValueOf("weekly")).toBe("weekly");
+    expect(tabsValueOf("  weekly  ")).toBe(tabsValueOf("weekly"));
   });
 });
