@@ -16,4 +16,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("tidb clusters not required").skills).toBeUndefined();
   expect(gig("rejected vitess shards").category).toBeUndefined();
   expect(gig("rejected vitess shards").skills).toBeUndefined();
+  expect(gig("tidb clusters are not required").category).toBeUndefined();
+  expect(gig("tidb clusters are not required").skills).toBeUndefined();
+  expect(gig("vitess shards are not needed").category).toBeUndefined();
+  expect(gig("vitess shards are not needed").skills).toBeUndefined();
+  expect(gig("declined the vitess shards").category).toBeUndefined();
+  expect(gig("declined the vitess shards").skills).toBeUndefined();
 });
