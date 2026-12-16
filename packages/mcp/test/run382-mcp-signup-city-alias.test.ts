@@ -13,7 +13,8 @@ describe("mcp-signup-city-alias", () => {
     expect("homeCity" in input).toBe(false);
     expect(checkArgs("my_photos", {"city": "nyc"}, [host.id], host).ok).toBe(false);
     const bothResult = checkArgs("prepare_signup", {"firstName": "Ana", "city": "bogus_alias_value", "homeCity": "nyc"}, [host.id], host);
-    expect(bothResult.ok).toBe(true);
-    if (bothResult.ok) expect(bothResult.draft?.homeCity).toBe("nyc");
+    expect(bothResult.ok).toBe(false);
+    expect(checkArgs("prepare_signup", {"firstName": "Ana", "city": "la", "homeCity": "nyc"}, [host.id], host).ok).toBe(false);
+    expect(checkArgs("prepare_signup", {"firstName": "Ana", "city": "nyc", "homeCity": "nyc"}, [host.id], host).ok).toBe(true);
   });
 });
