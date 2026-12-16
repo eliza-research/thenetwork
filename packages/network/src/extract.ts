@@ -311,7 +311,7 @@ function validateExchange(raw: unknown): UnderstoodExchange | undefined {
   const e = raw as Record<string, unknown>;
   const out: UnderstoodExchange = {};
   const sideRaw = enumSpelling(e.side);
-  const side = sideRaw === "buying" ? "seeking" : sideRaw === "selling" ? "offering" : sideRaw;
+  const side = sideRaw === "buying" || sideRaw === "buy" ? "seeking" : sideRaw === "selling" || sideRaw === "sell" ? "offering" : sideRaw === "swapping" ? "swap" : sideRaw;
   if (side !== undefined && side !== null) {
     if (typeof side !== "string" || !EXCHANGE_SIDES.has(side)) throw new Error("bad_exchange_side");
     out.side = side as UnderstoodExchange["side"];
