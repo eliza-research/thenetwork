@@ -684,7 +684,15 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
       if (b.postedAt !== a.postedAt) return b.postedAt - a.postedAt;
       return a.order - b.order;
     });
-    const candidates = scored.slice(0, query.limit).map(item => item.candidate);
+    const seenCandidateIds = new Set<string>();
+    const candidates = scored
+      .filter(item => {
+        if (seenCandidateIds.has(item.candidate.id)) return false;
+        seenCandidateIds.add(item.candidate.id);
+        return true;
+      })
+      .slice(0, query.limit)
+      .map(item => item.candidate);
 
     return { ok: true, provider: this.id, candidates, status: lastStatus };
   }
