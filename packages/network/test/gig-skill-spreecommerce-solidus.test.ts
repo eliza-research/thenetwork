@@ -100,4 +100,6 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("solidus storefronts and spreecommerce storefronts are no longer required").skills).toBeUndefined();
   expect(gig("need spreecommerce storefronts but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["spreecommerce"] });
   expect(gig("need spreecommerce storefronts but solidus storefronts is not required")).toMatchObject({ category: "dev_design", skills: ["spreecommerce"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
 });
