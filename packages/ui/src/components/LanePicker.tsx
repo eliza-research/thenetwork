@@ -90,6 +90,10 @@ export type LanePickerProps = Omit<ComponentProps<"fieldset">, "children" | "onC
  * Relationship lane checkboxes for unified Network signup and lane management.
  * Keeps generic lane labels (Work, Friends, Dating) with entry-brand ordering and strict minor-age disabling.
  */
+export function laneLegendOf(legend: string): string {
+  return legend.trim() || "What you're open to";
+}
+
 export function LanePicker({
   app = "Ntwrk",
   legend = "What you're open to",
@@ -126,7 +130,7 @@ export function LanePicker({
 
   return (
     <fieldset data-lane-picker onClick={loading ? undefined : onClick} className={cn("flex flex-col gap-2", className)} {...props}>
-      <legend className="mb-1 text-sm font-medium text-foreground">{legend}</legend>
+      <legend className="mb-1 text-sm font-medium text-foreground">{laneLegendOf(legend)}</legend>
       <div className="flex flex-col gap-2">
         {ordered.map((domain) => {
           const copy = LANE_COPY[domain];
