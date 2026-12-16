@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 
 export type CardProps = ComponentProps<"div">;
@@ -10,8 +10,12 @@ export function Card({ className, ...props }: CardProps) {
 }
 
 /** The name of what a `Card` holds. */
-export function CardTitle({ className, ...props }: CardTitleProps) {
-  return <h3 className={cn("text-base leading-none font-semibold", className)} {...props} />;
+export function cardTitleOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
+export function CardTitle({ className, children, ...props }: CardTitleProps) {
+  return <h3 className={cn("text-base leading-none font-semibold", className)} {...props}>{cardTitleOf(children)}</h3>;
 }
 
 /** The actions of a `Card`, in a row at its end. */
