@@ -21,7 +21,9 @@ function foldText(text: string): string {
   return text.replace(/[‘’ʼ`´]/g, "'").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]+/g, "").normalize("NFC");
 }
 
+const IRREGULAR_SINGULARS: Record<string, string> = { children: "child", people: "person", men: "man", women: "woman" };
 function stemWord(w: string): string {
+  if (IRREGULAR_SINGULARS[w]) return IRREGULAR_SINGULARS[w]!;
   return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 }
 
