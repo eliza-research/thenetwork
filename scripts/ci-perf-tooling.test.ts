@@ -137,6 +137,7 @@ describe("CI performance tooling", () => {
       expect(hash).toMatch(/^[0-9a-f]{24}$/);
     }
     expect(new Set(Object.values(quint)).size).toBe(4);
+    expect(simBlockInputs("safety")).toContain("data/synthetic/v1/manifest.json");
   });
 
   test("ci-hash import closure follows package exports subpaths", () => {
