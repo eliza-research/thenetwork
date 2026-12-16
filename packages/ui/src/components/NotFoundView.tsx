@@ -15,12 +15,13 @@ export type NotFoundViewProps = ComponentProps<"div"> & {
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
 export function NotFoundView({ name, href = "/", className, ...props }: NotFoundViewProps) {
+  const shownHref = href.trim() || "/";
   return (
     <div className={cn("flex max-w-2xl flex-col gap-4", className)} {...props}>
       <h1 className="text-3xl font-semibold tracking-tight text-foreground">Not found</h1>
       <p className="text-muted-foreground">There is no page here.</p>
       <p>
-        <Link href={href}>Back to {name}</Link>
+        <Link href={shownHref}>Back to {name}</Link>
       </p>
     </div>
   );
