@@ -65,10 +65,15 @@ function MarkPaths({ logo }: { logo: LogoMark }) {
 }
 
 /** The logo of a brand, drawn only with the brand's tokens on its tile. It is decorative unless it gets an `aria-label`. */
-export function BrandMark({ logo, className, ...props }: BrandMarkProps) {
-  const named = props["aria-label"] !== undefined;
+export function brandMarkLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function BrandMark({ logo, className, "aria-label": ariaLabel, ...props }: BrandMarkProps) {
+  const label = brandMarkLabelOf(ariaLabel);
+  const named = label !== undefined;
   return (
-    <svg viewBox="0 0 64 64" role={named ? "img" : undefined} aria-hidden={named ? undefined : true} className={cn("size-8 shrink-0", className)} {...props}>
+    <svg viewBox="0 0 64 64" role={named ? "img" : undefined} aria-hidden={named ? undefined : true} aria-label={label} className={cn("size-8 shrink-0", className)} {...props}>
       <MarkPaths logo={logo} />
     </svg>
   );
